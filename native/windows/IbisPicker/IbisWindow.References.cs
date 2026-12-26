@@ -227,7 +227,7 @@ public sealed partial class IbisWindow
                         throw new IOException();
                     ShareReceipt.Message = pack.Text is null ? words.FileCopied : words.ListCopied;
                 }
-                ShareReceipt.IsOpen = true;
+                Present(ShareReceipt, 3);
                 return false;
             }
             catch (Exception error) when (PickerWindow.IsShellError(error))

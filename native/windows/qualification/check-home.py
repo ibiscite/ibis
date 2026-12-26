@@ -168,7 +168,7 @@ class LibraryPage:
         self.keys(self.home, check.ENTER)
 
     def sort(self, by):
-        self.bar("LibrarySort", by)
+        self.bar("LibraryFilter", say("home-local-sort"), by)
 
     def order(self, *titles):
         def listed():
@@ -195,12 +195,8 @@ class LibraryPage:
         self.act(say("home-local-select-all"))
 
     def counted(self, number):
-        # "3 / 40 references" for several, and only how many the list holds for one.
-        def shown():
-            chosen, slash, _ = (self.read("HomeReviewControl", id="LibrarySummary").get("name") or "").partition(" / ")
-            return chosen == str(number) if number > 1 else chosen and not slash
-
-        self.wait(shown, f"the commands to be for {number} references")
+        self.wait(lambda: (self.read("HomeReviewControl", id="LibrarySummary").get("name") or "").startswith(f"{number} of "),
+                  f"the commands to be for {number} references")
 
     def tool(self, name):
         self.act(name)

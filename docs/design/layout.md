@@ -75,6 +75,46 @@ own Preview window. Only Peek follows the selection. Restore size and
 maximized state by window role within the current work area. Leave placement to
 the compositor on Wayland.
 
+### Library and Add Reference
+
+Start the list directly below the toolbar. Keep Copy Citation in place and
+disable it until a reference is selected. Keep toolbar items in place when
+switching pages. At the usual window size all primary actions should fit.
+When the text or the work area leaves too little room for two columns,
+Details replaces the list. Use the same rule for the comparison in Add
+Reference. Back returns to the list. Announce count changes and notices once.
+Read the current scope with Filter and Sort.
+
+| Part of the window | Where to find it |
+|---|---|
+| Window controls, frame, glass, spacing, split lines, insets, scrollbars, selection, focus, caret and sheet dimming | The system draws them. |
+| Sidebar toggle, books, Library, Documents, document icons and names, Choose Document and drop | Stay together in the sidebar and window. |
+| Library title and count | The collection name and matching count, or “3 of 325 selected”. The subtitle includes filters and an explicit sort. |
+| Magnifier, search prompt, query and clear button | Search in the toolbar. Clearing the query clears constraints. |
+| Show, All, filter lines, sort and arrows | Filter and Sort beside search, including Clear Filters. No second row. |
+| Plus and menu arrow | Add offers manual entry, Paste to Add, Import Files and Start a References File. |
+| Refresh, overlapping pages, style selector and arrows | Copy Citation stays in the toolbar. Copy Bibliography, Citation Style and Refresh are in Actions. |
+| Share, info, ellipsis, menu arrows and overflow | Details and Actions stay in the toolbar. Keep Share in Actions and beside search on Mac when it fits. Leave overflow to the system when space runs out. |
+| Title, author, year, dots, key, source and PDF | Title above year, author and journal. Keep the year visible and let distinguishing keys wrap. Skip blank fields. Show source across libraries and keep the PDF mark. Details names the key. Rows that would look alike also name it, even across pages. |
+| Grey box, rule, checkmark, saved count, attachments, applied changes, errors, paths, Undo and close | One result over the bottom of the list. Keep the last row scrollable above it. Use the file name for file actions. A receipt lasts three seconds, or six with Undo. A problem stays until resolved or dismissed, even when a later command succeeds. |
+| Add Reference heading, counts, ticks, titles, new papers, file name, disclosures, Review References, Cancel and Save | Show the destination first, then nonzero counts and groups with decisions first. Name a common file once. Select a paper to compare it beside the list. Tick to include it. Keep Review References for unfinished entries, Cancel and a counted Save. |
+
+Actions starts with selection commands and Undo. Copy Bibliography, Citation
+Style, Share and Export follow. Use the selection when present and otherwise
+the complete filtered list, including pages still to load. Then come Check
+Library, its results and tools, and finally Refresh. For more than 1,000
+matches, keep the commands and explain the limit before opening a dialog.
+Refresh and sort follow the selected references across pages. Offer only
+the engine’s current Undo and name its library or document.
+
+For a large import show at most 1,000 individual candidates. The row for
+the rest counts only eligible papers toward Save. Never save a decision
+through that row. Ask about both sides of a conflict. Keep drafts across
+Look Up and ask again when the compared record changes. Check the named
+destination before saving a form or batch. Recheck after a title is supplied. After saving, select
+the added references when all their identities are known and they fit the
+1,000-reference selection limit. Otherwise keep the previous selection.
+
 ## Settings
 
 Keep search and direct links working with a collapsed sidebar. An exact link

@@ -9,6 +9,12 @@ using System.Threading.Channels;
 
 namespace IbisPicker;
 
+public sealed partial record HomeLibraryQuery
+{
+    // A selection change also replaces the query, even between two multiple selections.
+    internal bool IsCurrent(HomeLibraryQuery current) => ReferenceEquals(this, current);
+}
+
 // The contract types are generated in EngineContract.g.cs. The engine owns
 // ordering, highlighting and citation text, including the opaque ItemRef.
 public sealed partial record PickerScreen

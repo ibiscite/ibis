@@ -337,9 +337,9 @@ struct PreviewClient: Sendable {
     }
 
     func act(_ action: PreviewAction, page: Int, field: PreviewWirePageField? = nil, selection: UInt64?,
-             in doc: PreviewDocumentHandle) async throws -> PreviewWireReply {
+             preview: Bool = false, revision: String? = nil, in doc: PreviewDocumentHandle) async throws -> PreviewWireReply {
         let params = PreviewWireActRequest(action: action, doc: doc.id, page: UInt64(page), pages: field,
-                                           printPages: nil, selection: selection)
+                                           preview: preview, printPages: nil, revision: revision, selection: selection)
         return try await requestPreviewAct(params, document: doc)
     }
 

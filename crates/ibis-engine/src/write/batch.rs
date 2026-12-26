@@ -33,8 +33,8 @@ pub(crate) enum BatchUndo {
 
 pub(crate) struct Batch {
     pub added: usize,
-    /// The last one, to show.
-    pub item: Option<ItemRef>,
+    /// Identities returned by the destination.
+    pub items: Vec<ItemRef>,
     pub undo: BatchUndo,
     /// Why the rest was not added.
     pub stopped: Option<WriteError>,
@@ -75,7 +75,7 @@ impl Engine {
         };
         Ok(Batch {
             added: 1,
-            item,
+            items: item.into_iter().collect(),
             undo: BatchUndo::Each(vec![proposal.id.clone()]),
             stopped: None,
             without_pdf: 0,
@@ -147,12 +147,23 @@ impl Engine {
         bib::check_write(file, &before, cancel)?;
         let token = pdfs.save(&file.path, || bib::replace(&store, file, &before, &after, cancel))?;
         let _ = self.reload_libraries(Some(&file.library), &Cancellation::default());
-        let item = (self.snapshot().ok())
-            .zip(keys.last())
-            .and_then(|(snapshot, key)| snapshot.unique_key_owner(key).cloned());
+        let items = self
+            .snapshot()
+            .ok()
+            .and_then(|snapshot| {
+                keys.iter()
+                    .map(|key| {
+                        snapshot
+                            .unique_key_owner(key)
+                            .filter(|id| id.library == file.library)
+                            .cloned()
+                    })
+                    .collect::<Option<Vec<_>>>()
+            })
+            .unwrap_or_default();
         Ok(Batch {
             added: keys.len(),
-            item,
+            items,
             undo: BatchUndo::File {
                 path: file.path.clone(),
                 token,
@@ -182,7 +193,7 @@ impl Engine {
         let mut given = HashSet::new();
         let mut batch = Batch {
             added: 0,
-            item: None,
+            items: vec![],
             undo: BatchUndo::Each(vec![]),
             stopped: None,
             without_pdf: 0,
@@ -208,7 +219,7 @@ impl Engine {
                     batch.added += 1;
                     batch.without_pdf += pdfs.len() + usize::from(attachment_saved == Some(false));
                     if let Some(Receipt::Zotero { key, .. }) = &proposal.receipt {
-                        batch.item = Some(ItemRef {
+                        batch.items.push(ItemRef {
                             library: destination.library().clone(),
                             key: key.clone(),
                         });

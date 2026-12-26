@@ -453,16 +453,16 @@ private struct PeekFooter: View {
     }
 
     private var cite: some View {
-        Button(reader.word("cite-page"), action: reader.cite).disabled(!reader.canCite)
+        Button(reader.citeLabel ?? reader.word("cite-page"), action: reader.cite).disabled(!reader.canCite)
             .pickerKeyboardFocus(enabled: reader.canCite, activate: reader.cite).focused($focused, equals: .cite)
     }
 
     private var pageMenu: some View {
         HStack(spacing: DesignTokens.gapRelated) {
             let page = reader.pageInfo[reader.current.page]
-            Text(page?.short ?? "")
+            Text(reader.citation ?? reader.correction ?? "")
                 .help(page?.indicator ?? "")
-                .monospacedDigit().lineLimit(1).truncationMode(.tail)
+                .lineLimit(1).truncationMode(.middle)
                 .foregroundStyle(supportingInk)
             Spacer(minLength: 0)
         }

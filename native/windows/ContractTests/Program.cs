@@ -2,6 +2,10 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using IbisPicker;
 
+var menuQuery = new HomeLibraryQuery(0, "");
+if (menuQuery.IsCurrent(menuQuery with { }) || !menuQuery.IsCurrent(menuQuery))
+    throw new Exception("A refreshed list invalidates the open Library menu.");
+
 var cold = await CheckActivation();
 if (args is ["--activation"])
     return;
@@ -557,6 +561,16 @@ static void CheckTaggedReplies()
 
 static void CheckPreviewReplies()
 {
+    var selection = new SelectionRead();
+    var previous = selection.Begin();
+    selection.Clear();
+    if (selection.Finish(previous, failed: true) || selection.Blocked)
+        throw new Exception("Navigation must discard a pending selection and its late failure.");
+    selection.Finish(selection.Begin(), failed: true);
+    if (!selection.Blocked) throw new Exception("A failed selection cannot share the PDF.");
+    selection.Clear();
+    if (selection.Blocked) throw new Exception("A new page must allow Cite and Share.");
+
     var queue = new PreviewOpenQueue<string>();
     queue.Enqueue("first", true, null);
     int first = queue.Revision;

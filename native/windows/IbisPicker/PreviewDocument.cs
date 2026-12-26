@@ -1,5 +1,31 @@
 namespace IbisPicker;
 
+/// A result belongs only to the drag that started it.
+internal sealed class SelectionRead
+{
+    private int turn;
+    internal bool Blocked { get; private set; }
+
+    internal void Clear()
+    {
+        turn++;
+        Blocked = false;
+    }
+
+    internal int Begin()
+    {
+        Blocked = true;
+        return ++turn;
+    }
+
+    internal bool Finish(int started, bool failed = false)
+    {
+        if (started != turn) return false;
+        Blocked = failed;
+        return true;
+    }
+}
+
 internal sealed record WinPreviewPlace(uint Page, int Y = 0)
 {
     internal static WinPreviewPlace From(PdfRenderPreviewPlace place) =>

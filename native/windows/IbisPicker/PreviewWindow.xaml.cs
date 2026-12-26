@@ -32,7 +32,7 @@ public sealed partial class PreviewWindow : Window
     private readonly Action? stopWatchingContrast;
     private readonly List<WinPreviewPlace> back = [], forward = [];
     private readonly List<WinPreviewHit> hits = [];
-    private readonly AppBarButton backButton, forwardButton, indicator, findButton, linkReference, cite, citeThrough, share, original, zotero;
+    private readonly AppBarButton linkButton, backButton, forwardButton, indicator, findButton, citeThrough, share, original, zotero;
     private WinPreviewDoc? document;
     internal string? ActiveTitle => opening ? null : document?.Title;
     private WinPreviewPage? shownPage;
@@ -54,7 +54,7 @@ public sealed partial class PreviewWindow : Window
         {
             bool turned = shownPlace.Page != value.Page;
             shownPlace = value;
-            FillPages(turned);
+            if (turned) FillPages(true);
         }
     }
     private WinPreviewSelection? marked;
@@ -63,17 +63,12 @@ public sealed partial class PreviewWindow : Window
         get => marked;
         set
         {
-            bool blocked = selectionBlocked;
-            selectionBlocked = false;
             bool changed = marked?.Id != value?.Id;
             marked = value;
-            FillPages(changed || blocked);
-            if (blocked)
-            {
-                if (selectionNotice is not null && Notice.Message == selectionNotice) Notice.IsOpen = false;
-                selectionNotice = null;
-                UpdateActions();
-            }
+            FillPages(changed);
+            if (selectionNotice is not null && Notice.Message == selectionNotice) Notice.IsOpen = false;
+            selectionNotice = null;
+            UpdateActions();
         }
     }
     private WinPreviewPoint? selectionOrigin;
@@ -119,17 +114,16 @@ public sealed partial class PreviewWindow : Window
         forwardButton = Button("preview-forward", Symbol.Forward, () => MoveHistory(forward, back));
         indicator = Button("preview-go-to-page", Symbol.Page, () => _ = GoToPage());
         findButton = Button("preview-find", Symbol.Find, () => ShowFind());
-        linkReference = Button(null, Symbol.Link, () => _ = RunAction("link-reference"));
-        AutomationProperties.SetAutomationId(linkReference, "PreviewLink");
+        Button("preview-go-to-page", Symbol.Page, () => _ = GoToPage(), secondary: true);
+        linkButton = Button("preview-link", Symbol.Link, () => _ = RunAction("link-reference"), secondary: true);
+        AutomationProperties.SetAutomationId(linkButton, "PreviewLink");
         AddPages();
-        cite = Button("preview-cite", Symbol.Add, () => _ = RunAction("cite"));
         print = Button("preview-print", Symbol.Print, () => _ = Print(), secondary: true);
         share = Button("preview-share", Symbol.Share, () => _ = Share());
         share.DynamicOverflowOrder = 1;
         backButton.DynamicOverflowOrder = forwardButton.DynamicOverflowOrder = 2;
         sidebar.DynamicOverflowOrder = indicator.DynamicOverflowOrder = 3;
-        findButton.DynamicOverflowOrder = linkReference.DynamicOverflowOrder = 3;
-        cite.DynamicOverflowOrder = CiteOverflowOrder;
+        findButton.DynamicOverflowOrder = 3;
         original = Button("preview-open-original", Symbol.OpenFile, () => _ = RunAction("open"), secondary: true);
         zotero = Button("reader-open-in-zotero", Symbol.Link, () => _ = RunAction("zotero"), secondary: true);
         Button("preview-page-text", Symbol.Page, () => _ = RunAction("read-page"), secondary: true);
@@ -147,7 +141,13 @@ public sealed partial class PreviewWindow : Window
         AutomationProperties.SetName(NextMatch, Word("reader-next-match"));
         AutomationProperties.SetName(CloseFind, Word("reader-close-find"));
         AutomationProperties.SetName(SidebarMode, Word("preview-sidebar"));
-        SidebarMode.ItemsSource = new[] { Word("preview-contents"), Word("reader-thumbnails"), Word("preview-matches") };
+        SidebarMode.Items.Add(Word("preview-contents"));
+        SidebarMode.Items.Add(Word("reader-thumbnails"));
+        Inferred.Text = Word("preview-inferred");
+        Layout.SizeChanged += (_, args) =>
+        {
+            if (args.NewSize.Width < 650) Sidebar.Visibility = Visibility.Collapsed;
+        };
         SidebarMode.SelectedIndex = 0;
 
         Layout.Loaded += (_, _) =>
@@ -168,18 +168,9 @@ public sealed partial class PreviewWindow : Window
         stopWatchingContrast = HighContrastEvents.Subscribe(
             () => accessibility.HighContrastChanged += ContrastChanged,
             () => accessibility.HighContrastChanged -= ContrastChanged);
-        Activated += async (_, args) =>
+        Activated += (_, args) =>
         {
-            if (args.WindowActivationState == WindowActivationState.Deactivated || document is not { } opened)
-                return;
-            try
-            {
-                var current = await engine.Page(opened.Doc, place.Page, lifetime.Token);
-                if (document == opened && !lifetime.IsCancellationRequested)
-                    cite.Label = current.CiteLabel;
-            }
-            catch (OperationCanceledException) { }
-            catch (Exception error) when (PickerWindow.IsEngineError(error)) { }
+            if (args.WindowActivationState != WindowActivationState.Deactivated) RefreshCitation(keepingText: true);
         };
         Closed += (_, _) => CloseDocument();
         UpdateActions();
@@ -228,6 +219,8 @@ public sealed partial class PreviewWindow : Window
                 return;
             }
             document = opened;
+            announcedPage = 0;
+            announcedCitation = null;
             savedMarks = [];
             outline = null;
             ShowReference(opened);
@@ -235,7 +228,7 @@ public sealed partial class PreviewWindow : Window
             if (transferred is null && registerDocument?.Invoke(this, opened) == false)
                 return;
             EmptyState.Visibility = Visibility.Collapsed;
-            selectionTurn++;
+            selectionRead.Clear();
             selection = null;
             CancelDrag();
             back.Clear();
@@ -471,13 +464,14 @@ public sealed partial class PreviewWindow : Window
     private void ShowReference(WinPreviewDoc opened)
     {
         ReferenceTitle.Text = opened.Title;
-        ReferenceByline.Text = string.Join(" · ", new[] { opened.Authors, opened.Year }.Where(s => !string.IsNullOrWhiteSpace(s)));
-        ReferenceByline.Visibility = ReferenceByline.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ReferenceAuthors.Text = opened.Authors ?? "";
+        ReferenceYear.Text = opened.Year is null ? "" : (ReferenceAuthors.Text.Length == 0 ? "" : "· ") + opened.Year;
+        ReferenceByline.Visibility = ReferenceAuthors.Text.Length + ReferenceYear.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetName(Viewport, opened.Title);
         UpdateActions();
     }
 
-    private bool CanCite => document?.CiteEnabled == true && !selectionBlocked;
+    private bool CanCite => document?.CiteEnabled == true && !selectionRead.Blocked;
 
     private void UpdateActions()
     {
@@ -487,14 +481,17 @@ public sealed partial class PreviewWindow : Window
         findButton.IsEnabled = document is not null;
         backButton.IsEnabled = back.Count > 0;
         forwardButton.IsEnabled = forward.Count > 0;
-        cite.IsEnabled = citeThrough.IsEnabled = pages.IsEnabled = since.IsEnabled = CanCite;
-        linkReference.Visibility = document?.LinkLabel is null ? Visibility.Collapsed : Visibility.Visible;
+        indicator.Visibility = document is { Pages: > 1 } ? Visibility.Visible : Visibility.Collapsed;
+        Footer.Visibility = document is null ? Visibility.Collapsed : Visibility.Visible;
+        CiteButton.IsEnabled = CanCite && (document?.LinkLabel is not null || citationRevision is not null);
+        citeThrough.IsEnabled = pages.IsEnabled = since.IsEnabled = CanCite;
+        linkButton.Visibility = document?.LinkLabel is null ? Visibility.Collapsed : Visibility.Visible;
         if (document?.LinkLabel is { } label)
         {
-            linkReference.Label = label;
-            AutomationProperties.SetName(linkReference, label);
+            linkButton.Label = label;
+            AutomationProperties.SetName(linkButton, label);
         }
-        share.IsEnabled = page is not null && !selectionBlocked;
+        share.IsEnabled = page is not null && !selectionRead.Blocked;
         print.IsEnabled = document is { Pages: > 0 } && !printing;
         original.IsEnabled = page is not null;
         zotero.Visibility = document?.Zotero == true ? Visibility.Visible : Visibility.Collapsed;
@@ -513,7 +510,10 @@ public sealed partial class PreviewWindow : Window
         {
             back.Add(place);
             forward.Clear();
-            selectionTurn++;
+        }
+        if (move && where != place)
+        {
+            selectionRead.Clear();
             selection = null;
             CancelDrag();
         }
@@ -572,12 +572,20 @@ public sealed partial class PreviewWindow : Window
         }
     }
 
+    private uint announcedPage;
+
     private void UpdateIndicator(string label)
     {
-        indicator.Label = label;
-        AutomationProperties.SetName(indicator, label);
+        var args = new[] { ("index", Number(place.Page)), ("count", Number(document?.Pages ?? 0)) };
+        indicator.Label = Phrase("preview-find-count", args);
+        AutomationProperties.SetName(indicator, Phrase("reader-page-of", args));
+        ToolTipService.SetToolTip(indicator, label);
         AutomationProperties.SetLiveSetting(indicator, AutomationLiveSetting.Polite);
-        FrameworkElementAutomationPeer.FromElement(indicator)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        if (announcedPage != place.Page)
+        {
+            announcedPage = place.Page;
+            FrameworkElementAutomationPeer.FromElement(indicator)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }
     }
 
     private void SetVertical(WinPreviewPlace where)
@@ -635,6 +643,7 @@ public sealed partial class PreviewWindow : Window
 
     private void ViewportResized(object sender, SizeChangedEventArgs args)
     {
+        FitCitation();
         if (zoom.FitsWidth)
             FitWidth();
         if (!navigating)

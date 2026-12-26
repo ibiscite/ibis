@@ -699,6 +699,10 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 self?.store.refreshAfterPreviewCitation()
                 self?.panel.focusSearch()
             })
+        if fromPicker {
+            reader.pickerUpdates = store.$state.map { $0?.revision }.removeDuplicates().dropFirst()
+                .sink { [weak reader] _ in reader?.refreshCitation() }
+        }
         let preview = PreviewWindow(reader: reader) { [weak self] in
             self?.previewWindows.removeValue(forKey: identifier)
             self?.restoreAccessoryWhenPossible()
@@ -801,6 +805,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         libraries.read(saved)
         store.applySettings(saved)
         menuState.appliedSettings(saved)
+        for preview in previewWindows.values { preview.reader.refreshCitation() }
         statusMenu.update()
         settingsWindow?.settingsChanged(saved)
         welcomeWindow?.settingsChanged(saved)

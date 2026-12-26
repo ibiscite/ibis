@@ -285,6 +285,8 @@ pub struct PreviewOutline {
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "PreviewWireHits")]
 pub struct PreviewHits {
+    /// Why this part of the search could not inspect every page.
+    pub incomplete: Option<String>,
     pub hits: Vec<PreviewHit>,
     pub searched_pages: u32,
     /// Pages left out of the search, even when there are matches.
@@ -456,6 +458,12 @@ pub enum PreviewReply {
     },
     Selection {
         value: PreviewSelection,
+    },
+    /// Also returned instead of delivery when the visible proposal has changed.
+    Citation {
+        label: String,
+        revision: String,
+        text: String,
     },
     Effect {
         value: PreviewEffect,

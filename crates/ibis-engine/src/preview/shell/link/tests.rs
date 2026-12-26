@@ -725,7 +725,10 @@ fn an_answer_sends_every_page_whose_number_it_changed() {
     view.cited(made, &mut f.context());
     changed(&mut view);
     let through = |view: &View| [1, 2, 3].map(|page| view.served[&page].through.clone());
-    assert_eq!(through(&view), [None, Some("51–52".to_owned()), None]);
+    assert_eq!(
+        through(&view),
+        [None, Some(word("preview-cite-range", &[("label", "51–52")])), None]
+    );
 }
 
 #[test]

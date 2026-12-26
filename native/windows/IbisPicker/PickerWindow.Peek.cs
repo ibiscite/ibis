@@ -26,6 +26,8 @@ public sealed partial class PickerWindow
     private string? peekError;
     private PreviewWireRecovery? peekRecovery;
     private WinPreviewPage? peekPage;
+    private PreviewWireReplyCitation? peekCitation;
+    private string? peekCorrection;
     private Button? peekShowButton;
     private PickerPeek? peekDetails;
     private WinPreviewDoc? peekDocument;
@@ -112,6 +114,8 @@ public sealed partial class PickerWindow
         peekDocument = null;
         peekImage = null;
         peekPage = null;
+        peekCitation = null;
+        peekCorrection = null;
         peekError = null;
         peekRecovery = null;
         peekRetry = false;
@@ -150,8 +154,18 @@ public sealed partial class PickerWindow
             peekPage = physical == 1 ? ready.First : null;
             ShowPeek(row, peekDetails);
             var info = peekPage ?? await preview.Page(ready.Doc, physical, token);
-            var scale = PreviewWindow.ThumbnailScale(info, 250, 310, Layout.XamlRoot?.RasterizationScale ?? 1);
-            var image = await preview.Tile(ready.Doc, info.Page, scale, null, token);
+            var citation = await preview.ActionReply(ready.Doc, "cite", physical,
+                null, null, token, preview: true);
+            if (!CurrentPeek(request) || token.IsCancellationRequested) return;
+            peekCitation = citation as PreviewWireReplyCitation;
+            if (citation is PreviewWireReplyEffect { Value: PreviewWireEffectPage problem })
+                peekCorrection = problem.Problem;
+            ImageSource? image = null;
+            if (ready.Anchor.Hit?.Sentence is null && peekDetails?.Sentence is null)
+            {
+                var scale = PreviewWindow.ThumbnailScale(info, 250, 310, Layout.XamlRoot?.RasterizationScale ?? 1);
+                image = await preview.Tile(ready.Doc, info.Page, scale, null, token);
+            }
             if (!CurrentPeek(request) || token.IsCancellationRequested)
                 return;
             peekPage = info;
@@ -189,11 +203,23 @@ public sealed partial class PickerWindow
         if (shown is null || !CurrentPeek(shown) || engine is not { } origin ||
             peekEngine is not { } preview || peekDocument is not { } opened)
             return;
+        if (action == "cite" && peekCitation is null)
+        {
+            OpenPreviewFor(item, asksPage: true, handoff: opened.Anchor, peek: shown.Revision);
+            return;
+        }
         try
         {
-            var effect = await preview.Act(opened.Doc, action, physical, null, null, closing.Token);
-            if (!CurrentPeek(shown))
+            var reply = await preview.ActionReply(opened.Doc, action, physical, null, null, closing.Token,
+                revision: action == "cite" ? peekCitation?.Revision : null);
+            if (!CurrentPeek(shown)) return;
+            if (reply is PreviewWireReplyCitation changed)
+            {
+                peekCitation = changed;
+                if (shownState?.Screen.PeekTarget is { } updated) ShowPeek(updated, peekDetails);
                 return;
+            }
+            if (reply is not PreviewWireReplyEffect { Value: var effect }) return;
             switch (effect)
             {
                 case PreviewWireEffectNone when action == "zotero":
@@ -350,8 +376,9 @@ public sealed partial class PickerWindow
             }
             thumbnail.Click += (_, _) => OpenPreviewFromPeek(row.Id, shown, anchor);
             AutomationProperties.SetName(thumbnail, openLabel);
-            stack.Children.Add(thumbnail);
-            var caption = new TextBlock { Text = peekPage?.Short ?? " ", FlowDirection = FlowDirection.LeftToRight };
+            if (rendered?.Sentence is null && anchor?.Hit?.Sentence is null)
+                stack.Children.Add(thumbnail);
+            var caption = new TextBlock { Text = peekCitation?.Text ?? peekCorrection ?? "", TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
             ToolTipService.SetToolTip(caption, peekPage?.Indicator);
             stack.Children.Add(caption);
             if (anchor?.Quote is { Length: > 0 } quote)
@@ -384,7 +411,8 @@ public sealed partial class PickerWindow
             {
                 var button = new Button
                 {
-                    IsEnabled = peekImage is not null, Content = SettingsDeclaration.Text(label),
+                    IsEnabled = peekPage is not null,
+                    Content = action == "cite" ? peekCitation?.Label ?? peekPage?.CiteLabel : SettingsDeclaration.Text(label),
                     HorizontalAlignment = HorizontalAlignment.Stretch,
                 };
                 button.Click += async (_, _) => await ActOnPeek(row.Id, shown, number, action);

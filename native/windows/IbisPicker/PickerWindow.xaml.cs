@@ -1147,6 +1147,8 @@ public sealed partial class PickerWindow : Window
         bool noticeOpened = false;
         if (IsCurrent(source, input))
         {
+            if (shownState?.Revision != state.Revision)
+                foreach (var reader in previewWindows) reader.PickerChanged();
             shownState = state;
             shownInputRevision = input;
             applying = true;
@@ -1500,6 +1502,7 @@ public sealed partial class PickerWindow : Window
     private void ResetPickerState()
     {
         shownState = null;
+        foreach (var reader in previewWindows) reader.PickerChanged();
         SetMode(PickerMode.Results);
         ClosePeek();
         catalog = null;

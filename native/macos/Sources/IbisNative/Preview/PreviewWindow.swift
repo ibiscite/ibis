@@ -1,5 +1,6 @@
 import AppKit
 import CIbisNative
+import Combine
 import PDFKit
 import SwiftUI
 
@@ -18,8 +19,10 @@ final class PreviewReader: ObservableObject {
     @Published private(set) var pageInfo: [Int: PreviewPageInfo] = [:] { didSet { fillPages() } }
     @Published private(set) var current = PreviewPlace(page: 1) {
         didSet {
-            if current.page != oldValue.page { stopReading() }
-            fillPages(again: current.page != oldValue.page)
+            if current.page != oldValue.page {
+                stopReading()
+                fillPages(again: true)
+            }
         }
     }
     @Published private(set) var jump: PreviewCanvasJump?
@@ -33,7 +36,25 @@ final class PreviewReader: ObservableObject {
         didSet { fillPages(again: selection?.id != oldValue?.id) }
     }
     /// The page field beside Cite. What a person types stays until the page or the selection changes.
-    @Published var pages = ""
+    @Published var pages = "" {
+        didSet {
+            if oldValue != pages {
+                if !fillingPages { editedPages = true }
+                refreshCitation()
+            }
+        }
+    }
+    @Published private(set) var citation: String?
+    @Published private(set) var correction: String?
+    @Published private(set) var formatting = false
+    @Published private(set) var copied = false
+    private var revision: String?
+    var pickerUpdates: AnyCancellable?
+    private var citationTask: Task<Void, Never>?
+    private var feedbackTask: Task<Void, Never>?
+    private var announcedCitation: String?
+    private var fillingPages = false
+    private var editedPages = false
     /// Nil until the page has loaded.
     private var filledPages: String?
     /// Goes up when Cite needs something typed there.
@@ -72,6 +93,7 @@ final class PreviewReader: ObservableObject {
     var sharing = FileSharingPicker()
     private var searchTask: Task<Void, Never>?
     private var outlineTask: Task<Void, Never>?
+    private var pageTask: Task<Void, Never>?
     private var placeTask: Task<Void, Never>?
     private var selectTask: Task<Void, Never>?
     /// Counts what was selected or cleared, so an action keeps to the passage it was pressed for.
@@ -116,6 +138,7 @@ final class PreviewReader: ObservableObject {
 
     var isReady: Bool { document != nil }
     var canCite: Bool { document?.citeEnabled == true && !selectionBlocked }
+    var canSubmit: Bool { canCite && (revision != nil || document?.reference == nil) }
     var canRetry: Bool { openFailure?.retry == true }
     var marks: [Int: [PreviewCanvasMark]] {
         var result = Dictionary(grouping: matches, by: { Int($0.place.page) })
@@ -200,6 +223,7 @@ final class PreviewReader: ObservableObject {
         searchTask?.cancel()
         pageLookupTask?.cancel()
         outlineTask?.cancel()
+        pageTask?.cancel()
         placeTask?.cancel()
         selectTask?.cancel()
         stopReading()
@@ -207,6 +231,9 @@ final class PreviewReader: ObservableObject {
         actTask = nil
         restoreTask?.cancel()
         marksTask?.cancel()
+        citationTask?.cancel()
+        pickerUpdates = nil
+        feedbackTask?.cancel()
         linking?.cancel()
         linking = nil
         if let document {
@@ -222,11 +249,19 @@ final class PreviewReader: ObservableObject {
 
     func setDocument(_ document: PreviewDocumentInfo, compact: Bool) {
         setSelection(nil)
+        compactOpening = compact
         self.document = document
         current = document.openAt
         citeLabel = document.first?.citeLabel
         if let first = document.first { pageInfo[first.page] = first }
         if !compact { move(to: document.openAt, rememberFrom: false) }
+        if compact, pageInfo[current.page] == nil, request.peek != nil {
+            let number = current.page
+            pageTask = Task { [weak self] in
+                _ = try? await self?.page(number, in: document.doc)
+            }
+        }
+        refreshCitation()
     }
 
     func needsDocument(_ incoming: PreviewDocumentInfo, fromPicker: Bool) -> Bool {
@@ -281,7 +316,7 @@ final class PreviewReader: ObservableObject {
         let value = try await client.page(number, in: doc)
         try Task.checkCancellation()
         if document?.doc == doc {
-            if citeLabel != value.citeLabel { citeLabel = value.citeLabel }
+            if revision == nil, citeLabel != value.citeLabel { citeLabel = value.citeLabel }
             if pageInfo[number] != value { pageInfo[number] = value }
         }
         return value.canvas
@@ -325,12 +360,19 @@ final class PreviewReader: ObservableObject {
     func remember(_ point: PreviewCanvasPoint) {
         let place = PreviewPlace(point)
         guard let document, current != place else { return }
+        if current.page != place.page {
+            pageTask?.cancel()
+            if pageInfo[place.page] == nil {
+                pageTask = Task { [weak self] in
+                    _ = try? await self?.page(place.page, in: document.doc)
+                }
+            }
+        }
         current = place
         placeTask?.cancel()
-        placeTask = Task { [weak self, client] in
-            if self?.pageInfo[place.page] == nil {
-                _ = try? await self?.page(place.page, in: document.doc)
-            }
+        placeTask = Task { [client] in
+            try? await Task.sleep(for: .milliseconds(180))
+            guard !Task.isCancelled else { return }
             try? await client.remember(place, in: document.doc)
         }
     }
@@ -369,7 +411,11 @@ final class PreviewReader: ObservableObject {
         matches = []
         currentMatch = nil
         let value = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let document, !value.isEmpty else { searching = false; return }
+        guard let document, !value.isEmpty else {
+            searching = false
+            if sidebar == .matches { sidebar = outline.isEmpty ? .pages : .contents }
+            return
+        }
         searching = true
         searchTask = Task { [weak self, client] in
             do {
@@ -379,17 +425,23 @@ final class PreviewReader: ObservableObject {
                     let result = try await client.find(value, from: from, in: document.doc)
                     try Task.checkCancellation()
                     guard let self, self.document?.doc == document.doc else { return }
+                    let hadSeveral = self.matches.count > 1
                     self.matches.append(contentsOf: result.hits)
-                    self.searchNotice = result.notice
+                    self.searchNotice = result.notice ?? result.incomplete ?? self.searchNotice
+                    if !hadSeveral, self.matches.count > 1, self.showFind { self.sidebar = .matches }
                     if self.jumpsToMatch, !self.matches.isEmpty { self.chooseMatch(0) }
                     if result.done || result.searchedPages <= from { break }
                     from = result.searchedPages
                 } while !Task.isCancelled
-                if !Task.isCancelled { self?.searching = false }
+                if !Task.isCancelled, let self {
+                    self.searching = false
+                    self.announce(self.matchLabel)
+                }
             } catch {
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
                 searchFailure = previewError(error)
                 searching = false
+                announce(matchLabel)
             }
         }
     }
@@ -407,7 +459,7 @@ final class PreviewReader: ObservableObject {
     var matchLabel: String {
         let count = Self.matchCount(total: matches.count, index: currentMatch, searching: searching,
                                     failed: searchFailure != nil, empty: query.isEmpty, word: word)
-        guard let searchNotice else { return count }
+        guard searchFailure == nil, let searchNotice else { return count }
         return matches.isEmpty ? searchNotice : count + " · " + searchNotice
     }
 
@@ -451,11 +503,7 @@ final class PreviewReader: ObservableObject {
         guard matches.indices.contains(index) else { return }
         currentMatch = index
         move(to: PreviewPlace(matches[index].place))
-        if let window {
-            let count = matchLabel
-            NSAccessibility.post(element: window, notification: .announcementRequested,
-                userInfo: [.announcement: count, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
-        }
+        if !searching { announce(matchLabel) }
     }
 
     func stepMatch(_ direction: Int) {
@@ -479,6 +527,9 @@ final class PreviewReader: ObservableObject {
                 self.selectTask = nil
                 self.selectionBlocked = false
                 self.selection = reply
+                if reply?.text.isEmpty == false, let summary = self.words["reader-selection"] {
+                    self.announce(summary)
+                }
             } catch {
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
                 self.selectTask = nil
@@ -500,6 +551,7 @@ final class PreviewReader: ObservableObject {
         guard document?.doc == doc else { return false }
         if case .linked = reply {
             document?.applyLink(reply, in: doc)
+            refreshCitation()
             return true
         }
         guard case .link(let dialog) = reply, dialog.doc == doc.id else { return false }
@@ -518,6 +570,7 @@ final class PreviewReader: ObservableObject {
 
     /// Goes on with the citation that asked for the link, once the sheet closed.
     func linkClosed() {
+        refreshCitation()
         guard resumesAfterLink else { return }
         resumesAfterLink = false
         act(.resume)
@@ -532,6 +585,7 @@ final class PreviewReader: ObservableObject {
 
     func allows(_ command: PreviewWireCommand) -> Bool {
         guard isReady, !command.cites || canCite else { return false }
+        if command.action == .share && selectionBlocked && selectTask == nil { return false }
         return switch command.needs {
         case .page, .zotero: true
         case .selection: selection != nil
@@ -561,8 +615,79 @@ final class PreviewReader: ObservableObject {
 
     private func fillPages(again: Bool = false) {
         let known = selectionBlocked ? nil : selection?.pages ?? pageInfo[current.page].map { $0.label ?? "" }
-        if selectionBlocked || again || pages == (filledPages ?? "") { pages = known ?? "" }
+        if selectionBlocked || again { editedPages = false }
+        let changed = selectionBlocked || again || known != filledPages
         filledPages = known
+        if !editedPages, pages != (known ?? "") {
+            fillingPages = true
+            pages = known ?? ""
+            fillingPages = false
+        }
+        else if changed { refreshCitation() }
+    }
+
+    var field: PreviewWirePageField? {
+        compactOpening ? nil : PreviewWirePageField(filled: editedPages ? "" : filledPages, text: pages)
+    }
+
+    func refreshCitation(keepingText: Bool = false) {
+        citationTask?.cancel()
+        citationTask = nil
+        revision = nil
+        if let correction, status == correction { status = nil }
+        correction = nil
+        if !keepingText { citation = nil }
+        formatting = false
+        guard let document, document.reference != nil, !selectionBlocked, selectTask == nil,
+              filledPages != nil || !pages.isEmpty else { return }
+        let page = current.page
+        let selected = selection?.id
+        let input = field
+        citationTask = Task { [weak self, client] in
+            let progress = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(250))
+                if !Task.isCancelled { self?.formatting = true }
+            }
+            defer {
+                progress.cancel()
+                if !Task.isCancelled { self?.formatting = false }
+            }
+            do {
+                try await Task.sleep(for: .milliseconds(80))
+                let reply = try await client.act(.cite, page: page, field: input, selection: selected,
+                                                 preview: true, in: document.doc)
+                guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
+                if case .effect(_, _, .page(let problem)) = reply {
+                    self.citation = nil
+                    self.correction = problem
+                    if let input, input.text != input.filled { self.askPages(problem) }
+                } else {
+                    self.showCitation(reply)
+                }
+            } catch {
+                if !Task.isCancelled {
+                    self?.citation = nil
+                    self?.correction = previewError(error)
+                }
+            }
+        }
+    }
+
+    private func showCitation(_ reply: PreviewWireReply) {
+        guard case .citation(let label, let revision, let text) = reply else { return }
+        citeLabel = label
+        self.revision = revision
+        citation = text
+        if announcedCitation != text {
+            announcedCitation = text
+            announce(text)
+        }
+    }
+
+    private func announce(_ text: String) {
+        guard !text.isEmpty, !compactOpening, let window, window.isKeyWindow else { return }
+        NSAccessibility.post(element: window, notification: .announcementRequested,
+            userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
     }
 
     private func askPages(_ problem: String) {
@@ -575,13 +700,13 @@ final class PreviewReader: ObservableObject {
 
     func cite() { act(.cite, withSelection: true) }
 
-    /// `asShown` cites the pages on a button, whatever the field says.
     private func stopReading() {
         readTask?.cancel()
         readTask = nil
         if status == word("reading") { status = nil }
     }
 
+    /// `asShown` cites the pages on a button, whatever the field says.
     func act(_ action: PreviewAction, withSelection: Bool = false, asShown: Bool = false) {
         guard let document, actTask == nil, linking == nil else { return }
         // Pressed while the passage is read, an action on it waits. One that was refused never becomes the page or the PDF.
@@ -597,18 +722,43 @@ final class PreviewReader: ObservableObject {
             do {
                 let settled = withSelection ? await self?.selectionSettled(turn) : true
                 guard !Task.isCancelled, let shown = self, shown.document?.doc == document.doc else { return }
-                guard settled == true else { throw CocoaError(.fileReadUnknown) }
-                // Quick Look has no page field.
-                let field = shown.compactOpening || asShown ? nil
-                    : PreviewWirePageField(filled: shown.filledPages, text: shown.pages)
+                guard settled == true else {
+                    shown.actTask = nil
+                    if turn == shown.selectionTurn && shown.selectionBlocked { return }
+                    throw CocoaError(.fileReadUnknown)
+                }
+                let primary = action == .cite && document.reference != nil
+                if primary {
+                    if shown.pageInfo[page] == nil { await shown.pageTask?.value }
+                    let input = shown.field
+                    await shown.citationTask?.value
+                    guard !Task.isCancelled, turn == shown.selectionTurn, page == shown.current.page,
+                          input == shown.field, shown.document?.doc == document.doc else {
+                        shown.actTask = nil
+                        return
+                    }
+                    if shown.revision == nil, let problem = shown.correction {
+                        shown.actTask = nil
+                        if let open = shown.asksInWindow { open() }
+                        else if shown.status != problem { shown.askPages(problem) }
+                        return
+                    }
+                    guard shown.revision != nil else { shown.actTask = nil; return }
+                }
+                let field = asShown ? nil : shown.field
                 let reply = try await client.act(action, page: page, field: field,
-                                                 selection: withSelection ? shown.selection?.id : nil, in: document.doc)
+                    selection: withSelection ? shown.selection?.id : nil,
+                    revision: primary ? shown.revision : nil, in: document.doc)
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
                 if action == .readPage {
                     self.readTask = nil
                     if self.status == self.word("reading") { self.status = nil }
                 } else {
                     self.actTask = nil
+                }
+                if case .citation = reply {
+                    self.refreshCitation()
+                    return
                 }
                 if self.handleLink(reply, in: document.doc) { return }
                 guard case .effect(let relabeled, let selected, let effect) = reply else { throw CocoaError(.fileReadCorruptFile) }
@@ -622,11 +772,14 @@ final class PreviewReader: ObservableObject {
                     if let asksInWindow = self.asksInWindow { asksInWindow() } else { self.askPages(problem) }
                 } else {
                     await self.perform(effect)
+                    if case .added = effect { self.refreshCitation() }
                 }
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 if action == .readPage { self.readTask = nil } else { self.actTask = nil }
-                self.status = previewError(error)
+                let message = previewError(error)
+                self.status = message
+                self.announce(message)
             }
         }
         if action == .readPage { readTask = task } else { actTask = task }
@@ -676,7 +829,16 @@ final class PreviewReader: ObservableObject {
             let copied = withUtf8(text) { text in withUtf8(html) { html in withUtf8(rtf) { rtf in
                 ibis_native_write(token, text, html, rtf, false, false) != 0
             } } }
-            if copied { status = notice ?? word("copied") }
+            if copied {
+                status = notice
+                self.copied = true
+                feedbackTask?.cancel()
+                feedbackTask = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(1.5))
+                    if !Task.isCancelled { self?.copied = false }
+                }
+                announce(notice ?? word("copied"))
+            }
         case .added(let notice):
             if connectedPicker() { citeAdded() }
             status = notice
@@ -728,6 +890,7 @@ final class PreviewReader: ObservableObject {
     func handle(_ event: NSEvent) -> Bool {
         if (window?.firstResponder as? NSTextInputClient)?.hasMarkedText() == true { return false }
         let modifiers = event.modifierFlags.intersection([.option, .shift, .command, .control])
+        if modifiers == .command, event.keyCode == 36 || event.keyCode == 76 { return true }
         if showFind, !showGo, (event.keyCode == 36 || event.keyCode == 76),
            let findField, (window?.firstResponder as? NSTextView)?.delegate === findField,
            modifiers.isEmpty || modifiers == .shift {
@@ -735,8 +898,9 @@ final class PreviewReader: ObservableObject {
             return true
         }
         if event.keyCode == 53, modifiers.isEmpty {
-            if showFind { closeFind(); return true }
             if showGo { showGo = false; return true }
+            if showFind { closeFind(); return true }
+            if selection != nil { setSelection(nil); return true }
             return false
         }
         if modifiers == .command, event.shortcutCharacter?.lowercased() == "c",
@@ -766,7 +930,7 @@ final class PreviewReader: ObservableObject {
         case "zoom-out": changeZoom(1 / 1.2)
         case "zoom-reset": zoom = .fitWidth
         // A field keeps its own Return, and one held press cites once.
-        case "cite-page" where !(window?.firstResponder is NSTextView) && canCite:
+        case "cite-page" where window?.firstResponder === pagesView && canCite:
             if !event.isARepeat { cite() }
         case "cite-through-page" where canCite:
             if !event.isARepeat { act(.citeThrough) }
@@ -816,6 +980,7 @@ final class PreviewWindow: NSWindowController, NSWindowDelegate {
         window.reader = reader
         window.keepSize(showing: Self.content(reader))
         window.toolbarStyle = .unified
+        window.titleVisibility = .hidden
         window.contentMinSize = NSSize(width: 580, height: 400)
         window.isReleasedWhenClosed = false
         super.init(window: window)
@@ -870,11 +1035,7 @@ final class PreviewWindow: NSWindowController, NSWindowDelegate {
 
     func windowDidBecomeKey(_ notification: Notification) {
         // The picker can close or reopen while the same page stays on screen.
-        guard let doc = reader.document?.doc else { return }
-        Task { [weak reader] in
-            guard let reader else { return }
-            _ = try? await reader.page(reader.current.page, in: doc)
-        }
+        reader.refreshCitation(keepingText: true)
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -885,6 +1046,7 @@ final class PreviewWindow: NSWindowController, NSWindowDelegate {
 
 private struct PreviewRoot: View {
     @ObservedObject var reader: PreviewReader
+    @State private var detailWidth: CGFloat = 0
 
     var body: some View {
         NavigationSplitView(columnVisibility: $reader.columns) {
@@ -899,8 +1061,8 @@ private struct PreviewRoot: View {
                 detail
                 if reader.isReady { footer }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { detailWidth = $0 }
             .navigationTitle(reader.title)
-            .navigationSubtitle([reader.document?.authors, reader.document?.year].compactMap { $0 }.joined(separator: " · "))
         }
         .foldsSidebar($reader.columns, below: 650)
         .sheet(item: $reader.linking, onDismiss: reader.linkClosed) { state in
@@ -913,21 +1075,39 @@ private struct PreviewRoot: View {
                 Button(reader.word("forward"), systemImage: "chevron.forward") { reader.history(next: true) }
                     .disabled(reader.forward.isEmpty)
             }
+            ToolbarItem(placement: .principal) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(reader.title).font(.headline)
+                    if detailWidth >= 500, !byline.isEmpty {
+                        HStack(spacing: 4) {
+                            if let authors = reader.document?.authors { Text(authors) }
+                            if let year = reader.document?.year {
+                                Text((reader.document?.authors == nil ? "" : "· ") + year).fixedSize()
+                            }
+                        }
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .lineLimit(1).help(byline)
+            }
             if reader.isReady {
                 ToolbarItemGroup(placement: .primaryAction) {
+                    if let count = reader.document?.pages, count > 1, detailWidth >= 440 {
+                        position(count)
+                    }
                     Button(reader.word("find"), systemImage: "magnifyingglass") {
                         if reader.showFind { reader.closeFind() } else { reader.showFind = true }
                     }
+                    if detailWidth >= 650 { zoomMenu }
                     Menu {
-                        Button(reader.word("fit-width")) { reader.zoom = .fitWidth }
-                        Button(reader.word("actual-size")) { reader.zoom = .actualSize }
-                        ForEach([50, 75, 100, 125, 150, 200, 300, 400], id: \.self) { percent in
-                            Button((Double(percent) / 100).formatted(.percent)) { reader.zoom = .scale(CGFloat(percent) / 100) }
+                        if detailWidth < 500, !byline.isEmpty { Text(byline) }
+                        if let count = reader.document?.pages, count > 1, detailWidth < 440 { position(count) }
+                        Button(reader.word("go-to-page"), action: goToPage)
+                        if let label = reader.document?.linkLabel {
+                            Button(label) { reader.act(.linkReference) }
                         }
-                    } label: {
-                        Label(reader.word("zoom"), systemImage: "plus.magnifyingglass")
-                    }
-                    Menu {
+                        if detailWidth < 650 { zoomMenu }
+                        Divider()
                         ForEach(Array(reader.commands.enumerated()), id: \.offset) { index, group in
                             if index > 0 { Divider() }
                             ForEach(group, id: \.action) { command in
@@ -942,6 +1122,10 @@ private struct PreviewRoot: View {
         }
         .popover(isPresented: $reader.showGo) {
             VStack(alignment: .leading) {
+                if let page = reader.pageInfo[reader.current.page] {
+                    Text(page.indicator)
+                    if !page.description.isEmpty { Text(page.description).foregroundStyle(.secondary) }
+                }
                 TextField(reader.word("go-to-page"), text: $reader.printed).onSubmit(reader.goToPrinted)
                 Button(reader.word("go-to-page"), action: reader.goToPrinted)
                 if let found = reader.goChoices {
@@ -956,27 +1140,66 @@ private struct PreviewRoot: View {
         }
     }
 
+    private var byline: String {
+        [reader.document?.authors, reader.document?.year].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func goToPage() {
+        reader.printed = ""
+        reader.showGo = true
+    }
+
+    private func position(_ count: Int) -> some View {
+        let args = [("index", String(reader.current.page)), ("count", String(count))]
+        let spoken = args.reduce(reader.words["reader-page-of"] ?? "") { text, pair in
+            text.replacingOccurrences(of: "{" + pair.0 + "}", with: pair.1)
+        }
+        return Button(reader.word("find-count", args), action: goToPage)
+            .monospacedDigit().foregroundStyle(.secondary)
+            .accessibilityLabel(spoken).help(reader.word("go-to-page"))
+    }
+
+    private var zoomMenu: some View {
+        Menu {
+            Button(reader.word("fit-width")) { reader.zoom = .fitWidth }
+            Button(reader.word("actual-size")) { reader.zoom = .actualSize }
+            ForEach([50, 75, 100, 125, 150, 200, 300, 400], id: \.self) { percent in
+                Button((Double(percent) / 100).formatted(.percent)) { reader.zoom = .scale(CGFloat(percent) / 100) }
+            }
+        } label: {
+            Label(reader.word("zoom"), systemImage: "plus.magnifyingglass")
+        }
+    }
+
+    private var sections: some View {
+        Picker("", selection: $reader.sidebar) {
+            ForEach(PreviewReader.Sidebar.allCases, id: \.self) { section in
+                if section != .matches || reader.showFind && !reader.query.isEmpty {
+                    Text(reader.word(section.rawValue)).tag(section)
+                }
+            }
+        }
+        .labelsHidden()
+        .accessibilityLabel(reader.word("sidebar"))
+    }
+
     @ViewBuilder private var sidebar: some View {
         if let document = reader.document {
             VStack(spacing: 0) {
-                Picker("", selection: $reader.sidebar) {
-                    ForEach(PreviewReader.Sidebar.allCases, id: \.self) { section in
-                        Text(reader.word(section.rawValue)).tag(section)
-                    }
+                ViewThatFits(in: .horizontal) {
+                    sections.pickerStyle(.segmented).fixedSize()
+                    sections.pickerStyle(.menu)
                 }
-                .labelsHidden()
-                .pickerStyle(.tabs)
-                .padding(DesignTokens.gapRelated)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 16).padding(.vertical, 12)
                 ScrollViewReader { sidebar in
                     List(selection: sidebarSelection) {
                         switch reader.sidebar {
                         case .contents:
-                            if reader.outlineInferred {
-                                Text(reader.word("inferred")).foregroundStyle(.secondary)
-                                    .selectionDisabled()
-                            }
                             ForEach(Array(reader.outline.enumerated()), id: \.offset) { index, entry in
                                 Text(entry.title)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 12))
                                     .padding(.leading, CGFloat((Int(entry.level) - 1).clamped(to: 0...7)) * 9)
                                     .tag(index)
                             }
@@ -987,11 +1210,15 @@ private struct PreviewRoot: View {
                             }
                         case .matches:
                             ForEach(Array(reader.matches.enumerated()), id: \.offset) { index, hit in
-                                Text(hit.snippet).tag(index)
+                                Text(hit.snippet).fixedSize(horizontal: false, vertical: true).tag(index)
                             }
                         }
                     }
-                    .listStyle(.sidebar)
+                    .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .font(.body)
+                    .foregroundStyle(Color(nsColor: .labelColor))
+                    .environment(\.defaultMinListRowHeight, 32)
                     .onChange(of: sidebarSelection.wrappedValue, initial: true) { _, row in
                         if let row { sidebar.scrollTo(row) }
                     }
@@ -1000,6 +1227,11 @@ private struct PreviewRoot: View {
                             DispatchQueue.main.async { sidebar.scrollTo(row) }
                         }
                     }
+                }
+                if reader.sidebar == .contents, reader.outlineInferred, !reader.outline.isEmpty {
+                    Text(reader.word("inferred")).font(.footnote).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
                 }
             }
         }
@@ -1044,7 +1276,13 @@ private struct PreviewRoot: View {
                 loadText: { try await reader.client.text($0, in: document.doc) },
                 onPlace: reader.remember, onSelection: reader.setSelection,
                 onFit: { reader.fittedScale = $0 }, onZoom: { reader.zoom = $0 },
-                register: { reader.pagesView = $0 }, menu: reader.menu)
+                register: { view in
+                    reader.pagesView = view
+                    DispatchQueue.main.async {
+                        guard !reader.showFind, !reader.showGo, reader.pagesWanted == 0 else { return }
+                        view.window?.makeFirstResponder(view)
+                    }
+                }, menu: reader.menu)
                 .id(document.doc)
         } else if reader.error != nil {
             PreviewOpenFailureView(reader: reader, compact: false)
@@ -1074,61 +1312,123 @@ private struct PreviewRoot: View {
         .padding(DesignTokens.gapRelated)
     }
 
-    @State private var footerWidth: CGFloat = 0
-    @ScaledMetric private var rowWidth: CGFloat = 540
+    @ScaledMetric private var citationSize: CGFloat = 15
+    @State private var expanded = false
 
     private var footer: some View {
-        let layout = footerWidth < rowWidth ? AnyLayout(VStackLayout(alignment: .trailing))
-                                            : AnyLayout(HStackLayout())
-        return VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
-            if let status = reader.searchFailure ?? reader.status {
-                Text(status).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            layout {
-                HStack {
-                    if let page = reader.pageInfo[reader.current.page] {
-                        Button(page.indicator) { reader.printed = ""; reader.showGo = true }
-                            .monospacedDigit()
-                            .help(page.description)
-                    }
-                    if let label = reader.document?.linkLabel {
-                        Button(label) { reader.act(.linkReference) }
+        let quote = reader.word("copy-with-citation")
+        return CitationLayout(readableWidth: citationSize * 15) {
+            citation
+            Text(quote).hidden().accessibilityHidden(true)
+                .padding(.horizontal, 6)
+                .overlay(alignment: .leading) {
+                    if reader.selection?.text.isEmpty == false {
+                        Button(quote) { reader.act(.copyWithCitation, withSelection: true) }
+                            .buttonStyle(.borderless)
+                    } else if let through = reader.throughPages {
+                        Button(through) { reader.act(.citeThrough, asShown: true) }
+                            .buttonStyle(.link).help(through).accessibilityHint(reader.word("since-cited"))
                     }
                 }
-                .buttonStyle(.borderless)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                PreviewCitePages(reader: reader)
+                .lineLimit(1)
+            PreviewCitePages(reader: reader)
+        }
+        .padding(.horizontal, 16)
+        .background(.regularMaterial)
+        .overlay(alignment: .top) { Divider() }
+    }
+
+    private var citation: some View {
+        let text = reader.document?.linkLabel == nil ? reader.correction ?? reader.citation ?? "" : reader.word("unlinked")
+        let notice = reader.searchFailure ?? (reader.status == reader.correction ? nil : reader.status)
+        return HStack(spacing: 8) {
+            if reader.formatting { ProgressView().controlSize(.small) }
+            Button { expanded = true } label: {
+                Text(text.isEmpty ? " " : text).font(.system(size: citationSize)).lineLimit(1).truncationMode(.middle)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(text)
+            .popover(isPresented: $expanded) {
+                ScrollView {
+                    Text([text, notice].compactMap { $0 }.joined(separator: "\n\n"))
+                        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                    .frame(width: 360, height: 140).padding()
+            }
+            if let notice {
+                Button { expanded = true } label: {
+                    Text(notice).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .buttonStyle(.plain).help(notice)
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { footerWidth = $0 }
-        .padding(DesignTokens.gapRelated)
-        .background(.regularMaterial)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// Keep the printed page and its action together as the window resizes.
+/// Reserve the quotation button even before selection. On the smallest
+/// sheets it shares the citation row, leaving Page and Cite together.
+private struct CitationLayout: Layout {
+    let readableWidth: CGFloat
+
+    private func rows(_ width: CGFloat, _ views: Subviews) -> (size: CGSize, frames: [CGRect]) {
+        let secondary = views[1].sizeThatFits(.unspecified)
+        let controls = views[2].sizeThatFits(.unspecified)
+        let both = secondary.width + 8 + controls.width
+        let single = width >= readableWidth + 8 + both
+        let split = width < both
+        let available = max(0, width - (single ? both + 8 : split ? secondary.width + 8 : 0))
+        let text = views[0].sizeThatFits(.init(width: available, height: nil))
+        let top = max(text.height, split ? secondary.height : 0)
+        let bottom = max(controls.height, split ? 0 : secondary.height)
+        let height = single ? max(52, max(top, bottom) + 12) : max(68, top + bottom + 12)
+        let first = single ? height / 2 : (height - bottom - 4) / 2
+        let last = single ? first : (height + top + 4) / 2
+        return (CGSize(width: width, height: height), [
+            CGRect(x: 0, y: first - text.height / 2, width: available, height: text.height),
+            CGRect(x: split ? width - secondary.width : single ? width - both : 0,
+                   y: (split ? first : last) - secondary.height / 2, width: secondary.width, height: secondary.height),
+            CGRect(x: max(0, width - controls.width), y: last - controls.height / 2,
+                   width: min(width, controls.width), height: controls.height)
+        ])
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        rows(proposal.replacingUnspecifiedDimensions().width, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, frame) in zip(subviews, rows(bounds.width, subviews).frames) {
+            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                       proposal: ProposedViewSize(frame.size))
+        }
+    }
+}
+
 private struct PreviewCitePages: View {
     @ObservedObject var reader: PreviewReader
     @FocusState private var focused: Bool
 
     var body: some View {
-        HStack(spacing: DesignTokens.gapTight) {
-            if let through = reader.throughPages {
-                Button(through) { reader.act(.citeThrough, asShown: true) }
-                    .buttonStyle(.link)
-                    .help(reader.word("since-cited"))
-                    .accessibilityHint(reader.word("since-cited"))
-            }
+        HStack(spacing: 8) {
+            Text(PickerWords.text(.readerPage)).foregroundStyle(.secondary)
             TextField(PickerWords.text(.readerPrintedPage), text: $reader.pages)
                 .textFieldStyle(.roundedBorder)
                 .monospacedDigit()
-                .frame(minWidth: 72, idealWidth: 110, maxWidth: 110)
+                .frame(minWidth: 76, idealWidth: 90, maxWidth: 110)
                 .focused($focused)
+                .disabled(!reader.canCite)
                 .onSubmit { if reader.canCite { reader.cite() } }
-            Button(reader.citeLabel ?? reader.word("cite"), action: reader.cite)
-                .buttonStyle(.borderedProminent)
+            Button(action: reader.cite) {
+                let label = reader.document?.linkLabel == nil ? reader.citeLabel ?? reader.word("cite") : reader.word("cite")
+                Text(label).hidden().overlay { Text(reader.copied ? reader.word("copied") : label) }
+                    .frame(minHeight: 32)
+            }
+            .buttonStyle(.borderedProminent).controlSize(.large)
+            .disabled(!reader.canSubmit)
+            .layoutPriority(1)
         }
-        .disabled(!reader.canCite)
+        .lineLimit(1)
         .onChange(of: reader.pagesWanted, initial: true) { if reader.pagesWanted > 0 { focused = true } }
     }
 }

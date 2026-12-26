@@ -93,6 +93,7 @@ impl Home {
             self.bibliographies.borrow_mut()[slot(section)] = None;
             self.run_in(
                 HomeWork::ReviewBibliography {
+                    view: None,
                     items,
                     style: self.style(section),
                 },
@@ -184,7 +185,9 @@ impl Home {
 
     pub(super) fn export_references(self: &Rc<Self>, items: Vec<ItemRef>, export: &HomeExport) {
         let (format, style) = (export.format, self.style(self.section.get()));
+        let view = items.is_empty().then(|| self.library.listed()).flatten();
         self.save(filename(&export.file), move |destination| HomeWork::ExportReferences {
+            view,
             items,
             format,
             destination,

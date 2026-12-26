@@ -261,3 +261,40 @@ fn about(entries: &[(PickerRow, PickerDetails)], age_ms: u64, language: Language
     };
     format!("{works} · {when}")
 }
+
+#[test]
+fn reader_preview_excludes_a_highlighted_history_group_after_add() {
+    use crate::picker::tests::{session, two_books};
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let row = |query| {
+        crate::picker::tests::act(
+            &mut session(&engine, "apa"),
+            &engine,
+            serde_json::json!({"intent":"type", "query":query}),
+        )
+        .citation[0]
+            .row
+            .clone()
+    };
+    let vale = row("vale");
+    let fen = row("fen");
+    let mut group = vale.clone();
+    group.id.key = "previous group".into();
+    picker.highlight = Some(group.id.clone());
+    picker.again.push(Again {
+        row: group,
+        keep_order: true,
+        entries: vec![
+            (vale.clone(), PickerDetails::default()),
+            (fen, PickerDetails::default()),
+        ],
+    });
+    assert_eq!(picker.pending().len(), 2);
+    let (request, shown) = picker.preview_citation(&engine, &vale.id, None).unwrap();
+    picker.stage_preview(&engine, &vale.id, None).unwrap();
+    assert_eq!(request.items.len(), picker.pending().len());
+    assert_eq!(request.items.len(), 1);
+    assert!(!request.keep_order);
+    assert_eq!(shown, picker.state(&engine).screen.preview.unwrap().text);
+}

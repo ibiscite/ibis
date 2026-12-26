@@ -179,6 +179,70 @@ final class PreviewReaderTests: XCTestCase {
         XCTAssertEqual(opened.frame.size, size)
     }
 
+    @MainActor
+    func testScrollReportsTheNewCitationPageBeforeReturn() {
+        var page = 1
+        let canvas = PreviewCanvas(pageCount: 3, initialPage: .init(number: 1,
+            size: CGSize(width: 500, height: 700), accessibilityLabel: "41"), zoom: .actualSize,
+            title: "Tides", loadPage: { _ in throw CancellationError() },
+            loadTile: { _ in throw CancellationError() }, loadText: { _ in [] },
+            onPlace: { page = $0.page }, onSelection: { _ in })
+        let scroll = canvas.makeScrollView()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 550, height: 320),
+                              styleMask: [], backing: .buffered, defer: true)
+        window.contentView = scroll
+        window.layoutIfNeeded()
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 730))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        XCTAssertEqual(page, 2)
+    }
+
+    @MainActor
+    func testPeekDoesNotSendAnEmptyPageField() throws {
+        let fixture = try Fixture()
+        let reader = PreviewReader(client: PreviewClient(engine: fixture.client()),
+            request: PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("Atlas.pdf"))))
+        reader.setDocument(looseDocument(), compact: true)
+        XCTAssertNil(reader.field)
+    }
+
+    @MainActor
+    func testTheReaderShowsOneRunningHeadAndTheCitationForTheEditedPage() async throws {
+        guard ProcessInfo.processInfo.environment["IBIS_PDFIUM"] != nil else { throw XCTSkip("No PDFium here.") }
+        let fixture = try Fixture()
+        let papers = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../../fixtures/native-macos").standardizedFileURL
+        for name in ["Tidal Notebook.bib", "tidal-notebook.pdf"] {
+            try FileManager.default.copyItem(at: papers.appendingPathComponent(name),
+                                             to: fixture.root.appendingPathComponent(name))
+        }
+        try fixture.identifyDaemon()
+        let reader = PreviewReader(client: PreviewClient(engine: fixture.client()),
+            request: PreviewOpenRequest(target: .item(attachment: nil, item: .key(value: "tidal-notebook")),
+                                        libraryFile: fixture.root.appendingPathComponent("Tidal Notebook.bib").path))
+        reader.open()
+        defer { reader.close() }
+        try await eventually(observed: reader.correction) { reader.canSubmit && reader.outlineInferred }
+        XCTAssertEqual(reader.outline.map(\.title), [
+            "The Tidal Notebook", "Measuring the shoreline", "The edge of the harbour", "The last marker"
+        ])
+        XCTAssertEqual(reader.pages, "41")
+        XCTAssertTrue(try XCTUnwrap(reader.citation).contains("41"))
+        XCTAssertEqual(reader.pagesWanted, 0)
+        XCTAssertEqual(reader.field?.filled, "41")
+        reader.pages = "4"
+        reader.pages = "41"
+        XCTAssertNotEqual(reader.field?.filled, "41", "Retyping the suggested page confirms it")
+        reader.pages = "42"
+        XCTAssertFalse(reader.canSubmit)
+        reader.pages = "xii"
+        try await eventually(observed: reader.correction) { reader.citation?.contains("xii") == true }
+        reader.pages = ""
+        try await eventually(observed: reader.correction) { reader.canSubmit }
+        XCTAssertFalse(try XCTUnwrap(reader.citation).contains("xii"))
+        XCTAssertEqual(reader.pagesWanted, 0)
+    }
+
     /// Share pressed before the engine has read the passage sends the passage, never the whole PDF.
     @MainActor
     func testShareWaitsForThePassageJustSelected() async throws {

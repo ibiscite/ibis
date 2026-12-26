@@ -84,12 +84,6 @@ impl Work {
             ),
         };
         let problem = problem.map(|error| self.words.error(error));
-        let bibliography = path.clone().filter(|path| {
-            let path = Path::new(path);
-            problem.is_none()
-                && path.is_absolute()
-                && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
-        });
         let references = if problem.is_none() {
             self.engine.snapshot().ok().map(|snapshot| {
                 let count = crate::health::counts(&snapshot).values().sum();
@@ -115,10 +109,10 @@ impl Work {
             },
         };
         HomeLibraryOverview {
+            destination: self.engine.add_library(),
             name,
             kind,
             path,
-            bibliography,
             references,
             checked,
             problem,
@@ -136,8 +130,12 @@ impl Work {
         }
         let mut tools = vec![Target::CheckLibrary];
         // A change is written to the real file, so a link to it stays a link.
-        let real = |path: &String| Chosen::file(Path::new(path)).ok().map(PathBuf::from);
-        if let Some(path) = overview.bibliography.as_ref().and_then(real) {
+        if let Some(file) = overview.path.as_deref().map(Path::new)
+            && file.is_absolute()
+            && file.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib"))
+            && let Ok(real) = Chosen::file(file)
+        {
+            let path = PathBuf::from(real);
             tools.push(Target::TidyFile { path: path.clone() });
             tools.push(Target::RenameFiles { path: path.clone() });
             if self.engine.online_actions_enabled() {
@@ -170,8 +168,12 @@ impl Work {
             }
         }
         // The writer refuses a damaged file. Show its suggestions as findings.
-        let bib = bib.filter(|_| findings.is_empty());
+        let unread = findings.len();
+        let bib = bib.filter(|_| unread == 0);
         let mut notes = Vec::new();
+        if unread > 0 {
+            notes.push(self.words.counted("home-library-unread", &[("count", unread)]));
+        }
         let mut suggested: Vec<SuggestedChange> = Vec::new();
         // Read before the checks, which can take minutes: a fix is only for what
         // the entry says now.
@@ -228,13 +230,11 @@ impl Work {
             else {
                 continue;
             };
-            let name = record
-                .citation_key()
-                .ok()
-                .flatten()
-                .map(str::to_owned)
-                .or_else(|| record.summary().title)
-                .unwrap_or_default();
+            let title = record.summary().title.unwrap_or_default();
+            let name = match record.citation_key().ok().flatten() {
+                Some(key) => format!("{title} · {}: {key}", self.words.get("local-key")),
+                None => title,
+            };
             let text = format!("{name} · {}", self.words.get("reason-zotero-pdf-missing"));
             let mut finding = self.library_finding(HomeFindingKind::Link, text, None);
             finding.action = open.clone();
@@ -307,7 +307,7 @@ impl Work {
         });
         let message = self.words.counted(
             "home-library-checked",
-            &[("changes", fixes.len()), ("findings", findings.len())],
+            &[("changes", fixes.len()), ("findings", findings.len() - unread)],
         );
         let mut result = report(message, findings, None);
         if let HomeResult::Report { report } = &mut result {
@@ -410,7 +410,7 @@ use ibis_core::{
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-const SELECTION_LIMIT: usize = 1000;
+use ibis_core::syntax::MAX_CITATION_ITEMS as SELECTION_LIMIT;
 const PAGE_ROWS: usize = 300;
 
 /// A connection keeps one ordering of the library the overview opened. A page
@@ -441,9 +441,10 @@ struct Cache {
     snapshot: Arc<Snapshot>,
     /// References with a PDF on this computer, as far as the library says.
     pdfs: BTreeSet<ItemRef>,
+    twins: BTreeSet<usize>,
     /// The rows for a question, and what its list held then.
     unread: Vec<crate::UnreadPdfs>,
-    order: Option<(HomeLibraryQuery, Option<Vec<ItemRef>>, Vec<usize>)>,
+    order: Option<(HomeLibraryQuery, Option<Vec<ItemRef>>, Arc<[usize]>)>,
 }
 
 /// A PDF listed as a web address has nothing here to open.
@@ -467,7 +468,7 @@ impl Browse {
             cache,
         } = self;
         let words = Words(request.language);
-        let query = request.query;
+        let mut query = request.query;
         text(&query.query, 4096)?;
         let (snapshot, health) = match engine {
             Some(engine) => engine.snapshot_with_health()?,
@@ -486,6 +487,7 @@ impl Browse {
             });
             *cache = Some(Cache {
                 pdfs: files.collect(),
+                twins: BTreeSet::new(),
                 snapshot,
                 unread: vec![],
                 order: None,
@@ -591,7 +593,24 @@ impl Browse {
                 }
             }
             drop(among);
-            cache.order = Some((key, listed, order));
+            // Count across page boundaries, once for this filter and order.
+            cache.twins.clear();
+            let mut seen = std::collections::HashMap::new();
+            for &i in &order {
+                let r = record(i);
+                let (title, author, year) = summary(r);
+                // Only the beginning of either line is safe at the narrowest width.
+                let venue = ibis_core::model::strip_markup(field(r, "container-title"));
+                let identity = (
+                    capped(&row_title(&title, words), 32),
+                    capped(&format!("{author} {venue}"), 14),
+                    year,
+                );
+                if let Some(other) = seen.insert(identity, i) {
+                    cache.twins.extend([other, i]);
+                }
+            }
+            cache.order = Some((key, listed, order.into()));
         }
         let order = &cache.order.as_ref().ok_or(ErrorCode::Internal)?.2;
         let count = order.len();
@@ -603,14 +622,32 @@ impl Browse {
         let zotero = engine
             .as_ref()
             .filter(|_| libraries.values().any(|one| one.kind == LibraryKind::Zotero));
-        let row = |record: &Record, full: bool| {
+        let row = |i: usize, full: bool| {
+            let record = record(i);
             shown.record(record);
             let (title, author, year) = summary(record);
             let has_pdf = pdfs.contains(&record.id);
             let key = record.citation_key().ok().flatten().unwrap_or_default().to_owned();
-            let venue = field(record, "container-title").to_owned();
             let home = libraries.get(&record.id.library);
+            let show_key = cache.twins.contains(&i) && !key.is_empty();
+            let mut parts = vec![year.clone()];
+            if show_key {
+                parts.push(format!("{}: {key}", words.get("local-key")));
+            }
+            parts.push(capped(&author, 40));
+            parts.push(ibis_core::model::strip_markup(field(record, "container-title")));
+            if libraries.len() > 1
+                && query.source.is_none()
+                && let Some(home) = home
+            {
+                parts.push(home.name.clone());
+            }
             HomeLibraryRow {
+                metadata: parts
+                    .into_iter()
+                    .filter(|part| !part.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" · "),
                 can_open: has_pdf || Links::can_open(record, zotero),
                 item: record.id.clone(),
                 title: if full { title } else { row_title(&title, words) },
@@ -628,11 +665,7 @@ impl Browse {
                     vec![]
                 },
                 key,
-                venue,
-                sources: home
-                    .map(|_| record.id.library.as_str().to_owned())
-                    .into_iter()
-                    .collect(),
+                show_key,
                 has_pdf,
                 to_review: to_review.get(&record.id).cloned(),
                 can_attach: engine
@@ -641,24 +674,27 @@ impl Browse {
                 edit: home.filter(|_| full).and_then(|home| edit(home, record, zotero, words)),
             }
         };
-        let selected = query
-            .selected
-            .as_ref()
-            .and_then(|id| order.iter().map(|&i| record(i)).find(|r| &r.id == id))
-            .map(|r| row(r, true));
-        // Select All answers with every row it chose, so the list shows all that a command on them uses.
-        let (offset, page) = if all { (0, count) } else { (query.offset, PAGE_ROWS) };
-        let rows = order
-            .iter()
-            .skip(offset)
-            .take(page)
-            .map(|&i| row(record(i), false))
+        let wanted: BTreeSet<_> = request
+            .selection
+            .unwrap_or_else(|| query.selected.take().into_iter().collect())
+            .into_iter()
             .collect();
-        let selection = if all {
-            order.iter().map(|&i| record(i).id.clone()).collect()
-        } else {
-            vec![]
+        let (positions, selection): (Vec<_>, Vec<_>) = order
+            .iter()
+            .enumerate()
+            .take(if all || !wanted.is_empty() { count } else { 0 })
+            .filter_map(|(at, &i)| {
+                let id = &record(i).id;
+                (all || wanted.contains(id)).then(|| (at, id.clone()))
+            })
+            .unzip();
+        let selected = match positions.as_slice() {
+            [at] => Some(row(order[*at], true)),
+            _ => None,
         };
+        query.selected = selected.as_ref().map(|row| row.item.clone());
+        let (offset, page) = if all { (0, count) } else { (query.offset, PAGE_ROWS) };
+        let rows = order.iter().skip(offset).take(page).map(|&i| row(i, false)).collect();
         // Not connected yet is no trouble to report.
         let problem = problem.clone().filter(|_| !*reading);
         let matches = if count > 0 {
@@ -685,18 +721,64 @@ impl Browse {
             words.get("home-local-empty")
         };
         let warnings = health.entries_to_check();
+        let mut selection_label = words.with(
+            "home-library-selection",
+            &[("selected", "%n"), ("total", &count.to_string())],
+        );
         let matches = if warnings > 0 && problem.is_none() {
-            format!(
-                "{matches} · {}",
-                crate::health::entries_to_check(request.language, warnings)
-            )
+            let warning = crate::health::entries_to_check(request.language, warnings);
+            selection_label.push_str(&format!(" · {warning}"));
+            format!("{matches} · {warning}")
         } else {
             matches
         };
+        let sorts: Vec<_> = [
+            (searching, HomeLibrarySort::Relevance, "home-local-relevance"),
+            (cited, HomeLibrarySort::LastCited, "home-local-last-cited"),
+            (true, HomeLibrarySort::DateAdded, "home-local-date-added"),
+            (true, HomeLibrarySort::Title, "home-local-title"),
+            (true, HomeLibrarySort::Author, "home-local-author"),
+            (true, HomeLibrarySort::Year, "home-local-year"),
+        ]
+        .into_iter()
+        .filter(|(offered, ..)| *offered)
+        .map(|(_, sort, title)| HomeLibrarySortRow {
+            sort,
+            title: words.get(title),
+        })
+        .collect();
+        let scope = [
+            list.map(|list| list.row.title.clone()),
+            query.source.as_ref().and_then(|id| {
+                libraries
+                    .iter()
+                    .find(|(key, _)| key.as_str() == id)
+                    .map(|(_, home)| home.name.clone())
+            }),
+            query.year.clone(),
+            query.pdf.map(|pdf| {
+                words.get(if pdf == HomeLibraryPdf::With {
+                    "home-local-with-pdf"
+                } else {
+                    "home-local-without-pdf"
+                })
+            }),
+            sorts
+                .iter()
+                .find(|row| Some(row.sort) == query.sort)
+                .map(|row| words.with("home-library-by", &[("field", &row.title)])),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
         Ok(HomeLibraryView {
+            scope,
+            selection_label,
             can_add: problem.is_none() && engine.as_ref().is_some_and(|engine| engine.add_library().is_some()),
             knows_pdfs,
             can_select_all: count > 0 && within_limit,
+            limit: (!within_limit).then(|| words.counted("home-share-limit", &[("count", SELECTION_LIMIT)])),
             sort,
             query,
             rows,
@@ -710,28 +792,15 @@ impl Browse {
                 })
                 .collect(),
             selection,
+            positions,
             total: count,
-            undo: adding::offered(last),
+            undo: adding::offered(last, engine.as_ref()),
             keep_all: (list.is_some_and(|list| !list.is_cited()) && !verified.is_empty())
                 .then_some(AiAdditionDecision::KeepAll { ids: verified }),
             note: list
                 .filter(|list| !list.is_cited() && elsewhere > 0)
                 .map(|_| words.counted("home-ai-elsewhere", &[("count", elsewhere)])),
-            sorts: [
-                (searching, HomeLibrarySort::Relevance, "home-local-relevance"),
-                (cited, HomeLibrarySort::LastCited, "home-local-last-cited"),
-                (true, HomeLibrarySort::DateAdded, "home-local-date-added"),
-                (true, HomeLibrarySort::Title, "home-local-title"),
-                (true, HomeLibrarySort::Author, "home-local-author"),
-                (true, HomeLibrarySort::Year, "home-local-year"),
-            ]
-            .into_iter()
-            .filter(|(offered, ..)| *offered)
-            .map(|(_, sort, title)| HomeLibrarySortRow {
-                sort,
-                title: words.get(title),
-            })
-            .collect(),
+            sorts,
             lists: lists.into_iter().map(|list| list.row).collect(),
             selected,
             matches,
@@ -799,18 +868,12 @@ fn library_words(words: Words) -> HomeLibraryWords {
         filter: get("home-local-filter"),
         show: get("home-local-show"),
         add_menu: get("verify-add"),
-        venue: get("local-venue"),
         source: get("local-origin"),
         files: get("picker-row-files"),
-        open: get("home-open-reference"),
-        export: get("home-export-references"),
-        share: get("home-share-action"),
         clear_filters: get("home-local-clear-filters"),
         select_all: get("home-local-select-all"),
         search: get("picker-search-label"),
-        add: get("home-add-reference"),
         title: get("home-local-title"),
-        author: get("home-local-author"),
         year: get("home-local-year"),
         cite: get("home-local-cite"),
         all: get("home-local-all"),
@@ -819,14 +882,10 @@ fn library_words(words: Words) -> HomeLibraryWords {
         without_pdf: get("home-local-without-pdf"),
         import_files: get("home-local-import"),
         back: get("home-local-back"),
-        cancel: get("home-cancel"),
-        documents: get("home-documents"),
-        empty: get("home-local-empty"),
         pdf: get("home-local-pdf"),
         attach_pdf: get("home-attach-pdf"),
         details: get("home-local-details"),
         check_results: get("home-check-results"),
-        refresh: get("home-refresh"),
     }
 }
 
@@ -858,8 +917,7 @@ pub(super) mod intake;
 
 pub(super) struct List {
     snapshot: Arc<Snapshot>,
-    order: Vec<usize>,
-    count: usize,
+    order: Arc<[usize]>,
 }
 
 impl Browse {
@@ -868,6 +926,8 @@ impl Browse {
             source: HomePackSource::Shown { query },
             ..
         }
+        | HomeWork::ReviewBibliography { view: Some(query), .. }
+        | HomeWork::ExportReferences { view: Some(query), .. }
         | HomeWork::Share {
             source: HomePackSource::Shown { query },
             ..
@@ -882,12 +942,7 @@ impl Browse {
         asked.selected = None;
         (key == &asked).then(|| List {
             snapshot: cache.snapshot.clone(),
-            count: order.len(),
-            order: if order.len() <= ibis_core::syntax::MAX_CITATION_ITEMS {
-                order.clone()
-            } else {
-                vec![]
-            },
+            order: order.clone(),
         })
     }
 }
@@ -898,9 +953,8 @@ impl Work {
             .list
             .as_ref()
             .ok_or_else(|| self.words.get("home-report-changed"))?;
-        let limit = ibis_core::syntax::MAX_CITATION_ITEMS;
-        if list.count > limit {
-            return Err(self.words.counted("home-share-limit", &[("count", limit)]));
+        if list.order.len() > SELECTION_LIMIT {
+            return Err(self.words.counted("home-share-limit", &[("count", SELECTION_LIMIT)]));
         }
         let snapshot = self.engine.snapshot().map_err(|e| self.words.error(e))?;
         let records: Vec<_> = list

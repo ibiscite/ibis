@@ -64,7 +64,7 @@ struct Bibliography {
 #[derive(Clone)]
 enum Undo {
     Manuscript { path: String, token: Fingerprint },
-    Bib { undo: HomeChange, recheck: Option<String> },
+    Bib { undo: HomeChange, recheck: String },
 }
 
 const SECTIONS: [HomeSection; 2] = [HomeSection::Library, HomeSection::ThisDocument];
@@ -88,8 +88,7 @@ struct Home {
     title: adw::WindowTitle,
     /// The header keeps the same buttons on both pages. One that does not apply is off.
     choose: gtk::Button,
-    refresh: gtk::Button,
-    share: gtk::Button,
+    cite: gtk::Button,
     details: gtk::ToggleButton,
     menu: gtk::MenuButton,
     /// In the header, so that what is on the page stays where it is.
@@ -102,6 +101,8 @@ struct Home {
     pages: gtk::Stack,
     page: gtk::Box,
     toast: adw::ToastOverlay,
+    clearance: gtk::SizeGroup,
+    warning: RefCell<Option<adw::Toast>>,
     hooks: Hooks,
     model: RefCell<Option<HomeModel>>,
     section: Cell<HomeSection>,
@@ -172,7 +173,7 @@ fn label(text: &str) -> gtk::Label {
 }
 
 // Keep the message above the scrollable fields, even after a retry.
-fn sheet_body(view: &adw::ToolbarView, page: &adw::PreferencesPage) -> gtk::Label {
+fn sheet_body(view: &adw::ToolbarView, page: &impl IsA<gtk::Widget>) -> gtk::Label {
     let body = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
     let problem = label("");
     problem.add_css_class("error");
@@ -225,14 +226,6 @@ fn file_name(path: &str) -> &str {
         .unwrap_or(path)
 }
 
-/// The file an Undo restores.
-fn changed_file(undo: &HomeChange) -> Option<String> {
-    match undo {
-        HomeChange::Undo { path, .. } => Some(path.clone()),
-        HomeChange::Offered { .. } => None,
-    }
-}
-
 /// Work the Share sheet waits for.
 fn for_sheet(work: &HomeWork) -> bool {
     matches!(work, HomeWork::PrepareShare { .. } | HomeWork::AcknowledgeShare { .. })
@@ -267,7 +260,6 @@ impl IbisWindow {
         sidebar.update_property(&[gtk::accessible::Property::Label(&word("picker-native-app"))]);
         let title = adw::WindowTitle::new(&word("picker-native-app"), "");
         let choose = gtk::Button::from_icon_name("document-open-symbolic");
-        let refresh = gtk::Button::from_icon_name("view-refresh-symbolic");
         let job_status = gtk::Label::builder()
             .xalign(0.0)
             .hexpand(true)
@@ -290,8 +282,7 @@ impl IbisWindow {
             sidebar,
             title,
             choose,
-            refresh,
-            share: gtk::Button::from_icon_name("send-to-symbolic"),
+            cite: gtk::Button::from_icon_name("edit-copy-symbolic"),
             details: gtk::ToggleButton::builder()
                 .icon_name("sidebar-show-right-symbolic")
                 .build(),
@@ -307,6 +298,8 @@ impl IbisWindow {
             pages: gtk::Stack::new(),
             page,
             toast: adw::ToastOverlay::new(),
+            clearance: gtk::SizeGroup::new(gtk::SizeGroupMode::Vertical),
+            warning: RefCell::default(),
             hooks,
             model: RefCell::default(),
             section: Cell::new(HomeSection::Library),
@@ -429,23 +422,15 @@ impl Home {
         let header = adw::HeaderBar::builder().title_widget(&self.title).build();
         header.pack_start(&self.choose);
         header.pack_start(&self.spinner);
-        let share = &self.share;
-        let title = word("home-share-action");
-        share.set_tooltip_text(Some(&title));
-        share.update_property(&[gtk::accessible::Property::Label(&title)]);
-        self.on_click(share, |home| {
-            if let Some((source, style)) = home.shown() {
-                home.share_sheet(source, style);
-            }
-        });
+        self.on_click(&self.cite, Self::cite_chosen);
         self.on_click(self.details.upcast_ref(), Self::toggle_pane);
         header.pack_end(&self.menu);
         header.pack_end(&self.details);
-        header.pack_end(share);
-        header.pack_end(&self.refresh);
+        header.pack_end(&self.cite);
+        header.pack_end(&self.library_strip());
         let content = adw::ToolbarView::new();
         content.add_top_bar(&header);
-        content.add_bottom_bar(&self.job_bar);
+
         let library = self.library_root();
         self.pages.add_child(&library);
         self.pages.add_named(
@@ -456,7 +441,11 @@ impl Home {
                 .build(),
             Some("page"),
         );
-        content.set_content(Some(&self.pages));
+        let overlay = gtk::Overlay::new();
+        overlay.set_child(Some(&self.pages));
+        self.job_bar.set_valign(gtk::Align::End);
+        overlay.add_overlay(&self.job_bar);
+        content.set_content(Some(&overlay));
         let split = adw::NavigationSplitView::builder()
             .sidebar(
                 &adw::NavigationPage::builder()
@@ -482,6 +471,8 @@ impl Home {
                 adw::LengthUnit::Sp,
             ));
             narrow.add_setter(&library, "collapsed", Some(&true.to_value()));
+            narrow.add_setter(&library, "sidebar-width-fraction", Some(&1.0f64.to_value()));
+            narrow.add_setter(&library, "max-sidebar-width", Some(&860.0f64.to_value()));
             if sidebar {
                 narrow.add_setter(&split, "collapsed", Some(&true.to_value()));
             }
@@ -506,10 +497,6 @@ impl Home {
             }
         });
         self.on_click(&self.choose, Self::choose_document);
-        self.on_click(&self.refresh, |home| match home.document_check() {
-            Some(check) => home.activate_home_action(check, None),
-            None => home.refresh(),
-        });
         self.on_click(&self.cancel, |home| {
             if let Some(cancel) = home.cancel_job.take() {
                 let _ = cancel.send(());
@@ -647,9 +634,6 @@ impl Home {
                     home.choose.set_tooltip_text(Some(&model.words.choose_document));
                     home.choose
                         .update_property(&[gtk::accessible::Property::Label(&model.words.choose_document)]);
-                    home.refresh.set_tooltip_text(Some(&model.words.refresh));
-                    home.refresh
-                        .update_property(&[gtk::accessible::Property::Label(&model.words.refresh)]);
                     home.cancel.set_label(&model.words.cancel);
                     home.model.replace(Some(model));
                     home.messages.borrow_mut()[slot(home.section.get())] = None;
@@ -823,11 +807,20 @@ impl Home {
 
     /// What was done, for a moment, over any page. `offer` is what the person can do next.
     fn say(self: &Rc<Self>, text: &str, offer: Option<(&str, Run)>) {
-        let toast = adw::Toast::builder().title(text).use_markup(false).build();
+        self.toast_message(text, offer, 3);
+    }
+
+    fn toast_message(self: &Rc<Self>, text: &str, offer: Option<(&str, Run)>, seconds: u32) {
+        if seconds > 0 && self.warning.borrow().is_some() {
+            return;
+        }
+        let toast = adw::Toast::builder()
+            .title(text)
+            .use_markup(false)
+            .timeout(seconds)
+            .build();
         if let Some((label, run)) = offer {
             toast.set_button_label(Some(label));
-            // Time to read it, think again and reach the button.
-            toast.set_timeout(10);
             let home = Rc::downgrade(self);
             toast.connect_button_clicked(move |_| {
                 if let Some(home) = home.upgrade() {
@@ -837,7 +830,23 @@ impl Home {
         }
         // A newer result replaces an older one instead of waiting behind it.
         self.toast.dismiss_all();
+        if seconds == 0 {
+            self.warning.replace(Some(toast.clone()));
+            let weak = Rc::downgrade(self);
+            toast.connect_dismissed(move |toast| {
+                if let Some(home) = weak.upgrade() {
+                    home.warning.borrow_mut().take_if(|current| current == toast);
+                }
+            });
+        }
         self.toast.add_toast(toast);
+        if let Some(banner) = self
+            .toast
+            .last_child()
+            .filter(|w| Some(w) != self.toast.child().as_ref())
+        {
+            self.clearance.add_widget(&banner);
+        }
     }
 
     fn reveal(self: &Rc<Self>, path: &str) {
@@ -873,11 +882,7 @@ impl Home {
             .borrow()
             .as_ref()
             .is_some_and(|receipt| match &receipt.undo {
-                Undo::Manuscript { path, .. }
-                | Undo::Bib {
-                    recheck: Some(path), ..
-                } => *path != document.path,
-                Undo::Bib { recheck: None, .. } => false,
+                Undo::Manuscript { path, .. } | Undo::Bib { recheck: path, .. } => *path != document.path,
             })
         {
             self.receipt.take();
@@ -937,7 +942,9 @@ impl Home {
         self.busy.set(true);
         self.job.replace(None);
         if !share_work {
-            self.messages.borrow_mut()[slot(destination)] = None;
+            if destination != HomeSection::Library || self.warning.borrow().is_none() {
+                self.messages.borrow_mut()[slot(destination)] = None;
+            }
             self.output_reports.borrow_mut()[slot(destination)] = None;
         }
         self.render();
@@ -1073,16 +1080,28 @@ impl Home {
                 return;
             }
             HomeResult::Report { report } if matches!(work, HomeWork::ExportReferences { .. }) => {
+                let mut message = report.message;
                 let shown = self
                     .model
                     .borrow()
                     .as_ref()
                     .map(|model| model.words.reveal_file.clone());
                 let offer = report.saved.zip(shown.as_deref()).map(|(path, label)| {
+                    message.push_str(" · ");
+                    message.push_str(file_name(&path));
                     let run: Run = Box::new(move |home| home.reveal(&path));
                     (label, run)
                 });
-                self.say(&report.message, offer);
+                let seconds = if offer.is_some() && report.findings.is_empty() {
+                    3
+                } else {
+                    0
+                };
+                for finding in report.findings {
+                    message.push(' ');
+                    message.push_str(&finding.text);
+                }
+                self.toast_message(&message, offer, seconds);
             }
             HomeResult::Report { report }
                 if matches!(work, HomeWork::ExportDocument { .. } | HomeWork::FinishDocument { .. }) =>
@@ -1141,14 +1160,21 @@ impl Home {
                     self.draw_record(dialog, *form);
                 }
             }
-            HomeResult::LibraryChanged { item, message, undo } => {
+            HomeResult::LibraryChanged {
+                items,
+                message,
+                undo,
+                problem,
+            } => {
                 if let Some((dialog, _)) = self.library.saving.take() {
                     dialog.force_close();
                 }
-                // Said with its Undo once the changed list is here.
-                self.library.done.replace(Some((message, undo)));
-                self.library.chosen.replace(item.iter().cloned().collect());
-                self.library.query.borrow_mut().selected = item;
+                self.library
+                    .done
+                    .replace(Some((message, undo.map(|u| u.change), problem)));
+                if !items.is_empty() {
+                    self.library.chosen.replace(items.into_iter().collect());
+                }
                 self.library.stale.set(true);
                 self.overview_stale.set(true);
             }
@@ -1307,38 +1333,42 @@ impl Home {
                 return;
             };
             if let HomeChangeResult::Applied { changes, undo } = result {
-                let shown = || home.overview.borrow().as_ref()?.path.clone();
-                let changed = undo.as_ref().and_then(changed_file).or_else(shown);
-                home.receipt.replace(undo.map(|undo| Receipt {
-                    text: format!("{} · {}", file_name(&changes.file), changes.summary),
-                    undo: Undo::Bib {
-                        undo,
-                        recheck: recheck.clone(),
-                    },
-                }));
-                home.bib_changed(changed, recheck, destination);
+                let text = format!("{} · {}", file_name(&changes.file), changes.summary);
+                if let Some(path) = recheck {
+                    home.receipt.replace(undo.map(|undo| Receipt {
+                        text,
+                        undo: Undo::Bib {
+                            undo,
+                            recheck: path.clone(),
+                        },
+                    }));
+                    home.recheck(path);
+                } else {
+                    let (file, token) = match undo {
+                        Some(HomeChange::Undo { path, token }) => (Some(path), Some(token)),
+                        _ => (home.overview.borrow().as_ref().and_then(|o| o.path.clone()), None),
+                    };
+                    home.library.done.replace(Some((text, token, false)));
+                    home.overview_stale.set(true);
+                    if let Some(path) = file {
+                        (home.hooks.use_library)(path);
+                    }
+                    home.end(destination);
+                }
             } else {
                 home.end(destination);
             }
         });
     }
 
-    fn bib_changed(self: &Rc<Self>, file: Option<String>, recheck: Option<String>, destination: HomeSection) {
-        if let Some(path) = recheck {
-            self.reports.borrow_mut()[slot(HomeSection::ThisDocument)] = None;
-            if self.pending_document.borrow().is_none() {
-                self.busy.set(false);
-                self.run_in(HomeWork::CheckDocument { path }, HomeSection::ThisDocument);
-                return;
-            }
+    fn recheck(self: &Rc<Self>, path: String) {
+        self.reports.borrow_mut()[slot(HomeSection::ThisDocument)] = None;
+        if self.pending_document.borrow().is_none() {
+            self.busy.set(false);
+            self.run_in(HomeWork::CheckDocument { path }, HomeSection::ThisDocument);
         } else {
-            self.overview_stale.set(true);
-            // The window can show another library by now.
-            if let Some(path) = file {
-                (self.hooks.use_library)(path);
-            }
+            self.end(HomeSection::ThisDocument);
         }
-        self.end(destination);
     }
 
     fn undo_receipt(self: &Rc<Self>) {
@@ -1357,13 +1387,14 @@ impl Home {
                 let destination = self.section.get();
                 self.begin_bib();
                 let home = self.clone();
-                let changed = changed_file(&undo);
                 glib::spawn_future_local(async move {
                     if let Some(result) = home.bib(undo, destination).await {
                         if let HomeChangeResult::Undone { message } = result {
                             home.receipt.take();
-                            home.messages.borrow_mut()[slot(destination)] = message;
-                            home.bib_changed(changed, recheck, destination);
+                            if let Some(message) = message {
+                                home.say(&message, None);
+                            }
+                            home.recheck(recheck);
                         } else {
                             home.end(destination);
                         }
@@ -1435,12 +1466,14 @@ impl Home {
     /// Draw the section from the window's state.
     fn render(self: &Rc<Self>) {
         self.show_busy();
-        self.share.set_sensitive(self.shown().is_some());
         let section = self.section.get();
         let model = self.model.borrow();
         self.choose.set_sensitive(model.is_some());
-        self.refresh
-            .set_sensitive(model.is_some() && (section == HomeSection::Library || self.document_check().is_some()));
+        let library = section == HomeSection::Library;
+        self.library_strip()
+            .set_sensitive(library && self.library.listed().is_some());
+        self.cite
+            .set_sensitive(library && !self.library.chosen.borrow().is_empty());
         self.draw_menu();
         // Without a library the overview has no kind of one.
         let chosen = self
@@ -1452,7 +1485,12 @@ impl Home {
             && section == HomeSection::Library
             && chosen
         {
-            self.title.set_title(&model.words.library);
+            self.title.set_title(
+                self.overview
+                    .borrow()
+                    .as_ref()
+                    .map_or(&model.words.library, |o| &o.name),
+            );
             self.title.set_subtitle(&self.library.matches());
             let page = self.library_page(model);
             self.pages.set_visible_child(&page);
@@ -1501,7 +1539,7 @@ impl Home {
                     .build(),
             );
         }
-        if let Some(receipt) = self.receipt.borrow().as_ref() {
+        if !library && let Some(receipt) = self.receipt.borrow().as_ref() {
             self.page.append(&self.receipt_row(&model.words, receipt));
         }
         if section == HomeSection::Library {
@@ -1530,6 +1568,19 @@ impl Home {
         let menu = gio::Menu::new();
         if self.section.get() == HomeSection::Library {
             self.library_menu(&menu);
+        } else {
+            let actions = gio::SimpleActionGroup::new();
+            if let Some((source, style)) = self.document_share() {
+                self.action(&actions, "share", move |home| home.share_sheet(source.clone(), style));
+                menu.append(Some(&word("home-share-action")), Some("doc.share"));
+            }
+            if let Some(check) = self.document_check() {
+                menu.append(Some(&check.label), Some("doc.check"));
+                self.action(&actions, "check", move |home| {
+                    home.activate_home_action(check.clone(), None)
+                });
+            }
+            self.menu.insert_action_group("doc", Some(&actions));
         }
         let app = gio::Menu::new();
         for (id, action) in [
@@ -1697,33 +1748,15 @@ impl Home {
         }
     }
 
-    /// What Share in the header sends: what the window shows, or nothing.
-    fn shown(&self) -> Option<(HomePackSource, Option<HomeSection>)> {
-        let section = self.section.get();
-        let draft = || {
+    fn document_share(&self) -> Option<(HomePackSource, Option<HomeSection>)> {
+        if let Some(document) = self.document.borrow().as_ref() {
+            let reports = self.reports.borrow();
+            let tools = reports[slot(HomeSection::ThisDocument)].as_ref()?.tools.as_deref()?;
+            let pack = tools.pack.clone().filter(|_| tools.path == document.path)?;
+            Some((pack, Some(HomeSection::ThisDocument)))
+        } else {
             let items = self.draft.borrow().clone();
             (!items.is_empty()).then_some((HomePackSource::Draft { items }, None))
-        };
-        self.model.borrow().as_ref()?;
-        match section {
-            HomeSection::Library => {
-                let chosen = self.library.ids();
-                if !chosen.is_empty() {
-                    return Some((HomePackSource::Selection { items: chosen }, None));
-                }
-                // Nothing chosen is the whole list, the rows further down too.
-                let query = self.library.listed()?;
-                Some((HomePackSource::Shown { query }, None))
-            }
-            HomeSection::ThisDocument => match self.document.borrow().as_ref() {
-                Some(document) => {
-                    let reports = self.reports.borrow();
-                    let tools = reports[slot(section)].as_ref()?.tools.as_deref()?;
-                    let pack = tools.pack.clone().filter(|_| tools.path == document.path)?;
-                    Some((pack, Some(section)))
-                }
-                None => draft(),
-            },
         }
     }
 
@@ -1815,13 +1848,22 @@ mod tests {
             },
         )));
         home.window.present();
+        home.toast_message("Invented missing PDF", None, 0);
+        home.say("Copied", None);
+        assert!(home.warning.borrow().is_some());
+        assert!(
+            home.clearance
+                .widgets()
+                .iter()
+                .any(|w| w.parent().as_ref() == Some(home.toast.upcast_ref::<gtk::Widget>()))
+        );
         // Typed words are the search at once: a list drawn right after a key must not bring back the words from before.
         home.busy.set(true);
         assert_eq!(home.library_words_typed("DNA"), "DNA");
-        // A click leaves the keyboard on Refresh. Its shortcut must reach the library.
+        // A click leaves the keyboard on Copy Citation. Its shortcut must reach the library.
         let select = gtk::ShortcutTrigger::parse_string("<Control>a").unwrap();
         assert!(
-            home.refresh
+            home.cite
                 .observe_controllers()
                 .iter::<glib::Object>()
                 .filter_map(|c| c.unwrap().downcast::<gtk::ShortcutController>().ok())
@@ -1838,6 +1880,7 @@ mod tests {
         home.library.reading.set(true);
         use ibis_core::contract::home::{HomeLibraryChange, RecordDraft, RecordValue};
         let change = HomeLibraryChange::Save {
+            library: None,
             draft: RecordDraft {
                 item_type: "book".into(),
                 people: vec![],
@@ -1853,7 +1896,9 @@ mod tests {
         assert!(home.window.is_visible());
         assert!(home.library.saving.borrow().is_none());
         let (_, _, change) = home.library.saves.borrow_mut().pop_front().unwrap();
-        assert!(matches!(change, HomeLibraryChange::Save { draft } if draft.values[0].value == "Invented reference"));
+        assert!(
+            matches!(change, HomeLibraryChange::Save { draft, .. } if draft.values[0].value == "Invented reference")
+        );
         home.next.take();
         home.library.reading.set(false);
         form.force_close();
@@ -1861,10 +1906,9 @@ mod tests {
         for section in SECTIONS {
             home.section.set(section);
             home.render();
-            let buttons: [&gtk::Widget; 5] = [
+            let buttons: [&gtk::Widget; 4] = [
                 home.choose.upcast_ref(),
-                home.refresh.upcast_ref(),
-                home.share.upcast_ref(),
+                home.cite.upcast_ref(),
                 home.details.upcast_ref(),
                 home.menu.upcast_ref(),
             ];

@@ -53,7 +53,7 @@ extension HomeStore {
         case .thisDocument:
             if let source = reports[.thisDocument]?.tools?.pack { beginShare(source) }
         case .library:
-            guard !libraryLoading, libraryReadError == nil, let library else { return }
+            guard !libraryLoading, libraryReadError == nil, let library, acceptsList(selectedItems) else { return }
             // The whole list, with the rows that are not loaded yet.
             beginShare(chosen.isEmpty ? .shown(query: library.query) : .selection(items: selectedItems))
         }

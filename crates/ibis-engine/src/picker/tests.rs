@@ -1673,6 +1673,53 @@ fn an_entry_drawn_once_is_drawn_again_when_its_reference_changes() {
 }
 
 #[test]
+fn the_reader_shows_the_staged_citation_without_changing_the_picker() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"type","query":"vale"}));
+    act(&mut picker, &engine, json!({"intent":"add"}));
+    let before = act(&mut picker, &engine, json!({"intent":"type","query":"fen"}));
+    let item = before
+        .citation
+        .iter()
+        .find(|entry| !entry.added)
+        .unwrap()
+        .row
+        .id
+        .clone();
+    let page = Some(Locator {
+        term: LocatorTerm::Page,
+        value: "41".into(),
+    });
+    let (_, shown) = picker.preview_citation(&engine, &item, page.clone()).unwrap();
+    assert!(shown.contains("Vale") && shown.contains("Fen") && shown.contains("41"));
+    assert_eq!(picker.pending().iter().filter(|entry| entry.added).count(), 1);
+    let ticket = before.screen.preview.unwrap();
+    assert!(
+        engine
+            .citations()
+            .prepared(SessionId::PICKER, &ticket.ticket, &ticket.content_hash)
+            .is_ok()
+    );
+    picker.stage_preview(&engine, &item, page).unwrap();
+    let after = act(&mut picker, &engine, json!({"intent":"preview"}));
+    assert_eq!(shown, after.screen.preview.unwrap().text);
+
+    act(&mut picker, &engine, json!({"intent":"type","query":"fen 41"}));
+    let (_, cleared) = picker.preview_citation(&engine, &item, None).unwrap();
+    assert!(!cleared.contains("41"));
+    picker.stage_preview(&engine, &item, None).unwrap();
+    assert_eq!(
+        cleared,
+        act(&mut picker, &engine, json!({"intent":"preview"}))
+            .screen
+            .preview
+            .unwrap()
+            .text
+    );
+}
+
+#[test]
 fn format_preview_renders_the_highlight_and_draft_without_changing_the_delivery_ticket() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "pandoc");

@@ -10,20 +10,12 @@ namespace IbisPicker;
 
 public sealed record LibraryEntry(HomeLibraryRow Row, HomeLibraryView View)
 {
-    public string Metadata => string.Join(" · ", new[] { Row.Author, Row.Year, Row.Key, Row.HasPdf ? View.Words.Pdf : "" }
-        .Concat(View.Sources.Where(source => View.Sources.Length > 1 && Row.Sources.Contains(source.Id)).Select(source => source.Name))
-        .Where(value => value.Length != 0));
+    public int MetadataLines => Row.ShowKey ? 0 : 1;
+    public string Metadata => Row.HasPdf ? string.Join(" · ", new[] { Row.Metadata, View.Words.Pdf }.Where(s => s.Length > 0)) : Row.Metadata;
     public Visibility ReviewVisibility => Row.ToReview is null ? Visibility.Collapsed : Visibility.Visible;
     public string ReviewDetail => Row.ToReview?.Detail ?? "";
     public string KeepLabel => SettingsDeclaration.Text("aiKeep");
     public string RemoveLabel => SettingsDeclaration.Text("aiRemove");
-}
-
-/// <summary>One of the lists the Library shows of itself, or everything.</summary>
-public sealed record LibraryListChoice(HomeLibraryListId? Id, string Title)
-{
-    // What a screen reader says for the item.
-    public override string ToString() => Title;
 }
 
 public sealed partial class IbisWindow
@@ -47,30 +39,31 @@ public sealed partial class IbisWindow
     // inspector requests behind any page already in flight.
     private readonly SemaphoreSlim libraryRead = new(1, 1);
 
-    private async Task ReadLibraryBrowseAsync(PickerEngine client, HomeLibraryQuery? query = null, bool retain = true, bool all = false)
+    private async Task ReadLibraryBrowseAsync(PickerEngine client, HomeLibraryQuery? query = null, bool retain = true, bool all = false, ItemRef[]? added = null)
     {
-        HashSet<ItemRef> selected = retain && !all ? SelectedRows.Select(row => row.Item).ToHashSet() : [];
+        var wanted = SelectedRows.Select(row => row.Item).ToArray();
         var before = libraryQuery;
         var request = query ?? before;
-        if (all) request = request with { Selected = null };
-        var view = await client.HomeBrowseAsync(new(client.InterfaceLanguage, request, all), closing.Token);
-        if (view.Selected is { } current) selected.Add(current.Item);
-        else if (selected.Count == 1) selected.Clear();
+        var view = await client.HomeBrowseAsync(new(client.InterfaceLanguage, request, all,
+            added ?? (retain ? wanted : [])), closing.Token);
         var entries = new ObservableCollection<LibraryEntry>(view.Rows.Select(row => new LibraryEntry(row, view)));
-        // A single selection is known to match. For a range, a concurrent deletion
-        // must not force a read of the entire library looking for the missing ID.
-        ulong limit = view.Selected is not null ? view.Total : Math.Min(view.Total, (ulong)libraryEntries.Count);
-        while ((ulong)entries.Count < limit && entries.Count(e => selected.Contains(e.Row.Item)) < selected.Count)
+        while (view.Positions.Length > 0 && (ulong)entries.Count <= view.Positions[^1])
             if (!await AppendPageAsync(client, view, entries)) break;
         // Select All needs no page: its answer holds every row it chose, from one reading.
         // A click while this was read is newer: it stays, also over Select All.
-        if (query is null && !ReferenceEquals(before, libraryQuery))
+        if (!before.IsCurrent(libraryQuery))
         {
-            if (!all) await ReadLibraryBrowseAsync(client, retain: retain);
+            if (!all) await ReadLibraryBrowseAsync(client, query, retain);
             return;
         }
 
         closing.Token.ThrowIfCancellationRequested();
+        if (view.Positions.Any(i => i >= (ulong)entries.Count) ||
+            !view.Positions.Select(i => entries[(int)i].Row.Item).SequenceEqual(view.Selection))
+        {
+            ShowProblem(SettingsDeclaration.Text("requestFailed"));
+            return;
+        }
         // A review waits for its answer, whatever the list shows.
         if (libraryPane == LibraryPaneKind.Reference ? view.Selected is null : !retain && inlinePreview is null) libraryPane = LibraryPaneKind.None;
         libraryView = view;
@@ -78,8 +71,8 @@ public sealed partial class IbisWindow
         drawingLibrary = true;
         libraryEntries = entries;
         LibraryRows.ItemsSource = entries;
-        foreach (var entry in entries.Where(e => selected.Contains(e.Row.Item)))
-            LibraryRows.SelectedItems.Add(entry);
+        foreach (var index in view.Positions)
+            LibraryRows.SelectedItems.Add(entries[(int)index]);
         drawingLibrary = false;
         if (LibraryRows.SelectedItem is { } item) LibraryRows.ScrollIntoView(item);
         else if (!retain && entries.Count > 0) LibraryRows.ScrollIntoView(entries[0]);
@@ -89,7 +82,6 @@ public sealed partial class IbisWindow
         DrawLibraryMenus(view);
         DrawSelection();
         DrawLibraryDetails(view.Selected, view.Words);
-        if (all) LibraryRows.SelectAll();
     }
 
     private async Task<bool> AppendPageAsync(PickerEngine client, HomeLibraryView view, ObservableCollection<LibraryEntry> entries)
@@ -161,7 +153,6 @@ public sealed partial class IbisWindow
     private async void LibrarySearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
         if (args.Reason != AutoSuggestionBoxTextChangeReason.UserInput) return;
-        if (sender.Text != (pendingSearch ?? libraryQuery.Query)) Problem.IsOpen = false;
         var text = pendingSearch = sender.Text;
         await Task.Delay(150);
         if (text != pendingSearch) return;
@@ -175,7 +166,7 @@ public sealed partial class IbisWindow
         if (busy) return Task.CompletedTask;
         pendingSearch = null;
         fieldSearch = text;
-        return FilterLibraryAsync(libraryQuery with { Query = text });
+        return FilterLibraryAsync(text.Length == 0 ? new(0, "") : libraryQuery with { Query = text });
     }
 
     private Task FilterLibraryAsync(HomeLibraryQuery query)
@@ -213,14 +204,6 @@ public sealed partial class IbisWindow
             _ = QueueFilesAsync(client => ReadLibraryBrowseAsync(client));
     }
 
-    private async void LibraryShowChanged(object sender, SelectionChangedEventArgs args)
-    {
-        if (drawingLibrary || LibraryShow.SelectedItem is not LibraryListChoice choice) return;
-        // Last Cited is an order only a list of cited references has.
-        var sort = libraryQuery.Sort == HomeLibrarySort.LastCited ? null : libraryQuery.Sort;
-        await FilterLibraryAsync(libraryQuery with { List = choice.Id, Sort = sort });
-    }
-
     private async void LibraryClearFiltersClicked(object sender, RoutedEventArgs args) => await FilterLibraryAsync(new(0, ""));
 
     private Task SelectAllLibraryAsync() => libraryView is { CanSelectAll: true }
@@ -232,6 +215,11 @@ public sealed partial class IbisWindow
         {
             args.Handled = true;
             await SelectAllLibraryAsync();
+        }
+        else if (args.Key == VirtualKey.Escape && libraryPane == LibraryPaneKind.None && inlinePreview is null)
+        {
+            args.Handled = true;
+            LibraryRows.SelectedItems.Clear();
         }
         else if (args.Key == VirtualKey.Enter && LibraryRows.SelectedItems.Count == 1)
         {
@@ -296,14 +284,6 @@ public sealed partial class IbisWindow
         LibraryReport.Visibility = libraryPane == LibraryPaneKind.Check ? Visibility.Visible : Visibility.Collapsed;
         LibraryPaneTitle.Text = libraryPane == LibraryPaneKind.Check ? libraryReportTitle : libraryView?.Words.Details ?? "";
 
-        // Search keeps at least half of its line. Without the room, the choices go under it.
-        LibraryChoices.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
-        bool under = LibraryChoices.DesiredSize.Width > width / 2;
-        Grid.SetRow(LibraryChoices, under ? 1 : 0);
-        Grid.SetColumn(LibraryChoices, under ? 0 : 1);
-        Grid.SetColumnSpan(LibraryChoices, under ? 2 : 1);
-        Grid.SetColumnSpan(LibrarySearch, under ? 2 : 1);
-        LibraryChoices.InvalidateMeasure();
     }
 
     private void DrawLibraryMenus(HomeLibraryView view)
@@ -318,24 +298,12 @@ public sealed partial class IbisWindow
         AutomationProperties.SetName(LibraryPaneClose, close);
         ToolTipService.SetToolTip(LibraryPaneClose, close);
 
-        LibraryShowLabel.Text = w.Show;
-        AutomationProperties.SetName(LibraryShow, w.Show);
-        LibraryListChoice[] choices = [new(null, w.All), .. view.Lists.Select(list => new LibraryListChoice(list.Id, $"{list.Title} ({list.Count})"))];
-        drawingLibrary = true;
-        if (LibraryShow.ItemsSource is not LibraryListChoice[] shown || !shown.SequenceEqual(choices)) LibraryShow.ItemsSource = choices;
-        LibraryShow.SelectedIndex = Array.FindIndex(choices, choice => Equals(choice.Id, q.List));
-        drawingLibrary = false;
-
-        LibraryNote.Text = view.Note ?? "";
-        LibraryKeepAll.Content = SettingsDeclaration.Text("aiKeepAll");
-        LibraryKeepAll.Visibility = view.KeepAll is null ? Visibility.Collapsed : Visibility.Visible;
-        LibraryListNote.Visibility = view.Note is null && view.KeepAll is null ? Visibility.Collapsed : Visibility.Visible;
         LibraryEmptyMessage.Text = view.Matches;
         LibraryClearFilters.Content = w.ClearFilters;
         LibraryClearFilters.Visibility = q is { Query: "", List: null, Source: null, Year: null, Pdf: null } ? Visibility.Collapsed : Visibility.Visible;
 
         var filters = new MenuFlyout();
-        LibraryFilter.Content = w.Filter;
+        LibraryFilter.Label = w.Filter;
         LibraryFilter.Flyout = filters;
         void Filter<T>(string label, IEnumerable<(T Id, string Title)> choices, T selected,
             Func<T, HomeLibraryQuery> update)
@@ -351,6 +319,8 @@ public sealed partial class IbisWindow
             foreach (var (id, title) in choices) Choice(id, title);
             if (menu.Items.Count > 1 || selected is not null) filters.Items.Add(menu);
         }
+        Filter<HomeLibraryListId?>(w.Show, view.Lists.Select(list => ((HomeLibraryListId?)list.Id, $"{list.Title} ({list.Count})")),
+            q.List, id => q with { List = id, Sort = q.Sort == HomeLibrarySort.LastCited ? null : q.Sort });
         if (view.Sources.Length > 1)
             Filter<string?>(w.Source, view.Sources.Select(s => ((string?)s.Id, s.Name)), q.Source, id => q with { Source = id });
         Filter<string?>(w.Year, view.Years.Select(y => ((string?)y, y)), q.Year,
@@ -358,24 +328,22 @@ public sealed partial class IbisWindow
         if (view.KnowsPdfs)
             Filter<HomeLibraryPdf?>(w.Files, [(HomeLibraryPdf.With, w.WithPdf), (HomeLibraryPdf.Without, w.WithoutPdf)],
                 q.Pdf, id => q with { Pdf = id });
-        filters.Items.Add(new MenuFlyoutSeparator());
-        filters.Items.Add(MenuItem(w.ClearFilters, () => FilterLibraryAsync(new(0, ""))));
-
-        var sort = new MenuFlyout();
-        LibrarySort.Content = w.Sort;
-        LibrarySort.Flyout = sort;
+        var sort = new MenuFlyoutSubItem { Text = w.Sort };
+        filters.Items.Add(sort);
         foreach (var row in view.Sorts)
         {
             var entry = new RadioMenuFlyoutItem { Text = row.Title, GroupName = "LibrarySort", IsChecked = view.Sort == row.Sort };
             entry.Click += async (_, _) => await RunAsync(client => ReadLibraryBrowseAsync(client, libraryQuery with { Sort = row.Sort }));
             sort.Items.Add(entry);
         }
+        filters.Items.Add(new MenuFlyoutSeparator());
+        filters.Items.Add(MenuItem(w.ClearFilters, () => FilterLibraryAsync(new(0, ""))));
         var add = new MenuFlyout();
         LibraryAdd.Label = w.AddMenu;
         LibraryAdd.Flyout = add;
         if (view.CanAdd)
         {
-            add.Items.Add(MenuItem(w.Add, AddRecordAsync));
+            add.Items.Add(MenuItem(model!.Words.AddReference, AddRecordAsync));
             add.Items.Add(MenuItem(model!.Words.PasteToAdd, () => { AddReference(); return Task.CompletedTask; }));
             add.Items.Add(MenuItem(w.ImportFiles, () => ImportLibraryAsync(w, false)));
             add.Items.Add(MenuItem(model!.Words.ChooseFolder, () => ImportLibraryAsync(w, true)));
@@ -397,27 +365,21 @@ public sealed partial class IbisWindow
     {
         if (libraryView is not { } view || model is not { } loaded) return;
         var w = view.Words;
-        var q = libraryQuery;
         var rows = SelectedRows;
         var ids = rows.Select(row => row.Item).ToArray();
         var single = rows is [{ } one] ? one : null;
-        // The empty list says it in the middle of the page.
-        LibrarySummary.Text = view.Total == 0 ? "" : string.Join(" · ", new[]
-        {
-            ids.Length > 1 ? $"{ids.Length} / {view.Matches}" : view.Matches, q.Year,
-            view.Sources.FirstOrDefault(source => source.Id == q.Source)?.Name,
-            q.Pdf is null ? null : q.Pdf == HomeLibraryPdf.With ? w.WithPdf : w.WithoutPdf,
-        }.Where(part => part is not null));
+        var count = ids.Length == 0 ? view.Matches : view.SelectionLabel.Replace("%n", ids.Length.ToString());
+        LibrarySummary.Text = string.Join(" · ", new[] { count, view.Scope, view.Note }.Where(part => !string.IsNullOrEmpty(part)));
+        ToolTipService.SetToolTip(LibrarySummary, LibrarySummary.Text);
 
         LibraryCite.Label = w.Cite;
-        LibraryOpen.Label = w.Open;
         LibraryDetails.Label = w.Details;
         LibraryCite.IsEnabled = ids.Length > 0;
-        LibraryOpen.IsEnabled = single is { CanOpen: true };
         LibraryDetails.IsChecked = libraryPane == LibraryPaneKind.Reference;
         LibraryDetails.IsEnabled = single is not null;
 
-        if (LibraryCommands.IsOpen) return; // Its entries must not change under the person; Closed draws them.
+        if (LibraryCommands.IsOpen) return;
+        var query = libraryQuery;
         var more = LibraryCommands.SecondaryCommands;
         more.Clear();
         var exports = new MenuFlyout();
@@ -429,37 +391,42 @@ public sealed partial class IbisWindow
             entry.Click += (_, _) => libraryStyle = style.Id.Length == 0 ? null : style.Id;
             styles.Items.Add(entry);
         }
+        if (view.KeepAll is { } keepAll)
+            Command("LibraryKeepAll", SettingsDeclaration.Text("aiKeepAll"), Symbol.Accept, () => ReviewAdditionAsync(keepAll));
+        Command("LibraryOpen", loaded.Words.OpenReference, Symbol.OpenFile, () => OpenReferenceAsync(single!.Item)).IsEnabled = single is { CanOpen: true };
         Command("LibraryAttachPdf", w.AttachPdf, Symbol.Attach, () => AttachPdfAsync(single!, w)).IsEnabled = single is { CanAttach: true };
-        Command("LibraryShare", w.Share, Symbol.Share, () => ShareLibrary(ids)).IsEnabled = ids.Length > 0 || libraryEntries.Count > 0;
-        Menu("LibraryExport", w.Export, exports).IsEnabled = ids.Length > 0;
-        Command("LibraryBibliography", loaded.Words.CopyBibliography, Symbol.List, () => CopyBibliographyAsync(ids)).IsEnabled = ids.Length > 0;
-        Menu("LibraryStyle", loaded.Words.CitationStyle, styles);
-        more.Add(new AppBarSeparator());
         Command("LibrarySelectAll", w.SelectAll, Symbol.SelectAll, SelectAllLibraryAsync, "Ctrl+A").IsEnabled = view.CanSelectAll;
         if (view.Undo is { } undo)
             Command("LibraryUndo", undo.Label, Symbol.Undo, () => ChangeLibraryAsync(new HomeLibraryChangeUndo(undo.Change)));
-        Command("LibraryRefresh", w.Refresh, Symbol.Refresh, () => RunAsync(ReadLibraryAsync), "F5");
-        if (overview is not { Actions.Length: > 0 } source) return;
         more.Add(new AppBarSeparator());
-        foreach (var action in source.Actions)
+        Command("LibraryBibliography", loaded.Words.CopyBibliography, Symbol.List, () => CopyBibliographyAsync(ids), list: true).IsEnabled = view.Total > 0;
+        Menu("LibraryStyle", loaded.Words.CitationStyle, styles);
+        Command("LibraryShare", loaded.Words.Share, Symbol.Share, () => ShareLibrary(ids), list: true).IsEnabled = view.Total > 0;
+        Menu("LibraryExport", loaded.Words.ExportReferences, exports).IsEnabled = view.Total > 0;
+        more.Add(new AppBarSeparator());
+        if (overview is { Actions.Length: > 0 } source)
         {
-            var button = new AppBarButton { Label = action.Label };
-            BindAction(button, action);
-            more.Add(button);
-        }
-        if (libraryReported)
-            Command("LibraryCheckResults", w.CheckResults, Symbol.Find, () =>
+            foreach (var action in source.Actions)
             {
-                ShowLibraryPane(LibraryPaneKind.Check);
-                return Task.CompletedTask;
-            });
-        more.Add(new AppBarButton { Label = source.Checked, IsEnabled = false });
+                var button = new AppBarButton { Label = action.Label };
+                BindAction(button, action);
+                more.Add(button);
+            }
+            if (libraryReported)
+                Command("LibraryCheckResults", w.CheckResults, Symbol.Find, () =>
+                {
+                    ShowLibraryPane(LibraryPaneKind.Check);
+                    return Task.CompletedTask;
+                });
+            more.Add(new AppBarButton { Label = source.Checked, IsEnabled = false });
+        }
+        Command("LibraryRefresh", loaded.Words.Refresh, Symbol.Refresh, () => RunAsync(ReadLibraryAsync), "F5");
 
-        AppBarButton Command(string id, string label, Symbol symbol, Func<Task> action, string keys = "")
+        AppBarButton Command(string id, string label, Symbol symbol, Func<Task> action, string keys = "", bool list = false)
         {
             var button = new AppBarButton { Label = label, Icon = new SymbolIcon(symbol), KeyboardAcceleratorTextOverride = keys };
             AutomationProperties.SetAutomationId(button, id);
-            button.Click += async (_, _) => await WhenFreeAsync(action);
+            button.Click += async (_, _) => await WhenFreeAsync(action, query, list && ids.Length == 0);
             more.Add(button);
             return button;
         }
@@ -475,11 +442,6 @@ public sealed partial class IbisWindow
 
     private async void LibraryCiteClicked(object sender, RoutedEventArgs args) => await CopySelectedAsync();
 
-    private async void LibraryOpenClicked(object sender, RoutedEventArgs args)
-    {
-        if (SelectedRows is [{ CanOpen: true } single]) await OpenReferenceAsync(single.Item);
-    }
-
     private Task CopySelectedAsync()
     {
         var ids = SelectedRows.Select(row => row.Item).ToArray();
@@ -488,15 +450,16 @@ public sealed partial class IbisWindow
 
     private Task CopyBibliographyAsync(ItemRef[] items) => RunAsync(async client =>
     {
-        if (await JobAsync(client, new HomeWorkReviewBibliography(items, libraryStyle)) is HomeResultBibliography list &&
+        if (await JobAsync(client, new HomeWorkReviewBibliography(items, libraryStyle, items.Length == 0 ? libraryQuery : null)) is HomeResultBibliography list &&
             CopyText(list.Text, list.Html, list.Rtf))
-            LibraryStatus.Text = SettingsDeclaration.Text("bibliographyCopied");
+            ShowLibraryStatus(SettingsDeclaration.Text("bibliographyCopied"));
     });
 
     private Task ShareLibrary(ItemRef[] items)
     {
-        if (items.Length == 0) items = libraryEntries.Select(entry => entry.Row.Item).ToArray();
-        if (items.Length > 0)
+        if (items.Length == 0)
+            SharePack(new HomePackSourceShown(libraryQuery), null, LibrarySummary.Text, libraryStyle);
+        else
             SharePack(new HomePackSourceSelection(items), null, $"{model!.Words.ChosenReferences} ({items.Length})", libraryStyle);
         return Task.CompletedTask;
     }
@@ -516,22 +479,17 @@ public sealed partial class IbisWindow
         menu.Items.Add(MenuItem(w.Cite, CopySelectedAsync));
         if (rows is [{ } single])
         {
-            if (single.CanOpen) menu.Items.Add(MenuItem(w.Open, () => OpenReferenceAsync(single.Item)));
+            if (single.CanOpen) menu.Items.Add(MenuItem(loaded.Words.OpenReference, () => OpenReferenceAsync(single.Item)));
             menu.Items.Add(MenuItem(w.Details, () => { OpenLibraryDetails(); return Task.CompletedTask; }));
             if (single.CanAttach) menu.Items.Add(MenuItem(w.AttachPdf, () => AttachPdfAsync(single, w)));
         }
         menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(MenuItem(w.Share, () => ShareLibrary(ids)));
-        var exports = new MenuFlyoutSubItem { Text = w.Export };
+        menu.Items.Add(MenuItem(loaded.Words.Share, () => ShareLibrary(ids)));
+        var exports = new MenuFlyoutSubItem { Text = loaded.Words.ExportReferences };
         AddExports(exports.Items, loaded.Exports, ids);
         menu.Items.Add(exports);
         if (args.TryGetPosition(container, out var point)) menu.ShowAt(container, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = point });
         else menu.ShowAt(container);
-    }
-
-    private async void KeepAllClicked(object sender, RoutedEventArgs args)
-    {
-        if (libraryView?.KeepAll is { } decision) await ReviewAdditionAsync(decision);
     }
 
     private async void KeepAdditionClicked(object sender, RoutedEventArgs args)
@@ -582,6 +540,7 @@ public sealed partial class IbisWindow
             }
             var actions = new PickerFooter();
             detail.Children.Add(actions);
+            if (row.CanOpen) AddLibraryButton(actions, model!.Words.OpenReference, () => OpenReferenceAsync(row.Item));
             // The reference is changed where it is kept.
             if (row.Edit is { } edit)
             {
@@ -650,9 +609,12 @@ public sealed partial class IbisWindow
 
     private async Task LibraryChangedAsync(PickerEngine client, HomeResultLibraryChanged changed)
     {
-        LibraryStatus.Text = changed.Message;
         // The overview reads the changed file again, and the list shows what it read.
         await ReadOverviewAsync(client);
-        await ReadLibraryBrowseAsync(client, libraryQuery with { Selected = changed.Item }, retain: false);
+        if (changed.Items.Length == 0) await ReadLibraryBrowseAsync(client);
+        else await ReadLibraryBrowseAsync(client, libraryQuery with {
+            Selected = changed.Items.Length == 1 ? changed.Items[0] : null
+        }, retain: false, added: changed.Items);
+        ShowLibraryStatus(changed.Message, changed.Undo, changed.Problem);
     }
 }

@@ -57,6 +57,8 @@ struct Added {
     details: PickerDetails,
     /// The page Ibis read from a highlight, when nobody typed one.
     proposed: Option<Locator>,
+    /// Clearing Page in the reader also clears the page from this search.
+    cleared_page: bool,
     origin: Origin,
 }
 
@@ -259,28 +261,93 @@ impl PickerSession {
             .collect()
     }
 
+    fn with_preview(
+        &self,
+        engine: &Engine,
+        item: &ItemRef,
+        locator: Option<Locator>,
+    ) -> Result<Vec<Added>, EngineError> {
+        if !self.opening.ready() {
+            return Err(ErrorCode::SourceUnavailable.into());
+        }
+        let mut added = self.added.clone();
+        if let Some(index) = self.added_index(item, None) {
+            added[index].cleared_page = locator.is_none();
+            added[index].details.locator = locator;
+            added[index].proposed = None;
+        } else {
+            let row = self
+                .prepare_output_insert(engine, std::slice::from_ref(item))?
+                .pop()
+                .ok_or(ErrorCode::NotFound)?;
+            let mut details = self.typed_details(item);
+            let cleared_page = locator.is_none();
+            details.locator = locator;
+            added.push(Added {
+                origin: Origin { read: self.read_query, repeat: None },
+                occurrence: self.next_occurrence + 1,
+                row,
+                details,
+                proposed: None,
+                cleared_page,
+            });
+        }
+        Ok(added)
+    }
+
+    fn picker_draft<'a>(
+        &self,
+        items: impl IntoIterator<Item = (&'a PickerRow, &'a PickerDetails)>,
+        format: &str,
+        keep_order: bool,
+    ) -> Draft {
+        let mut draft = super::citation_draft(items, format, keep_order);
+        if let Some(form) = self.opening.editor_form {
+            draft.form = form;
+        }
+        draft.output_locale.clone_from(&self.choices.citation_locale);
+        draft
+    }
+
+    /// Render the same draft as staging, without touching undo or the picker's delivery ticket.
+    pub(crate) fn preview_citation(
+        &self,
+        engine: &Engine,
+        item: &ItemRef,
+        locator: Option<Locator>,
+    ) -> Result<(CitationRequest, String), EngineError> {
+        let added = self.with_preview(engine, item, locator)?;
+        let entries = self.pending_with(&added).0;
+        let format = self.format().ok_or(ErrorCode::BadInput)?;
+        // Adding the PDF always leaves a nonempty citation, so history no longer sets the order.
+        let draft = self.picker_draft(
+            entries.iter().map(|entry| (&entry.row, &entry.details)),
+            &format,
+            self.keep_order && entries.len() > 1,
+        );
+        let request = crate::citations::draft_request(draft).map_err(|_| ErrorCode::BadInput)?;
+        let prepared = engine.prepare_picker_citation(&request, self.outside().as_ref(), &Cancellation::default())?;
+        let text = prepared
+            .result()
+            .copy_content(entries.len())
+            .ok_or(ErrorCode::BadInput)?
+            .text
+            .to_owned();
+        Ok((request, text))
+    }
+
     pub(crate) fn stage_preview(
         &mut self,
         engine: &Engine,
         item: &ItemRef,
         locator: Option<Locator>,
     ) -> Result<(), EngineError> {
-        if !self.opening.ready() {
-            return Err(ErrorCode::SourceUnavailable.into());
+        let added = self.with_preview(engine, item, locator)?;
+        self.save_undo();
+        if added.len() > self.added.len() {
+            self.next_occurrence += 1;
         }
-        if let Some(index) = self.added_index(item, None) {
-            self.save_undo();
-            self.added[index].details.locator = locator;
-        } else {
-            let row = self
-                .prepare_output_insert(engine, std::slice::from_ref(item))?
-                .pop()
-                .ok_or(ErrorCode::NotFound)?;
-            self.save_undo();
-            let mut details = self.typed_details(item);
-            details.locator = locator;
-            self.stage(row, details);
-        }
+        self.added = added;
         self.rendered = None;
         self.entries.clear();
         Ok(())
@@ -1308,6 +1375,9 @@ impl PickerSession {
                     self.palette_highlight = None;
                     // A shell that empties its field again as it closes has not typed anything.
                     if previous != self.query {
+                        for entry in &mut self.added {
+                            entry.cleared_page = false;
+                        }
                         self.online.reset();
                     }
                     self.read_query &= !self.query.is_empty();
@@ -2020,6 +2090,7 @@ impl PickerSession {
             row,
             details,
             proposed: None,
+            cleared_page: false,
         });
     }
 
@@ -2077,7 +2148,7 @@ impl PickerSession {
         if self.blocked() || self.chooses_first(engine, None)? {
             return Ok(());
         }
-        let filled = self.typed_for_added();
+        let filled = self.typed_for_added(&self.added);
         let keep_order = self.pending_order();
         let repeated = self.marked_again().is_some();
         let (added, pending): (Vec<_>, Vec<_>) = self.pending().into_iter().partition(|entry| entry.added);
@@ -2200,15 +2271,15 @@ impl PickerSession {
     }
 
     /// What was typed for a work that is in the citation already, as the work's own details allow.
-    fn typed_for_added(&self) -> Vec<(ItemRef, PickerDetails)> {
-        self.typed_again()
-            .filter(|(entry, typed)| self.has_room(entry, typed))
+    fn typed_for_added(&self, added: &[Added]) -> Vec<(ItemRef, PickerDetails)> {
+        self.typed_again(added)
+            .filter(|(entry, typed)| Self::has_room(added, entry, typed))
             .map(|(entry, typed)| (entry.row.id.clone(), typed))
             .collect()
     }
 
     /// Each work of the citation that was typed once more with a page or signal.
-    fn typed_again(&self) -> impl Iterator<Item = (&Added, PickerDetails)> {
+    fn typed_again<'a>(&'a self, added: &'a [Added]) -> impl Iterator<Item = (&'a Added, PickerDetails)> {
         let finished = self
             .found
             .iter()
@@ -2226,17 +2297,23 @@ impl PickerSession {
         finished
             .chain(typing)
             .filter(|(_, typed)| *typed != PickerDetails::default())
-            .filter_map(|(item, typed)| Some((&self.added[self.added_index(item, None)?], typed)))
+            .filter_map(move |(item, mut typed)| {
+                let entry = added.iter().find(|entry| &entry.row.id == item)?;
+                if entry.cleared_page {
+                    typed.locator = None;
+                }
+                Some((entry, typed))
+            })
     }
 
     /// A typed page never replaces one the person gave, and never lands on one of two mentions.
-    fn has_room(&self, entry: &Added, typed: &PickerDetails) -> bool {
+    fn has_room(added: &[Added], entry: &Added, typed: &PickerDetails) -> bool {
         let own = &entry.details;
         let page = own
             .locator
             .as_ref()
             .filter(|page| entry.proposed.as_ref() != Some(*page));
-        self.added.iter().filter(|other| other.row.id == entry.row.id).count() == 1
+        added.iter().filter(|other| other.row.id == entry.row.id).count() == 1
             && (typed.locator.is_none() || page.is_none() || page == typed.locator.as_ref())
             && (typed.prefix.is_none() || own.prefix.is_none() || own.prefix == typed.prefix)
     }
@@ -2325,8 +2402,11 @@ impl PickerSession {
     /// cites is the person's choice or the engine's unambiguous best match for
     /// what is being typed.
     fn pending_decided(&self) -> (Vec<PickerEntry>, bool) {
-        let mut entries: Vec<_> = self
-            .added
+        self.pending_with(&self.added)
+    }
+
+    fn pending_with(&self, added: &[Added]) -> (Vec<PickerEntry>, bool) {
+        let mut entries: Vec<_> = added
             .iter()
             .enumerate()
             .map(|(index, entry)| PickerEntry {
@@ -2376,7 +2456,7 @@ impl PickerSession {
                 }
             }
         }
-        for (id, typed) in self.typed_for_added() {
+        for (id, typed) in self.typed_for_added(added) {
             for entry in entries.iter_mut().filter(|entry| entry.row.id == id) {
                 entry.details.locator = typed.locator.clone().or(entry.details.locator.take());
                 entry.details.prefix = typed.prefix.clone().or(entry.details.prefix.take());
@@ -2391,6 +2471,10 @@ impl PickerSession {
         let mut decided = true;
         let chose_from_empty_search = self.reference_query().trim().is_empty() && self.chosen == self.highlight;
         if let Some(again) = self.marked_again().filter(|_| !self.blocked() && !self.marks_command()) {
+            // The highlighted history row disappears as soon as the PDF is added.
+            if !added.is_empty() {
+                return (entries, true);
+            }
             decided = chose_from_empty_search && !self.highlight.as_ref().is_some_and(|id| self.unconfirmed(id));
             for (row, details) in &again.entries {
                 entries.push(proposed(entries.len(), row, details.clone()));
@@ -2516,7 +2600,10 @@ impl PickerSession {
             .cloned()
             .collect();
         // A page the citation does not take must not read as if it did.
-        if self.typed_again().any(|(entry, typed)| !self.has_room(entry, &typed)) {
+        if self
+            .typed_again(&self.added)
+            .any(|(entry, typed)| !Self::has_room(&self.added, entry, &typed))
+        {
             let key = if self.can_repeat(self.format().as_deref()) {
                 "picker-reference-already-added"
             } else {
@@ -2767,15 +2854,11 @@ impl PickerSession {
                     engine.citations().invalidate(SessionId::PICKER);
                     pending = true;
                 } else if !unchanged {
-                    let draft = |items: Vec<(&PickerRow, &PickerDetails)>| {
-                        let mut draft = super::citation_draft(items, format, keep_order);
-                        if let Some(form) = self.opening.editor_form {
-                            draft.form = form;
-                        }
-                        draft.output_locale.clone_from(&self.choices.citation_locale);
-                        draft
-                    };
-                    let cited = draft(entries.iter().map(|entry| (&entry.row, &entry.details)).collect());
+                    let cited = self.picker_draft(
+                        entries.iter().map(|entry| (&entry.row, &entry.details)),
+                        format,
+                        keep_order,
+                    );
                     let outside = self.outside();
                     let result = preview(
                         engine,
@@ -2787,7 +2870,14 @@ impl PickerSession {
                         outside.as_ref(),
                     );
                     let add_page = result.as_ref().ok().filter(|_| wants_page).and_then(|result| {
-                        super::add_page::find(engine, &entries, draft, &result.shown, language, outside.as_ref())
+                        super::add_page::find(
+                            engine,
+                            &entries,
+                            |items| self.picker_draft(items, format, keep_order),
+                            &result.shown,
+                            language,
+                            outside.as_ref(),
+                        )
                     });
                     let result = result.map_err(|problem| match problem.cause {
                         PickerProblemKind::NoCitationKey => self.offer_keys(engine, &entries, problem),
