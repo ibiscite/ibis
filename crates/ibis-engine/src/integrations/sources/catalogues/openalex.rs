@@ -1,6 +1,6 @@
 use super::*;
+use crate::online::find::{self, Work};
 use ibis_core::citable::PublicUrl;
-use ibis_core::search::normalize;
 
 pub(super) const SOURCE: Catalogue = Catalogue {
     id: ID,
@@ -10,97 +10,94 @@ pub(super) const SOURCE: Catalogue = Catalogue {
 
 const OPENALEX_FIELDS: &str = "id,doi,title,type,publication_date,authorships,primary_location,best_oa_location,biblio";
 
-pub(super) fn first(http: &Http, text: &str) -> Result<(Value, Option<String>), EngineError> {
-    let reply = works(http, text, "1")?;
-    let top = array(&reply["results"]).next().ok_or_else(not_found)?;
-    // Searched words a work's title and authors leave out are most often an
-    // author's name, which full-text search weighs weakly: "Attention is all
-    // you need Vaswani". Ask again for those words as an author.
-    let missing = unexplained(text, top);
-    if !missing.is_empty() && missing.len() <= 2 {
-        let title: Vec<&str> = words(text).filter(|word| !missing.contains(word)).collect();
-        let mut endpoint = http.endpoint("https://api.openalex.org/works")?;
-        endpoint
-            .query_pairs_mut()
-            .append_pair(
-                "filter",
-                &format!(
-                    "title.search:{},raw_author_name.search:{}",
-                    title.join(" "),
-                    missing.join(" ")
-                ),
-            )
-            .append_pair("sort", "cited_by_count:desc")
-            .append_pair("per_page", "1")
-            .append_pair("select", OPENALEX_FIELDS);
-        if !title.is_empty()
-            && let Ok(reply) = metadata(http, &endpoint, JSON)
-            && let Some(work) = array(&reply["results"]).next()
-            && names(work, text)
-        {
-            return project(work);
+/// The works OpenAlex knows by these words, for [`find`](crate::online::find) to put in order.
+///
+/// Its plain search reads titles and abstracts but weighs authors' names weakly, and
+/// one misspelt word loses the work. So each word may stand in the title or among the
+/// authors, and one of three or more words may be wrong.
+pub(super) fn having(http: &Http, asked: &[&str]) -> Result<Vec<Work>, EngineError> {
+    let (years, words): (Vec<&str>, Vec<&str>) = asked.iter().partition(|word| find::year(word).is_some());
+    let parts: Vec<String> = words.iter().map(|word| part(word)).collect();
+    let all = parts.join(" and ");
+    if parts.len() > 2 {
+        let without = |left_out: usize| {
+            let rest = parts.iter().enumerate().filter(|(at, _)| *at != left_out);
+            format!("({})", rest.map(|(_, part)| &**part).collect::<Vec<_>>().join(" and "))
+        };
+        let any = (0..parts.len()).map(without).collect::<Vec<_>>().join(" or ");
+        return page(http, &any, false);
+    }
+    let dated = years.first().and_then(|year| Some((year, find::year(year)?)));
+    let query = match dated {
+        // People are often a year off, and a title can name a year.
+        Some((typed, year)) => {
+            let near = format!("(year >= {} and year <= {}) or title has {typed}", year - 1, year + 1);
+            if all.is_empty() {
+                near
+            } else {
+                format!("{all} and ({near})")
+            }
         }
+        None => all.clone(),
+    };
+    let mut works = page(http, &query, false)?;
+    // Hardly any work has it all, so the year is wrong or a word misspelt. Of the many
+    // that have less, only those everybody cites are worth a look.
+    if works.len() < 5 && (parts.len() == 2 || dated.is_some() && !parts.is_empty()) {
+        works.extend(page(http, &parts.join(" or "), true)?);
     }
-    if names(top, text) {
-        project(top)
-    } else {
-        Err(not_found())
-    }
+    Ok(works)
 }
 
-/// Whether a work's title, authors, journal and date hold at least half of the
-/// searched words. A search always has a first hit, and an unrelated one is no
-/// answer to a lookup.
-fn names(work: &Value, text: &str) -> bool {
-    let authors =
-        array(&work["authorships"]).flat_map(|author| [&author["raw_author_name"], &author["author"]["display_name"]]);
-    let rest = [
-        &work["title"],
-        &work["primary_location"]["source"]["display_name"],
-        &work["publication_date"],
+/// One word, in the title or an author's name.
+fn part(word: &str) -> String {
+    // The query language's own words are only words when quoted.
+    const OWN: [&str; 12] = [
+        "all", "any", "are", "has", "have", "not", "sort", "under", "where", "which", "within", "works",
     ];
-    let known: Vec<_> = authors.chain(rest).filter_map(Value::as_str).collect();
-    let known = normalize(&known.join(" "));
-    let text = normalize(text);
-    let long: Vec<_> = words(&text).filter(|word| word.chars().count() >= 3).collect();
-    let held = long.iter().filter(|word| known.contains(**word)).count();
-    held * 2 >= long.len()
+    let word = if OWN.contains(&&*word.to_lowercase()) {
+        format!("\"{word}\"")
+    } else {
+        word.to_owned()
+    };
+    format!("(byline has {word} or title has {word})")
 }
 
-/// A search's words, for matching: letters and digits only, lowercase.
-fn words(text: &str) -> impl Iterator<Item = &str> {
-    text.split(|c: char| !c.is_alphanumeric())
-        .filter(|word| !word.is_empty())
-}
-
-/// The searched words of three or more letters that neither the work's title
-/// nor its authors' names hold, lowercase compared.
-fn unexplained<'a>(text: &'a str, work: &Value) -> Vec<&'a str> {
-    let mut known = work["title"].as_str().unwrap_or_default().to_lowercase();
-    for author in array(&work["authorships"]) {
-        for name in [&author["raw_author_name"], &author["author"]["display_name"]] {
-            known.push(' ');
-            known.push_str(&name.as_str().unwrap_or_default().to_lowercase());
-        }
+fn page(http: &Http, query: &str, most_cited: bool) -> Result<Vec<Work>, EngineError> {
+    let mut endpoint = http.endpoint("https://api.openalex.org/")?;
+    endpoint
+        .query_pairs_mut()
+        .append_pair("oql", &format!("get works where {query}"))
+        .append_pair("per_page", "50")
+        .append_pair("select", &format!("{OPENALEX_FIELDS},cited_by_count"));
+    if most_cited {
+        endpoint.query_pairs_mut().append_pair("sort", "cited_by_count:desc");
     }
-    let known: Vec<String> = words(&known).map(str::to_owned).collect();
-    words(text)
-        .filter(|word| word.chars().count() >= 3 && !known.contains(&word.to_lowercase()))
-        .collect()
+    let reply = metadata(http, &endpoint, JSON)?;
+    let work = |found: &Value| {
+        let (record, open_pdf) = project(found).ok()?;
+        let cited = found["cited_by_count"].as_u64().unwrap_or_default();
+        Some(Work {
+            record,
+            open_pdf,
+            cited,
+        })
+    };
+    Ok(array(&reply["results"]).filter_map(work).collect())
 }
 
-fn works(http: &Http, text: &str, count: &str) -> Result<Value, EngineError> {
+fn works(http: &Http, text: &str) -> Result<Value, EngineError> {
     let mut endpoint = http.endpoint("https://api.openalex.org/works")?;
     endpoint
         .query_pairs_mut()
         .append_pair("search", text)
-        .append_pair("per_page", count)
+        .append_pair("per_page", "5")
         .append_pair("select", OPENALEX_FIELDS);
     metadata(http, &endpoint, JSON)
 }
 
 fn search(http: &Http, query: &str) -> Result<Vec<Value>, EngineError> {
-    let reply = works(http, query, "5")?;
+    let reply = works(http, query)?;
     Ok(array(&reply["results"])
         .filter_map(|work| project(work).ok().map(|(record, _)| record))
         .collect())

@@ -227,7 +227,7 @@ mod tests {
     fn the_card_names_only_what_a_lookup_sends() {
         let empty = typed(r#"zzqxv unknown words in:"Chapter 2" "#).screen.empty.unwrap();
         let detail = unmarked(&empty.detail.unwrap());
-        assert!(detail.ends_with("sends “zzqxv unknown words”."), "{detail}");
+        assert!(detail.ends_with("sends “zzqxv unknown words” to OpenAlex."), "{detail}");
     }
 
     #[test]
