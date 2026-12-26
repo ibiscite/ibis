@@ -1057,6 +1057,7 @@ public sealed partial class PickerWindow : Window
                 ShowFormat(state);
                 ShowCitation(state);
                 UpdatePeek();
+                UpdateSheet();
                 ShowScopes(state.Screen.ScopeSuggestions, state.Revision);
                 ShowFilters(state.Screen.Filters, state.Query);
                 ReadsAs.Text = state.ReadsAs ?? "";
@@ -1192,6 +1193,7 @@ public sealed partial class PickerWindow : Window
         ShowFooter();
         ShowPreviewStrip();
         UpdatePeek();
+        UpdateSheet();
         if (!detailsOpen && active && Search.IsEnabled)
             Search.Focus(FocusState.Programmatic);
         return true;

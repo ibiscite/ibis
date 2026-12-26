@@ -1753,12 +1753,66 @@ pub(super) fn passage_hit(page: u32, text: &PageText, place: &PassagePlace) -> P
         .iter()
         .flat_map(|found| text_rects(text, found.start, found.end))
         .collect();
-    let snippet = |range: &std::ops::Range<usize>| PageWords::selection(&text.text, range.clone());
     PreviewHit {
         place: before(page, &rects),
         rects,
-        snippet: place.found.iter().map(snippet).collect::<Vec<String>>().join(" … "),
+        snippet: place.found.first().map(|found| sentence_around(&text.text, found)).unwrap_or_default(),
     }
+}
+
+/// A short line before one that starts with a capital: a heading or a byline, not the sentence's beginning.
+fn heading_ends(chars: &[char], at: usize) -> bool {
+    let line = |at: usize| {
+        let start = chars[..at].iter().rposition(|c| *c == '\n').map_or(0, |i| i + 1);
+        chars[start..at].iter().collect::<String>().trim().chars().count()
+    };
+    let next = chars[at + 1..].iter().position(|c| *c == '\n').map_or(chars.len(), |i| at + 1 + i);
+    chars[at + 1..].iter().find(|c| !c.is_whitespace()).is_some_and(|c| c.is_uppercase())
+        && line(at) < 60.min(line(next).max(1) * 9 / 10)
+}
+
+/// The page's own sentence around found words, on one line. A long one is cut at a word, with an ellipsis.
+fn sentence_around(text: &str, found: &std::ops::Range<usize>) -> String {
+    const SIDE: usize = 170;
+    let chars: Vec<char> = text.chars().collect();
+    let ends = |at: usize| {
+        matches!(chars[at], '.' | '!' | '?' | '\u{2026}') && chars.get(at + 1).is_none_or(|next| next.is_whitespace())
+            || chars[at] == '\n' && heading_ends(&chars, at)
+            || chars[at] == '\n' && {
+                let mut rest = chars[at + 1..].iter().skip_while(|c| **c == '\r');
+                rest.next() == Some(&'\n')
+            }
+    };
+    let (first, last) = (found.start.min(chars.len()), found.end.min(chars.len()));
+    let low = first.saturating_sub(SIDE);
+    let high = (last + SIDE).min(chars.len());
+    let opened = (low..first).rev().find(|at| ends(*at)).map(|at| at + 1);
+    let closed = (last.saturating_sub(1)..high).find(|at| ends(*at)).map(|at| at + 1);
+    let word = |at: &usize| chars[*at].is_whitespace();
+    let start = opened.unwrap_or_else(|| if low == 0 { 0 } else { (low..first).find(word).unwrap_or(first) });
+    let end = closed.unwrap_or_else(|| {
+        if high == chars.len() { high } else { (last..high).rev().find(word).unwrap_or(last) }
+    });
+    let mut line = String::new();
+    let mut joined = false;
+    for (index, c) in chars[start..end].iter().enumerate() {
+        let broken = matches!(c, '\u{2}' | '\u{fffe}' | '\u{ad}')
+            || *c == '-' && chars.get(start + index + 1).is_some_and(|c| matches!(c, '\r' | '\n'));
+        if broken {
+            joined = true;
+        } else if c.is_whitespace() {
+            if !joined && !line.is_empty() && !line.ends_with(' ') {
+                line.push(' ');
+            }
+        } else {
+            joined = false;
+            line.push(*c);
+        }
+    }
+    let line = line.trim_end();
+    let before = if opened.is_none() && start > 0 { "\u{2026} " } else { "" };
+    let after = if closed.is_none() && end < chars.len() { " \u{2026}" } else { "" };
+    format!("{before}{line}{after}")
 }
 
 /// What to say about the page a search's words opened. Nothing when it is the only one.

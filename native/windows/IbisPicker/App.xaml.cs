@@ -269,7 +269,7 @@ public partial class App : Application
             return;
         }
 #endif
-        UseAccent(Accent.System);
+        UseAccent(Accent.Ibis); // Prototype only: this computer's own accent is grey.
         picker = new PickerWindow();
         WordPane.StartServer();  // Where Word was never set up, it says so and ends.
         if (!WindowsLoginItem.TestProfile)

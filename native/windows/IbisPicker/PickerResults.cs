@@ -79,7 +79,7 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
     };
     public Visibility GlyphVisibility => Glyph.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-    public string Byline { get; } = commands is null ? ReferenceByline(row, note) : "";
+    public string Byline { get; } = commands is null ? string.Join(" · ", new[] { ReferenceByline(row, note) }.Concat(row.MatchReasons).Where(part => part.Length > 0)) : "";
     public string Reasons => string.Join(" · ", Row.MatchReasons.Select(reason => $"\u2068{reason}\u2069"));
     public Visibility BylineVisibility => Byline.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     public Visibility ReasonsVisibility => Row.MatchReasons.Length > 0 ? Visibility.Visible : Visibility.Collapsed;

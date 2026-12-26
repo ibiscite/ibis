@@ -49,7 +49,7 @@ public sealed partial class PickerWindow
             presenter.SetBorderAndTitleBar(false, false);
         }
 
-        SystemBackdrop = new DesktopAcrylicBackdrop();
+        SystemBackdrop = new ThinAcrylic();
         if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
         {
             uint preference = RoundedCorners;
@@ -508,6 +508,7 @@ public sealed partial class PickerWindow
         pickerDialog?.Hide();
         openFlyout?.Hide();
         HidePeek();
+        ClearSheet();
         EndPractice();
         if (shown && !forDelivery && !keepCapture)
         {

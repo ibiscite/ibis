@@ -54,7 +54,7 @@ public sealed partial class PickerWindow
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
             Layout.BorderThickness = new Thickness(1);
         // The shared header, holding Fluent's 40 epx search field at the 18 search text, as on every system.
-        SearchArea.MinHeight = LayoutTokens.PickerHeader;
+        SearchArea.MinHeight = LayoutTokens.PickerHeader + 4;
         Search.MinHeight = DesignTokens.SearchHeight;
         CitationFooter.MinHeight = LayoutTokens.PickerActionRow;
         double markWidth = IbisSearchMark.Width + IbisSearchMark.Margin.Left + IbisSearchMark.Margin.Right;
@@ -76,8 +76,9 @@ public sealed partial class PickerWindow
             if (args.ItemContainer is ListViewItem container)
             {
                 ShowDensity(container, args.Item);
+                ShowRowTools(container);
                 if (trackedRows.Add(container))
-                    TrackRowMenu(container);
+                    TrackRowTools(container);
             }
         };
     }
@@ -160,7 +161,7 @@ public sealed partial class PickerWindow
     private void Resize()
     {
         double scale = DisplayScale;
-        var (width, height) = LayoutTokens.PickerFrame(pickerDialog is null ? pickerSize : PickerSize.Large);
+        var (width, height) = SheetFrame(pickerDialog is null ? pickerSize : PickerSize.Large);
         var work = WorkArea();
         int margin = Pixels(LayoutTokens.PickerInset, scale);
         var size = new SizeInt32(
