@@ -69,6 +69,9 @@ pub enum BibResult {
         /// The files that are in the way.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         files: Vec<String>,
+        /// PDFs saved for the change, from the file's folder. They stay there.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pdfs: Vec<String>,
     },
 }
 
@@ -698,7 +701,8 @@ fn refused(error: WriteError) -> BibResult {
         key: None,
         also_take: None,
         line: None,
-        files: error.files,
+        files: error.files().to_vec(),
+        pdfs: error.pdfs().to_vec(),
     }
 }
 
@@ -714,7 +718,8 @@ fn refused_in(text: &str, error: WriteError) -> BibResult {
         line: (error.kind() == WriteProblem::Damaged)
             .then(|| tools::malformed_lines(text).first().copied())
             .flatten(),
-        files: error.files,
+        files: error.files().to_vec(),
+        pdfs: error.pdfs().to_vec(),
     }
 }
 
@@ -1876,6 +1881,36 @@ mod tests {
     }
 
     #[test]
+    fn a_save_that_fails_says_why_and_which_pdfs_stay() {
+        let dir = tempfile::tempdir().unwrap();
+        let bib = real(&dir).join("refs.bib");
+        std::fs::write(&bib, "").unwrap();
+        let names: Vec<_> = (1..=6).map(|n| format!("PDFs/Atlas {n}.pdf")).collect();
+        let staged = names.iter().map(|name| {
+            let file = tempfile::NamedTempFile::new_in(dir.path()).unwrap();
+            (name.clone(), file)
+        });
+        // The library changed after the PDFs came: it is read again, as for any change.
+        let changed: Result<(), _> = saved::save(&bib, staged, || Err(WriteProblem::Changed.into()));
+        let error = changed.unwrap_err();
+        assert_eq!(error.kind(), WriteProblem::Changed);
+        let BibResult::Refused {
+            refusal, files, pdfs, ..
+        } = refused(error)
+        else {
+            panic!()
+        };
+        assert_eq!((refusal, &pdfs), (WriteProblem::Changed, &names));
+        let said = crate::catalogue::problem(&refusal.told(&files, &pdfs), crate::catalogue::Audience::App);
+        let why = crate::catalogue::problem(&WriteProblem::Changed.problem(), crate::catalogue::Audience::App);
+        assert!(said.starts_with(&why), "{said}");
+        assert!(
+            said.contains("PDFs/Atlas 5.pdf, …") && !said.contains("Atlas 6"),
+            "{said}"
+        );
+    }
+
+    #[test]
     fn a_fix_is_previewed_applied_only_as_confirmed_and_undone_exactly() {
         let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
         let path = real(&dir).join("refs.bib");
@@ -2039,6 +2074,7 @@ mod tests {
                 refreshed: None,
                 also_take: None,
                 files: Vec::new(),
+                pdfs: Vec::new(),
             })
         );
         // A file only merged from keeps its readable entries.
@@ -2128,6 +2164,7 @@ mod tests {
                 also_take: None,
                 line: None,
                 files: Vec::new(),
+                pdfs: Vec::new(),
             })
         );
         let undo = BibRequest::Undo {

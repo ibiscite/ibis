@@ -591,7 +591,12 @@ pub(crate) fn message_in(language: Language, message: &ibis_core::contract::Mess
         .iter()
         .map(|(name, value)| (name.as_str(), value.as_str()))
         .collect();
-    render_in(language, &message.id, audience, message.context, &args)
+    let said = render_in(language, &message.id, audience, message.context, &args);
+    // The one thing a refused save leaves behind, whatever refused it.
+    match message.args.get("pdfs") {
+        Some(pdfs) => format!("{said} {}", say(language, "failed-pdfs-stay", &[("files", pdfs)])),
+        None => said,
+    }
 }
 
 /// The fallback words for a code alone.
