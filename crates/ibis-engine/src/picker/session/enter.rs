@@ -349,9 +349,26 @@ impl PickerSession {
             return Ok(state);
         }
         if press.variant == DeliveryVariant::ReferenceList {
+            if self.chooses_first(engine, None)? {
+                let state = self.state(engine);
+                self.retire_presses(&state);
+                return Ok(state);
+            }
             self.prepare_reference_list(engine)?;
             let mut state = self.state(engine);
             state.deliver = self.delivery(&state, press);
+            return Ok(state);
+        }
+        // On one of several works found, a press chooses it. Citing it is the next one.
+        let meant = clicked.as_ref().or(press
+            .seen
+            .as_ref()
+            .filter(|seen| self.highlight.as_ref() == Some(*seen)));
+        if let Some(item) = meant.cloned()
+            && self.chooses_first(engine, Some(&item))?
+        {
+            let state = self.state(engine);
+            self.retire_presses(&state);
             return Ok(state);
         }
         let mut state = self.state(engine);

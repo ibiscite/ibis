@@ -321,9 +321,8 @@ impl<T: Serialize> DispatchResult<T> {
     }
 }
 
-// Native callers retain the engine's result types until their output boundary.
-/// One method's result, as `call` answers it.
-#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+/// Public answers carry only the result. Only the requested method can read it.
+#[derive(Debug, Serialize, JsonSchema)]
 #[serde(untagged)]
 pub enum Reply {
     Libraries(health::Checked<LibrariesResult>),
@@ -365,8 +364,6 @@ pub enum Reply {
     Archive(crate::online::ArchiveResult),
     OpenAccess(crate::online::OpenAccessResult),
     Changes(crate::online::Suggestions),
-    /// Last: replies decode untagged, in order, and a `.bib` check reads
-    /// like a manuscript check.
     Bib(Box<crate::write::bibtools::BibResult>),
 }
 impl DispatchResult<health::Checked<CitationResult>> {
