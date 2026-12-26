@@ -3150,6 +3150,8 @@ picker-token-two-authors = { $first } & { $last }
 picker-native-unmatched-segment = Choose a reference for “{ $query }”.
 picker-native-token = Citation: { $citation }
 picker-native-locator-type = Locator type
+# Stands inside the citation, where the page number will be: (Vale, 2024, add page)
+picker-native-add-page = add page
 picker-native-edit-page = Edit Page or Locator
 picker-native-return = Return
 picker-native-open-source = Open Source

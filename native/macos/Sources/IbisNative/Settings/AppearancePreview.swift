@@ -7,7 +7,7 @@ struct AppearancePreview: View {
 
     var body: some View {
         ResultRow(row: row, highlighted: false, emphasized: false, added: false,
-                  note: nil, number: nil, density: preferences.density,
+                  note: nil, number: nil, size: RowSize(preferences.density),
                   showItemType: preferences.showItemType)
         .environment(\.colorScheme, scheme ?? systemScheme)
         .environment(\.pickerScale, PickerScale(preferences.textSize))

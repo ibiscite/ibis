@@ -162,7 +162,7 @@ export const WINDOWS_PICKER_WORDS = ["open", "bibliographyCopied", "choose", "se
   "readerPage", "readerPageOf",
   "ocrLanguage", "ocrUnavailable", "suggestClipboard", "dismissSuggestion", "snipUnavailable", "useCopiedScreenshot", "readingScreenText", "copiedScreenshot",
   "best", "closest", "chosenReferences", "citedHere", "recentlyAdded", "pasted", "cited", "token",
-  "editPage", "moveEarlier", "moveLater", "remove", "locatorType", "before", "beforeExample", "after", "afterExample",
+  "addPage", "editPage", "moveEarlier", "moveLater", "remove", "locatorType", "before", "beforeExample", "after", "afterExample",
   "showAs", "formatDefault", "formatForget", "formatLibraryUsual",
   "addNamed", "removeNamed", "peekNamed", "currentFormat",
   "detailsAdd", "references", "formatBackToReferences", "formatOptions", "pinFormat", "unpinFormat", "useOnce",

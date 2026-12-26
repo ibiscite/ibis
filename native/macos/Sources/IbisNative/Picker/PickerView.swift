@@ -417,7 +417,7 @@ private struct ResultsList: View {
         return ResultRow(row: row, highlighted: highlighted, emphasized: highlighted && emphasizesSelection,
                          added: added, note: store.entry(row.id)?.note,
                          number: store.numbers ? layout.number(for: row.id) : nil,
-                         density: store.density, showItemType: store.showItemType,
+                         size: store.rowSize, passage: store.passages[row.id], showItemType: store.showItemType,
                          marksColumns: row.id == store.resultSections.first?.rows.first?.id,
                          showingPeek: store.peek == row.id,
                          actions: referenceActions ? RowActions(toggle: {
@@ -569,7 +569,9 @@ struct ResultRow: View {
     let added: Bool
     let note: String?
     let number: Int?
-    let density: Density
+    var size = RowSize.medium
+    /// What the search found inside the paper. It says why the row is here, so it leads.
+    var passage: RowPassage?
     var showItemType = true
     /// The first row records where its icon and title sit for the gallery.
     var marksColumns = false
@@ -613,7 +615,7 @@ struct ResultRow: View {
             .accessibilityHidden(!showsActions)
             .anchor(.referenceActions(row.id))
         }
-        .pickerRow(fill: fill, compact: density == .compact)
+        .pickerRow(fill: fill, compact: size == .small)
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
         .help(tooltip)
@@ -644,11 +646,15 @@ struct ResultRow: View {
         .measured("row.icon \(row.id.key)")
     }
 
+    /// One layout for all three sizes: the byline ends a small row's line and stands under a larger one's.
     private var lines: some View {
-        VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+        let arrange = size == .small ? AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: scale.spacing))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: DesignTokens.gapTight))
+        return arrange {
             HStack(alignment: .firstTextBaseline, spacing: scale.tightSpacing) {
-                Text(row.title).macTextStyle(.headline)
-                    .lineLimit(1)
+                lead
+                    // Every large row is three lines high: a title takes the sentence's line where there is none.
+                    .lineLimit(size == .large && passage == nil ? 2 : 1, reservesSpace: true)
                     .frame(maxWidth: row.flag == nil ? .infinity : nil, alignment: .leading)
                     .anchor(.rowTitle, if: marksColumns)
                     .anchor(.referenceTitle(row.id))
@@ -666,14 +672,35 @@ struct ResultRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             ZStack(alignment: .leading) {
                 Text(verbatim: " ").hidden().accessibilityHidden(true)
-                RowByline(parts: row.lineParts, note: note)
+                RowByline(parts: bylineParts, note: note)
                     .measured("row.byline \(row.id.key)")
             }
             .macTextStyle(.subheadline)
             .foregroundStyle(MacLayout.selectionInk(emphasized, otherwise: supportingInk))
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: size == .small, vertical: false)
+            .frame(maxWidth: size == .small ? nil : .infinity, alignment: .leading)
+            if size == .large, let passage {
+                Text(passage.styled(selected: emphasized)).macTextStyle(.subheadline).lineLimit(1)
+                    .foregroundStyle(MacLayout.selectionInk(emphasized))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .layoutPriority(1)
+    }
+
+    /// The sentence leads a row it found. A large row has room for it below its paper.
+    private var lead: Text {
+        guard let passage, size != .large else { return Text(row.title).font(scale.font(.headline)) }
+        return Text(passage.styled(selected: emphasized)).font(scale.font(.body))
+    }
+
+    /// A small row has room for who and when. Under a sentence stands the paper it is from.
+    private var bylineParts: [PickerLinePart] {
+        let who = [row.firstAuthor, row.year].compactMap { $0 }.joined(separator: ", ")
+        if size == .small { return [PickerLinePart(priority: 1, text: who)] }
+        guard let passage, size == .medium else { return row.lineParts }
+        return [PickerLinePart(priority: 2, text: who), PickerLinePart(priority: 0, text: row.title)]
+            + (passage.page.map { [PickerLinePart(priority: 2, text: $0)] } ?? [])
     }
 
     @ViewBuilder private var accessibilityButtons: some View {
@@ -695,7 +722,7 @@ struct ResultRow: View {
     }
 
     var spokenLabel: String {
-        var parts = [row.title, row.flag?.title].compactMap { $0 } + row.authors
+        var parts = [passage?.text, passage?.page, row.title, row.flag?.title].compactMap { $0 } + row.authors
         parts += [row.journal, bylineKind, note].compactMap { $0 }
         parts += row.matchReasons
         if let date = row.dateText { parts.append(date) }

@@ -11,6 +11,7 @@ enum PickerWord {
     case actionsTitle
     case add
     case addNamed
+    case addPage
     case addReferenceMenu
     case after
     case afterExample
@@ -993,6 +994,7 @@ enum PickerWords {
             .actionsTitle: "الأوامر",
             .add: "أضف إلى الاستشهاد",
             .addNamed: "أضف \u{2068}{IBIS_VALUE}\u{2069} إلى الاستشهاد",
+            .addPage: "add page",
             .addReferenceMenu: "أضف مرجعًا…",
             .after: "نص بعده",
             .afterExample: "التشديد مضاف",
@@ -1911,6 +1913,7 @@ enum PickerWords {
             .actionsTitle: "Commands",
             .add: "Add to Citation",
             .addNamed: "Add \u{2068}{IBIS_VALUE}\u{2069} to citation",
+            .addPage: "add page",
             .addReferenceMenu: "Add Reference…",
             .after: "Text after",
             .afterExample: "emphasis added",
@@ -2829,6 +2832,7 @@ enum PickerWords {
             .actionsTitle: "Comandos",
             .add: "Añadir a la cita",
             .addNamed: "Añadir \u{2068}{IBIS_VALUE}\u{2069} a la cita",
+            .addPage: "add page",
             .addReferenceMenu: "Añadir referencia…",
             .after: "Texto posterior a la cita",
             .afterExample: "énfasis añadido",
@@ -3747,6 +3751,7 @@ enum PickerWords {
             .actionsTitle: "コマンド",
             .add: "引用に追加",
             .addNamed: "\u{2068}{IBIS_VALUE}\u{2069}を引用に追加",
+            .addPage: "add page",
             .addReferenceMenu: "参考文献を追加…",
             .after: "後ろに付けるテキスト",
             .afterExample: "強調は引用者",
@@ -4665,6 +4670,7 @@ enum PickerWords {
             .actionsTitle: "命令",
             .add: "添加到引用",
             .addNamed: "将 \u{2068}{IBIS_VALUE}\u{2069} 添加到引用",
+            .addPage: "add page",
             .addReferenceMenu: "添加参考文献…",
             .after: "后置文本",
             .afterExample: "着重号为引者所加",

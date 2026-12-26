@@ -43,7 +43,7 @@ final class PickerAppearanceTests: XCTestCase {
         func titleFrame(textSize: TextSize, selected: Bool,
                         earlyHeight: CGFloat? = nil) async throws -> CGRect {
             let result = ResultRow(row: row, highlighted: selected, emphasized: selected, added: false,
-                                   note: nil, number: nil, density: .compact,
+                                   note: nil, number: nil, size: .small,
                                    marksColumns: true, actions: RowActions(toggle: {}, peek: {}))
             var frame: CGRect?
             let scale = PickerScale(textSize)

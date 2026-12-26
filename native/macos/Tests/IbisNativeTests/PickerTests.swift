@@ -30,7 +30,7 @@ final class PickerTests: XCTestCase {
                                 journal: "Estuary Institute", kind: .report, kindLabel: "Report",
                                 lineParts: [], matchReasons: ["Matches the title"], title: "Invented estuary report", year: nil)
             let view = ResultRow(row: row, highlighted: true, emphasized: true, added: true,
-                                 note: nil, number: 1, density: .compact)
+                                 note: nil, number: 1, size: .small)
             let byline = ["Invented estuary report", "Jon Aster", "Lena Brook", "Estuary Institute", "Matches the title"]
             let tail = [PickerWords.text(.cited), "Report", "aster-report"]
             XCTAssertEqual(view.spokenLabel, (byline + [date].compactMap { $0 } + tail).joined(separator: ", "))

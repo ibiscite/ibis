@@ -15,10 +15,36 @@ struct PickerCitationShelf: View {
     var body: some View {
         // The button fills the card, so the whole card takes the click: its content insets itself.
         button
+            .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
+                GeometryReader { proxy in
+                    if offersPage, let place = layouts.lazy.compactMap({ shown in
+                        shown.layout.addPage.map { $0.offsetBy(dx: proxy[shown.origin].x, dy: proxy[shown.origin].y) }
+                    }).first { addPage(place) }
+                }
+            }
             .pickerCard()
             .onHover { hovered = $0 }
             .anchor(.citation)
             .padding(.horizontal, scale.rowInset)
+    }
+
+    /// The words stand where the page will, so they are a button of their own over the citation's text.
+    private func addPage(_ place: CGRect) -> some View {
+        Button { _ = store.run(.page) } label: { Color.clear.contentShape(Rectangle()) }
+            .buttonStyle(.plain)
+            .pointerStyle(.link)
+            .allowsWindowActivationEvents()
+            .accessibilityLabel(PickerWords.text(.addPage))
+            .help([PickerWords.text(.addPage), store.key(for: .page)?.glyph].compactMap { $0 }.joined(separator: "  "))
+            .frame(width: place.width + scale.tightSpacing, height: max(place.height, scale.iconWidth))
+            .position(x: place.midX, y: place.midY)
+    }
+
+    /// Only while a page can be added and none is there. A shown preview is the row's before.
+    private var offersPage: Bool {
+        guard preview != nil, !store.citationDetailsOpen, !store.practicing, store.canRun(.page),
+              let item = store.action(.page)?.editTarget?.item, let entry = store.entry(item) else { return false }
+        return entry.details.locator?.value.isEmpty != false
     }
 
     private func toggleDetails() {
@@ -99,13 +125,23 @@ struct PickerCitationShelf: View {
 
     private var citationLine: Text {
         if let preview {
-            Text(CitationText.styled(preview.display, fallback: preview.text, scale: scale, style: .title3))
+            withPage(CitationText.styled(preview.display, fallback: preview.text, scale: scale, style: .title3))
         } else if let shown = store.screen?.shownPreview {
             // The citation shown before, while the highlighted one is formatted.
             Text(CitationText.styled(shown.display, fallback: shown.text, scale: scale, style: .title3))
         } else {
             Text(store.screen?.chosenLabel ?? "").font(scale.font(.title3))
         }
+    }
+
+    /// The words go before a closing bracket, as the page would, and otherwise after the citation.
+    private func withPage(_ citation: AttributedString) -> Text {
+        guard offersPage else { return Text(citation) }
+        let word = Text(PickerWords.text(.addPage).replacing(" ", with: "\u{00a0}")).font(scale.font(.body))
+            .underline(pattern: .dot).foregroundStyle(supportingInk).customAttribute(AddPage())
+        guard citation.characters.last == ")" else { return Text("\(Text(citation))\u{2002}\(word)") }
+        let end = citation.characters.index(before: citation.endIndex)
+        return Text("\(Text(AttributedString(citation[..<end]))), \(word)\(Text(AttributedString(citation[end...])))")
     }
 
     private var beak: some View {
@@ -121,6 +157,14 @@ struct PickerCitationShelf: View {
         .accessibilityHidden(true)
         .anchor(.citationQuote)
         .onDrag { [revision = store.state?.revision] in store.citationDrag(revision: revision) }
+    }
+}
+
+private struct AddPage: TextAttribute {}
+
+private extension Text.Layout {
+    var addPage: CGRect? {
+        lazy.flatMap { $0 }.first { $0[AddPage.self] != nil }?.typographicBounds.rect
     }
 }
 
@@ -219,7 +263,7 @@ struct PickerCitationDetails: View {
                 let entry = store.citation[index]
                 let selected = currentReference == item
                 ResultRow(row: entry.row, highlighted: selected, emphasized: selected && referencesFocused,
-                          added: entry.added, note: entry.note, number: nil, density: store.density,
+                          added: entry.added, note: entry.note, number: nil, size: store.rowSize,
                           showItemType: store.showItemType, marksColumns: index == 0,
                           actions: RowActions(toggle: entry.added ? { remove(item) } : nil,
                                               page: { store.edit(entry.editTarget) }, removes: true))

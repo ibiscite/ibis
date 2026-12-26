@@ -160,6 +160,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("startupReadFailed", "settings-windows-startup-read-failed"),
         ("startupChangeFailed", "settings-windows-startup-change-failed"),
         ("formatDefault", "picker-pick-heading-default"),
+        ("addPage", "picker-native-add-page"),
         ("editPage", "picker-native-edit-page"),
         ("returnKey", "picker-native-return"),
         ("details", "picker-citation-details"),

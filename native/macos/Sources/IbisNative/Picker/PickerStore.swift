@@ -114,6 +114,11 @@ final class PickerStore: ObservableObject {
     @Published private(set) var revealRequest: CGFloat?
     @Published var appearance: Appearance = .system
     @Published var density: Density = .compact
+    /// Two of the three sizes, until the shared setting has them all.
+    var rowSize: RowSize { trialRowSize ?? RowSize(density) }
+    /// Invented, until the engine sends what it found inside a paper.
+    var trialRowSize: RowSize?
+    @Published var passages: [ItemRef: RowPassage] = [:]
     @Published var doubleClickSends = true
     @Published var showItemType = true
     @Published var searchIcon: SearchIcon = .bird

@@ -257,8 +257,8 @@ private struct PeekView: View {
     }
 }
 
-/// Which paper it is and the sentence the search found stay above the page, which opens at that
-/// sentence. The page is as wide as the pane, too small to read; the sentence is there to be read.
+/// Which paper it is and the sentence the search found, large enough to read at a glance. The page would
+/// be too small to read here and is one press away. Without a sentence the page itself stands here.
 private struct PeekEngineView: View {
     @ObservedObject var reader: PreviewReader
     let metadata: AnyView
@@ -280,31 +280,38 @@ private struct PeekEngineView: View {
     var body: some View {
         VStack(spacing: 0) {
             metadata
-            if let words = reader.document?.anchor.hit?.sentence { sentence(words) }
-            ScrollViewReader { proxy in
-                ScrollView {
-                    if let document = reader.document {
-                        page(document)
-                            .task(id: document.doc) {
-                                let height = Self.pageHeight(reader, width: width)
-                                do {
-                                    tile = try await reader.thumbnail(reader.current.page, in: document.doc,
-                                        backingScale: displayScale, edge: max(width, height), prefetch: false)
-                                } catch {
-                                    if !Task.isCancelled { drawFailed = true }
-                                }
-                                // A passage the search found is what Peek was opened for.
-                                if document.anchor.hit?.rects.isEmpty == false { proxy.scrollTo(Self.found, anchor: .center) }
-                            }
-                    } else if reader.error != nil {
-                        PreviewOpenFailureView(reader: reader, compact: true)
-                    }
-                }
-                .scrollBounceBehavior(.basedOnSize)
+            if let words = reader.document?.anchor.hit?.sentence {
+                ScrollView { sentence(words) }.scrollBounceBehavior(.basedOnSize)
+            } else {
+                pageOrFailure
             }
             if let document = reader.document {
                 PeekFooter(reader: reader, document: document, scale: scale, keyboard: keyboard, openPreview: openPreview)
             }
+        }
+    }
+
+    private var pageOrFailure: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                if let document = reader.document {
+                    page(document)
+                        .task(id: document.doc) {
+                            let height = Self.pageHeight(reader, width: width)
+                            do {
+                                tile = try await reader.thumbnail(reader.current.page, in: document.doc,
+                                    backingScale: displayScale, edge: max(width, height), prefetch: false)
+                            } catch {
+                                if !Task.isCancelled { drawFailed = true }
+                            }
+                            // A passage the search found is what Peek was opened for.
+                            if document.anchor.hit?.rects.isEmpty == false { proxy.scrollTo(Self.found, anchor: .center) }
+                        }
+                } else if reader.error != nil {
+                    PreviewOpenFailureView(reader: reader, compact: true)
+                }
+            }
+            .scrollBounceBehavior(.basedOnSize)
         }
     }
 
@@ -319,13 +326,8 @@ private struct PeekEngineView: View {
             }
             line += part
         }
-        if let page = reader.pageInfo[reader.current.page]?.short, !page.isEmpty {
-            var place = AttributedString("\u{2002}" + page.replacing(" ", with: "\u{00a0}"))
-            place.foregroundColor = supportingInk
-            line += place
-        }
         return Button(action: openPreview) {
-            Text(line).macTextStyle(.body).lineLimit(6)
+            Text(line).macTextStyle(.title3).fontDesign(.serif).lineSpacing(scale.tightSpacing)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .measured("sentence")
@@ -444,14 +446,11 @@ private struct PeekFooter: View {
 
     private var pageMenu: some View {
         HStack(spacing: DesignTokens.gapRelated) {
-            // The sentence the search found already names its page.
-            if document.anchor.hit?.sentence == nil {
-                let page = reader.pageInfo[reader.current.page]
-                Text(page?.short ?? "")
-                    .help(page?.indicator ?? "")
-                    .monospacedDigit().lineLimit(1).truncationMode(.tail)
-                    .foregroundStyle(supportingInk)
-            }
+            let page = reader.pageInfo[reader.current.page]
+            Text(page?.short ?? "")
+                .help(page?.indicator ?? "")
+                .monospacedDigit().lineLimit(1).truncationMode(.tail)
+                .foregroundStyle(supportingInk)
             Spacer(minLength: 0)
         }
     }
