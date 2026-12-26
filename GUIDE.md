@@ -117,8 +117,8 @@ uses the computer, and `--uninstall` stops it.
 Set one build folder for all worktrees in your shell environment:
 `export CARGO_TARGET_DIR="$HOME/ibis-target/dev" CARGO_INCREMENTAL=0`. The cleanup only
 finds folders named `ibis-target*` in the home folder or beside the checkout.
-Before a heavy build, check for 5 GB of free memory and 20 GB of free disk. When
-there is less, wait or use another computer.
+Check for 20 GB of free disk. Local verification and `serial.sh` wait for free memory.
+They choose the worker count unless you set `CARGO_BUILD_JOBS`.
 Builds take turns, tests don't: `scripts/serial.sh cargo nextest run --locked --no-run`,
 then `scripts/dev.sh check tests`.
 
