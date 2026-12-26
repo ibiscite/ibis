@@ -5766,6 +5766,7 @@ struct PreviewWireHighlights: Codable, Hashable, Sendable {
 struct PreviewWireHit: Codable, Hashable, Sendable {
     let place: PdfRenderPreviewPlace
     let rects: [PdfRenderPreviewRect]
+    let sentence: [PreviewWireWords]?
     let snippet: String
 }
 
@@ -6213,6 +6214,11 @@ struct PreviewWireTileRequest: Codable, Hashable, Sendable {
     let page: UInt64
     let prefetch: Bool?
     let scale: UInt64
+}
+
+struct PreviewWireWords: Codable, Hashable, Sendable {
+    let found: Bool
+    let text: String
 }
 
 enum PreviousNightlyZotero: String, Codable, Hashable, Sendable {

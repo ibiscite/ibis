@@ -2750,6 +2750,7 @@ mod tests {
             place: PreviewPlace { page, y },
             rects: vec![rect(y)],
             snippet: String::new(),
+            sentence: None,
         };
         let hits = [hit(1, 4), hit(2, 7), hit(2, 12)];
         let selection = Selection {

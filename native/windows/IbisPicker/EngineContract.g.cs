@@ -5608,7 +5608,8 @@ public sealed partial record PreviewWireHighlights(
 public sealed partial record PreviewWireHit(
     [property: JsonPropertyName("place"), JsonRequired] PdfRenderPreviewPlace Place,
     [property: JsonPropertyName("rects"), JsonRequired] PdfRenderPreviewRect[] Rects,
-    [property: JsonPropertyName("snippet"), JsonRequired] string Snippet);
+    [property: JsonPropertyName("snippet"), JsonRequired] string Snippet,
+    [property: JsonPropertyName("sentence")] PreviewWireWords[]? Sentence = null);
 
 public sealed partial record PreviewWireHits(
     [property: JsonPropertyName("done"), JsonRequired] bool Done,
@@ -5913,6 +5914,10 @@ public sealed partial record PreviewWireTileRequest(
     [property: JsonPropertyName("scale"), JsonRequired] ulong Scale,
     [property: JsonPropertyName("clip")] PdfRenderPixelRect? Clip = null,
     [property: JsonPropertyName("prefetch")] bool? Prefetch = null);
+
+public sealed partial record PreviewWireWords(
+    [property: JsonPropertyName("found"), JsonRequired] bool Found,
+    [property: JsonPropertyName("text"), JsonRequired] string Text);
 
 [JsonConverter(typeof(PreviousNightlyZoteroConverter))]
 public enum PreviousNightlyZotero { Available, Unreadable }
