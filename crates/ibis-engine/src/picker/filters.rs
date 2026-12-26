@@ -193,7 +193,10 @@ mod tests {
             Some(PickerIntent::Type { query }) => query.clone(),
             _ => return None,
         };
-        Some((unmarked(&empty.title), unmarked(&empty.detail?), search))
+        // What a lookup would send follows it, and has its own test.
+        let detail = unmarked(&empty.detail?);
+        let line = detail.split(" Looking it up online").next()?;
+        Some((unmarked(&empty.title), line.to_owned(), search))
     }
 
     #[test]
@@ -221,9 +224,10 @@ mod tests {
     }
 
     #[test]
-    fn the_lookup_button_names_only_what_it_sends() {
+    fn the_card_names_only_what_a_lookup_sends() {
         let empty = typed(r#"zzqxv unknown words in:"Chapter 2" "#).screen.empty.unwrap();
-        assert!(!empty.primary.unwrap().label.contains("Chapter"));
+        let detail = unmarked(&empty.detail.unwrap());
+        assert!(detail.ends_with("sends “zzqxv unknown words”."), "{detail}");
     }
 
     #[test]
