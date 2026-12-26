@@ -3781,7 +3781,8 @@ public sealed partial record PickerAdditionReview(
     [property: JsonPropertyName("contents"), JsonRequired] string Contents,
     [property: JsonPropertyName("save_label"), JsonRequired] string SaveLabel,
     [property: JsonPropertyName("target"), JsonRequired] string Target,
-    [property: JsonPropertyName("attachment")] string? Attachment = null);
+    [property: JsonPropertyName("attachment")] string? Attachment = null,
+    [property: JsonPropertyName("cite_label")] string? CiteLabel = null);
 
 public sealed partial record PickerAnnouncement(
     [property: JsonPropertyName("citation"), JsonRequired] string[] Citation,
