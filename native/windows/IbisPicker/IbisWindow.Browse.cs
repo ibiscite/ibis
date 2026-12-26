@@ -409,6 +409,8 @@ public sealed partial class IbisWindow
             q.Pdf is null ? null : q.Pdf == HomeLibraryPdf.With ? w.WithPdf : w.WithoutPdf,
         }.Where(part => part is not null));
 
+        LibraryShare.Label = w.Share;
+        LibraryShare.IsEnabled = ids.Length > 0 || view.Total > 0;
         LibraryCite.Label = w.Cite;
         LibraryOpen.Label = w.Open;
         LibraryDetails.Label = w.Details;
@@ -430,7 +432,6 @@ public sealed partial class IbisWindow
             styles.Items.Add(entry);
         }
         Command("LibraryAttachPdf", w.AttachPdf, Symbol.Attach, () => AttachPdfAsync(single!, w)).IsEnabled = single is { CanAttach: true };
-        Command("LibraryShare", w.Share, Symbol.Share, () => ShareLibrary(ids)).IsEnabled = ids.Length > 0 || libraryEntries.Count > 0;
         Menu("LibraryExport", w.Export, exports).IsEnabled = ids.Length > 0;
         Command("LibraryBibliography", loaded.Words.CopyBibliography, Symbol.List, () => CopyBibliographyAsync(ids)).IsEnabled = ids.Length > 0;
         Menu("LibraryStyle", loaded.Words.CitationStyle, styles);
@@ -493,11 +494,15 @@ public sealed partial class IbisWindow
             LibraryStatus.Text = SettingsDeclaration.Text("bibliographyCopied");
     });
 
+    private void LibraryShareClicked(object sender, RoutedEventArgs args) =>
+        ShareLibrary(SelectedRows.Select(row => row.Item).ToArray());
+
     private Task ShareLibrary(ItemRef[] items)
     {
-        if (items.Length == 0) items = libraryEntries.Select(entry => entry.Row.Item).ToArray();
-        if (items.Length > 0)
-            SharePack(new HomePackSourceSelection(items), null, $"{model!.Words.ChosenReferences} ({items.Length})", libraryStyle);
+        HomePackSource source = items.Length == 0
+            ? new HomePackSourceShown(libraryQuery)
+            : new HomePackSourceSelection(items);
+        ShowShare(source, null, libraryStyle);
         return Task.CompletedTask;
     }
 
