@@ -1474,6 +1474,8 @@ settings-monochrome-menu-bar-line = Ibisのアイコンを、システムのア�
 settings-monochrome-menu-bar-words = メニューバー トレイ アイコン 色 モノクロ 白黒 テンプレート
 # Lines of `ibis retraction-check`, after adding a reference and on flagged search results. $updates lists the updates.
 online-doi-no-updates = { $doi } — Crossrefに撤回や訂正の記録はありません。
+online-lookup-choices = 入力した語に合う文献です。目的の文献を識別子で検索してください:
+    { $works }
 online-doi-not-found = { $doi } — CrossrefにはこのDOIの記録がありません。
 online-doi-unavailable = { $doi } — IbisではDOIをCrossrefで確認できませんでした。
 online-doi-invalid = { $doi } — 有効なDOIではありません。
@@ -2745,6 +2747,7 @@ picker-online-free-copy = 無料版を探す
 picker-online-held = { $library } に登録済み
 picker-online-held-unnamed = ライブラリに登録済み
 picker-online-not-held = ライブラリに未登録
+picker-online-choose = オンラインで見つかりました。目的の文献を選んでください。
 picker-word-done = Wordで完了しました。
 picker-word-not-done = Wordで実行できませんでした。
 picker-native-cite-selection = 選択範囲を引用
@@ -3685,6 +3688,7 @@ intake-summary = 新規：{ $new }。ライブラリにあるもの：{ $held }�
 intake-no-pdf = Ibisが開けなかったPDF: { $count }。
 intake-existing = ライブラリにあります
 intake-alike = すでにある参考文献と似ています
+intake-guess = 語句で見つかりました。正しい文献か確認してください
 intake-new = 新しい参考文献
 intake-rest = { $count ->
    *[other] ほか { $count } 件の文献

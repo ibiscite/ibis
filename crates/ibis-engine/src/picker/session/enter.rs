@@ -340,6 +340,17 @@ impl PickerSession {
             state.deliver = self.delivery(&state, press);
             return Ok(state);
         }
+        // On one of several works found, a press chooses it. Citing it is the next one.
+        let meant = clicked.as_ref().or(press
+            .seen
+            .as_ref()
+            .filter(|seen| self.highlight.as_ref() == Some(*seen)));
+        if let Some(item) = meant.filter(|item| self.online.awaits_choice(item)).cloned() {
+            self.choose_work(engine, &item)?;
+            let state = self.state(engine);
+            self.retire_presses(&state);
+            return Ok(state);
+        }
         let mut state = self.state(engine);
         // Return on a lookup or a review meant that one. It never cites what took its place.
         if matches!(

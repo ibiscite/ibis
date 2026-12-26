@@ -1513,6 +1513,8 @@ settings-monochrome-menu-bar-line = Muestra el icono de Ibis en un color, como l
 settings-monochrome-menu-bar-words = barra de menús bandeja icono color monocromo negro blanco plantilla
 # Lines of `ibis retraction-check`, after adding a reference and on flagged search results. $updates lists the updates.
 online-doi-no-updates = { $doi } — Crossref no registra ninguna retractación ni corrección.
+online-lookup-choices = Estas obras coinciden con tus palabras. Consulta la que buscas por su identificador:
+    { $works }
 online-doi-not-found = { $doi } — Crossref no tiene registro de este DOI.
 online-doi-unavailable = { $doi } — Ibis no pudo verificar este DOI con Crossref.
 online-doi-invalid = { $doi } — Este no es un DOI válido.
@@ -2831,6 +2833,7 @@ picker-online-free-copy = Buscar copia gratuita
 picker-online-held = Ya está en { $library }
 picker-online-held-unnamed = Ya está en tu biblioteca
 picker-online-not-held = Aún no está en tus bibliotecas
+picker-online-choose = Encontradas en línea. Elige la que buscas.
 picker-word-done = Listo en Word.
 picker-word-not-done = Word no realizó la acción.
 picker-native-cite-selection = Citar selección
@@ -3797,6 +3800,7 @@ intake-summary = Nuevas: { $new }. Ya en tu biblioteca: { $held }. No se pudiero
 intake-no-pdf = PDF que Ibis no pudo abrir: { $count }.
 intake-existing = Ya está en tu biblioteca
 intake-alike = Se parece a una que ya tienes
+intake-guess = Encontrada por sus palabras. Comprueba que sea la correcta
 intake-new = Referencia nueva
 intake-rest = { $count ->
     [one] { $count } referencia más
