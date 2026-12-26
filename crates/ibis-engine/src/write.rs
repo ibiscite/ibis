@@ -295,7 +295,8 @@ impl Proposal {
             target,
             status,
             effect: None,
-            undo: (status == WriteStatus::Committed).then(|| self.id.clone()),
+            undo: (status == WriteStatus::Committed && (target == WriteTarget::Zotero || self.receipt.is_some()))
+                .then(|| self.id.clone()),
         })
     }
 
@@ -996,8 +997,7 @@ impl Engine {
                         before, after, pdfs, ..
                     },
                 ) => {
-                    bib::check_write(file, &before, cancel)?;
-                    pdfs.save(store, file, &before, &after, cancel)?;
+                    pdfs.save(store, file, &before, &after, false, cancel)?;
                     Ok(None)
                 }
                 (Destination::Zotero { route, zotero, .. }, Plan::Zotero { plan, .. }) => {

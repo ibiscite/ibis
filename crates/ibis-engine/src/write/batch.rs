@@ -114,7 +114,6 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<Batch, WriteError> {
         let store = Proposals::beside(settings);
-        let _lock = store.lock()?;
         let before = bib::read(&file.path)?;
         let current = bib::load(file, &before)?;
         let bibliography = bib::to_add(&current, &before)?;
@@ -144,8 +143,7 @@ impl Engine {
             }
         }
         let after = pdfs.attached(after)?;
-        bib::check_write(file, &before, cancel)?;
-        let token = pdfs.save_batch(&store, file, &before, &after, cancel)?;
+        let token = pdfs.save(&store, file, &before, &after, true, cancel)?;
         let _ = self.reload_libraries(Some(&file.library), &Cancellation::default());
         let item = (self.snapshot().ok())
             .zip(keys.last())
