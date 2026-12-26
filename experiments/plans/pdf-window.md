@@ -125,7 +125,7 @@ The middle space holds the quotation action, otherwise the range link or a short
 | Keyboard, VoiceOver | Page initially focused. Return cites once, ⌘↩ does nothing, fields own their keys. Escape closes innermost surface. Tab reaches actions. Announce settled page, result, selection, citation and outcome once. Preserve accessible PDF lines. |
 | Appearance, privacy | Respect Reduce Motion, Reduce Transparency and Increase Contrast. No hover or feedback reflow. Keep Page Text, zoom, Print, Save As, Share, Open in… and Zotero. Identify content and destination before transfer. Never share the whole PDF after selection failure. |
 
-Other sizing, zoom, recovery and placement rules remain as documented in [inspector-and-reader.md](docs/design/inspector-and-reader.md).
+Other sizing, zoom, recovery and placement rules remain as documented in [inspector-and-reader.md](https://github.com/ibiscite/ibis/blob/main/docs/design/inspector-and-reader.md).
 
 ### Mac precedents
 
