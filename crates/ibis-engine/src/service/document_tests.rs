@@ -1257,3 +1257,104 @@ fn reread_pandoc_names_a_json_library_by_id() {
     assert!(checked.settled(), "{checked:?}");
     assert_eq!(checked.bibliography, ["papers.json"]);
 }
+
+#[test]
+fn manuscript_guard_does_not_mint_a_different_record() {
+    let fixture = Fixture::new(LIBRARY);
+    let json = fixture.file(
+        "papers.json",
+        r#"[{"id":"lamp","citation-key":"n","type":"book","title":"North"},
+            {"id":"s","citation-key":"lamp","type":"book","title":"South"}]"#,
+    );
+    fixture.engine.open_file(&json, &Cancellation::default()).unwrap();
+    let draft = fixture.file("draft.md", "---\nbibliography: papers.json\n---\n[@lamp]");
+    let CheckResult::Checked(check) = fixture.check(&draft, Some(&fixture.file("set.json", "[]"))) else {
+        panic!()
+    };
+    assert_eq!(check.read.findings[0].problem, Problem::NotInSet);
+    assert!(check.set_offers.is_empty());
+}
+
+#[test]
+fn manuscript_guard_keeps_malformed_declarations_local() {
+    let fixture = Fixture::new(LIBRARY);
+    let draft = fixture.file("draft.tex", "\\addbibresource{\nPrivate draft sentence");
+    let cancel = Cancellation::default();
+    let local = fixture.engine.check_with_links(&draft, &cancel).unwrap();
+    let ai = fixture.engine.for_ai_app().check_file(&draft, None, &cancel).unwrap();
+    let unread = read(ai.value).unread_bibliography;
+    assert_eq!(
+        unread,
+        [crate::catalogue::say(None, "bibliography-name-unreadable", &[])]
+    );
+    assert_eq!(read(local.result).unread_bibliography, [r"\addbibresource{"]);
+}
+
+#[test]
+fn manuscript_guard_uses_ris_ids() {
+    let fixture = Fixture::new("@book{lamp,title={South}}");
+    fixture.file("books.ris", "TY  - BOOK\nID  - lam\nTI  - North\nER  - \n");
+    let draft = fixture.file("draft.md", "---\nbibliography: [refs.bib, books.ris]\n---\n[@lam]");
+    let check = fixture
+        .engine
+        .check_with_links(&draft, &Cancellation::default())
+        .unwrap();
+    assert!(read(check.result).settled());
+}
+
+#[test]
+fn manuscript_guard_skips_exports_without_citation_ids() {
+    let fixture = Fixture::new("@book{lamp,title={South}}");
+    let cancel = Cancellation::default();
+    for (name, contents) in [
+        ("books.ris", "TY  - BOOK\nTI  - North\nER  - \n"),
+        ("books.csv", "type,title\nbook,North\n"),
+        ("books.enw", "%0 Book\n%T North\n"),
+        (
+            "books.xml",
+            "<xml><records><record><ref-type>6</ref-type><titles><title>North</title></titles></record></records></xml>",
+        ),
+    ] {
+        fixture.file(name, contents);
+        let draft = fixture.file(
+            "draft.md",
+            &format!("---\nbibliography: [refs.bib, {name}]\n---\n[@lam]"),
+        );
+        let checked = read(fixture.engine.check_with_links(&draft, &cancel).unwrap().result);
+        assert_eq!(checked.unread_bibliography, [name]);
+        assert!(checked.findings[0].help.is_none());
+    }
+}
+
+#[test]
+fn manuscript_guard_limits_ai_lookups_to_named_libraries() {
+    let fixture = Fixture::new("@book{other,title={South}}");
+    let json = fixture.file(
+        "papers.json",
+        r#"[{"id":"lamp","citation-key":"other","type":"book","title":"North"}]"#,
+    );
+    let cancel = Cancellation::default();
+    fixture.engine.open_file(&json, &cancel).unwrap();
+    let text = "---\nbibliography: papers.json\n---\n[@other]";
+    let check = fixture
+        .engine
+        .for_ai_app()
+        .check_text(TextKind::Markdown, text, None, &cancel)
+        .unwrap();
+    let checked = read(check.value);
+    assert_eq!(problems(&checked), [(4, Some("other"), Problem::Missing)]);
+    assert_eq!(checked.bibliography, ["papers.json"]);
+}
+
+#[test]
+fn manuscript_guard_rejects_an_unreadable_draft() {
+    let fixture = Fixture::new(LIBRARY);
+    let draft = fixture.file("draft.md", "[@lam]");
+    std::fs::remove_file(&draft).unwrap();
+    assert!(
+        fixture
+            .engine
+            .bibliography_for_check(&draft, &Cancellation::default())
+            .is_err()
+    );
+}

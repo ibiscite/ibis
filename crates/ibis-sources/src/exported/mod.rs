@@ -195,7 +195,7 @@ impl<'a> Records<'a> {
             .candidates
             .finish(&mut self.parsed.duplicate_keys, &mut self.parsed.warnings)
         {
-            csl.insert("id".into(), Value::String(key.clone()));
+            csl.entry("id".into()).or_insert_with(|| Value::String(key.clone()));
             let record = Record {
                 id: ItemRef {
                     library: self.library.clone(),
@@ -269,7 +269,7 @@ impl<'a> Records<'a> {
         self.candidates.push(csl, |csl| {
             // Databases reword these between exports of the same reference.
             let mut cited = csl.clone();
-            cited.retain(|field, _| !matches!(field.as_str(), "abstract" | "keyword"));
+            cited.retain(|field, _| !matches!(field.as_str(), "abstract" | "keyword" | "id"));
             let cited = serde_json::to_vec(&cited).unwrap_or_default();
             let digest = Fingerprint::of_bytes(&[self.prefix.as_bytes(), b":v1\0", &cited].concat());
             let key = format!("{}:{}", self.prefix, &digest.as_str()[..32]);

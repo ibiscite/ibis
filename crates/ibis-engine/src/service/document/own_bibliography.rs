@@ -3,32 +3,39 @@
 //! matter, `#bibliography("refs.bib")` in Typst. Paths are relative to the manuscript.
 //! The app also needs the names of files it could not open.
 
-use ibis_core::contract::{MAX_TEXT_BYTES, TextKind};
+use crate::Cancellation;
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, MAX_TEXT_BYTES, TextKind};
 use ibis_core::syntax::manuscript::{bibliography_label, latex_bibliography, typst_bibliography};
 use std::path::{Component, Path, PathBuf};
 
-/// Paths a local manuscript names, including files that do not exist.
-pub fn own_bibliography(document: &Path) -> Vec<PathBuf> {
-    read_names(document).into_iter().flatten().collect()
-}
+/// A literal path, or the first line of a declaration we could not read.
+pub type BibliographyName = Result<PathBuf, String>;
 
 /// Keep malformed names out of the paths the window and CLI try to open.
-pub fn bibliography_files(document: &Path) -> (Vec<PathBuf>, Vec<PathBuf>) {
+pub fn bibliography_files(
+    document: &Path,
+    cancel: &Cancellation,
+) -> Result<(Vec<PathBuf>, Vec<BibliographyName>), EngineError> {
     let mut files = Vec::new();
     let mut failed = Vec::new();
-    for name in read_names(document) {
+    for name in read_names(document, cancel)? {
         match name {
-            Ok(path) if path.is_file() => files.push(path),
-            Ok(path) | Err(path) => failed.push(path),
+            Ok(path)
+                if ibis_sources::is_file(&path, &|| cancel.is_cancelled())
+                    .map_err(super::super::sources::source_error)? =>
+            {
+                files.push(path)
+            }
+            other => failed.push(other),
         }
     }
-    (files, failed)
+    Ok((files, failed))
 }
 
 pub(crate) struct Bibliography {
     pub engine: Option<crate::Engine>,
     pub first: Option<PathBuf>,
-    pub failed: Vec<PathBuf>,
+    pub failed: Vec<BibliographyName>,
 }
 
 impl crate::Engine {
@@ -36,8 +43,8 @@ impl crate::Engine {
     pub(crate) fn own_bibliography_engine(
         &self,
         document: &Path,
-        cancel: &crate::Cancellation,
-    ) -> Result<Bibliography, ibis_core::contract::EngineError> {
+        cancel: &Cancellation,
+    ) -> Result<Bibliography, EngineError> {
         let mut opened = self.bibliography_for_check(document, cancel)?;
         if !opened.failed.is_empty() {
             opened.engine = None;
@@ -49,9 +56,9 @@ impl crate::Engine {
     pub(super) fn bibliography_for_check(
         &self,
         document: &Path,
-        cancel: &crate::Cancellation,
-    ) -> Result<Bibliography, ibis_core::contract::EngineError> {
-        let (files, mut failed) = bibliography_files(document);
+        cancel: &Cancellation,
+    ) -> Result<Bibliography, EngineError> {
+        let (files, mut failed) = bibliography_files(document, cancel)?;
         if files.is_empty() && failed.is_empty() {
             return Ok(Bibliography {
                 engine: None,
@@ -68,7 +75,7 @@ impl crate::Engine {
             cancel.check()?;
             if engine.open_file(&file, cancel).is_err() {
                 cancel.check()?;
-                failed.push(file);
+                failed.push(Ok(file));
             }
         }
         Ok(Bibliography {
@@ -81,21 +88,18 @@ impl crate::Engine {
     }
 }
 
-pub(super) type Name = Result<PathBuf, PathBuf>;
-
-pub(super) fn read_names(document: &Path) -> Vec<Name> {
+fn read_names(document: &Path, cancel: &Cancellation) -> Result<Vec<BibliographyName>, EngineError> {
     let Some(kind) = TextKind::of(document) else {
-        return Vec::new();
+        return Ok(Vec::new());
     };
-    let Ok(text) = ibis_sources::document::read_text(document, MAX_TEXT_BYTES as u64, std::sync::Arc::new(|| false))
-    else {
-        return Vec::new();
-    };
-    named(kind, &text, document.parent().unwrap_or(Path::new("")))
+    let text = ibis_sources::document::read_text(document, MAX_TEXT_BYTES as u64, super::stop(cancel));
+    cancel.check()?;
+    let text = text.map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::DocumentCitations))?;
+    Ok(named(kind, &text, document.parent().unwrap_or(Path::new(""))))
 }
 
 /// Resolve the names as written. Never probe a path supplied by an AI app.
-pub(super) fn named(kind: TextKind, text: &str, folder: &Path) -> Vec<Name> {
+pub(super) fn named(kind: TextKind, text: &str, folder: &Path) -> Vec<BibliographyName> {
     let names = match kind {
         TextKind::Latex => latex_bibliography(text),
         TextKind::Markdown | TextKind::Quarto => front_matter(text),
@@ -105,9 +109,9 @@ pub(super) fn named(kind: TextKind, text: &str, folder: &Path) -> Vec<Name> {
     names
         .into_iter()
         .map(|name| {
-            let name = name.map_err(|raw| folder.join(raw))?;
-            if name.is_empty() || name.contains("://") || name.contains(char::is_control) {
-                return Err(folder.join(bibliography_label(&name)));
+            let name = name?;
+            if name.is_empty() || name.contains(char::is_control) {
+                return Err(bibliography_label(&name));
             }
             if kind == TextKind::Typst {
                 // A chapter may use --root .., but a leading slash starts at Typst's root.
@@ -119,7 +123,7 @@ pub(super) fn named(kind: TextKind, text: &str, folder: &Path) -> Vec<Name> {
                         Component::CurDir => {}
                         Component::ParentDir if !rooted => relative.push(part),
                         Component::ParentDir if relative.pop() => {}
-                        _ => return Err(folder.join(bibliography_label(&name))),
+                        _ => return Err(bibliography_label(&name)),
                     }
                 }
                 return Ok(folder.join(relative));
@@ -145,15 +149,22 @@ fn front_matter(text: &str) -> Vec<Result<String, String>> {
         let Some(value) = line.strip_prefix("bibliography:") else {
             continue;
         };
+        if !names.is_empty() {
+            return vec![Err(bibliography_label(line))];
+        }
         let mut value = value.to_owned();
-        while let Some(next) =
-            lines.next_if(|line| line.starts_with([' ', '\t', '#', '\n', '\r', ']']) || line.starts_with("- "))
-        {
+        while let Some(next) = lines.next_if(|line| line.starts_with([' ', '\t', '#', '\n', '\r', ']', '-'])) {
             value.push_str(next);
         }
         match yaml_names(&value) {
-            Some(files) if !files.is_empty() => names.extend(files.into_iter().map(Ok)),
-            _ => names.push(Err(bibliography_label(&value))),
+            Some(files) if !files.is_empty() => names.extend(files.into_iter().map(|file| {
+                if file.contains("://") || file.contains(char::is_control) {
+                    Err(bibliography_label(line))
+                } else {
+                    Ok(file)
+                }
+            })),
+            _ => names.push(Err(bibliography_label(line))),
         }
     }
     names
@@ -186,6 +197,14 @@ fn yaml_names(value: &str) -> Option<Vec<String>> {
 mod tests {
     use super::*;
 
+    fn own_bibliography(document: &Path) -> Vec<PathBuf> {
+        read_names(document, &Cancellation::default())
+            .unwrap()
+            .into_iter()
+            .flatten()
+            .collect()
+    }
+
     fn typst(text: &str) -> Vec<String> {
         typst_bibliography(text).into_iter().map(Result::unwrap).collect()
     }
@@ -196,6 +215,20 @@ mod tests {
 
     fn front_matter(text: &str) -> Vec<String> {
         super::front_matter(text).into_iter().map(Result::unwrap).collect()
+    }
+
+    #[test]
+    fn manuscript_guard_reads_every_yaml_list_item() {
+        for item in ["-\n  b.bib", "-\tb.bib"] {
+            let text = format!("---\ntitle: [\nbibliography:\n- a.bib\n{item}\n---");
+            assert_eq!(front_matter(&text), ["a.bib", "b.bib"]);
+        }
+    }
+
+    #[test]
+    fn manuscript_guard_rejects_duplicate_bibliographies() {
+        let names = super::front_matter("---\nbibliography: a.bib\nbibliography: b.bib\n---");
+        assert!(matches!(names.as_slice(), [Err(_)]));
     }
 
     #[test]
@@ -232,8 +265,12 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let engine = crate::Engine::new().unwrap();
         for (name, text, raw) in [
-            ("draft.md", "---\nbibliography: 'broken.bib\n---", "'broken.bib"),
-            ("draft.tex", "\\bibliography{broken.bib", "broken.bib"),
+            (
+                "draft.md",
+                "---\nbibliography: 'broken.bib\n---",
+                "bibliography: 'broken.bib",
+            ),
+            ("draft.tex", "\\bibliography{broken.bib", r"\bibliography{broken.bib"),
         ] {
             let draft = folder.path().canonicalize().unwrap().join(name);
             std::fs::write(&draft, text).unwrap();
@@ -241,7 +278,7 @@ mod tests {
             let opened = engine
                 .bibliography_for_check(&draft, &crate::Cancellation::default())
                 .unwrap();
-            assert_eq!(opened.failed, [draft.with_file_name(raw)]);
+            assert_eq!(opened.failed, [Err(raw.to_owned())]);
             assert!(opened.engine.unwrap().libraries().unwrap().libraries.is_empty());
         }
     }
@@ -261,11 +298,11 @@ mod tests {
         assert_eq!(
             named(TextKind::Latex, text, Path::new("")),
             [
-                Err(PathBuf::from("bad.bib")),
+                Err(r"\addbibresource".to_owned()),
                 Ok(PathBuf::from("lantern.bib")),
                 Ok(PathBuf::from("two.bib")),
                 Ok(PathBuf::from("three.bib")),
-                Err(PathBuf::from("https://example.org/no.bib")),
+                Err(r"\bibliography".to_owned()),
             ]
         );
     }
@@ -471,7 +508,7 @@ bibliography(style: "apa", title: text("skip,).bib"), ("a.bib", "b.bib"))"#
     fn reread_a_broken_name_never_prints_the_chapter() {
         let text = format!("\\addbibresource[datatype={}\nChapter", "雪".repeat(1000));
         let found = named(TextKind::Latex, &text, Path::new(""));
-        let name = found[0].as_ref().unwrap_err().to_string_lossy();
+        let name = found[0].as_ref().unwrap_err();
         assert!(name.chars().count() <= 80 && !name.contains("Chapter"));
     }
 }

@@ -81,7 +81,7 @@ pub fn replacement(kind: TextKind, text: &str, keys: &Keys, old: &Key, key: &str
         TextKind::Typst if !super::escape::typst_simple_label(key) => {
             let quoted = super::render::quoted(key);
             if before.ends_with('@') && after.starts_with('[') {
-                let end = after[1..].find([']', '[', '\\', '\n', '\r'])? + 2;
+                let end = after[1..].find([']', '[', '@', '#', '\\', '/', '*', '"', '\'', '$', '`', '\n', '\r'])? + 2;
                 if !after[..end].ends_with(']') {
                     return None;
                 }
@@ -126,7 +126,7 @@ fn read(
             }
         }
         TextKind::Latex => {
-            if let Some(masked) = mask_latex(text, &mut work, false) {
+            if let Some(masked) = mask_latex(text, &mut work, None) {
                 latex(&masked, &mut work, &mut places, &mut out, &mut keys);
             }
         }
@@ -495,17 +495,21 @@ const VERBATIM: [&str; 6] = ["verbatim", "verbatim*", "lstlisting", "minted", "c
 
 /// A malformed declaration can run to the end of the manuscript.
 pub fn bibliography_label(raw: &str) -> String {
-    raw.trim_start()
+    raw.lines()
+        .next()
+        .unwrap_or_default()
+        .trim()
         .chars()
         .take_while(|c| !c.is_control())
         .take(80)
         .collect()
 }
 
-/// Bibliography names, or the argument as written when it never closes.
+/// Bibliography names, or the first line of a declaration we cannot read.
 pub fn latex_bibliography(text: &str) -> Vec<Result<String, String>> {
     let mut work = Work::new(text.len().max(marker::MAX_MARKER_BYTES), &|| false);
-    let active = mask_latex(text, &mut work, true).unwrap_or_default();
+    let mut joins = Vec::new();
+    let active = mask_latex(text, &mut work, Some(&mut joins)).unwrap_or_default();
     let mut names = Vec::new();
     let mut rest = active.as_str();
     while let Some((_, command)) = rest.split_once('\\') {
@@ -521,10 +525,16 @@ pub fn latex_bibliography(text: &str) -> Vec<Result<String, String>> {
             continue;
         };
         rest = after.trim_start();
-        let raw = rest;
+        // Report the original line even if TeX joined it to the next.
+        let unread = || {
+            let start = active.len() - command.len() - 1;
+            let before = joins.partition_point(|&(at, _)| at <= start);
+            let skipped = joins[..before].last().map_or(0, |&(_, skipped)| skipped);
+            Err(bibliography_label(&text[start + skipped..]))
+        };
         let options = optional(&mut rest, '[', ']', &mut work);
         if options == Some(None) {
-            names.push(Err(bibliography_label(raw)));
+            names.push(unread());
             break;
         }
         let remote = options.flatten().is_some_and(|options| {
@@ -536,27 +546,27 @@ pub fn latex_bibliography(text: &str) -> Vec<Result<String, String>> {
         });
         let Some(body) = rest.trim_start().strip_prefix('{') else {
             if !after.starts_with(char::is_alphabetic) && rest.trim_start().starts_with('\\') {
-                names.push(Err(bibliography_label(rest)));
+                names.push(unread());
             }
             continue;
         };
         let (argument, next) = group(body, '{', '}', false, &mut work);
         rest = next;
         if remote || argument.len() == body.len() {
-            names.push(Err(bibliography_label(argument)));
+            names.push(unread());
         } else if command.starts_with("bibliography") {
             names.extend(argument.split(',').map(|name| {
                 let name = name.trim();
                 if name.contains(['\\', '{', '}']) || name.contains("://") || name.is_empty() {
-                    Err(bibliography_label(name))
+                    unread()
                 } else if name.ends_with(".bib") {
                     Ok(name.to_owned())
                 } else {
                     Ok(format!("{name}.bib"))
                 }
             }));
-        } else if argument.contains(['\\', '{', '}']) {
-            names.push(Err(bibliography_label(argument)));
+        } else if argument.contains(['\\', '{', '}']) || argument.contains("://") || argument.trim().is_empty() {
+            names.push(unread());
         } else {
             names.push(Ok(argument.trim().to_owned()));
         }
@@ -564,7 +574,7 @@ pub fn latex_bibliography(text: &str) -> Vec<Result<String, String>> {
     names
 }
 
-fn mask_latex(text: &str, work: &mut Work<'_>, join: bool) -> Option<String> {
+fn mask_latex(text: &str, work: &mut Work<'_>, mut joins: Option<&mut Vec<(usize, usize)>>) -> Option<String> {
     let mut joined = Vec::new();
     let mut from = 0;
     let mut bytes = text.as_bytes().to_vec();
@@ -577,11 +587,12 @@ fn mask_latex(text: &str, work: &mut Work<'_>, join: bool) -> Option<String> {
         if text.as_bytes()[i] == b'%' {
             let end = text[i..].find('\n').map_or(text.len(), |n| i + n);
             work.spend(end - i);
-            if join {
+            if let Some(joins) = &mut joins {
                 // TeX drops the commented newline and the next line's indentation.
                 joined.extend_from_slice(&bytes[from..i]);
                 let next = text[end..].strip_prefix('\n').unwrap_or("");
                 from = text.len() - next.trim_start_matches([' ', '\t']).len();
+                joins.push((joined.len(), from - joined.len()));
             } else {
                 blank(&mut bytes, i..end);
             }
@@ -1279,34 +1290,35 @@ pub fn typst_bibliography(text: &str) -> Vec<Result<String, String>> {
             continue;
         }
         let (mut args, next) = group(args, '(', ')', true, &mut work);
-        let raw = args;
+        let at = text.len() - rest.len() - "bibliography(".len() - usize::from(before.ends_with('#'));
+        let unread = || Err(bibliography_label(&text[at..]));
         let start = names.len();
         let closed = args.len() < rest.len();
         rest = next;
         if !closed {
-            names.push(Err(bibliography_label(raw)));
+            names.push(unread());
             break;
         }
         loop {
             args = args.trim_start();
             if let Some((name, after)) = typst_string(args) {
                 if after.trim().is_empty() || after.trim_start().starts_with(',') {
-                    names.push(Ok(name));
+                    names.push(if name.contains("://") { unread() } else { Ok(name) });
                 }
                 break;
             }
             if let Some(mut list) = args.strip_prefix('(') {
                 loop {
                     let Some((name, after)) = typst_string(list.trim_start()) else {
-                        names.push(Err(bibliography_label(list)));
+                        names.push(unread());
                         break;
                     };
                     let after = after.trim_start();
                     if !after.starts_with([',', ')']) {
-                        names.push(Err(bibliography_label(list)));
+                        names.push(unread());
                         break;
                     }
-                    names.push(Ok(name));
+                    names.push(if name.contains("://") { unread() } else { Ok(name) });
                     list = after.strip_prefix(',').unwrap_or(after).trim_start();
                     if list.starts_with(')') {
                         break;
@@ -1341,7 +1353,7 @@ pub fn typst_bibliography(text: &str) -> Vec<Result<String, String>> {
             }
         }
         if names.len() == start {
-            names.push(Err(bibliography_label(raw)));
+            names.push(unread());
         }
     }
     names

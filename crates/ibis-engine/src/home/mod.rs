@@ -699,7 +699,8 @@ impl Work {
                     ..
                 } => crate::chosen::file(Path::new(path))
                     .ok()
-                    .is_some_and(|file| crate::own_bibliography(&file).iter().any(|bib| bib.is_file())),
+                    .and_then(|file| crate::bibliography_files(&file, &self.cancel).ok())
+                    .is_some_and(|(files, _)| !files.is_empty()),
                 _ => false,
             };
             if let Err(error) = self.engine.open_chosen(source.as_ref(), profile, &self.cancel)

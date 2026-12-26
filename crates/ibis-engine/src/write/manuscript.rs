@@ -94,7 +94,7 @@ pub(crate) fn renamed(original: &str, keys: &Keys, line: usize, from: &str, to: 
             continue;
         }
         let (range, written) = manuscript::replacement(keys.kind, text, &keys.read, key, to)?;
-        if range.end > line.end {
+        if range.start < done || range.end > line.end {
             return None;
         }
         changed.push(index);
@@ -238,6 +238,40 @@ mod tests {
         assert_eq!(
             change("a.typ", "lantern2025 @lantern2025 #cite(<lantern2025>)", 1, "x").as_deref(),
             Some("lantern2025 @x #cite(<x>)")
+        );
+    }
+
+    #[test]
+    fn manuscript_guard_converts_only_plain_supplements() {
+        for body in [
+            "p. 2 /* ] */",
+            "p. 2 #here()",
+            "see [p. 2]",
+            "a\nb",
+            "$x$",
+            "*p.*",
+            "a/b",
+            r"\]",
+            "'x'",
+            "\"x\"",
+            "`x`",
+        ] {
+            let text = format!("@lantern2025[{body}]");
+            assert!(change("a.typ", &text, 1, "o'brien").is_none(), "{body}");
+        }
+    }
+
+    #[test]
+    fn manuscript_guard_rejects_nested_key_changes() {
+        assert!(change("a.typ", "@lantern2025[see @lantern2025]", 1, "o'brien").is_none());
+    }
+
+    #[test]
+    fn manuscript_guard_distinguishes_footnotes_from_wiki_links() {
+        let text = "Text^[[@lantern2025; @b]] note^[[@lantern2025]] [[@lantern2025]]";
+        assert_eq!(
+            change("a.md", text, 1, "Müller").as_deref(),
+            Some("Text^[[@{Müller}; @b]] note^[[@{Müller}]] [[@Müller]]")
         );
     }
 

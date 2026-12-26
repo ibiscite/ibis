@@ -9,6 +9,25 @@ use serde_json::Value;
 use super::{RecordProblem, Records, Serial, date_parts, doi, initials_first, person, serials};
 use crate::{ParsedLibrary, SourceError, WarningCause, WarningCode};
 
+/// Only RIS exports with explicit IDs can answer manuscript citations.
+/// The reader generates internal identities for other exported records.
+pub fn has_ris_ids(snapshot: &Snapshot, library: &LibraryId) -> bool {
+    let mut found = false;
+    for object in snapshot.objects() {
+        if let ibis_core::contract::LibraryObject::Record(record) = &object.object
+            && &record.id.library == library
+        {
+            if !record.id.key.starts_with("ris:")
+                || record.csl.get("id").and_then(serde_json::Value::as_str) == Some(&record.id.key)
+            {
+                return false;
+            }
+            found = true;
+        }
+    }
+    found
+}
+
 /// Whether the text starts as RIS does, with a `TY` line.
 pub(crate) fn looks_like_ris(text: &str) -> bool {
     lines(text.trim_start_matches('\u{feff}'))
@@ -291,6 +310,7 @@ fn csl(fields: &[(&str, String)]) -> Result<(BTreeMap<String, Value>, bool), Rec
         &["TI", "T1", "CT"]
     };
     text(&mut csl, "title", one(book_title)?);
+    text(&mut csl, "id", one(&["ID"])?);
 
     let names = |tags: &[&str]| -> Option<Value> {
         // A person given twice, however spaced, is one person, in the order first given.

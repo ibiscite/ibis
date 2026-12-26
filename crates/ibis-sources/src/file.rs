@@ -17,6 +17,7 @@ use ibis_core::contract::{Availability, Fingerprint, LibraryObject, Snapshot};
 mod io;
 mod watch;
 
+pub use io::is_file;
 pub(crate) use io::read_library_file_sync;
 
 pub const MAX_LIBRARY_BYTES: u64 = 64 * 1024 * 1024;

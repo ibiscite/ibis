@@ -59,6 +59,7 @@ mod shorthand;
 pub use bibfile::*;
 pub use choices::Choices;
 pub use clues::{ClueCandidate, CluesRequest, CluesResult};
+pub use document::BibliographyName;
 pub use document::{
     CheckRequest, CheckResult, Checked as DocumentChecked, CitationPlace, CorrectedCite, ExportRequest, ExportResult,
     Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest,
@@ -66,8 +67,7 @@ pub use document::{
     KeptField, KeptReason, ManuscriptKind, MissingHelp, MoveStep, PlacementRequest, PlacementResult,
     Problem as DocumentProblem, QuotedFile, Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest,
     ReferenceSetResult, ReviewRequest, SetOffer, SpacedCitation, Which, WordInsertion, WordParagraph, WordPlacement,
-    WordSelection, WordStep, bibliography_files, citation_spaces, missing_work, own_bibliography, plan_placement,
-    plan_word_placement,
+    WordSelection, WordStep, bibliography_files, citation_spaces, missing_work, plan_placement, plan_word_placement,
 };
 pub(crate) use document::{CitedInField, bibliography_heading};
 pub(crate) use document::{DocumentCheck, OnlineDocument};

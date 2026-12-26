@@ -2278,13 +2278,15 @@ fn a_document_pack_cannot_gain_a_work_after_the_report() {
 }
 
 #[test]
-fn reread_a_reused_key_invalidates_the_rename() {
+fn manuscript_guard_rechecks_the_rename() {
     let mut fixture = Fixture::new();
     let path = fixture.path("draft.md");
     let library = fixture.path("named.bib");
     let original = "---\nbibliography: named.bib\n---\n[@lam]";
     fs::write(&path, original).unwrap();
     for changed in [
+        "@book{lamp,title={North}}\n@book{lam,title={South}}",
+        "@book{lamp,title={North}}\n@book{lab,title={South}}",
         "@book{lamp,title={South}}",
         "@book{lamp,title={North}}\n@book{lamp,title={South}}",
     ] {

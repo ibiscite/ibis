@@ -421,3 +421,30 @@ fn outside_pdf_leaves_other_quotations_checked() {
         "{stdout}"
     );
 }
+
+#[test]
+fn manuscript_guard_explains_unreadable_names() {
+    let project = Project::new();
+    for draft in [
+        r#"#bibliography("https://example.org/refs.bib")"#,
+        r#"#bibliography(bytes(read(path)))"#,
+        r#"#bibliography("unclosed"#,
+    ] {
+        project.write("draft.typ", draft);
+        let output = project
+            .home
+            .command(env!("CARGO_BIN_EXE_ibis"))
+            .current_dir(project.home.path())
+            .args(["check", "draft.typ"])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            stderr.contains("Ibis can't read this kind of bibliography name"),
+            "{stderr}"
+        );
+        assert!(stderr.contains(draft), "{stderr}");
+        assert!(stderr.contains("--file or --app-libraries"), "{stderr}");
+    }
+}

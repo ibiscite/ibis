@@ -60,10 +60,17 @@ pub(super) fn exports(words: Words, document: Option<&Path>) -> Vec<HomeExport> 
 }
 
 /// The names of `files`, as seen from the folder of `document`.
-fn beside(document: &Path, files: &[PathBuf]) -> String {
+fn beside(document: &Path, files: &[crate::BibliographyName]) -> String {
     let folder = document.parent().unwrap_or(document);
-    let name = |file: &PathBuf| file.strip_prefix(folder).unwrap_or(file).display().to_string();
-    files.iter().map(name).collect::<Vec<_>>().join(", ")
+    let name = |file: &PathBuf| {
+        let shown = file.strip_prefix(folder).unwrap_or(file).to_string_lossy();
+        ibis_core::syntax::manuscript::bibliography_label(&shown)
+    };
+    files
+        .iter()
+        .map(|file| file.as_ref().map(name).unwrap_or_else(Clone::clone))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 impl Work {
@@ -180,7 +187,10 @@ impl Work {
             self.words.counted("home-library-references", &[("count", references)])
         };
         let additions = additions(additions_file.as_deref(), &read.findings);
-        let snapshot = links.as_ref().map(|links| links.snapshot.as_ref());
+        let snapshot = links
+            .as_ref()
+            .filter(|_| read.unread_bibliography.is_empty())
+            .map(|links| links.snapshot.as_ref());
         let mut findings = self.findings(&document, read.findings, additions.as_ref(), snapshot);
         if let Some(links) = &links {
             for object in links.snapshot.objects() {
@@ -414,12 +424,23 @@ impl Work {
     /// A finding's rename fix, written with its undo, then the document checked again.
     pub(super) fn rename_key(&self, rename: Rename) -> Result<HomeResult, String> {
         let document = self.known(Chosen::saved(Path::new(&rename.path)))?;
-        if !self
+        let check = self
             .engine
-            .rename_still_matches(Path::new(&document.path), &rename.to, &rename.work, &self.cancel)
-            .map_err(|error| self.words.error(error))?
+            .check_with_links(Path::new(&document.path), &self.cancel)
+            .map_err(|error| self.words.error(error))?;
+        let changed = || self.words.get("home-report-changed");
+        let (CheckResult::Checked(checked), Some(online)) = (check.result, check.online) else {
+            return Err(changed());
+        };
+        if !checked.read.unread_bibliography.is_empty()
+            || !checked.read.findings.iter().any(|finding| {
+                finding.problem == rename.problem
+                    && finding.place.is_some_and(|place| place.line == rename.line)
+                    && finding.key.as_ref() == Some(&rename.from)
+                    && Self::correction(finding, &online.snapshot) == Some((&rename.to, &rename.work))
+            })
         {
-            return Err(self.words.get("home-report-changed"));
+            return Err(changed());
         }
         let token = self
             .engine
@@ -737,13 +758,9 @@ impl Work {
 }
 
 impl Work {
-    /// A plain-text manuscript's one clear key change: the key the library
-    /// renamed it to, or the one library key a missing key is a typo of,
-    /// when its words name no other reference.
-    fn rename_fix(&self, document: &HomeDocument, finding: &Finding, snapshot: &Snapshot) -> Option<Rename> {
-        let from = finding.key.as_deref()?;
+    fn correction<'a>(finding: &'a Finding, snapshot: &'a Snapshot) -> Option<(&'a str, &'a Fingerprint)> {
         let to = match finding.problem {
-            DocumentProblem::Renamed => finding.current.clone()?,
+            DocumentProblem::Renamed => finding.current.as_deref()?,
             DocumentProblem::Missing => {
                 let help = finding.help.as_ref()?;
                 let [near] = help.near_keys.as_slice() else {
@@ -753,10 +770,20 @@ impl Work {
                 if help.candidates.iter().any(|work| work.key.as_ref() != Some(near)) {
                     return None;
                 }
-                near.clone()
+                near.as_str()
             }
             _ => return None,
         };
+        let work = snapshot.get(snapshot.unique_key_owner(to)?)?;
+        Some((to, &work.fingerprints.full))
+    }
+
+    /// A plain-text manuscript's one clear key change: the key the library
+    /// renamed it to, or the one library key a missing key is a typo of,
+    /// when its words name no other reference.
+    fn rename_fix(&self, document: &HomeDocument, finding: &Finding, snapshot: &Snapshot) -> Option<Rename> {
+        let from = finding.key.as_deref()?;
+        let (to, work) = Self::correction(finding, snapshot)?;
         let line = finding.place.as_ref()?.line;
         if crate::write::manuscript::target(Path::new(&document.path)).is_err() {
             return None;
@@ -770,10 +797,10 @@ impl Work {
                 Some((text, original, keys))
             })
             .as_ref()?;
-        let change = crate::write::manuscript::renamed(text, keys, line, from, &to)?;
-        let work = snapshot.get(snapshot.unique_key_owner(&to)?)?.fingerprints.full.clone();
+        let change = crate::write::manuscript::renamed(text, keys, line, from, to)?;
         Some(Rename {
-            work,
+            problem: finding.problem,
+            work: work.clone(),
             path: document.path.clone(),
             line,
             from: from.to_owned(),
@@ -781,7 +808,7 @@ impl Work {
                 before: excerpt(&text[change.line], change.at, change.replaced),
                 after: excerpt(&change.after, change.at, change.written),
             },
-            to,
+            to: to.to_owned(),
             original: original.clone(),
         })
     }

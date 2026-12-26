@@ -75,6 +75,8 @@ fn next(text: &str, at: &mut usize, work: &mut Work<'_>, scan: bool) -> Option<F
                 *at += 1 + text[*at + 1..].chars().next().map_or(0, char::len_utf8);
                 continue;
             }
+            // `^[…]` is a note, and what it cites stands in its text.
+            '[' if text[..*at].ends_with('^') => None,
             '[' if text[*at..].starts_with("[[") => match wiki(text, *at, work) {
                 Some(Wiki::Alias(end)) => {
                     *at = end;
@@ -83,8 +85,6 @@ fn next(text: &str, at: &mut usize, work: &mut Work<'_>, scan: bool) -> Option<F
                 Some(Wiki::Key(found)) => Some(found),
                 None => None,
             },
-            // `^[…]` is a note, and what it cites stands in its text.
-            '[' if text[..*at].ends_with('^') => None,
             '[' => bracket(text, *at, work),
             '{' if scan => super::scannable::read_marker(&text[*at..], *at),
             '@' if pandoc_key_start(&text[..*at]) => narrative(text, *at, work).map(Found::Marker),
