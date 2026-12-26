@@ -205,6 +205,10 @@ pub struct SearchHit {
     #[serde(skip)]
     #[schemars(skip)]
     pub highlight: Option<ibis_core::search::HighlightPages>,
+    /// What the words are in, when the reference was found by what it says. For the picker alone.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub said: Option<ibis_core::search::Said>,
 }
 /// One reference with its title as every front end shows it.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -476,6 +480,8 @@ pub(crate) struct SearchTurn<'a> {
     pub access: TextAccess<'a>,
     /// Ask of this reference alone whether the words find it.
     pub only: Option<&'a ItemRef>,
+    /// Find the sentence each result was found by.
+    pub sentences: bool,
 }
 
 #[derive(Clone)]
@@ -1052,7 +1058,7 @@ impl Engine {
         let ignored = if jump || list.is_some() {
             Vec::new()
         } else {
-            parsed.issues
+            std::mem::take(&mut parsed.issues)
         };
         let complete = list.is_some() || total <= request.limit;
         if list.is_none() {
@@ -1087,6 +1093,17 @@ impl Engine {
                 .is_some_and(|url| crate::online::status::dead(status, url));
             (updates, dead)
         };
+        let said = if turn.sentences && !jump && list.is_none() {
+            let found = hits.iter().map(|hit| {
+                (
+                    hit.item.object.id(),
+                    if hit.partial { &[][..] } else { &hit.matched[..] },
+                )
+            });
+            state.index.said(&parsed, found, content.as_deref(), &stop)
+        } else {
+            Vec::new()
+        };
         let result = SearchResult {
             unread,
             complete,
@@ -1095,7 +1112,8 @@ impl Engine {
             collections,
             hits: hits
                 .into_iter()
-                .map(|hit| {
+                .zip(said.into_iter().chain(std::iter::repeat(None)))
+                .map(|(hit, said)| {
                     let (updates, dead_link) = flags(hit.item);
                     SearchHit {
                         updates,
@@ -1110,6 +1128,7 @@ impl Engine {
                         typo: hit.typo,
                         partial: hit.partial,
                         highlight: hit.highlight,
+                        said,
                     }
                 })
                 .collect(),

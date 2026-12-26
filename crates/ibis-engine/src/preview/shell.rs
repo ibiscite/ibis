@@ -20,7 +20,7 @@ use ibis_core::contract::{
     picker::{PickerPdfPlaceRequest, PickerPrintedPage},
 };
 use ibis_core::locator::read_field;
-use ibis_core::search::PageWords;
+use ibis_core::search::{PageWords, Said};
 use ibis_sources::pdf::citable_label;
 use serde_json::Value;
 use std::{
@@ -1883,6 +1883,11 @@ fn sentence(raw: &str, found: &[std::ops::Range<usize>], mentions: &[std::ops::R
         shown += 1;
     }
     words
+}
+
+/// The sentence that a search found a reference by.
+pub(crate) fn said(said: &Said) -> Vec<PreviewWords> {
+    sentence(&said.text, &said.place.found, &said.mentions)
 }
 
 /// What to say about the page a search's words opened. Nothing when it is the only one.

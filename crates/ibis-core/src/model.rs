@@ -179,6 +179,58 @@ pub fn names_a_group(name: &str) -> bool {
     ENDINGS.contains(&last.trim_end_matches(['.', ',']).to_ascii_lowercase().as_str())
 }
 
+/// A note or an abstract as it reads: without the tags Zotero and publishers write, a line for each
+/// paragraph. Any other `<` stays, as in `p<0.05`.
+pub fn reading_text(html: &str) -> String {
+    const LINES: [&str; 16] = [
+        "p",
+        "div",
+        "br",
+        "li",
+        "ul",
+        "ol",
+        "blockquote",
+        "h1",
+        "h2",
+        "h3",
+        "h4",
+        "h5",
+        "h6",
+        "tr",
+        "title",
+        "sec",
+    ];
+    const INSIDE: [&str; 9] = ["a", "strong", "em", "u", "s", "code", "img", "td", "th"];
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(start) = rest.find('<') {
+        out.push_str(&rest[..start]);
+        rest = &rest[start..];
+        let tag = rest.find('>').map(|end| (&rest[1..end], &rest[end + 1..]));
+        let known = tag.and_then(|(tag, after)| {
+            let name = tag.trim_start_matches('/').split([' ', '\n', '/']).next()?;
+            let name = name.to_ascii_lowercase();
+            let name = name.strip_prefix("jats:").unwrap_or(&name);
+            let line = LINES.contains(&name);
+            (line || INSIDE.contains(&name)).then_some((line, after))
+        });
+        match known {
+            Some((line, after)) => {
+                if line {
+                    out.push('\n');
+                }
+                rest = after;
+            }
+            None => {
+                out.push('<');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    strip_markup(&out).trim().to_owned()
+}
+
 /// Remove CSL rich-text tags and decode the entities used to escape text.
 /// Markup is the tag set the formatter recognises (`crates/ibis-csl/src/bridge.js`);
 /// any other `<`, as in `p<0.05`, is text. Citeproc also prints an unbalanced tag
@@ -292,7 +344,26 @@ pub(crate) fn rich_text_tag_len(text: &str) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use super::strip_markup;
+    use super::{reading_text, strip_markup};
+
+    #[test]
+    fn a_note_or_an_abstract_reads_without_its_tags() {
+        for (html, text) in [
+            (
+                "<div data-schema-version=\"8\"><p>Ask <strong>Marsh</strong>.</p></div>",
+                "Ask Marsh.",
+            ),
+            (
+                "<jats:title>Aims</jats:title><jats:p>Tides &amp; sand</jats:p>",
+                "Aims\n\nTides & sand",
+            ),
+            ("if p<0.05 and a < b > c", "if p<0.05 and a < b > c"),
+            ("<i>Larus</i> nests", "Larus nests"),
+            ("an end <", "an end <"),
+        ] {
+            assert_eq!(reading_text(html), text);
+        }
+    }
 
     #[test]
     fn display_titles_accept_mixed_case_and_spaced_tags() {

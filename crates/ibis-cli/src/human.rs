@@ -1578,6 +1578,7 @@ mod terminal_tests {
             dead_link: false,
             typo: false,
             highlight: None,
+            said: None,
         }
     }
 

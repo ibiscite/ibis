@@ -27,6 +27,7 @@ pub use ibis_sources::pdf::render::{
 };
 pub use jobs::{PreviewJob, PreviewResponse, PreviewSession, PreviewView};
 pub(crate) use links::told;
+pub(crate) use shell::said;
 
 /// Manual widths are in logical points. A fitted page can already be outside
 /// the manual range, so reaching a limit must never reverse a zoom command.

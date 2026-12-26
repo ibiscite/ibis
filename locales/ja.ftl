@@ -1099,6 +1099,14 @@ picker-matched-highlight =
         [one-page] ハイライト、{ $pages }ページ
        *[pages] ハイライト、{ $pages }ページ
     }
+picker-sentence-place =
+    { $field ->
+        [abstract] 要旨
+        [note] メモ
+        [highlight] ハイライト
+        [page] ハイライト、{ $page }ページ
+       *[attachment] PDF内
+    }
 # The list's heading when it shows recent references; $state is cited or added.
 picker-recent-heading =
     { $state ->
