@@ -288,7 +288,8 @@ impl PickerSession {
         self.unconfirmed = self.unconfirmed.take().filter(|(item, moved)| {
             !screen.is_some_and(|screen| screen.revision > *moved && screen.highlight.as_ref() == Some(item))
         });
-        let seen = seen.filter(|item| !self.unconfirmed(item));
+        let seen =
+            seen.filter(|item| screen.is_none_or(|screen| screen.query == self.query) && !self.unconfirmed(item));
         let before_typing = screen
             .filter(|screen| screen.query != self.query)
             .and_then(|screen| screen.highlight.clone());
@@ -540,8 +541,11 @@ impl PickerSession {
                 .citation
                 .iter()
                 .any(|entry| entry.row.id == page.item && entry.details.locator.as_ref() == Some(&page.locator))
+        } else if let (Some(seen), Some(marked)) = (&press.seen, &state.highlight) {
+            // An arrow or click can beat the redraw. A new best match cannot replace the paper on screen.
+            seen == marked || state.citation_decided && self.moved_to().is_some()
         } else {
-            state.citation_decided || (press.seen.is_some() && press.seen == state.highlight)
+            state.citation_decided
         };
         if !chosen || !self.pages_seen(state, &press) {
             return;
@@ -884,6 +888,21 @@ mod tests {
         );
         assert_eq!(page(&edited), Some("51"));
         assert!(act(&mut picker, &engine, press(&shown, false, false)).deliver.is_some());
+    }
+
+    #[test]
+    fn return_after_new_words_cites_the_best_match_before_the_redraw() {
+        let (_dir, engine) = two_books();
+        for pane in [false, true] {
+            let mut picker = session(&engine, "apa");
+            picker.presentation.word_pane = pane;
+            let shown = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+            let next = act(&mut picker, &engine, json!({"intent":"type","query":"bridges"}));
+            assert_ne!(shown.highlight, next.highlight);
+            let sent = act(&mut picker, &engine, press(&shown, pane, false));
+            assert!(sent.deliver.is_some());
+            assert_eq!(sent.citation[0].row.id, next.citation[0].row.id);
+        }
     }
 
     #[test]

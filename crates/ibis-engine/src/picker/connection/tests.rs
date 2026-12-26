@@ -483,6 +483,15 @@ fn titles(state: &PickerState) -> Vec<String> {
     cited(state).into_iter().map(|(title, _)| title).collect()
 }
 
+fn return_while_loading(picker: &mut Switcher<'_>, paper: &ItemRef) -> PickerState {
+    let request = json!({"language":"en-US","resume":true,"summoned":false,"reload":true});
+    let loading: PickerOpenResult = serde_json::from_value(picker.call(ShellMethod::Open, request)).unwrap();
+    assert_eq!(loading.state.highlight.as_ref(), Some(paper));
+    assert!(picker.act(press(&loading.state, None)).deliver.is_none());
+    let read = picker.loaded.recv_timeout(Duration::from_secs(5)).unwrap();
+    picker.picker.complete_library(read).unwrap().state
+}
+
 #[test]
 fn return_during_a_reload_cites_the_row_on_screen_once() {
     for chosen in [false, true] {
@@ -502,12 +511,7 @@ fn return_during_a_reload_cites_the_row_on_screen_once() {
             picker.act(PickerIntent::Highlight { item: row.id.clone() });
         }
         rig.file("lanterns.bib", &format!("{books}\n@book{{new,title={{Lanterns}}}}"));
-        let request = json!({"language":"en-US","resume":true,"summoned":false,"reload":true});
-        let loading: PickerOpenResult = serde_json::from_value(picker.call(ShellMethod::Open, request)).unwrap();
-        assert_eq!(loading.state.highlight.as_ref(), Some(&row.id));
-        assert!(picker.act(press(&loading.state, None)).deliver.is_none());
-        let read = picker.loaded.recv_timeout(Duration::from_secs(5)).unwrap();
-        let ready = picker.picker.complete_library(read).unwrap().state;
+        let ready = return_while_loading(&mut picker, &row.id);
         assert_eq!(listed(&ready)[0], "Lanterns");
         assert_eq!(ready.highlight.as_ref(), Some(&row.id));
         assert_eq!(ready.citation_decided, chosen);
@@ -517,6 +521,60 @@ fn return_during_a_reload_cites_the_row_on_screen_once() {
         if !chosen {
             let fresh = picker.open(false).1.state;
             assert_eq!(fresh.highlight.as_ref(), Some(&fresh.screen.sections[0].rows[0].id));
+        }
+    }
+}
+
+#[test]
+fn return_never_cites_a_replacement_before_the_redraw() {
+    let marsh = "@book{marsh,title={Marsh Lanterns}}";
+    let lake = "@book{lake,title={Lake Lanterns}}";
+    for (words, step) in [("lanterns", 0), ("lanterns", 1), ("lanterns zephyrs", -1)] {
+        for loading in [false, true] {
+            let rig = Switching::new();
+            let file = rig.file("lanterns.bib", &format!("{marsh}\n{lake}"));
+            std::fs::write(
+                &rig.settings,
+                json!({"library":{"bibtex":file},"output":"pandoc"}).to_string(),
+            )
+            .unwrap();
+            let mut picker = rig.picker();
+            picker.open(false);
+            let mut shown = type_in(&mut picker, words);
+            if step < 0 {
+                assert_eq!(shown.screen.sections[0].word.as_deref(), Some("lanterns"));
+            }
+            if step != 0 {
+                shown = picker.act(PickerIntent::Move {
+                    step,
+                    shown: Some(shown.revision),
+                });
+            }
+            let paper = &shown.citation[0].row;
+            assert_eq!(shown.highlight.as_ref(), Some(&paper.id));
+            let remaining = match (step, paper.title.as_str()) {
+                (-1, _) => "@book{new,title={Lanterns Zephyrs}}",
+                (_, "Marsh Lanterns") => lake,
+                _ => marsh,
+            };
+            rig.file("lanterns.bib", remaining);
+            let first = if loading {
+                return_while_loading(&mut picker, &paper.id)
+            } else {
+                let connection = &mut picker.picker;
+                connection
+                    .engine
+                    .open_file_id(Path::new(&file), &Cancellation::default())
+                    .unwrap();
+                connection.session.refresh(&connection.engine);
+                picker.act(press(&shown, None))
+            };
+            assert!(first.citation_decided);
+            assert_ne!(first.citation[0].row.id, paper.id);
+            assert!(first.deliver.is_none(), "{words}, step {step}, loading {loading}");
+            let sent = picker.act(press(&first, None));
+            assert!(sent.deliver.is_some());
+            assert_eq!(sent.citation[0].row.id, first.citation[0].row.id);
         }
     }
 }
