@@ -1,13 +1,12 @@
-//! Free PDFs saved beside a `.bib` library and attached to their entries in
-//! the same change, removed again by its undo while they are as saved. The
-//! copy of a PDF the person gave with one new reference stays: its undo takes
-//! out the entry only, since another entry or file may name the copy by then.
+//! PDFs saved beside a `.bib` library and attached to their entries in the same
+//! change. Undo takes the entries' words back and leaves the PDFs, saying where
+//! they are: another entry or file may name them by then, and Ibis can't know.
 //!
-//! Only an entry with a DOI and no attached file on this computer gets one.
-//! The PDF goes in the folder the library's attachments already use, or a
+//! Only an entry with a DOI and no attached file on this computer gets a free one.
+//! A PDF goes in the folder the library's attachments already use, or a
 //! `PDFs` folder beside the `.bib`, under its reference's name.
 
-use super::files::{folder, free_name, inside, joined, once_each, records, split};
+use super::files::{folder, free_name, inside, joined, records, split};
 use super::{WriteError, WriteProblem};
 use crate::online::OpenAccess;
 use ibis_core::contract::Fingerprint;
@@ -231,7 +230,7 @@ pub(super) struct Copies {
     directory: PathBuf,
     names: String,
     claimed: BTreeSet<String>,
-    /// By key, as the undo token names them. None for a copy that is there.
+    /// By key. None for a PDF that is there.
     files: BTreeMap<String, Vec<(String, Option<super::Pdf>)>>,
 }
 
@@ -252,6 +251,8 @@ impl Copies {
         })
     }
 
+    /// Give `key` its PDF. When an undo or a try that broke off left the same one
+    /// here, the entry names that.
     pub(super) fn add(
         &mut self,
         key: &str,
@@ -259,34 +260,16 @@ impl Copies {
         pdf: super::Pdf,
     ) -> Result<(), WriteError> {
         let name = crate::service::fields_file_name(fields, Path::new("new.pdf"));
-        let name = free_name(
-            &self.directory,
-            &self.folder,
-            None,
-            &self.names,
-            &name,
-            &mut self.claimed,
-        );
-        let name = name.ok_or(WriteProblem::NotWritten)?;
-        let to = format!("{}{name}", self.folder);
-        self.files.entry(key.to_owned()).or_default().push((to, Some(pdf)));
-        Ok(())
-    }
-
-    /// [`Copies::add`], for a change whose undo leaves the PDF: when an undo or a
-    /// try that broke off left the same one here, the entry names that.
-    pub(super) fn add_or_name(
-        &mut self,
-        key: &str,
-        fields: &serde_json::Map<String, serde_json::Value>,
-        pdf: super::Pdf,
-    ) -> Result<(), WriteError> {
-        let name = crate::service::fields_file_name(fields, Path::new("new.pdf"));
-        if fingerprint(&self.directory.join(&name)) != Some(named_bytes(Sha256::digest(&pdf.bytes))) {
-            return self.add(key, fields, pdf);
-        }
-        let to = format!("{}{name}", self.folder);
-        self.files.entry(key.to_owned()).or_default().push((to, None));
+        let there = fingerprint(&self.directory.join(&name)) == Some(named_bytes(Sha256::digest(&pdf.bytes)));
+        let (name, pdf) = if there {
+            (Some(name), None)
+        } else {
+            let claimed = &mut self.claimed;
+            let name = free_name(&self.directory, &self.folder, None, &self.names, &name, claimed);
+            (name, Some(pdf))
+        };
+        let to = format!("{}{}", self.folder, name.ok_or(WriteProblem::NotWritten)?);
+        self.files.entry(key.to_owned()).or_default().push((to, pdf));
         Ok(())
     }
 
@@ -322,7 +305,7 @@ impl Copies {
 }
 
 /// Put each new PDF at its path from the library's folder, never over a file;
-/// all or none. Each comes back with its fingerprint, for the undo token.
+/// all or none. Each comes back with its fingerprint, for [`remove`].
 pub(super) fn save(
     bib: &Path,
     staged: impl IntoIterator<Item = (String, tempfile::NamedTempFile)>,
@@ -354,6 +337,26 @@ fn place(base: &Path, relative: &str, file: tempfile::NamedTempFile) -> Result<(
     Ok((to, fingerprint))
 }
 
+/// The PDFs `after` attaches that `before` did not and that are there, from the
+/// folder of `bib`: what an undo leaves.
+pub(super) fn left(bib: &Path, before: &str, after: &str) -> Vec<String> {
+    let (Ok(old), Ok(new)) = (BibFile::for_adding(before), BibFile::for_adding(after)) else {
+        return Vec::new();
+    };
+    let named = |file| -> BTreeSet<String> {
+        let values = tools::field_values(file, "file").into_iter();
+        values
+            .flat_map(|(_, value)| file_tokens(value))
+            .filter_map(|token| token.relative)
+            .collect()
+    };
+    let old = named(&old);
+    named(&new)
+        .into_iter()
+        .filter(|file| !old.contains(file) && beside(bib, file))
+        .collect()
+}
+
 /// Whether the file at `relative` from the folder of `bib` is there.
 pub(super) fn beside(bib: &Path, relative: &str) -> bool {
     folder(bib)
@@ -368,47 +371,6 @@ pub(super) fn remove(saved: &[(PathBuf, Fingerprint)]) {
             let _ = std::fs::remove_file(path);
         }
     }
-}
-
-/// The undo token of a change that saved files: it names each file's bytes,
-/// so the undo removes them only while they are as saved.
-pub(super) fn token(text_token: &Fingerprint, saved: &[(PathBuf, Fingerprint)]) -> Fingerprint {
-    let mut bytes = text_token.as_str().as_bytes().to_vec();
-    bytes.extend_from_slice(b"\0saved files");
-    for (_, fingerprint) in saved {
-        bytes.extend_from_slice(fingerprint.as_str().as_bytes());
-    }
-    Fingerprint::of_bytes(&bytes)
-}
-
-/// The files `after` attaches that `before` did not, in the folder of
-/// `bib`, with their fingerprints now.
-pub(super) fn added(bib: &Path, before: &str, after: &str) -> Option<Vec<(PathBuf, Fingerprint)>> {
-    let base = folder(bib)?;
-    let (Ok(old), Ok(new)) = (BibFile::for_adding(before), BibFile::for_adding(after)) else {
-        return None;
-    };
-    let old = once_each(tools::field_values(&old, "file"));
-    let mut added = Vec::new();
-    for (key, value) in once_each(tools::field_values(&new, "file")) {
-        let earlier: BTreeSet<String> = old
-            .get(key)
-            .map(|value| {
-                file_tokens(value)
-                    .into_iter()
-                    .filter_map(|token| token.relative)
-                    .collect()
-            })
-            .unwrap_or_default();
-        for relative in file_tokens(value).into_iter().filter_map(|token| token.relative) {
-            if !earlier.contains(&relative) {
-                let path = inside(&base, &relative)?;
-                let fingerprint = fingerprint(&path)?;
-                added.push((path, fingerprint));
-            }
-        }
-    }
-    Some(added)
 }
 
 /// The folder most of the library's attachments are in, from its folder,

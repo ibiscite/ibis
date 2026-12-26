@@ -319,6 +319,23 @@ pub fn counted(id: &str, args: &[(&str, &str)], counts: &[(&str, usize)]) -> Opt
     counted_with_marks(language(), id, args, counts, Marks::Plain)
 }
 
+/// Where the PDFs stay that a change saved, once it is undone. `pdfs` are from
+/// the folder of the `.bib`. Plain text without a language, as [`counted`] gives.
+pub fn pdfs_stay(language: Option<Language>, pdfs: &[String]) -> Option<String> {
+    let first = pdfs.first()?;
+    let folder = first.rfind(['/', '\\']).map(|at| &first[..at]);
+    let args = [
+        ("file", first.as_str()),
+        ("folder", folder.unwrap_or_default()),
+        ("where", if folder.is_some() { "folder" } else { "beside" }),
+    ];
+    let counts = [("count", pdfs.len())];
+    match language {
+        Some(language) => counted_in(language, "undone-pdfs-stay", &args, &counts),
+        None => counted("undone-pdfs-stay", &args, &counts),
+    }
+}
+
 pub(crate) fn counted_in(
     language: Language,
     id: &str,

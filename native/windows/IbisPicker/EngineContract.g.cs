@@ -2235,7 +2235,8 @@ public sealed partial record HomeChangeResultPreview(
 public sealed partial record HomeChangeResultApplied(
     [property: JsonPropertyName("changes"), JsonRequired] ChangeSet Changes,
     [property: JsonPropertyName("undo")] HomeChange? Undo = null) : HomeChangeResult;
-public sealed partial record HomeChangeResultUndone : HomeChangeResult;
+public sealed partial record HomeChangeResultUndone(
+    [property: JsonPropertyName("message")] string? Message = null) : HomeChangeResult;
 public sealed partial record HomeChangeResultRefused(
     [property: JsonPropertyName("message"), JsonRequired] string Message) : HomeChangeResult;
 

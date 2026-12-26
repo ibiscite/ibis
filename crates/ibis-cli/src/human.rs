@@ -580,7 +580,10 @@ pub(super) fn bib_report(result: &BibResult, out: Out) -> String {
             }
             lines.join("\n")
         }
-        BibResult::Undone {} => cli("cli-bib-undone", &[]),
+        BibResult::Undone { pdfs } => {
+            let said = [Some(cli("cli-bib-undone", &[])), catalogue::pdfs_stay(None, pdfs)];
+            said.into_iter().flatten().collect::<Vec<_>>().join(" ")
+        }
         BibResult::Refused {
             refusal: ibis_engine::write::WriteProblem::Damaged,
             line: Some(line),

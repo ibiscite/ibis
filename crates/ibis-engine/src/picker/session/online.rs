@@ -782,10 +782,10 @@ impl PickerSession {
                     lookup.snapshot = Some(crate::online::lookup_snapshot(&lookup.record)?);
                 }
                 self.search(engine)?;
-                let text = match &undone.pdf {
-                    Some(pdf) => crate::catalogue::say(self.language, "picker-online-undone-pdf", &[("file", pdf)]),
-                    None => crate::catalogue::say(self.language, "picker-online-undone", &[]),
-                };
+                let mut text = crate::catalogue::say(self.language, "picker-online-undone", &[]);
+                if let Some(stays) = crate::catalogue::pdfs_stay(Some(self.language), undone.pdf.as_slice()) {
+                    text = format!("{text} {stays}");
+                }
                 (Some(text), false)
             }
             SaveCitationKeys => {

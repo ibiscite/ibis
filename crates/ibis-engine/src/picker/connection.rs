@@ -541,7 +541,7 @@ impl<'a> Connection<'a> {
                     self.owner().additions.undone(&append.token);
                 }
                 let mutation = match &result {
-                    Ok(()) => crate::ProjectMutation::Undone,
+                    Ok(_) => crate::ProjectMutation::Undone,
                     Err(error) => crate::ProjectMutation::Refused {
                         problem: error.problem().clone(),
                     },
@@ -550,7 +550,7 @@ impl<'a> Connection<'a> {
                     self.record_write(outcome)?;
                 }
                 let message = match result {
-                    Ok(()) => crate::catalogue::say(
+                    Ok(_) => crate::catalogue::say(
                         request.language,
                         "picker-project-undone",
                         &[("project", &append.project)],

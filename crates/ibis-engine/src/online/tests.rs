@@ -2434,7 +2434,7 @@ fn free_pdfs_are_saved_beside_the_library_attached_and_removed_by_undo_while_unc
     assert!(!written.contains("Gated.pdf"));
     assert!(!folder.path().join("papers/Fen 2023 - Gated.pdf").exists());
 
-    // Undo leaves a PDF the person has since changed, and the file with it.
+    // Undo leaves the PDF, which the person may have written in, and says where.
     let undo = |token| {
         engine.bib(
             &BibRequest::Undo {
@@ -2446,11 +2446,13 @@ fn free_pdfs_are_saved_beside_the_library_attached_and_removed_by_undo_while_unc
     };
     let token = applied.undo.unwrap();
     std::fs::write(&saved, "%PDF-1.4 annotated").unwrap();
-    assert!(matches!(undo(token.clone()), Ok(BibResult::Refused { .. })));
-    assert!(saved.exists());
-    std::fs::write(&saved, "%PDF-1.4\ninvented lanterns\n%%EOF\n").unwrap();
-    assert!(matches!(undo(token), Ok(BibResult::Undone {})));
-    assert!(!saved.exists());
+    assert_eq!(
+        undo(token),
+        Ok(BibResult::Undone {
+            pdfs: vec![saved_as.into()]
+        })
+    );
+    assert_eq!(std::fs::read(&saved).unwrap(), b"%PDF-1.4 annotated");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), bib);
     assert!(folder.path().join("papers/kai.pdf").exists());
 }

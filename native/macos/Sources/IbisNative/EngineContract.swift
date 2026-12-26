@@ -2067,7 +2067,7 @@ enum HomeChange: Codable, Hashable, Sendable {
 enum HomeChangeResult: Codable, Hashable, Sendable {
     case preview(apply: HomeChange, changes: ChangeSet)
     case applied(changes: ChangeSet, undo: HomeChange?)
-    case undone
+    case undone(message: String?)
     case refused(message: String)
 
     private enum CodingKeys: String, CodingKey {
@@ -2083,7 +2083,7 @@ enum HomeChangeResult: Codable, Hashable, Sendable {
         switch try container.decode(String.self, forKey: .outcome) {
         case "preview": self = .preview(apply: try container.decode(HomeChange.self, forKey: .apply), changes: try container.decode(ChangeSet.self, forKey: .changes))
         case "applied": self = .applied(changes: try container.decode(ChangeSet.self, forKey: .changes), undo: try container.decodeIfPresent(HomeChange.self, forKey: .undo))
-        case "undone": self = .undone
+        case "undone": self = .undone(message: try container.decodeIfPresent(String.self, forKey: .message))
         case "refused": self = .refused(message: try container.decode(String.self, forKey: .message))
         default: throw DecodingError.dataCorruptedError(forKey: .outcome, in: container, debugDescription: "Unknown HomeChangeResult")
         }
@@ -2100,8 +2100,9 @@ enum HomeChangeResult: Codable, Hashable, Sendable {
             try container.encode("applied", forKey: .outcome)
             try container.encode(changes, forKey: .changes)
             try container.encodeIfPresent(undo, forKey: .undo)
-        case .undone:
+        case let .undone(message):
             try container.encode("undone", forKey: .outcome)
+            try container.encodeIfPresent(message, forKey: .message)
         case let .refused(message):
             try container.encode("refused", forKey: .outcome)
             try container.encode(message, forKey: .message)
