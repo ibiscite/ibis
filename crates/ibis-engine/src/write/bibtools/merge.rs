@@ -813,15 +813,23 @@ fn preview_text(
         if Fingerprint::of_bytes(before.as_bytes()) != *fingerprint {
             return Err(WriteProblem::Changed.into());
         }
-        let body = before.strip_prefix('\u{feff}').unwrap_or(&before);
-        let keys = manuscript::keys(path, body, cancel);
+        let Some(keys) = manuscript::keys(path, &before, cancel) else {
+            blocked.push(name(path));
+            continue;
+        };
         let mut editable = BTreeMap::<String, Vec<usize>>::new();
-        let lines = manuscript::renamed_lines(body, &keys, |line, key| {
-            let to = replacements.get(key)?;
-            editable.entry(key.into()).or_default().push(line);
-            change.count += 1;
-            Some(to.as_str())
-        });
+        let mut lines = Vec::new();
+        for line in keys.lines() {
+            let to = |key: &str| replacements.get(key).map(String::as_str);
+            let Some(edit) = manuscript::renamed(&before, &keys, line, to) else {
+                continue;
+            };
+            for key in keys.replaced(&edit) {
+                editable.entry(key.into()).or_default().push(line);
+                change.count += 1;
+            }
+            lines.push((line, edit));
+        }
         // A decoded Typst label, for example, can name a key without
         // providing a literal span. Match counts per file and exact key.
         for (key, found) in needed {
@@ -834,7 +842,12 @@ fn preview_text(
                 for line in found {
                     match lines.get_mut(&line) {
                         Some(n) if *n > 0 => *n -= 1,
-                        _ => blocked.push(format!("{}:{line}", name(path))),
+                        _ => {
+                            let place = format!("{}:{line}", name(path));
+                            if !blocked.contains(&place) {
+                                blocked.push(place);
+                            }
+                        }
                     }
                 }
                 if blocked.is_empty() {
@@ -848,32 +861,22 @@ fn preview_text(
         if !blocked.is_empty() {
             continue;
         }
-        let mut after = before[..before.len() - body.len()].to_owned();
+        let mut after = String::with_capacity(before.len());
         let mut done = 0;
         for (line, edit) in lines {
-            after.push_str(&body[done..edit.line.start]);
+            after.push_str(&before[done..edit.line.start]);
             after.push_str(&edit.after);
             done = edit.line.end;
             change.lines.push(TextLine {
                 file: super::super::place(path),
                 line,
-                before: body[edit.line].into(),
+                before: before[edit.line].into(),
                 after: edit.after,
             });
         }
-        after.push_str(&body[done..]);
-        // A key legal in BibTeX may not fit this marker. Check that the
-        // manuscript reader still sees exactly the intended citations.
-        let result = after.strip_prefix('\u{feff}').unwrap_or(&after);
-        let expected = keys.iter().map(|range| {
-            let key = &body[range.clone()];
-            replacements.get(key).map_or(key, String::as_str)
-        });
-        if !manuscript::keys(path, result, cancel)
-            .into_iter()
-            .map(|range| &result[range])
-            .eq(expected)
-        {
+        after.push_str(&before[done..]);
+        let named = |_, key| replacements.get(key).map_or(key, String::as_str);
+        if !keys.cited_as(&after, named, cancel) {
             return Err(WriteProblem::Invalid.into());
         }
         if taken {

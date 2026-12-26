@@ -3,7 +3,7 @@ use super::{Cancellation, Engine, EngineError, ErrorCode, State, error, shorthan
 use crate::request::SearchRequest;
 use ibis_core::{
     citable::CitableFields,
-    contract::{ItemRef, LibraryObject, Locator},
+    contract::{ItemRef, LibraryObject, Locator, Record},
     identifier,
     search::{MatchField, SearchScope, year_letter},
     summary::RecordSummary,
@@ -61,6 +61,19 @@ pub struct ClueCandidate {
     pub title: Option<String>,
     pub authors: Vec<String>,
     pub year: Option<String>,
+}
+
+impl ClueCandidate {
+    pub(super) fn of(record: &Record) -> Self {
+        let summary = RecordSummary::citable(&CitableFields::for_shared_file(record.csl.to_map()));
+        Self {
+            item: record.id.clone(),
+            key: record.citation_key().ok().flatten().map(str::to_owned),
+            title: summary.title,
+            authors: summary.authors.into_iter().map(|author| author.name).collect(),
+            year: summary.year,
+        }
+    }
 }
 
 impl Engine {
@@ -143,14 +156,7 @@ pub(super) fn match_reference(state: &State, text: &str, cancel: &Cancellation) 
             let LibraryObject::Record(record) = &hit.item.object else {
                 return None;
             };
-            let summary = RecordSummary::citable(&CitableFields::for_shared_file(record.csl.to_map()));
-            Some(ClueCandidate {
-                item: record.id.clone(),
-                key: record.citation_key().ok().flatten().map(str::to_owned),
-                title: summary.title,
-                authors: summary.authors.into_iter().map(|author| author.name).collect(),
-                year: summary.year,
-            })
+            Some(ClueCandidate::of(record))
         })
         .collect();
     Ok(ClueReference {

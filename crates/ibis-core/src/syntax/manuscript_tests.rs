@@ -127,6 +127,18 @@ fn a_damaged_marker_stops_only_its_paragraph() {
 }
 
 #[test]
+fn a_fence_ignores_quote_markers_in_its_code() {
+    let text = "~~~md\n> ~~~\n[@a]\n~~~\n\n[@a]\n";
+    assert_eq!(keys(TextKind::Markdown, text), of(&[(6, 1, &["a"])]));
+}
+
+#[test]
+fn a_fence_ends_with_its_quote() {
+    let text = "> ~~~\n> [@x]\n\n[@a]\n";
+    assert_eq!(keys(TextKind::Markdown, text), of(&[(4, 1, &["a"])]));
+}
+
+#[test]
 fn an_unclosed_fence_hides_the_rest_and_unclosed_front_matter_hides_nothing() {
     assert!(keys(TextKind::Markdown, "Text.\n~~~~\n[@hidden]\n").is_empty());
     assert_eq!(keys(TextKind::Markdown, "---\n[@shown]\n"), of(&[(2, 1, &["shown"])]));
@@ -477,15 +489,23 @@ fn a_key_is_placed_where_it_is_cited_and_nowhere_else() {
         ),
     ];
     for (kind, text) in cited {
-        let places = super::keys(kind, text, &|| false);
-        let found: Vec<&str> = places.iter().map(|place| &text[place.clone()]).collect();
+        let places = super::keys(kind, text, &|| false).unwrap();
+        let found: Vec<&str> = places
+            .cited
+            .into_iter()
+            .map(|place| &text[place.range.unwrap()])
+            .collect();
         let scanned: Vec<String> = keys(kind, text).into_iter().flat_map(|(_, _, keys)| keys).collect();
         assert_eq!(found, scanned);
         assert_eq!(found.iter().filter(|key| **key == "vale-2024").count(), 3, "{found:?}");
     }
     let escaped = "#cite(label(\"vale\\u{31}\"))";
     assert_eq!(keys(TextKind::Typst, escaped), of(&[(1, 1, &["vale1"])]));
-    assert!(super::keys(TextKind::Typst, escaped, &|| false).is_empty());
+    assert!(
+        super::keys(TextKind::Typst, escaped, &|| false).unwrap().cited[0]
+            .range
+            .is_none()
+    );
 }
 
 #[test]
