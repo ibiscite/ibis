@@ -14,7 +14,6 @@ pub struct PlacementRequest {
     pub insert: WordInsertion,
 }
 
-// Without this any other method's answer would read as one that names no steps.
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PlacementResult {

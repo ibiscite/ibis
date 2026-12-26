@@ -1734,3 +1734,190 @@ fn a_window_goes_over_to_the_pickers_library_once_that_has_the_reference() {
     copied(view.act(Act::new(1, Action::Cite), &mut f.context()).unwrap());
     assert_eq!(view.info.as_ref().unwrap().source.title.as_deref(), Some("Right Title"));
 }
+
+fn selection_shell(f: &Fixture, mut view: View) -> Shell {
+    Arc::make_mut(view.info.as_mut().unwrap()).pages = 17;
+    let pool = PreviewPool::new(PathBuf::new()).unwrap();
+    let mut session = pool.session(&f.engine);
+    let handle = session.view().unwrap();
+    session.install_test_document(handle, 1, view.info.clone().unwrap(), fs::read(&f.file).unwrap());
+    session.hold_links();
+    let mut shell = Shell::default();
+    shell.subscribe(Arc::new(|| {}));
+    shell.session = Some(session);
+    shell.views.insert(1, (handle, view));
+    shell
+}
+
+fn drag(to: u32, mode: &str) -> Value {
+    serde_json::json!({"doc":1,"from":{"page":1,"x":0,"y":0},"to":{"page":to,"x":30000,"y":30000},"mode":mode})
+}
+
+fn selection_action(id: u64, action: Action) -> Value {
+    let mut act = Act::new(1, action);
+    act.selection = Some(id);
+    serde_json::to_value(act).unwrap()
+}
+
+#[test]
+fn too_long_a_drag_retires_both_a_selection_and_a_pending_drag() {
+    let f = Fixture::new("");
+    let mut shell = selection_shell(&f, f.view());
+    let refuse = |shell: &mut Shell| {
+        let error = shell
+            .call(ShellMethod::PreviewSelect, drag(17, "text"), f.context())
+            .err()
+            .unwrap();
+        assert_eq!(error.code, ErrorCode::BadInput);
+    };
+    refuse(&mut shell);
+    for action in [Action::Copy, Action::Share, Action::Cite] {
+        let error = shell
+            .call(ShellMethod::PreviewAct, selection_action(9, action), f.context())
+            .err()
+            .unwrap();
+        assert_eq!(error.code, ErrorCode::NotFound);
+    }
+    let Reply::Started { job, .. } = shell
+        .call(ShellMethod::PreviewSelect, drag(3, "text"), f.context())
+        .unwrap()
+    else {
+        panic!()
+    };
+    refuse(&mut shell);
+    assert!(!shell.pending.contains_key(&job));
+    assert!(matches!(shell.finish(job, &mut f.context()), Ok(Reply::Cancelled {})));
+}
+
+#[test]
+fn a_region_cannot_leave_after_another_drag_or_a_change_of_edition() {
+    for changed in [false, true] {
+        let f = Fixture::new("");
+        let mut shell = selection_shell(&f, f.view());
+        let Reply::Started { job, .. } = shell
+            .call(ShellMethod::PreviewSelect, drag(1, "region"), f.context())
+            .unwrap()
+        else {
+            panic!()
+        };
+        let page = PageInfo {
+            page: 1,
+            width: 600000,
+            height: 800000,
+            rotation: 0,
+            label: None,
+        };
+        let pending = shell.pending[&job].job;
+        shell
+            .session
+            .as_mut()
+            .unwrap()
+            .complete_test_job(pending, PreviewResult::Inspected(vec![(page, None)]));
+        let Reply::Selection { value } = shell.finish(job, &mut f.context()).unwrap() else {
+            panic!()
+        };
+        let act = selection_action(value.id, Action::Share);
+        let Reply::Started { job, .. } = shell.call(ShellMethod::PreviewAct, act, f.context()).unwrap() else {
+            panic!()
+        };
+        let mut cache = cache::Cache::new(8).unwrap();
+        let clip = PixelRect {
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 2,
+        };
+        let key = cache::Key {
+            revision: Fingerprint::of_bytes(b"invented"),
+            renderer: "invented",
+            tile: Tile {
+                page: 1,
+                scale: 1000,
+                clip: Some(clip),
+            },
+            rotation: 0,
+        };
+        let tile = cache.put(key, clip, &[1; 8]).unwrap();
+        let pending = shell.pending[&job].job;
+        shell
+            .session
+            .as_mut()
+            .unwrap()
+            .complete_test_job(pending, PreviewResult::Tile(tile));
+        if changed {
+            fs::write(&f.file, b"%PDF-1.7\nOther edition").unwrap();
+        } else {
+            assert!(
+                shell
+                    .call(ShellMethod::PreviewSelect, drag(17, "text"), f.context())
+                    .is_err()
+            );
+        }
+        let error = shell.finish(job, &mut f.context()).err().unwrap();
+        if changed {
+            assert_eq!(error.reason, Some(ErrorReason::PdfChanged));
+        } else {
+            assert_eq!(error.code, ErrorCode::NotFound);
+        }
+    }
+}
+
+#[test]
+fn copy_and_share_recheck_the_selected_file() {
+    let f = Fixture::new("");
+    let mut shell = selection_shell(&f, f.view());
+    fs::write(&f.file, b"%PDF-1.7\nOther edition").unwrap();
+    for action in [Action::Copy, Action::Share] {
+        let error = shell
+            .call(ShellMethod::PreviewAct, selection_action(9, action), f.context())
+            .err()
+            .unwrap();
+        assert_eq!(error.reason, Some(ErrorReason::PdfChanged));
+    }
+}
+
+#[test]
+fn a_late_citation_checks_both_the_selection_and_document_revision() {
+    for changed in [false, true] {
+        let f = Fixture::new("\n");
+        let (view, _) = f.create();
+        let mut shell = selection_shell(&f, view);
+        let params = selection_action(9, Action::CopyWithCitation);
+        let Reply::Started { job, .. } = shell.call(ShellMethod::PreviewAct, params, f.context()).unwrap() else {
+            panic!()
+        };
+        let pending = shell.pending[&job].job;
+        let reply = effect(Effect::Copy {
+            text: "East wind".into(),
+            html: None,
+            rtf: None,
+            notice: None,
+        });
+        shell.session.as_mut().unwrap().complete_test_job(
+            pending,
+            PreviewResult::Cited(
+                Box::new(reply),
+                Made {
+                    start: None,
+                    learned: None,
+                },
+            ),
+        );
+        if changed {
+            let view = &mut shell.views.get_mut(&1).unwrap().1;
+            Arc::make_mut(view.info.as_mut().unwrap()).revision = Fingerprint::of_bytes(b"second edition");
+        } else {
+            assert!(
+                shell
+                    .call(ShellMethod::PreviewSelect, drag(17, "text"), f.context())
+                    .is_err()
+            );
+        }
+        let error = shell.finish(job, &mut f.context()).err().unwrap();
+        if changed {
+            assert_eq!(error.reason, Some(ErrorReason::PdfChanged));
+        } else {
+            assert_eq!(error.code, ErrorCode::NotFound);
+        }
+    }
+}

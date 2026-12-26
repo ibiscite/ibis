@@ -600,6 +600,11 @@ fn find_in(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
             "{count} passages shown; more hold the words, so use more distinctive words."
         )),
     }];
+    if !passages.is_empty()
+        && let Some(notice) = data.get("notice").and_then(Value::as_str)
+    {
+        lines.push(guidance.keep(line(notice)));
+    }
     if let Some(key) = data.get("citekey").and_then(Value::as_str) {
         lines.push(format!("Citation key: {}", line(key)));
     }
@@ -685,9 +690,14 @@ mod tests {
     }
     #[test]
     fn pdf_scan_find_does_not_rule_out_a_match() {
-        let notice = "No matches. Couldn’t search 2 pages";
+        let notice = "No matches. Couldn’t search 2 PDF pages (2, 4)";
         let mut result = json!({"passages": [], "notice": notice});
         assert_eq!(text("find", &mut result), notice);
+        assert_eq!(result["guidance"], notice);
+        let notice = "Couldn’t search 2 PDF pages (2, 4)";
+        let mut result = json!({"passages": [{"pdf_page": 1, "text": "The tide"}], "notice": notice});
+        let summary = text("find", &mut result);
+        assert!(summary.contains(notice) && summary.contains("The tide"));
         assert_eq!(result["guidance"], notice);
     }
 

@@ -24,7 +24,7 @@ pub struct RecordHit<'a> {
     /// Some terms did not match: one of the closest matches, given only when
     /// nothing matches every term.
     pub partial: bool,
-    /// Where the highlights that matched are, when it took them to match.
+    /// Pages of matching highlights, even when the title matched too.
     pub highlight: Option<HighlightPages>,
 }
 
@@ -760,7 +760,11 @@ impl SnapshotIndex {
                 limit,
                 scoped,
                 Ranking {
-                    exact_keys: &self.key_entries(query.raw).collect::<Vec<_>>(),
+                    exact_keys: &if query.has_filters() {
+                        Vec::new()
+                    } else {
+                        self.key_entries(query.raw).collect()
+                    },
                     options,
                     scans: &self.scans,
                 },

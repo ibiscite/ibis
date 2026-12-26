@@ -745,6 +745,7 @@ extension DeliveryReceipt {
         case .unknown(.wordField): .wordFieldUnconfirmed
         case .unknown(.partialInput): .deliveryPartialInput
         case .unknown(.noAnswer): .deliveryNoAnswer
+        case .stopped: .deliveryStopped
         case .writeFailed: held ? .wordInsertFailed : .deliveryWriteFailed
         }
         return Self(copiedText: nil, countsForLogin: false, effect: effect, fix: nil, needsAttention: true, sayOutside: true, show: true, text: PickerWords.text(word))
@@ -1340,6 +1341,7 @@ enum CopyReason: String, Codable, Hashable, Sendable {
 enum DeliveryAck: String, Codable, Hashable, Sendable {
     case written = "written"
     case declined = "declined"
+    case stopped = "stopped"
     case held = "held"
 }
 
@@ -1355,6 +1357,7 @@ enum DeliveryEffect: Codable, Hashable, Sendable {
     case wordInserted
     case destinationSent(copied: Bool, send: DestinationSend)
     case unknown(uncertainty: PasteUncertainty)
+    case stopped
     case writeFailed
 
     private enum CodingKeys: String, CodingKey {
@@ -1373,6 +1376,7 @@ enum DeliveryEffect: Codable, Hashable, Sendable {
         case "word-inserted": self = .wordInserted
         case "destination-sent": self = .destinationSent(copied: try container.decode(Bool.self, forKey: .copied), send: try container.decode(DestinationSend.self, forKey: .send))
         case "unknown": self = .unknown(uncertainty: try container.decode(PasteUncertainty.self, forKey: .uncertainty))
+        case "stopped": self = .stopped
         case "write-failed": self = .writeFailed
         default: throw DecodingError.dataCorruptedError(forKey: .outcome, in: container, debugDescription: "Unknown DeliveryEffect")
         }
@@ -1395,6 +1399,8 @@ enum DeliveryEffect: Codable, Hashable, Sendable {
         case let .unknown(uncertainty):
             try container.encode("unknown", forKey: .outcome)
             try container.encode(uncertainty, forKey: .uncertainty)
+        case .stopped:
+            try container.encode("stopped", forKey: .outcome)
         case .writeFailed:
             try container.encode("write-failed", forKey: .outcome)
         }

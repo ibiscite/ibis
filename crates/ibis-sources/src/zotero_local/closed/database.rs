@@ -692,6 +692,7 @@ fn attachments(
             Ok(r.get::<_, Option<i64>>(column)?
                 .and_then(|count| u32::try_from(count).ok()))
         };
+        let mode = r.get::<_, Option<i64>>(4)?;
         found.push(ClosedAttachment {
             revision: ibis_core::contract::Fingerprint::of_bytes(
                 &serde_json::to_vec(&(
@@ -707,8 +708,8 @@ fn attachments(
             parent: text(1)?,
             key: text(2)?,
             content_type: text(3)?,
-            // Zotero's LINK_MODE_LINKED_URL.
-            link_only: r.get::<_, Option<i64>>(4)? == Some(3),
+            link_only: mode == Some(3),
+            imported: matches!(mode, Some(0 | 1)), // Imported file or imported URL.
             indexed: r.get::<_, bool>(5)?.then_some(IndexedCounts {
                 indexed_pages: count(6)?,
                 total_pages: count(7)?,

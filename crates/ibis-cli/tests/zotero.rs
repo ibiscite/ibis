@@ -49,7 +49,7 @@ impl Server {
                 crate::zotero_support::app::assert_known(&request);
                 let group = request.contains("groups/7/");
                 let root = if group { "GROUP001" } else { "ROOT0001" };
-                let child = if group { "GROUP002" } else { "COLL0001" };
+                let child = "COLL0001";
                 let collections = request.contains("/collections?");
                 // SYNTH001 has one file, which Zotero indexed in three pages.
                 let attachment = json!({"key":"PDFA0001","data":{"key":"PDFA0001","itemType":"attachment",
@@ -190,8 +190,19 @@ fn search_filters_and_zotero_links_work_through_cli_and_mcp() {
     assert_eq!(data["complete"], false);
     let (code, human) = run(&engine, &["ibis", "search", "--collection", "Reading"]);
     assert_eq!(code, 0);
-    assert!(human.contains("My Library / Projects / Reading (COLL0001)"));
-    assert!(human.contains("Zotero group 7 / Fieldwork / Reading (GROUP002)"));
+    // Both libraries have the same name and key for Reading.
+    let filter = |parent: &str| {
+        let choice = choices.iter().find(|c| c["parent"] == parent).unwrap();
+        format!(
+            "{}/{}",
+            choice["library"].as_str().unwrap(),
+            choice["key"].as_str().unwrap()
+        )
+    };
+    let personal = filter("Projects");
+    let group = filter("Fieldwork");
+    assert!(human.contains(&format!("My Library / Projects / Reading ({personal})")));
+    assert!(human.contains(&format!("Zotero group 7 / Fieldwork / Reading ({group})")));
 
     let search = |arguments| {
         ibis::mcp::handle(
@@ -209,11 +220,11 @@ fn search_filters_and_zotero_links_work_through_cli_and_mcp() {
     let answer = search(json!({"collection":"reading"}));
     let data = &answer["result"]["structuredContent"];
     assert_eq!(data["collections"].as_array().map(Vec::len), Some(2), "{answer}");
-    let answer = search(json!({"tag":"maps","collection":"COLL0001","limit":1}));
+    let answer = search(json!({"tag":"maps","collection":personal,"limit":1}));
     let data = &answer["result"]["structuredContent"];
     assert_eq!(data["hits"].as_array().map(Vec::len), Some(1), "{answer}");
     assert_eq!(data["complete"], true);
-    let answer = search(json!({"query":"atlas","tag":"maps","collection":"GROUP002"}));
+    let answer = search(json!({"query":"atlas","tag":"maps","collection":group}));
     assert_eq!(answer["result"]["structuredContent"]["hits"], json!([]));
 
     let power_query =
@@ -248,7 +259,7 @@ fn search_filters_and_zotero_links_work_through_cli_and_mcp() {
         2
     );
 
-    let (code, output) = run(&engine, &["ibis", "search", "--collection", "GROUP002", "--json"]);
+    let (code, output) = run(&engine, &["ibis", "search", "--collection", &group, "--json"]);
     assert_eq!(code, 0);
     let answer: Value = serde_json::from_str(&output).unwrap();
     let id = answer["data"]["hits"][0]["item"]["object"]["data"]["id"].to_string();

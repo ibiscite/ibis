@@ -68,6 +68,14 @@ impl Reader {
     /// What a person types stays until the page or the selection changes.
     pub(super) fn fill_pages(&self) {
         let field = &self.pages_field;
+        self.cite
+            .set_sensitive(self.cite_enabled.get() && !self.selection.blocked());
+        if self.selection.blocked() {
+            field.entry.set_text("");
+            field.filled.replace((None, self.place.get().page, None));
+            field.since.set_visible(false);
+            return;
+        }
         let page = self.place.get().page;
         let meta = self.page_meta();
         let selection = self.selection.value.borrow();

@@ -47,18 +47,6 @@ pub struct HighlightPages {
     pub certain: Option<String>,
 }
 
-impl HighlightPages {
-    pub(super) fn of<'m>(marks: impl IntoIterator<Item = &'m Mark>) -> Self {
-        let mut pages = Self::default();
-        for page in marks.into_iter().filter_map(|mark| mark.page.as_ref()) {
-            if !pages.known.contains(page) {
-                pages.known.push(page.clone());
-            }
-        }
-        pages
-    }
-}
-
 #[derive(Clone, Default)]
 pub(super) struct Document {
     notes: String,

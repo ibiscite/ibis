@@ -239,7 +239,7 @@ impl Change {
             (BibResult::Undone { pdfs }, None) => HomeChangeResult::Undone {
                 message: words.pdfs_stay(&pdfs),
             },
-            (BibResult::Refused { refusal, line }, _) => HomeChangeResult::Refused {
+            (BibResult::Refused { refusal, line, .. }, _) => HomeChangeResult::Refused {
                 message: words.refused(refusal, line),
             },
             _ => HomeChangeResult::Refused {

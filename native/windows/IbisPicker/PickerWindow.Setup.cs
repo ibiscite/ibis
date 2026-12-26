@@ -22,6 +22,7 @@ public sealed partial class PickerWindow
 
     internal void Summon(bool fromShortcut = false, bool forceForeground = false, string? pickerLink = null)
     {
+        CancelDelivery();
         if (closing.IsCancellationRequested || (summonPending && pickerLink is null) || choosingLibraryFile)
             return;
         if (pickerLink is null)

@@ -7,20 +7,13 @@ use crate::chosen::Chosen;
 use ibis_core::contract::{Fingerprint, MAX_TEXT_BYTES, TextKind};
 use ibis_core::syntax::manuscript;
 use ibis_sources::document::without_bom;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::ops::Range;
 use std::path::Path;
 
-/// Manuscripts whose citations are plain text Ibis can rewrite in place.
-pub(crate) const EXTENSIONS: &[&str] = &["tex", "md", "qmd", "rmd", "typ"];
-
 /// The manuscript at `path`, which must be an absolute plain-text manuscript.
 pub(crate) fn target(path: &Path) -> Result<Target, WriteError> {
-    let plain = path
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| EXTENSIONS.iter().any(|known| ext.eq_ignore_ascii_case(known)));
-    if !path.is_absolute() || !plain {
+    if !path.is_absolute() || TextKind::of(path).is_none() {
         return Err(WriteProblem::Invalid.into());
     }
     Target::standing(Chosen::saved(path))
@@ -29,7 +22,7 @@ pub(crate) fn target(path: &Path) -> Result<Target, WriteError> {
 pub(crate) struct Keys {
     kind: TextKind,
     read: manuscript::Keys,
-    lines: HashMap<usize, Line>,
+    lines: BTreeMap<usize, Line>,
 }
 
 struct Line {
@@ -41,7 +34,7 @@ pub(crate) fn keys(path: &Path, text: &str, cancel: &Cancellation) -> Option<Key
     let kind = TextKind::of(path)?;
     let text = without_bom(text);
     let read = manuscript::keys(kind, text, &|| cancel.is_cancelled())?;
-    let mut lines = HashMap::new();
+    let mut lines = BTreeMap::new();
     let mut start = 0;
     let mut number = 1;
     let mut cursor = 0;
@@ -64,6 +57,40 @@ pub(crate) fn keys(path: &Path, text: &str, cancel: &Cancellation) -> Option<Key
     Some(Keys { kind, read, lines })
 }
 
+impl Keys {
+    /// The lines that cite a key, in order and counted from 1.
+    pub(super) fn lines(&self) -> impl Iterator<Item = usize> {
+        self.lines.keys().copied()
+    }
+
+    /// The keys `change` replaces, one for each citation.
+    pub(super) fn replaced<'a>(&'a self, change: &'a Renamed) -> impl Iterator<Item = &'a str> {
+        change
+            .changed
+            .iter()
+            .map(|&index| self.read.cited[index].value.as_str())
+    }
+
+    /// Whether `after` cites what the manuscript cited, in the same order, with
+    /// each key as `to` names it. A key legal in BibTeX may not fit a marker.
+    pub(super) fn cited_as<'a>(
+        &'a self,
+        after: &str,
+        to: impl Fn(usize, &'a str) -> &'a str,
+        cancel: &Cancellation,
+    ) -> bool {
+        let expected = self
+            .read
+            .cited
+            .iter()
+            .enumerate()
+            .map(|(index, key)| to(index, &key.value));
+        after.len() <= MAX_TEXT_BYTES
+            && manuscript::keys(self.kind, without_bom(after), &|| cancel.is_cancelled())
+                .is_some_and(|read| read.cited.iter().map(|key| key.value.as_str()).eq(expected))
+    }
+}
+
 /// One line with a key changed where it is cited.
 pub(crate) struct Renamed {
     /// The line in the text, without its line break.
@@ -76,9 +103,15 @@ pub(crate) struct Renamed {
     changed: Vec<usize>,
 }
 
-/// `line` of `text` (counted from 1) with `to` for each `from` it cites, whose
-/// `keys` stand there. `None` when the line does not cite `from`.
-pub(crate) fn renamed(original: &str, keys: &Keys, line: usize, from: &str, to: &str) -> Option<Renamed> {
+/// `line` of `original` (counted from 1) with the key `to` gives for each key it
+/// cites. One pass over the original: a replacement is never itself a candidate.
+/// `None` when nothing on the line changes, or a new key cannot be written there.
+pub(crate) fn renamed<'a>(
+    original: &str,
+    keys: &Keys,
+    line: usize,
+    to: impl Fn(&str) -> Option<&'a str>,
+) -> Option<Renamed> {
     let text = without_bom(original);
     let bom = original.len() - text.len();
     let row = keys.lines.get(&line)?;
@@ -90,7 +123,8 @@ pub(crate) fn renamed(original: &str, keys: &Keys, line: usize, from: &str, to: 
     let mut changed = Vec::new();
     for &index in &row.keys {
         let key = &keys.read.cited[index];
-        if key.value != from || text.get(key.range.clone()?)? != from {
+        let Some(to) = to(&key.value) else { continue };
+        if text.get(key.range.clone()?)? != key.value {
             continue;
         }
         let (range, written) = manuscript::replacement(keys.kind, text, &keys.read, key, to)?;
@@ -139,21 +173,18 @@ pub(crate) fn rename_key(
     if Fingerprint::of_bytes(before.as_bytes()) != *original {
         return Err(WriteProblem::Changed.into());
     }
-    let mut keys = keys(path, &before, cancel).ok_or(WriteProblem::Changed)?;
-    let change = renamed(&before, &keys, line, from, to).ok_or(WriteProblem::Changed)?;
+    let keys = keys(path, &before, cancel).ok_or(WriteProblem::Changed)?;
+    let change = renamed(&before, &keys, line, |key| (key == from).then_some(to)).ok_or(WriteProblem::Changed)?;
     let mut after = before.clone();
     after.replace_range(change.line, &change.after);
-    for index in change.changed {
-        to.clone_into(&mut keys.read.cited[index].value);
-    }
-    let read =
-        manuscript::keys(keys.kind, without_bom(&after), &|| cancel.is_cancelled()).ok_or(WriteProblem::Changed)?;
-    if !read
-        .cited
-        .iter()
-        .map(|key| &key.value)
-        .eq(keys.read.cited.iter().map(|key| &key.value))
-    {
+    let named = |index, key| {
+        if change.changed.binary_search(&index).is_ok() {
+            to
+        } else {
+            key
+        }
+    };
+    if !keys.cited_as(&after, named, cancel) {
         return Err(WriteProblem::Changed.into());
     }
     bib::replace(store, &target, &before, &after, cancel)
@@ -182,7 +213,7 @@ mod tests {
     fn change(name: &str, text: &str, line: usize, to: &str) -> Option<String> {
         let cancel = Cancellation::default();
         let keys = keys(Path::new(name), text, &cancel)?;
-        let change = renamed(text, &keys, line, "lantern2025", to)?;
+        let change = renamed(text, &keys, line, |key| (key == "lantern2025").then_some(to))?;
         let mut after = text.to_owned();
         after.replace_range(change.line, &change.after);
         let checked = manuscript::keys(keys.kind, &after, &|| false)?;
@@ -291,7 +322,7 @@ mod tests {
         let cancel = Cancellation::default();
         let keys = keys(Path::new("paper.md"), &text, &cancel).unwrap();
         assert_eq!(keys.lines[&5000].keys, [4999]);
-        let preview = renamed(&text, &keys, 5000, "lam", "lamp").unwrap();
+        let preview = renamed(&text, &keys, 5000, |key| (key == "lam").then_some("lamp")).unwrap();
         assert_eq!(preview.after, "[@lamp]");
     }
 

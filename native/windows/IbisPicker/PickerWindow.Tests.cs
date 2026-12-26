@@ -74,11 +74,97 @@ public sealed partial class PickerWindow
             picker.ApplyPin(false);
             if (presenter.IsAlwaysOnTop)
                 throw new InvalidOperationException("Keep Open did not unpin the picker.");
+            picker.CheckDeliveryCancellation();
         }
         finally
         {
             picker.Close();
         }
+    }
+
+    // Use the picker's actual handlers and continuations without a grant, clipboard or Word process.
+    private void CheckDeliveryCancellation()
+    {
+        DeliveryPress PressNow() => TakePress(inputRevision, DeliveryMark, null);
+        void MustStop(string reason, System.Action change)
+        {
+            var press = PressNow();
+            change();
+            if (Wanted(press) || !Wanted(PressNow()))
+                throw new InvalidOperationException(reason);
+        }
+
+        MustStop("Escape must stop Return even when the search stays put.",
+            () => PickerOwnsKey(Windows.System.VirtualKey.Escape));
+        MustStop("Opening Formats must stop Return.", () =>
+        {
+            FormatChooser.IsEnabled = true;
+            OpenFormats();
+        });
+        MustStop("Typing in Formats must stop Return before TextChanged.", () => Search.Text = "Vale");
+        CloseFormats();
+
+        ActivationChanged(true);
+        MustStop("Reactivating a pinned picker revived Return.", () =>
+        {
+            ActivationChanged(false);
+            ActivationChanged(true);
+        });
+        summonPending = true; // Do not open an engine. Even a coalesced summon cancels immediately.
+        MustStop("A queued shortcut left Return live.", () => Summon(fromShortcut: true));
+
+        var background = new InactiveCopy(DeliveryMark, 42);
+        var copy = new PickerDeliverResult(false, new DeliveryPlan(DeliveryAction.Copy, "Copy", "Copy Citation"), "Vale");
+        ForegroundChanged();
+        if (background.Allows(DeliveryMark, 42, new DeliveryIntentCopy(), copy))
+            throw new InvalidOperationException("An inactive Copy survived a foreground round trip.");
+
+        editorRequest = "first";
+        MustStop("A different editor inherited the press.", () => editorRequest = "second");
+        uint? Answer(DeliveryAction action, Func<Func<bool>, uint?> copyResult)
+        {
+            var attempt = PressNow();
+            bool Current() => Wanted(attempt);
+            // The stand-in completes synchronously, after the event that a busy open let through.
+            var answer = AnswerEditor(attempt, action, Current, () => Task.FromResult(copyResult(Current)))
+                .GetAwaiter().GetResult();
+            editorDelivering = false;
+            return answer;
+        }
+        if (Answer(DeliveryAction.SendToEditor, current =>
+            {
+                EditorChanged(null);
+                if (current())
+                    throw new InvalidOperationException("An editor disconnect allowed another clipboard write.");
+                return null;
+            }) is not null)
+            throw new InvalidOperationException("A disconnected editor received an answer.");
+        if (Answer(DeliveryAction.SendToEditor, _ => { CancelDelivery(); return 0; }) is not null ||
+            Answer(DeliveryAction.SendToEditor, _ => null) is not null)
+            throw new InvalidOperationException("A cancelled copy accepted the editor answer.");
+        if (Answer(DeliveryAction.SendToEditor, _ => 0) != 1 || Answer(DeliveryAction.Copy, _ => 0) != 0)
+            throw new InvalidOperationException("Only an optional copy may fail without refusing the editor.");
+        editorRequest = null;
+
+        var paste = PastePermission(PressNow(), () => true);
+        HidePopup(forDelivery: true);
+        ActivationChanged(false);
+        if (!paste())
+            throw new InvalidOperationException("The picker's own focus handoff cancelled the paste.");
+        Summon(fromShortcut: true);
+        if (paste())
+            throw new InvalidOperationException("The paste worker kept permission after a summon.");
+
+        var word = new NativeCapture(1, null, 42);
+        capture = word;
+        var held = PressNow();
+        bool Waiting() => WaitingForWord(held, word, libraryRevision, inputRevision);
+        if (!Waiting())
+            throw new InvalidOperationException("The picker's own hide prevented a Word insertion.");
+        Summon(fromShortcut: true);
+        if (Waiting())
+            throw new InvalidOperationException("A cancelled Word delivery could still start.");
+        summonPending = false;
     }
 }
 #endif

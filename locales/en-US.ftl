@@ -1638,6 +1638,7 @@ picker-delivery-v-held = Ibis sent paste. Press and release V, then delete the v
 picker-delivery-ctrl-and-v-held = Ibis sent paste. Press and release Ctrl, then V, and delete the v it types.
 picker-delivery-partial-input = Ibis couldn’t finish sending paste. Check your document before retrying.
 picker-delivery-no-answer = Ibis can’t say whether the citation went in. Check the document.
+picker-delivery-stopped = The citation stayed in the picker.
 picker-delivery-write-failed = The clipboard didn’t accept the citation. Try again.
 picker-delivery-not-taken = Not inserted. { $app } didn’t answer. The citation is still in the picker.
 picker-delivery-waiting = Waiting for { $app }…
@@ -2072,6 +2073,8 @@ settings-monochrome-menu-bar-line = Shows the Ibis icon in one color, like the s
 settings-monochrome-menu-bar-words = menu bar tray icon colour color monochrome black white template
 # Lines of `ibis retraction-check`, after adding a reference and on flagged search results. $updates lists the updates.
 online-doi-no-updates = { $doi } — Crossref lists no retraction or correction.
+online-lookup-choices = These works fit your words. Look up the one you mean by its identifier:
+    { $works }
 online-doi-not-found = { $doi } — Crossref has no record of this DOI.
 online-doi-unavailable = { $doi } — Ibis couldn’t check this DOI with Crossref.
 online-doi-invalid = { $doi } — This isn’t a valid DOI.
@@ -2137,9 +2140,10 @@ palette-word = This Word document
 picker-online-lookup = Look Up Online
 picker-online-enable-lookup = Turn On and Look Up
 picker-online-confirm-lookup = Turn on Online actions to add references? Online lookup sends the submitted identifier, URL, or search text. Ibis reads pasted legal citations on this device.
-picker-online-sends = Looking it up online sends “{ $query }”.
-picker-online-confirm-sends = Turn on Online actions to add references? This lookup sends “{ $query }”.
-picker-online-confirm-pdf = Look online for { $id }? Ibis sends the identifier from the PDF.
+picker-online-sends = Looking it up online sends “{ $query }” to { $to }.
+picker-online-confirm-sends = Turn on Online actions to add references? This lookup sends “{ $query }” to { $to }.
+picker-online-confirm-pdf = Look online for { $query }? Ibis sends the identifier from the PDF to { $to }.
+picker-online-longer = { $start }… and { $count } more characters
 picker-online-save-to-stage = Save this reference to add it to a draft.
 # A search result's flag from the last online check, shown as a card while the row is selected.
 picker-flag-unfinished = Unfinished reference
@@ -2177,6 +2181,7 @@ picker-online-cite-existing = Cite Existing
 picker-online-held = Already in { $library }
 picker-online-held-unnamed = Already in your library
 picker-online-not-held = Not in your libraries yet
+picker-online-choose = Found online. Choose the one you mean.
 picker-online-saved-bibtex = Reference saved to BibTeX.
 picker-online-saved-bibtex-pdf = Reference and PDF saved to BibTeX.
 picker-online-saved-zotero = Reference saved to Zotero.
@@ -2467,6 +2472,8 @@ cli-attachment-not-found = no open library holds that attachment, or its referen
 cli-add-what = say what to add, such as a DOI, or send a CSL-JSON record on stdin. See: ibis add --help
 cli-add-undo = To undo: ibis undo { $addition }
 cli-add-group = only group libraries are open, and their members would see it. Name one with --library: { $ids }
+cli-add-choose = several works fit these words. Add the one you mean by its identifier:
+    { $works }
 cli-undo-ask = Remove “{ $title }” from { $name }? [y/N]
 cli-undo-say-yes = this would remove “{ $title }” from { $name }. Add --yes to remove it.
 cli-undo-kept = Nothing was removed.
@@ -2824,6 +2831,13 @@ cli-check-cites-everything = \nocite{"{"}*{"}"} cites the whole bibliography; on
 cli-check-quote-not-found = The quotation isn’t in the cited reference’s text
 cli-check-quote-on-other-page = The quotation isn’t on the cited page; it is on { $pages }
 cli-check-quote-page-differs = The attached files have the quotation on different pages: { $pages }. Check which one you cite
+check-quote-continues = The quotation runs on to page { $last }. Cite { $pages }.
+check-quote-page-range = The quotation crosses a page break. Check which range to cite ({ $pages }).
+check-quote-one-label = Part of the quotation is on { $pages }. Check the full range in the PDF.
+check-quote-beginning = Found the start of the quotation at a page break. Check the rest in the PDF.
+check-quote-beginning-page = Found the start of the quotation on { $pages }. Check the rest in the PDF.
+check-quote-unread-pages = Quotation not checked. Ibis couldn’t read these PDF pages ({ $pages }).
+home-check-quote-unchecked = Ibis couldn’t read the source to check this quotation.
 cli-check-quote-page-unknown = The quotation is in the reference, but its printed pages are unknown, so the cited page wasn’t checked
 cli-check-quote-unchecked = Quotation not checked. Attachment text was unavailable. Run ibis attachments on this reference to check for files outside the library folder.
 cli-check-quote-without-locator = The quotation is cited without a page or other locator
@@ -3505,6 +3519,7 @@ bib-change-moved = { $count ->
     }
 bib-change-outside = Text outside the entries changes.
 bib-change-none = No changes.
+bib-change-differences = The files differ. No changes selected.
 cli-engine-stopped = Ibis’s background engine stopped before it answered, so this command may or may not have finished. Check its result, then run it again.
 cli-bib-clean = No problems found.
 cli-bib-finding = { $code ->
@@ -3524,6 +3539,7 @@ cli-bib-preview = Nothing was written. Run again with --yes to write this change
 cli-bib-ask = Write this change to { $name }? [y/N]
 cli-bib-not-written = Nothing was written.
 cli-bib-applied = Wrote { $name }. To undo: ibis bib undo { $name } { $undo }
+cli-bib-undo-file = The bibliography or text file the write changed
 cli-bib-undone = The file is as it was before the change.
 cli-bib-renamed = { $key } becomes { $new }.
 cli-bib-renamed-cited = { $key } becomes { $new }; change its citations in { $documents }.
@@ -3531,7 +3547,64 @@ cli-bib-file-renamed = The file { $from } becomes { $to }.
 cli-bib-free-pdf = { $key }: a free PDF ({ $version }) from { $url } is saved as { $to }.
 cli-bib-not-saved = { $key }: the free PDF couldn’t be downloaded; open the reference's link to save it yourself.
 cli-bib-kept = { $key } keeps its key: a group in a @comment block lists it.
-cli-bib-duplicate = { $key } is left out: the file already has this work as { $existing }.
+bib-merge-separate = One entry could describe several works. Ibis kept separate entries for { $keys }.
+cli-bib-key-conflict = More than one entry would use the key “{ $key }”. Nothing was written.
+cli-bib-choice-conflict = Can’t take “{ $choice }”.
+cli-bib-date-conflict = Taking “{ $choice }” would leave an invalid date. Use --take { $part } too. Nothing was written.
+bib-merge-new = { $by } / New: { $title }
+bib-merge-added = { $by } / { $field } { $theirs } added{ $other }
+bib-merge-different = { $by } / { $field } { $ours }, theirs { $theirs }{ $other }
+bib-merge-their-key = { " " }(their { $key })
+bib-merge-cant-repeat = { $field } appears more than once in your entry { $key }. Keep one value before taking theirs.
+bib-merge-no-link = { $choice } points to { $target }, which is missing. Leave out { $choice } or add { $target } first.
+bib-merge-repeated-field = { $by } / { $field } appears more than once in yours ({ $values }). Ibis can’t take their value ({ $theirs }).
+bib-merge-effect = { $key } / { $field } changes from { $before } to { $after }
+bib-merge-effects = { $label }. { $effects }
+bib-merge-needs-link = { $choice } needs { $target }. Take { $target } too or leave out { $choice }.
+bib-merge-uneditable = Ibis can read the citation at { $places } but can’t change it safely.
+bib-merge-unavailable = { $label } (can’t take this safely)
+bib-merge-month = Month
+bib-merge-day = Day
+bib-merge-journal = Journal
+bib-merge-edition = Edition
+bib-merge-aliases = Other keys
+bib-merge-only = { $by } is only in yours. It stays.
+bib-merge-formatting = { $count ->
+        [one] 1 reference differs only in spacing or spelling.
+       *[other] { $count } references differ only in spacing or spelling.
+    }
+bib-merge-clash = { $key } names two works. Yours ({ $ours }, { $first }) keeps { $key }. Theirs ({ $theirs }, { $second }) gets { $new }.
+bib-merge-two-incoming = Their file uses { $key } twice. The first work ({ $ours }, { $first }) keeps { $key }. The second ({ $theirs }, { $second }) gets { $new }.
+bib-merge-ambiguous = Their file uses { $key } more than once. Check which work their text cites before changing it.
+bib-merge-still = Their text still says { $key } and would cite yours.
+bib-merge-missing-target = Your entry { $entry } already points to { $key }, which is missing. Their entry gets { $new }.
+bib-merge-rename = Their key { $key } becomes { $new }.
+bib-merge-citations = { $count ->
+        [0] Their text doesn’t cite { $key }.
+        [one] Their text cites { $key } once ({ $places }).
+       *[other] Their text cites { $key } { $count } times ({ $places }).
+    }
+bib-merge-cited = Change the key to { $new } in { $documents }.
+bib-merge-duplicate = { $key } is left out. The file already has this work as { $existing }.
+bib-merge-change-text = Change it in their text
+bib-merge-text-only = Only their text changes.
+cli-merge-about = Choose which references and fields to take from another .bib file
+cli-merge-ours = Your .bib file
+cli-merge-theirs = Their .bib file
+cli-merge-take = Take KEY or KEY:FIELD from their file. Repeat for more lines
+cli-merge-leave = Leave out KEY or KEY:FIELD. Repeat for more lines
+cli-merge-revision = Stop if any file changed since this preview
+cli-merge-document = Check their text for citations to change. Repeat for more texts
+cli-merge-change-text = Also change the citations shown in their text when you say yes
+cli-merge-yes = Write the selected changes without asking
+cli-merge-find = Use --document TEXT to find that key in their text.
+cli-merge-choose = Use --take or --leave with the key or key:field shown.
+cli-merge-seen = Keep these choices tied to this preview with --revision { $revision }
+bib-merge-undo-warning = Undo their text first. Undoing just the .bib can leave a missing key in their text. Use ibis check to find it.
+bib-merge-stopped = Not written: { $files }. Run the merge again for the remaining changes.
+cli-merge-ask = Write the selected changes for { $name } and change the citations shown in their text? [y/N]
+cli-merge-changed = A file changed. Nothing was written. Choose again from this preview.
+cli-bib-bad-take = Can’t take “{ $choice }”. Check that it names one clear change. Nothing was written.
 cli-bib-missing = { $key } is cited but the file has no entry for it.
 cli-bib-skipped = The entry at line { $line } of { $name } can’t be read, so it is left out.
 cli-bib-damaged-at = The entry at line { $line } can’t be read, so Ibis leaves the file alone. Fix it, then run the command again; ibis bib check lists every problem.
@@ -3984,12 +4057,14 @@ preview-previous-match = Previous Match
 preview-next-match = Next Match
 preview-previous-page = Previous Page
 preview-next-page = Next Page
-preview-find-count = { $index } of { $count }
 preview-match-count = { $index } of { $count }
 preview-find-incomplete = Search incomplete
-preview-find-no-text = This PDF has no text to search
-preview-find-one-skipped = No matches. Couldn’t search 1 page
-preview-find-skipped = No matches. Couldn’t search { $count } pages
+preview-find-no-text = This PDF has no text to search. { $notice }
+preview-find-none-skipped = No matches. { $notice }
+preview-find-one-skipped = Couldn’t search PDF page { $pages }
+preview-find-one-unknown = Couldn’t search 1 PDF page
+preview-find-few-skipped = Couldn’t search { $count } PDF pages ({ $pages })
+preview-find-skipped = Couldn’t search { $count } PDF pages
 preview-no-matches = No matches
 preview-no-text = This page is an image without text
 preview-page-text = Page Text
@@ -4018,6 +4093,8 @@ preview-cite = Cite
 preview-cite-page = Cite This Page
 preview-cite-through-page = Cite Through This Page
 preview-since-cited = From your last citation through this page
+preview-selection-no-text = Page { $page } has no text to read. Select text on one side of that page.
+preview-selection-gap = Ibis can’t read text on page { $page }. Select text on one side of that page.
 preview-cite-selection = Cite Selection
 preview-copy-selection = Copy
 preview-copy = Copy
@@ -4170,6 +4247,7 @@ intake-no-pdf = PDFs Ibis couldn’t open: { $count }.
 intake-existing-pdf = Your library already has this PDF in “{ $title }”. Select this row to add it anyway.
 intake-existing = Already in your library
 intake-alike = Looks like one you already have
+intake-guess = Found by its words. Check that it’s the right one
 intake-new = New reference
 intake-rest = { $count ->
     [one] { $count } more reference
@@ -4195,6 +4273,26 @@ search-unread-still-reading = { $count ->
 search-unread-too-large = { $count ->
     [one] 1 PDF (too large)
    *[other] { $count } PDFs (too large)
+}
+search-unread-cloud-only = { $count ->
+    [one] 1 PDF (online only)
+   *[other] { $count } PDFs (online only)
+}
+search-unread-missing = { $count ->
+    [one] 1 PDF (missing)
+   *[other] { $count } PDFs (missing)
+}
+search-unread-search-limit = { $count ->
+    [one] 1 PDF (search size limit reached)
+   *[other] { $count } PDFs (search size limit reached)
+}
+search-unread-timed-out = { $count ->
+    [one] 1 PDF (reading timed out)
+   *[other] { $count } PDFs (reading timed out)
+}
+search-unread-partly-read = { $count ->
+    [one] 1 PDF (only partly read)
+   *[other] { $count } PDFs (only partly read)
 }
 search-unread-could-not-open = { $count ->
     [one] 1 PDF (couldn’t be opened)
