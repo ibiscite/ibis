@@ -17,6 +17,15 @@ private func looseDocument() -> PreviewDocumentInfo {
         title: "Atlas.pdf", year: nil, zotero: false), generation: 6)
 }
 
+@MainActor
+final class PreviewSharedFiles: FileSharingPicker {
+    var files: [URL] = []
+
+    override func show(_ items: [Any], relativeTo rect: CGRect, of view: NSView, onFailure: (() -> Void)?) {
+        files += items.compactMap { $0 as? URL }
+    }
+}
+
 final class PreviewReaderTests: XCTestCase {
     func testIncompleteSearchNeverClaimsNoMatchesOrAFinalCount() {
         for total in [0, 3] {
@@ -183,12 +192,6 @@ final class PreviewReaderTests: XCTestCase {
     @MainActor
     func testShareWaitsForThePassageJustSelected() async throws {
         guard ProcessInfo.processInfo.environment["IBIS_PDFIUM"] != nil else { throw XCTSkip("No PDFium here.") }
-        final class Shared: FileSharingPicker {
-            var files: [URL] = []
-            override func show(_ items: [Any], relativeTo rect: CGRect, of view: NSView, onFailure: (() -> Void)?) {
-                files += items.compactMap { $0 as? URL }
-            }
-        }
         let fixture = try Fixture()
         let papers = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("../../../../fixtures/native-macos").standardizedFileURL
@@ -201,12 +204,12 @@ final class PreviewReaderTests: XCTestCase {
             request: PreviewOpenRequest(target: .item(attachment: nil, item: .key(value: "tidal-notebook")),
                                         libraryFile: fixture.root.appendingPathComponent("Tidal Notebook.bib").path))
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 400, height: 400), styleMask: [], backing: .buffered, defer: true)
-        let shared = Shared()
+        let shared = PreviewSharedFiles()
         reader.window = window
         reader.sharing = shared
         reader.open()
         defer { reader.close() }
-        try await eventually { reader.isReady }
+        try await eventually { reader.isReady && !reader.commands.joined().isEmpty }
         let share = try XCTUnwrap(reader.commands.joined().first { $0.action == .share })
         let page = reader.current.page
         reader.setSelection(PreviewCanvasDrag(from: .init(page: page, point: CGPoint(x: 60, y: 60)),
@@ -227,14 +230,16 @@ final class PreviewReaderTests: XCTestCase {
         reader.run(share)
         reader.setSelection(PreviewCanvasDrag(from: first.from, to: .init(page: page, point: CGPoint(x: 300, y: 300)),
                                               mode: .text))
-        try await eventually { reader.status != nil && reader.selection != nil }
+        try await eventually { reader.selection != nil }
+        XCTAssertNil(reader.status)
         XCTAssertEqual(shared.files.count, 2)
         // A passage that could not be read never becomes the whole PDF, however late Share is pressed.
         reader.setSelection(PreviewCanvasDrag(from: .init(page: 9_999, point: .zero),
                                               to: .init(page: 9_999, point: CGPoint(x: 9, y: 9)), mode: .text))
-        try await Task.sleep(for: .milliseconds(500))
+        try await eventually { reader.status != nil }
+        let refusal = reader.status
         reader.run(share)
-        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(reader.status, refusal)
         XCTAssertEqual(shared.files.count, 2)
     }
 

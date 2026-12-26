@@ -295,6 +295,9 @@ pub enum ErrorReason {
     /// Something is already where a pack of references was to be written;
     /// Ibis never replaces it.
     DestinationExists,
+    /// The person chose to replace a file that holds their library or the
+    /// document itself; Ibis never replaces either.
+    DestinationInUse,
     /// Ibis wrote the `.bib` there and someone changed it since; Ibis never
     /// replaces their work.
     DestinationChanged,
@@ -396,6 +399,9 @@ pub struct ErrorDetail {
     /// The line of the library file that is in the way.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<std::num::NonZeroU32>,
+    /// The library was not changed, and the PDFs saved for it stay beside it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pdfs_stay: bool,
 }
 
 /// The fact that prevents a strict citation, retained for every client.

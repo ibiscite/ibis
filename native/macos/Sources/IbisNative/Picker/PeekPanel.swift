@@ -91,7 +91,7 @@ final class PeekPane: NSView {
                 self.engineDelay = nil
                 let next = PreviewReader(client: store.previewClient,
                     request: PreviewOpenRequest(target: .item(row.id), peek: request.revision),
-                    title: row.title, connectedPicker: { true },
+                    title: row.title, connectedPicker: store.previewConnection,
                     citeAdded: { [weak store] in store?.refreshAfterPreviewCitation() })
                 next.window = self.window
                 next.asksInWindow = { [weak self] in self?.openReader(asksPage: true) }

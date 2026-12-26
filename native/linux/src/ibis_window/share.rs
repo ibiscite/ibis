@@ -349,7 +349,8 @@ impl Home {
         };
         let sheet = Rc::downgrade(&sheet);
         let folder = std::path::Path::new(&path).is_dir();
-        let source = gio::File::for_path(&path);
+        // Kept from the sheet's own opening, so that a later change never saves over a library.
+        let library = self.library_file.borrow().clone();
         let dialog = gtk::FileDialog::builder().initial_name(&filename).modal(true).build();
         let home = Rc::downgrade(self);
         let save = move |chosen: Result<gio::File, glib::Error>| {
@@ -372,22 +373,32 @@ impl Home {
                 return;
             }
             glib::spawn_future_local(async move {
-                let to = destination.clone();
-                let saved = matches!(
-                    gio::spawn_blocking(move || save_pack(&source, &to, folder)).await,
-                    Ok(Ok(()))
-                );
+                let failed = || Some(word("picker-native-request-failed"));
+                let problem = if folder {
+                    let (source, to) = (gio::File::for_path(&path), destination.clone());
+                    let copied = gio::spawn_blocking(move || copy_pack(&source, &to)).await;
+                    if matches!(copied, Ok(Ok(()))) { None } else { failed() }
+                } else if let Some(to) = crate::local_path(destination.clone()) {
+                    // The system asked before it gave the name of a file that is there.
+                    let replace = std::path::Path::new(&to).exists();
+                    home.call(move |stream| stream.home_save_share(library, path, to, replace))
+                        .await
+                        .unwrap_or_else(|_| failed())
+                } else {
+                    failed()
+                };
                 // The sheet this came from, which may be gone, and another open.
                 if let Some(sheet) = sheet.upgrade() {
                     sheet.saving.set(false);
-                    if saved {
-                        sheet.dialog.close();
-                    } else {
-                        return sheet.fail(&word("picker-native-request-failed"));
+                    match &problem {
+                        None => {
+                            sheet.dialog.close();
+                        }
+                        Some(problem) => return sheet.fail(problem),
                     }
                 }
-                if !saved {
-                    return home.say(&word("picker-native-request-failed"), None);
+                if let Some(problem) = problem {
+                    return home.say(&problem, None);
                 }
                 let shown = home.words(|words| words.reveal_file.clone());
                 let offer = destination
@@ -709,15 +720,7 @@ fn fill_row(row: &adw::ComboRow, names: &[&str], chosen: impl Fn(usize) -> bool)
     }
 }
 
-/// Only Save File asks permission to replace. A folder picker only chooses a parent.
-fn save_pack(source: &gio::File, destination: &gio::File, folder: bool) -> Result<(), glib::Error> {
-    if folder {
-        copy_pack(source, destination)
-    } else {
-        source.copy(destination, gio::FileCopyFlags::OVERWRITE, gio::Cancellable::NONE, None)
-    }
-}
-
+/// A folder picker only chooses the parent, so nothing in it is ever replaced.
 fn copy_pack(source: &gio::File, destination: &gio::File) -> Result<(), glib::Error> {
     let cancel = gio::Cancellable::NONE;
     if source.query_file_type(gio::FileQueryInfoFlags::NOFOLLOW_SYMLINKS, cancel) != gio::FileType::Directory {
@@ -745,25 +748,20 @@ mod tests {
         let saved = folder.join("saved");
         let source = gio::File::for_path(&staged);
         let destination = gio::File::for_path(&saved);
-        save_pack(&source, &destination, true).unwrap();
+        copy_pack(&source, &destination).unwrap();
         std::fs::write(staged.join("reading-list.txt"), b"New pack").unwrap();
-        assert!(save_pack(&source, &destination, true).is_err());
+        assert!(copy_pack(&source, &destination).is_err());
         assert_eq!(
             std::fs::read(saved.join("reading-list.txt")).unwrap(),
             b"Invented reference"
         );
         assert_eq!(std::fs::read(staged.join("reading-list.txt")).unwrap(), b"New pack");
-        // A single file replaces the one the person agreed to replace.
+        // The staged folder could have become a file while the chooser was open.
         let list = folder.join("list.txt");
         std::fs::write(&list, b"Old list").unwrap();
         let file = gio::File::for_path(staged.join("reading-list.txt"));
-        let target = gio::File::for_path(&list);
-        // The staged folder could have become a file while the chooser was open.
-        assert!(save_pack(&file, &target, true).is_err());
+        assert!(copy_pack(&file, &gio::File::for_path(&list)).is_err());
         assert_eq!(std::fs::read(&list).unwrap(), b"Old list");
-        assert!(save_pack(&file, &destination, false).is_err());
-        save_pack(&file, &target, false).unwrap();
-        assert_eq!(std::fs::read(&list).unwrap(), b"New pack");
         std::fs::remove_dir_all(folder).unwrap();
     }
 }

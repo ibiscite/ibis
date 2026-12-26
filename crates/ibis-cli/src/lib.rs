@@ -1420,7 +1420,7 @@ impl<'a> ServedLibraries<'a> {
 
 #[derive(Default)]
 struct OpenedLibraries {
-    unread_bibliography: Vec<PathBuf>,
+    unread_bibliography: Vec<ibis_engine::BibliographyName>,
     names: std::collections::BTreeMap<String, String>,
     tokens: std::collections::BTreeMap<LibraryId, String>,
 }
@@ -1474,13 +1474,24 @@ fn open_libraries_using(
         // Beside the real manuscript, wherever the person's link to it is.
         && let Some(document) = commands::chosen(args, "document")?
     {
-        let declared = ibis_engine::own_bibliography(&document);
-        allow_partial = verb == "check" && declared.len() > 1;
-        (files, unread_bibliography) = declared.into_iter().partition(|file| file.is_file());
+        (files, unread_bibliography) = ibis_engine::bibliography_files(&document, &cancel)?;
+        allow_partial = verb == "check" && files.len() + unread_bibliography.len() > 1;
         if let Some(missing) = unread_bibliography.first()
             && !(allow_partial && !files.is_empty())
         {
-            let shown = |path: &Path| human::field(&path.display().to_string());
+            let shown = |path: &Path| {
+                let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+                human::field(&ibis_core::syntax::manuscript::bibliography_label(&name))
+            };
+            let missing = missing.as_ref().map_err(|line| {
+                Failure::new(
+                    ErrorCode::BadInput,
+                    cli(
+                        "cli-own-bibliography-unreadable",
+                        &[("document", &shown(&document)), ("line", &human::field(line))],
+                    ),
+                )
+            })?;
             return Err(Failure::new(
                 ErrorCode::NotFound,
                 cli(
@@ -1640,7 +1651,7 @@ fn open_libraries_using(
                     && error.code != ErrorCode::Cancelled
                     && (!names.is_empty() || Some(path) != selection.files.last()) =>
             {
-                unread_bibliography.push(path.clone());
+                unread_bibliography.push(Ok(path.clone()));
             }
             Err(error) => return Err(Failure::explained(error, human::file_failure(path, error))),
         }

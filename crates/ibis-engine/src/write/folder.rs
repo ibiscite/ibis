@@ -191,7 +191,7 @@ fn publish_library(
         path: path.to_path_buf(),
         resolved: path.to_path_buf(),
     };
-    store.replace_library(&target, before.as_bytes(), after.as_bytes(), None, check)?;
+    store.replace_library(&target, before.as_bytes(), after.as_bytes(), None, || Ok(check()?))?;
     Ok(())
 }
 
@@ -208,9 +208,20 @@ fn state(path: &Path) -> Result<Option<String>, WriteError> {
 /// The object at a name, never a symlink. Check a staged file before
 /// creating it, or a directory before keeping the PDFs it contains.
 #[derive(Debug, PartialEq, Eq)]
-pub(super) struct FileIdentity(pub u64, pub u64, pub u128);
+pub(super) struct FileIdentity(pub u64, pub u128, pub u128);
 impl FileIdentity {
+    #[cfg(windows)]
+    pub(super) fn opened(file: &std::fs::File) -> Option<Self> {
+        let (volume, index) = ibis_os::checked_file::windows_identity(file)?;
+        // NTFS may give the staged file its predecessor's creation time on rename.
+        Some(Self(volume, index, file.metadata().ok()?.len().into()))
+    }
+
     pub(super) fn of(path: &Path, directory: bool) -> Option<Self> {
+        #[cfg(windows)]
+        if !directory {
+            return Self::opened(&ibis_os::checked_file::windows_file(path, false).ok()?);
+        }
         let metadata = std::fs::symlink_metadata(path).ok()?;
         if metadata.is_dir() != directory || (!directory && !metadata.is_file()) {
             return None;
@@ -224,7 +235,7 @@ impl FileIdentity {
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
-            Some(Self(metadata.dev(), metadata.ino(), birth))
+            Some(Self(metadata.dev(), metadata.ino().into(), birth))
         }
         #[cfg(windows)]
         {
@@ -253,7 +264,11 @@ impl FileIdentity {
             {
                 return None;
             }
-            Some(Self(u64::from(info.dwVolumeSerialNumber), info.nFileIndex(), birth))
+            Some(Self(
+                u64::from(info.dwVolumeSerialNumber),
+                info.nFileIndex().into(),
+                birth,
+            ))
         }
         #[cfg(not(any(unix, windows)))]
         {

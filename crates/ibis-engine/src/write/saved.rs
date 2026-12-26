@@ -6,7 +6,7 @@
 //! A PDF goes in the folder the library's attachments already use, or a
 //! `PDFs` folder beside the `.bib`, under its reference's name.
 
-use super::files::{folder, free_name, inside, joined, records, split};
+use super::files::{folder, found, free_name, inside, joined, name_key, records, split};
 use super::{WriteError, WriteProblem};
 use crate::online::OpenAccess;
 use ibis_core::contract::Fingerprint;
@@ -110,8 +110,16 @@ pub(super) fn plan(bib: &Path, text: &str, found: &BTreeMap<String, OpenAccess>)
 }
 
 /// `text` to look for file names in: an entry may name one that is missing now.
-fn names(text: &str) -> String {
-    text.replace('\\', "").to_lowercase()
+/// After it, each attached file's path as it is read, since a `file:` link
+/// writes a space as `%20`.
+pub(super) fn names(text: &str) -> String {
+    let mut names = text.replace('\\', "");
+    let attached = BibFile::read(text).ok().and_then(|file| tools::attached_paths(&file));
+    for path in attached.into_iter().flatten() {
+        names.push('\n');
+        names.push_str(&path);
+    }
+    name_key(&names)
 }
 
 /// Each PDF's entry and its path from the library's folder, as a field writes it.
@@ -230,6 +238,8 @@ pub(super) struct Copies {
     directory: PathBuf,
     names: String,
     claimed: BTreeSet<String>,
+    owners: Option<BTreeSet<String>>,
+    checked: BTreeMap<PathBuf, Option<Fingerprint>>,
     /// By key: its place, what it holds, and the PDF unless it is there already.
     files: BTreeMap<String, Vec<(String, Fingerprint, Option<super::Pdf>)>>,
 }
@@ -241,12 +251,21 @@ impl Copies {
         let directory = joined(&base, &folder)
             .or_else(|| folder.is_empty().then(|| base.clone()))
             .ok_or(WriteProblem::Invalid)?;
+        let owners = tools::attached_paths(file).map(|paths| {
+            paths
+                .iter()
+                .filter_map(|path| found(&base, path))
+                .map(|path| name_key(&path.to_string_lossy()))
+                .collect()
+        });
         Ok(Self {
             base,
             folder,
             directory,
             names: names(text),
             claimed: BTreeSet::new(),
+            owners,
+            checked: BTreeMap::new(),
             files: BTreeMap::new(),
         })
     }
@@ -261,17 +280,46 @@ impl Copies {
     ) -> Result<(), WriteError> {
         let name = crate::service::fields_file_name(fields, Path::new("new.pdf"));
         let bytes = named_bytes(Sha256::digest(&pdf.bytes));
-        let there = inside(&self.base, &format!("{}{name}", self.folder)).and_then(|path| fingerprint(&path));
-        let there = there.as_ref() == Some(&bytes);
-        let (name, pdf) = if there {
-            (Some(name), None)
-        } else {
-            let claimed = &mut self.claimed;
-            let name = free_name(&self.directory, &self.folder, None, &self.names, &name, claimed);
-            (name, Some(pdf))
+        let files = self.files.entry(key.to_owned()).or_default();
+        if files.iter().any(|(_, content, _)| *content == bytes) {
+            return Ok(());
+        }
+        let there = self.owners.as_ref().and_then(|owners| {
+            super::files::candidates(&name).find(|candidate| {
+                let relative = format!("{}{candidate}", self.folder);
+                if self.claimed.contains(&name_key(&relative)) || self.names.contains(&name_key(candidate)) {
+                    return false;
+                }
+                let Some(path) = inside(&self.base, &relative) else {
+                    return false;
+                };
+                !owners.contains(&name_key(&path.to_string_lossy()))
+                    && self
+                        .checked
+                        .entry(path)
+                        .or_insert_with_key(|path| fingerprint(path))
+                        .as_ref()
+                        == Some(&bytes)
+            })
+        });
+        let (name, pdf) = match there {
+            Some(name) => {
+                self.claimed.insert(name_key(&format!("{}{name}", self.folder)));
+                (name, None)
+            }
+            None => {
+                let free = free_name(
+                    &self.directory,
+                    &self.folder,
+                    None,
+                    &self.names,
+                    &name,
+                    &mut self.claimed,
+                );
+                (free.ok_or(WriteProblem::NotWritten)?, Some(pdf))
+            }
         };
-        let to = format!("{}{}", self.folder, name.ok_or(WriteProblem::NotWritten)?);
-        self.files.entry(key.to_owned()).or_default().push((to, bytes, pdf));
+        files.push((format!("{}{name}", self.folder), bytes, pdf));
         Ok(())
     }
 
@@ -306,23 +354,116 @@ impl Copies {
         Fingerprint::of_bytes(&serde_json::to_vec(&(change, files)).unwrap_or_default())
     }
 
-    /// Put them in place, then `write` the `.bib` that names them.
-    pub(super) fn save<T>(self, bib: &Path, write: impl FnOnce() -> Result<T, WriteError>) -> Result<T, WriteError> {
-        // Beside the library, which is there: its folder for PDFs may not be.
-        let staged = |(to, pdf): (String, super::Pdf)| Ok((to, super::batch::staged(&self.base, &pdf.bytes)?));
-        let new = self
-            .files
-            .into_values()
-            .flatten()
-            .filter_map(|(to, _, pdf)| Some((to, pdf?)));
-        let staged: Result<Vec<_>, WriteError> = new.map(staged).collect();
-        save(bib, staged?, write)
+    pub(super) fn save(
+        self,
+        store: &super::Proposals,
+        file: &super::Target,
+        before: &str,
+        after: &str,
+        batch: bool,
+        cancel: &crate::Cancellation,
+    ) -> Result<Fingerprint, WriteError> {
+        let mut staged = Vec::new();
+        let mut expected = BTreeMap::new();
+        for (to, bytes, pdf) in self.files.into_values().flatten() {
+            super::cancelled(cancel)?;
+            if let Some(pdf) = pdf {
+                staged.push((to.clone(), super::batch::staged(&self.base, &pdf.bytes)?));
+            }
+            expected.insert(to, bytes);
+        }
+
+        // A single addition already holds the lock and has a proposal on disk.
+        let _lock = batch.then(|| store.lock()).transpose()?;
+        super::bib::check_write(file, before, cancel)?;
+        let note = if batch && !expected.is_empty() {
+            let plan = Attachments {
+                bib: file.resolved.clone(),
+                before: Fingerprint::of_bytes(before.as_bytes()),
+                after: Fingerprint::of_bytes(after.as_bytes()),
+                files: expected.clone(),
+            };
+            Some(store.note(ATTACHMENTS, &plan)?)
+        } else {
+            None
+        };
+        let check = || {
+            let changed = expected.iter().filter_map(|(to, bytes)| {
+                let now = inside(&self.base, to).and_then(|path| fingerprint(&path));
+                (now.as_ref() != Some(bytes)).then_some(to.as_str())
+            });
+            let mut changed = changed.peekable();
+            if changed.peek().is_some() {
+                return Err(WriteError::naming(WriteProblem::FilesReplaced, changed));
+            }
+            Ok(())
+        };
+        let result = save(&file.path, staged, || {
+            super::bib::replace_while(store, file, before, after, check, cancel)
+        });
+        if let Some(note) = note {
+            let _ = std::fs::remove_file(note);
+        }
+        result
     }
+}
+
+pub(super) const ATTACHMENTS: &str = "attachments-";
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Attachments {
+    bib: PathBuf,
+    before: Fingerprint,
+    after: Fingerprint,
+    files: BTreeMap<String, Fingerprint>,
+}
+
+/// Report what reached disk. Even a matching copy may belong to another entry now.
+pub(super) fn settle(store: &super::Proposals, note: &Path, language: ibis_core::contract::Language) -> Option<String> {
+    let plan: Attachments = store.read_note(note)?;
+    let base = plan.bib.parent()?;
+    let text = super::bib::read(&plan.bib);
+    if text.is_err() && !super::store::first_warning(note) {
+        return None;
+    }
+    let mut present = Vec::new();
+    let mut missing = Vec::new();
+    for (name, expected) in plan.files {
+        let now = inside(base, &name).and_then(|path| fingerprint(&path));
+        if now == Some(expected) {
+            present.push(super::visible(&name));
+        } else {
+            missing.push(super::visible(&name));
+        }
+    }
+    let revision = text.as_ref().map(|text| Fingerprint::of_bytes(text.as_bytes()));
+    let id = match revision {
+        Ok(now) if now == plan.after => "attachments-written",
+        Ok(now) if now == plan.before => "attachments-unwritten",
+        _ => "attachments-interrupted",
+    };
+    let mut message = crate::catalogue::text_in(language, id, None, &[("library", &super::place(&plan.bib))])?;
+    for (id, names) in [("attachments-present", present), ("attachments-missing", missing)] {
+        if !names.is_empty() {
+            message.push(' ');
+            message.push_str(&crate::catalogue::text_in(
+                language,
+                id,
+                None,
+                &[("files", &names.join(", "))],
+            )?);
+        }
+    }
+    if text.is_ok() {
+        let _ = std::fs::remove_file(note);
+    }
+    Some(message)
 }
 
 /// Put each new PDF at its path from the library's folder, never over a file,
 /// then `write` the `.bib` that names them. When that fails, the PDFs in place
-/// stay and the error says where: another save may name them by now.
+/// stay and the error says where, beside why: another save may name them by now.
 pub(super) fn save<T>(
     bib: &Path,
     staged: impl IntoIterator<Item = (String, tempfile::NamedTempFile)>,
@@ -339,7 +480,7 @@ pub(super) fn save<T>(
         if placed.is_empty() {
             error
         } else {
-            WriteError::naming(WriteProblem::PdfsStay, placed.iter().map(String::as_str))
+            error.staying(&placed)
         }
     })
 }
@@ -352,6 +493,7 @@ fn place(base: &Path, relative: &str, file: tempfile::NamedTempFile) -> Result<(
         return Err(WriteProblem::Changed.into());
     }
     file.persist_noclobber(&to).map_err(|_| WriteProblem::Changed)?;
+    ibis_os::atomic_file::sync_directory(&to);
     Ok(())
 }
 
@@ -397,20 +539,156 @@ fn attachments_folder(base: &Path, file: &BibFile<'_>) -> String {
         .map_or_else(|| NEW_FOLDER.to_owned(), |(folder, _)| folder)
 }
 
-fn fingerprint(path: &Path) -> Option<Fingerprint> {
-    let mut file = std::fs::File::open(path).ok()?;
+pub(super) fn fingerprint(path: &Path) -> Option<Fingerprint> {
+    content(&std::fs::File::open(path).ok()?).ok()
+}
+
+/// What `file` holds, from where it stands.
+pub(super) fn content(mut file: &std::fs::File) -> std::io::Result<Fingerprint> {
     let mut digest = Sha256::new();
     let mut buffer = vec![0u8; 64 * 1024];
     loop {
-        match file.read(&mut buffer).ok()? {
+        match file.read(&mut buffer)? {
             0 => break,
             read => digest.update(&buffer[..read]),
         }
     }
-    Some(named_bytes(digest.finalize()))
+    Ok(named_bytes(digest.finalize()))
 }
 
 fn named_bytes(digest: impl AsRef<[u8]>) -> Fingerprint {
     let hex: String = digest.as_ref().iter().map(|byte| format!("{byte:02x}")).collect();
     Fingerprint::of_bytes(hex.as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::write::Proposals;
+    use ibis_core::contract::Language;
+    use std::fs;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_pdf_named_by_a_link_is_already_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let bib = dir.path().join("atlas.bib");
+        let folder = dir.path().join("PDFs");
+        fs::create_dir(&folder).unwrap();
+        let fields = serde_json::json!({"type":"book","title":"Invented Reef"});
+        let fields = fields.as_object().unwrap();
+        let name = crate::service::fields_file_name(fields, Path::new("new.pdf"));
+        fs::write(folder.join(&name), b"%PDF reef").unwrap();
+        std::os::unix::fs::symlink(folder.join(&name), dir.path().join("old.pdf")).unwrap();
+        let text = "@book{a,file={old.pdf}}";
+        let file = BibFile::read(text).unwrap();
+        let mut copies = Copies::new(&bib, text, &file).unwrap();
+        copies
+            .add(
+                "b",
+                fields,
+                super::super::Pdf {
+                    title: "Reef".into(),
+                    bytes: b"%PDF reef".to_vec(),
+                },
+            )
+            .unwrap();
+        assert_ne!(copies.first().unwrap(), format!("PDFs/{name}"));
+    }
+
+    #[test]
+    fn equal_pdfs_belong_to_separate_references() {
+        let dir = tempfile::tempdir().unwrap();
+        let bib = dir.path().join("atlas.bib");
+        let fields = serde_json::json!({"type":"book","title":"Invented Reef"});
+        let fields = fields.as_object().unwrap();
+        let pdf = || super::super::Pdf {
+            title: "Reef".into(),
+            bytes: b"%PDF reef".to_vec(),
+        };
+        let name = crate::service::fields_file_name(fields, Path::new("new.pdf"));
+        let numbered = name.replace(".pdf", " 2.pdf");
+        let folder = dir.path().join("PDFs");
+        fs::create_dir(&folder).unwrap();
+        fs::write(folder.join(&numbered), pdf().bytes).unwrap();
+        let text = format!("@book{{old,file={{PDFs/{numbered}}}}}\n@book{{a,title={{A}}}}\n@book{{b,title={{B}}}}");
+        let file = BibFile::read(&text).unwrap();
+        let mut copies = Copies::new(&bib, &text, &file).unwrap();
+        for key in ["a", "a", "b"] {
+            copies.add(key, fields, pdf()).unwrap();
+        }
+        let after = copies.attached(text).unwrap();
+        assert_eq!(after.matches(&numbered).count(), 1, "{after}");
+        assert_eq!(after.matches(&name).count(), 1, "{after}");
+        assert!(after.contains(&name.replace(".pdf", " 3.pdf")), "{after}");
+        assert_eq!(after.matches(".pdf").count(), 3, "{after}");
+    }
+
+    #[test]
+    fn an_interrupted_batch_reports_the_copies_and_never_removes_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dir.path().canonicalize().unwrap();
+        let bib = base.join("islands.bib");
+        let store = Proposals::beside(&base.join("settings.json"));
+        let restart = || store.interrupted(Language::English);
+        let after = "@book{a,file={reef.pdf}}\n@book{b,file={bay.pdf}}\n";
+        let plan = Attachments {
+            bib: bib.clone(),
+            before: Fingerprint::of_bytes(b""),
+            after: Fingerprint::of_bytes(after.as_bytes()),
+            files: ["reef.pdf", "bay.pdf"]
+                .map(|name| (name.into(), named_bytes(Sha256::digest(name))))
+                .into(),
+        };
+        let begin = || {
+            let _lock = store.lock().unwrap();
+            store.note(ATTACHMENTS, &plan).unwrap();
+        };
+        fs::write(&bib, "").unwrap();
+        begin();
+        place(
+            &base,
+            "reef.pdf",
+            super::super::batch::staged(&base, b"reef.pdf").unwrap(),
+        )
+        .unwrap();
+        // Someone else needs the first one now, and took the second name.
+        let edit = "@book{other,file={reef.pdf}}";
+        fs::write(&bib, edit).unwrap();
+        fs::write(base.join("bay.pdf"), "another").unwrap();
+        let notice = restart().unwrap();
+        assert!(
+            notice.contains("islands.bib")
+                && notice.contains("matching copies of reef.pdf")
+                && notice.contains("right files for bay.pdf"),
+            "{notice}"
+        );
+        assert!(restart().is_none());
+        assert_eq!(fs::read_to_string(&bib).unwrap(), edit);
+        assert_eq!(fs::read(base.join("reef.pdf")).unwrap(), b"reef.pdf");
+        assert_eq!(fs::read(base.join("bay.pdf")).unwrap(), b"another");
+
+        // Both placed, then stopped before the library was replaced.
+        fs::write(base.join("bay.pdf"), "bay.pdf").unwrap();
+        fs::write(&bib, "").unwrap();
+        begin();
+        let notice = restart().unwrap();
+        assert!(
+            notice.contains("weren’t added") && notice.contains("bay.pdf, reef.pdf"),
+            "{notice}"
+        );
+        fs::write(&bib, after).unwrap();
+        begin();
+        assert!(restart().unwrap().contains("islands.bib"));
+        assert!(restart().is_none());
+        // Stopped after replacement. Wait for the drive before deciding.
+        begin();
+        fs::remove_file(&bib).unwrap();
+        assert!(restart().is_some());
+        assert_eq!(store.notes(ATTACHMENTS).len(), 1);
+        assert!(restart().is_none());
+        fs::write(&bib, after).unwrap();
+        assert!(restart().unwrap().contains("islands.bib"));
+        assert!(store.notes(ATTACHMENTS).is_empty());
+    }
 }

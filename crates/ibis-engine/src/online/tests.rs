@@ -1674,16 +1674,17 @@ fn a_dropped_pdf_gets_a_name_of_its_own_and_undo_leaves_it() {
     assert_eq!(undone["pdf"], format!("PDFs/{}", first[0]));
     assert_eq!(std::fs::read_to_string(&path).unwrap().trim(), also.trim());
     assert_eq!(copies(), first);
-    // Once more, and the copy that stayed is the one named.
+    // Once more: the copy that stayed may be that entry's, so this gets its own.
     let added = confirm(&server, &engine, add.clone());
-    assert_eq!(copies(), first);
+    let both = copies();
+    assert!(both.len() == 2 && both.contains(&first[0]), "{both:?}");
     dispatch(&engine, Method::UndoLookup, json!({"undo": added["undo"]}));
 
     // That entry's file is missing now: a new PDF never takes its place.
     std::fs::remove_file(folder.path().join("PDFs").join(&first[0])).unwrap();
     confirm(&server, &engine, add.clone());
     let second = copies();
-    assert!(second.len() == 1 && second != first, "{second:?}");
+    assert!(second.len() == 2 && !second.contains(&first[0]), "{second:?}");
 
     // The work is there already, so nothing is added, and the answer says so.
     let again = engine
@@ -1720,7 +1721,10 @@ fn a_failed_save_leaves_the_pdf_and_another_pdf_is_asked_about_again() {
     add["confirm"] = asked["preview"]["changes"]["confirm"].clone();
     std::fs::write(folder.path().join("library-backups"), "").unwrap();
     let refused = save(&add).unwrap_err();
-    assert_eq!(refused.refusal, Some(crate::write::WriteProblem::PdfsStay));
+    assert_eq!(refused.refusal, Some(crate::write::WriteProblem::BackupFailed));
+    assert!(refused.detail.unwrap().pdfs_stay);
+    let said = crate::catalogue::message(&refused.recovery_info().message, crate::catalogue::Audience::App);
+    assert!(said.contains("backup") && said.contains("The new PDF stays"), "{said}");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
     let files = || std::fs::read_dir(folder.path().join("PDFs")).unwrap().count();
     assert_eq!(files(), 1);

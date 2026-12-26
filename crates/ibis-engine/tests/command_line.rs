@@ -49,8 +49,8 @@ const COMMANDS: &[(&str, &str)] = &[
     ("format", "document:finish-document"),
     (
         "pack",
-        "share-references document:export-document document:export-references document:share \
-         document:prepare-share",
+        "share-references document:export-document document:export-references document:prepare-share \
+         document:share home/save-share",
     ),
     ("call", "archive-link save-archive-link"),
     ("word bibliography", "word-bibliography"),

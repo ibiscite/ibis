@@ -207,11 +207,15 @@ final class PickerStore: ObservableObject {
 
     var previewClient: PreviewClient { PreviewClient(engine: engine) }
 
+    var previewConnection: () -> Bool {
+        { [weak self, openingGeneration] in self?.openingGeneration == openingGeneration && self?.opening != nil }
+    }
+
     func refreshAfterPreviewCitation() {
         guard let opening else { return }
-        Task { [weak self, engine] in
+        Task { [weak self, engine, openingGeneration] in
             guard let next = try? await engine.readFormat(for: opening),
-                  let self, self.opening == opening else { return }
+                  let self, self.openingGeneration == openingGeneration, self.opening == opening else { return }
             self.apply(next)
         }
     }

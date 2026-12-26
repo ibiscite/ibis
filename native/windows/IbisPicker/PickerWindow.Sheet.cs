@@ -1,48 +1,55 @@
+using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Documents;
-using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Animation;
 
 namespace IbisPicker;
 
-// The sheet under the results: the sentence that matched with its page, or the entry as the bibliography writes it.
-// It keeps one height, so nothing above it moves when a page arrives.
+// Peek shows the full sentence. Keep Cite This Page beside the citation.
 public sealed partial class PickerWindow
 {
-    private const double SheetHeight = 104;
-    private const double SheetPageWidth = 66;
     private PickerPeekRequest? sheetRequest;
     private CancellationTokenSource? sheetLoad;
     private WinPreviewDoc? sheetDocument;
     private PreviewEngine? sheetEngine;
     private long sheetSource, sheetInput;
 
-    private void TrackRowTools(ListViewItem container)
+    private Action TrackRowTools(ListViewItem container)
     {
         TrackRowMenu(container);
-        bool over = false;
-        void Show() => ShowRowTools(container, over);
-        container.PointerEntered += (_, _) => { over = true; Show(); };
-        container.PointerExited += (_, _) => { over = false; Show(); };
-        container.PointerCanceled += (_, _) => { over = false; Show(); };
-        container.RegisterPropertyChangedCallback(SelectorItem.IsSelectedProperty, (_, _) => Show());
-        container.Loaded += (_, _) => Show();
+        PointerDeviceType? pointer = null;
+        void Refresh() => ShowRowTools(container.ContentTemplateRoot, container.IsSelected, pointer);
+        container.RegisterPropertyChangedCallback(SelectorItem.IsSelectedProperty, (_, _) => Refresh());
+        container.PointerEntered += (_, args) =>
+        {
+            pointer = args.Pointer.PointerDeviceType;
+            Refresh();
+        };
+        container.PointerExited += (_, _) => { pointer = null; Refresh(); };
+        container.PointerCanceled += (_, _) => { pointer = null; Refresh(); };
+        container.Unloaded += (_, _) => pointer = null;
+        container.Loaded += (_, _) =>
+        {
+            Refresh();
+            ShowRowWords(container.ContentTemplateRoot, container.Content as PickerResult);
+        };
+        return Refresh;
     }
 
-    /// <summary>Add and Peek show on the row in hand, in the space they always keep. A chosen work keeps its check mark.</summary>
-    private static void ShowRowTools(ListViewItem container, bool over = false)
+    // The column stays put. A hidden toggle cannot take a click or announce itself.
+    private static void ShowRowTools(DependencyObject? root, bool selected, PointerDeviceType? pointer)
     {
-        if (container.ContentTemplateRoot is not Grid row)
-            return;
-        foreach (var button in row.Children.OfType<Grid>().SelectMany(part => part.Children.OfType<Button>()))
-            button.Opacity = over || container.IsSelected ? 1 : 0;
+        if (root is FrameworkElement row && row.FindName("RowToggle") is Button toggle)
+            toggle.Visibility = selected || pointer is PointerDeviceType.Mouse or PointerDeviceType.Pen
+                ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ClearSheet()
     {
+        ShowPageAction(false);
         sheetLoad?.Cancel();
         sheetLoad = null;
         sheetRequest = null;
@@ -52,67 +59,32 @@ public sealed partial class PickerWindow
         sheetDocument = null;
     }
 
-    /// <summary>While the sheet shows a passage, a notice stands in its place instead of over the results.</summary>
-    private void PlaceNotice()
+    // Keep the localized label measured while the document opens. Inactive space
+    // is neither a hit target nor a tab stop or an automation command.
+    private void ShowPageAction(bool available)
     {
-        // The bar keeps the notice for a screen reader and for its opening; only its band is not drawn.
-        bool mark = NoticeBar.Visibility == Visibility.Visible && NoticeBar.Severity == InfoBarSeverity.Warning && TextFactor <= 1 &&
-            NoticeBar.ActionButton is null && NoticeBar.Title.Length == 0 && NoticeBar.Message.Length <= 32 && FormatChooser.Visibility == Visibility.Visible;
-        NoticeMark.Visibility = mark ? Visibility.Visible : Visibility.Collapsed;
-        NoticeMarkText.Text = mark ? NoticeBar.Message : "";
-        NoticePlace.MaxHeight = mark ? 0 : double.PositiveInfinity;
-        NoticePlace.Opacity = mark ? 0 : 1;
-        NoticePlace.IsHitTestVisible = !mark;
-        bool inSheet = !mark && SheetBody.Visibility == Visibility.Visible && PreviewStrip.Visibility == Visibility.Visible;
-        var (place, other) = inSheet ? (SheetHost, NoticePlace) : (NoticePlace, SheetHost);
-        // Its Parent is unknown until the window has been shown, so the two places say where it is.
-        if (!place.Children.Contains(NoticeBar))
-        {
-            other.Children.Remove(NoticeBar);
-            place.Children.Add(NoticeBar);
-            NoticeBar.VerticalAlignment = inSheet ? VerticalAlignment.Center : VerticalAlignment.Stretch;
-            NoticeBar.Margin = (Thickness)Application.Current.Resources[inSheet ? "GapTightVerticalInset" : "PickerNoticeInset"];
-        }
-        bool taken = inSheet && NoticeBar.Visibility == Visibility.Visible;
-        SheetBody.Opacity = taken ? 0 : 1;
-        SheetBody.IsHitTestVisible = !taken;
+        SheetCite.IsEnabled = SheetCite.IsHitTestVisible = SheetCite.IsTabStop = available;
+        SheetCite.Opacity = available ? 1 : 0;
+        AutomationProperties.SetAccessibilityView(SheetCite, available
+            ? AccessibilityView.Content
+            : AccessibilityView.Raw);
     }
 
     private void UpdateSheet()
     {
-        ShowSheet();
-        PlaceNotice();
-    }
-
-    private void ShowSheet()
-    {
-        bool room = Layout.ActualHeight == 0 ||
-            Layout.ActualHeight >= SheetHeight * TextFactor * appearance.TextScaleFactor + 300;
-        if (mode != PickerMode.Results || Practicing || palette is not null || !room || !AppWindow.IsVisible ||
+        if (mode != PickerMode.Results || Practicing || palette is not null || !AppWindow.IsVisible ||
             shownState is not { } state || state.Screen.PeekTarget is not { IsReference: true } row)
         {
             ClearSheet();
-            SheetBody.Visibility = Visibility.Collapsed;
             return;
         }
-        SheetBody.Height = SheetHeight * TextFactor * appearance.TextScaleFactor;
-        SheetBody.Visibility = Visibility.Visible;
-        SheetCite.FontSize = 13 * TextFactor;
         var request = new PickerPeekRequest(row.Id, state.Revision);
         if (request == sheetRequest)
             return;
-        bool same = sheetRequest?.Item == request.Item;
         ClearSheet();
         sheetRequest = request;
         sheetSource = libraryRevision;
         sheetInput = inputRevision;
-        if (!same)
-        {
-            // At once what the row already knows, so the sheet never speaks of another work.
-            SheetPlace.Text = row.KindLabel;
-            ShowFoundWords(SheetWords, [new(false, row.FullByline)]);
-            SheetPage.Visibility = SheetCite.Visibility = Visibility.Collapsed;
-        }
         if (EnsureEngine() && engine is { } origin)
             _ = ReadSheet(row, request, origin);
     }
@@ -133,7 +105,7 @@ public sealed partial class PickerWindow
             await Task.Delay(180, token);
             PickerPeek? peek = null;
             // The entry can still be on its way when the highlight rests.
-            for (int wait = 0; wait < 6 && peek?.Pending != false && CurrentSheet(request); wait++)
+            for (int wait = 0; wait < 6 && peek is not { Pending: false } && CurrentSheet(request); wait++)
             {
                 if (wait > 0)
                     await Task.Delay(120, token);
@@ -143,47 +115,17 @@ public sealed partial class PickerWindow
                         peek = await client.PickerPeekAsync(request, token);
                 });
             }
-            if (!CurrentSheet(request))
+            if (!CurrentSheet(request) || peek?.Sentence is null)
                 return;
-            if (peek?.Sentence is { } found)
-            {
-                SheetPlace.Text = found.Place;
-                ShowFoundWords(SheetWords, found.Words);
-                Appear(SheetText);
-            }
-            else if (peek?.Entry is { } entry)
-            {
-                SheetPlace.Text = row.KindLabel;
-                ShowDisplay(SheetWords, entry.Display, entry.Text, singleLine: false);
-                SheetWords.TextHighlighters.Clear();
-            }
+
+            // Only the page action still needs a document. Peek owns the image and Open PDF.
             opened = await preview.Open(WinPreviewTarget.Reference(row.Id), null, openedLibrary?.File, token, peek: request.Revision);
-            if (!CurrentSheet(request))
-                return;
-            uint physical = opened.OpenAt.Page;
-            var info = physical == 1 && opened.First is { } first ? first : await preview.Page(opened.Doc, physical, token);
-            if (peek?.Sentence is not null)
-            {
-                SheetCite.Content = SettingsDeclaration.Text("preview-cite-page");
-                SheetCite.Visibility = Visibility.Visible;
-            }
-            double height = Math.Min(SheetBody.Height - SheetBody.Padding.Top - SheetBody.Padding.Bottom, 112);
-            var scale = PreviewWindow.ThumbnailScale(info, SheetPageWidth * 2, height * 2, Layout.XamlRoot?.RasterizationScale ?? 1);
-            var image = await preview.Tile(opened.Doc, info.Page, scale, null, token);
             if (!CurrentSheet(request) || token.IsCancellationRequested)
                 return;
-            var page = PreviewWindow.PeekImage(image, info, opened.Anchor.Hit);
-            page.Height = height;
-            AutomationProperties.SetAccessibilityView(page, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
-            SheetPage.Content = page;
-            string open = opened.PeekOpenLabel ?? info.Indicator;
-            AutomationProperties.SetName(SheetPage, open);
-            ToolTipService.SetToolTip(SheetPage, open);
             sheetDocument = opened;
             sheetEngine = preview;
             opened = null;
-            SheetPage.Visibility = Visibility.Visible;
-            Appear(SheetPage);
+            ShowPageAction(true);
         }
         catch (OperationCanceledException) { }
         catch (PreviewFailure) { }
@@ -197,74 +139,53 @@ public sealed partial class PickerWindow
         }
     }
 
-    private void ColorMarker(TextBlock target, TextHighlighter marker)
-    {
-        if (accessibility.HighContrast)
-        {
-            marker.Background = new SolidColorBrush(appearance.UIElementColor(Windows.UI.ViewManagement.UIElementType.Highlight));
-            marker.Foreground = new SolidColorBrush(appearance.UIElementColor(Windows.UI.ViewManagement.UIElementType.HighlightText));
-            return;
-        }
-        marker.Background = new SolidColorBrush(Layout.ActualTheme == ElementTheme.Dark
-            ? Windows.UI.Color.FromArgb(0xFF, 0x6B, 0x4F, 0x12)
-            : Windows.UI.Color.FromArgb(0xFF, 0xFF, 0xE5, 0x8A));
-        marker.Foreground = target.Foreground;
-    }
-
-    /// <summary>A sentence as the engine cut it, with a marker pen behind the found words.</summary>
-    private void ShowFoundWords(TextBlock target, IEnumerable<PreviewWireWords> words)
+    // A typographic mark inherits the actual text colour, including the high-contrast selection.
+    private static void ShowFoundWords(TextBlock target, IEnumerable<PreviewWireWords> words, string? place = null)
     {
         target.Inlines.Clear();
-        target.TextHighlighters.Clear();
-        var marker = new TextHighlighter();
-        int at = 0;
+        if (!string.IsNullOrEmpty(place))
+            target.Inlines.Add(new Run { Text = $"\u2068{place}\u2069 \u00b7 " });
         foreach (var part in words)
         {
-            target.Inlines.Add(new Run { Text = part.Text });
+            var run = new Run { Text = part.Text };
             if (part.Found)
-                marker.Ranges.Add(new TextRange { StartIndex = at, Length = part.Text.Length });
-            at += part.Text.Length;
-        }
-        if (marker.Ranges.Count > 0)
-        {
-            ColorMarker(target, marker);
-            target.TextHighlighters.Add(marker);
+            {
+                run.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+                run.TextDecorations = Windows.UI.Text.TextDecorations.Underline;
+            }
+            target.Inlines.Add(run);
         }
     }
 
-    /// <summary>The found sentence first in its row; in large rows, what the paper is about.</summary>
-    private void ShowRowWords(ListViewItem container, PickerResult? result)
+    private void ShowRowWords(DependencyObject? root, PickerResult? result)
     {
-        if (container.ContentTemplateRoot is not FrameworkElement row || row.FindName("RowSentence") is not TextBlock sentence ||
-            row.FindName("RowAbout") is not TextBlock about)
+        if (result is null || root is not FrameworkElement row ||
+            row.FindName("RowTitle") is not TextBlock title || row.FindName("RowSentence") is not TextBlock sentence ||
+            row.FindName("RowAbout") is not TextBlock about || row.FindName("CommandTools") is not FrameworkElement commands)
             return;
-        var found = result?.Row.Sentence;
+
+        commands.Visibility = result.IsCommand ? Visibility.Visible : Visibility.Collapsed;
+        title.MaxLines = !result.IsCommand ? 1 : 0;
+        ToolTipService.SetToolTip(title, !result.IsCommand ? result.Row.Title : result.Refusal);
+        var found = !result.IsCommand ? result.Row.Sentence : null;
         sentence.Visibility = found is null ? Visibility.Collapsed : Visibility.Visible;
-        ShowFoundWords(sentence, FromFoundWord(found?.Words ?? []));
-        about.Text = density == Density.Large && found is null ? result?.Row.About ?? "" : "";
-        about.Visibility = about.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (found is null)
+            sentence.Inlines.Clear();
+        else
+            ShowFoundWords(sentence, FromFoundWord(found.Words, ReadingScale), found.Place);
+        about.Text = !result.IsCommand && density == Density.Large && found is null ? result.Row.About ?? "" : "";
+        about.Visibility = about.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    /// <summary>A row has one line, so it starts near the found word instead of losing it at the end.</summary>
-    private static IEnumerable<PreviewWireWords> FromFoundWord(PreviewWireWords[] words)
+    /// <summary>Start near the found word instead of losing it at the end of the line.</summary>
+    private static IEnumerable<PreviewWireWords> FromFoundWord(PreviewWireWords[] words, double scale)
     {
-        const int Before = 40;
-        if (words is not [{ Found: false, Text: { Length: > Before } lead } first, ..])
+        // Leave room for the localized source and the hit as text grows.
+        int before = Math.Max(0, (int)(56 / Math.Max(1, scale)) - 16);
+        if (words is not [{ Found: false, Text: var lead } first, ..] || lead.Length <= before)
             return words;
-        int cut = lead.IndexOf(' ', lead.Length - Before);
-        return cut < 0 ? words : [first with { Text = "\u2026" + lead[cut..] }, .. words.Skip(1)];
-    }
-
-    private void Appear(UIElement element)
-    {
-        if (!appearance.AnimationsEnabled)
-            return;
-        var fade = new DoubleAnimation { From = 0, To = 1, Duration = TimeSpan.FromMilliseconds(150) };
-        Storyboard.SetTarget(fade, element);
-        Storyboard.SetTargetProperty(fade, "Opacity");
-        var story = new Storyboard();
-        story.Children.Add(fade);
-        story.Begin();
+        int cut = lead.IndexOf(' ', lead.Length - before);
+        return [first with { Text = cut < 0 ? "\u2026" : "\u2026" + lead[cut..] }, .. words.Skip(1)];
     }
 
     private async void SheetCiteClicked(object sender, RoutedEventArgs args)
@@ -281,11 +202,5 @@ public sealed partial class PickerWindow
         }
         catch (OperationCanceledException) { }
         catch (Exception error) when (IsEngineError(error)) { SetStatus(SettingsDeclaration.Text("requestFailed")); }
-    }
-
-    private void SheetPageClicked(object sender, RoutedEventArgs args)
-    {
-        if (sheetRequest is { } request && sheetDocument is { } opened && CurrentSheet(request))
-            OpenPreviewFor(request.Item, handoff: opened.Anchor, peek: request.Revision);
     }
 }

@@ -486,6 +486,11 @@ impl Engine {
         chosen
     }
 
+    /// Whether this is one of the files the person chose, by whatever name.
+    pub(crate) fn chose(&self, path: &Path) -> bool {
+        self.chosen_files().iter().any(|chosen| same_file(chosen, path))
+    }
+
     /// Where a path in a request is read, and whether it is the person's own
     /// choice. Every request that takes a path asks here. One an AI app named
     /// is the person's choice only when it leads to a file they chose. In that
@@ -509,4 +514,10 @@ impl Engine {
     pub(crate) fn proposal_path(&self, library: &LibraryId) -> Option<PathBuf> {
         self.shared.sources.recover_lock().proposal_path(library)
     }
+}
+
+/// Whether both names lead to one file.
+pub(crate) fn same_file(one: &Path, other: &Path) -> bool {
+    one.canonicalize()
+        .is_ok_and(|one| other.canonicalize().is_ok_and(|other| one == other))
 }

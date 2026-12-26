@@ -133,16 +133,30 @@ extension HomeStore {
                 ?? (files.count == 1 ? first : nil)
             // Never another format under the name that was typed.
             guard let file else { return shareFailed(sheet) }
-            do {
-                // The panel asked before it replaced a file. One that appears later was never asked about.
-                try Self.copyPack(URL(fileURLWithPath: file.path), to: destination,
-                                  replacing: FileManager.default.fileExists(atPath: destination.path))
-                guard sharing?.id == sheet, sharing?.uploading == false else { return }
-                sharing = nil
-                reveal(destination.path)
-            } catch where sharing?.id == sheet {
-                sharing?.problem = error.localizedDescription
-            } catch {}
+            // The panel asked before it replaced a file. One that appears later was never asked about.
+            let replace = FileManager.default.fileExists(atPath: destination.path)
+            let source = URL(fileURLWithPath: file.path)
+            Task {
+                do {
+                    if try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true {
+                        let saved = try await self.engine.requestHomeSaveShare(.init(
+                            destination: destination.path, language: PickerWords.language,
+                            libraryFile: self.libraryFile?.path, path: file.path, replace: replace))
+                        if let problem = saved.problem {
+                            if self.sharing?.id == sheet { self.sharing?.problem = problem }
+                            return
+                        }
+                    } else {
+                        // A pack that is a folder never replaces anything.
+                        try FileManager.default.copyItem(at: source, to: destination)
+                    }
+                    guard self.sharing?.id == sheet, self.sharing?.uploading == false else { return }
+                    self.sharing = nil
+                    self.reveal(destination.path)
+                } catch where self.sharing?.id == sheet {
+                    self.sharing?.problem = error.localizedDescription
+                } catch {}
+            }
         }
     }
 
@@ -207,24 +221,6 @@ extension HomeStore {
         sharing?.uploading = false
         sharing?.uploadReport = report
         sharing?.problem = problem
-    }
-
-    nonisolated static func copyPack(_ source: URL, to destination: URL, replacing: Bool = true) throws {
-        let files = FileManager.default
-        guard try source.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
-            // A folder never replaces an existing item.
-            return try files.copyItem(at: source, to: destination)
-        }
-        let staged = destination.deletingLastPathComponent().appendingPathComponent("." + UUID().uuidString)
-        try files.copyItem(at: source, to: staged)
-        guard (replacing ? rename(staged.path, destination.path)
-            : renamex_np(staged.path, destination.path, UInt32(RENAME_EXCL))) == 0 else {
-            let code = errno
-            try? files.removeItem(at: staged)
-            // Some network volumes know no exclusive move. A copy never replaces a file either.
-            if !replacing, code == ENOTSUP { return try files.copyItem(at: source, to: destination) }
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(code))
-        }
     }
 }
 
