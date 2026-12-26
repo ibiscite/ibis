@@ -295,6 +295,26 @@ fn a_linked_pdf_is_never_followed() {
 }
 
 #[test]
+fn a_printed_page_must_survive_the_key_list_unchanged() {
+    let library = Library::new();
+    let pdf = ibis_sources::pdf::invented::invented_pdf(
+        &["Amber lantern.", "Violet lantern."],
+        Some(&[(0, None, "1-2", 1), (1, None, "1--2", 1)]),
+    );
+    std::fs::write(library.root.join("papers/atlas.pdf"), pdf).unwrap();
+    let outline = library.json(&["attachments", "atlas2026"]);
+    let id = outline["data"]["attachments"][0]["id"].as_str().unwrap();
+    let (code, output, _) = library.run(&["find", id, "amber", "--keys"]);
+    assert_eq!((code, output.as_str()), (0, "atlas2026\tp. 1-2\n"));
+    let found = library.json(&["find", id, "violet"]);
+    assert_eq!(found["data"]["passages"][0]["cite_page"], "1--2");
+    // A refusal withholds the entire list, even the first, readable result.
+    let (code, output, errors) = library.run(&["find", id, "lantern", "--keys"]);
+    assert_eq!((code, output.as_str()), (3, ""));
+    assert!(errors.contains("--json"), "{errors}");
+}
+
+#[test]
 fn contradicting_pdf_labels_give_no_cite_pages_in_outline_read_or_find_in() {
     let library = Library::new();
     let pdf = ibis_sources::pdf::invented::invented_pdf(

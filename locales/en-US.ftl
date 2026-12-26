@@ -2451,6 +2451,7 @@ cli-keys-unreadable = the key list couldn’t be read; give UTF-8 text with one 
 cli-keys-too-large = the key list is more than 1 MiB; send fewer keys at a time.
 cli-keys-not-utf8 = the key list must be UTF-8 text, with one key per line.
 cli-keys-empty = the key list is empty; give at least one citation key.
+cli-keys-unrepresentable = A citation key or locator would change or disappear in a key list. Use --json instead of --keys to see the original.
 cli-keys-line = Ibis can’t read '{ $line }' in the key list; after a key and a tab, write its page like "p. 12".
 cli-key-file-unavailable = the key file is missing, unreadable or not a regular file; check its path, or use - for stdin.
 cli-key-file-unopened = the key file couldn’t be opened; check its path and permissions.

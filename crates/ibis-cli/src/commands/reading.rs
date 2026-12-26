@@ -257,8 +257,12 @@ fn found_lines(found: &ibis_engine::FindInResult) -> Result<(String, Vec<String>
     }
     let mut lines = Vec::new();
     for passage in &found.passages {
-        let place = passage.cite_page.as_ref().map(|page| format!("p. {page}"));
-        let line = keys::line(key, place.as_deref(), None);
+        let place = passage
+            .cite_page
+            .as_deref()
+            .map(|page| keys::place(LocatorTerm::Page, page, None))
+            .transpose()?;
+        let line = keys::line(key, place.as_deref(), None)?;
         if !lines.contains(&line) {
             lines.push(line);
         }
