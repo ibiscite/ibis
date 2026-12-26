@@ -3,7 +3,12 @@
 use super::*;
 
 impl Picker {
-    pub(crate) fn review_addition(self: &Rc<Self>, review: &PickerAdditionReview, save_on_return: bool) {
+    pub(crate) fn review_addition(
+        self: &Rc<Self>,
+        review: &PickerAdditionReview,
+        cites: Option<&str>,
+        save_on_return: bool,
+    ) {
         let Some(window) = self.search.root().and_downcast::<gtk::Window>() else {
             return;
         };
@@ -14,10 +19,12 @@ impl Picker {
             .attachment
             .as_ref()
             .map(|name| format!("{} · {name}", review.attachment_label));
+        // Zotero has a name and no path.
+        let in_file = review.target.contains('/');
         // A path is too long for a heading, so the file's name stands there.
         let path = std::path::Path::new(&review.target);
         let name = path.file_name().map(|name| name.to_string_lossy());
-        let body: Vec<_> = [Some(review.target.clone()), attachment]
+        let body: Vec<_> = [in_file.then(|| review.target.clone()), attachment]
             .into_iter()
             .flatten()
             .collect();
@@ -27,25 +34,64 @@ impl Picker {
             .selectable(true)
             .wrap(true)
             .xalign(0.0)
-            .css_classes(["monospace"])
             .build();
-        let contents = gtk::ScrolledWindow::builder()
-            .min_content_height(96)
-            .max_content_height(240)
-            .propagate_natural_height(true)
-            .child(&text)
-            .build();
+        if in_file {
+            text.add_css_class("monospace");
+        }
+        let contents = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_GROUP);
+        contents.append(
+            &gtk::ScrolledWindow::builder()
+                .min_content_height(96)
+                .max_content_height(240)
+                .propagate_natural_height(true)
+                .child(&text)
+                .build(),
+        );
+        // The dialog covers the shelf, so what goes out with it stands here too.
+        if let Some(cites) = cites.filter(|_| review.cite_label.is_some()) {
+            contents.append(
+                &gtk::Label::builder()
+                    .label(cites)
+                    .wrap(true)
+                    .css_classes(["heading"])
+                    .build(),
+            );
+        }
         dialog.set_extra_child(Some(&contents));
         dialog.add_responses(&[("cancel", &review.cancel_label), ("save", &review.save_label)]);
         if let Some(cite) = &review.cite_label {
             dialog.add_response("cite", cite);
         }
         dialog.set_close_response("cancel");
+        dialog.set_prefer_wide_layout(true);
         if save_on_return {
             let main = if review.cite_label.is_some() { "cite" } else { "save" };
             dialog.set_default_response(Some(main));
             dialog.set_response_appearance(main, adw::ResponseAppearance::Suggested);
         }
+        // The Return that started the lookup can still be down. It answers nothing here until it is let go.
+        let held = Rc::new(Cell::new(self.held_key.get()));
+        let keys = gtk::EventControllerKey::builder()
+            .propagation_phase(gtk::PropagationPhase::Capture)
+            .build();
+        keys.connect_key_pressed(glib::clone!(
+            #[strong]
+            held,
+            move |_, _, code, _| {
+                if held.get() == Some(code) {
+                    glib::Propagation::Stop
+                } else {
+                    glib::Propagation::Proceed
+                }
+            }
+        ));
+        keys.connect_key_released(move |_, _, code, _| {
+            if held.get() == Some(code) {
+                held.set(None);
+            }
+        });
+        dialog.add_controller(keys);
+        let shown = self.revision.get();
         let confirm = review.confirm.clone();
         let picker = Rc::downgrade(self);
         dialog.connect_response(None, move |_, response| {
@@ -53,7 +99,7 @@ impl Picker {
                 picker.reviewing_addition.set(false);
                 if response == "cite" {
                     // The press Return sends: the engine saves, then hands back the citation.
-                    return picker.press(None, DeliveryVariant::Primary, true);
+                    return picker.press_on(shown, None, DeliveryVariant::Primary, true);
                 }
                 let intent = if response == "save" {
                     PickerIntent::ConfirmLookup {
@@ -66,6 +112,32 @@ impl Picker {
             }
         });
         dialog.present(Some(&window));
+    }
+
+    /// Where what was found online can be saved. A message that offers one of them speaks for it.
+    pub(super) fn show_places(self: &Rc<Self>, screen: &ibis_core::contract::picker::PickerScreen) {
+        while let Some(button) = self.places.first_child() {
+            self.places.remove(&button);
+        }
+        let asked = screen.notice.as_ref().and_then(|notice| notice.command);
+        let addition = screen
+            .addition
+            .as_ref()
+            .filter(|addition| addition.review.is_none() && addition.existing.is_none());
+        for place in addition.iter().flat_map(|addition| &addition.destinations) {
+            if asked == Some(place.id) {
+                continue;
+            }
+            let button = gtk::Button::with_label(&place.label);
+            let (picker, command) = (Rc::downgrade(self), place.id);
+            button.connect_clicked(move |_| {
+                if let Some(picker) = picker.upgrade() {
+                    picker.run_command(command);
+                }
+            });
+            self.places.append(&button);
+        }
+        self.places.set_visible(self.places.first_child().is_some());
     }
 
     /// A notice's fix, when it names a command this picker runs, and Dismiss when the engine allows it.

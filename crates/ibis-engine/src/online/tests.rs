@@ -619,6 +619,9 @@ fn a_new_paper_is_saved_and_cited_by_one_return_as_the_card_showed_it() {
         let cancelled = session.act(&engine, PickerIntent::CancelLookupPreview).unwrap();
         assert!(cancelled.screen.addition.unwrap().review.is_none());
         assert_eq!(cancelled.screen.preview.unwrap().text, "(Fen, 2025)");
+        // A Return on the card that arrives after Cancel neither saves nor cites.
+        assert!(session.act(&engine, enter(&shown, None)).unwrap().deliver.is_none());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
 
         let shown = session.act(&engine, look_up()).unwrap();
         let saved = session.act(&engine, enter(&shown, None)).unwrap();
@@ -631,8 +634,10 @@ fn a_new_paper_is_saved_and_cited_by_one_return_as_the_card_showed_it() {
         assert!(session.act(&engine, enter(&shown, None)).unwrap().deliver.is_none());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), after);
 
-        // The picker closed with the delivery. The next opening offers Undo.
+        // The picker closed with the delivery, which is recorded first. The next opening offers Undo.
         session.delivered();
+        session.delivered();
+        session.act(&engine, PickerIntent::Type { query: "".into() }).unwrap();
         let next = session.open(&engine, opening(), scope, Vec::new(), Language::English, None);
         assert_eq!(next.screen.notice.unwrap().command, Some(PickerActionId::UndoLookup));
         let undo = PickerIntent::Online {

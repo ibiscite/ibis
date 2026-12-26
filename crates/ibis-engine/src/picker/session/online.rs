@@ -25,8 +25,18 @@ pub(super) struct Online {
     result: Option<(String, bool)>,
     /// What the failed result offers: the setting that is off, or trying again.
     follow_up: Option<PickerActionId>,
-    /// The addition was cited as it was saved, so its Undo waits for the next opening.
-    cited: bool,
+    cited: Cited,
+}
+
+/// Whether the addition was cited as it was saved. Its Undo is then offered in the next opening.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Cited {
+    #[default]
+    No,
+    /// The citation just went out. Closing says so more than once.
+    Leaving,
+    /// The opening after it.
+    Offered,
 }
 
 /// An addition as it will be written, shown before anything is.
@@ -78,29 +88,29 @@ impl Online {
         self.confirmation = None;
         self.result = None;
         self.follow_up = None;
-        self.cited = false;
+        self.cited = Cited::No;
         self.cancel_preview();
     }
 
     /// The citation went out. When its reference was saved with it, the next
     /// opening still says so and offers Undo.
     pub(super) fn delivered(&mut self) {
-        let saved = self.saved() && self.undo.is_some();
+        let saved = (self.saved() || self.cited == Cited::Leaving) && self.undo.is_some();
         let result = self.result.take().filter(|_| saved);
         self.reset();
-        self.cited = result.is_some();
+        self.cited = if result.is_some() { Cited::Leaving } else { Cited::No };
         self.result = result;
     }
 
     /// What is left of it when the picker opens again.
     pub(super) fn reopened(&mut self) -> Self {
-        if !self.cited {
+        if self.cited == Cited::No {
             return Self::default();
         }
         Self {
             undo: self.undo.take(),
             result: self.result.take(),
-            cited: true,
+            cited: Cited::Offered,
             ..Self::default()
         }
     }
@@ -148,9 +158,10 @@ impl Online {
             )
         } else {
             let (text, copy) = self.result.as_ref()?;
-            let command = (!copy && (self.cited || self.saved()) && offered.contains(&PickerActionId::UndoLookup))
-                .then_some(PickerActionId::UndoLookup)
-                .or(self.follow_up);
+            let command =
+                (!copy && (self.cited != Cited::No || self.saved()) && offered.contains(&PickerActionId::UndoLookup))
+                    .then_some(PickerActionId::UndoLookup)
+                    .or(self.follow_up);
             (text.clone(), command)
         };
         Some(PickerNotice {
@@ -190,17 +201,25 @@ impl Online {
                 .filter(|action| action.enabled && command(action.id).destination.is_some())
                 .cloned()
                 .collect(),
-            review: self.review.as_ref().map(|Review { preview, .. }| PickerAdditionReview {
-                changes: preview.changes.clone(),
-                target: preview.changes.file.clone(),
-                contents: preview.contents.clone(),
-                attachment: preview.attachment.clone(),
-                attachment_label: words("picker-online-attachment"),
-                confirm: preview.changes.confirm.clone(),
-                cite_label,
-                save_label: words("picker-online-confirm-save"),
-                cancel_label: words("picker-online-cancel-save"),
-            }),
+            review: self.review.as_ref().map(
+                |Review {
+                     preview, destination, ..
+                 }| PickerAdditionReview {
+                    changes: preview.changes.clone(),
+                    target: preview.changes.file.clone(),
+                    // A person reads an entry of their own file, but not the message Zotero gets.
+                    contents: match destination {
+                        Destination::Bibtex { .. } => preview.contents.clone(),
+                        _ => lookup.citation.clone(),
+                    },
+                    attachment: preview.attachment.clone(),
+                    attachment_label: words("picker-online-attachment"),
+                    confirm: preview.changes.confirm.clone(),
+                    cite_label,
+                    save_label: words("picker-online-confirm-save"),
+                    cancel_label: words("picker-online-cancel-save"),
+                },
+            ),
             existing: lookup.item.clone().filter(|_| lookup.existing),
             cite_existing_label: words("picker-online-cite-existing"),
         })
@@ -450,6 +469,8 @@ impl PickerSession {
         }
         self.online.confirmation = None;
         self.online.follow_up = None;
+        // The message is about this command from here on, not about the last addition.
+        self.online.cited = Cited::No;
         let cancel = Cancellation::default();
         if let Err(error) = self.online_turn(engine, command, &cancel) {
             // The first time, Zotero asks the person itself. The same button then goes on.
