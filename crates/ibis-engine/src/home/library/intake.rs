@@ -909,9 +909,13 @@ impl Read<'_> {
         let found = if self.proposal.inputs.online {
             online::lookup_input::look_up(engine, &request, cancel).map(|found| match found {
                 online::lookup_input::Found::Named(value, _) => Some(value),
-                online::lookup_input::Found::Offered(works) => {
+                online::lookup_input::Found::Offered(mut works) => {
+                    let sent = online::outgoing(input);
+                    if online::find::asked(&sent).len() < 3 || works.len() != 1 {
+                        return None;
+                    }
                     guess = true;
-                    works.into_iter().next().map(|work| work.record)
+                    works.pop().map(|work| work.record)
                 }
             })
         } else {
@@ -947,7 +951,7 @@ impl Read<'_> {
                     if self.work.engine.online_actions_enabled() {
                         self.look_up = true;
                         self.retry |= other.is_some();
-                        String::new()
+                        online::say_sent(self.work.words.0, "picker-online-sends", line, &[]).unwrap_or_default()
                     } else {
                         self.work.words.get("reason-online-actions-off")
                     }

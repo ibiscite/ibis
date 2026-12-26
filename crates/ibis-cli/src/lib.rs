@@ -1088,7 +1088,10 @@ fn suggested_fixes(
         if !args.get_flag(flag) {
             continue;
         }
-        let params = json!({"target": {"scope": "bib", "path": path}});
+        let mut params = json!({"target": {"scope": "bib", "path": path}});
+        if method == Method::CheckIdentifiers {
+            params["search_titles"] = json!(true);
+        }
         if let Response::Engine(Reply::Changes(review)) = dispatch(engine, method, &params, cancel)?.data {
             suggested.extend(review.changes);
         }

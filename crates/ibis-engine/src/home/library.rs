@@ -180,7 +180,13 @@ impl Work {
         self.phase("home-checking-identifiers")?;
         let review = self
             .engine
-            .call::<CheckIdentifiers>(all(), &self.cancel)
+            .call::<CheckIdentifiers>(
+                crate::online::CheckIdentifiersRequest {
+                    target: all().target,
+                    search_titles: true,
+                },
+                &self.cancel,
+            )
             .map_err(|error| self.words.error(error))?
             .data;
         findings.extend(review.issues.iter().map(|issue| {

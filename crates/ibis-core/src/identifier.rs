@@ -272,25 +272,31 @@ fn publisher_doi(text: &str) -> Option<String> {
     if !matches!(url.scheme(), "https" | "http") || url.host_str() == Some("web.archive.org") {
         return None;
     }
+    let path = percent_decode(url.path());
+    let mut found = None;
+    if let Some((_, suffix)) = path.split_once("/10.") {
+        // A publisher can append a page name or private path to a DOI.
+        let suffix = ["/abstract", "/full", "/pdf", "/epdf", "/fulltext"]
+            .into_iter()
+            .find_map(|end| suffix.strip_suffix(end))
+            .unwrap_or(suffix);
+        if suffix.split_once('/')?.1.contains('/') {
+            return None;
+        }
+        found = Some(public_doi(&format!("10.{suffix}"))?);
+    }
     // Publisher parameters carry identifiers, so a literal + is data.
     for pair in url.query().unwrap_or_default().split('&') {
         if let Some((key, value)) = pair.split_once('=')
             && percent_decode(key).eq_ignore_ascii_case("doi")
-            && let Some(doi) = public_doi(&percent_decode(value))
         {
-            return Some(doi);
+            if found.is_some() {
+                return None;
+            }
+            found = Some(public_doi(&percent_decode(value))?);
         }
     }
-    let path = percent_decode(url.path());
-    let (_, suffix) = path.split_once("/10.")?;
-    let doi = format!("10.{suffix}");
-    // Publishers such as Wiley put the representation first, while others
-    // append it to the DOI. A plain DOI path retains its complete suffix.
-    let doi = ["/abstract", "/full", "/pdf", "/epdf", "/fulltext"]
-        .into_iter()
-        .find_map(|suffix| doi.strip_suffix(suffix))
-        .unwrap_or(&doi);
-    public_doi(doi)
+    found
 }
 
 const ARXIV_DOI_PREFIX: &str = "10.48550/arxiv.";
@@ -384,31 +390,45 @@ const MAX_QUERY_LEN: usize = 512;
 pub const MAX_DOIS_FOUND: usize = 32;
 
 /// Each DOI written in running text, canonical, in order: bare (`10.…/…`),
-/// after `doi:` or inside a `doi.org` link. A DOI is one word, so it ends at
+/// after `doi:` or inside a web address. A DOI is one word, so it ends at
 /// white space, and sentence punctuation after it is not part of it. Each
 /// word is read once and gives at most one DOI, from its first `10.` that
 /// starts a part of it. Stops after [`MAX_DOIS_FOUND`].
 pub fn dois_in(text: &str) -> Vec<String> {
     let mut found = Vec::new();
     for word in text.split_whitespace() {
-        // Keep a resolver prefix so query and fragment delimiters are
-        // stripped before decoding. Bare DOI punctuation belongs to the ID.
-        let link = word.trim_start_matches(['(', '[', '<', '{']);
-        let candidate = if strip_link(link, SCHEMES[0].hosts).is_some() {
-            link
-        } else if let Some((at, _)) = word.match_indices("10.").find(|&(at, _)| {
-            word[..at]
-                .chars()
-                .next_back()
-                .is_none_or(|before| !before.is_alphanumeric() && before != '.')
-        }) {
-            &word[at..]
+        let link = word.trim_start_matches(['(', '[', '<', '{', '"', '\'']);
+        let host = link.split_once('/').map(|(host, _)| host);
+        let address =
+            link.contains("://") || host.is_some_and(|host| host.contains('.') && host.ends_with(char::is_alphabetic));
+        let value = if address {
+            if link.len() > MAX_QUERY_LEN {
+                continue;
+            }
+            let link = trim_wrapping(link.trim_end_matches(['"', '\'']));
+            public_doi(link).or_else(|| {
+                if link.contains("://") {
+                    publisher_doi(link)
+                } else {
+                    publisher_doi(&format!("https://{link}"))
+                }
+            })
         } else {
-            continue;
+            let Some((at, _)) = word.match_indices("10.").find(|&(at, _)| {
+                word[..at]
+                    .chars()
+                    .next_back()
+                    .is_none_or(|before| !before.is_alphanumeric() && before != '.')
+            }) else {
+                continue;
+            };
+            let candidate = &word[at..];
+            if candidate.len() > MAX_QUERY_LEN {
+                continue;
+            }
+            doi(trim_wrapping(candidate))
         };
-        if candidate.len() <= MAX_QUERY_LEN
-            && let Some(value) = SCHEMES[0].read(trim_wrapping(candidate), false)
-        {
+        if let Some(value) = value {
             found.push(value);
             if found.len() == MAX_DOIS_FOUND {
                 break;
@@ -820,6 +840,36 @@ fn isbn13_sum(digits: &str) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chosen_doi_stops_at_the_address_boundary() {
+        let bare = "10.5555/(sici)1234<12:3>2.0;2-#?a%25";
+        assert_eq!(dois_in(&format!("[{bare}]")), [bare]);
+        for address in [
+            "https://press.example/10.5555/lamp?token=quiet#memo",
+            "(https://press.example/10.5555/lamp#memo)",
+            "press.example/10.5555/lamp#memo",
+            "[https://doi.org/10.5555/lamp?session=1]",
+            "https://press.example/10.5555%2Flamp?ref=10.5555/other",
+        ] {
+            assert_eq!(dois_in(address), ["10.5555/lamp"], "{address}");
+        }
+        assert_eq!(
+            dois_in("https://press.example/10.5555/a%23%3F%252B?quiet"),
+            ["10.5555/a#?%2b"]
+        );
+        assert!(dois_in("https://press.example/?next=10.5555/private").is_empty());
+    }
+
+    #[test]
+    fn chosen_publisher_paths_must_end_at_one_doi() {
+        for tail in ["/privatepass", "%2Fprivatepass", "/10.5555/other", "?doi=10.5555/other"] {
+            let link = format!("https://press.example/10.5555/lamp{tail}");
+            assert_eq!(parse_asked(&link), None);
+            assert!(dois_in(&link).is_empty());
+        }
+        assert_eq!(public_doi("10.5555/a/b").as_deref(), Some("10.5555/a/b"));
+    }
 
     #[test]
     fn dois_in_running_text_are_found_whole_and_in_order() {

@@ -348,7 +348,11 @@ impl<'a> Batch<'a> {
 /// Check every DOI and ISBN: format and checksum here, then with doi.org and
 /// Crossref when Crossref is switched on. Suggests tidied DOIs and DOIs for
 /// works that have none only on an exact title and year match.
-pub(crate) fn identifiers(engine: &Engine, request: CheckOnlineRequest, cancel: &Cancellation) -> Answer<Suggestions> {
+pub(crate) fn identifiers(
+    engine: &Engine,
+    request: super::CheckIdentifiersRequest,
+    cancel: &Cancellation,
+) -> Answer<Suggestions> {
     let mut records = records(engine, request.target.clone(), cancel)?;
     let http = online(engine, OnlineService::Crossref, cancel);
     let mut changes = Vec::new();
@@ -356,7 +360,7 @@ pub(crate) fn identifiers(engine: &Engine, request: CheckOnlineRequest, cancel: 
     let batch = if http.is_some() {
         Batch::resume(
             engine.online_permission(cancel)?,
-            "identifiers",
+            if request.search_titles { "titles" } else { "identifiers" },
             &request.target,
             &mut records,
         )
@@ -398,7 +402,9 @@ pub(crate) fn identifiers(engine: &Engine, request: CheckOnlineRequest, cancel: 
         let doi = text(&fields, "DOI").filter(|raw| !raw.trim().is_empty());
         let wants_online = match doi {
             Some(raw) => public_doi(raw).is_some(),
-            None => text(&fields, "title").is_some() && issued_year(fields.get("issued")).is_some(),
+            None => {
+                request.search_titles && text(&fields, "title").is_some() && issued_year(fields.get("issued")).is_some()
+            }
         };
         if http.is_some() && online.is_none() && wants_online {
             not_checked += 1;
@@ -427,7 +433,8 @@ pub(crate) fn identifiers(engine: &Engine, request: CheckOnlineRequest, cancel: 
                 }
             },
             None => {
-                if let Some(http) = online
+                if request.search_titles
+                    && let Some(http) = online
                     && let (Some(title), Some(year)) = (text(&fields, "title"), issued_year(fields.get("issued")))
                 {
                     asked += 1;
@@ -539,7 +546,7 @@ fn fits(author: &Value, family: &str, given: &str) -> bool {
 }
 
 /// Whether `short` is `full` written with initials, or empty.
-fn initials_of(short: &str, full: &str) -> bool {
+pub(crate) fn initials_of(short: &str, full: &str) -> bool {
     let words = |text: &str| -> Vec<String> {
         text.split(|c: char| c.is_whitespace() || c == '.' || c == '-')
             .filter(|word| !word.is_empty())
@@ -593,7 +600,6 @@ pub(crate) fn open_access(
 /// Unpaywall, switched on with its email, and the client to ask it with.
 pub(crate) struct UnpaywallReady {
     http: Http,
-    email: String,
 }
 
 pub(crate) fn unpaywall_ready(engine: &Engine, cancel: &Cancellation) -> Result<UnpaywallReady, EngineError> {
@@ -607,8 +613,7 @@ pub(crate) fn unpaywall_ready(engine: &Engine, cancel: &Cancellation) -> Result<
         return Err(no_email());
     }
     http.require(OnlineService::Unpaywall)?;
-    let email = http.email().ok_or_else(no_email)?.to_owned();
-    Ok(UnpaywallReady { http, email })
+    Ok(UnpaywallReady { http })
 }
 
 /// Where Unpaywall finds a free copy of each DOI, from what it said within
@@ -647,7 +652,7 @@ pub(crate) fn open_access_checks(
             },
             None => {
                 asked += 1;
-                lookup_unpaywall::check(&ready.http, &ready.email, doi)
+                lookup_unpaywall::check(&ready.http, doi)
             }
         };
         checks.push(check);

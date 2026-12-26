@@ -94,13 +94,18 @@ impl Route {
             Self::Trial(..) => To::Service("clinical-trials"),
             Self::FederalRegister(_) => To::Service("federal-register"),
             Self::Pmc(_) => To::Service("pubmed"),
-            Self::Software(package) => To::Host(package.host.into()),
+            Self::Software(package) => {
+                let mut to: Vec<_> = package.hosts.iter().map(|host| To::Host((*host).into())).collect();
+                if package.hosts == super::lookup_zenodo::SOURCE.hosts {
+                    to.extend(doi_sources());
+                }
+                return to;
+            }
             Self::OpenAlex(_) => To::Service("openalex"),
             Self::Wikidata(_) => To::Service("wikidata"),
             Self::Identifier(id) => return asks(id),
             Self::Page(page) => {
-                let url = url::Url::parse(page).ok();
-                To::Host(url.and_then(|url| Some(url.host_str()?.to_owned())).unwrap_or_default())
+                return lookup_websites::hosts(page).into_iter().map(To::Host).collect();
             }
             Self::Here(_) => return Vec::new(),
         }]
@@ -137,14 +142,21 @@ impl Route {
     }
 }
 
-/// What a lookup of `text` sends first, to show before anyone presses. `None` when
-/// nothing leaves: Ibis reads it here, or refuses it.
+/// The full text and destinations behind the button, even if the screen shortens the text.
 pub(crate) fn sent(text: &str) -> Option<String> {
-    Some(leaves(text)?.0)
+    let (query, to) = leaves(text)?;
+    Some(consent(&query, &to))
 }
 
-/// [`sent`], and who gets it.
-fn leaves(text: &str) -> Option<(String, Vec<To>)> {
+pub(crate) fn sent_identifier(id: &Identifier) -> String {
+    consent(&id.value, &asks(id))
+}
+
+fn consent(query: &str, to: &[To]) -> String {
+    json!([query, to]).to_string()
+}
+
+pub(super) fn leaves(text: &str) -> Option<(String, Vec<To>)> {
     let text = outgoing(text);
     // A pasted entry can be long, and this is asked for every screen.
     if text.is_empty() || text.len() > MAX_INPUT || pasted_format(&text).is_some() {
@@ -158,10 +170,15 @@ fn leaves(text: &str) -> Option<(String, Vec<To>)> {
     if crate::service::verification::is_list_of_references(&text) {
         return None;
     }
-    if let Some(reference) = crate::service::verification::sent_for_reference(&text) {
-        let named: Vec<_> = reference.split(", ").filter_map(parse_lookup).collect();
+    if let Some((reference, named)) = crate::service::verification::sent_for_reference(&text) {
         let to = if named.is_empty() {
-            vec![To::Service("crossref"), To::Service("openalex")]
+            super::CATALOGUES
+                .iter()
+                .filter_map(|source| match source.access {
+                    super::Access::Search(service, _) => Some(To::Service(service.id())),
+                    _ => None,
+                })
+                .collect()
         } else {
             named.iter().flat_map(asks).collect()
         };
@@ -172,19 +189,32 @@ fn leaves(text: &str) -> Option<(String, Vec<To>)> {
 }
 
 /// Who gets what a lookup sends.
-enum To {
+#[derive(serde::Serialize)]
+pub(super) enum To {
     /// A service by its name in Settings.
     Service(&'static str),
     Host(String),
 }
 
+fn doi_sources() -> impl Iterator<Item = To> {
+    lookup_crossref::DOI_SOURCES
+        .into_iter()
+        .map(|source| To::Service(source.id))
+}
+
 /// The services that answer for an identifier, in the order they are asked.
 fn asks(id: &Identifier) -> Vec<To> {
+    if let Some(asked) = arxiv_asked(id) {
+        let mut to = vec![To::Service("arxiv")];
+        if arxiv_from_doi(&arxiv_doi(&asked)).as_ref() == Some(&asked) {
+            to.extend(doi_sources());
+        }
+        return to;
+    }
     match id.kind.as_str() {
-        _ if arxiv_asked(id).is_some() => vec![To::Service("arxiv"), To::Service("crossref")],
         "isbn" => vec![To::Service("open-library"), To::Service("crossref")],
         "pmid" => vec![To::Service("pubmed")],
-        _ => vec![To::Service("crossref")],
+        _ => doi_sources().collect(),
     }
 }
 
@@ -234,7 +264,7 @@ fn say_leaving(language: Language, id: &str, query: &str, to: &[To], more: &[(&s
 /// identifier such as a DOI goes at once: asking about it is what they did. A page's
 /// address doesn't, because it can hold more than the page's name.
 pub(crate) fn shows_first(text: &str) -> bool {
-    sent(text).is_some() && !matches!(Route::of(&outgoing(text)), Some(Ok(route)) if !matches!(route, Route::Page(_)))
+    leaves(text).is_some() && !matches!(Route::of(&outgoing(text)), Some(Ok(route)) if !matches!(route, Route::Page(_)))
 }
 
 fn searchable(text: &str) -> Result<(), EngineError> {
@@ -464,7 +494,7 @@ pub(super) fn local_pdf(path: &Path) -> Result<PathBuf, EngineError> {
 fn from_pdf(engine: &Engine, path: &Path, cancel: &Cancellation) -> Result<Value, EngineError> {
     let local = local_pdf_reference(engine, path, cancel)?;
     if let Some(id) = local.lookup {
-        match identified(engine, id, cancel) {
+        match id.read(engine, cancel) {
             Ok(record) => return Ok(record),
             Err(error) if error.code == ErrorCode::Cancelled => return Err(error),
             Err(_) => {}
@@ -478,13 +508,24 @@ pub(crate) fn pdf_identifier(details: &ibis_sources::pdf::PdfDetails) -> Option<
         .doi
         .as_ref()
         .map(|doi| Identifier::new("doi", doi.clone()))
-        .or_else(|| arxiv(details).map(|id| Identifier::new("arxiv", id.clone())))
-        .or_else(|| details.page_doi.as_ref().map(|doi| Identifier::new("doi", doi.clone())))
+        .or_else(|| details.arxiv.as_ref().map(|id| Identifier::new("arxiv", id.clone())))
 }
 
-/// A person confirms what these lead to, so a printed one will do.
-fn arxiv(details: &ibis_sources::pdf::PdfDetails) -> Option<&String> {
-    details.arxiv.as_ref().or(details.page_arxiv.as_ref())
+pub(crate) struct PdfLookup {
+    pub id: Identifier,
+    printed: Option<crate::write::Identity>,
+}
+
+impl PdfLookup {
+    pub(crate) fn read(&self, engine: &Engine, cancel: &Cancellation) -> Result<Value, EngineError> {
+        let record = super::lookup_record(engine, &self.id, cancel)?;
+        if let Some(paper) = &self.printed
+            && !paper.matches(&crate::write::Identity::read(|field| record.get(field), vec![]))
+        {
+            return Err(super::not_found());
+        }
+        Ok(record)
+    }
 }
 
 pub(crate) fn pdf_draft(
@@ -505,7 +546,7 @@ pub(crate) fn pdf_draft(
             &[]
         )))
     });
-    if let Some(arxiv) = details.and_then(arxiv) {
+    if let Some(arxiv) = details.and_then(|d| d.arxiv.as_ref()) {
         fields.insert("type".into(), json!("article"));
         fields.insert("number".into(), json!(format!("arXiv:{arxiv}")));
     }
@@ -517,7 +558,7 @@ pub(crate) struct LocalPdfReference {
     pub existing: Option<Record>,
     /// The existing reference has this very PDF already.
     pub attached: bool,
-    pub lookup: Option<Identifier>,
+    pub lookup: Option<PdfLookup>,
 }
 
 pub(crate) fn local_pdf_reference(
@@ -531,7 +572,6 @@ pub(crate) fn local_pdf_reference(
     let details = reader.details(&path, Arc::new(move || stop.is_cancelled()));
     cancel.check()?;
     let details = details.map_err(|_| pdf_error())?;
-    let id = pdf_identifier(&details);
     let fields = pdf_draft(Some(&details), &path);
     let said = Said::new(Some(&details));
     let hash = std::cell::OnceCell::new();
@@ -559,7 +599,23 @@ pub(crate) fn local_pdf_reference(
     };
     let snapshot = engine.snapshot()?;
     let existing = item.and_then(|item| snapshot.get(&item)?.object.as_record().cloned());
-    let lookup = if existing.is_none() { id } else { None };
+    let lookup = if existing.is_some() {
+        None
+    } else if let Some(id) = pdf_identifier(&details) {
+        Some(PdfLookup { id, printed: None })
+    } else if details.title.is_none() {
+        None
+    } else {
+        // A page can name a cited paper. Compare the PDF's own title, never its file name.
+        let id = details
+            .page_doi
+            .map(|doi| Identifier::new("doi", doi))
+            .or_else(|| details.page_arxiv.map(|number| Identifier::new("arxiv", number)));
+        id.map(|id| PdfLookup {
+            id,
+            printed: Some(said.0),
+        })
+    };
     let record = if let Some(found) = &existing
         && found
             .csl

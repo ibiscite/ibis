@@ -816,6 +816,18 @@ fn prompts_offer_cite_and_check_with_completed_arguments() {
 }
 
 #[test]
+fn check_identifiers_does_not_offer_or_accept_title_searches() {
+    let (dir, engine) = library("drafts.bib", "@book{one,title={drafts/quiet.pdf},year=2025}");
+    let settings = dir.path().join("settings.json");
+    std::fs::write(&settings, r#"{"online_actions":true,"online_services":["crossref"]}"#).unwrap();
+    let engine = engine.with_online_settings(settings);
+    let result = tool(&engine, "check_identifiers", json!({}));
+    assert_eq!(result["structuredContent"]["held_back"], 0, "{result}");
+    let refused = tool(&engine, "check_identifiers", json!({"search_titles":true}));
+    assert_eq!(refused["isError"], true, "{refused}");
+}
+
+#[test]
 fn online_tools_follow_the_engine_switch_and_mcp_cannot_call_user_write_actions() {
     let (dir, engine) = engine();
     let path = dir.path().join("settings.json");

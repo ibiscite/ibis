@@ -173,6 +173,7 @@ struct Evidence<'a> {
     /// The first of them that is a DOI.
     doi: Option<String>,
     author: Option<String>,
+    given: Option<&'a str>,
     coauthors: Vec<String>,
     journal: Option<String>,
     year: Option<u16>,
@@ -936,7 +937,7 @@ impl Engine {
 
 impl Engine {
     /// Find a reference with no usable identifier by its title. Only a work
-    /// with the same title, and the same first author when both name one,
+    /// with the same title, and the same first author when the reference names one,
     /// counts. Year, journal and coauthors can distinguish same-title works.
     fn search_title(
         &self,
@@ -952,7 +953,7 @@ impl Engine {
         let accept = |record: &Value| {
             let found = Metadata::read(|field| record.get(field), None);
             (found.title.as_ref() == Some(&wanted) || found.matches_variant(item))
-                && (item.author.is_none() || found.author.is_none() || found.matches_author(item))
+                && (item.author.is_none() || found.matches_author(item))
         };
         let mut asked = Vec::new();
         // Works that only share a title, such as reposts of a famous paper,
@@ -1306,15 +1307,44 @@ fn asked<'a>(item: &'a Evidence<'_>) -> impl Iterator<Item = &'a Identifier> {
 
 /// What `pasted_reference` can send for `text`: every identifier it may ask about, or
 /// the words of its search. `None` when that isn't a reference or its title may not leave.
-pub(crate) fn sent_for_reference(text: &str) -> Option<String> {
+pub(crate) fn sent_for_reference(text: &str) -> Option<(String, Vec<Identifier>)> {
     let line = one_reference(text)?;
     let item = reference(&line)?;
-    let ids: Vec<_> = asked(&item).map(|id| id.value.as_str()).collect();
-    if !ids.is_empty() {
-        return Some(ids.join(", "));
+    let ids: Vec<_> = asked(&item).cloned().collect();
+    let query = if ids.is_empty() {
+        let title = item.title.filter(|title| online::may_leave(title).is_ok())?;
+        search_words(title, &item)
+    } else {
+        ids.iter().map(|id| id.value.as_str()).collect::<Vec<_>>().join(", ")
+    };
+    Some((query, ids))
+}
+
+/// Details the parser could read beyond the first author, title, journal and year.
+fn matches_details(record: &Value, fields: &serde_json::Map<String, Value>) -> bool {
+    for field in ["volume", "issue", "page"] {
+        if let Some(value) = fields.get(field).and_then(Value::as_str) {
+            let returned = &record[field];
+            if returned
+                .as_str()
+                .map_or_else(|| returned.to_string(), |s| s.replace('–', "-"))
+                != value
+            {
+                return false;
+            }
+        }
     }
-    let title = item.title.filter(|title| online::may_leave(title).is_ok())?;
-    Some(search_words(title, &item))
+    fields["author"].as_array().is_some_and(|authors| {
+        authors.iter().enumerate().skip(1).all(|(at, name)| {
+            let other = &record["author"][at];
+            normalize(name["family"].as_str().unwrap_or_default())
+                == normalize(other["family"].as_str().unwrap_or_default())
+                && online::initials_of(
+                    name["given"].as_str().unwrap_or_default(),
+                    other["given"].as_str().unwrap_or_default(),
+                )
+        })
+    })
 }
 
 /// The work one pasted reference names, as a record to review before
@@ -1330,22 +1360,30 @@ pub(crate) fn pasted_reference(
     let line = one_reference(text)?;
     let item = reference(&line)?;
     let not_found = || EngineError::because(ErrorCode::NotFound, ErrorReason::OnlineNotFound);
-    let disagrees = |problems: &[VerificationProblem]| {
-        problems.iter().any(|problem| {
-            matches!(
-                problem,
-                VerificationProblem::TitleMismatch | VerificationProblem::AuthorMismatch
-            )
-        })
+    let written = written_record(&line);
+    let fits = |record: &Value| {
+        let found = Metadata::read(|field| record.get(field), None);
+        found.matches_title(&item)
+            && found.matches_author(&item)
+            && item.year == found.year
+            && item
+                .journal
+                .as_ref()
+                .is_none_or(|journal| Some(journal) == found.journal.as_ref())
+            && item.coauthors.iter().all(|name| found.coauthors.contains(name))
+            && item.given.is_none_or(|given| {
+                online::initials_of(given, record["author"][0]["given"].as_str().unwrap_or_default())
+            })
+            && written.as_ref().is_none_or(|fields| matches_details(record, fields))
     };
     Some((|| {
         let mut missing = None;
         for id in asked(&item) {
             let error = match online::lookup_record(engine, id, cancel) {
                 Ok(record) => {
-                    let doi = record["DOI"].as_str().and_then(public_doi);
-                    // A DOI on someone else's work is a typo; saving that work would be wrong.
-                    if !disagrees(&Metadata::read(|field| record.get(field), doi).problems(&item)) {
+                    if fits(&record)
+                        && (id.kind != "doi" || record["DOI"].as_str().and_then(public_doi).as_ref() == Some(&id.value))
+                    {
                         return Ok(record);
                     }
                     not_found()
@@ -1375,23 +1413,22 @@ pub(crate) fn pasted_reference(
                 ErrorReason::OnlineOffline,
             ));
         }
-        let found = found.filter(|_| {
-            result.status == VerificationStatus::FoundOnline
-                && !disagrees(&result.problems)
-                && !result.problems.contains(&VerificationProblem::YearMismatch)
-        });
         let found = found.ok_or_else(not_found)?;
         // The DOI's registry has the fullest record; OpenAlex's own record
         // serves when that registry is off or unreachable, or there is no DOI.
         let from_openalex = result.source == Some(VerificationSource::Openalex);
-        match result.doi {
-            Some(doi) => match online::lookup_record(engine, &Identifier::new("doi", doi), cancel) {
+        let record = match &result.doi {
+            Some(doi) => match online::lookup_record(engine, &Identifier::new("doi", doi.clone()), cancel) {
                 Err(error) if from_openalex && error.code != ErrorCode::Cancelled => Ok(found),
                 looked_up => looked_up,
             },
             None if from_openalex => Ok(found),
             None => Err(not_found()),
+        }?;
+        if !fits(&record) || record["DOI"].as_str().and_then(public_doi) != result.doi {
+            return Err(not_found());
         }
+        Ok(record)
     })())
 }
 
@@ -1662,6 +1699,11 @@ fn reference(text: &str) -> Option<Evidence<'_>> {
         written_year: Some(written_year),
         letter: year_letter(text),
         author: Some(author_name(before)?),
+        given: before
+            .split(',')
+            .nth(1)
+            .map(str::trim)
+            .filter(|name| !name.is_empty() && name.chars().all(|c| c.is_alphabetic() || matches!(c, '.' | ' ' | '-'))),
         coauthors: coauthors(before),
         journal: rest
             .split([',', ';'])
