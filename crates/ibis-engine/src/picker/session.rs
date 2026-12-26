@@ -1772,9 +1772,9 @@ impl PickerSession {
             &snapshot,
             library,
         );
-        // Keep an explicit choice. An automatic selection always follows the first match.
+        // New words select the first match. A reload keeps the row already on screen.
         let same = self.searched.as_ref().is_none_or(|words| *words == found.words);
-        if self.chosen != self.highlight {
+        if !same && self.chosen != self.highlight {
             self.highlight = None;
         }
         // Keep the word groups and their evidence while a page edit repeats the search.
