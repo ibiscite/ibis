@@ -685,7 +685,11 @@ fn text_from_elsewhere_waits_for_a_picker_press_even_for_identifiers() {
     let asked = || std::mem::take(&mut *server.requests.lock().unwrap());
     let look_up = |text: &str| PickerIntent::LookupText { text: text.into() };
     let press = |state: &PickerState| {
-        let lookup = state.screen.actions.iter().find(|action| action.id == PickerActionId::LookupOnline);
+        let lookup = state
+            .screen
+            .actions
+            .iter()
+            .find(|action| action.id == PickerActionId::LookupOnline);
         *lookup.unwrap().intent.clone().unwrap()
     };
 
