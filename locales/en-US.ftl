@@ -1517,6 +1517,15 @@ picker-matched-highlight =
         [one-page] Highlight, p. { $pages }
        *[pages] Highlight, pp. { $pages }
     }
+# Where the sentence shown for a found reference stands. $field is abstract, note, highlight, page or attachment.
+picker-sentence-place =
+    { $field ->
+        [abstract] In the abstract
+        [note] In a note
+        [highlight] Highlight
+        [page] Highlight, p. { $page }
+       *[attachment] In the PDF
+    }
 # The list's heading when it shows recent references; $state is cited or added.
 picker-recent-heading =
     { $state ->

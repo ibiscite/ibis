@@ -407,6 +407,14 @@ picker-matched-highlight =
         [one-page] تمييز، ص. { $pages }
        *[pages] تمييز، ص. { $pages }
     }
+picker-sentence-place =
+    { $field ->
+        [abstract] في الملخص
+        [note] في ملاحظة
+        [highlight] تمييز
+        [page] تمييز، ص. { $page }
+       *[attachment] في ملف PDF
+    }
 picker-recent-heading =
     { $state ->
         [cited] استُشهد به هنا مؤخرًا

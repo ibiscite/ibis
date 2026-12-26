@@ -25,7 +25,7 @@ mod readings;
 mod snapshot;
 pub use content::{HighlightPages, SearchContent, TextAccess};
 use content::{Mark, Marks};
-pub use passage::{Passage, PassageFit, PassagePlace, PassageSearch};
+pub use passage::{Passage, PassageFit, PassagePlace, PassageSearch, Said};
 use query::{ParsedQuery, Sort, TextTerm, Years};
 use snapshot::Entry;
 pub use snapshot::{PastedList, RecordHit, SearchScope, SnapshotIndex};
@@ -2043,6 +2043,67 @@ mod tests {
             for query in ["difference 5", "difference t", "3", "a difference of 4.3 cm"] {
                 assert!(!found(query), "{query}");
             }
+        }
+    }
+
+    #[test]
+    fn a_paper_found_by_what_it_says_gives_the_text_around_the_words() {
+        let mut vale = reference("vale", "Invented atlas", "Vale", 2024);
+        let text = "Two harbours. <i>Pewter</i> gulls nest late for the HIV p53 trial.";
+        vale.csl.insert("abstract".into(), json!(text));
+        let index = build_index(vec![vale]);
+        let id = || ItemRef {
+            library: library_id("t"),
+            key: "vale".into(),
+        };
+        let filler = "An invented line about other harbours. ".repeat(400);
+        let mut content = SearchContent::default();
+        content.add_note(id(), "<p>Ask Marsh about the <b>Tin</b> kettle.</p>");
+        content.add_highlight(id(), "Zinc roofs hum", "", Some("5"), true);
+        content.add_highlight(id(), "Zinc roofs, old and new, sing.", "Use it!", Some("9"), true);
+        // Pages one after the other, with the words of the search far apart, near and side by side.
+        content.add_attachment(id(), &format!("Shallow {filler} ridges"));
+        content.add_attachment(id(), &format!("{filler}In SHÁLLOW water, the ridges form. {filler}"));
+        content.add_attachment(id(), &format!("{filler}Here “shallow\nridges” last."));
+        content.add_attachment(id(), &format!("Cobalt {filler} umbra"));
+        let said = |query: &str| {
+            let options = SearchOptions {
+                content: Some(&content),
+                ..SearchOptions::default()
+            };
+            let query = ParsedQuery::parse(query, &|| false).unwrap();
+            let (hits, _) = index
+                .search_parsed(&query, 10, SearchScope::default(), options, &|| false)
+                .unwrap();
+            assert_eq!(hits.len(), 1);
+            let found = hits.iter().map(|hit| (hit.item.object.id(), &hit.matched[..]));
+            let said = index.said(&query, found, Some(&content), &|| false).remove(0)?;
+            assert!(said.text.len() < 4000, "only what is around the words is read");
+            let piece =
+                |at: &std::ops::Range<usize>| said.text.chars().skip(at.start).take(at.len()).collect::<String>();
+            Some(said.place.found.iter().map(piece).collect::<Vec<_>>().join("+"))
+        };
+        for (query, words) in [
+            ("shallow ridges", Some("shallow\nridges")),
+            // The closest the words are anywhere.
+            ("ridges shallow", Some("shallow+ridges")),
+            ("water shallow", Some("SHÁLLOW+water")),
+            // The author's name is not looked for.
+            ("vale umbra", Some("umbra")),
+            ("pewter gulls", Some("Pewter gulls")),
+            ("tin kettle", Some("Tin kettle")),
+            ("zinc sing", Some("Zinc+sing")),
+            ("zinc use", Some("Zinc+Use")),
+            // Too far apart to be one thought, or in the title.
+            ("cobalt umbra", None),
+            ("atlas", None),
+            // Words that are everywhere say nothing about this paper. A short name does.
+            ("the atlas", None),
+            ("for", None),
+            ("HIV", Some("HIV")),
+            ("atlas p53", Some("p53")),
+        ] {
+            assert_eq!(said(query).as_deref(), words, "{query}");
         }
     }
 

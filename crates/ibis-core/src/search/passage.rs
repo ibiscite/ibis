@@ -5,10 +5,10 @@
 use std::ops::Range;
 
 use super::{
-    MatchField, Query, SearchContent, SnapshotIndex, TextAccess, best_in, is_optional_mark, normalize, occurrences,
-    query::ParsedQuery,
+    MatchField, Query, SearchContent, SnapshotIndex, Term, TextAccess, best_in, in_text, is_cjk_char, is_optional_mark,
+    normalize, occurrences, query::ParsedQuery,
 };
-use crate::contract::ItemRef;
+use crate::{contract::ItemRef, model::reading_text};
 use unicode_normalization::char::is_combining_mark;
 
 /// The words of a search that only the text of a reference's PDF has.
@@ -60,23 +60,157 @@ impl SnapshotIndex {
     ) -> Option<Passage> {
         let parsed = ParsedQuery::parse(search, stop)?;
         let query = Query::compile(&parsed, TextAccess::default(), stop)?;
-        let n = self.entries.binary_search_by(|entry| entry.identity().cmp(item)).ok()?;
-        let (_, document) = content.documents().find(|(id, _)| *id == item)?;
-        let text = document.text(MatchField::Attachment);
+        let n = self.entry_of(item)?;
+        let text = content.document(item)?.text(MatchField::Attachment);
+        let wanted = self.unexplained(&query, n, true, stop)?;
+        // The same test that made the reference a result.
+        let held = |term: &&Term| {
+            term.fields & MatchField::Attachment.bit() != 0
+                && term.chars.len() > 1
+                && starts(term, text).next().is_some()
+        };
+        wanted.iter().all(held).then(|| Passage::new(&parsed, &wanted))?
+    }
+
+    /// For each result that was found by what it says rather than by its title, people or dates,
+    /// the text around those words and what to look for in it. Nothing where the words are too far
+    /// apart to be one thought, or where another field explains them.
+    pub fn said<'a>(
+        &self,
+        parsed: &ParsedQuery<'_>,
+        results: impl IntoIterator<Item = (&'a ItemRef, &'a [MatchField])>,
+        content: Option<&SearchContent>,
+        stop: &dyn Fn() -> bool,
+    ) -> Vec<Option<Said>> {
+        let query = Query::compile(parsed, TextAccess::default(), stop);
+        let said = |(item, matched): (&ItemRef, &[MatchField])| {
+            [
+                MatchField::Highlight,
+                MatchField::Note,
+                MatchField::Abstract,
+                MatchField::Attachment,
+            ]
+            .into_iter()
+            .filter(|field| matched.contains(field))
+            .find_map(|field| self.said_in(field, parsed, query.as_ref()?, item, content, stop))
+        };
+        results.into_iter().map(said).collect()
+    }
+
+    fn said_in(
+        &self,
+        field: MatchField,
+        parsed: &ParsedQuery<'_>,
+        query: &Query,
+        item: &ItemRef,
+        content: Option<&SearchContent>,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<Said> {
+        let n = self.entry_of(item)?;
+        let wanted = self.unexplained(query, n, field != MatchField::Abstract, stop)?;
+        if wanted.iter().any(|term| term.fields & field.bit() == 0) || !wanted.iter().any(|term| telling(term, parsed))
+        {
+            return None;
+        }
+        let passage = Passage::new(parsed, &wanted)?;
+        match field {
+            MatchField::Abstract => {
+                let record = self.snapshot().get(item)?.object.as_record()?;
+                let text = reading_text(record.csl.get("abstract")?.as_str()?);
+                passage.best(field, [(text.as_str(), None)])
+            }
+            MatchField::Highlight => {
+                let marks = &content?.marks_of(item)?.list;
+                let near = marks
+                    .iter()
+                    .filter(|mark| wanted.iter().all(|term| in_text(term, &mark.text)));
+                passage.best(field, near.map(|mark| (mark.read.as_str(), mark.page.as_deref())))
+            }
+            _ => {
+                let text = content?.document(item)?.words(field)?;
+                // The words side by side, else wherever the longest of them is.
+                let folded = text.folded();
+                let anchor = wanted.iter().max_by_key(|term| term.text.len())?;
+                let together = [passage.typed.join(" "), passage.wanted.concat().join(" ")]
+                    .into_iter()
+                    .filter_map(|words| {
+                        let mut found = folded.match_indices(words.as_str()).map(|(at, _)| at);
+                        found.find(|at| starts_word(folded, *at))
+                    });
+                let mut near = together.chain(starts(anchor, folded)).map(|at| text.around(at));
+                let mut last = std::ptr::null();
+                // Words apart in a long text are in many places; the first few that have them all do.
+                let near = std::iter::from_fn(|| {
+                    near.by_ref()
+                        .take_while(|_| !stop())
+                        .find(|text| std::mem::replace(&mut last, text.as_ptr()) != text.as_ptr())
+                });
+                passage.best(field, near.take(PLACES).map(|text| (text, None)))
+            }
+        }
+    }
+
+    fn entry_of(&self, item: &ItemRef) -> Option<usize> {
+        self.entries.binary_search_by(|entry| entry.identity().cmp(item)).ok()
+    }
+
+    /// The terms that no field of record `n` has.
+    fn unexplained<'q>(
+        &self,
+        query: &'q Query,
+        n: usize,
+        abstracts: bool,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<Vec<&'q Term>> {
         let mut wanted = Vec::new();
         for term in &query.terms {
-            if best_in(term, &self.texts, n, true, stop)? != 0 {
-                continue;
+            if best_in(term, &self.texts, n, abstracts, stop)? == 0 {
+                wanted.push(term);
             }
-            // The same test that made the reference a result.
-            let held = term.fields & MatchField::Attachment.bit() != 0
-                && term.chars.len() > 1
-                && occurrences(&term.finder, text.as_bytes()).any(|at| at == 0 || text.as_bytes()[at - 1] == b' ');
-            if !held {
-                return None;
-            }
-            wanted.push(term.text.as_str());
         }
+        Some(wanted)
+    }
+}
+
+/// Whether finding `term` says something about a paper. "the" and "for" are in most of them; a
+/// short name written as one, "HIV" or "p53", is not.
+fn telling(term: &Term, parsed: &ParsedQuery<'_>) -> bool {
+    let name = |text: &str| text.contains(|c: char| c.is_numeric()) || !text.contains(char::is_lowercase);
+    term.chars.len() > 3
+        || term.chars.iter().copied().any(is_cjk_char)
+        || parsed
+            .words
+            .iter()
+            .any(|word| normalize(&word.text) == *term.text && name(&word.text))
+}
+
+/// How many places of a long text are read for the words of a search.
+const PLACES: usize = 24;
+
+fn starts_word(text: &str, at: usize) -> bool {
+    at == 0 || text.as_bytes()[at - 1] == b' '
+}
+
+/// Where words of `text` begin with `term`.
+fn starts<'a>(term: &'a Term, text: &'a str) -> impl Iterator<Item = usize> + 'a {
+    occurrences(&term.finder, text.as_bytes()).filter(|at| starts_word(text, *at))
+}
+
+/// Text that has the words of a search, and where in it they are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Said {
+    pub field: MatchField,
+    /// The page of a highlight, as the PDF or the person numbers it.
+    pub page: Option<String>,
+    pub text: String,
+    pub place: PassagePlace,
+    /// See [`Passage::mentions`].
+    pub mentions: Vec<Range<usize>>,
+}
+
+impl Passage {
+    fn new(parsed: &ParsedQuery<'_>, wanted: &[&Term]) -> Option<Self> {
+        let wanted: Vec<_> = wanted.iter().map(|term| term.text.as_str()).collect();
         let split = |text: &str| text.split(' ').map(String::from).collect::<Vec<_>>();
         let mut typed = Vec::new();
         let mut ordered = Vec::new();
@@ -96,7 +230,30 @@ impl SnapshotIndex {
                 ordered.extend(piece.filter(|piece| !ordered.contains(piece)));
             }
         }
-        (!ordered.is_empty()).then_some(Passage { typed, wanted: ordered })
+        (!ordered.is_empty()).then_some(Self { typed, wanted: ordered })
+    }
+
+    /// The first text that answers the search best.
+    fn best<'t>(&self, field: MatchField, texts: impl IntoIterator<Item = (&'t str, Option<&'t str>)>) -> Option<Said> {
+        let mut best: Option<(&str, Option<&str>, PassagePlace)> = None;
+        for (text, page) in texts {
+            let Some(place) = self.place(text) else { continue };
+            if best.as_ref().is_none_or(|(_, _, best)| place.beats(best)) {
+                let typed = place.fit == PassageFit::Typed || self.wanted.len() == 1;
+                best = Some((text, page, place));
+                if typed {
+                    break;
+                }
+            }
+        }
+        let (text, page, place) = best?;
+        Some(Said {
+            field,
+            page: page.map(str::to_owned),
+            mentions: self.mentions(text),
+            text: text.into(),
+            place,
+        })
     }
 }
 

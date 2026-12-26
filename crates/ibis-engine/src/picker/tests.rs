@@ -1002,6 +1002,30 @@ fn search_explains_unexpected_matches_without_labelling_ordinary_rows() {
         reasons("peregrinations", Language::English),
         ["Matched in the abstract"]
     );
+    let said = |query| {
+        let row = find(&engine, query, &[], Language::English)
+            .sections
+            .remove(0)
+            .rows
+            .remove(0);
+        let words = row.sentence.map_or(Vec::new(), |sentence| sentence.words);
+        words
+            .into_iter()
+            .map(|words| (words.text, words.found))
+            .collect::<Vec<_>>()
+    };
+    let words = |text: &str, found| (text.to_owned(), found);
+    assert_eq!(
+        said("peregrin"),
+        [
+            words("A fictional catalogue of ", false),
+            words("peregrinations", true),
+            words(".", false)
+        ]
+    );
+    for query in ["lanterns", "pernoctation", "lantrns"] {
+        assert_eq!(said(query), [], "{query}: the title leads");
+    }
     assert_eq!(reasons("lantrns", Language::English), ["Spelling match"]);
     assert_eq!(
         reasons("pernoctation unobtainium", Language::English),
@@ -5550,7 +5574,8 @@ fn a_search_before_the_words_in_pdfs_runs_again_with_them() {
         let folder = data.join("storage/PDFILE01");
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("invented.pdf"), b"%PDF-1.7\n").unwrap();
-        std::fs::write(folder.join(".zotero-ft-cache"), "Marbled gannets").unwrap();
+        let text = "Two harbours. Marbled gannets nest late. An end.";
+        std::fs::write(folder.join(".zotero-ft-cache"), text).unwrap();
         let open = json!({"action":"open-zotero","profile":"Invented library"});
         engine
             .dispatch(crate::Method::Libraries, &open, &Cancellation::default())
@@ -5588,7 +5613,18 @@ fn a_search_before_the_words_in_pdfs_runs_again_with_them() {
         }
         if !used {
             let state = late.first().unwrap_or(&typed);
-            assert_eq!(state.screen.sections[0].rows.len(), 1, "{query}");
+            let [row] = &state.screen.sections[0].rows[..] else {
+                panic!("{query}")
+            };
+            if query == "marbled gannets" {
+                let sentence = row.sentence.as_ref().unwrap();
+                let words = sentence.words.iter().map(|words| (words.text.as_str(), words.found));
+                assert_eq!(
+                    words.collect::<Vec<_>>(),
+                    [("Marbled gannets", true), (" nest late.", false)]
+                );
+                assert_eq!(sentence.place, "In the PDF");
+            }
         }
     }
 }

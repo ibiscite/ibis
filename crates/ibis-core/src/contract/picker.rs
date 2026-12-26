@@ -1,6 +1,7 @@
 //! What the native picker and the engine say to each other.
 //! Shells decode these replies and send these requests; the engine answers
 //! them. Each type reads back what it writes.
+use super::preview::PreviewWords;
 use super::settings::{Appearance, Density, OpeningPlacement, PickerSize, SearchIcon, TextSize, ZoteroPresence};
 use super::{CitationForm, DisplayTree, Fingerprint, ItemRef, Language, LibraryKind, Locator, LocatorTerm};
 use crate::destination::{AppPaste, CopyReason, FormatFrom, FormatKind};
@@ -504,12 +505,24 @@ pub struct PickerRow {
     pub bylines: Vec<String>,
     /// Localized explanations of the current query match, most important first.
     pub match_reasons: Vec<String>,
+    /// Given when the reference was found by what it says: it leads the row, and its place stands
+    /// where the match reasons would.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sentence: Option<PickerSentence>,
     /// The screen action represented by this row when searching commands.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub command: Option<PickerActionId>,
     /// What the last recent online check found that needs a look before citing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flag: Option<PickerRowFlag>,
+}
+
+/// The sentence that has the typed words.
+#[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerSentence {
+    pub words: Vec<PreviewWords>,
+    /// Where it stands, such as "Highlight, p. 12".
+    pub place: String,
 }
 
 /// One reason to check a reference: the card shown while its row is selected.

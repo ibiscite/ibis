@@ -818,6 +818,7 @@ pub(crate) fn row(item: &SnapshotObject, language: Language, details: RowDetails
         full_byline,
         bylines,
         match_reasons: Vec::new(),
+        sentence: None,
         command: None,
         flag: None,
     })
@@ -841,11 +842,28 @@ fn search_row(
         hidden,
         language,
     );
+    row.sentence = hit.said.as_ref().map(|said| sentence(said, language));
     if let LibraryObject::Record(record) = &hit.item.object {
         let retracted = zotero.is_some_and(|zotero| zotero.retracted(&record.id));
         row.flag = flag(status, record, retracted, language).map(|(flag, _)| flag);
     }
     Some(row)
+}
+
+fn sentence(said: &ibis_core::search::Said, language: Language) -> PickerSentence {
+    use ibis_core::search::MatchField;
+    let field = match (said.field, &said.page) {
+        (MatchField::Highlight, Some(_)) => "page",
+        (MatchField::Highlight, None) => "highlight",
+        (MatchField::Note, _) => "note",
+        (MatchField::Abstract, _) => "abstract",
+        _ => "attachment",
+    };
+    let args = [("field", field), ("page", said.page.as_deref().unwrap_or(""))];
+    PickerSentence {
+        words: crate::preview::said(said),
+        place: crate::catalogue::say(language, "picker-sentence-place", &args),
+    }
 }
 
 /// The flag the last recent online check puts on `record`, and the page its
@@ -1205,6 +1223,7 @@ pub(crate) fn search(
                 sort,
                 context,
                 only,
+                sentences: true,
                 ..Default::default()
             },
         )

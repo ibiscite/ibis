@@ -1120,6 +1120,14 @@ picker-matched-highlight =
         [one-page] Subrayado, p. { $pages }
        *[pages] Subrayado, pp. { $pages }
     }
+picker-sentence-place =
+    { $field ->
+        [abstract] En el resumen
+        [note] En una nota
+        [highlight] Subrayado
+        [page] Subrayado, p. { $page }
+       *[attachment] En el PDF
+    }
 # The list's heading when it shows recent references; $state is cited or added.
 picker-recent-heading =
     { $state ->

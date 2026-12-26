@@ -355,6 +355,14 @@ picker-matched-highlight =
         [one-page] 高亮，第 { $pages } 页
        *[pages] 高亮，第 { $pages } 页
     }
+picker-sentence-place =
+    { $field ->
+        [abstract] 摘要中
+        [note] 笔记中
+        [highlight] 高亮
+        [page] 高亮，第 { $page } 页
+       *[attachment] PDF 中
+    }
 picker-recent-heading =
     { $state ->
         [cited] 最近在此引用
