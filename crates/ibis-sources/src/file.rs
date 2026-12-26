@@ -809,17 +809,27 @@ pub fn attachment_file(
 /// [`attachment_file`] for every attachment of each of `parents`, reading
 /// the library file once: for each parent, in order, its attachments' keys
 /// and where each is, or why it is refused.
-#[allow(
-    clippy::type_complexity,
-    reason = "One answer per attachment, each with its own refusal."
-)]
 pub fn attachment_files(
     path: &Path,
     parents: &[(&ibis_core::contract::ItemRef, &Fingerprint)],
     outside_library: bool,
     cancelled: &dyn Fn() -> bool,
-) -> Result<Vec<Vec<(String, Result<Option<PathBuf>, SourceError>)>>, SourceError> {
-    let (source, library, objects, located) = located(path, cancelled)?;
+) -> Result<Vec<AttachmentFiles>, SourceError> {
+    attachment_files_named(path, parents, outside_library, cancelled, |_, _, _| {})
+}
+
+type AttachmentFiles = Vec<(String, Result<Option<PathBuf>, SourceError>)>;
+
+/// Also tell the local review the parent, key and leaf name, even if the
+/// attachment cannot be opened. Names never stand in for a resolved path.
+pub fn attachment_files_named(
+    path: &Path,
+    parents: &[(&ibis_core::contract::ItemRef, &Fingerprint)],
+    outside_library: bool,
+    cancelled: &dyn Fn() -> bool,
+    named: impl FnMut(&ibis_core::contract::ItemRef, &str, &str),
+) -> Result<Vec<AttachmentFiles>, SourceError> {
+    let (source, library, objects, located) = located(path, cancelled, named)?;
     if parents.iter().any(|(parent, _)| library != parent.library) {
         return Err(SourceError::Changing);
     }
@@ -857,6 +867,7 @@ pub fn attachment_files(
 fn located(
     path: &Path,
     cancelled: &dyn Fn() -> bool,
+    named: impl FnMut(&ibis_core::contract::ItemRef, &str, &str),
 ) -> Result<
     (
         PathBuf,
@@ -877,7 +888,7 @@ fn located(
     let mut objects: Vec<_> = records.map(LibraryObject::Record).collect();
     let mut located = HashMap::<_, Vec<_>>::new();
     let files = parsed.attachments.into_iter().chain(parsed.repeat_files).collect();
-    for (index, location) in attachments::append(files, &mut objects, &mut Vec::new()) {
+    for (index, location) in attachments::append_named(files, &mut objects, &mut Vec::new(), named) {
         if let LibraryObject::Attachment(attachment) = &objects[index]
             && let Some(parent) = &attachment.parent
         {
@@ -902,7 +913,7 @@ pub fn attachment_parents(
     outside_library: bool,
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<(ibis_core::contract::ItemRef, Fingerprint)>, SourceError> {
-    let (source, _, objects, located) = located(path, cancelled)?;
+    let (source, _, objects, located) = located(path, cancelled, |_, _, _| {})?;
     let base = source.parent().ok_or(SourceError::Unavailable)?;
     let real = |path: PathBuf| io::bounded(move || canonical_attachment_path(&path).map_err(file_io_error));
     let (wanted, wanted_name) = (real(file.to_path_buf())?, file_name(file));
