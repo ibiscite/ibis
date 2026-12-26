@@ -15,7 +15,7 @@ use crate::service::{
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
     HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, PlacementRequest, PlacementResult,
     ProjectResult, QuoteResult, ReadResult, ReferenceSetRequest, ReferenceSetResult, Reply, SearchResult, ShareResult,
-    Shown, StylesResult, ZoteroLinkResult, answers, parameters,
+    Shown, StylesResult, TypedRequest, TypedResult, ZoteroLinkResult, answers, parameters,
 };
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::events::{ChangeSnapshot, Subscribe};
@@ -872,6 +872,17 @@ rows! {
             deadline: Read,
             answer: answers::clues,
             reply: Reply::Clues,
+            needs: Records,
+            network: Offline,
+            palette: [],
+            facts: [ReadsApp, Repeatable, WordPane],
+        }
+        /// The author-and-year citations a document has as plain text, each settled by the document's own reference list.
+        Typed "typed-citations": TypedRequest => TypedResult {
+            action: Typed,
+            deadline: Read,
+            answer: answers::typed,
+            reply: Reply::Typed,
             needs: Records,
             network: Offline,
             palette: [],

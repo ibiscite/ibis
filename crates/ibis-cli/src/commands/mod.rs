@@ -61,6 +61,7 @@ pub(super) fn declare(method: Method, subcommand: Command) -> Option<Command> {
         | Method::Fields
         | Method::Placement
         | Method::Clues
+        | Method::Typed
         | Method::Choices
         | Method::ExportBib
         | Method::RetractionCheck
@@ -104,7 +105,7 @@ pub(super) fn declare(method: Method, subcommand: Command) -> Option<Command> {
 pub(super) fn run<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let args = run.args;
     match run.method {
-        Method::Records | Method::Fields | Method::Placement | Method::Clues | Method::Choices => {
+        Method::Records | Method::Fields | Method::Placement | Method::Clues | Method::Typed | Method::Choices => {
             Err(EngineError::new(ErrorCode::Usage).into())
         }
         Method::Libraries => Ok(Step::Ask(json!({"action":"list"}))),

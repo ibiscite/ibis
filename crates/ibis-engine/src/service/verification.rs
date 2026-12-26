@@ -1,6 +1,7 @@
 //! Resolve evidence in pasted citations without turning it into library
 //! records, and find the one work a single pasted reference names.
 mod cases;
+pub(crate) mod typed;
 use super::{Cancellation, DispatchResult, Engine, health};
 use crate::online::{self, RetractionStatus, UpdateKind, WorkUpdate};
 use ibis_core::contract::settings::OnlineService;

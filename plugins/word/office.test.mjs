@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { promisify } from "node:util";
-import { call, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, fields, findClues, run, survey, unlink, workKey } from "./client.mjs";
+import { call, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, fields, findClues, findTyped, repairTyped, run, survey, unlink, workKey } from "./client.mjs";
 import { served } from "./served.mjs";
 import { document as wordDocument, otherManagers, spaceAfter, textDocument } from "./office.mjs";
 import { reviewCitations } from "./session.mjs";
@@ -310,6 +310,51 @@ function storyBody(story) {
   };
 }
 
+// The paragraphs of a main text typed with `word.paragraph`, each with what it holds now.
+function lines(story) {
+  const all = [...new Set(story.map(({ line }) => line))];
+  return all.map((line) => {
+    const parts = () => story.filter((item) => item.line === line);
+    const text = (part) => part.result?.text ?? part.text;
+    return {
+      load() {},
+      styleBuiltIn: "Normal",
+      get text() { return parts().map(text).join(""); },
+      search: (words, options) => {
+        assert.deepEqual(options, { matchCase: true });
+        return { load() {}, items: parts().flatMap((part) => found(part, text(part), words.replaceAll("^^", "^"))) };
+      },
+    };
+  });
+}
+
+function found(part, text, words) {
+  const ranges = [];
+  for (let from = text.indexOf(words); from >= 0; from = text.indexOf(words, from + words.length)) {
+    ranges.push({
+      ...here(), load() {}, text: words, owner: part, compareLocationWith: (other) => relation(part.story, part, other.owner),
+      // The field takes these words' place, and the text around them stays.
+      insertOoxml(xml, where) {
+        assert.equal(where, "Replace");
+        const { story, line } = part;
+        const field = Object.assign(made(story, xml), { line });
+        // Another field may have split this text since it was read.
+        const place = (part.from ?? 0) + from;
+        const target = story.find((item) => item === part || (item.line === line && item.piece?.(place)));
+        const start = place - (target.from ?? 0);
+        const piece = (value, begin) => value && Object.assign(new TextRange(story, value), {
+          line, from: begin, piece: (place) => place >= begin && place < begin + value.length,
+        });
+        const pieces = [piece(target.text.slice(0, start), target.from ?? 0), field,
+          piece(target.text.slice(start + words.length), place + words.length)].filter(Boolean);
+        story.splice(story.indexOf(target), 1, ...pieces);
+        return inserted(field);
+      },
+    });
+  }
+  return ranges;
+}
+
 class Word {
   constructor() {
     this.main = [];
@@ -343,6 +388,7 @@ class Word {
           paragraphs: {
             load() {},
             get items() {
+              if (word.main.some(({ line }) => line)) return lines(word.main);
               return [{ styleBuiltIn: "Normal" }, ...word.main.filter((item) => item.heading).map((item) => ({
                 styleBuiltIn: `Heading${item.heading}`,
                 text: item.text,
@@ -440,6 +486,10 @@ class Word {
   }
   type(text) {
     return this.place(new TextRange(this.main, text, (index) => this.noteAt(index)));
+  }
+  /** A paragraph with more than one thing in it. */
+  paragraph(text) {
+    return Object.assign(this.type(text), { line: {} });
   }
   heading(text, level) {
     return this.place({ text, heading: level });
@@ -613,6 +663,114 @@ test("Update Citation applies every edited page together and leaves them alone w
   const [saved] = await citations(doc);
   assert.deepEqual(saved.items.map(({ locator }) => locator), ["3", "8"]);
   assert.match(saved.text, /Fen.*p\. 3.*Vale.*p\. 8/);
+});
+
+const TYPED = `@article{fen2021, author = {Fen, Tavi}, title = {Invented harbours}, journal = {Journal of Invented Places}, year = {2021}}
+@article{vale2019, author = {Vale, Mira and Ito, Kei}, title = {Estuary lanterns}, journal = {Journal of Invented Places}, year = {2019}}
+@article{moss2020x, author = {Moss, Tern}, title = {Invented mirrors}, journal = {Journal of Invented Places}, year = {2020}}
+@article{moss2020y, author = {Moss, Tern}, title = {Invented lanterns}, journal = {Journal of Invented Places}, year = {2020}}
+@article{orr2016, author = {Orr, Lin and Dale, Ana}, title = {River walls}, journal = {Journal of Invented Places}, year = {2016}}
+`;
+const TYPED_LIST = [
+  "References",
+  "Fen, T. (2021). Invented harbours. Journal of Invented Places.",
+  "Harrow, J. (2018). A paper nobody has. Journal of Invented Places.",
+  "Moss, T. (2020a). Invented lanterns. Journal of Invented Places.",
+  "Moss, T. (2020b). Invented mirrors. Journal of Invented Places.",
+  "Orr, L., & Dale, A. (2016). River walls. Journal of Invented Places.",
+  "Vale, M., & Ito, K. (2019). Estuary lanterns. Journal of Invented Places.",
+];
+
+/** A document whose citations are only text, with a library that has all but Harrow. */
+async function typedDocument(t, body) {
+  const file = join(folder, "typed.bib");
+  await writeFile(file, TYPED);
+  const typed = served(executable, ["--file", file]);
+  t.after(() => typed.close());
+  const word = new Word();
+  for (const text of [...body, ...TYPED_LIST]) word.paragraph(text);
+  const doc = document(word.context);
+  const ask = (params) => typed.call("fields", params);
+  const find = () => findTyped(doc, (params) => typed.call("typed-citations", params), ask, "apa");
+  const paragraphs = () => word.context.document.body.paragraphs.items.slice(0, body.length).map(({ text }) => text);
+  return { word, doc, ask, find, paragraphs };
+}
+
+test("Find Citations ticks what the document's own list settles, and Repair writes the same words again", async (t) => {
+  const body = [
+    "Harbours grow (Fen, 2021, p. 4) and shine (see Vale & Ito, 2019; Fen, 2021).",
+    "Fen (2021) counts lamps, and (Moss, 2020a) and (Moss, 2020b) mirrors (Harrow, 2018).",
+    "Walls (Orr et al., 2016) stand (Fen, 2021, p. 4).",
+  ];
+  const { word, doc, ask, find, paragraphs } = await typedDocument(t, body);
+  const { scan, typed } = await find();
+  assert.deepEqual(paragraphs(), body);
+  assert.deepEqual(typed.map(({ text, sure }) => [text, sure]), [
+    ["(Fen, 2021, p. 4)", true], ["(see Vale & Ito, 2019; Fen, 2021)", false],
+    ["Fen (2021)", true], ["(Moss, 2020a)", false], ["(Moss, 2020b)", false], ["(Harrow, 2018)", false],
+    ["(Orr et al., 2016)", false], ["(Fen, 2021, p. 4)", true],
+  ]);
+  // The list settles these two as well, and the style would write other words.
+  assert.deepEqual(typed.filter(({ says }) => says).map(({ says }) => says.replaceAll("\u00a0", " ")),
+    ["(Fen, 2021; see Vale & Ito, 2019)", "(Orr & Dale, 2016)"]);
+
+  const sure = typed.filter((citation) => citation.sure).map((citation) => ({ ...chosen(citation), says: citation.cite }));
+  assert.deepEqual(await repairTyped(doc, scan, sure, ask, "apa"), { repaired: 3 });
+  assert.deepEqual(paragraphs().map((text) => text.replaceAll("\u00a0", " ")), body);
+  const live = await citations(doc);
+  assert.deepEqual(live.map(({ text }) => text.replaceAll("\u00a0", " ")), ["(Fen, 2021, p. 4)", "(2021)", "(Fen, 2021, p. 4)"]);
+  assert.deepEqual(live.map(({ items }) => items[0].csl.title), Array(3).fill("Invented harbours"));
+
+  // What is live now is no longer offered, and the rest is found where it is now.
+  const rest = await find();
+  assert.deepEqual(rest.typed.map(({ text, sure }) => [text, sure]), typed.filter(({ sure }) => !sure).map(({ text }) => [text, false]));
+  await assert.rejects(repairTyped(doc, scan, sure, ask, "apa"), { word: "actionTypedChanged" });
+});
+
+test("Find Citations asks only about paragraphs with a year, so a long book fits in one request", async (t) => {
+  const filler = "The shore moves a little every winter. ".repeat(40);
+  const body = [...Array(700).fill(filler), "Harbours grow (Fen, 2021).", filler];
+  const { find } = await typedDocument(t, body);
+  const { typed } = await find();
+  assert.deepEqual(typed.map(({ text, paragraph, sure }) => [text, paragraph, sure]), [["(Fen, 2021)", 700, true]]);
+});
+
+test("a repaired citation has the words its row showed, or nothing is written", async (t) => {
+  const body = ["Glass (Moss, 2020a) and lamps (Moss, 2020b)."];
+  const { doc, ask, find, paragraphs } = await typedDocument(t, body);
+  const { scan, typed: [first, second] } = await find();
+  assert.deepEqual([first, second].map(({ references }) => references[0].candidates[0].title), ["Invented lanterns", "Invented mirrors"]);
+  // One alone needs no letter, so the person sees that first.
+  const one = { ...chosen(second), says: second.cite };
+  const { other } = await repairTyped(doc, scan, [one], ask, "apa");
+  assert.deepEqual([...other], [[second.index, "(Moss, 2020)"]]);
+  assert.deepEqual(paragraphs(), body);
+  // The wrong work for each would swap the letters, so nothing is written.
+  const both = (picks) => [first, second].map((citation) => ({ ...chosen(citation, picks), says: citation.cite }));
+  const swapped = await repairTyped(doc, scan, both([1]), ask, "apa");
+  assert.deepEqual([...swapped.other.values()], ["(Moss, 2020b)", "(Moss, 2020a)"]);
+  assert.deepEqual(paragraphs(), body);
+  assert.deepEqual(await repairTyped(doc, scan, both(), ask, "apa"), { repaired: 2 });
+  assert.deepEqual(paragraphs(), body);
+});
+
+test("Find Citations leaves a style with notes and a changed document alone", async (t) => {
+  const body = ["Harbours grow (Fen, 2021)."];
+  const { word, doc, ask, find } = await typedDocument(t, body);
+  const { scan, typed } = await find();
+  const selected = typed.map((citation) => ({ ...chosen(citation), says: citation.cite }));
+  await assert.rejects(repairTyped(doc, scan, selected, ask, "chicago-notes-bibliography"), { word: "actionTypedNotes" });
+  word.main[0].text = "Harbours may grow (Fen, 2021).";
+  await assert.rejects(repairTyped(doc, scan, selected, ask, "apa"), { word: "actionTypedChanged" });
+  assert.equal(word.texts()[0], "Harbours may grow (Fen, 2021).");
+  // Word finds it less often than the text has it, as in deleted text under Track Changes.
+  const paragraph = word.main[0];
+  Object.defineProperty(paragraph, "text", { get: () => "Harbours grow (Fen, 2021)." });
+  const { body: main } = word.context.document;
+  const { items } = main.paragraphs;
+  items[0].search = () => ({ load() {}, items: [] });
+  Object.defineProperty(main, "paragraphs", { value: { load() {}, items } });
+  assert.deepEqual((await find()).typed.map(({ place, sure }) => [place, sure]), [["lost", false]]);
 });
 
 const apa = (word, command, values) => run(command, { style: "apa", ...values }, document(word.context), ibis);

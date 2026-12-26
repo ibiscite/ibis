@@ -228,6 +228,7 @@ fn summary_reply(
         | Reply::Fields(_)
         | Reply::Placement(_)
         | Reply::Clues(_)
+        | Reply::Typed(_)
         | Reply::Lookup(_)
         | Reply::Added(_)
         | Reply::Undone(_)

@@ -20,6 +20,8 @@ export default {
   "actionProtected": "This document is protected or read-only. Allow editing in Word, then try again.",
   "actionSelection": "Ibis can’t add this here. Click in the main text, then try again.",
   "actionStylePlacement": "Choose a style that keeps citations in the same place, in the text or in notes.",
+  "actionTypedChanged": "The document changed. Find Citations again.",
+  "actionTypedNotes": "This style puts citations in notes. Choose a style with author and year to repair citations in the text.",
   "actionUnknownCommand": "Unknown command: {command}",
   "actionUnknownField": "No such field: {id}",
   "automation": "Writer automation failed ({kind}).",

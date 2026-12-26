@@ -185,6 +185,23 @@ matches and locators. Clear a placeholder's checkbox to skip it, or choose a
 different candidate and check the box to include it. **Cite All** writes
 the checked placeholders in document order and leaves the rest as typed.
 
+### Citations that became plain text
+
+A document can come back from another app or person with its citations as plain
+text: `(Rivera, 2021)` still reads well, but nothing updates it. In
+**Placeholders**, **Find Citations** lists the ones with an author and a year.
+A citation is checked only if the document's own reference list has one work for
+it, your library has that same work, and the style writes the same words again.
+**Repair** makes the checked ones live with one press.
+
+The rest are under **Please look**, with the reason. Two works by one author
+from one year are always there: choose which one is meant, then check the box.
+If the style would write other words, Ibis shows them first and changes nothing
+until you press **Repair** again. What you leave stays as text, and Word's Undo
+takes a repair back. The old reference list stays as text too.
+
+This reads only the main text, not footnotes, and no numbered citations.
+
 ### PowerPoint and Excel
 
 PowerPoint and Excel have no fields, so the pane there shows only **Cite**

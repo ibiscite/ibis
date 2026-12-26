@@ -52,6 +52,7 @@ pub(crate) mod reading;
 pub(crate) mod verification;
 pub(crate) mod zotero_web;
 pub use ibis_sources::pdf::IndexProgress;
+pub use verification::typed::{TypedRequest, TypedResult};
 pub use verification::{MAX_VERIFY_BYTES, Verification, VerifyRequest};
 mod share;
 mod shorthand;
@@ -352,6 +353,7 @@ pub enum Reply {
     Fields(FieldsResult),
     Placement(PlacementResult),
     Clues(CluesResult),
+    Typed(TypedResult),
     Styles(StylesResult),
     Outputs(crate::outputs::OutputsResult),
     Choices(choices::Choices),

@@ -321,6 +321,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `fields` | — |
 | `placement` | — |
 | `clues` | — |
+| `typed-citations` | — |
 | `styles` | `styles` |
 | `outputs` | — |
 
@@ -1099,6 +1100,26 @@ exact origin printed by the test deployment. It listens only on
 `http://127.0.0.1:37478`. The app answers pairing notices on standard input.
 Closing the pipe ends the server. The connection stays until it is
 disconnected in the sidebar or in Settings.
+
+### Finding citations that are only text
+
+Run `ibis call typed-citations --stdin` or use RPC with a document's
+paragraphs, its reference list included.
+
+```json
+{"paragraphs":["Marshes move (Rivera, 2021, p. 4).","Rivera, A. (2021). Marsh maps. Journal of Invented Places."]}
+```
+
+The reply's `citations` follow the document's order. Each has `paragraph`
+(counted from 0), `text`, `cite` (the part a citation takes the place of: only
+the brackets in `Rivera (2021)`), `nth` (how many times the paragraph has
+`cite` before it) and `references`, one for each part between semicolons. A
+reference has `candidates` like a clue's, and `prefix`, `locator` and
+`suppress_author` where the text gives them. It has a `doubt` unless the
+document's own list and the open library each have one work for that author and
+year, the same one: `unread`, `several`, `not-listed`, `differs` or
+`not-in-library`. Two works by one author from one year are always `several`.
+Only brackets with an author and a year are read, not numbers or notes.
 
 ### Resolving typed citation clues
 

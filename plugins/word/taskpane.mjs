@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { bibliographyEditor, engineCall, TimedOut, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
+import { bibliographyEditor, engineCall, TimedOut, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, findTyped, repairTyped, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
 import { zoomPage, excelSelection, sameItem, stageReference, NothingAdded, cardLead, citationValues, citesCard, copyText, showPickerActions, reviewCitations, watchQuery, paneRequest, resultKey, addsReference, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
@@ -42,6 +42,18 @@ const words = {
   remove: (title) => fill("remove", { title }),
   clueLocator: ({ term, value }) => term === "page" ? fill("printedPage", { page: value }) : `${(words.terms[term] ?? term).toLowerCase()} ${value}`,
   include: (clue) => fill("include", { clue }),
+  typedInclude: (text) => fill("typedInclude", { text }),
+  typedRepair: (count) => fill("typedRepair", { count }),
+  typedSays: (text) => fill("typedSays", { text }),
+  typedOther: (count) => fill("typedOther", { count }),
+  typedRepaired: (count) => fill("typedRepaired", { count }),
+  typedDoubts: {
+    unread: served.typedDoubtUnread,
+    several: served.typedDoubtSeveral,
+    "not-listed": served.typedDoubtNotListed,
+    differs: served.typedDoubtDiffers,
+    "not-in-library": served.typedDoubtNotInLibrary,
+  },
   invalidClue: {
     "empty-reference": served.invalidClueEmptyReference,
     "too-long": served.invalidClueTooLong,
@@ -1728,95 +1740,130 @@ export function mountPane(page, office, word, host, platform) {
 
   function countClues() {
     const count = selectedClues().length;
-    const total = found?.matches.length ?? 0;
+    const total = (found?.typed ?? found?.matches)?.length ?? 0;
     get("clue-count").textContent = total ? words.ready(count, total) : "";
+    citeAll.replaceChildren(found?.typed ? words.typedRepair(count) : words.citeAll);
     citeAll.disabled = !count;
+  }
+
+  // The typed citations the document's own list settles, then those to look at.
+  function typedRows() {
+    const group = (title, list) => list.length ? [element("li", "section-title", title), ...list.map((citation) => {
+      const { index, text, cite, references, place, sure, says = cite } = citation;
+      return clueRow(index, text, { references }, {
+        cite, says, label: words.typedInclude(text), checked: sure, disabled: place !== "text",
+        notes: place === "text"
+          ? [...new Set(references.map(({ doubt }) => doubt).filter(Boolean))].map((doubt) => words.typedDoubts[doubt])
+          : [words.typedLost],
+      });
+    })] : [];
+    return [
+      ...group(words.typedSure, found.typed.filter(({ sure }) => sure)),
+      ...group(words.typedLook, found.typed.filter(({ sure }) => !sure)),
+    ];
   }
 
   function renderClues() {
     choices = [];
-    const rows = (found?.matches ?? []).map((match, index) => {
+    clueList.replaceChildren(...(found?.typed ? typedRows() : (found?.matches ?? []).map((match, index) => {
       const clue = found.scan.clues[index].text;
-      const row = element("li", "clue");
-      const meta = element("span", "row-meta", clue);
-      meta.title = clue;
-      row.append(meta);
-      if (match.outcome === "invalid") {
-        row.append(statusNote(words.invalidClue[match.error]));
-        return row;
-      }
-
-      const picks = match.references.map(() => 0);
-      const include = element("fluent-checkbox");
-      include.setAttribute("aria-label", words.include(clue));
-      include.disabled = !match.references.every(({ candidates }) => candidates.length);
-      include.checked = !include.disabled && match.references.every(({ decided }) => decided);
-      include.addEventListener("change", countClues);
-      choices.push({ index, include, picks, references: match.references });
-
-      const summary = element("label");
-      summary.htmlFor = include.id = `include-${index}`;
-      function showPicks() {
-        summary.replaceChildren(...match.references.map(({ locator, candidates }, at) => {
-          const reference = element("span", "clue-reference");
-          const title = element("span", "row-title clue-title", candidates[picks[at]]
-            ? candidates[picks[at]].title || words.untitled
-            : words.noMatch);
-          reference.append(title);
-          if (locator) reference.append(element("span", "clue-locator", words.clueLocator(locator)));
-          return reference;
-        }));
-      }
-      showPicks();
-      const head = element("div", "match");
-      head.append(include, summary);
-      row.append(head);
-
-      const alternatives = element("div", "alternatives");
-      alternatives.id = `alternatives-${index}`;
-      alternatives.hidden = true;
-      const disclosure = button("subtle", null, () => {
-        alternatives.hidden = !alternatives.hidden;
-        disclosure.setAttribute("aria-expanded", String(!alternatives.hidden));
-        disclosure.setAttribute("aria-label", alternatives.hidden ? words.pick : words.hideMatches);
-        disclosure.querySelector("use").setAttribute("href", alternatives.hidden ? "#icon-chevron-down" : "#icon-chevron-up");
+      return clueRow(index, clue, match, {
+        label: words.include(clue), checked: match.references?.every(({ decided }) => decided),
       });
-      disclosure.setAttribute("icon-only", "");
-      disclosure.setAttribute("size", "small");
-      disclosure.append(icon("chevron-down"));
-      disclosure.setAttribute("aria-label", words.pick);
-      disclosure.title = words.pick;
-      disclosure.setAttribute("aria-expanded", "false");
-      disclosure.setAttribute("aria-controls", alternatives.id);
-      if (match.references.some(({ candidates }) => candidates.length > 1)) {
-        head.append(disclosure);
-        row.append(alternatives);
-      }
-      match.references.forEach(({ query, candidates }, at) => {
-        if (candidates.length < 2) return;
-        if (match.references.length > 1) alternatives.append(element("p", "row-meta", query));
-        const list = element("div", "alternative-list");
-        const buttons = candidates.slice(0, 5).map((candidate, choice) => {
-          const pick = button("subtle", null, () => {
-            buttons[picks[at]].setAttribute("aria-pressed", "false");
-            picks[at] = choice;
-            pick.setAttribute("aria-pressed", "true");
-            showPicks();
-          });
-          pick.setAttribute("aria-pressed", String(choice === 0));
-          pick.className = "list-button";
-          const copy = element("span", "row-copy");
-          recordRow(copy, candidate);
-          pick.append(copy);
-          return pick;
-        });
-        list.append(...buttons);
-        alternatives.append(list);
-      });
-      return row;
-    });
-    clueList.replaceChildren(...rows);
+    })));
     countClues();
+  }
+
+  function clueRow(index, clue, match, { label, checked, disabled = false, notes = [], cite, says }) {
+    const row = element("li", "clue");
+    const meta = element("span", "row-meta", clue);
+    meta.title = clue;
+    row.append(meta);
+    if (match.outcome === "invalid") {
+      row.append(statusNote(words.invalidClue[match.error]));
+      return row;
+    }
+
+    const picks = match.references.map(() => 0);
+    const include = element("fluent-checkbox");
+    include.setAttribute("aria-label", label);
+    // The checkbox forgets a property set before it is in the page.
+    const off = disabled || !match.references.every(({ candidates }) => candidates.length);
+    include.toggleAttribute("disabled", off);
+    include.checked = !off && checked;
+    include.addEventListener("change", countClues);
+    // A typed citation is written only with the words its row shows.
+    const other = element("p", "clue-says");
+    const choice = { index, include, picks, references: match.references, says, show(text) {
+      choice.says = text;
+      other.hidden = text === cite;
+      other.textContent = other.hidden ? "" : words.typedSays(text);
+    } };
+    choice.show(says);
+    choices.push(choice);
+
+    const summary = element("label");
+    summary.htmlFor = include.id = `include-${index}`;
+    function showPicks() {
+      summary.replaceChildren(...match.references.map(({ locator, candidates }, at) => {
+        const reference = element("span", "clue-reference");
+        const title = element("span", "row-title clue-title", candidates[picks[at]]
+          ? candidates[picks[at]].title || words.untitled
+          : words.noMatch);
+        reference.append(title);
+        if (locator) reference.append(element("span", "clue-locator", words.clueLocator(locator)));
+        return reference;
+      }));
+    }
+    showPicks();
+    const head = element("div", "match");
+    head.append(include, summary);
+    row.append(head);
+
+    const alternatives = element("div", "alternatives");
+    alternatives.id = `alternatives-${index}`;
+    alternatives.hidden = true;
+    const disclosure = button("subtle", null, () => {
+      alternatives.hidden = !alternatives.hidden;
+      disclosure.setAttribute("aria-expanded", String(!alternatives.hidden));
+      disclosure.setAttribute("aria-label", alternatives.hidden ? words.pick : words.hideMatches);
+      disclosure.querySelector("use").setAttribute("href", alternatives.hidden ? "#icon-chevron-down" : "#icon-chevron-up");
+    });
+    disclosure.setAttribute("icon-only", "");
+    disclosure.setAttribute("size", "small");
+    disclosure.append(icon("chevron-down"));
+    disclosure.setAttribute("aria-label", words.pick);
+    disclosure.title = words.pick;
+    disclosure.setAttribute("aria-expanded", "false");
+    disclosure.setAttribute("aria-controls", alternatives.id);
+    if (match.references.some(({ candidates }) => candidates.length > 1)) {
+      head.append(disclosure);
+      row.append(alternatives);
+    }
+    match.references.forEach(({ query, candidates }, at) => {
+      if (candidates.length < 2) return;
+      if (match.references.length > 1) alternatives.append(element("p", "row-meta", query));
+      const list = element("div", "alternative-list");
+      const buttons = candidates.slice(0, 5).map((candidate, nth) => {
+        const pick = button("subtle", null, () => {
+          buttons[picks[at]].setAttribute("aria-pressed", "false");
+          picks[at] = nth;
+          pick.setAttribute("aria-pressed", "true");
+          showPicks();
+          choice.show(cite);
+        });
+        pick.setAttribute("aria-pressed", String(nth === 0));
+        pick.className = "list-button";
+        const copy = element("span", "row-copy");
+        recordRow(copy, candidate);
+        pick.append(copy);
+        return pick;
+      });
+      list.append(...buttons);
+      alternatives.append(list);
+    });
+    row.append(...notes.map((note) => statusNote(note)), other);
+    return row;
   }
 
   const find = get("find");
@@ -1828,7 +1875,35 @@ export function mountPane(page, office, word, host, platform) {
     // The list and its count say what was found.
     if (!found.matches.length) tell(words.noClues);
   }));
+  const findTypedButton = get("find-typed");
+  const scanTyped = () => withWord((doc) => findTyped(doc, (params) => rpc("typed-citations", params), fields, newStyle()));
+  findTypedButton.addEventListener("click", () => void perform(findTypedButton, async () => {
+    found = undefined;
+    renderClues();
+    found = await scanTyped();
+    renderClues();
+    if (!found.typed.length) tell(words.typedNone);
+  }));
+  async function repair() {
+    const picked = selectedClues();
+    if (!picked.length) return;
+    const { other, repaired } = await withWord((doc) => repairTyped(doc, found.scan,
+      picked.map((choice) => ({ ...chosen(choice, choice.picks), says: choice.says })), fields, newStyle()));
+    if (other) {
+      for (const choice of picked) if (other.has(choice.index)) choice.show(other.get(choice.index));
+      tell(words.typedOther(other.size));
+      return;
+    }
+    found = undefined;
+    renderClues();
+    await relist();
+    // What stays text, with its places as they are now.
+    found = await scanTyped();
+    renderClues();
+    tell(words.typedRepaired(repaired), "info");
+  }
   citeAll.addEventListener("click", () => void perform(citeAll, async () => {
+    if (found?.typed) return repair();
     const selected = selectedClues().map(({ index, picks, references }) => ({
       index,
       references: references.map(({ candidates, locator, prefix }, at) => ({

@@ -5,7 +5,7 @@ use super::{
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
     HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, PlacementRequest, PlacementResult,
     ProjectResult, QuoteResult, ReadResult, ReferenceSetRequest, ReferenceSetResult, Reply, SearchResult, ShareResult,
-    Shown, StylesResult, ZoteroLinkResult, error, health, plain_title, plan_placement,
+    Shown, StylesResult, TypedRequest, TypedResult, ZoteroLinkResult, error, health, plain_title, plan_placement,
 };
 use crate::Method;
 use crate::outputs::OutputsResult;
@@ -296,6 +296,10 @@ pub(crate) fn fields(engine: &Engine, request: FieldsRequest, cancel: &Cancellat
 
 pub(crate) fn clues(engine: &Engine, request: CluesRequest, cancel: &Cancellation) -> Answer<CluesResult> {
     catalogue(engine.clues(request, cancel)?, cancel)
+}
+
+pub(crate) fn typed(engine: &Engine, request: TypedRequest, cancel: &Cancellation) -> Answer<TypedResult> {
+    catalogue(engine.typed_citations(&request, cancel)?, cancel)
 }
 
 pub(crate) fn styles(engine: &Engine, request: StylesRequest, cancel: &Cancellation) -> Answer<StylesResult> {
