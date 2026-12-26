@@ -1251,8 +1251,11 @@ pub(crate) fn search(
         let missing = result.list.as_ref().and_then(|list| list.missing.first().cloned());
         PickerSegment {
             complete,
-            // A highlight-only match needs an explicit choice below.
-            proposed: None,
+            // A decisive title can carry its page across a semicolon. A
+            // highlight-only match still needs an explicit choice below.
+            proposed: best
+                .filter(|_| complete && result.list.is_none())
+                .and_then(highlight_page),
             prefix: read.and_then(|read| read.prefix.clone()),
             locator: read
                 .and_then(|read| read.locator.as_ref())
