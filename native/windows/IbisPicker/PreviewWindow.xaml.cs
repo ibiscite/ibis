@@ -106,7 +106,7 @@ public sealed partial class PreviewWindow : Window
         WindowChrome.Extend(this, Chrome, Word("preview-window"));
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1000, 760));
 
-        Button("preview-sidebar", Symbol.List, ToggleSidebar, always: true);
+        var sidebar = Button("preview-sidebar", Symbol.List, ToggleSidebar, always: true);
         backButton = Button("preview-back", Symbol.Back, () => MoveHistory(back, forward));
         forwardButton = Button("preview-forward", Symbol.Forward, () => MoveHistory(forward, back));
         indicator = Button("preview-go-to-page", Symbol.Page, () => _ = GoToPage());
@@ -117,6 +117,11 @@ public sealed partial class PreviewWindow : Window
         cite = Button("preview-cite", Symbol.Add, () => _ = RunAction("cite"));
         print = Button("preview-print", Symbol.Print, () => _ = Print(), secondary: true);
         share = Button("preview-share", Symbol.Share, () => _ = Share());
+        share.DynamicOverflowOrder = 1;
+        backButton.DynamicOverflowOrder = forwardButton.DynamicOverflowOrder = 2;
+        sidebar.DynamicOverflowOrder = indicator.DynamicOverflowOrder = 3;
+        findButton.DynamicOverflowOrder = linkReference.DynamicOverflowOrder = 3;
+        cite.DynamicOverflowOrder = CiteOverflowOrder;
         original = Button("preview-open-original", Symbol.OpenFile, () => _ = RunAction("open"), secondary: true);
         zotero = Button("reader-open-in-zotero", Symbol.Link, () => _ = RunAction("zotero"), secondary: true);
         Button("preview-page-text", Symbol.Page, () => _ = RunAction("read-page"), secondary: true);
@@ -181,6 +186,7 @@ public sealed partial class PreviewWindow : Window
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         loadOperation = operation;
         var token = operation.Token;
+        Notice.IsOpen = false;
         Problem.Text = Word("preview-loading");
         RecoveryActions.Children.Clear();
         try
@@ -389,36 +395,55 @@ public sealed partial class PreviewWindow : Window
         }
     }
 
-    private void SetNotice(string message)
+    private void SetNotice(string message, InfoBarSeverity severity = InfoBarSeverity.Informational, Button? action = null)
     {
+        if (severity != InfoBarSeverity.Error || !Notice.IsOpen)
+            Notice.Content = null;
+        else if (Notice.Message is { Length: > 0 } passage &&
+            (passage == document?.Passage || passage == handoff?.Quote || passage == document?.Anchor.Quote))
+            Notice.Content = new TextBlock { Text = passage, TextWrapping = TextWrapping.Wrap };
         Notice.Message = message;
-        Notice.ActionButton = null;
+        Notice.Severity = severity;
+        Notice.ActionButton = action;
         Notice.IsOpen = true;
     }
 
-    private void ShowProblem(string text, bool retry = false, PreviewWireRecovery? recovery = null)
+    private void ShowProblem(string text, bool retry = false, PreviewWireRecovery? recovery = null,
+        Func<Task>? retryAction = null)
     {
         if (lifetime.IsCancellationRequested)
             return;
-        Problem.Text = text;
-        EmptyState.Visibility = Visibility.Visible;
-        RecoveryActions.Children.Clear();
-        if (retry)
-        {
-            var button = new Button { Content = Word("preview-retry") };
-            button.Click += (_, _) => _ = document is { } ? Navigate(place, jump: false) : Load();
-            RecoveryActions.Children.Add(button);
-        }
+        Button? action = null;
         if (recovery is not null)
         {
-            var button = new Button { Content = recovery.Label };
-            button.Click += async (_, _) =>
+            action = new Button { Content = recovery.Label };
+            action.Click += async (_, _) =>
             {
                 if (!await PickerWindow.LaunchAsync(recovery.Uri))
                     SetNotice(Word("requestFailed"));
             };
-            RecoveryActions.Children.Add(button);
         }
+        Button? again = null;
+        if (retry)
+        {
+            again = new Button { Content = Word("preview-retry") };
+            again.Click += async (_, _) =>
+                await (retryAction?.Invoke() ?? (document is null ? Load() : Navigate(place, jump: false)));
+        }
+        if (page is not null)
+        {
+            SetNotice(text, InfoBarSeverity.Error, action ?? again);
+            FrameworkElementAutomationPeer.CreatePeerForElement(Notice)?.RaiseNotificationEvent(
+                AutomationNotificationKind.Other, AutomationNotificationProcessing.ImportantMostRecent, text, "PreviewProblem");
+            return;
+        }
+        Problem.Text = text;
+        EmptyState.Visibility = Visibility.Visible;
+        RecoveryActions.Children.Clear();
+        if (again is not null)
+            RecoveryActions.Children.Add(again);
+        if (action is not null)
+            RecoveryActions.Children.Add(action);
     }
 
     private void ShowReference(WinPreviewDoc opened)

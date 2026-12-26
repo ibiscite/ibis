@@ -78,6 +78,8 @@ impl<'a> Connection<'a> {
         let degraded = if loading { None } else { self.retained_failure };
         let saved = settings::load(&self.settings);
         let history = self.history();
+        history.picked.library(source);
+        self.session.shown_works = history.picked.clone();
         let recent = history.recent(&self.settings, self.target.as_ref());
         self.session.has_last_citation = history.last(&self.settings).is_some();
         let editor = self.editor.clone();

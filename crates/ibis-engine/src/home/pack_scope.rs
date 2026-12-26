@@ -64,7 +64,9 @@ impl Work {
                 }
                 (items, None)
             }
-            HomePackSource::Document { path } => (Vec::new(), Some(self.standing(&path)?.path.into())),
+            HomePackSource::CheckedDocument { path } | HomePackSource::Document { path } => {
+                (Vec::new(), Some(self.standing(&path)?.path.into()))
+            }
             HomePackSource::Draft { items } | HomePackSource::Selection { items } => {
                 (items.into_iter().map(ItemSelector::Id).collect(), None)
             }

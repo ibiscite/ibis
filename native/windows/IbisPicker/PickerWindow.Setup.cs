@@ -819,6 +819,7 @@ public sealed partial class PickerWindow
 
     private async Task<string?> ApplySettingsChange(PickerEngine client, SettingsChangeRequest request, bool showPicker = false)
     {
+        bool shown = AppWindow.IsVisible;
         try
         {
             ConfirmSettings(await client.SettingsChangeAsync(request, closing.Token));
@@ -832,6 +833,9 @@ public sealed partial class PickerWindow
             SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset or SettingsChangeRequestClearHistory || closing.IsCancellationRequested)
             return null;
 
+        // Escape while the choice was being saved: the library opens, the picker stays away.
+        if (shown && !AppWindow.IsVisible)
+            showPicker = false;
         if (showPicker && !AppWindow.IsVisible)
         {
             ShowPopup(forceForeground: true, openLibrary: false);

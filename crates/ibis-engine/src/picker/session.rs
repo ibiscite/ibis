@@ -96,6 +96,7 @@ pub(super) struct Picked {
 
 #[derive(Default)]
 pub struct PickerSession {
+    pub(crate) shown_works: crate::home::Shown,
     pub(super) announcements: super::announcements::Announcements,
     language: Language,
     opening: PickerOpening,
@@ -313,6 +314,7 @@ impl PickerSession {
         let ready = opening.ready();
         let last_search = std::mem::take(&mut self.last_search);
         *self = Self {
+            shown_works: self.shown_works.clone(),
             wake: self.wake.take(),
             additions: self.additions.take(),
             language,
@@ -1607,6 +1609,16 @@ impl PickerSession {
         Ok(state)
     }
 
+    pub(super) fn waiting_for_zotero(&self) -> bool {
+        self.opening
+            .problem
+            .iter()
+            .chain(self.found.iter().flat_map(|found| &found.status))
+            .any(|status| {
+                status.cause == PickerProblemKind::LibraryRefreshFailed && status.fix == Some(PickerFix::OpenZotero)
+            })
+    }
+
     pub(super) fn set_refresh_problem(&mut self, status: Option<PickerStatus>) {
         if status.is_some()
             || self.opening.problem.as_ref().is_some_and(|problem| {
@@ -2896,6 +2908,10 @@ impl PickerSession {
                 _ => self.notice_generation,
             };
             notice::resolve_action_label(notice, language);
+            // Ask for another screen even if the person leaves the search untouched.
+            if notice.command == Some(PickerActionId::OpenSource) && self.waiting_for_zotero() {
+                notice.remaining_ms = Some(3000);
+            }
         }
         let links = input
             .as_deref()
@@ -3155,6 +3171,12 @@ impl PickerSession {
         let added_label = (added > 1)
             .then(|| crate::catalogue::count_in(language, "picker-native-reference-count", added))
             .flatten();
+        for entry in &entries {
+            self.shown_works.remember(
+                &entry.row.id,
+                crate::service::verification::ConfirmedWork::shown(&entry.row),
+            );
+        }
         let state = PickerState {
             announcement: None,
             revision: self.revision,

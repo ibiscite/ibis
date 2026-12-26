@@ -225,10 +225,21 @@ impl Picker {
         let order_status = gtk::Label::builder().visible(false).build();
         let order_button = gtk::Button::builder().visible(false).css_classes(["flat"]).build();
         order_button.set_action_name(Some("citation.keeporder"));
-        details_header.append(&order_status);
-        details_header.append(&order_button);
         details_header.append(&citation_options);
         details_page.append(&details_header);
+        // On a line of its own, so the citation keeps its width in a narrow picker.
+        let order_line = adw::WrapBox::builder()
+            .child_spacing(design::GAP_RELATED)
+            .margin_start(layout_tokens::PICKER_INSET as i32)
+            .margin_end(layout_tokens::PICKER_INSET as i32)
+            .build();
+        order_line.append(&order_status);
+        order_line.append(&order_button);
+        order_button
+            .bind_property("visible", &order_line, "visible")
+            .sync_create()
+            .build();
+        details_page.append(&order_line);
         let result_stack = gtk::Stack::builder()
             .vexpand(true)
             .vhomogeneous(false)
@@ -242,7 +253,6 @@ impl Picker {
             .width_request(280)
             // Three rows leave room for a notice above the footer.
             .min_content_height(3 * layout_tokens::PICKER_ROW as i32)
-            .can_focus(false)
             .visible(false)
             .build();
         let separator = gtk::Separator::new(gtk::Orientation::Vertical);
