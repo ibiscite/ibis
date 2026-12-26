@@ -107,5 +107,40 @@ class Selection(unittest.TestCase):
         self.assertEqual(verify.apart(["b" * 400, "left: 1", "right: 2"]), ["b" * 300, "left: 1", "right: 2"])
 
 
+class Push(unittest.TestCase):
+    def test_a_private_address_never_reaches_the_public_repository(self):
+        project, fork = "https://github.com/ibiscite/ibis.git", "git@github.com:someone/ibis.git"
+        with tempfile.TemporaryDirectory() as folder:
+            def git(*words, mail="someone@users.noreply.github.com"):
+                who = ["-c", "user.name=Someone", "-c", f"user.email={mail}"]
+                return subprocess.run(["git", *who, *words], cwd=folder, env=clean, check=True,
+                                      capture_output=True, text=True).stdout.strip()
+
+            def push(remote, commit):
+                return subprocess.run(["bash", verify.ROOT / "scripts/hooks/pre-push", "origin", remote], cwd=folder,
+                                      env=clean, input=f"refs/heads/a {commit} refs/heads/a {'0' * 40}\n",
+                                      capture_output=True, text=True)
+
+            clean = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+            git("init", "-q")
+            (Path(folder) / "scripts").mkdir()
+            (Path(folder) / "scripts/dev.sh").write_text("exit 0\n", encoding="utf-8")
+            git("commit", "-q", "--allow-empty", "-m", "first")
+            self.assertEqual(push(project, git("rev-parse", "HEAD")).returncode, 0)
+            git("commit", "-q", "--allow-empty", "-m", "second", mail="someone@example.com")
+            private = git("rev-parse", "HEAD")
+            git("commit", "-q", "--allow-empty", "-m", "third", mail="noreply@anthropic.com")
+            last = git("rev-parse", "HEAD")
+            refused = push(project, last)
+            self.assertEqual(refused.returncode, 1)
+            self.assertIn(private[:7], refused.stderr)
+            self.assertNotIn("example.com", refused.stderr)
+            self.assertEqual(push(fork, last).returncode, 0)
+            self.assertEqual(push(project, "0" * 40).returncode, 0)
+            # What is public already is not refused again.
+            git("update-ref", "refs/remotes/origin/a", private)
+            self.assertEqual(push(project, last).returncode, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

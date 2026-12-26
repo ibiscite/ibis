@@ -44,7 +44,7 @@ pub(crate) use lookup_input::{accepts_text, outgoing, sent, shows_first};
 pub(crate) use lookup_input::{local_pdf_reference, pdf_draft, pdf_identifier};
 pub(crate) use lookup_wayback::archive;
 pub(crate) use place::may_leave;
-use providers::person;
+pub(crate) use providers::person;
 pub(crate) use providers::search_works;
 pub use review::{
     IdentifierIssue, IdentifierProblem, OpenAccessCheck, OpenAccessResult, OpenAccessStatus, SuggestedChange,

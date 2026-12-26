@@ -39,6 +39,7 @@ public sealed partial class PickerWindow
             DefaultButton = screen?.EnterAction == PickerEnterAction.ConfirmAddition
                 ? ContentDialogButton.Primary : ContentDialogButton.None,
         };
+        PickerKeys.AnswerOnlyNewReturn(dialog);
         reviewingAddition = true;
         try
         {

@@ -821,9 +821,22 @@ fn intake_attaches_pdfs_and_undo_takes_them_away() {
     assert!(view.rows.iter().all(|row| row.has_pdf), "{}", page.text());
     let new: BTreeSet<_> = papers.iter().map(|path| std::fs::read(path).unwrap()).collect();
     assert_eq!(kept(), &old | &new);
-    page.take_back();
+    // Undo leaves the PDFs and says where, and the next try names the same ones.
+    let undo = page.all().undo.unwrap();
+    let HomeResult::LibraryChanged { message, .. } = page.change(Undo { change: undo.change }) else {
+        panic!("expected the undo")
+    };
+    assert_eq!(
+        crate::catalogue::unmarked(&message),
+        "Addition undone. 2 PDFs stay in the folder papers."
+    );
     assert_eq!(page.text(), before);
-    assert_eq!(kept(), old);
+    assert_eq!(kept(), &old | &new);
+    let files = || std::fs::read_dir(&beside).unwrap().count();
+    let count = files();
+    let open = page.files(&[&incoming]);
+    page.change(ticked(&open));
+    assert_eq!((page.all().total, files()), (3, count));
     assert!(papers.iter().all(|path| path.exists()));
 }
 
@@ -1329,6 +1342,42 @@ fn intake_offline_keeps_what_was_given_and_reads_a_case_here() {
     let case = page.pasted("Reed v. Marsh, 410 U.S. 113 (1973)");
     assert!(!off(&case.rows[0]), "{}", json!(case.rows));
     assert!(case.rows[0].details.len() > 2, "{}", json!(case.rows));
+}
+
+#[test]
+fn a_pasted_reference_is_read_into_its_parts_and_met_in_the_library() {
+    let page = Page::new("");
+    page.settings(json!({"online_actions":false}));
+    let pasted = "Vale, A., & Fen, B. (2024). Lanterns at dusk. Invented Shore, 7(2), 14–24.";
+    let first = page.pasted(pasted);
+    assert_eq!(first.rows[0].title, "Lanterns at dusk");
+    page.change(SaveIntake {
+        revision: first.revision,
+        picks: vec![0],
+    });
+    let text = page.text();
+    for part in [
+        "{Lanterns at dusk}",
+        "Vale, A. and Fen, B.",
+        "Invented Shore",
+        "{7}",
+        "{2}",
+        "14--24",
+        "2024",
+    ] {
+        assert!(text.contains(part), "{part}: {text}");
+    }
+    let again = page.pasted(pasted);
+    assert!(again.rows[0].state != IntakeState::Selected, "{}", json!(again.rows));
+    // Words that may be a publisher's stay with the rest of the line.
+    // So does all of it when a part has two readings.
+    for unclear in [
+        "Vale, A., & Fen, B. (2023). Lamps by day. Imaginary Press.",
+        "Fen, R. (2020). Why? A history of lamps. Lantern Studies, 12(3), 4–9.",
+        "Vale, A. (2021). Lanterns at noon. Invented Shore, 7(2), 14, 18.",
+    ] {
+        assert_eq!(page.pasted(unclear).rows[0].title, unclear);
+    }
 }
 
 #[test]

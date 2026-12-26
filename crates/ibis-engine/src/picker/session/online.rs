@@ -20,6 +20,8 @@ pub(super) struct Online {
     confirmation: Option<String>,
     /// Text from another app or Add Reference, waiting for Look Up Online.
     waiting: Option<String>,
+    /// What the last screen said a lookup sends, on its card or in its message.
+    pub(super) shown: Option<String>,
     pdf: Option<PathBuf>,
     pdf_lookup: Option<Identifier>,
     review: Option<Review>,
@@ -148,7 +150,22 @@ impl Online {
         self.lookup.is_some()
     }
 
-    pub(super) fn notice(&self, language: Language, offered: &[PickerActionId], card: bool) -> Option<PickerNotice> {
+    /// Whether text waits for Look Up Online.
+    pub(super) fn waits(&self) -> bool {
+        self.waiting.is_some()
+    }
+
+    /// Whether its message is there to dismiss.
+    pub(super) fn notices_something(&self) -> bool {
+        self.confirmation.is_some() || self.waiting.is_some() || self.result.is_some()
+    }
+
+    pub(super) fn notice(
+        &self,
+        language: Language,
+        offered: &[PickerActionId],
+        sends: Option<&str>,
+    ) -> Option<PickerNotice> {
         let (text, command) = if let Some(text) = &self.confirmation {
             (
                 self.pdf_lookup.as_ref().map_or_else(
@@ -165,8 +182,8 @@ impl Online {
                 Some(PickerActionId::EnableOnlineLookup),
             )
         } else if let Some(query) = &self.waiting {
-            // With no match, the card has the same line and button.
-            if card {
+            // It is about this text only, and only while the lookup is offered.
+            if sends != Some(query) {
                 return None;
             }
             (
@@ -530,6 +547,9 @@ impl PickerSession {
         let local = crate::online::local_pdf_reference(engine, &path, &cancel)?;
         let result = crate::online::preview_lookup(engine, local.record, None, None, &cancel)?;
         let existing = local.existing.as_ref().map(|record| record.id.clone());
+        let left_out = (existing.as_ref())
+            .filter(|_| !local.attached)
+            .map(|item| item.library.clone());
         self.online.lookup = Some(Lookup {
             identifier: self.query.trim().to_owned(),
             snapshot: if existing.is_none() {
@@ -545,6 +565,7 @@ impl PickerSession {
             saved: false,
         });
         self.online.pdf = Some(path);
+        self.online.result = left_out.and_then(|library| Some((self.pdf_left_out(engine, &library)?, false)));
         self.online.pdf_lookup = local.lookup;
         if self.online.pdf_lookup.is_some() {
             self.online.confirmation = Some(self.query.trim().to_owned());
@@ -552,6 +573,26 @@ impl PickerSession {
             self.review_addition(engine, &cancel);
         }
         self.search(engine)
+    }
+
+    /// The dropped PDF doesn't join a reference that `library` already has, and
+    /// how to add it there.
+    fn pdf_left_out(&self, engine: &Engine, library: &LibraryId) -> Option<String> {
+        self.online.pdf.as_ref()?;
+        let libraries = engine.libraries().ok()?.libraries;
+        let kind = libraries.into_iter().find(|info| info.id == *library)?.kind;
+        let found = if engine.proposal_path(library).is_some() {
+            "file"
+        } else if kind == LibraryKind::Zotero {
+            "zotero"
+        } else {
+            "other"
+        };
+        Some(crate::catalogue::say(
+            self.language,
+            "picker-online-pdf-held",
+            &[("where", found)],
+        ))
     }
 
     /// Show at once what saving to the library in front would write. Where that
@@ -585,15 +626,15 @@ impl PickerSession {
         if self.practice || !accepts_query(&text) || !crate::online::accepts_text(&text) {
             return Err(crate::online::input());
         }
-        // Asked again with the line on screen, it goes.
-        let shown = self.query.trim() == text.trim()
-            && (self.online.waiting.is_some() || self.offers_lookup_on_card(&self.offered_online(engine)));
+        // Asked again with the line for this very text on screen, it goes.
+        let sends = crate::online::sent(&text);
+        let shown = sends.is_some() && self.online.shown == sends;
         self.online.reset();
         self.leave_palette();
         self.query = text;
         self.search(engine)?;
         if !shown && engine.online_actions_enabled() && crate::online::shows_first(&self.query) {
-            self.online.waiting = crate::online::sent(&self.query);
+            self.online.waiting = sends;
             return Ok(());
         }
         self.run_online(engine, PickerActionId::LookupOnline)
@@ -652,17 +693,25 @@ impl PickerSession {
         match result.data {
             Added::Preview { preview } => self.online.review = Some(Review::new(destination, preview)),
             Added::Existing { record } => {
+                let library = record.id.library.clone();
                 lookup.set_saved_record(engine, *record)?;
                 lookup.existing = true;
+                self.online.result = self.pdf_left_out(engine, &library).map(|text| (text, false));
             }
-            Added::Bibtex { record, undo, .. } => {
+            Added::Bibtex {
+                record,
+                undo,
+                attachment_saved,
+                ..
+            } => {
                 lookup.set_saved_record(engine, *record)?;
                 lookup.saved = true;
                 self.online.undo = Some((undo, lookup.item.clone()));
-                self.online.result = Some((
-                    crate::catalogue::say(self.language, "picker-online-saved-bibtex", &[]),
-                    false,
-                ));
+                let id = match attachment_saved {
+                    Some(true) => "picker-online-saved-bibtex-pdf",
+                    _ => "picker-online-saved-bibtex",
+                };
+                self.online.result = Some((crate::catalogue::say(self.language, id, &[]), false));
             }
             Added::Zotero {
                 item,
@@ -728,6 +777,7 @@ impl PickerSession {
                     Some(_) => None,
                     None => Some(crate::online::lookup_snapshot(&result.data.record)?),
                 };
+                let left_out = (held.as_ref()).and_then(|item| self.pdf_left_out(engine, &item.library));
                 self.online.lookup = Some(Lookup {
                     identifier,
                     record: result.data.record,
@@ -740,7 +790,7 @@ impl PickerSession {
                 });
                 self.review_addition(engine, cancel);
                 self.search(engine)?;
-                (None, false)
+                (left_out, false)
             }
             RetractionCheck => {
                 let result =
@@ -775,7 +825,7 @@ impl PickerSession {
             }
             UndoLookup => {
                 let (undo, item) = self.online.undo.clone().ok_or_else(required)?;
-                engine.call::<methods::UndoLookup>(UndoRequest { undo }, cancel)?;
+                let undone = engine.call::<methods::UndoLookup>(UndoRequest { undo }, cancel)?.data;
                 self.online.undo = None;
                 self.added.retain(|entry| Some(&entry.row.id) != item.as_ref());
                 if let Some(lookup) = &mut self.online.lookup
@@ -787,10 +837,11 @@ impl PickerSession {
                     lookup.snapshot = Some(crate::online::lookup_snapshot(&lookup.record)?);
                 }
                 self.search(engine)?;
-                (
-                    Some(crate::catalogue::say(self.language, "picker-online-undone", &[])),
-                    false,
-                )
+                let mut text = crate::catalogue::say(self.language, "picker-online-undone", &[]);
+                if let Some(stays) = crate::catalogue::pdfs_stay(Some(self.language), undone.pdf.as_slice()) {
+                    text = format!("{text} {stays}");
+                }
+                (Some(text), false)
             }
             SaveCitationKeys => {
                 let keys = std::mem::take(&mut self.keyless);

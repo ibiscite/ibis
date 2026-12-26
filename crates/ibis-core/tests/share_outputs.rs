@@ -334,6 +334,18 @@ fn classic_bibtex_preserves_a_prefix_when_the_suffix_contains_a_comma() {
     assert!(text.contains("  author = {van Synthetic, {, Jr.}, Example},"), "{text}");
 }
 
+/// In braces, LaTeX would print a person called "others".
+#[test]
+fn bibtex_keeps_and_others_as_the_end_of_a_cut_list() {
+    let case = case(
+        "bibtex",
+        json!({"type":"book","title":"Invented atlas","author":[{"family":"Vale","given":"Ada"},{"literal":"others"}]}),
+        Some("atlas"),
+    );
+    let text = syntax::cite(&case.library, &case.request).unwrap().text;
+    assert!(text.contains("  author = {Vale, Ada and others},"), "{text}");
+}
+
 #[test]
 fn bibtex_keeps_single_names_whole_without_commas() {
     let case = case(

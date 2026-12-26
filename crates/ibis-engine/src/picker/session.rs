@@ -2875,22 +2875,29 @@ impl PickerSession {
         let sends = (online.contains(&PickerActionId::LookupOnline) && !self.awaiting_lookup_consent())
             .then(|| crate::online::sent(&self.query))
             .flatten();
+        // With no match, the card has the same line and button.
+        let online_notice = input
+            .is_none()
+            .then(|| {
+                self.online
+                    .notice(language, &online, sends.as_deref().filter(|_| !card))
+            })
+            .flatten();
+        // The line answers what the person just did; the library's message can wait.
+        let waits = online_notice.is_some() && self.online.waits();
         let mut notice = self.notice_opening.project(
             NoticeProjection {
                 loading: (self.opening.loading() && self.rows().next().is_some())
                     .then(|| notice::remark(crate::catalogue::say(language, "delight-loading", &[]))),
                 library_ready: self.opening.ready(),
-                reload,
+                reload: reload.filter(|_| !waits),
                 screen_problem: self
                     .not_taken
                     .as_ref()
                     .or(self.screen_problem.as_ref())
                     .cloned()
                     .map(notice::problem),
-                online: input
-                    .is_none()
-                    .then(|| self.online.notice(language, &online, card))
-                    .flatten(),
+                online: online_notice,
                 undo: self.notices.undo(now),
                 ordinary: NoticeCandidates {
                     problem: problem.clone().map(notice::problem),
@@ -3013,8 +3020,20 @@ impl PickerSession {
             && let Some(message) = self.found.as_ref().and_then(|found| found.empty_search.as_ref())
         {
             empty.title.clone_from(message);
-            empty.detail = None;
+            let line = |query: &String| crate::catalogue::say(language, "picker-online-sends", &[("query", query)]);
+            empty.detail = sends.as_ref().map(line);
         }
+        let on_card = screen.empty.as_ref().is_some_and(|empty| {
+            let actions = [&empty.primary, &empty.secondary];
+            let offers = |action: &&PickerAction| action.id == PickerActionId::LookupOnline;
+            matches!(empty.kind, PickerEmptyKind::NoMatches)
+                && empty.detail.is_some()
+                && actions.into_iter().flatten().any(|action| offers(&action))
+        });
+        let in_message = notice
+            .as_ref()
+            .is_some_and(|notice| waits && notice.command == Some(PickerActionId::LookupOnline));
+        self.online.shown = sends.filter(|_| on_card || in_message);
         self.notice_prompt = notice.as_ref().and_then(|notice| notice.prompt);
         let mut sections = self
             .found

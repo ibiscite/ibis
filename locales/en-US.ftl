@@ -425,6 +425,11 @@ refusal-not-written = The file couldn’t be written; nothing was changed.
     .app = Check that the library file is writable and that there is free disk space, then try again.
 refusal-not-put-back = The library file wasn’t changed, but these PDFs no longer have the names it uses: { $files }
     .app = Close any app that has them open and start Ibis again, or rename them yourself.
+refusal-pdfs-stay = { $files ->
+        [none] The library file couldn’t be changed. The new PDF stays in the folder with its PDFs.
+       *[other] The library file couldn’t be changed. These new PDFs stay beside it: { $files }.
+    }
+    .app = Check that the library file is writable and that there is free disk space, then try again.
 refusal-not-downloaded = None of the free PDFs could be downloaded; nothing was changed.
     .cli = The sites may show the PDF only on their web page. Open the reference's link to save it yourself.
     .app = The sites may show the PDF only on their web page. Open the reference's link to save it yourself.
@@ -2164,10 +2169,27 @@ picker-online-held = Already in { $library }
 picker-online-held-unnamed = Already in your library
 picker-online-not-held = Not in your libraries yet
 picker-online-saved-bibtex = Reference saved to BibTeX.
+picker-online-saved-bibtex-pdf = Reference and PDF saved to BibTeX.
 picker-online-saved-zotero = Reference saved to Zotero.
 picker-online-saved-pdf = Reference and PDF saved to Zotero.
 picker-online-pdf-failed = Reference saved to Zotero. Zotero didn’t attach the PDF.
 picker-online-undone = Addition undone.
+undone-pdfs-stay =
+    { $count ->
+        [one] The PDF stays at { $file }.
+       *[other]
+            { $where ->
+                [folder] { $count } PDFs stay in the folder { $folder }.
+                [folders] { $count } PDFs stay where they are, the first at { $file }.
+               *[beside] { $count } PDFs stay beside the references file.
+            }
+    }
+picker-online-pdf-held =
+    { $where ->
+        [file] The PDF wasn’t added to it. In the Library, choose Attach PDF.
+        [zotero] The PDF wasn’t added to it. Add it in Zotero.
+       *[other] The PDF wasn’t added to it.
+    }
 palette-peek = Peek at Reference
 picker-word-bibliography = Insert Bibliography
 picker-word-refresh = Update Citations
@@ -2277,6 +2299,11 @@ problem-missing-details = This reference has no details to cite yet. Add them in
     .cli = Add a title or author to its entry, then cite it again.
     .agent = A formatted citation needs bibliographic details from its library.
     .app = Add a title or author to it in its library.
+problem-incomplete-names = The names of this reference end with “and others”, so Ibis can’t write them all.
+    .named = The names of { $reference } end with “and others”, so Ibis can’t write them all.
+    .cli = Put every name in its entry, then cite it again.
+    .agent = Its entry needs every name. A key syntax can still cite it.
+    .app = Put every name in your library, then cite it again.
 
 problem-ambiguous-key = Several references share this citation key.
     .named = Several references share the citation key of { $reference }.
@@ -2626,6 +2653,7 @@ cli-output-unwritten = the output couldn’t be written; check where it is sent 
 cli-file-busy = it is being written or can’t be read right now; try again in a moment.
 cli-file-too-large = it is larger than Ibis reads, or too many files are open at once; split the library or open fewer files.
 cli-file-missing = there is no file at that path; check the spelling or give the full path.
+cli-own-bibliography-missing = { $document } names { $path } as its bibliography, but there is no file at that path. Check the name, or choose another library with --file or --app-libraries
 cli-file-is-folder = it is a folder; give the library file inside it.
 cli-file-permission = this program isn’t allowed to read it; check its permissions, or run it outside the sandbox.
 cli-zotero-unavailable = no local Zotero library was found or it couldn’t be read; check that Zotero is installed and has been opened once, or use --file.
@@ -2779,6 +2807,7 @@ cli-set-offer-forget = Forget { $key } with ibis reference-set SET_FILE --forget
 cli-check-cites-everything = \nocite{"{"}*{"}"} cites the whole bibliography; only the keys cited by name were checked.
 cli-check-quote-not-found = The quotation isn’t in the cited reference’s text
 cli-check-quote-on-other-page = The quotation isn’t on the cited page; it is on { $pages }
+cli-check-quote-page-differs = The attached files have the quotation on different pages: { $pages }. Check which one you cite
 cli-check-quote-page-unknown = The quotation is in the reference, but its printed pages are unknown, so the cited page wasn’t checked
 cli-check-quote-unchecked = Quotation not checked. Attachment text was unavailable. Run ibis attachments on this reference to check for files outside the library folder.
 cli-check-quote-without-locator = The quotation is cited without a page or other locator
@@ -3659,6 +3688,7 @@ obsidian-quote-from-pdf = Quote from a reference’s PDF
 obsidian-insert-highlights = Insert highlights from Zotero
 obsidian-pick-highlights = Shift+Enter selects highlights. Enter inserts them.
 obsidian-all-highlights = Insert all highlights missing from this note
+obsidian-picked-highlights = Insert the selected highlights
 obsidian-no-highlights = Ibis found no Zotero highlights for { $key }.
 obsidian-already-inserted = All highlights are already in this note.
 obsidian-highlight-no-page = Zotero gave no page for one or more highlights. Those citations have no page.
@@ -4026,6 +4056,7 @@ home-pdf-attached = Attached { $file }. The PDF stays where it is.
 home-pdf-detached = { $file } is no longer attached.
 home-pdf-attached-already = { $file } is attached already.
 home-local-undo = Undo { $action }
+home-local-undo-file = Undo Change to { $file }
 home-local-name = Name
 home-local-all = All
 home-local-filter = Filter

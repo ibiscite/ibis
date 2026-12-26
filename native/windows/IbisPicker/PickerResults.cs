@@ -345,7 +345,7 @@ public sealed partial class PickerWindow
     /// <summary>The reference rows wholly in view, top to bottom: the rows Alt+1 to 9 reach.</summary>
     private List<PickerResult> VisibleRows()
     {
-        if (Results.Visibility != Visibility.Visible || Results.ItemsPanelRoot is not { } panel)
+        if (peekSide == PeekSide.Inline || Results.Visibility != Visibility.Visible || Results.ItemsPanelRoot is not { } panel)
             return [];
         return panel.Children.OfType<ListViewItem>()
             .Select(item => (Item: item, Top: item.TransformToVisual(Results).TransformPoint(default).Y))

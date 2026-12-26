@@ -516,6 +516,7 @@ impl<'a> Connection<'a> {
                 Ok(receipt)
             }),
             ShellMethod::Bib => answer::<shell_methods::Bib>(params, |request| {
+                self.home.browse.last = self.history().last.clone();
                 let change = self.home.change(request)?;
                 let result = change
                     .engine
@@ -525,7 +526,7 @@ impl<'a> Connection<'a> {
                 if let Some(outcome) = result.outcome(&change.request) {
                     self.record_write(outcome)?;
                 }
-                Ok(change.reply(crate::home::Words(crate::catalogue::language()), result))
+                Ok(self.home.changed(change, result))
             }),
             ShellMethod::ProjectUndo => answer::<shell_methods::ProjectUndo>(params, |request| {
                 let store = crate::write::Proposals::beside(&self.settings);
@@ -540,7 +541,7 @@ impl<'a> Connection<'a> {
                     self.owner().additions.undone(&append.token);
                 }
                 let mutation = match &result {
-                    Ok(()) => crate::ProjectMutation::Undone,
+                    Ok(_) => crate::ProjectMutation::Undone,
                     Err(error) => crate::ProjectMutation::Refused {
                         problem: error.problem().clone(),
                     },
@@ -549,7 +550,7 @@ impl<'a> Connection<'a> {
                     self.record_write(outcome)?;
                 }
                 let message = match result {
-                    Ok(()) => crate::catalogue::say(
+                    Ok(_) => crate::catalogue::say(
                         request.language,
                         "picker-project-undone",
                         &[("project", &append.project)],
@@ -907,9 +908,11 @@ impl<'a> Connection<'a> {
                 answer::<shell_methods::HomeRecord>(params, |request| Ok(crate::home::record_form(request)))
             }
             ShellMethod::HomeBrowse => answer::<shell_methods::HomeBrowse>(params, |request| {
+                let history = self.history();
+                self.home.browse.last = history.last.clone();
                 let beside = crate::home::Beside {
                     settings: &self.settings,
-                    opening: self.history().opening_groups(&self.settings),
+                    opening: history.opening_groups(&self.settings),
                 };
                 self.home.browse.read(request, beside)
             }),
@@ -920,6 +923,7 @@ impl<'a> Connection<'a> {
                 let changes = self.changes.as_ref().ok_or(ErrorCode::BadInput)?;
                 let history = self.history();
                 self.home.browse.shown = history.shown.clone();
+                self.home.browse.last = history.last.clone();
                 self.home.picked = history.picked.clone();
                 self.home.checked_documents = history.checked_documents.clone();
                 self.home.cited = history.enabled(&self.settings).then(|| history.refs.clone());

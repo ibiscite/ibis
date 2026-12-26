@@ -5,9 +5,11 @@ use ibis_core::contract::EngineError;
 
 /// The end of a file's name that makes a word with a slash a path, also where
 /// TeX could mean the backslash.
-const FILES: [&str; 16] = [
-    "bib", "csljson", "doc", "docx", "enw", "epub", "html", "json", "md", "nbib", "odt", "pdf", "ris", "rtf", "tex",
-    "txt",
+const FILES: [&str; 58] = [
+    "7z", "ai", "bak", "bbl", "bib", "bst", "cls", "csl", "csljson", "csv", "db", "doc", "docm", "docx", "dotx", "enl",
+    "enw", "epub", "gif", "gz", "heic", "htm", "html", "ipynb", "jpeg", "jpg", "json", "log", "md", "mp3", "mp4",
+    "nbib", "ods", "odp", "odt", "pdf", "png", "ppt", "pptx", "qmd", "ris", "rmd", "rtf", "sav", "sqlite", "sty",
+    "svg", "tex", "tif", "tiff", "tsv", "txt", "typ", "xls", "xlsm", "xlsx", "xml", "zip",
 ];
 /// The letters TeX writes as a command of their own, as in `Weierstra\ss`.
 const LETTERS: [&str; 13] = ["AA", "AE", "L", "O", "OE", "aa", "ae", "i", "j", "l", "o", "oe", "ss"];
@@ -139,6 +141,9 @@ mod tests {
             "my thesis/secret plan.pdf",
             "CITATION.cff",
             "Read drafts/Ada/private.pdf tomorrow",
+            "drafts/Secret.xlsx",
+            "my drafts/secret plan.PPTX",
+            "Vale 2020, scans/Ada.jpg",
             "Moss (2024), drafts/Ada/private.pdf, Vale",
             r"C:\.keys and more",
             r"thesis\ plan now",
@@ -154,6 +159,7 @@ mod tests {
             "TCP/IP and other lanterns",
             "Lanterns and/or tides, 1931/32",
             "Lanterns and / or tides",
+            "U.S./U.K. lanterns and Node.js/React.js",
             "A history of the .bib and .pdf file",
             "C: a language for lanterns",
             "File: a history of keeping",

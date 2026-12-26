@@ -32,8 +32,10 @@ fn with_nothing_chosen_each_kind_of_app_gets_its_suggestion() {
         // journey pastes into Notepad and copies for a terminal.
         (app(Windows, "notepad.exe"), "apa", FormatKind::Documents),
         (app(Macos, "com.apple.terminal"), "apa", FormatKind::Documents),
-        // Linux names apps by program and lists none, so they keep documents.
-        (app(Linux, "invented-editor"), "apa", FormatKind::Documents),
+        // The same on Linux, where mail and word processors take documents.
+        (app(Linux, "invented-editor"), "pandoc", FormatKind::Keys),
+        (app(Linux, "evolution"), "apa", FormatKind::Documents),
+        (app(Linux, "abiword"), "apa", FormatKind::Documents),
     ] {
         let chosen = choose(&settings, Some(&target));
         assert_eq!(
@@ -43,7 +45,7 @@ fn with_nothing_chosen_each_kind_of_app_gets_its_suggestion() {
             target.id
         );
     }
-    // With no app captured (Linux copies for any app), documents.
+    // With no app captured, documents.
     assert_eq!(said(&settings, None), ("apa".into(), FormatFrom::Suggestion));
     // Settings still shows the style for documents.
     assert_eq!(documents(&settings).id.as_deref(), Some("apa"));
@@ -77,11 +79,14 @@ fn a_linux_app_remembers_its_own_format() {
     let editor = app(Linux, "invented-editor");
     let other = app(Linux, "invented-notes");
     let mut settings = Settings::default();
-    settings.remember_app_output(&editor, "pandoc".into());
-    assert_eq!(said(&settings, Some(&editor)), ("pandoc".into(), FormatFrom::App));
-    assert_eq!(said(&settings, Some(&other)), ("apa".into(), FormatFrom::Suggestion));
+    settings.remember_app_output(&editor, "typst".into());
+    assert_eq!(said(&settings, Some(&editor)), ("typst".into(), FormatFrom::App));
+    assert_eq!(said(&settings, Some(&other)), ("pandoc".into(), FormatFrom::Suggestion));
     forget_at(&mut settings, Some(&editor), None);
-    assert_eq!(said(&settings, Some(&editor)), ("apa".into(), FormatFrom::Suggestion));
+    assert_eq!(
+        said(&settings, Some(&editor)),
+        ("pandoc".into(), FormatFrom::Suggestion)
+    );
 }
 
 #[test]

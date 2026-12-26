@@ -1726,11 +1726,27 @@ fn a_dropped_pdf_is_reviewed_saved_citable_and_undone_in_one_picker_connection()
         json!({"intent":"confirm-lookup","confirm":review["confirm"]}),
     );
     assert_eq!(saved["screen"]["notice"]["command"], "undo-lookup");
+    assert_eq!(saved["screen"]["notice"]["text"], "Reference and PDF saved to BibTeX.");
+    let written = std::fs::read_to_string(&file).unwrap();
+    let copy = std::fs::read_dir(home.0.path().join("PDFs"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap();
+    assert!(
+        written.contains(&format!("PDFs/{}", copy.file_name().to_str().unwrap())),
+        "{written}"
+    );
+    assert_eq!(std::fs::read(copy.path()).unwrap(), std::fs::read(&pdf).unwrap());
     assert!(saved["screen"]["preview"]["text"].as_str().unwrap().contains("Vale"));
     assert_ne!(saved["highlight"]["library"], looked_up["highlight"]["library"]);
     assert_eq!(saved["highlight"], saved["screen"]["sections"][0]["rows"][0]["id"]);
-    engine.call("picker/act", json!({"intent":"online","command":"undo-lookup"}));
+    let undone = engine.call("picker/act", json!({"intent":"online","command":"undo-lookup"}));
     assert_eq!(std::fs::read(&file).unwrap(), original);
+    // Something else may name the copy by now, so it stays, and Undo says where.
+    let text = undone["screen"]["notice"]["text"].as_str().unwrap();
+    assert!(text.contains(copy.file_name().to_str().unwrap()), "{text}");
+    assert!(copy.path().exists() && pdf.exists());
 
     // Choosing the folder keeps its PDF. Dropping the same file again selects the kept reference.
     engine.call(
@@ -3519,13 +3535,8 @@ fn shell_replies_are_captured_for_the_shells() {
     transcripts.push(("picker-forms", shell_turn(engine, "picker/forms", forms)));
     let unknown = json!({"ticket":"unknown","content_hash":preview["content_hash"],"item":0});
     transcripts.push(("picker-forms.refused", shell_turn(engine, "picker/forms", unknown)));
-    // An app no table lists takes keys, except on Linux, which lists none yet
-    // and keeps documents; the held format is the other one.
-    let (usual, other, usual_text) = if cfg!(target_os = "linux") {
-        ("apa", "harvard-cite-them-right", "(Vale, 2026)")
-    } else {
-        ("pandoc", "apa", "[@lantern]")
-    };
+    // An app no table lists takes keys; the held format is the other one.
+    let (usual, other, usual_text) = ("pandoc", "apa", "[@lantern]");
     for format in [
         "ieee",
         other,
@@ -3591,16 +3602,11 @@ fn shell_replies_are_captured_for_the_shells() {
     let typed_reply = reply(&typed);
     let tokens = typed_reply["result"]["screen"]["tokens"].as_array().unwrap();
     assert_eq!(tokens.len(), 2);
-    // Linux's usual style sorts, so the typed reference stands before the chosen one there.
-    let (chosen, typed_token) = if cfg!(target_os = "linux") { (1, 0) } else { (0, 1) };
-    assert_eq!(tokens[chosen]["label"], "Vale 2026");
-    assert_eq!(tokens[chosen]["added"], true);
+    assert_eq!(tokens[0]["label"], "Vale 2026");
+    assert_eq!(tokens[0]["added"], true);
     // Each name keeps its own direction in the label.
-    assert_eq!(
-        tokens[typed_token]["label"],
-        "\u{2068}Fen\u{2069} & \u{2068}Oro\u{2069} 2024"
-    );
-    assert_eq!(tokens[typed_token]["added"], false);
+    assert_eq!(tokens[1]["label"], "\u{2068}Fen\u{2069} & \u{2068}Oro\u{2069} 2024");
+    assert_eq!(tokens[1]["added"], false);
     let preview = typed_reply["result"]["screen"]["preview"].clone();
     let state = &typed_reply["result"];
     let row = shell_turn(
@@ -6948,8 +6954,15 @@ fn the_reader_knows_a_reference_that_was_added_while_the_picker_was_open() {
     let named = text.replace("@book{reed,", "@book{reed, file={reed.pdf},");
     assert_ne!(named, text);
     std::fs::write(&library, named).unwrap();
-    let answer = open(&mut picker);
-    assert_ne!(answer["no_pdf"], true, "{answer}");
+    // The system reports the changed file a moment later, longer on a busy computer.
+    let until = std::time::Instant::now() + Duration::from_secs(20);
+    while open(&mut picker)["no_pdf"] == true {
+        assert!(
+            std::time::Instant::now() < until,
+            "The picker never noticed the PDF the file names"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
     picker.close();
     engine.close();
 }

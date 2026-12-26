@@ -233,6 +233,38 @@ fn a_manuscript_with_no_library_named_is_checked_against_its_own_bib() {
 }
 
 #[test]
+fn a_manuscript_that_names_a_missing_bib_is_not_checked_without_it() {
+    let project = Project::new();
+    project.write(
+        "draft.typ",
+        "See @atlas2026.\n#bibliography((\"refs.bib\", \"gone.bib\"))\n",
+    );
+    let check = |more: &[&str]| {
+        let output = project
+            .home
+            .command(env!("CARGO_BIN_EXE_ibis"))
+            .current_dir(project.home.path())
+            .args(more)
+            .args(["check", "draft.typ"])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        let text = |bytes| String::from_utf8(bytes).unwrap();
+        (output.status.code(), text(output.stdout), text(output.stderr))
+    };
+    let (status, stdout, stderr) = check(&[]);
+    assert!(status.is_some_and(|code| code > 1), "{status:?} {stdout}{stderr}");
+    assert!(stdout.is_empty(), "{stdout}");
+    assert!(
+        stderr.contains("gone.bib as its bibliography, but there is no file at that path"),
+        "{stderr}"
+    );
+    // A library named by hand still checks it.
+    let (status, stdout, stderr) = check(&["--file", "refs.bib"]);
+    assert_eq!(status, Some(0), "{stdout}{stderr}");
+}
+
+#[test]
 fn verify_reads_a_reference_list_named_by_its_file() {
     let project = Project::new();
     project.write(

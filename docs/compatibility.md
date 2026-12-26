@@ -195,9 +195,10 @@ Choose Zotero directly or a bibliography manager's `.bib` where available.
 For other managers, export RIS and replace that file after library changes.
 Ibis reads reference metadata and keeps access dates from `Y2` for every
 reference type it reads. Ibis flags conflicting or unreadable access dates
-and keeps the reference. RIS notes, attachments, abstracts and keywords are left
-out. Unknown types and conflicting titles, years or page ranges skip that
-record. Scopus `CONF` records are skipped. PubMed `.nbib` is not RIS.
+and keeps the reference. RIS notes and attachments are left out. Unknown types
+and conflicting titles, years or page ranges skip that record. A `CONF` record
+is read as a paper when it names authors, proceedings and a first page, as
+IEEE's do; other `CONF` records are skipped. PubMed `.nbib` is not RIS.
 
 ### CSV template
 
@@ -272,8 +273,10 @@ On Linux the app in front chooses the format too: Ibis knows common writing
 apps by their Flathub ID or, for a distribution package, by their program
 name. Obsidian, Typora, Zettlr, VS Code, VSCodium, Sublime Text, Zed, RStudio
 and Positron take Pandoc keys; TeXstudio, Texmaker, Kile, TeXworks and Setzer
-take BibLaTeX keys; Logseq takes `[[@key]]`; LibreOffice, Thunderbird and
-browsers take formatted text. The desktop still decides whether Enter pastes,
+take BibLaTeX keys; Logseq takes `[[@key]]`; LibreOffice, ONLYOFFICE, AbiWord,
+Calligra Words, mail apps (Thunderbird, Evolution, Geary, KMail) and browsers
+take formatted text. An app Ibis does not know, such as another code editor,
+takes keys. The desktop still decides whether Enter pastes,
 except in terminals (Ptyxis, GNOME Terminal, Console, Konsole and others),
 where Ctrl+V would not paste and the citation is copied instead.
 
