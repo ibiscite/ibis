@@ -89,7 +89,8 @@ Built in `ibis-core`, so every client shares them.
 
 ## Commands and formats
 
-- **Commands**, ⌘K, or a leading `>` in Search open one searchable list in the same window: every action, grouped by its job, with its key. It is found by its name or a common word for it ("preferences" finds Settings). Commands can act on the reference highlighted before. `>open at page 42` opens a PDF at that page.
+- **Commands**, ⌘K, open one searchable list in the same window: every action, grouped by its job, with its key, and what acts on the highlighted reference first. It is found by its name or a common word for it ("preferences" finds Settings). `open at page 42` there opens a PDF at that page.
+- Search answers with commands too: up to three whose name or common word is typed stand below the references. A command is highlighted only when the person moves to it or no reference fits, so Return on a word from a title cites the paper. What acts on one reference is left to the list above. A setting turns this off.
 - **Format** turns Search into the format search. The highlighted format shows the current citation, or the highlighted reference when the draft is empty. Filtering keeps the selected format while it still matches. Escape restores the search as it was.
 - A right click or Shift+F10 opens a reference's own actions: copy it in several forms, open its link or PDF, or show it in its library.
 - **Open source** names its target: "Open thesis.bib", "Open Zotero". Ibis never reveals Zotero's data folder.

@@ -27,7 +27,6 @@ mod row_menu;
 mod suggestion;
 pub(super) mod surface;
 mod why_format;
-use ibis_core::search::query::palette_input;
 use ibis_core::search::query::{filter_tokens, without_filters};
 use notice::{NoticeCandidates, NoticeOpening, NoticeProjection};
 pub use notice::{NoticeMemory, today};
@@ -140,7 +139,7 @@ pub struct PickerSession {
     typed: Vec<Typed>,
     last_search: String,
     palette_source_query: String,
-    palette_from_key: bool,
+    palette_open: bool,
     palette_rows: Vec<ItemRef>,
     palette_highlight: Option<ItemRef>,
     palette_commands: HashMap<ItemRef, (PickerActionId, PickerEffect, Option<PickerIntent>)>,
@@ -429,10 +428,6 @@ impl PickerSession {
     /// details at once; the preview and its ticket stay as they are.
     pub fn set_choices(&mut self, engine: &Engine, choices: PickerChoices) {
         let rows_changed = self.choices.details != choices.details;
-        let close_typed_palette = self.choices.commands_in_search
-            && !choices.commands_in_search
-            && !self.palette_from_key
-            && self.palette_input().is_some();
         if self.choices.citation_locale != choices.citation_locale {
             self.forget_preview();
             engine.citations().invalidate(SessionId::PICKER);
@@ -457,9 +452,7 @@ impl PickerSession {
                 }
             }
         }
-        if close_typed_palette {
-            let _ = self.close_palette(engine);
-        } else if rows_changed && self.found.is_some() {
+        if rows_changed && self.found.is_some() {
             // A failed search keeps the old rows until the next one.
             let _ = self.search(engine);
         }
@@ -843,7 +836,7 @@ impl PickerSession {
         self.dismissed_at = None;
         self.resumed = None;
         self.notices.clear_draft();
-        self.palette_from_key = false;
+        self.leave_palette();
         self.online.delivered();
     }
 
@@ -1061,7 +1054,7 @@ impl PickerSession {
         }
         if let Some(query) = super::screen_text::query(lines) {
             // A screen search replaces the reference query even when Commands owns the field.
-            self.palette_from_key = false;
+            self.leave_palette();
             return Ok(Some(PickerIntent::Type { query }));
         }
         self.screen_problem = Some(problem_status(
@@ -1249,10 +1242,10 @@ impl PickerSession {
                 self.palette_feedback = None;
                 self.notice_tip = None;
                 self.notices.typed();
-                let was_palette = self.palette_input().is_some();
                 let previous = std::mem::replace(&mut self.query, query);
                 if self.palette_input().is_none() {
                     self.focused_occurrence = None;
+                    self.palette_highlight = None;
                     // A shell that empties its field again as it closes has not typed anything.
                     if previous != self.query {
                         self.online.reset();
@@ -1260,8 +1253,6 @@ impl PickerSession {
                     if self.choices.remember_search && self.opening.searchable() && !self.asked_from_outside() {
                         self.last_search.clone_from(&self.query);
                     }
-                } else if !was_palette {
-                    self.palette_source_query = previous;
                 }
                 self.search(engine)?;
                 if self
@@ -1280,8 +1271,9 @@ impl PickerSession {
                     self.focused_occurrence = target.occurrence;
                 }
                 self.clear_suggestion();
+                self.leave_palette();
                 self.palette_source_query = std::mem::take(&mut self.query);
-                self.palette_from_key = true;
+                self.palette_open = true;
                 self.palette_feedback = None;
             }
             OpenPalette { .. } => {}
@@ -1318,13 +1310,10 @@ impl PickerSession {
             }
             Highlight { item } => {
                 self.point_on_screens(&item);
-                if self.palette_input().is_some() {
-                    if self.palette_rows.contains(&item) {
-                        self.unconfirmed = None;
-                        self.palette_highlight = Some(item);
-                    }
-                } else if self.rows().any(|row| row.id == item) {
-                    self.pick(item);
+                if self.palette_rows.contains(&item)
+                    || self.palette_input().is_none() && self.rows().any(|row| row.id == item)
+                {
+                    self.mark(item);
                 }
             }
             Preview => {}
@@ -1341,14 +1330,11 @@ impl PickerSession {
                 let Some(press) = self.press(press, shown, variant, copy, seen) else {
                     return Ok(self.state(engine));
                 };
-                if clicked.is_none()
-                    && self.palette_input().is_some()
-                    && self.palette_highlight.as_ref().is_some_and(|id| self.unconfirmed(id))
-                {
+                if clicked.is_none() && self.palette_highlight.as_ref().is_some_and(|id| self.unconfirmed(id)) {
                     return Ok(self.state(engine));
                 }
                 if self.palette_input().is_none() && page.is_none() && variant != DeliveryVariant::ReferenceList {
-                    if let Some(item) = &clicked {
+                    if let Some(item) = clicked.as_ref().filter(|item| !self.palette_rows.contains(item)) {
                         if !self.rows().any(|row| row.id == *item) {
                             return Ok(self.state(engine));
                         }
@@ -1364,24 +1350,13 @@ impl PickerSession {
             }
             Move { step, shown } => {
                 let target = self.move_on_screen(shown, step);
-                if self.palette_input().is_some() {
-                    let meant = target.filter(|id| self.palette_rows.contains(id));
-                    let known = meant.is_some() || shown.is_none();
-                    self.palette_highlight =
-                        meant.or_else(|| moved(&self.palette_rows, self.palette_highlight.as_ref(), step));
-                    self.unconfirmed = self
-                        .palette_highlight
-                        .clone()
-                        .filter(|_| !known)
-                        .map(|id| (id, self.revision));
-                } else if let Some(item) = target.filter(|id| self.rows().any(|row| row.id == *id)) {
-                    self.pick(item);
-                } else {
-                    let rows: Vec<_> = self.rows().map(|row| row.id.clone()).collect();
-                    if let Some(item) = moved(&rows, self.highlight.as_ref(), step) {
-                        self.pick(item.clone());
-                        self.unconfirmed = shown.map(|_| (item, self.revision));
-                    }
+                let rows = self.listed(self.palette_input().is_some());
+                let meant = target.filter(|id| rows.contains(id));
+                let known = meant.is_some() || shown.is_none();
+                let marked = self.palette_highlight.as_ref().or(self.highlight.as_ref());
+                if let Some(item) = meant.or_else(|| moved(&rows, marked, step)) {
+                    self.mark(item.clone());
+                    self.unconfirmed = (!known).then_some((item, self.revision));
                 }
             }
             Backspace { shown } => self.backspace(shown),
@@ -1547,11 +1522,7 @@ impl PickerSession {
             }
             ClearSearch => {
                 if self.palette_input().is_some() {
-                    self.query = if self.palette_from_key {
-                        String::new()
-                    } else {
-                        ">".into()
-                    };
+                    self.query.clear();
                     return Ok(self.state(engine));
                 }
                 self.query.clear();
@@ -1671,10 +1642,13 @@ impl PickerSession {
         }
         self.problem = None;
         self.screen_problem = None;
+        if self.rows().next().is_none() {
+            // Nobody moved to the command: it was marked because no paper fitted.
+            self.palette_highlight = None;
+        }
         self.palette_rows.clear();
-        self.palette_source_query.clear();
-        self.palette_highlight = None;
         self.palette_commands.clear();
+        self.palette_source_query.clear();
         self.follow_query();
         if !self.opening.searchable() && !self.practice && !self.online.has_lookup() {
             self.found = None;
@@ -1753,8 +1727,25 @@ impl PickerSession {
     }
 
     /// The person moved to a row.
+    /// Every row an arrow can reach, in order: a palette's commands, or the papers and
+    /// the commands below them.
+    fn listed(&self, palette: bool) -> Vec<ItemRef> {
+        let papers = self.rows().filter(|_| !palette).map(|row| row.id.clone());
+        papers.chain(self.palette_rows.iter().cloned()).collect()
+    }
+
+    fn mark(&mut self, item: ItemRef) {
+        if self.palette_rows.contains(&item) {
+            self.unconfirmed = None;
+            self.palette_highlight = Some(item);
+        } else {
+            self.pick(item);
+        }
+    }
+
     fn pick(&mut self, item: ItemRef) {
         self.unconfirmed = None;
+        self.palette_highlight = None;
         self.focused_occurrence = None;
         self.highlight = Some(item.clone());
         self.chosen = Some(item);
@@ -1834,16 +1825,12 @@ impl PickerSession {
     }
 
     pub(super) fn palette_input(&self) -> Option<&str> {
-        if self.palette_from_key {
-            return Some(self.query.trim());
-        }
-        if !self.opening.ready() {
-            return None;
-        }
-        self.choices
-            .commands_in_search
-            .then(|| palette_input(&self.query))
-            .flatten()
+        self.palette_open.then(|| self.query.trim())
+    }
+
+    /// A command below the papers is marked, so no paper is.
+    pub(super) fn marks_command(&self) -> bool {
+        !self.palette_open && self.palette_highlight.is_some()
     }
 
     fn reference_query(&self) -> &str {
@@ -1855,7 +1842,7 @@ impl PickerSession {
     }
 
     fn close_palette(&mut self, engine: &Engine) -> Result<(), EngineError> {
-        self.palette_from_key = false;
+        self.leave_palette();
         self.query = std::mem::take(&mut self.palette_source_query);
         self.search(engine)
     }
@@ -2221,6 +2208,7 @@ impl PickerSession {
         let mut decided = true;
         let chose_from_empty_search = self.reference_query().trim().is_empty() && self.chosen == self.highlight;
         if !self.blocked()
+            && !self.marks_command()
             && (typing || entries.is_empty() || chose_from_empty_search)
             && let Some(row) = self
                 .highlight
@@ -2795,12 +2783,12 @@ impl PickerSession {
         // with no citation being built, so it never sits over results. A staged
         // update and a crash report are news, not offers, and show whenever no problem does.
         // Opening Actions over that empty picker keeps the offer, so its commands stay listed.
-        let searched = if self.palette_from_key {
+        let searched = if self.palette_open {
             &self.palette_source_query
         } else {
             &self.query
         };
-        let calm = (input.is_none() || self.palette_from_key)
+        let calm = (input.is_none() || self.palette_open)
             && !self.practice
             && self.added.is_empty()
             && searched.trim().is_empty();
@@ -3029,27 +3017,7 @@ impl PickerSession {
         let mut highlight = self.highlight.clone();
         let palette = input.as_deref().map(|input| {
             let actions = palette::actions(&screen, input, language);
-            let rows: Vec<_> = actions.iter().map(|action| palette::row(action)).collect();
-            self.palette_rows = rows.iter().map(|row| row.id.clone()).collect();
-            self.palette_commands = rows
-                .iter()
-                .zip(&actions)
-                .filter(|(_, action)| action.enabled)
-                .map(|(row, action)| {
-                    // A command that names a link opens it; any other runs as its key would.
-                    let effect = match links.for_action(action.id) {
-                        (Some(uri), page) => PickerEffect::Open { uri, page },
-                        (None, _) => PickerEffect::Run { action: action.id },
-                    };
-                    let cmd = super::commands::command(action.id);
-                    let intent = match cmd.run {
-                        super::commands::Run::Connection(_) => None,
-                        _ if cmd.via_palette => cmd.intent(screen.row_menu_target.as_ref(), None),
-                        _ => action.intent.as_deref().cloned(),
-                    };
-                    (row.id.clone(), (action.id, effect, intent))
-                })
-                .collect();
+            let rows = self.list_commands(&actions, &links, screen.row_menu_target.as_ref());
             let selected = self
                 .palette_highlight
                 .as_ref()
@@ -3069,31 +3037,39 @@ impl PickerSession {
                     .and_then(|action| action.refusal.as_ref())
                     .map(|refusal| refusal.text.clone())
             };
-            sections = palette::sections(&actions, rows, input, language);
+            let commands = palette::sections(&actions, rows, input, language);
             count_label = None;
-            PickerPalette { action }
-        });
-        let search_empty = self.query.trim().is_empty();
-        if palette.is_none() && search_empty && !self.added.is_empty() {
-            // The citation card holds what is chosen; the list keeps only what isn't.
-            for section in &mut sections {
-                section.rows.retain(|row| self.visible_result(&row.id));
+            PickerPalette {
+                action,
+                about: self.reference_target().map(|row| row.title.clone()),
+                behind: self.headed(std::mem::replace(&mut sections, commands)),
+                marked: self.highlight.clone(),
             }
-        }
-        sections.retain(|section| !section.rows.is_empty());
-        // A lone list of matches needs no heading; any other list, or a command group, has one.
-        let several = sections.len() > 1;
-        for section in &mut sections {
-            section.heading = section.title.is_some()
-                || (palette.is_none()
-                    && (several || !matches!(section.kind, PickerSectionKind::Best | PickerSectionKind::Closest)));
+        });
+        if palette.is_some() {
+            for section in &mut sections {
+                section.heading = section.title.is_some();
+            }
+        } else {
+            sections = self.headed(sections);
+            if let Some(commands) = self.commands_below(&screen, language) {
+                sections.push(commands);
+            }
+            if self.marks_command() {
+                highlight = self.palette_highlight.clone();
+                screen.enter_action = Some(PickerEnterAction::RunPalette);
+                if self.rows().next().is_none() {
+                    // The command is what was meant, so nothing says that no paper fits.
+                    screen.empty = None;
+                    count_label = None;
+                }
+                reads_as = None;
+            }
         }
         if palette.is_none() && screen.search_prompt.is_some() {
             if !self.word_pane() && self.opening.ready() && !self.practice {
                 screen.scope_suggestions = engine.picker_scopes(&self.query);
             }
-            screen.empty_search_hint = (search_empty && self.added.is_empty() && self.choices.commands_in_search)
-                .then(|| crate::catalogue::say(language, "picker-type-for-actions", &[]));
             screen.chosen_label = (!self.added.is_empty())
                 .then(|| catalogue::count_in(language, "picker-chosen-count", self.added.len()).unwrap_or_default());
             screen.repeat_reference = (!self.added.is_empty() && self.can_repeat(format.as_deref()))
@@ -3206,6 +3182,7 @@ impl PickerSession {
         if palette.is_none() && (self.practice || self.opening.ready()) {
             screen.add_key = crate::keys::default_chords(PickerActionId::Toggle, crate::SYSTEM).pop();
             screen.can_add = !self.blocked()
+                && !self.marks_command()
                 && (entries.iter().any(|entry| !entry.added) || (highlight.is_some() && !self.query.trim().is_empty()));
         }
         let added = entries.iter().filter(|entry| entry.added).count();
