@@ -304,8 +304,13 @@ impl Work {
                 }
             }
             BibResult::Refused {
-                refusal, message, line, ..
-            } => Err(message.unwrap_or_else(|| self.words.refused(refusal, line))),
+                refusal,
+                message,
+                line,
+                files,
+                pdfs,
+                ..
+            } => Err(message.unwrap_or_else(|| self.words.refused(refusal, line, &files, &pdfs))),
             BibResult::Applied(change) => Ok(self.merge_receipt(selection, change)),
             _ => Err(self.words.get("picker-native-request-failed")),
         }

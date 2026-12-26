@@ -714,6 +714,8 @@ pub(super) fn plan(
                         also_take: None,
                         line: None,
                         refreshed: None,
+                        files: vec![],
+                        pdfs: vec![],
                     }));
                 }
                 review.notes.push(message);
