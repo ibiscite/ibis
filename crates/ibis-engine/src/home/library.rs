@@ -437,6 +437,8 @@ pub(super) struct Connected {
     pub file: Option<PathBuf>,
 }
 
+type Order = (HomeLibraryQuery, Option<Vec<ItemRef>>, Arc<[usize]>);
+
 struct Cache {
     snapshot: Arc<Snapshot>,
     /// References with a PDF on this computer, as far as the library says.
@@ -444,7 +446,7 @@ struct Cache {
     twins: BTreeSet<usize>,
     /// The rows for a question, and what its list held then.
     unread: Vec<crate::UnreadPdfs>,
-    order: Option<(HomeLibraryQuery, Option<Vec<ItemRef>>, Arc<[usize]>)>,
+    order: Option<Order>,
 }
 
 /// A PDF listed as a web address has nothing here to open.

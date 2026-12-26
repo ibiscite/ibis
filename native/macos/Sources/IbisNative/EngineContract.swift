@@ -2724,9 +2724,9 @@ enum HomeResult: Codable, Hashable, Sendable {
         case text = "text"
         case uri = "uri"
         case item = "item"
-        case items = "items"
         case review = "review"
         case form = "form"
+        case items = "items"
         case problem = "problem"
         case undo = "undo"
     }

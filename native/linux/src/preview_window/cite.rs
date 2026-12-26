@@ -88,11 +88,11 @@ impl Reader {
     pub(super) fn setup_pages(self: &Rc<Self>) {
         let weak = Rc::downgrade(self);
         self.pages_field.entry.connect_changed(move |_| {
-            if let Some(reader) = weak.upgrade() {
-                if !reader.pages_field.filling.get() {
-                    reader.pages_field.edited.set(true);
-                    reader.refresh_citation();
-                }
+            if let Some(reader) = weak.upgrade()
+                && !reader.pages_field.filling.get()
+            {
+                reader.pages_field.edited.set(true);
+                reader.refresh_citation();
             }
         });
         self.connect(self.pages_field.quotation.clone(), |reader| {
