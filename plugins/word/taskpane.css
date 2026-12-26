@@ -338,11 +338,13 @@ kbd {
 /* Fluent's monospace stack falls to Courier on a Mac; Consolas stays first for Windows. */
 .clue-token { font-family: Consolas, ui-monospace, Menlo, monospace; font-size: var(--fontSizeBase200); }
 .clue { padding-block: 8px; }
+.rows > .section-title { padding-inline: 0; }
 .clue + .clue { border-block-start: 1px solid var(--colorNeutralStroke2); }
 .clue > .row-meta { display: block; margin-block-end: 4px; }
 .match { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: start; }
 .match fluent-checkbox { margin-block-start: 2px; }
 .match fluent-button { margin-block-start: -4px; }
+.clue-says { margin-block-start: 4px; overflow-wrap: anywhere; }
 .clue-reference { display: flex; align-items: baseline; gap: 8px; }
 .clue-locator {
   flex: none;

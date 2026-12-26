@@ -275,6 +275,13 @@ pub(super) fn case(id: ActionId, engine: &Engine, dir: &Path, file: &str) -> boo
             let data = answer(word(json!({"at": at, "insert": insert}))).data;
             assert_eq!(data["steps"][0], json!({"step": "insert-text", "text": " "}));
         }
+        ActionId::Typed => {
+            let list = "Vale, A. (2026). Invented Lantern.";
+            let data = answer(word(json!({"paragraphs": ["As shown (Vale, 2026).", list]}))).data;
+            let reference = &data["citations"][0]["references"][0];
+            assert_eq!(reference["candidates"][0]["key"], "lantern");
+            assert!(reference["doubt"].is_null(), "{reference}");
+        }
         ActionId::Clues => {
             let data = answer(word(json!({"clues": ["Invented Lantern"]}))).data;
             assert_eq!(data["clues"][0]["references"][0]["candidates"][0]["key"], "lantern");
