@@ -365,6 +365,74 @@ fn a_new_reference_with_its_pdf() {
     .holds();
 }
 
+fn add(home: &Home, mut command: Command) -> std::process::Output {
+    let work = std::fs::File::open(home.0.path().join("beacon.json")).unwrap();
+    command
+        .stdin(work)
+        .args(["--json", "add", "--yes", "--bib"])
+        .arg(bib(home));
+    command.output().unwrap()
+}
+
+/// The library with a reference added, and the id that undoes it.
+fn added(home: &Home) -> String {
+    std::fs::write(bib(home), BIB).unwrap();
+    let work = home.0.path().join("beacon.json");
+    std::fs::write(work, r#"{"type":"book","title":"Invented Beacon"}"#).unwrap();
+    let said: Value = serde_json::from_slice(&add(home, alone(home)).stdout).unwrap();
+    said["data"]["undo"]["addition"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{said}"))
+        .to_owned()
+}
+
+fn undo(_: &Home, id: &str, mut command: Command) -> Answer {
+    command.args(["undo", "--yes", id]);
+    run(command)
+}
+
+#[test]
+fn an_undo_of_a_new_reference() {
+    Save {
+        arrange: added,
+        save: undo,
+        look: text,
+    }
+    .holds();
+}
+
+/// The undo stops, the reference is added again, and the same undo comes once more.
+#[test]
+fn a_reference_added_again_after_an_undo_that_stopped() {
+    if !ibis_engine::test_support::has_program("strace") {
+        return;
+    }
+    let mut gone = 0;
+    for call in ["rename", "fsync"] {
+        for step in 1.. {
+            let home = Home::new();
+            let id = added(&home);
+            let with = text(&home);
+            if undo(&home, &id, stopping(&home, (CRASH, call), step)) != Answer::Gone {
+                break;
+            }
+            if text(&home) == with {
+                continue;
+            }
+            gone += 1;
+            assert!(add(&home, alone(&home)).status.success(), "{call} {step}");
+            let again = text(&home);
+            assert_eq!(again, with, "{call} {step}");
+            assert!(
+                matches!(undo(&home, &id, alone(&home)), Answer::Refused(_)),
+                "{call} {step}"
+            );
+            assert_eq!(text(&home), again, "{call} {step}");
+        }
+    }
+    assert!(gone > 0, "no undo stopped after it changed the file");
+}
+
 fn set_appearance(home: &Home, value: &str) {
     let mut set = alone(home);
     set.args(["settings", "set", "appearance", value]);
