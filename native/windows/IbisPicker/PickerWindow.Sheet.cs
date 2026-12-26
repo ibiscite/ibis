@@ -59,7 +59,30 @@ public sealed partial class PickerWindow
         sheetDocument = null;
     }
 
+    /// <summary>While the sheet shows a passage, a notice stands in its place instead of over the results.</summary>
+    private void PlaceNotice()
+    {
+        bool inSheet = SheetBody.Visibility == Visibility.Visible && PreviewStrip.Visibility == Visibility.Visible;
+        var place = inSheet ? SheetHost : NoticePlace;
+        if (NoticeBar.Parent != place)
+        {
+            (NoticeBar.Parent as Panel)?.Children.Remove(NoticeBar);
+            place.Children.Add(NoticeBar);
+            NoticeBar.VerticalAlignment = inSheet ? VerticalAlignment.Center : VerticalAlignment.Stretch;
+            NoticeBar.Margin = inSheet ? new Thickness(0, 4, 0, 4) : (Thickness)Application.Current.Resources["PickerNoticeInset"];
+        }
+        bool taken = inSheet && NoticeBar.Visibility == Visibility.Visible;
+        SheetBody.Opacity = taken ? 0 : 1;
+        SheetBody.IsHitTestVisible = !taken;
+    }
+
     private void UpdateSheet()
+    {
+        ShowSheet();
+        PlaceNotice();
+    }
+
+    private void ShowSheet()
     {
         bool room = Layout.ActualHeight == 0 ||
             Layout.ActualHeight >= (SheetHeight + 300) * TextFactor;

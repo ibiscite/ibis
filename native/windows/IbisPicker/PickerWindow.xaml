@@ -35,7 +35,7 @@
             <TextBox x:Name="Search" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Grid.Column="1"
                      FontSize="{StaticResource SearchText}"
                      VerticalAlignment="Center" VerticalContentAlignment="Center"
-                     Padding="{StaticResource PickerSearchTextInset}"
+                     Padding="0,4,8,4"
                      IsSpellCheckEnabled="False"
                      IsTextPredictionEnabled="False"
                      IsEnabled="False"
@@ -134,7 +134,7 @@
                     </ListView.ItemContainerStyle>
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="local:PickerResult">
-                            <Grid ColumnSpacing="{StaticResource GapRelated}" ToolTipService.ToolTip="{x:Bind Refusal}">
+                            <Grid Margin="7,0,0,0" ColumnSpacing="{StaticResource GapRelated}" ToolTipService.ToolTip="{x:Bind Refusal}">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
@@ -257,11 +257,13 @@
                 <Grid x:Name="FormatArea" Padding="{StaticResource PickerFormatsInset}" Visibility="Collapsed" />
                 <!-- The sheet: one solid paper under the results, always the same height. Above, why this work was found, in its own words;
                      below, the citation as it will be written. The footer goes on in the same paper. -->
-                <Border x:Name="PreviewStrip" Padding="{StaticResource PickerPreviewInset}" Visibility="Collapsed"
+                <Border x:Name="PreviewStrip" Padding="16,4,16,8" Visibility="Collapsed"
                         CornerRadius="8,8,0,0" BorderThickness="0,1,0,0" BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}"
                         Background="{ThemeResource SolidBackgroundFillColorQuarternaryBrush}">
                     <StackPanel>
-                    <Grid x:Name="SheetBody" Padding="12,10,12,8" ColumnSpacing="16" Visibility="Collapsed">
+                    <!-- A notice takes the place of the passage: nothing else moves, and no result is covered. -->
+                    <Grid x:Name="SheetHost">
+                    <Grid x:Name="SheetBody" Padding="40,10,0,8" ColumnSpacing="16" Visibility="Collapsed">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
@@ -278,6 +280,7 @@
                         <Button x:Name="SheetPage" Grid.Column="1" Padding="0" MinWidth="0" Visibility="Collapsed" VerticalAlignment="Top"
                                 CornerRadius="4" Click="SheetPageClicked" />
                     </Grid>
+                    </Grid>
                     <Grid x:Name="PreviewLine" VerticalAlignment="Center">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
@@ -287,12 +290,12 @@
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
-                        <Button x:Name="CitationPreviewButton" Visibility="Collapsed" MinHeight="44" Padding="{StaticResource PickerShelfButtonInset}"
+                        <Button x:Name="CitationPreviewButton" Visibility="Collapsed" MinHeight="44" Padding="10,8,8,8"
                                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                                 CornerRadius="{StaticResource RadiusCard}"
-                                Background="{ThemeResource ControlFillColorSecondaryBrush}" BorderThickness="0"
+                                Background="Transparent" BorderThickness="0"
                                 Click="CitationPreviewClicked">
-                            <Grid ColumnSpacing="{StaticResource GapGroup}">
+                            <Grid ColumnSpacing="10">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
@@ -372,12 +375,14 @@
                             </Grid>
                         </Border>
                     </StackPanel>
+                    <Grid x:Name="NoticePlace">
                     <InfoBar x:Name="NoticeBar" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded" Margin="{StaticResource PickerNoticeInset}" Visibility="Collapsed"
                              AutomationProperties.AutomationId="PickerNotice"
                              IsClosable="False" IsTabStop="False" />
+                    </Grid>
                 </StackPanel>
                 <!-- One footer. The open card and the format chooser replace the reference controls. -->
-                <Border x:Name="CitationFooter" Padding="{StaticResource PickerFooterInset}"
+                <Border x:Name="CitationFooter" Padding="16,4,16,8"
                         Background="{ThemeResource SolidBackgroundFillColorQuarternaryBrush}">
                     <local:PickerFooter>
                         <local:PickerFooter.Resources>

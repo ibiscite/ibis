@@ -1364,6 +1364,7 @@ public sealed partial class PickerWindow : Window
             NoticeBar.IsOpen = false;
             NoticeBar.ActionButton = null;
             NoticeBar.Visibility = Visibility.Collapsed;
+            PlaceNotice();
             return;
         }
 
@@ -1375,6 +1376,7 @@ public sealed partial class PickerWindow : Window
         NoticeBar.Title = title ?? "";
         NoticeBar.Severity = severity;
         NoticeBar.Visibility = Visibility.Visible;
+        PlaceNotice();
         var peer = FrameworkElementAutomationPeer.CreatePeerForElement(NoticeBar);
         // The InfoBar announces its opening. Send replacements through the same activity.
         if (!NoticeBar.IsOpen)
