@@ -73,7 +73,7 @@ Built in `ibis-core`, so every client shares them.
 
 - Words match in any order. Case, accents and letter variants fold (`mueller` finds Müller), and "et al." is ignored. Every word must match.
 - A word matches whole, then from its start, then inside a word. One or two letters match only a word's start. One typo is forgiven in words of five or more letters. Numbers, years, identifiers and tags are never guessed.
-- `a:` people, `t:` title, `j:` journal, `k:` key, `#` tag, `y:` year or range, `type:`, `in:` collection, `has:`, `lib:` library, `sort:`. A closed range or a decade ("1990s") is a date without a prefix. Quotes keep a phrase.
+- `a:` people, `t:` title, `j:` journal, `k:` key, `#` tag, `y:` year or range, `type:`, `in:` collection, `has:`, `lib:` library, `sort:`. A closed range or a decade ("1990s") is a date without a prefix, and so are words: "since 2015", "before 2000", "between 2010 and 2015", "last 5 years"; a title that says the same words matches too. Quotes keep a phrase.
 - An exact key comes first, then an exact title, then matches as typed, then typos, then notes, abstracts and attachment text. **Learn from what I cite** orders equally good matches by your own citations.
 - **Pasted lists** of keys, citations or identifiers stay in paste order, up to 1,000 entries, and name the ones Ibis could not find. References separated by `;` add several at once.
 - **Typed with the search**: a signal before the words ("see", "cf.") and a locator after them ("vale 417", "vale ch 2", "vale pp. 417-419") become the reference's prefix and locator when it is added. `ibis search --shorthand` and the MCP search read the same.

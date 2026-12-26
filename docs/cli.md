@@ -155,7 +155,8 @@ ibis cite coastal-video --locator 12:34 --style apa --file media.csl.json
 
 The picker, CLI and MCP use the same query. Combine words and quoted phrases
 with `a:` (author), `t:` (title), `j:` (journal or container), `k:` (key), or
-`#tag`. Use `y:2021`, `y:2019..2021` (inclusive), or `y:>2018` for years.
+`#tag`. Use `y:2021`, `y:2019..2021` (inclusive), or `y:>2018` for years,
+or say them: `since 2015`, `last 5 years`.
 `type:book|article` accepts either type. `in:"Field Work"` matches the name
 or key of a collection. `lib:` searches library names or IDs. `has:pdf`,
 `has:doi`, and `has:notes` check for those holdings. Put `-` before a filter

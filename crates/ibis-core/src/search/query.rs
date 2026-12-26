@@ -122,6 +122,8 @@ pub enum Filter {
 pub(super) enum Years {
     Range(i32, i32),
     Prefix(String),
+    /// "Since 1945" in words. A title may hold the same words, so either will do.
+    Said(i32, i32, String),
 }
 
 impl Years {
@@ -171,11 +173,57 @@ impl Years {
         Some(Self::Range(from.min(to), from.max(to)))
     }
 
-    pub(super) fn contains(&self, year: Option<i32>) -> bool {
-        year.is_some_and(|year| match self {
-            Self::Range(from, to) => (*from..=*to).contains(&year),
-            Self::Prefix(prefix) => year.to_string().starts_with(prefix),
-        })
+    /// Years said in words at the start of `text`, such as "since 2015", "between 2010
+    /// and 2015" or "last 5 years", and how many words say it.
+    fn said(text: &str) -> Option<(Self, usize)> {
+        let mut words = text
+            .split_whitespace()
+            .map(|word| word.trim_end_matches([',', ';', '.']).to_lowercase());
+        let mut said = vec![words.next()?];
+        let cue = said[0].clone();
+        if !matches!(
+            &*cue,
+            "since" | "after" | "before" | "until" | "from" | "between" | "last" | "past"
+        ) {
+            return None;
+        }
+        let number = |word: &str, digits| {
+            (word.len() <= digits && word.bytes().all(|byte| byte.is_ascii_digit()))
+                .then(|| word.parse::<i32>().ok())
+                .flatten()
+        };
+        said.push(words.next()?);
+        let first = number(&said[1], 4)?;
+        let (from, to) = match &*cue {
+            "last" | "past" => {
+                said.push(words.next().filter(|word| matches!(&**word, "years" | "year"))?);
+                let now = jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::UTC).year();
+                (i32::from(now) - first, i32::MAX)
+            }
+            _ if said[1].len() != 4 => return None,
+            "since" => (first, i32::MAX),
+            "after" => (first + 1, i32::MAX),
+            "before" => (i32::MIN, first - 1),
+            "until" => (i32::MIN, first),
+            _ => {
+                let joined = if cue == "from" { "to" } else { "and" };
+                said.push(words.next().filter(|word| word == joined)?);
+                said.push(words.next().filter(|word| word.len() == 4)?);
+                let last = number(&said[3], 4)?;
+                (first.min(last), first.max(last))
+            }
+        };
+        Some((Self::Said(from, to, said.join(" ")), said.len()))
+    }
+
+    /// Whether a record of this year and normalized title is one of them.
+    pub(super) fn admit(&self, year: Option<i32>, title: &str) -> bool {
+        let within = |from, to| year.is_some_and(|year| (from..=to).contains(&year));
+        match self {
+            Self::Range(from, to) => within(*from, *to),
+            Self::Prefix(prefix) => year.is_some_and(|year| year.to_string().starts_with(prefix)),
+            Self::Said(from, to, words) => within(*from, *to) || title.contains(words),
+        }
     }
 }
 
@@ -287,6 +335,21 @@ impl<'a> ParsedQuery<'a> {
         while let Some((n, token)) = tokens.next() {
             if n % TERM_CHECK_INTERVAL == 0 && stop() {
                 return None;
+            }
+            let at = token.as_ptr() as usize - raw.as_ptr() as usize;
+            if let Some((years, words)) = Years::said(&raw[at..]) {
+                for _ in 1..words {
+                    tokens.next();
+                }
+                let Years::Said(.., value) = &years else { continue };
+                parsed.terms.push(QueryTerm {
+                    field: None,
+                    value: value.clone(),
+                    phrase: false,
+                    negated: false,
+                });
+                parsed.years.push((years, false));
+                continue;
             }
             let last = tokens.peek().is_none();
             let typing = last && !raw.ends_with(char::is_whitespace);
@@ -541,6 +604,8 @@ pub fn filter_tokens(query: &str) -> impl Iterator<Item = FilterToken<'_>> {
                     FilterMeaning::Years((from != i32::MIN).then_some(from), (to != i32::MAX).then_some(to))
                 }
                 Years::Prefix(start) => FilterMeaning::YearStart(start),
+                // A field holds no words.
+                Years::Said(..) => return None,
             },
             kind => match filter(kind, plain)? {
                 Filter::Type(types) => FilterMeaning::Type(types),
