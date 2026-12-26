@@ -158,6 +158,22 @@ pub(super) struct PackPdf {
     pdf: bool,
 }
 
+/// One work's attachments, first located, then opened. Omitted names stay
+/// in the local review. Neither the pack nor a command response contains them.
+#[derive(Clone, Default)]
+struct Attachments<T> {
+    expected: usize,
+    files: Vec<T>,
+    missing: Vec<String>,
+}
+
+#[derive(Clone, Default)]
+struct AttachedPath {
+    path: PathBuf,
+    pdf: bool,
+    name: Option<String>,
+}
+
 impl Engine {
     /// The local PDF the person opens from a reference: its first, in the
     /// library's order, when it has several.
@@ -243,13 +259,13 @@ impl Engine {
                     &ItemSelector::Id(item.clone()),
                 )?;
                 let mut paths: Vec<PathBuf> = Vec::new();
-                for (path, pdf) in self
+                for file in self
                     .attachment_paths(&state, &[(0, pick.clone())], false, true, cancel)?
                     .into_iter()
-                    .flat_map(|(_, found)| found)
+                    .flat_map(|found| found.files)
                 {
                     cancel.check()?;
-                    if let Some(path) = pdf.then(|| ibis_sources::openable_file(&path)).flatten()
+                    if let Some(path) = file.pdf.then(|| ibis_sources::openable_file(&file.path)).flatten()
                         && !paths.contains(&path)
                     {
                         paths.push(path);
@@ -289,7 +305,7 @@ impl Engine {
         Ok(self
             .pdfs(&state, &[(0, pick.clone())], false, cancel)?
             .into_iter()
-            .flat_map(|(_, pdfs)| pdfs)
+            .flat_map(|found| found.files)
             .collect())
     }
 
@@ -484,19 +500,20 @@ impl Engine {
         } else {
             Vec::new()
         };
-        let without_pdf: Vec<usize> = found
-            .iter()
-            .zip(&picks)
-            .filter(|((_, files), _)| files.is_empty())
-            .map(|(_, (index, _))| *index)
-            .collect();
-        let files_left_out: Vec<usize> = found
-            .iter()
-            .zip(&picks)
-            .filter(|((expected, files), _)| !files.is_empty() && files.len() < *expected)
-            .map(|(_, (index, _))| *index)
-            .collect();
-        let found: Vec<Vec<PackPdf>> = found.into_iter().map(|(_, files)| files).collect();
+        let mut without_pdf = Vec::new();
+        let mut files_left_out = Vec::new();
+        let mut omitted_names = BTreeMap::new();
+        for (attachments, (index, _)) in found.iter().zip(&picks) {
+            if attachments.files.is_empty() {
+                without_pdf.push(*index);
+            } else if attachments.files.len() < attachments.expected {
+                files_left_out.push(*index);
+            }
+            if review.is_some() && !attachments.missing.is_empty() {
+                omitted_names.insert(*index, attachments.missing.join(", "));
+            }
+        }
+        let found: Vec<_> = found.into_iter().map(|found| found.files).collect();
         let data = request.reference_files;
         let (bibtex, not_in_ris, ris_dates_shortened, not_in_csv) = if data {
             (bibtex, not_in_ris, ris_dates_shortened, not_in_csv)
@@ -620,8 +637,12 @@ impl Engine {
                 .iter()
                 .filter_map(|loss| Some((loss.field, titles.get(&loss.item?)?.clone())))
                 .collect();
-            review.missing = result.without_pdf.iter().map(|i| titles[i].clone()).collect();
-            review.partial = result.files_left_out.iter().map(|i| titles[i].clone()).collect();
+            let label = |i: &usize| match omitted_names.get(i) {
+                Some(names) => format!("{} ({names})", titles[i]),
+                None => titles[i].clone(),
+            };
+            review.missing = result.without_pdf.iter().map(label).collect();
+            review.partial = result.files_left_out.iter().map(label).collect();
             review.attachments = attachments;
             if !request.pdfs && !request.reference_files {
                 for (name, content) in &files {
@@ -665,7 +686,7 @@ impl Engine {
         picks: &[(usize, SnapshotObject)],
         any: bool,
         cancel: &Cancellation,
-    ) -> Result<Vec<(usize, Vec<PackPdf>)>, EngineError> {
+    ) -> Result<Vec<Attachments<PackPdf>>, EngineError> {
         let cancelled: Arc<dyn Fn() -> bool + Send + Sync> = {
             let cancel = cancel.clone();
             Arc::new(move || cancel.is_cancelled())
@@ -673,9 +694,14 @@ impl Engine {
         let found = self.attachment_paths(state, picks, any, self.outside_library(), cancel)?;
         let private = ibis_sources::identity::cache_dir().and_then(|root| root.join("pdf-words").canonicalize().ok());
         let mut sized = Vec::with_capacity(found.len());
-        for (mut expected, paths) in found {
+        for Attachments {
+            mut expected,
+            files: paths,
+            mut missing,
+        } in found
+        {
             let mut pdfs: Vec<PackPdf> = Vec::new();
-            for (path, pdf) in paths {
+            for AttachedPath { path, pdf, name } in paths {
                 cancel.check()?;
                 // Even an explicit outside-files grant excludes Ibis's own search text.
                 if private
@@ -702,9 +728,18 @@ impl Engine {
                         extension,
                         pdf,
                     });
+                } else if !matches!(opened, Err(ibis_sources::pdf::Refusal::NotLocal))
+                    && let Some(name) = name
+                {
+                    // A non-file can be the library folder itself. Keep its name private.
+                    missing.push(name);
                 }
             }
-            sized.push((expected, pdfs));
+            sized.push(Attachments {
+                expected,
+                files: pdfs,
+                missing,
+            });
         }
         cancel.check()?;
         Ok(sized)
@@ -713,7 +748,6 @@ impl Engine {
     /// Where each pick's attachments are, as its library names them: the
     /// path and whether the library calls it a PDF; and how many
     /// files it names. `outside` allows paths beyond the library's folders.
-    #[allow(clippy::type_complexity, reason = "One list of attachments per pick.")]
     fn attachment_paths(
         &self,
         state: &State,
@@ -721,8 +755,8 @@ impl Engine {
         any: bool,
         outside: bool,
         cancel: &Cancellation,
-    ) -> Result<Vec<(usize, Vec<(PathBuf, bool)>)>, EngineError> {
-        let mut found = vec![(0, Vec::new()); picks.len()];
+    ) -> Result<Vec<Attachments<AttachedPath>>, EngineError> {
+        let mut found = vec![Attachments::default(); picks.len()];
         let mut by_file: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
         for (at, (_, pick)) in picks.iter().enumerate() {
             cancel.check()?;
@@ -737,10 +771,13 @@ impl Engine {
                         if !(any || attachment.is_pdf()) || attachment.link_only {
                             continue;
                         }
-                        found[at].0 += 1;
+                        found[at].expected += 1;
+                        let name = attachment.file_name().map(str::to_owned);
                         if let Ok(Some(path)) = reading.file(&mut zotero, source, &attachment, outside) {
                             let pdf = attachment.is_pdf();
-                            found[at].1.push((path, pdf));
+                            found[at].files.push(AttachedPath { path, pdf, name });
+                        } else if let Some(name) = name {
+                            found[at].missing.push(name);
                         }
                     }
                 }
@@ -754,12 +791,20 @@ impl Engine {
                 .map(|&at| &picks[at].1)
                 .map(|row| (row.object.id(), &row.fingerprints.full))
                 .collect();
-            let located = ibis_sources::attachment_files(&library, &parents, outside, &|| cancel.is_cancelled())
-                .map_err(|failure| match failure {
-                    // The library changed since it was read: try again once it settles.
-                    ibis_sources::SourceError::Changing => error(ErrorCode::NotFound),
-                    failure => sources::source_error(failure),
-                })?;
+            let wanted: HashSet<_> = parents.iter().map(|(item, _)| *item).collect();
+            let mut names = BTreeMap::new();
+            let named = |parent: &ItemRef, key: &str, name: &str| {
+                if any && wanted.contains(parent) {
+                    names.insert(key.to_owned(), name.to_owned());
+                }
+            };
+            let located =
+                ibis_sources::attachment_files_named(&library, &parents, outside, &|| cancel.is_cancelled(), named)
+                    .map_err(|failure| match failure {
+                        // The library changed since it was read: try again once it settles.
+                        ibis_sources::SourceError::Changing => error(ErrorCode::NotFound),
+                        failure => sources::source_error(failure),
+                    })?;
             for (&at, attachments) in members.iter().zip(located) {
                 let kept: Vec<(String, bool)> = self
                     .listed(state, &Owner::Snapshot, &picks[at].1)?
@@ -770,14 +815,21 @@ impl Engine {
                         (attachment.key, pdf)
                     })
                     .collect();
-                found[at].0 = kept.len();
+                found[at].expected = kept.len();
                 for (key, file) in attachments {
                     if let Some(&(_, pdf)) = kept.iter().find(|(kept, _)| *kept == key)
                         && let Ok(Some(path)) = file
                     {
-                        found[at].1.push((path, pdf));
+                        found[at].files.push(AttachedPath {
+                            path,
+                            pdf,
+                            name: names.remove(&key),
+                        });
                     }
                 }
+                found[at]
+                    .missing
+                    .extend(kept.iter().filter_map(|(key, _)| names.remove(key)));
             }
         }
         cancel.check()?;
