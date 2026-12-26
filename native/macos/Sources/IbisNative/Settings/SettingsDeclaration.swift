@@ -365,9 +365,11 @@ enum SettingsDeclaration {
                             binding: .preference(key: .pickerPlacement),
                             capability: .pickerPlacement,
                             control: .choice(
-                                default: "centre",
+                                default: "sentence",
                                 options: [
+                                    SettingsOption(id: "sentence", label: "general-placement-sentence"),
                                     SettingsOption(id: "centre", label: "general-placement-centre"),
+                                    SettingsOption(id: "side", label: "general-placement-side"),
                                     SettingsOption(id: "top-left", label: "general-placement-top-left"),
                                     SettingsOption(id: "top-right", label: "general-placement-top-right"),
                                     SettingsOption(id: "bottom-left", label: "general-placement-bottom-left"),
@@ -458,10 +460,11 @@ enum SettingsDeclaration {
                             binding: .preference(key: .density),
                             capability: .always,
                             control: .choice(
-                                default: "comfortable",
+                                default: "medium",
                                 options: [
-                                    SettingsOption(id: "comfortable", label: "general-density-comfortable"),
-                                    SettingsOption(id: "compact", label: "general-density-compact")
+                                    SettingsOption(id: "small", label: "general-density-small"),
+                                    SettingsOption(id: "medium", label: "general-density-medium"),
+                                    SettingsOption(id: "large", label: "general-density-large")
                                 ],
                                 style: .segmented
                             ),
@@ -3191,8 +3194,9 @@ enum SettingsDeclaration {
         "demo-tour-progress": .demoTourProgress,
         "demo-tour-title": .demoTourTitle,
         "demo-word-unavailable": .demoWordUnavailable,
-        "general-density-comfortable": .generalDensityComfortable,
-        "general-density-compact": .generalDensityCompact,
+        "general-density-large": .generalDensityLarge,
+        "general-density-medium": .generalDensityMedium,
+        "general-density-small": .generalDensitySmall,
         "general-login-description": .generalLoginDescription,
         "general-login-label": .generalLoginLabel,
         "general-paste-description": .generalPasteDescription,
@@ -3205,6 +3209,8 @@ enum SettingsDeclaration {
         "general-placement-bottom-right": .generalPlacementBottomRight,
         "general-placement-centre": .generalPlacementCentre,
         "general-placement-description": .generalPlacementDescription,
+        "general-placement-sentence": .generalPlacementSentence,
+        "general-placement-side": .generalPlacementSide,
         "general-placement-top-left": .generalPlacementTopLeft,
         "general-placement-top-right": .generalPlacementTopRight,
         "general-placement-words": .generalPlacementWords,
