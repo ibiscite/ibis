@@ -1756,7 +1756,11 @@ pub(super) fn passage_hit(page: u32, text: &PageText, place: &PassagePlace) -> P
     PreviewHit {
         place: before(page, &rects),
         rects,
-        snippet: place.found.first().map(|found| sentence_around(&text.text, found)).unwrap_or_default(),
+        snippet: place
+            .found
+            .first()
+            .map(|found| sentence_around(&text.text, found))
+            .unwrap_or_default(),
     }
 }
 
@@ -1766,8 +1770,14 @@ fn heading_ends(chars: &[char], at: usize) -> bool {
         let start = chars[..at].iter().rposition(|c| *c == '\n').map_or(0, |i| i + 1);
         chars[start..at].iter().collect::<String>().trim().chars().count()
     };
-    let next = chars[at + 1..].iter().position(|c| *c == '\n').map_or(chars.len(), |i| at + 1 + i);
-    chars[at + 1..].iter().find(|c| !c.is_whitespace()).is_some_and(|c| c.is_uppercase())
+    let next = chars[at + 1..]
+        .iter()
+        .position(|c| *c == '\n')
+        .map_or(chars.len(), |i| at + 1 + i);
+    chars[at + 1..]
+        .iter()
+        .find(|c| !c.is_whitespace())
+        .is_some_and(|c| c.is_uppercase())
         && line(at) < 60.min(line(next).max(1) * 9 / 10)
 }
 
@@ -1789,9 +1799,19 @@ fn sentence_around(text: &str, found: &std::ops::Range<usize>) -> String {
     let opened = (low..first).rev().find(|at| ends(*at)).map(|at| at + 1);
     let closed = (last.saturating_sub(1)..high).find(|at| ends(*at)).map(|at| at + 1);
     let word = |at: &usize| chars[*at].is_whitespace();
-    let start = opened.unwrap_or_else(|| if low == 0 { 0 } else { (low..first).find(word).unwrap_or(first) });
+    let start = opened.unwrap_or_else(|| {
+        if low == 0 {
+            0
+        } else {
+            (low..first).find(word).unwrap_or(first)
+        }
+    });
     let end = closed.unwrap_or_else(|| {
-        if high == chars.len() { high } else { (last..high).rev().find(word).unwrap_or(last) }
+        if high == chars.len() {
+            high
+        } else {
+            (last..high).rev().find(word).unwrap_or(last)
+        }
     });
     let mut line = String::new();
     let mut joined = false;
@@ -1811,7 +1831,11 @@ fn sentence_around(text: &str, found: &std::ops::Range<usize>) -> String {
     }
     let line = line.trim_end();
     let before = if opened.is_none() && start > 0 { "\u{2026} " } else { "" };
-    let after = if closed.is_none() && end < chars.len() { " \u{2026}" } else { "" };
+    let after = if closed.is_none() && end < chars.len() {
+        " \u{2026}"
+    } else {
+        ""
+    };
     format!("{before}{line}{after}")
 }
 
