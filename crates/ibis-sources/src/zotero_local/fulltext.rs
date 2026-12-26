@@ -53,6 +53,7 @@ pub struct Attachment {
     /// in the attachment's storage folder, or a linked file's path. Empty
     /// when Zotero gives none.
     pub path: String,
+    pub(crate) imported: bool,
 }
 impl std::fmt::Debug for Attachment {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -91,6 +92,43 @@ pub enum ChildKind {
     Note,
 }
 
+/// In API order. Even web links consume a place in the reader's listing.
+#[derive(PartialEq, Eq)]
+pub(crate) struct SearchAttachment {
+    pub parent: String,
+    pub key: String,
+    pub version: u64,
+    pub content_type: String,
+    pub path: String,
+    pub imported: bool,
+    pub listed: bool,
+}
+
+/// Parse both the library inventory and the reader's single-item listing alike.
+fn location(data: &Value) -> (bool, String) {
+    match data["linkMode"].as_str() {
+        Some("imported_file" | "imported_url") => match data.get("filename") {
+            None => (true, String::new()), // Zotero holds the index in storage but names no file.
+            Some(name) => (
+                true,
+                format!(
+                    "storage:{}",
+                    name.as_str().filter(|s| s.len() <= 1024).unwrap_or_default()
+                ),
+            ),
+        },
+        Some("linked_file") => (
+            false,
+            data["path"]
+                .as_str()
+                .filter(|s| s.len() <= 4096 && !s.starts_with("storage:"))
+                .unwrap_or_default()
+                .to_owned(),
+        ),
+        _ => (false, String::new()),
+    }
+}
+
 /// A bounded inventory for one published library. A failed kind is unknown.
 #[derive(Default, PartialEq, Eq)]
 pub(crate) struct SearchChildren {
@@ -98,7 +136,7 @@ pub(crate) struct SearchChildren {
     pub pdfs: Option<BTreeSet<String>>,
     pub notes: Option<BTreeSet<String>>,
     pub note_text: Vec<(String, String)>,
-    pub attachments: Vec<(String, String, u64, bool)>,
+    pub attachments: Vec<SearchAttachment>,
     /// Each parent's newest reader time among its attachments, in seconds since 1970.
     pub read: BTreeMap<String, i64>,
 }
@@ -113,6 +151,7 @@ pub(crate) fn search_children(
     let mut pdfs = BTreeSet::new();
     let mut attachments = Vec::new();
     let mut read = BTreeMap::new();
+    let mut counts = BTreeMap::<String, usize>::new();
     if visit_children(
         transport,
         library,
@@ -128,13 +167,28 @@ pub(crate) fn search_children(
                 let newest = read.entry(parent.to_owned()).or_insert(0);
                 *newest = (*newest).max(time);
             }
+            let count = counts.entry(parent.to_owned()).or_default();
+            *count += 1;
             if matches!(
                 data.get("linkMode").and_then(Value::as_str),
                 Some("imported_file" | "imported_url" | "linked_file")
             ) && let Some(key) = data.get("key").and_then(Value::as_str).filter(|key| valid_key(key))
             {
                 let version = data.get("version").and_then(Value::as_u64).unwrap_or_default();
-                attachments.push((parent.to_owned(), key.to_owned(), version, pdf(data)));
+                let (imported, path) = location(data);
+                attachments.push(SearchAttachment {
+                    parent: parent.to_owned(),
+                    key: key.to_owned(),
+                    version,
+                    content_type: data["contentType"]
+                        .as_str()
+                        .filter(|s| s.len() <= 1024)
+                        .unwrap_or_default()
+                        .to_owned(),
+                    path,
+                    imported,
+                    listed: *count <= MAX_ATTACHMENTS,
+                });
             }
             Ok(())
         },
@@ -185,11 +239,7 @@ impl AnnotationList {
     }
 
     pub(crate) fn join(&self, children: &mut SearchChildren) {
-        let parents: BTreeMap<_, _> = children
-            .attachments
-            .iter()
-            .map(|(paper, file, _, _)| (file, paper))
-            .collect();
+        let parents: BTreeMap<_, _> = children.attachments.iter().map(|a| (&a.key, &a.parent)).collect();
         let mut found: Vec<_> = self
             .rows
             .values()
@@ -477,20 +527,15 @@ pub fn attachments(
                     .to_owned()
             };
             let link_mode = data.get("linkMode").and_then(Value::as_str);
-            let path = match link_mode {
-                Some("imported_file" | "imported_url") => Some(bounded("filename", 1024))
-                    .filter(|name| !name.is_empty())
-                    .map(|name| format!("storage:{name}")),
-                Some("linked_file") => Some(bounded("path", 4096)),
-                _ => None,
-            };
+            let (imported, path) = location(data);
             Some(Attachment {
                 revision: Fingerprint::of_bytes(&serde_json::to_vec(row).ok()?),
                 key: key.to_owned(),
                 title: bounded("title", 1024),
                 content_type: bounded("contentType", 1024),
                 link_only: link_mode == Some("linked_url"),
-                path: path.unwrap_or_default(),
+                path,
+                imported,
             })
         })
         .collect())
@@ -502,22 +547,23 @@ pub(crate) fn attachment_file(
     transport: &mut impl Transport,
     library: Library,
     key: &str,
-) -> Option<std::path::PathBuf> {
-    let response = api::request(
-        transport,
-        library,
-        &format!("{}/items/{key}/file/view/url", prefix(library)),
-    )
-    .ok()?;
+) -> Result<Option<std::path::PathBuf>, LiveError> {
+    let path = format!("{}/items/{key}/file/view/url", prefix(library));
+    let response = match api::request(transport, library, &path) {
+        Err(LiveError::Status(404) | LiveError::GroupNotFound) => return Ok(None),
+        result => result?,
+    };
     if response.body.len() > 8192 {
-        return None;
+        return Err(LiveError::Limit);
     }
-    let location = std::str::from_utf8(&response.body).ok()?.trim();
-    let url = url::Url::parse(location).ok()?;
+    let location = std::str::from_utf8(&response.body)
+        .map_err(|_| LiveError::Incomplete)?
+        .trim();
+    let url = url::Url::parse(location).map_err(|_| LiveError::Incomplete)?;
     if url.scheme() != "file" || url.has_host() || url.query().is_some() || url.fragment().is_some() {
-        return None;
+        return Err(LiveError::Incomplete);
     }
-    url.to_file_path().ok()
+    Ok(url.to_file_path().ok())
 }
 
 /// What Zotero indexed for the attachment `key`, or `None` when it holds no
@@ -661,6 +707,23 @@ mod tests {
         assert_eq!(transport.requests, 20);
         assert_eq!(children.attachments.len(), 20_000);
         assert_eq!(children.pdfs.unwrap().len(), 20_000);
+    }
+
+    #[test]
+    fn the_reader_limit_counts_links_in_inventory_order_for_each_parent() {
+        let mut transport = Attachments::new(MAX_ATTACHMENTS + 2);
+        for row in &mut transport.rows[..=MAX_ATTACHMENTS] {
+            row["data"]["parentItem"] = Value::from("REF00000");
+        }
+        transport.rows[0]["data"]["linkMode"] = Value::from("linked_url");
+        transport.rows.swap(1, MAX_ATTACHMENTS);
+        let children = search_children(&mut transport, Library::User, ("invented", 4), &|| false);
+        let files = children.attachments;
+        assert_eq!(files.len(), MAX_ATTACHMENTS + 1);
+        assert!(files[..MAX_ATTACHMENTS - 1].iter().all(|file| file.listed));
+        assert_eq!(files[MAX_ATTACHMENTS - 1].key, "PDF00001");
+        assert!(!files[MAX_ATTACHMENTS - 1].listed);
+        assert!(files[MAX_ATTACHMENTS].listed);
     }
 
     #[test]

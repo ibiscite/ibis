@@ -4229,6 +4229,26 @@ search-unread-too-large = { $count ->
     [one] 1 PDF (too large)
    *[other] { $count } PDFs (too large)
 }
+search-unread-cloud-only = { $count ->
+    [one] 1 PDF (online only)
+   *[other] { $count } PDFs (online only)
+}
+search-unread-missing = { $count ->
+    [one] 1 PDF (missing)
+   *[other] { $count } PDFs (missing)
+}
+search-unread-search-limit = { $count ->
+    [one] 1 PDF (search size limit reached)
+   *[other] { $count } PDFs (search size limit reached)
+}
+search-unread-timed-out = { $count ->
+    [one] 1 PDF (reading timed out)
+   *[other] { $count } PDFs (reading timed out)
+}
+search-unread-partly-read = { $count ->
+    [one] 1 PDF (only partly read)
+   *[other] { $count } PDFs (only partly read)
+}
 search-unread-could-not-open = { $count ->
     [one] 1 PDF (couldn’t be opened)
    *[other] { $count } PDFs (couldn’t be opened)

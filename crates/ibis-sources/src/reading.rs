@@ -24,6 +24,7 @@ pub struct SourceAttachment {
     /// Where the source keeps the file, in the source's own terms; it never
     /// leaves the source.
     pub(crate) location: String,
+    pub(crate) imported: bool,
 }
 impl SourceAttachment {
     pub fn new(key: String, revision: Fingerprint, title: String, media_type: String, link_only: bool) -> Self {
@@ -34,6 +35,7 @@ impl SourceAttachment {
             media_type,
             link_only,
             location: String::new(),
+            imported: false,
         }
     }
 
