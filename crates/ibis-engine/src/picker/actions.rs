@@ -422,7 +422,13 @@ impl ScreenInput<'_> {
             };
             let hidden = self.hidden.filter(|_| matches!(kind, E::NoMatches));
             let (title, detail) = match hidden {
-                Some(hidden) => (hidden.title.clone(), Some(hidden.detail.clone())),
+                Some(hidden) => {
+                    let sends = self
+                        .sends
+                        .map(|query| crate::catalogue::say(lang, "picker-online-sends", &[("query", query)]));
+                    let detail = [Some(hidden.detail.clone()), sends].into_iter().flatten();
+                    (hidden.title.clone(), Some(detail.collect::<Vec<_>>().join(" ")))
+                }
                 None => (title, detail),
             };
             let retry = self

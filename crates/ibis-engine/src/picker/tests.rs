@@ -2380,7 +2380,7 @@ fn picker_screen_does_not_offer_paste_without_a_citation() {
     );
     assert_eq!(
         empty.detail.as_deref().map(crate::catalogue::unmarked).as_deref(),
-        Some("Nothing in “references” matches. Looking it up online sends only “zzznevermatched”.")
+        Some("Nothing in “references” matches. Looking it up online sends “zzznevermatched”.")
     );
     assert!(matches!(empty.secondary.unwrap().id, PickerActionId::ClearSearch));
     let deliver = missed
@@ -2404,6 +2404,9 @@ fn the_whole_text_a_lookup_sends_shows_before_anyone_presses() {
         // A search's own places and tags stay here.
         (format!("{long} #private in:Secret"), long),
         (doi.to_owned(), doi),
+        // An identifier goes in its plain form, without the address it was copied as.
+        (format!("https://doi.org/{}", doi.to_uppercase()), doi),
+        ("ISBN 978-0-306-40615-7".to_owned(), "9780306406157"),
         (
             "Vale, M., & Okafor, T. (2020). Zebras of the quiet marsh. Journal of Invented Birds, 4, 1-9.".to_owned(),
             "Zebras of the quiet marsh vale 2020",
@@ -2418,9 +2421,22 @@ fn the_whole_text_a_lookup_sends_shows_before_anyone_presses() {
         );
         assert_eq!(
             empty.detail.as_deref().map(crate::catalogue::unmarked).unwrap(),
-            format!("Nothing in “references” matches. Looking it up online sends only “{sent}”.")
+            format!("Nothing in “references” matches. Looking it up online sends “{sent}”.")
         );
     }
+
+    // When a filter hides the match, the lookup is still offered, so the line stays.
+    let hidden = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"type","query":"lanterns #elsewhere"}),
+    );
+    let empty = hidden.screen.empty.unwrap();
+    assert_eq!(empty.secondary.unwrap().id, PickerActionId::LookupOnline);
+    assert_eq!(
+        empty.detail.as_deref().map(crate::catalogue::unmarked).unwrap(),
+        "1 reference matches without that filter. Looking it up online sends “lanterns”."
+    );
 
     // An entry is read here: nothing leaves, so nothing is named.
     let entry = "@book{zz, title={Zebras}, author={Vale, Mira}, year={2020}}";
