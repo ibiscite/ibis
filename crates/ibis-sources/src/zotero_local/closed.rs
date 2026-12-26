@@ -116,6 +116,8 @@ pub struct ClosedAttachment {
     pub content_type: String,
     /// A link to a web page, with no file and no text.
     pub link_only: bool,
+    /// Zotero manages the file in storage, even before it is downloaded.
+    pub imported: bool,
     /// Zotero's record of what it indexed, when it indexed the file.
     pub indexed: Option<IndexedCounts>,
     /// Where Zotero keeps the file: `storage:NAME` in the attachment's

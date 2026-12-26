@@ -6,7 +6,7 @@ use super::*;
 use ibis_core::search::{Passage, SearchContent};
 use ibis_sources::{
     pdf::Refusal,
-    zotero_source::{LocalZotero, ZoteroReading},
+    zotero_source::{LocalZotero, SearchRead, ZoteroReading},
 };
 use std::{
     path::PathBuf,
@@ -33,6 +33,21 @@ pub enum UnreadReason {
     SwitchedOff,
     TooLarge,
     CouldNotOpen,
+    CloudOnly,
+    Missing,
+    SearchLimit,
+    TimedOut,
+    PartlyRead,
+}
+
+fn refusal(reason: Refusal) -> UnreadReason {
+    match reason {
+        Refusal::TooLarge => UnreadReason::TooLarge,
+        Refusal::CloudOnly => UnreadReason::CloudOnly,
+        Refusal::Missing => UnreadReason::Missing,
+        Refusal::TimedOut => UnreadReason::TimedOut,
+        _ => UnreadReason::CouldNotOpen,
+    }
 }
 
 /// PDFs a search did not look in, with why and how many.
@@ -58,6 +73,11 @@ pub fn unread_summary(unread: &[UnreadPdfs], language: Language) -> Option<Strin
             UnreadReason::CouldNotOpen => "search-unread-could-not-open",
             UnreadReason::OutsideLibrary => "search-unread-outside-library",
             UnreadReason::SwitchedOff => "search-unread-switched-off",
+            UnreadReason::CloudOnly => "search-unread-cloud-only",
+            UnreadReason::Missing => "search-unread-missing",
+            UnreadReason::SearchLimit => "search-unread-search-limit",
+            UnreadReason::TimedOut => "search-unread-timed-out",
+            UnreadReason::PartlyRead => "search-unread-partly-read",
         };
         if let Some(part) = crate::catalogue::count_in(language, id, entry.count) {
             parts.push(part);
@@ -204,6 +224,32 @@ impl Engine {
             previous.cancel.cancel();
             wake = previous.wake.take();
         }
+        let item = |library: &LibraryId, key: &str| ItemRef {
+            library: library.clone(),
+            key: key.into(),
+        };
+        if matches!(access, TextAccess::Agent(ids) if ids.is_empty()) {
+            *cache = None;
+            drop(cache);
+            let in_scope = |library: &LibraryId, key: &str| {
+                scope.libraries.is_none_or(|ids| ids.contains(library))
+                    && scope.items.is_none_or(|items| items.contains(&item(library, key)))
+            };
+            let mut count = state
+                .index
+                .pdfs()
+                .filter_map(|a| a.parent.as_ref())
+                .filter(|parent| in_scope(&parent.library, &parent.key))
+                .count();
+            if let Some((z, _)) = &state.zotero_search {
+                z.visit_pdf_attachments(|library, _, parent| count += usize::from(in_scope(library, parent)));
+            }
+            let unread = (count > 0).then_some(UnreadPdfs {
+                reason: UnreadReason::SwitchedOff,
+                count,
+            });
+            return (None, unread.into_iter().collect());
+        }
         let enabled = files && self.pdf.is_some();
         let mut pdfs = Coverage::new();
         for a in state.index.pdfs() {
@@ -222,15 +268,14 @@ impl Engine {
             }
         }
         if let Some((z, _)) = &state.zotero_search {
-            z.visit_pdf_attachments(|id, parent| {
-                pdfs.insert(id, (parent, Some(UnreadReason::StillReading)));
+            z.visit_pdf_attachments(|library, key, parent| {
+                pdfs.insert(
+                    item(library, key),
+                    (item(library, parent), Some(UnreadReason::StillReading)),
+                );
             });
         }
         let unread = counts(&pdfs, scope, access);
-        if matches!(access, TextAccess::Agent(ids) if ids.is_empty()) {
-            *cache = None;
-            return (None, unread);
-        }
         let whole = state.zotero_search.is_none() && (!enabled || pdfs.is_empty());
         let cancel = Cancellation::default();
         let pending = Indexing {
@@ -283,6 +328,8 @@ impl Engine {
                     if *why == Some(UnreadReason::StillReading) {
                         *why = Some(if content.has_room() {
                             UnreadReason::CouldNotOpen
+                        } else if revision.allowed.is_some() {
+                            UnreadReason::SearchLimit
                         } else {
                             UnreadReason::TooLarge
                         });
@@ -323,9 +370,16 @@ impl Engine {
                 stop.clone(),
                 revision.allowed.as_ref(),
                 revision.outside,
-                |id, complete| {
+                |id, read| {
                     if let Some((_, why)) = pdfs.get_mut(&id) {
-                        *why = (!complete).then_some(UnreadReason::TooLarge);
+                        *why = match read {
+                            SearchRead::Complete => None,
+                            SearchRead::Partial => Some(UnreadReason::PartlyRead),
+                            SearchRead::OutsideLibrary => Some(UnreadReason::OutsideLibrary),
+                            SearchRead::Refused(reason) => Some(refusal(reason)),
+                            SearchRead::Budget => Some(UnreadReason::SearchLimit),
+                            SearchRead::CouldNotOpen => Some(UnreadReason::CouldNotOpen),
+                        };
                     }
                 },
             );
@@ -404,11 +458,20 @@ impl Engine {
                                 for page in pages {
                                     complete &= content.add_attachment(parent.clone(), &page);
                                 }
-                                (!complete).then_some(UnreadReason::TooLarge)
+                                (!complete).then_some(if listed.is_some() {
+                                    UnreadReason::SearchLimit
+                                } else {
+                                    UnreadReason::TooLarge
+                                })
                             }
+                            Err(reason) if listed.is_some() => Some(refusal(reason)),
                             Err(Refusal::TooLarge) => Some(UnreadReason::TooLarge),
                             Err(_) => Some(UnreadReason::CouldNotOpen),
                         },
+                        Ok(None) | Err(ibis_sources::SourceError::Missing) if listed.is_some() => {
+                            Some(UnreadReason::Missing)
+                        }
+                        Err(ibis_sources::SourceError::OnlineOnly) if listed.is_some() => Some(UnreadReason::CloudOnly),
                         _ => Some(UnreadReason::CouldNotOpen),
                     };
                     if last.elapsed() >= Duration::from_secs(1) {
@@ -427,6 +490,10 @@ impl Engine {
 mod tests {
     use super::*;
     use std::{fs, path::Path};
+
+    fn one(reason: UnreadReason) -> UnreadPdfs {
+        UnreadPdfs { reason, count: 1 }
+    }
 
     fn check_linked_pdf(engine: Engine, home: &Path, personal_hits: usize) {
         let settings = home.join("settings.json");
@@ -460,6 +527,15 @@ mod tests {
                 }
                 if !reply.unread.iter().any(|u| u.reason == UnreadReason::StillReading) {
                     assert_eq!(reply.hits.len(), usize::from(outside));
+                    let mut expected = Vec::new();
+                    if !outside {
+                        expected.push(one(UnreadReason::OutsideLibrary));
+                    }
+                    if personal_hits == 0 {
+                        // The second bibliography PDF is past the reader's listing limit.
+                        expected.push(one(UnreadReason::CouldNotOpen));
+                    }
+                    assert_eq!(reply.unread, expected);
                     break;
                 }
                 assert!(Instant::now() < deadline, "agent indexing did not finish");
@@ -467,6 +543,96 @@ mod tests {
             }
         }
         assert_eq!(engine.search(&request, &cancel).unwrap().hits.len(), personal_hits);
+    }
+
+    fn open_live(server: &sources::zotero_fixture::Server) -> Engine {
+        let engine = Engine::with_zotero_port(server.port).unwrap();
+        let cancel = Cancellation::default();
+        engine
+            .dispatch(Method::Libraries, &json!({"action":"open-zotero"}), &cancel)
+            .unwrap();
+        engine
+    }
+
+    fn agent_search(engine: &Engine, count: usize) -> SearchResult {
+        let cancel = Cancellation::default();
+        let granted = BTreeSet::from([engine.libraries().unwrap().libraries[0].id.clone()]);
+        let request = serde_json::from_value(json!({"query":"brass lantern","limit": count})).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            let denied = engine.search_for_agent(&request, &BTreeSet::new(), &cancel).unwrap();
+            if !denied.unread.is_empty() {
+                assert_eq!(
+                    denied.unread,
+                    [UnreadPdfs {
+                        reason: UnreadReason::SwitchedOff,
+                        count
+                    }]
+                );
+                break;
+            }
+            assert!(Instant::now() < deadline, "attachment inventory did not arrive");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        loop {
+            let result = engine.search_for_agent(&request, &granted, &cancel).unwrap();
+            if !result
+                .unread
+                .iter()
+                .any(|entry| entry.reason == UnreadReason::StillReading)
+            {
+                return result;
+            }
+            assert!(Instant::now() < deadline, "agent index did not finish");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn live_agent_search_reuses_the_inventory_for_three_hundred_pdfs() {
+        let home = crate::test_support::scratch().unwrap();
+        let server = sources::zotero_fixture::Server::with_pdfs(300);
+        server.attachment.lock().unwrap()["data"]["filename"] = json!("book.pdf");
+        // Only the first file is downloaded. The rest use the same storage root.
+        let folder = home.path().join("storage/PDF00000");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("book.pdf"), b"%PDF-1.7\n").unwrap();
+        let path = home.path().join("storage/PDFA0001/book.pdf");
+        *server.attachment_file_url.lock().unwrap() = Some(url::Url::from_file_path(path).unwrap().into());
+        let result = agent_search(&open_live(&server), 300);
+        assert!(result.unread.is_empty());
+        assert_eq!(result.hits.len(), 300);
+        let requests = server.requests.lock().unwrap();
+        let calls = |part: &str| requests.iter().filter(|line| line.contains(part)).count();
+        assert_eq!(calls("/items?itemType=attachment&"), 1);
+        assert_eq!(calls("/children?"), 0);
+        assert_eq!(calls("/file/view/url"), 1);
+        assert_eq!(calls("/fulltext "), 300);
+    }
+
+    #[test]
+    fn live_agent_search_reports_partial_pages() {
+        let server = sources::zotero_fixture::Server::new();
+        server.fulltext.lock().unwrap()["totalPages"] = json!(100);
+        let result = agent_search(&open_live(&server), 1);
+        assert_eq!(result.hits.len(), 1);
+        assert_eq!(result.unread, [one(UnreadReason::PartlyRead)]);
+    }
+
+    #[test]
+    fn live_agent_search_reports_omitted_text_and_missing_files() {
+        let server = sources::zotero_fixture::Server::new();
+        server.fulltext.lock().unwrap()["content"] = json!(format!("brass lantern {}", " ".repeat(2 * 1024 * 1024)));
+        let result = agent_search(&open_live(&server), 1);
+        assert_eq!(result.hits.len(), 1);
+        assert_eq!(result.unread, [one(UnreadReason::SearchLimit)]);
+
+        let server = sources::zotero_fixture::Server::new();
+        server.attachment.lock().unwrap()["data"]["filename"] = json!("missing.pdf");
+        server.fulltext.lock().unwrap()["content"] = json!("");
+        let result = agent_search(&open_live(&server), 1);
+        assert!(result.hits.is_empty());
+        assert_eq!(result.unread, [one(UnreadReason::Missing)]);
     }
 
     #[test]
@@ -480,28 +646,16 @@ mod tests {
             file["data"]["linkMode"] = json!("linked_file");
             file["data"]["path"] = json!(linked);
         }
-        let engine = Engine::with_zotero_port(server.port).unwrap();
-        engine
-            .dispatch(
-                Method::Libraries,
-                &json!({"action":"open-zotero"}),
-                &Cancellation::default(),
-            )
-            .unwrap();
-        check_linked_pdf(engine, home.path(), 1);
+        check_linked_pdf(open_live(&server), home.path(), 1);
     }
 
-    #[test]
-    fn closed_zotero_agent_search_respects_linked_pdf_permission() {
-        let home = crate::test_support::scratch().unwrap();
-        let engine = sources::tests::invented_profiles(home.path(), 0)().unwrap();
-        let linked = home.path().join("outside.pdf");
-        fs::write(&linked, b"%PDF-1.7\n").unwrap();
-        let data = home.path().join("library");
+    fn open_closed(home: &Path, mode: i64, location: Option<&str>) -> Engine {
+        let engine = sources::tests::invented_profiles(home, 0)().unwrap();
+        let data = home.join("library");
         let db = rusqlite::Connection::open(data.join("zotero.sqlite")).unwrap();
         db.execute(
-            "INSERT INTO itemAttachments VALUES(14,10,2,'application/pdf',?1,NULL)",
-            [linked.to_str().unwrap()],
+            "INSERT INTO itemAttachments VALUES(14,10,?1,'application/pdf',?2,NULL)",
+            rusqlite::params![mode, location],
         )
         .unwrap();
         db.execute_batch("INSERT INTO fulltextItems VALUES(14,1,1,13,13,1,1);")
@@ -514,7 +668,105 @@ mod tests {
         engine
             .dispatch(Method::Libraries, &open, &Cancellation::default())
             .unwrap();
-        check_linked_pdf(engine, home.path(), 1);
+        engine
+    }
+
+    #[test]
+    fn closed_zotero_agent_search_respects_linked_pdf_permission() {
+        let home = crate::test_support::scratch().unwrap();
+        let linked = home.path().join("outside.pdf");
+        fs::write(&linked, b"%PDF-1.7\n").unwrap();
+        check_linked_pdf(
+            open_closed(home.path(), 2, Some(linked.to_str().unwrap())),
+            home.path(),
+            1,
+        );
+    }
+
+    #[test]
+    fn reader_and_agent_agree_on_indexed_text_with_and_without_a_download() {
+        use ibis_sources::{reading::TextState, zotero_source::ZoteroError};
+        for live in [true, false] {
+            let imported = (0, "imported_file");
+            let linked = (2, "linked_file");
+            for ((mode, link_mode), location, expected) in [
+                (imported, Some("storage:missing.pdf"), None),
+                ((1, "imported_url"), None, None),
+                (linked, None, Some(UnreadReason::Missing)),
+                (linked, Some("attachments:missing.pdf"), Some(UnreadReason::Missing)),
+                #[cfg(unix)]
+                (imported, Some("storage:escape.pdf"), Some(UnreadReason::OutsideLibrary)),
+            ] {
+                let home = crate::test_support::scratch().unwrap();
+                let key = if live { "PDFA0001" } else { "FILE0001" };
+                let folder = home.path().join("library/storage").join(key);
+                fs::create_dir_all(&folder).unwrap();
+                #[cfg(unix)]
+                if location == Some("storage:escape.pdf") {
+                    let target = home.path().join("outside.pdf");
+                    fs::write(&target, b"%PDF-1.7\n").unwrap();
+                    std::os::unix::fs::symlink(target, folder.join("escape.pdf")).unwrap();
+                }
+                let server = live.then(sources::zotero_fixture::Server::new);
+                let engine = if let Some(server) = &server {
+                    {
+                        let mut file = server.attachment.lock().unwrap();
+                        let data = &mut file["data"];
+                        data["linkMode"] = json!(link_mode);
+                        if let Some(name) = location.and_then(|path| path.strip_prefix("storage:")) {
+                            data["filename"] = json!(name);
+                            // Zotero answers 404 for a file it hasn't downloaded.
+                            if name == "escape.pdf" {
+                                *server.attachment_file_url.lock().unwrap() =
+                                    Some(url::Url::from_file_path(folder.join(name)).unwrap().into());
+                            }
+                        } else if let Some(path) = location {
+                            data["path"] = json!(path);
+                        }
+                    }
+                    open_live(server)
+                } else {
+                    let missing = folder.join("missing.pdf");
+                    let path = if mode == 2 && location.is_some() {
+                        missing.to_str()
+                    } else {
+                        location
+                    };
+                    open_closed(home.path(), mode, path)
+                };
+                let case = format!("live={live} mode={mode} location={location:?}");
+                let result = agent_search(&engine, 1);
+                assert_eq!(result.hits.len(), usize::from(expected.is_none()), "{case}");
+                assert_eq!(
+                    result.unread,
+                    expected.map(one).into_iter().collect::<Vec<_>>(),
+                    "{case}"
+                );
+
+                let (reader, port) = engine.zotero_reading().unwrap();
+                let mut transport = LocalZotero::on_port(port);
+                let parent = ItemRef {
+                    library: engine.libraries().unwrap().libraries[0].id.clone(),
+                    key: if live { "SYNTH234" } else { "SYNTH001" }.into(),
+                };
+                let files = reader.attachments(&mut transport, &parent).unwrap();
+                let file = files.iter().find(|a| a.key == key).unwrap();
+                let read = reader.text(&mut transport, &parent, file, None, false, Arc::new(|| false));
+                let unread = match read {
+                    Ok(TextState::Text(_)) => None,
+                    Ok(TextState::Refused(Refusal::Missing)) => Some(UnreadReason::Missing),
+                    Err(ZoteroError::AttachmentOutsideLibrary) => Some(UnreadReason::OutsideLibrary),
+                    other => panic!("unexpected reader result for {case}: {other:?}"),
+                };
+                assert_eq!(unread, expected, "{case}");
+                if let Some(server) = server
+                    && expected.is_some()
+                {
+                    let calls = server.requests.lock().unwrap();
+                    assert!(!calls.iter().any(|line| line.contains("/fulltext")), "{case}");
+                }
+            }
+        }
     }
 
     #[cfg(unix)]

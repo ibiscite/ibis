@@ -70,6 +70,11 @@ pub struct Server {
 }
 impl Server {
     pub fn new() -> Self {
+        Self::with_pdfs(0)
+    }
+
+    /// A book and one copy of the attachment per reference, or the usual fixture at zero.
+    pub fn with_pdfs(count: usize) -> Self {
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -201,12 +206,16 @@ impl Server {
                 }
                 // SYNTH234 has a file Zotero indexed in three pages and a link.
                 let children = request.contains("/items/SYNTH234/children?");
-                let fulltext = request.contains("/items/PDFA0001/fulltext");
+                let fulltext =
+                    request.contains("/items/PDFA0001/fulltext") || count > 0 && request.contains("/fulltext ");
                 let major = release.load(Ordering::Relaxed);
-                if request.contains("/items/PDFA0001/file/view/url ") {
+                if request.contains("/items/PDFA0001/file/view/url ")
+                    || count > 0 && request.contains("/file/view/url ")
+                {
                     let url = file_url.lock().unwrap();
                     let status = if url.is_some() { "200 OK" } else { "404 Not Found" };
-                    let body = url.as_deref().unwrap_or_default();
+                    let key = request.split("/items/").nth(1).unwrap().split('/').next().unwrap();
+                    let body = url.as_deref().unwrap_or_default().replace("PDFA0001", key);
                     let _ = write!(
                         stream,
                         "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\nZotero-API-Version: 3\r\nX-Zotero-Version: {major}.0.6\r\n\r\n{body}",
@@ -251,12 +260,36 @@ impl Server {
                         *attachment_data.lock().unwrap(),
                         {"key":"LINK0001","data":{"key":"LINK0001","itemType":"attachment","parentItem":"SYNTH234","title":"Invented atlas page","contentType":"text/html","linkMode":"linked_url"}}
                     ])
+                } else if count > 0 && request.contains("itemType=attachment") {
+                    let file = attachment_data.lock().unwrap();
+                    let copy = |i| {
+                        let mut row = file.clone();
+                        row["key"] = json!(format!("PDF{i:05}"));
+                        row["data"]["key"] = row["key"].clone();
+                        row["data"]["parentItem"] = json!(format!("REF{i:05}"));
+                        row
+                    };
+                    serde_json::Value::Array((0..count).map(copy).collect())
                 } else if request.contains("itemType=attachment") {
                     json!([*attachment_data.lock().unwrap()])
                 } else if request.contains("itemType=note") {
                     json!([{"key":"NOTE0001","data":{"itemType":"note","parentItem":"SYNTH234","note":"<p>Onyx stylus inventory.</p>"}}])
                 } else if fulltext {
                     fulltext_data.lock().unwrap().clone()
+                } else if count > 0 && inventory {
+                    json!(
+                        (0..count)
+                            .map(|i| (format!("REF{i:05}"), 1))
+                            .collect::<std::collections::BTreeMap<_, _>>()
+                    )
+                } else if count > 0 && request.contains("itemKey=") {
+                    let keys = request.split("itemKey=").nth(1).unwrap().split('&').next().unwrap();
+                    let book = |key: &str| {
+                        json!({"key":key,"version":1,"data":{
+                        "key":key,"version":1,"itemType":"book","title":format!("Atlas {key}"),"citationKey":key,
+                        "creators":[],"dateModified":"2026-10-26T12:00:00Z"}})
+                    };
+                    serde_json::Value::Array(keys.split(',').map(book).collect())
                 } else if empty && inventory {
                     json!({})
                 } else if empty {
@@ -286,7 +319,9 @@ impl Server {
                     body[0]["data"]["inventedField"] = json!("invented value");
                 }
                 let total = match &body {
-                    serde_json::Value::Object(versions) if inventory && second.is_some() => versions.len(),
+                    serde_json::Value::Object(versions) if inventory && (second.is_some() || count > 0) => {
+                        versions.len()
+                    }
                     serde_json::Value::Array(items) => items.len(),
                     _ => usize::from(!empty),
                 };

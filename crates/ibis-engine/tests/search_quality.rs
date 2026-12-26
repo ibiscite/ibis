@@ -185,7 +185,6 @@ fn search_quality() {
     // Search through a real source, including private text arriving after the
     // reference search is usable. An agent needs a grant for attachment text.
     let zotero = zotero::Server::new();
-    zotero.attachment.lock().unwrap()["data"]["linkMode"] = json!("linked_file");
     for (_, text) in &fixture.attachments {
         zotero.fulltext.lock().unwrap()["content"] = json!(text);
     }

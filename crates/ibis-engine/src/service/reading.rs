@@ -587,6 +587,7 @@ impl Engine {
                 .attachments(&mut ibis_sources::zotero_source::LocalZotero::on_port(*port), source)
                 .map_err(sources::zotero_error)?,
             Owner::File(_) | Owner::Snapshot => Self::listed_files(state, Some(id))
+                .take(ibis_sources::reading::MAX_ATTACHMENTS)
                 .map(|(file, revision)| {
                     SourceAttachment::new(
                         file.id.key.clone(),
