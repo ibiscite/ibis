@@ -617,6 +617,9 @@ fn a_new_paper_is_saved_and_cited_by_one_return_as_the_card_showed_it() {
         let cancelled = session.act(&engine, PickerIntent::CancelLookupPreview).unwrap();
         assert!(cancelled.screen.addition.unwrap().review.is_none());
         assert_eq!(cancelled.screen.preview.unwrap().text, "(Fen, 2025)");
+        // A Return on the card that arrives after Cancel neither saves nor cites.
+        assert!(session.act(&engine, enter(&shown, None)).unwrap().deliver.is_none());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
 
         let shown = session.act(&engine, look_up()).unwrap();
         let saved = session.act(&engine, enter(&shown, None)).unwrap();
@@ -629,8 +632,10 @@ fn a_new_paper_is_saved_and_cited_by_one_return_as_the_card_showed_it() {
         assert!(session.act(&engine, enter(&shown, None)).unwrap().deliver.is_none());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), after);
 
-        // The picker closed with the delivery. The next opening offers Undo.
+        // The picker closed with the delivery, which is recorded first. The next opening offers Undo.
         session.delivered();
+        session.delivered();
+        session.act(&engine, PickerIntent::Type { query: "".into() }).unwrap();
         let next = session.open(&engine, opening(), scope, Vec::new(), Language::English, None);
         assert_eq!(next.screen.notice.unwrap().command, Some(PickerActionId::UndoLookup));
         let undo = PickerIntent::Online {
@@ -1102,6 +1107,58 @@ fn a_publisher_link_and_title_send_only_the_doi_or_submitted_text() {
     );
     assert!(!requests[2].line.contains("mailto"));
     assert!(!requests[2].line.contains("api_key"));
+}
+
+#[test]
+fn a_lookup_never_sends_the_persons_own_places() {
+    let sent = super::outgoing(r#"a:"Mira Vale" moving in:"Secret Project" #mine lib:work -y:2019 y:2018 has:pdf"#);
+    assert_eq!(sent, "Mira Vale moving 2018");
+    for (typed, sent) in [
+        (r#"moving in:"Secret Pro"#, "moving"),
+        (r#"moving lib:“My wo"#, "moving"),
+        (r#""moving in:Secret k:mine"#, "moving"),
+        ("moving k:vale2018mine", "moving"),
+        ("moving IN:Secret; collection:Secret", "moving"),
+        ("t:moving has:secret type:my/own sort:mine y:20x", "moving"),
+    ] {
+        assert_eq!(super::outgoing(typed), sent, "{typed}");
+    }
+    for whole in [
+        "10.5555/in:x",
+        "https://example.org/a?in:b",
+        "Two  spaces: a title",
+        "Vale, M. (2018). A title. In: Proceedings, 3-4.",
+        "TY  - JOUR\nTI  - moving in:motion\nER  -",
+        "@book{a,\n  title = {moving in:motion},\n}",
+    ] {
+        assert_eq!(super::outgoing(whole), whole);
+    }
+}
+
+#[test]
+fn a_lookup_sends_no_collection_tag_or_key_from_any_door() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    for text in [
+        r#"Invented open lanterns in:"Secret" lib:Secret #Secret k:Secret"#,
+        r#"Invented open lanterns in:"Secret pla"#,
+    ] {
+        dispatch(&engine, Method::Lookup, json!({"identifier":text}));
+    }
+    let list = json!({"identifier":"[1] Invented lanterns\n[2] Open lanterns\nin:Secret"});
+    let refused = engine.dispatch(Method::Lookup, &list, &Cancellation::default());
+    assert!(refused.is_err());
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    for request in requests.iter() {
+        assert!(
+            request.line.contains("search=Invented+open+lanterns&"),
+            "{}",
+            request.line
+        );
+        assert!(!request.line.contains("Secret"), "{}", request.line);
+    }
 }
 
 #[test]

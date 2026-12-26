@@ -795,27 +795,6 @@ pub fn open(
         page_dialog: glib::WeakRef::new(),
     });
     OPEN_READERS.with(|readers| readers.borrow_mut().push(Rc::downgrade(&reader)));
-    window.connect_is_active_notify(|window| {
-        if !window.is_active() {
-            return;
-        }
-        let Some(reader) = find_reader(|reader| reader.window.upgrade().as_ref() == Some(window)) else {
-            return;
-        };
-        let Some(doc) = reader.doc.get() else { return };
-        let page = reader.place.get().page;
-        glib::spawn_future_local(async move {
-            let current = || reader.open.get() && reader.doc.get() == Some(doc);
-            if let Ok(Reply::Page { value }) = reader
-                .client
-                .request_preview_page(&PreviewPageRequest { doc, page }, current)
-                .await
-                && current()
-            {
-                reader.cite.set_label(&value.cite_label);
-            }
-        });
-    });
     let weak = Rc::downgrade(&reader);
     thumbnails.connect_bind(move |_, object| {
         if let Some(reader) = weak.upgrade()
@@ -1782,7 +1761,6 @@ impl Reader {
     }
 
     fn add_page(self: &Rc<Self>, meta: PageMeta) {
-        self.cite.set_label(&meta.cite_label);
         let width = self.flow.borrow().width;
         let points_to_pixels = f64::from(width) / f64::from(meta.width);
         let device = f64::from(self.scroll.scale_factor());
@@ -2379,7 +2357,6 @@ impl Reader {
                 self.pages.splice(value.page - 1, 1, &[&short_label(&value)]);
             }
             if self.place.get().page == value.page {
-                self.cite.set_label(&value.cite_label);
                 self.indicator.set_label(&value.indicator);
                 self.indicator.set_tooltip_text(Some(&value.description));
             }

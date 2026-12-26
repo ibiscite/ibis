@@ -1788,7 +1788,7 @@ fn a_dropped_pdf_is_reviewed_saved_citable_and_undone_in_one_picker_connection()
 fn a_library_chosen_again_while_another_is_written_stays_the_kept_one() {
     let home = Home::new();
     let kept = home.0.path().join("kept.bib");
-    let ready = home.0.path().join("kept.bib.tmp-1");
+    let ready = home.0.path().join(".ibis-export-1");
     let mut command = home.command();
     command.arg("__picker_stdio").env("IBIS_TEST_SLOW_DISK", "kept.bib");
     let mut engine = PrivateEngine::spawn(&mut command);

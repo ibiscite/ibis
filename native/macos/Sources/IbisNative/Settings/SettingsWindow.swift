@@ -345,13 +345,13 @@ final class SettingsModel: ObservableObject {
         screenGranted = CGPreflightScreenCaptureAccess()
     }
 
-    func discoverLibrary(includeFoundFiles: Bool = true) {
+    func discoverLibrary() {
         Task {
             guard let found = try? await engine.discoverZotero() else { return }
             librarySources = found.librarySources?.sources ?? []
             libraryManager = found.librarySources?.manager
             // Pictures never show what is on this Mac.
-            guard includeFoundFiles, ReviewState.requested == nil else { return }
+            guard ReviewState.requested == nil else { return }
             zoteroPresence = found.zoteroPresence
             previousNightlyZotero = found.previousNightlyZotero
             foundLibraries = found.foundLibraries ?? []

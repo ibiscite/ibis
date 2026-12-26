@@ -1245,7 +1245,8 @@ fn write_settings_checked(
     keep_backup: bool,
 ) -> Result<bool, SettingsError> {
     validate_settings(settings)?;
-    if let Some(problem) = load(path).problem {
+    let before = load(path);
+    if let Some(problem) = before.problem {
         let source = match &problem {
             SettingsError::Backup(error) => error.as_ref(),
             _ => &problem,
@@ -1305,6 +1306,9 @@ fn write_settings_checked(
         return Err(SettingsError::Changed);
     }
     owner::writing(|| replacement.replace())?;
+    if before.settings.portable.library != settings.portable.library {
+        crate::service::pdf_search_changed(before.settings.portable.library.is_some());
+    }
     owner::committed(expected.clone(), json);
     Ok(backed_up)
 }

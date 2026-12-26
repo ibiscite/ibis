@@ -698,12 +698,7 @@ fn an_answer_sends_every_page_whose_number_it_changed() {
         relabeled.into_iter().map(|p| (p.page, p.label)).collect::<Vec<_>>()
     };
     for page in 1..=3 {
-        assert_eq!(
-            view.serve(page, view.info.as_ref().unwrap().pages, &f.context())
-                .unwrap()
-                .label,
-            None
-        );
+        assert_eq!(view.serve(page, view.info.as_ref().unwrap().pages).unwrap().label, None);
     }
     let number = |page, label: &str| (page, Some(label.to_owned()));
     assert_eq!(changed(&mut view), [number(2, "52")]);

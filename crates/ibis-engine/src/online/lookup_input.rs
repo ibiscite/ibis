@@ -28,6 +28,29 @@ pub(crate) fn accepts_text(text: &str) -> bool {
                     || crate::service::verification::is_reference(text)))
 }
 
+/// What a lookup may read of a text. A search's own collections, tags and keys never leave;
+/// a pasted entry is read here, so it stays whole.
+pub(crate) fn outgoing(text: &str) -> String {
+    let text = text.trim_start_matches('\u{feff}').trim();
+    if pasted_format(text).is_some() {
+        text.to_owned()
+    } else {
+        ibis_core::search::query::public_words(text).trim().to_owned()
+    }
+}
+
+/// The whole text a lookup sends, to show before anyone presses. `None` when Ibis
+/// reads it here and asks no one.
+pub(crate) fn sent(text: &str) -> Option<String> {
+    let text = outgoing(text);
+    if text.is_empty() || pasted_format(&text).is_some() || legal::parse(&text).is_some() {
+        return None;
+    }
+    let whole = parse_lookup(&text).is_some() || web_address(&text).is_some();
+    let reference = || crate::service::verification::sent_for_reference(&text);
+    Some((!whole).then(reference).flatten().unwrap_or(text))
+}
+
 pub(crate) fn identifier_title(title: &str) -> bool {
     let title = title.trim();
     parse_lookup(title).is_some() || http::link(title).is_ok()
@@ -80,7 +103,7 @@ pub(crate) fn named(
     request: &LookupRequest,
     cancel: &Cancellation,
 ) -> Result<Option<(Value, Option<String>)>, EngineError> {
-    let text = request.identifier.trim_start_matches('\u{feff}').trim();
+    let text = &*outgoing(&request.identifier);
     if let Some(cff) = &request.cff {
         if !text.is_empty() || request.pdf.is_some() {
             return Err(input());
@@ -137,7 +160,7 @@ pub(crate) fn record(
     if let Some(found) = named(engine, request, cancel)? {
         return Ok(found);
     }
-    let text = request.identifier.trim_start_matches('\u{feff}').trim();
+    let text = &*outgoing(&request.identifier);
     // Several references: one lookup saves one record, so none is guessed.
     if crate::service::verification::is_list_of_references(text) {
         return Err(input());

@@ -214,6 +214,17 @@ impl Picker {
     }
 
     pub(crate) fn press(self: &Rc<Self>, clicked: Option<ItemRef>, variant: DeliveryVariant, run_action: bool) {
+        self.press_on(self.revision.get(), clicked, variant, run_action);
+    }
+
+    /// A press on the screen with this revision, which a dialog can outlast.
+    pub(crate) fn press_on(
+        self: &Rc<Self>,
+        shown: u64,
+        clicked: Option<ItemRef>,
+        variant: DeliveryVariant,
+        run_action: bool,
+    ) {
         if self.composing.get() {
             return;
         }
@@ -227,7 +238,7 @@ impl Picker {
             press,
             PickerIntent::Enter {
                 press: Some(press),
-                shown: Some(self.revision.get()),
+                shown: Some(shown),
                 variant,
                 copy: false,
                 seen: None,

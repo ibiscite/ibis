@@ -536,6 +536,7 @@ def journey(app, env, step):
                 look(picture(home))
                 press(home, check.CTRL, 0xBC)
                 settings = window("Ibis Settings")
+                wait(process, lambda: read(settings, settingsPage="General").get("settings"), "Settings to be ready for keys")
                 press(settings, check.ESCAPE)
                 wait(process, lambda: settings not in driver.windows(), "Settings to close")
                 show_window(driver, process, "Ibis")

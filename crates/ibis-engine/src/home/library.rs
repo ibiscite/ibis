@@ -445,6 +445,7 @@ struct Cache {
     /// References with a PDF on this computer, as far as the library says.
     pdfs: BTreeSet<ItemRef>,
     /// The rows for a question, and what its list held then.
+    unread: Vec<crate::UnreadPdfs>,
     order: Option<(HomeLibraryQuery, Option<Vec<ItemRef>>, Vec<usize>)>,
 }
 
@@ -489,6 +490,7 @@ impl Browse {
             *cache = Some(Cache {
                 pdfs: files.collect(),
                 snapshot,
+                unread: vec![],
                 order: None,
             });
         }
@@ -530,9 +532,13 @@ impl Browse {
         key.offset = 0;
         key.selected = None;
         if cache
-            .order
-            .as_ref()
-            .is_none_or(|(last, items, _)| last != &key || items != &listed)
+            .unread
+            .iter()
+            .any(|u| u.reason == crate::UnreadReason::StillReading)
+            || cache
+                .order
+                .as_ref()
+                .is_none_or(|(last, items, _)| last != &key || items != &listed)
         {
             let among: Option<BTreeMap<&ItemRef, usize>> = listed
                 .as_ref()
@@ -549,9 +555,11 @@ impl Browse {
                         .is_none_or(|year| year_of(r).is_some_and(|found| found.to_string() == *year))
             };
             let mut order: Vec<usize> = (0..records.len()).filter(|&i| matches(record(i))).collect();
+            cache.unread.clear();
             if searching && let Some(engine) = engine {
                 let rows = order.iter().map(|&i| &record(i).id).collect();
-                let found = engine.find_rows(&query.query, &rows)?;
+                let (found, unread) = engine.find_rows(&query.query, &rows)?;
+                cache.unread = unread;
                 let by_id: BTreeMap<_, _> = order.into_iter().map(|i| (&record(i).id, i)).collect();
                 order = found.iter().filter_map(|id| by_id.get(id).copied()).collect();
             } else {
@@ -675,7 +683,7 @@ impl Browse {
             || query.year.is_some()
             || query.pdf.is_some()
         {
-            words.get("home-local-no-matches")
+            crate::no_matches_unread(&cache.unread, words.0).unwrap_or_else(|| words.get("home-local-no-matches"))
         } else {
             words.get("home-local-empty")
         };

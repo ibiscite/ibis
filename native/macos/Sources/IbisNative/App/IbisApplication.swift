@@ -229,10 +229,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             engine: engine, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
             updates: updates.status ?? ReviewState.requested?.updateStatus,
             useSource: { [weak self] window, source in self?.useLibrarySource(source, in: window) },
-            openSettings: { [weak self] page in
-                self?.activateAppWindow()
-                self?.settings.show(page)
-            },
             tryPractice: { [weak self] in
                 guard let self, !updates.restarting, !panel.pickerIsOpen else { return }
                 panel.summonPractice()
@@ -246,7 +242,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 settingsWindow?.didSave(saved)
             }
         )
-        store.practiceProgress = { [weak window] progress in window?.practiceProgress(progress) }
+        // The practice citation lands in Welcome's Try it page; the picker steps back once it shows there.
         store.practiceCompleted = { [weak self, weak window] citation in
             guard let self, window?.practiceLanded(citation) == true else { return }
             Task { @MainActor [weak self] in
@@ -695,10 +691,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let client = fromPicker ? store.previewClient : PreviewClient(engine: previewEngine)
         let reader = PreviewReader(client: client, request: request, title: title, find: find,
             connectedPicker: { [weak self] in fromPicker && self?.panel.pickerIsOpen == true },
-            citeAdded: { [weak self] in
-                self?.store.refreshAfterPreviewCitation()
-                self?.panel.focusSearch()
-            })
+            citeAdded: { [weak store] in store?.refreshAfterPreviewCitation() })
         let preview = PreviewWindow(reader: reader) { [weak self] in
             self?.previewWindows.removeValue(forKey: identifier)
             self?.restoreAccessoryWhenPossible()
@@ -1070,6 +1063,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         toggleCount += 1
         // On Welcome's practice step the shortcut opens the isolated sample picker.
         if let welcomeWindow, welcomeWindow.answersShortcut {
+            welcomeWindow.practiceOpened()
             panel.summonPractice()
             return
         }
@@ -1222,6 +1216,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         guard !updates.restarting else { return }
         panel.choosingLibrary = true
         store.libraryComing = true
+        let wasOpen = panel.pickerIsOpen
         Task {
             defer {
                 panel.choosingLibrary = false
@@ -1237,7 +1232,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 systemActions.spotlight.refresh(using: systemActions, settingsChanged: true)
                 if !fromSettings {
                     if panel.pickerIsOpen { panel.focusSearch() }
-                    else { summonPicker() }
+                    // Closed while the choice was being saved: it stays away.
+                    else if !wasOpen { summonPicker() }
                 }
             } catch {
                 if !fromSettings {

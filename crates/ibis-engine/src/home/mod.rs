@@ -670,9 +670,25 @@ impl Work {
         if !matches!(work, ChooseDocument { .. }) && !matches!(target, Some(Target::Archive { .. })) {
             self.phase("home-loading-library")?;
             let profile = saved.device.zotero_profile.as_deref();
-            self.engine
-                .open_chosen(source.as_ref(), profile, &self.cancel)
-                .map_err(|error| self.words.error(error))?;
+            let optional = match &work {
+                CheckDocument { path }
+                | CheckDocumentLocal { path }
+                | OpenDocument { path }
+                | ExportDocument { path, .. }
+                | UndoRename { path, .. }
+                | Share {
+                    source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
+                    ..
+                } => crate::chosen::file(Path::new(path))
+                    .ok()
+                    .is_some_and(|file| !crate::own_bibliography(&file).is_empty()),
+                _ => false,
+            };
+            if let Err(error) = self.engine.open_chosen(source.as_ref(), profile, &self.cancel)
+                && (error.code == ErrorCode::Cancelled || !optional)
+            {
+                return Err(self.words.error(error));
+            }
         }
         if matches!(
             work,

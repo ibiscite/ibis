@@ -1757,3 +1757,13 @@ fn a_reused_key_shows_one_ai_review_in_this_library() {
         assert_eq!(ids, [latest]);
     }
 }
+
+#[test]
+fn unread_pdf_explains_an_empty_library_search() {
+    let mut page = Page::new("@book{wharf,title={Quiet harbor},file={wharf.pdf}}");
+    let result = page.read(HomeLibraryQuery {
+        query: "sundial".into(),
+        ..Default::default()
+    });
+    assert!(result.matches.contains("reading switched off"), "{}", result.matches);
+}

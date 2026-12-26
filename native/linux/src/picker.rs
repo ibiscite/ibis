@@ -256,6 +256,8 @@ pub(crate) struct Picker {
     status: gtk::Label,
     /// The notice's one fix and its Dismiss, as on the Mac.
     notice_fix: gtk::Button,
+    /// Where a reference found online can be saved, while no review is up.
+    places: adw::WrapBox,
     notice_dismiss: gtk::Button,
     /// Shown while Keep Window Open is on, as the Mac's pin; pressing it lets the picker hide again.
     pin: gtk::ToggleButton,
@@ -268,7 +270,7 @@ pub(crate) struct Picker {
     empty_detail: gtk::Label,
     scopes: gtk::Box,
     /// The search's finished filters, each a button that takes it away.
-    filters: gtk::Box,
+    filters: adw::WrapBox,
     hint: gtk::Label,
     commands: gtk::Button,
     footer: adw::WrapBox,

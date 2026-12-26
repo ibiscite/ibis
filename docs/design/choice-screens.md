@@ -3,33 +3,18 @@
 ## Welcome window
 
 Welcome opens by itself while no library is chosen. Help › **Welcome to Ibis**
-opens it again. The engine declares the pages, actions, practice events and
-keys in `declaration::onboarding`. The Mac uses the two pages below. Windows
-and GNOME still use the four steps.
+opens it again. The engine declares its steps, writing places, examples and
+keys (`declaration::onboarding`), so all three apps show the same ones:
 
-1. **Welcome to Ibis.** Under **Where are your references?**, show the
-   engine's sources and up to two discovered libraries in order. **More
-   Sources** holds other discoveries, previous Zotero and zotero.org.
-   Choosing a row keeps it in place and adds a check and status. A library
-   outside the list gets the first row. **Continue** works without a choice.
-   **Not Now** closes the window.
-2. **Make your first citation.** Open the sample picker with the live shortcut
-   or **Open Ibis**, type “Shannon” and press Return. Tick only the events
-   that happened. The citation completes the sentence on the paper. Announce
-   it once. **That's all it takes** explains how to open Ibis in a document.
-   The three lines now show the keys for citing several papers, looking at a
-   paper and finding a command. **Try Again** opens a fresh practice session.
-   **Skip** and **Done** finish.
+1. **Welcome to Ibis.** Where are your references? The rows are the libraries found on this computer, Zotero, a library file, **Start a References File** and zotero.org, each with what happens to the references in it. Nothing is chosen for the person, and every later step works without a choice. One quiet line names a reference manager for someone who wants to collect and organize papers.
+2. **Try a citation.** The picker opens in practice over the sample references. Opening it, searching for "Shannon" and pressing Enter tick off as they happen, and the citation finishes a sentence in Welcome. The clipboard, documents and library stay untouched. **What else can I do?** then lists the next keys. **Skip Practice** moves on.
+3. **Where do you write?** LaTeX, Markdown, Word or LibreOffice, Google Docs, or anywhere else. Several may be chosen. The latest shows how its citation looks, whether it updates later, and its setup. The first that takes keys sets the key format.
+4. **Your settings.** One Recommended switch over the rows below it. It names what it would turn on, and turning it off puts back what was there. Beside it are the shortcut, how to make the first real citation and where Ibis waits. With nothing chosen, **Choose Your References** goes back to the first step.
 
-**Before you write** stays below the paper. Offer the shortcut recorder,
-Open at Login and setup for installed editors that need it. When installation
-is unknown, one row opens Settings › Editors. Welcome leaves writing formats,
-online actions, history and learning alone.
-
-Center one column up to 560 wide in a resizable 760 × 540 window. Keep the
-footer fixed. Only the middle scrolls when larger text or a smaller window
-requires it. Back preserves practice. Escape and closing keep the page and
-progress. Finishing resets the tour and keeps saved settings.
+One side explains and the other holds the controls. Each step fits without
+scrolling at the usual text size, with at most two found libraries, and the window grows with larger text. When
+the screen has no room left, the middle scrolls and the buttons stay in view.
+Closing keeps the step and what was chosen; finishing starts over next time.
 
 **Found on This Computer** offers recent JabRef libraries and
 [JabRef, Mendeley and EndNote files](../compatibility.md#jabref-mendeley-and-endnote-files)
@@ -37,8 +22,8 @@ in Welcome and Settings.
 
 Ibis asks for nothing else up front. Paste permission is asked at the first
 real paste: Accessibility on the Mac, the Remote Desktop portal on Wayland,
-nothing on Windows. The empty picker also offers Open at Login once after the third delivered
-citation. It uses the same login item as Settings.
+nothing on Windows. Open at Login is offered once after the third delivered
+citation, in the empty picker. It uses the same login item as Settings.
 
 ## Practice
 

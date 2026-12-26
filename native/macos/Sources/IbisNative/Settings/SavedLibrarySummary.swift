@@ -26,67 +26,27 @@ struct SavedLibrarySummary: View {
     }
 }
 
-/// Settings omits the current file. Welcome keeps it in the same place.
+/// Libraries other reference managers have open, each one click from use;
+/// the chosen one drops out.
 struct FoundLibraryRows: View {
     @ObservedObject var model: SettingsModel
     @ObservedObject var libraries: LibrarySources
-    var welcomeRange: Range<Int>?
-    var chosen: () -> Void = {}
+    /// The most shown at once.
+    var limit = Int.max
 
     var body: some View {
         let use = SettingsDeclaration.text("settings-use-found")
-        let files = model.foundLibraries
-        if let welcomeRange {
-            ForEach(files[welcomeRange.clamped(to: files.indices)], id: \.file) { found in
-                WelcomeSourceRow(title: found.name, line: found.foundIn,
-                                 selected: found.file == libraries.saved?.file ? libraries.saved : nil) {
-                    chosen()
-                    model.apply(.chooseFile(file: found.file))
-                }
-                .help(found.file)
+        ForEach(model.foundLibraries.filter { $0.file != libraries.saved?.file }.prefix(limit), id: \.file) { found in
+            LabeledContent {
+                Button(use) { model.apply(.chooseFile(file: found.file)) }
+                    .accessibilityLabel("\(use) \(found.name)")
+                    .disabled(model.busy || libraries.isReplacing)
+            } label: {
+                Text(found.name)
+                Text(found.foundIn)
             }
-        } else {
-            ForEach(files.filter { $0.file != libraries.saved?.file }, id: \.file) { found in
-                LabeledContent {
-                    Button(use) { model.apply(.chooseFile(file: found.file)) }
-                        .accessibilityLabel("\(use) \(found.name)")
-                        .disabled(model.busy || libraries.isReplacing)
-                } label: {
-                    Text(found.name)
-                    Text(found.foundIn)
-                }
-                .help(found.file)
-            }
+            .help(found.file)
         }
-    }
-}
-
-struct WelcomeSourceRow: View {
-    let title: String
-    let line: String
-    let selected: SettingsLibrary?
-    let choose: () -> Void
-
-    var body: some View {
-        Button(action: choose) {
-            HStack {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(title)
-                    if !line.isEmpty { Text(line).macTextStyle(.callout).foregroundStyle(supportingInk) }
-                }
-                Spacer()
-                if let selected {
-                    Text(selected.status).macTextStyle(.callout)
-                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint)
-                } else {
-                    Image(systemName: "chevron.forward").foregroundStyle(.tertiary)
-                }
-            }
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(selected == nil ? [] : .isSelected)
     }
 }
 

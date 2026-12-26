@@ -2380,7 +2380,7 @@ fn picker_screen_does_not_offer_paste_without_a_citation() {
     );
     assert_eq!(
         empty.detail.as_deref().map(crate::catalogue::unmarked).as_deref(),
-        Some("Nothing in “references” matches. Look it up, or try fewer words.")
+        Some("Nothing in “references” matches. Looking it up online sends only “zzznevermatched”.")
     );
     assert!(matches!(empty.secondary.unwrap().id, PickerActionId::ClearSearch));
     let deliver = missed
@@ -2391,6 +2391,53 @@ fn picker_screen_does_not_offer_paste_without_a_citation() {
         .unwrap();
     assert!(!deliver.enabled);
     assert_eq!(deliver.refusal.as_ref().unwrap().cause, PickerProblemKind::NoSelection);
+}
+
+#[test]
+fn the_whole_text_a_lookup_sends_shows_before_anyone_presses() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let long = "zebras of the northern marsh and the slow return of their invented quiet herds";
+    let doi = "10.5555/zzz.never.matched";
+    for (typed, sent) in [
+        (long.to_owned(), long),
+        // A search's own places and tags stay here.
+        (format!("{long} #private in:Secret"), long),
+        (doi.to_owned(), doi),
+        (
+            "Vale, M., & Okafor, T. (2020). Zebras of the quiet marsh. Journal of Invented Birds, 4, 1-9.".to_owned(),
+            "Zebras of the quiet marsh vale 2020",
+        ),
+    ] {
+        let missed = act(&mut picker, &engine, json!({"intent":"type","query":typed}));
+        let empty = missed.screen.empty.unwrap();
+        let lookup = empty.primary.unwrap();
+        assert_eq!(
+            (lookup.id, lookup.label.as_str()),
+            (PickerActionId::LookupOnline, "Look Up Online")
+        );
+        assert_eq!(
+            empty.detail.as_deref().map(crate::catalogue::unmarked).unwrap(),
+            format!("Nothing in “references” matches. Looking it up online sends only “{sent}”.")
+        );
+    }
+
+    // An entry is read here: nothing leaves, so nothing is named.
+    let entry = "@book{zz, title={Zebras}, author={Vale, Mira}, year={2020}}";
+    let missed = act(&mut picker, &engine, json!({"intent":"type","query":entry}));
+    let detail = missed.screen.empty.unwrap().detail.unwrap();
+    assert!(!detail.contains("Zebras"), "{detail}");
+
+    // While online actions are off, the question names it, and only the question.
+    act(&mut picker, &engine, json!({"intent":"type","query":long}));
+    let asked = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"online","command":"lookup-online"}),
+    );
+    let notice = crate::catalogue::unmarked(&asked.screen.notice.unwrap().text);
+    assert!(notice.contains(&format!("“{long}”")), "{notice}");
+    assert!(!asked.screen.empty.unwrap().detail.unwrap().contains(long));
 }
 
 #[test]
@@ -3287,6 +3334,7 @@ fn a_word_receipt_gives_words_own_reason_and_never_advises_fixed_text() {
     let reasons = [
         Automation,
         NotInFront,
+        NoAnswer,
         NoDocument,
         Changed,
         Selection,
@@ -5678,6 +5726,20 @@ fn a_bare_record_id_is_not_a_citation_key() {
     )
     .unwrap();
     assert_eq!(found.sections[0].rows[0].citation_key, None);
+}
+
+#[test]
+fn unread_pdf_only_explains_a_miss_after_reading_finishes() {
+    let dir = tempfile::tempdir().unwrap();
+    let bib = dir.path().join("coast.bib");
+    std::fs::write(&bib, "@book{wharf,title={Quiet harbor},file={wharf.pdf}}").unwrap();
+    let engine = Engine::new().unwrap().without_file_watches();
+    engine.open_file_id(&bib, &Cancellation::default()).unwrap();
+    assert!(find(&engine, "harbor", &[], Language::English).hint.is_none());
+    let mut picker = session(&engine, "pandoc");
+    let missed = act(&mut picker, &engine, json!({"intent":"type","query":"sundial"}));
+    let empty = missed.screen.empty.unwrap();
+    assert!(empty.title.contains("reading switched off"), "{}", empty.title);
 }
 
 fn ordered_books() -> (tempfile::TempDir, Engine, PickerSession) {

@@ -122,33 +122,20 @@ struct HelpItem: Hashable, Sendable {
     let label: String
 }
 struct Onboarding: Hashable, Sendable {
-    let back: String
-    let beforeWriting: String
-    let birdSize: Int
     let choicesTitle: String
     let choose: String
     let cite: String
     let citeUnset: String
-    let columnWidth: Int
     let demo: Demo
-    let editorsLabel: String
-    let editorsPage: SettingsPageId
     let foundLimit: Int
     let home: String
-    let instructions: [OnboardingInstruction]
-    let landed: OnboardingStep
     let libraryLater: String
     let libraryNone: String
     let libraryTitle: String
-    let login: SettingsRow
-    let moreSources: String
     let moves: [OnboardingTip]
     let movesTitle: String
-    let nextMoves: [OnboardingTip]
-    let pages: [OnboardingStep]
     let previewTitle: String
     let recommended: SettingsRecommended
-    let secondarySources: [SettingsLibrarySourceId]
     let shortcut: SettingsRow
     let steps: [OnboardingStep]
     let title: String
@@ -160,11 +147,6 @@ struct Onboarding: Hashable, Sendable {
     let trySteps: [OnboardingTryStep]
     let writing: [OnboardingWriting]
     let writingSetUp: String
-}
-struct OnboardingInstruction: Hashable, Sendable {
-    let event: PracticeProgress
-    let key: String?
-    let title: String
 }
 struct OnboardingStep: Hashable, Sendable {
     let id: OnboardingStepId
@@ -195,11 +177,6 @@ struct OnboardingWriting: Hashable, Sendable {
     let line: String
     let setup: [SettingsRow]
     let title: String
-}
-enum PracticeProgress: String, Hashable, Sendable {
-    case opened = "opened"
-    case typed = "typed"
-    case submitted = "submitted"
 }
 enum SettingsAction: String, Hashable, Sendable {
     case showScreenAccess = "show-screen-access"
@@ -2529,14 +2506,10 @@ enum SettingsDeclaration {
     static let aboutDiagnostics = pages[7].groups[2].rows[1]
 
     static let onboarding = Onboarding(
-        back: "onboarding-back",
-        beforeWriting: "welcome-before-writing",
-        birdSize: 64,
         choicesTitle: "settings-welcome-choices-title",
         choose: "settings-welcome-choose",
         cite: "settings-welcome-cite",
         citeUnset: "settings-welcome-cite-unset",
-        columnWidth: 560,
         demo: Demo(
             chooseLibraryCopy: "demo-choose-library-copy",
             cite: "demo-cite",
@@ -2790,39 +2763,11 @@ enum SettingsDeclaration {
             tourTitle: "demo-tour-title",
             wordUnavailable: "demo-word-unavailable"
         ),
-        editorsLabel: "welcome-editors",
-        editorsPage: .editors,
         foundLimit: 2,
         home: "settings-welcome-home-mac",
-        instructions: [
-            OnboardingInstruction(event: .opened, key: nil, title: "welcome-press"),
-            OnboardingInstruction(event: .typed, key: "Shannon", title: "welcome-type"),
-            OnboardingInstruction(event: .submitted, key: "↩", title: "welcome-press")
-        ],
-        landed: OnboardingStep(
-            id: .practice,
-            line: "welcome-real-mac",
-            next: "settings-welcome-finish",
-            other: "settings-welcome-try-again",
-            title: "welcome-landed"
-        ),
         libraryLater: "settings-welcome-library-later",
         libraryNone: "settings-welcome-library-none",
         libraryTitle: "settings-welcome-library-title",
-        login: SettingsRow(
-            binding: .native(key: .loginItem),
-            capability: .loginItem,
-            control: .toggle(default: false),
-            enabledWhen: nil,
-            help: "general-login-description",
-            helpLine: "general-login-description",
-            id: .loginItem,
-            label: "general-login-label",
-            searchWords: ["settings-startup-words"],
-            settingsKey: nil,
-            target: nil
-        ),
-        moreSources: "welcome-more-sources",
         moves: [
             OnboardingTip(
                 command: .toggle,
@@ -2850,42 +2795,6 @@ enum SettingsDeclaration {
             )
         ],
         movesTitle: "settings-welcome-moves-title",
-        nextMoves: [
-            OnboardingTip(
-                command: .toggle,
-                keys: "⇧↩",
-                line: "settings-welcome-tip-several-line",
-                title: "settings-welcome-tip-several"
-            ),
-            OnboardingTip(
-                command: .peek,
-                keys: "⌘Y",
-                line: "settings-welcome-tip-peek-line",
-                title: "welcome-look"
-            ),
-            OnboardingTip(
-                command: .actions,
-                keys: "⌘K",
-                line: "settings-welcome-tip-commands-line",
-                title: "welcome-commands"
-            )
-        ],
-        pages: [
-            OnboardingStep(
-                id: .library,
-                line: "settings-welcome-library-line",
-                next: "onboarding-next",
-                other: "welcome-not-now",
-                title: "onboarding-title"
-            ),
-            OnboardingStep(
-                id: .practice,
-                line: "welcome-practice-line",
-                next: "app-tray-open",
-                other: "welcome-skip",
-                title: "welcome-practice-title"
-            )
-        ],
         previewTitle: "settings-welcome-preview-title",
         recommended: SettingsRecommended(
             allOn: "recommended-all-on",
@@ -2947,7 +2856,6 @@ enum SettingsDeclaration {
             title: "recommended-title",
             turnsOn: "recommended-turns-on"
         ),
-        secondarySources: [.previousZotero, .zoteroWeb],
         shortcut: SettingsRow(
             binding: .native(key: .openingShortcut),
             capability: .always,
@@ -3159,7 +3067,6 @@ enum SettingsDeclaration {
         "ai-apps-words": .aiAppsWords,
         "app-tray-help": .appTrayHelp,
         "app-tray-idea": .appTrayIdea,
-        "app-tray-open": .appTrayOpen,
         "app-tray-problem": .appTrayProblem,
         "app-tray-settings": .appTraySettings,
         "app-tray-shortcuts": .appTrayShortcuts,
@@ -3718,19 +3625,6 @@ enum SettingsDeclaration {
         "shortcuts-description": .shortcutsDescription,
         "shortcuts-use-default": .shortcutsUseDefault,
         "verify-command": .verifyCommand,
-        "welcome-before-writing": .welcomeBeforeWriting,
-        "welcome-commands": .welcomeCommands,
-        "welcome-editors": .welcomeEditors,
-        "welcome-landed": .welcomeLanded,
-        "welcome-look": .welcomeLook,
-        "welcome-more-sources": .welcomeMoreSources,
-        "welcome-not-now": .welcomeNotNow,
-        "welcome-practice-line": .welcomePracticeLine,
-        "welcome-practice-title": .welcomePracticeTitle,
-        "welcome-press": .welcomePress,
-        "welcome-real-mac": .welcomeRealMac,
-        "welcome-skip": .welcomeSkip,
-        "welcome-type": .welcomeType,
         "preview-actual-size": .previewActualSize,
         "preview-back": .previewBack,
         "preview-choose-file": .previewChooseFile,

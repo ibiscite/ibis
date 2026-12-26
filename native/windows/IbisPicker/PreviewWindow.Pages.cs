@@ -45,10 +45,7 @@ public sealed partial class PreviewWindow
         visiblePages.Clear();
         Strip.Children.Clear();
         if (opened.First is { } first)
-        {
             pageInfo[first.Page] = first;
-            cite.Label = first.CiteLabel;
-        }
         estimateWidth = opened.First?.Width ?? DefaultWidth;
         estimateHeight = opened.First?.Height ?? DefaultHeight;
         pageTops = new double[checked((int)opened.Pages + 2)];
@@ -106,7 +103,6 @@ public sealed partial class PreviewWindow
             return info;
         info = await engine.Page(doc, number, token);
         token.ThrowIfCancellationRequested();
-        cite.Label = info.CiteLabel;
         pageInfo[number] = info;
         LayoutPages();
         return info;
@@ -281,7 +277,7 @@ public sealed partial class PreviewWindow
     private void DrawPageFailure(uint number)
     {
         var info = pageInfo.GetValueOrDefault(number) ?? new WinPreviewPage(number, estimateWidth,
-            estimateHeight, 0, null, null, "", Phrase("preview-pdf-page", ("page", Number(number))), "", cite.Label);
+            estimateHeight, 0, null, null, "", Phrase("preview-pdf-page", ("page", Number(number))), "");
         var visible = RealizePage(info);
         ClearTiles(visible);
         visible.Failed = true;

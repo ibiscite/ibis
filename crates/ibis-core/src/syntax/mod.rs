@@ -592,14 +592,20 @@ pub fn cite_with_fields(
                 let ris = if caps.syntax == "ris" && !linked.contains(&record.id) {
                     let fields = crate::citable::CitableFields::for_shared_file(record.csl.to_map());
                     let ris = match crate::ris::record(&fields) {
-                        Ok(ris) => ris,
-                        Err(error) => {
+                        Ok(ris) => {
+                            if ris.date_shortened {
+                                losses.push(Loss {
+                                    item: Some(index),
+                                    field: LossField::PublicationDate,
+                                    reason: LossReason::Flattened,
+                                });
+                            }
+                            ris.text
+                        }
+                        Err(crate::ris::ExportError::AmbiguousName) => {
                             outcomes.push(ItemOutcome::Refused {
                                 item: index,
-                                error: match error {
-                                    crate::ris::ExportError::AmbiguousName => CitationError::RisName,
-                                    crate::ris::ExportError::UnsupportedType => CitationError::UnsupportedOutput,
-                                },
+                                error: CitationError::RisName,
                             });
                             continue;
                         }
@@ -728,18 +734,8 @@ pub fn cite_with_fields(
     Ok(CitationResult::new(text, None, None, display, outcomes, losses, vec![]).with_warnings(warnings))
 }
 
-fn owner_key<'a>(key: &'a str, caps: &SyntaxCapabilities) -> std::borrow::Cow<'a, str> {
-    if caps.syntax == "bibtex" {
-        std::borrow::Cow::Owned(key.to_ascii_lowercase())
-    } else {
-        std::borrow::Cow::Borrowed(key)
-    }
-}
-
-fn key_owners<'a>(
-    snapshot: &'a Snapshot,
-    caps: &SyntaxCapabilities,
-) -> HashMap<std::borrow::Cow<'a, str>, Option<&'a Record>> {
+// A BibLaTeX export must preserve both spellings for case-sensitive backends.
+fn key_owners<'a>(snapshot: &'a Snapshot, caps: &SyntaxCapabilities) -> HashMap<&'a str, Option<&'a Record>> {
     let mut owners: HashMap<_, Option<&Record>> = HashMap::new();
     for object in snapshot.objects() {
         if let LibraryObject::Record(record) = &object.object {
@@ -756,7 +752,7 @@ fn key_owners<'a>(
                 .chain(aliases.iter().map(String::as_str))
             {
                 owners
-                    .entry(owner_key(key, caps))
+                    .entry(key)
                     .and_modify(|owner| {
                         if owner.is_some_and(|owner| {
                             owner.id != record.id && (caps.exports_records || !owner.same_work_as(record, key))
@@ -776,7 +772,7 @@ fn resolve<'a>(
     item: &CitationItem,
     default_form: CitationForm,
     caps: &SyntaxCapabilities,
-    owners: &HashMap<std::borrow::Cow<'_, str>, Option<&Record>>,
+    owners: &HashMap<&str, Option<&Record>>,
     project_fields: FieldProjection,
 ) -> Result<(&'a Record, &'a str, CitationForm, Option<crate::citable::DoiLink>), CitationError> {
     let form = item.form.unwrap_or(default_form);
@@ -810,7 +806,7 @@ fn resolve<'a>(
                 _ => CitationError::InvalidKey,
             })?
             .ok_or(CitationError::MissingKey)?;
-        if !matches!(owners.get(&*owner_key(key, caps)), Some(Some(_))) {
+        if !matches!(owners.get(key), Some(Some(_))) {
             return Err(CitationError::AmbiguousKey);
         }
         if key.is_empty()

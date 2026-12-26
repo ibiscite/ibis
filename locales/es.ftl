@@ -1040,6 +1040,7 @@ picker-spelling-match = coincidencia ortográfica
 picker-no-matches = No hay referencias coincidentes
 picker-no-matches-for = No hay coincidencias para “{ $query }”
 picker-no-matches-in-library = No hay coincidencias en «{ $name }». Busca en línea o prueba con menos palabras.
+picker-no-matches-sends = No hay coincidencias en «{ $name }». La búsqueda en línea envía solo «{ $query }».
 picker-clear-search = Borrar búsqueda
 picker-more = Más
 picker-use-style-order = Usar el orden del estilo
@@ -1255,6 +1256,7 @@ picker-word-refused =
     { $reason ->
         [automation] No se insertó. macOS aún no permite que Ibis controle Word. En Privacidad y seguridad › Automatización, activa Microsoft Word en la sección de Ibis.
         [not-in-front] No se insertó. Word ya no estaba en primer plano. Haz clic en el documento y vuelve a intentarlo.
+        [no-answer] No se insertó. Word no respondió. Espera un momento y vuelve a intentarlo.
         [no-document] No se insertó. No hay ningún documento abierto en Word.
         [changed] No se insertó. El documento cambió mientras Ibis trabajaba. Vuelve a intentarlo.
         [selection] No se insertó. Ibis no puede añadir una cita aquí. Haz clic en el texto principal y vuelve a intentarlo.
@@ -1579,9 +1581,8 @@ palette-ibis = Ibis
 palette-word = Este documento de Word
 picker-online-lookup = Buscar en línea
 picker-online-enable-lookup = Activar y buscar
-picker-online-lookup-named = Buscar «{ $query }» en línea
-picker-online-lookup-title = Buscar en línea
 picker-online-confirm-lookup = ¿Quieres activar las acciones en línea para añadir referencias? Las consultas en línea envían el identificador, la URL o las palabras que introduzcas. Ibis interpreta en este equipo las citas jurídicas que pegues.
+picker-online-confirm-sends = ¿Quieres activar las acciones en línea para añadir referencias? Esta consulta envía solo «{ $query }».
 picker-online-confirm-pdf = ¿Buscar { $id } en línea? Ibis envía el identificador que ha leído en el PDF.
 picker-online-save-to-stage = Guardar esta referencia para añadirla a un borrador
 # A search result's flag from the last online check, shown as a card while the row is selected.
@@ -2022,6 +2023,7 @@ picker-allow-paste = Activar el pegado…
 picker-native-secure-input-shortcut = “Entrada de teclado segura” está activada. Es posible que el atajo no funcione.
 picker-native-access-title = Permitir que { $app } pegue
 picker-native-access-why = { $app } necesita permiso de Accesibilidad para pulsar ⌘V en la app desde la que lo abriste. Nunca lee lo que escribes.
+picker-native-access-readd = Si { $app } ya está activado, selecciónalo en la lista, haz clic en el botón menos (−) y vuelve a añadirlo.
 picker-native-move-earlier = Mover a una posición anterior
 picker-native-main-menu = Menú principal
 picker-native-move-later = Mover a una posición posterior
@@ -3530,7 +3532,7 @@ cli-check-cites-everything = \nocite{"{"}*{"}"} cita toda la bibliografía. Solo
 cli-check-quote-not-found = La cita textual no aparece en el texto de la referencia
 cli-check-quote-on-other-page = La cita no está en la página indicada. Está en { $pages }
 cli-check-quote-page-unknown = La cita está en la referencia, pero no se comprobó la página porque se desconoce la numeración impresa
-cli-check-quote-unchecked = La referencia citada no tiene adjuntos con texto legible
+cli-check-quote-unchecked = Cita sin comprobar. No se pudo leer el texto adjunto. Ejecuta ibis attachments para esta referencia para ver si hay archivos fuera de la carpeta de la biblioteca.
 cli-check-quote-without-locator = La cita textual no indica página ni otro localizador
 cli-citation-language = Aviso: escrito en { $language }.
 cli-library-stale-note = (última lectura correcta, falló la actualización)
@@ -3811,3 +3813,42 @@ intake-saved = Referencias guardadas: { $count }
 intake-save-to = Guardar en { $library }
 intake-zotero-limit = Ibis guarda hasta { $count } referencias en Zotero a la vez. Elige menos.
 intake-skipped = Ibis omitió los archivos o carpetas que no pudo leer en este dispositivo.
+
+search-unread-still-reading = { $count } PDF (lectura en curso)
+search-unread-too-large = { $count } PDF (tamaño excesivo)
+search-unread-could-not-open = { $count } PDF (error al abrir)
+search-unread-outside-library = { $count } PDF (fuera de la carpeta de la biblioteca)
+search-unread-switched-off = { $count } PDF (lectura desactivada)
+search-unread-line = Ibis no ha buscado en { $reasons }.
+search-no-matches-reading = Aún no hay coincidencias. { $coverage }
+search-no-matches-partial = No hay coincidencias en el contenido consultado. { $coverage }
+
+home-check-bib-case-duplicate = La bibliografía contiene claves que solo difieren en mayúsculas y minúsculas ({ $key } y { $current })
+home-check-bib-not-closed = La entrada de la línea { $line } de la bibliografía no se cierra
+cli-check-bib-case-duplicate = La bibliografía contiene claves que solo difieren en mayúsculas y minúsculas ({ $key } y { $current })
+cli-check-bib-not-closed = La entrada de la línea { $line } de la bibliografía no se cierra
+bib-export-untitled = referencia sin título
+
+document-style-back = Para volver atrás, elige { $style } de nuevo.
+
+home-pack-ris-date-shortened = References.ris ha abreviado u omitido la fecha de publicación de { $title }.
+
+cli-share-ris-dates-shortened = RIS ha abreviado u omitido la fecha de publicación de { $keys }.
+
+home-check-open-library = Se comprobó con la biblioteca abierta.
+
+home-check-bib-failed = No se pudo abrir { $files }. Ibis usó la biblioteca abierta.
+home-check-bibliography = Se comprobó con { $files }.
+check-unread-files = { $count ->
+    [one] No se leyó el archivo incluido: { $files }.
+   *[other] No se leyeron los archivos incluidos: { $files }.
+}
+
+loss-publication-date = la fecha de publicación
+
+source-warning-key-case = Dos claves solo se diferencian por las mayúsculas. Ibis conservó ambas referencias.
+
+home-export-short-dates = { $count ->
+    [one] RIS abrevió u omitió una fecha de publicación.
+   *[other] RIS abrevió u omitió { $count } fechas de publicación.
+}

@@ -159,8 +159,6 @@ pub enum PreviewCommandNeeds {
 #[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[schemars(rename = "PreviewWirePageReply")]
 pub struct PreviewPageReply {
-    /// The main action for this document and the current picker session.
-    pub cite_label: String,
     pub page: u32,
     pub width: i32,
     pub height: i32,

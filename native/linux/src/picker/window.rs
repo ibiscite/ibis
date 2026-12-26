@@ -91,8 +91,11 @@ impl Picker {
             .build();
         let scopes = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
         scopes.set_visible(false);
-        let filters = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_TIGHT);
-        filters.set_visible(false);
+        let filters = adw::WrapBox::builder()
+            .child_spacing(design::GAP_TIGHT)
+            .line_spacing(design::GAP_TIGHT)
+            .visible(false)
+            .build();
         filters.set_margin_top(design::GAP_RELATED);
         filters.set_margin_bottom(design::GAP_RELATED);
         let hint = gtk::Label::builder().wrap(true).xalign(0.0).visible(false).build();
@@ -295,6 +298,15 @@ impl Picker {
             .build();
         notice_line.append(&notice_fix);
         notice_line.append(&notice_dismiss);
+        let places = adw::WrapBox::builder()
+            .child_spacing(design::GAP_RELATED)
+            .line_spacing(design::GAP_RELATED)
+            .margin_start(crate::layout_tokens::PICKER_INSET as i32)
+            .margin_end(crate::layout_tokens::PICKER_INSET as i32)
+            .margin_top(design::GAP_TIGHT)
+            .margin_bottom(design::GAP_TIGHT)
+            .visible(false)
+            .build();
         use ibis_engine::picker::layout::{PICKER_FOOTER, PickerFooterBand};
         let shelf_home = gtk::Box::new(gtk::Orientation::Vertical, 0);
         shelf_home.append(&details_button);
@@ -304,6 +316,7 @@ impl Picker {
         content.append(&divider(suggestion.row.upcast_ref()));
         content.append(&hint);
         content.append(&result_stack);
+        content.append(&places);
         for band in PICKER_FOOTER {
             match band {
                 PickerFooterBand::Notice => content.append(&notice_line),
@@ -452,6 +465,7 @@ impl Picker {
             preview,
             reference_count,
             notice_fix,
+            places,
             notice_dismiss,
             pin,
             notice: RefCell::default(),
@@ -1126,6 +1140,9 @@ impl Picker {
                 if picker.adds(key, modifiers) {
                     picker.held_key.set(Some(code));
                     picker.add_found();
+                    return glib::Propagation::Stop;
+                }
+                if modifiers.is_empty() && key == gdk::Key::Tab && picker.focus_bars(gtk::DirectionType::TabForward) {
                     return glib::Propagation::Stop;
                 }
                 if modifiers.is_empty()

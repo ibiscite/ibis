@@ -327,6 +327,7 @@ picker-spelling-match = تطابق إملائي
 picker-no-matches = لا مراجع مطابقة
 picker-no-matches-for = لا تطابقات لـ «{ $query }»
 picker-no-matches-in-library = لا توجد نتائج مطابقة في «{ $name }». ابحث على الإنترنت أو جرّب كلمات أقل.
+picker-no-matches-sends = لا توجد نتائج مطابقة في «{ $name }». يرسل البحث على الإنترنت «{ $query }» فقط.
 picker-more = المزيد
 picker-use-style-order = استخدام ترتيب النمط
 picker-keep-my-order = حافظ على ترتيبي
@@ -496,6 +497,7 @@ picker-word-refused =
     { $reason ->
         [automation] لم يُدرج. لا يسمح macOS بعد لـ Ibis بالتحكم في Word. في الخصوصية والأمن › الأتمتة، فعّل Microsoft Word تحت Ibis.
         [not-in-front] لم يُدرج. لم يعد Word في المقدمة. انقر داخل المستند وحاول مجددًا.
+        [no-answer] لم يُدرج. لم يستجب Word. انتظر لحظة وحاول مجددًا.
         [no-document] لم يُدرج. لا يوجد مستند مفتوح في Word.
         [changed] لم يُدرج. تغيّر المستند أثناء عمل Ibis. حاول مجددًا.
         [selection] لم يُدرج. لا يستطيع Ibis إضافة استشهاد هنا. انقر داخل النص الأساسي وحاول مجددًا.
@@ -525,9 +527,8 @@ picker-native-cite = استشهد…
 picker-native-review-additions = راجع…
 picker-online-lookup = ابحث على الإنترنت
 picker-online-enable-lookup = فعّل وابحث
-picker-online-lookup-named = ابحث عن «{ $query }» على الإنترنت
-picker-online-lookup-title = ابحث على الإنترنت
 picker-online-confirm-lookup = أتفعّل الإجراءات عبر الإنترنت لإضافة المراجع؟ يرسل البحث عبر الإنترنت المعرّف أو الرابط أو نص البحث المُرسَل. يقرأ Ibis الاستشهادات القانونية الملصقة على هذا الجهاز.
+picker-online-confirm-sends = أتفعّل الإجراءات عبر الإنترنت لإضافة المراجع؟ يرسل هذا البحث «{ $query }» فقط.
 picker-online-confirm-pdf = أتبحث على الإنترنت عن { $id }؟ يرسل Ibis المعرّف الموجود في ملف PDF.
 picker-online-save-to-stage = احفظ هذا المرجع لإضافته إلى مسودة.
 picker-flag-unfinished = مرجع غير مكتمل
@@ -760,6 +761,7 @@ picker-allow-paste = فعّل اللصق…
 picker-native-secure-input-shortcut = إدخال لوحة المفاتيح الآمن مفعّل. قد لا يعمل الاختصار.
 picker-native-access-title = اسمح لـ { $app } باللصق
 picker-native-access-why = يحتاج { $app } إلى إذن تسهيلات الاستخدام ليضغط ⌘V في التطبيق الذي أتيت منه. لا يقرأ أبدًا ما تكتبه.
+picker-native-access-readd = إذا كان { $app } مفعّلًا بالفعل، فحدّده في القائمة وانقر على زر الطرح (−)، ثم أضفه من جديد.
 picker-native-move-earlier = انقل إلى الأمام
 picker-native-main-menu = القائمة الرئيسية
 picker-native-move-later = انقل إلى الخلف
@@ -3586,7 +3588,7 @@ cli-check-cites-everything = يستشهد ‎\nocite{"{"}*{"}"} بقائمة ا�
 cli-check-quote-not-found = الاقتباس غير موجود في نص المرجع المستشهد به
 cli-check-quote-on-other-page = الاقتباس ليس في الصفحة المذكورة، بل في { $pages }
 cli-check-quote-page-unknown = الاقتباس موجود في المرجع لكن ترقيمه المطبوع مجهول فلم تُفحص الصفحة المذكورة
-cli-check-quote-unchecked = لا يوجد في المرجع مرفق أمكن قراءة نصه
+cli-check-quote-unchecked = لم يُتحقق من الاقتباس. تعذّرت قراءة نص المرفق. شغّل ibis attachments لهذا المرجع لمعرفة ما إذا كانت هناك ملفات خارج مجلد المكتبة.
 cli-check-quote-without-locator = الاقتباس بلا صفحة أو محدّد موضع آخر
 cli-citation-language = ملاحظة: كُتب باللغة { $language }.
 cli-library-stale-note = (آخر قراءة ناجحة، فشل التحديث)
@@ -3888,3 +3890,50 @@ intake-saved = المراجع المحفوظة: { $count }
 intake-save-to = احفظ في { $library }
 intake-zotero-limit = يحفظ Ibis في Zotero ما يصل إلى { $count } من المراجع في المرة الواحدة. اختر عددًا أقل.
 intake-skipped = تخطّى إيبيس الملفات أو المجلدات التي تعذّرت قراءتها محليًا.
+
+search-unread-still-reading = { $count } من ملفات PDF (القراءة جارية)
+search-unread-too-large = { $count } من ملفات PDF (الحجم كبير جدًا)
+search-unread-could-not-open = { $count } من ملفات PDF (تعذّر فتحها)
+search-unread-outside-library = { $count } من ملفات PDF (خارج مجلد المكتبة)
+search-unread-switched-off = { $count } من ملفات PDF (القراءة متوقفة)
+search-unread-line = لم يبحث Ibis في { $reasons }.
+search-no-matches-reading = لا نتائج حتى الآن. { $coverage }
+search-no-matches-partial = لا نتائج في المحتوى الذي شمله البحث. { $coverage }
+
+home-check-bib-case-duplicate = تختلف مفاتيح المراجع في حالة الأحرف فقط ({ $key } و{ $current })
+home-check-bib-not-closed = يوجد في السطر { $line } من قائمة المراجع مدخل غير مغلق
+cli-check-bib-case-duplicate = تختلف مفاتيح المراجع في حالة الأحرف فقط ({ $key } و{ $current })
+cli-check-bib-not-closed = يوجد في السطر { $line } من قائمة المراجع مدخل غير مغلق
+bib-export-untitled = مرجع بلا عنوان
+
+document-style-back = للرجوع، اختر { $style } مرة أخرى.
+
+home-pack-ris-date-shortened = اختصر ملف References.ris تاريخ نشر «{ $title }» أو حذفه.
+
+cli-share-ris-dates-shortened = اختصر RIS تاريخ نشر { $keys } أو حذفه.
+
+home-check-open-library = تم التحقق بالرجوع إلى المكتبة المفتوحة.
+
+home-check-bib-failed = تعذّر فتح { $files }. استخدم Ibis المكتبة المفتوحة.
+home-check-bibliography = تم التحقق بالرجوع إلى { $files }.
+check-unread-files = { $count ->
+    [zero] لم تُقرأ ملفات مضمّنة: { $files }.
+    [one] لم يُقرأ الملف المضمّن: { $files }.
+    [two] لم يُقرأ الملفان المضمّنان: { $files }.
+    [few] لم تُقرأ الملفات المضمّنة التالية: { $files }.
+    [many] لم تُقرأ الملفات المضمّنة التالية: { $files }.
+   *[other] لم تُقرأ الملفات المضمّنة التالية: { $files }.
+}
+
+loss-publication-date = تاريخ النشر
+
+source-warning-key-case = يختلف مفتاحا الاقتباس في حالة الأحرف فقط. احتفظ Ibis بالمرجعين.
+
+home-export-short-dates = { $count ->
+    [zero] لم يتغير أي تاريخ نشر.
+    [one] اختصر RIS تاريخ نشر واحدًا أو حذفه.
+    [two] اختصر RIS تاريخَي نشر أو حذفهما.
+    [few] اختصر RIS تواريخ النشر أو حذفها في { $count } مراجع.
+    [many] اختصر RIS تواريخ النشر أو حذفها في { $count } مرجعًا.
+   *[other] اختصر RIS تواريخ النشر أو حذفها في { $count } مرجع.
+}

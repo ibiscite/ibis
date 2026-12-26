@@ -50,27 +50,6 @@ pub(super) fn label(engine: &Engine, language: Language, token: &FilterToken<'_>
     }
 }
 
-/// The search as an online lookup should read it: who, where published and which year as
-/// plain words, and nothing about the person's own collections, tags and files.
-pub(super) fn for_lookup(query: &str) -> String {
-    let mut words = query.to_owned();
-    let tokens: Vec<_> = filter_tokens(query).collect();
-    for token in tokens.iter().rev() {
-        let plain = match &token.meaning {
-            _ if token.negated => "",
-            FilterMeaning::Author(name) | FilterMeaning::Journal(name) => name,
-            FilterMeaning::Years(Some(from), Some(to)) if from == to => &from.to_string(),
-            _ => "",
-        };
-        words.replace_range(token.start..token.start + token.text.len(), plain);
-    }
-    if tokens.is_empty() {
-        words
-    } else {
-        words.split_whitespace().collect::<Vec<_>>().join(" ")
-    }
-}
-
 /// Which filters of this reference to try without, the likeliest first: the place, then
 /// what narrows the kind of reference, then who wrote it. Last, all of them.
 fn attempts<'a, 'q>(tokens: &'a [FilterToken<'q>]) -> Vec<Vec<&'a FilterToken<'q>>> {
@@ -242,13 +221,7 @@ mod tests {
     }
 
     #[test]
-    fn a_lookup_never_sends_the_persons_own_places() {
-        let sent =
-            super::for_lookup(r#"a:"Mira Vale" moving in:"Secret Project" #mine lib:work -y:2019 y:2018 has:pdf"#);
-        assert_eq!(sent, "Mira Vale moving 2018");
-        for whole in ["10.5555/in:x", "https://example.org/a?in:b", " Two  spaces: a title "] {
-            assert_eq!(super::for_lookup(whole), whole);
-        }
+    fn the_lookup_button_names_only_what_it_sends() {
         let empty = typed(r#"zzqxv unknown words in:"Chapter 2" "#).screen.empty.unwrap();
         assert!(!empty.primary.unwrap().label.contains("Chapter"));
     }

@@ -5,6 +5,7 @@ import Foundation
 enum PickerWord {
     case about
     case aboutMission
+    case accessReadd
     case accessTitle
     case accessWhy
     case actionsTitle
@@ -228,7 +229,6 @@ enum PickerWord {
     case aiAppsWords
     case appTrayHelp
     case appTrayIdea
-    case appTrayOpen
     case appTrayProblem
     case appTraySettings
     case appTrayShortcuts
@@ -787,19 +787,6 @@ enum PickerWord {
     case shortcutsDescription
     case shortcutsUseDefault
     case verifyCommand
-    case welcomeBeforeWriting
-    case welcomeCommands
-    case welcomeEditors
-    case welcomeLanded
-    case welcomeLook
-    case welcomeMoreSources
-    case welcomeNotNow
-    case welcomePracticeLine
-    case welcomePracticeTitle
-    case welcomePress
-    case welcomeRealMac
-    case welcomeSkip
-    case welcomeType
     case previewActualSize
     case previewBack
     case previewChooseFile
@@ -951,6 +938,7 @@ enum PickerWords {
         .ar: [
             .about: "حول Ibis",
             .aboutMission: "اختصار واحد للاستشهاد من مكتبتك في أي تطبيق.",
+            .accessReadd: "إذا كان \u{2068}{IBIS_VALUE}\u{2069} مفعّلًا بالفعل، فحدّده في القائمة وانقر على زر الطرح (−)، ثم أضفه من جديد.",
             .accessTitle: "اسمح لـ \u{2068}{IBIS_VALUE}\u{2069} باللصق",
             .accessWhy: "يحتاج \u{2068}{IBIS_VALUE}\u{2069} إلى إذن تسهيلات الاستخدام ليضغط ⌘V في التطبيق الذي أتيت منه. لا يقرأ أبدًا ما تكتبه.",
             .actionsTitle: "الأوامر",
@@ -1174,7 +1162,6 @@ enum PickerWords {
             .aiAppsWords: "وكلاء ذكاء اصطناعي ربط فصل إزالة إعداد يدوي agents MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT AI apps connect disconnect remove manual setup",
             .appTrayHelp: "المساعدة",
             .appTrayIdea: "اقترح فكرة…",
-            .appTrayOpen: "افتح Ibis",
             .appTrayProblem: "أبلغ عن مشكلة…",
             .appTraySettings: "الإعدادات…",
             .appTrayShortcuts: "اختصارات لوحة المفاتيح",
@@ -1733,19 +1720,6 @@ enum PickerWords {
             .shortcutsDescription: "انقر الاختصار، ثم اكتب اختصارًا جديدًا. يلغي Esc.",
             .shortcutsUseDefault: "استخدم الافتراضي",
             .verifyCommand: "تحقّق من الاستشهادات",
-            .welcomeBeforeWriting: "Before you write",
-            .welcomeCommands: "Find any command",
-            .welcomeEditors: "Word, LibreOffice and Obsidian",
-            .welcomeLanded: "That's all it takes",
-            .welcomeLook: "Look at the paper first",
-            .welcomeMoreSources: "More Sources",
-            .welcomeNotNow: "Not Now",
-            .welcomePracticeLine: "Practice here with a few famous papers. Your documents stay untouched.",
-            .welcomePracticeTitle: "Make your first citation",
-            .welcomePress: "Press",
-            .welcomeRealMac: "In your document, press your shortcut or open Ibis from the menu bar.",
-            .welcomeSkip: "Skip",
-            .welcomeType: "Type",
             .previewActualSize: "الحجم الفعلي",
             .previewBack: "رجوع",
             .previewChooseFile: "اختر ملف PDF…",
@@ -1833,6 +1807,7 @@ enum PickerWords {
         .enUS: [
             .about: "About Ibis",
             .aboutMission: "One shortcut to cite from your library in any app.",
+            .accessReadd: "If \u{2068}{IBIS_VALUE}\u{2069} is already on, select it in the list, click the minus button (−), then add it again.",
             .accessTitle: "Allow \u{2068}{IBIS_VALUE}\u{2069} to paste",
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.",
             .actionsTitle: "Commands",
@@ -2056,7 +2031,6 @@ enum PickerWords {
             .aiAppsWords: "agents MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT AI apps connect disconnect remove manual setup",
             .appTrayHelp: "Help",
             .appTrayIdea: "Suggest an Idea…",
-            .appTrayOpen: "Open Ibis",
             .appTrayProblem: "Report a Problem…",
             .appTraySettings: "Settings…",
             .appTrayShortcuts: "Keyboard Shortcuts",
@@ -2615,19 +2589,6 @@ enum PickerWords {
             .shortcutsDescription: "Click the shortcut, then type a new one. Esc cancels.",
             .shortcutsUseDefault: "Use Default",
             .verifyCommand: "Check Citations",
-            .welcomeBeforeWriting: "Before you write",
-            .welcomeCommands: "Find any command",
-            .welcomeEditors: "Word, LibreOffice and Obsidian",
-            .welcomeLanded: "That's all it takes",
-            .welcomeLook: "Look at the paper first",
-            .welcomeMoreSources: "More Sources",
-            .welcomeNotNow: "Not Now",
-            .welcomePracticeLine: "Practice here with a few famous papers. Your documents stay untouched.",
-            .welcomePracticeTitle: "Make your first citation",
-            .welcomePress: "Press",
-            .welcomeRealMac: "In your document, press your shortcut or open Ibis from the menu bar.",
-            .welcomeSkip: "Skip",
-            .welcomeType: "Type",
             .previewActualSize: "Actual Size",
             .previewBack: "Back",
             .previewChooseFile: "Choose PDF…",
@@ -2715,6 +2676,7 @@ enum PickerWords {
         .es: [
             .about: "Acerca de Ibis",
             .aboutMission: "Un atajo para citar desde tu biblioteca en cualquier app.",
+            .accessReadd: "Si \u{2068}{IBIS_VALUE}\u{2069} ya está activado, selecciónalo en la lista, haz clic en el botón menos (−) y vuelve a añadirlo.",
             .accessTitle: "Permitir que \u{2068}{IBIS_VALUE}\u{2069} pegue",
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} necesita permiso de Accesibilidad para pulsar ⌘V en la app desde la que lo abriste. Nunca lee lo que escribes.",
             .actionsTitle: "Comandos",
@@ -2938,7 +2900,6 @@ enum PickerWords {
             .aiAppsWords: "agentes MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT apps IA conectar desconectar quitar configuración manual",
             .appTrayHelp: "Ayuda",
             .appTrayIdea: "Sugerir una idea…",
-            .appTrayOpen: "Abrir Ibis",
             .appTrayProblem: "Informar de un problema…",
             .appTraySettings: "Ajustes…",
             .appTrayShortcuts: "Atajos de teclado",
@@ -3497,19 +3458,6 @@ enum PickerWords {
             .shortcutsDescription: "Haz clic en el atajo y pulsa la nueva combinación. Pulsa Esc para cancelar.",
             .shortcutsUseDefault: "Usar valor por omisión",
             .verifyCommand: "Comprobar citas",
-            .welcomeBeforeWriting: "Before you write",
-            .welcomeCommands: "Find any command",
-            .welcomeEditors: "Word, LibreOffice and Obsidian",
-            .welcomeLanded: "That's all it takes",
-            .welcomeLook: "Look at the paper first",
-            .welcomeMoreSources: "More Sources",
-            .welcomeNotNow: "Not Now",
-            .welcomePracticeLine: "Practice here with a few famous papers. Your documents stay untouched.",
-            .welcomePracticeTitle: "Make your first citation",
-            .welcomePress: "Press",
-            .welcomeRealMac: "In your document, press your shortcut or open Ibis from the menu bar.",
-            .welcomeSkip: "Skip",
-            .welcomeType: "Type",
             .previewActualSize: "Tamaño real",
             .previewBack: "Atrás",
             .previewChooseFile: "Elegir PDF…",
@@ -3597,6 +3545,7 @@ enum PickerWords {
         .ja: [
             .about: "Ibisについて",
             .aboutMission: "1つのショートカットで、どのアプリからでもライブラリの参考文献を引用できます。",
+            .accessReadd: "\u{2068}{IBIS_VALUE}\u{2069} がすでにオンの場合は、リストで選択し、マイナスボタン（−）をクリックしてから、もう一度追加してください。",
             .accessTitle: "\u{2068}{IBIS_VALUE}\u{2069} にペーストを許可",
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} が元のアプリで ⌘V を押すには、アクセシビリティへのアクセスが必要です。入力した内容は読み取りません。",
             .actionsTitle: "コマンド",
@@ -3820,7 +3769,6 @@ enum PickerWords {
             .aiAppsWords: "エージェント MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT AIアプリ 接続 切断 削除 手動設定",
             .appTrayHelp: "ヘルプ",
             .appTrayIdea: "アイデアを提案…",
-            .appTrayOpen: "Ibisを開く",
             .appTrayProblem: "問題を報告…",
             .appTraySettings: "設定…",
             .appTrayShortcuts: "キーボードショートカット",
@@ -4379,19 +4327,6 @@ enum PickerWords {
             .shortcutsDescription: "ショートカットをクリックして、新しいキーを入力します。Escキーでキャンセルできます。",
             .shortcutsUseDefault: "デフォルトを使用",
             .verifyCommand: "引用を確認",
-            .welcomeBeforeWriting: "Before you write",
-            .welcomeCommands: "Find any command",
-            .welcomeEditors: "Word, LibreOffice and Obsidian",
-            .welcomeLanded: "That's all it takes",
-            .welcomeLook: "Look at the paper first",
-            .welcomeMoreSources: "More Sources",
-            .welcomeNotNow: "Not Now",
-            .welcomePracticeLine: "Practice here with a few famous papers. Your documents stay untouched.",
-            .welcomePracticeTitle: "Make your first citation",
-            .welcomePress: "Press",
-            .welcomeRealMac: "In your document, press your shortcut or open Ibis from the menu bar.",
-            .welcomeSkip: "Skip",
-            .welcomeType: "Type",
             .previewActualSize: "実際のサイズ",
             .previewBack: "戻る",
             .previewChooseFile: "PDFを選択…",
@@ -4479,6 +4414,7 @@ enum PickerWords {
         .zhHans: [
             .about: "关于 Ibis",
             .aboutMission: "一个快捷键，在任意应用中从你的文献库引用。",
+            .accessReadd: "如果 \u{2068}{IBIS_VALUE}\u{2069} 已开启，请在列表中选中它，点按减号按钮（−），然后重新添加。",
             .accessTitle: "允许 \u{2068}{IBIS_VALUE}\u{2069} 粘贴",
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} 需要辅助功能权限，才能在你来自的应用中按 ⌘V。它绝不会读取你输入的内容。",
             .actionsTitle: "命令",
@@ -4702,7 +4638,6 @@ enum PickerWords {
             .aiAppsWords: "代理 连接 断开 移除 手动设置 agents MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT AI apps connect disconnect remove manual setup",
             .appTrayHelp: "帮助",
             .appTrayIdea: "提出建议…",
-            .appTrayOpen: "打开 Ibis",
             .appTrayProblem: "报告问题…",
             .appTraySettings: "设置…",
             .appTrayShortcuts: "键盘快捷键",
@@ -5261,19 +5196,6 @@ enum PickerWords {
             .shortcutsDescription: "点按快捷键，然后输入新的快捷键。按 Esc 取消。",
             .shortcutsUseDefault: "使用默认",
             .verifyCommand: "检查引用",
-            .welcomeBeforeWriting: "Before you write",
-            .welcomeCommands: "Find any command",
-            .welcomeEditors: "Word, LibreOffice and Obsidian",
-            .welcomeLanded: "That's all it takes",
-            .welcomeLook: "Look at the paper first",
-            .welcomeMoreSources: "More Sources",
-            .welcomeNotNow: "Not Now",
-            .welcomePracticeLine: "Practice here with a few famous papers. Your documents stay untouched.",
-            .welcomePracticeTitle: "Make your first citation",
-            .welcomePress: "Press",
-            .welcomeRealMac: "In your document, press your shortcut or open Ibis from the menu bar.",
-            .welcomeSkip: "Skip",
-            .welcomeType: "Type",
             .previewActualSize: "实际大小",
             .previewBack: "后退",
             .previewChooseFile: "选择 PDF…",

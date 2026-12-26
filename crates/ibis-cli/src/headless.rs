@@ -892,7 +892,7 @@ mod tests {
             panic!("expected export")
         };
         assert!(!export.value.left_out.is_empty());
-        assert!(export.value.left_out_labels.iter().any(|key| key == "same"));
+        assert_eq!(export.value.left_out_labels, ["Lamps (same)", "Tides (same)"]);
     }
 
     #[test]

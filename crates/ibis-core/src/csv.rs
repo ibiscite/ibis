@@ -133,6 +133,7 @@ fn date(value: &Value) -> String {
             .iter()
             .filter_map(Value::as_array)
             .map(|parts| endpoint(parts))
+            .filter(|part| !part.is_empty())
             .collect::<Vec<_>>()
             .join("/")
     } else {
@@ -142,17 +143,55 @@ fn date(value: &Value) -> String {
             .unwrap_or_default()
             .to_owned()
     };
-    format!("{prefix}{text}")
+    if text.is_empty() {
+        String::new()
+    } else {
+        format!("{prefix}{text}")
+    }
 }
 
 fn endpoint(parts: &[Value]) -> String {
-    parts
-        .iter()
-        .filter_map(Value::as_i64)
-        .enumerate()
-        .map(|(i, n)| if i == 0 { format!("{n:04}") } else { format!("{n:02}") })
-        .collect::<Vec<_>>()
-        .join("-")
+    let Some(year) = parts.first().and_then(Value::as_i64) else {
+        return String::new();
+    };
+    // CSL uses 13–24 in the month slot for seasons; they are not calendar months.
+    let month = parts
+        .get(1)
+        .and_then(Value::as_i64)
+        .filter(|month| (1..=12).contains(month));
+    let day = month.and_then(|_| parts.get(2).and_then(Value::as_i64));
+    match (month, day) {
+        (Some(month), Some(day)) => format!("{year:04}-{month:02}-{day:02}"),
+        (Some(month), None) => format!("{year:04}-{month:02}"),
+        _ => format!("{year:04}"),
+    }
+}
+
+#[test]
+fn season_numbers_are_not_written_as_months() {
+    for season in 21..=24 {
+        let fields = CitableFields::new(
+            serde_json::json!({
+                "type": "article-journal",
+                "title": "Invented seasons",
+                "issued": {"date-parts": [[2020, season]]}
+            })
+            .as_object()
+            .unwrap()
+            .clone(),
+        );
+        let written = record(&fields).unwrap();
+        assert!(written.contains(",2020,"), "{written}");
+        assert!(!written.contains(&format!("2020-{season}")), "{written}");
+    }
+    assert_eq!(
+        date(&serde_json::json!({"date-parts": [[2019, 21], [2021, 24]]})),
+        "2019/2021"
+    );
+    assert_eq!(
+        date(&serde_json::json!({"date-parts": [[2020, 22]], "circa": true})),
+        "~2020"
+    );
 }
 
 #[test]

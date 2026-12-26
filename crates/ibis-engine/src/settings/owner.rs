@@ -45,6 +45,7 @@ struct WatchState {
 }
 fn publish(path: &Path, watch: &Mutex<WatchState>) {
     let view = Arc::new(settings::load_at_once(path));
+    crate::service::observe_library(path, &view);
     let published = {
         let mut state = watch.recover_lock();
         if state.view.as_ref().is_some_and(|old| {

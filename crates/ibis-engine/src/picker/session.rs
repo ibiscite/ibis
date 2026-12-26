@@ -1242,11 +1242,14 @@ impl PickerSession {
                 self.palette_feedback = None;
                 self.notice_tip = None;
                 self.notices.typed();
-                self.query = query;
+                let previous = std::mem::replace(&mut self.query, query);
                 if self.palette_input().is_none() {
                     self.focused_occurrence = None;
                     self.palette_highlight = None;
-                    self.online.reset();
+                    // A shell that empties its field again as it closes has not typed anything.
+                    if previous != self.query {
+                        self.online.reset();
+                    }
                     if self.choices.remember_search && self.opening.searchable() && !self.asked_from_outside() {
                         self.last_search.clone_from(&self.query);
                     }
@@ -2318,7 +2321,12 @@ impl PickerSession {
         let found = self.found.as_ref()?;
         let language = self.language;
         let current = found.segments.last().filter(|segment| !segment.complete);
-        let mut parts: Vec<_> = found.hint.iter().cloned().collect();
+        let mut parts: Vec<_> = found
+            .hint
+            .iter()
+            .filter(|_| found.empty_search.is_none())
+            .cloned()
+            .collect();
         // A page the citation does not take must not read as if it did.
         if self.typed_again().any(|(entry, typed)| !self.has_room(entry, &typed)) {
             let key = if self.can_repeat(self.format().as_deref()) {
@@ -2862,6 +2870,10 @@ impl PickerSession {
                 }
                 notice::ai_additions(language, self.additions.as_ref()?.awaiting_confirmation())
             });
+        // While the question to go online stands, it says so itself.
+        let sends = (online.contains(&PickerActionId::LookupOnline) && !self.awaiting_lookup_consent())
+            .then(|| crate::online::sent(&self.query))
+            .flatten();
         let mut notice = self.notice_opening.project(
             NoticeProjection {
                 loading: (self.opening.loading() && self.rows().next().is_some())
@@ -2942,6 +2954,7 @@ impl PickerSession {
             }),
             target_app: self.opening.target_app.as_ref().map(|app| app.id.as_str()),
             query: &self.query,
+            sends: sends.as_deref(),
             has_rows: input.is_some() || self.rows().next().is_some(),
             hidden: self.found.as_ref().and_then(|found| found.hidden.as_ref()),
             palette: input.is_some(),
@@ -2991,6 +3004,13 @@ impl PickerSession {
             size: self.choices.picker_size,
         }
         .screen();
+        if let Some(empty) = screen.empty.as_mut()
+            && matches!(empty.kind, PickerEmptyKind::NoMatches)
+            && let Some(message) = self.found.as_ref().and_then(|found| found.empty_search.as_ref())
+        {
+            empty.title.clone_from(message);
+            empty.detail = None;
+        }
         self.notice_prompt = notice.as_ref().and_then(|notice| notice.prompt);
         let mut sections = self
             .found

@@ -13,43 +13,15 @@ final class WelcomeTests: XCTestCase {
             return 0
         })
         defer { store.dismiss() }
-        let setup = WelcomeSetup()
-        store.practiceProgress = { setup.record($0) }
         var landed: String?
         store.practiceCompleted = { landed = $0 }
         store.presentPractice()
         try await eventually { store.settled && store.practicing }
-        XCTAssertEqual(setup.progress, [.opened])
-        store.type("")
-        XCTAssertFalse(setup.progress.contains(.typed))
         store.type("shannon")
-        XCTAssertEqual(setup.progress, [.opened, .typed])
         try await eventually { store.settled && store.practiceResult?.preview != nil }
         store.deliver()
         try await eventually { store.practiceResult?.completed?.contains("Shannon") == true }
-        XCTAssertEqual(landed, store.practiceResult?.completed)
-        XCTAssertEqual(setup.progress, [.opened, .typed, .submitted])
-    }
-
-    @MainActor
-    func testWelcomeRetryAndFinishClearOnlyPractice() {
-        let welcome = SettingsDeclaration.onboarding
-        XCTAssertEqual(welcome.pages.map(\.id), [.library, .practice])
-        XCTAssertEqual(welcome.editorsPage, .editors)
-        XCTAssertEqual(welcome.instructions.map(\.event), [.opened, .typed, .submitted])
-        let setup = WelcomeSetup()
-        setup.step = .practice
-        setup.record(.opened)
-        setup.record(.submitted)
-        setup.landed = "(Shannon, 1948)"
-        XCTAssertFalse(setup.progress.contains(.typed))
-        setup.record(.opened)
-        XCTAssertNil(setup.landed)
-        XCTAssertEqual(setup.progress, [.opened])
-        XCTAssertEqual(setup.step, .practice)
-        setup.reset()
-        XCTAssertEqual(setup.step, .library)
-        XCTAssertTrue(setup.progress.isEmpty)
+        XCTAssertEqual(landed, store.practiceResult?.completed, "Welcome's Try it page gets the citation")
     }
 
     @MainActor
@@ -61,8 +33,6 @@ final class WelcomeTests: XCTestCase {
         let engine = fixture.client()
         let fresh = try await engine.readSettings()
         XCTAssertTrue(fresh.firstRun)
-        XCTAssertTrue(fresh.preferences.recentCitations)
-        XCTAssertTrue(fresh.preferences.learnSearch)
 
         let shortcuts = OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in })
         var applied = 0
@@ -79,16 +49,11 @@ final class WelcomeTests: XCTestCase {
         XCTAssertFalse(saved.firstRun)
 
         let window = try XCTUnwrap(welcome.window)
-        welcome.showStepForReview(.practice)
-        XCTAssertTrue(welcome.practiceLanded("(Shannon, 1948)"))
         welcome.cancelOperation(nil)
         XCTAssertFalse(window.isVisible, "Escape closes the welcome")
-        welcome.showWindow(nil)
-        XCTAssertEqual(welcome.setup.step, .practice)
-        XCTAssertEqual(welcome.setup.landed, "(Shannon, 1948)")
     }
 
-    /// The practice page records the shortcut in the Welcome window as Settings does.
+    /// The Settings step records the shortcut in the Welcome window as Settings does.
     @MainActor
     func testTheShortcutStepRecordsEveryKey() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
@@ -102,8 +67,7 @@ final class WelcomeTests: XCTestCase {
                                     useSource: { _, _ in }, tryPractice: {}) { _ in }
         let window = try XCTUnwrap(welcome.window)
 
-        welcome.showStepForReview(.practice)
-        welcome.recordShortcut()
+        shortcuts.beginRecording()
         let quit = try keyEvent("q", key: UInt16(kVK_ANSI_Q), flags: NSEvent.ModifierFlags.command, to: window)
         XCTAssertTrue(window.performKeyEquivalent(with: quit), "⌘Q goes to the recorder, not the app")
         XCTAssertEqual(shortcuts.issue, .shortcutReserved)

@@ -101,6 +101,31 @@ fn only_quarto_treats_figure_prefixes_as_cross_references() {
 }
 
 #[test]
+fn ordinary_check_requests_from_tools_do_not_follow_bibliography_commands() {
+    let fixture = Fixture::new(LIBRARY);
+    fixture.file("ungranted.bib", "@book{hidden, title={Not open}}");
+    let draft = fixture.file("paper.tex", r"\cite{hidden}\bibliography{ungranted}");
+    let checked = read(fixture.check(&draft, None));
+    assert_eq!(checked.bibliography, ["refs.bib"]);
+    assert_eq!(problems(&checked), [(1, Some("hidden"), Problem::Missing)]);
+}
+
+#[test]
+fn markdown_leaves_out_cross_references_only_when_absent_from_the_library() {
+    let fixture = Fixture::new(
+        "@book{fig-coast, title={Invented Coast}, author={Vale, Ada}, year={2024}}\n\
+         @book{vale2024, title={Invented Lanterns}, author={Vale, Ada}, year={2024}}\n",
+    );
+    let draft = fixture.file(
+        "draft.md",
+        "See @fig-lamps, [@tbl-counts], [@eq-tide], [@sec-methods], [@fig-coast], and [@vale2024].\n",
+    );
+    let read = read(fixture.check(&draft, None));
+    assert_eq!((read.citations, read.keys), (2, 2));
+    assert!(read.findings.is_empty(), "{:?}", read.findings);
+}
+
+#[test]
 fn a_check_names_every_citation_that_cannot_be_built() {
     let fixture = Fixture::new(LIBRARY);
     let draft = fixture.file(
@@ -122,6 +147,42 @@ fn a_check_names_every_citation_that_cannot_be_built() {
     let clean = fixture.file("clean.tex", "\\textcite{vale2024} and \\parencite[p.~2]{fen2023}.\n");
     let read = super::tests::read(fixture.check(&clean, None));
     assert!(read.settled(), "{read:?}");
+}
+
+#[test]
+fn included_files_that_were_not_read_are_named() {
+    let fixture = Fixture::new(LIBRARY);
+    let tex = fixture.file(
+        "thesis.tex",
+        concat!(
+            "\\input{chapters/intro}\n",
+            "\\include{chapters/methods}\n",
+            "\\subfile{chapters/results}\n",
+            "% \\input{chapters/commented}\n",
+            "\\begin{verbatim}\n\\include{chapters/verbatim}\n\\end{verbatim}\n",
+            "\\cite{vale2024}\n",
+        ),
+    );
+    assert_eq!(
+        read(fixture.check(&tex, None)).unread_files.as_ref(),
+        ["chapters/intro", "chapters/methods", "chapters/results"]
+    );
+    let typ = fixture.file(
+        "thesis.typ",
+        "// #include \"old.typ\"\n#include \"chapters/intro.typ\"\n#include(\"chapters/methods.typ\")\n@vale2024\n",
+    );
+    assert_eq!(
+        read(fixture.check(&typ, None)).unread_files.as_ref(),
+        ["chapters/intro.typ", "chapters/methods.typ"]
+    );
+    let qmd = fixture.file(
+        "thesis.qmd",
+        "`{{< include _code.qmd >}}`\n{{{< include _escaped.qmd >}}}\n{{< include _intro.qmd >}}\n{{< include \"chapters/part 2.qmd\" >}}\n[@vale2024]\n",
+    );
+    assert_eq!(
+        read(fixture.check(&qmd, None)).unread_files.as_ref(),
+        ["_intro.qmd", "chapters/part 2.qmd"]
+    );
 }
 
 #[test]
@@ -868,6 +929,34 @@ fn sent_text_is_written_in_a_style_as_one_manuscript() {
 }
 
 #[test]
+fn multi_key_narrative_citation_falls_back_instead_of_being_dropped() {
+    let fixture = Fixture::new(LIBRARY);
+    for (style, expected) in [("apa", "(Fen, 2023; Vale, 2024)"), ("ieee", "[1], [2]")] {
+        let request = CheckRequest {
+            text: Some("As \\citet{vale2024, fen2023} show.\n".into()),
+            kind: Some(TextKind::Latex),
+            cited: true,
+            style: Some(style.into()),
+            ..CheckRequest::default()
+        };
+        let CheckResult::Checked(checked) = fixture
+            .engine
+            .check_document(&request, &Cancellation::default())
+            .unwrap()
+            .value
+        else {
+            panic!("not checked");
+        };
+        let written = checked.written.unwrap();
+        let text: Option<String> = written.citations[0]
+            .as_deref()
+            .map(|runs| runs.iter().map(|run| run.text.as_str()).collect());
+        assert_eq!(text.as_deref(), Some(expected), "{style}");
+        assert_eq!(written.entries.len(), 2, "{style}");
+    }
+}
+
+#[test]
 fn a_missing_key_suggests_the_likely_typo_and_the_work_its_words_name() {
     let fixture = Fixture::new(concat!(
         "@book{okafor2019tidal, title={Tidal Gardens}, author={Okafor, Ada}, year={2019}}\n",
@@ -949,4 +1038,52 @@ fn short_page_ranges_keep_the_leading_digits() {
     assert!(on_page("1001–09", "1008"));
     assert!(!on_page("123-28", "28"));
     assert!(!on_page("123-28", "129"));
+}
+
+#[test]
+fn check_reports_case_duplicate_keys_and_unclosed_entries_in_the_bibliography() {
+    let case_bib = "@book{atlas2026, title = {Atlas}, author = {Lee, Ada}, year = {2026}}\n\
+        @book{Vale2024, title = {First}, year = {2024}}\n\
+        @book{vale2024, title = {Second}, year = {2024}}\n";
+    let fixture = Fixture::new(case_bib);
+    let draft = fixture.file("draft.md", "See [@Vale2024; @vale2024].\n");
+    assert!(
+        fixture
+            .engine
+            .share_manuscript(&draft, &Cancellation::default())
+            .is_ok()
+    );
+    let checked = read(fixture.check(&draft, None));
+    assert!(!checked.settled(), "{checked:?}");
+    assert!(
+        checked.findings.iter().any(|finding| {
+            finding.problem == Problem::BibliographyCaseDuplicate
+                && finding.key.as_deref() == Some("Vale2024")
+                && finding.current.as_deref() == Some("vale2024")
+                && finding.line == Some(3)
+        }),
+        "{:?}",
+        checked.findings
+    );
+
+    let unclosed_bib = "@book{atlas2026, title = {Atlas}, author = {Lee, Ada}, year = {2026}}\n\
+        @book{broken, title = {Never closed\n";
+    let fixture = Fixture::new(unclosed_bib);
+    let draft = fixture.file("draft.md", "See [@atlas2026].\n");
+    assert!(
+        fixture
+            .engine
+            .share_manuscript(&draft, &Cancellation::default())
+            .is_ok()
+    );
+    let checked = read(fixture.check(&draft, None));
+    assert!(!checked.settled(), "{checked:?}");
+    assert!(
+        checked
+            .findings
+            .iter()
+            .any(|finding| { finding.problem == Problem::BibliographyNotClosed && finding.line == Some(2) }),
+        "{:?}",
+        checked.findings
+    );
 }

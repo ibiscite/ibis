@@ -38,14 +38,12 @@ internal abstract record HelpCommand {
     }
 }
 internal sealed record HelpItem(HelpCommand Command, bool GroupStart, string Label);
-internal sealed record Onboarding(string Back, string BeforeWriting, long BirdSize, string ChoicesTitle, string Choose, string Cite, string CiteUnset, long ColumnWidth, Demo Demo, string EditorsLabel, SettingsPageId EditorsPage, long FoundLimit, string Home, OnboardingInstruction[] Instructions, OnboardingStep Landed, string LibraryLater, string LibraryNone, string LibraryTitle, SettingsRow Login, string MoreSources, OnboardingTip[] Moves, string MovesTitle, OnboardingTip[] NextMoves, OnboardingStep[] Pages, string PreviewTitle, SettingsRecommended Recommended, SettingsLibrarySourceId[] SecondarySources, SettingsRow Shortcut, OnboardingStep[] Steps, string Title, string TryAgain, string TryDone, string TryDoneTitle, string TryOpen, string TrySentence, OnboardingTryStep[] TrySteps, OnboardingWriting[] Writing, string WritingSetUp);
-internal sealed record OnboardingInstruction(PracticeProgress Event, string? Key, string Title);
+internal sealed record Onboarding(string ChoicesTitle, string Choose, string Cite, string CiteUnset, Demo Demo, long FoundLimit, string Home, string LibraryLater, string LibraryNone, string LibraryTitle, OnboardingTip[] Moves, string MovesTitle, string PreviewTitle, SettingsRecommended Recommended, SettingsRow Shortcut, OnboardingStep[] Steps, string Title, string TryAgain, string TryDone, string TryDoneTitle, string TryOpen, string TrySentence, OnboardingTryStep[] TrySteps, OnboardingWriting[] Writing, string WritingSetUp);
 internal sealed record OnboardingStep(OnboardingStepId Id, string Line, string Next, string? Other, string Title);
 internal enum OnboardingStepId { Library, Practice, Writing, Settings }
 internal sealed record OnboardingTip(PickerActionId Command, string? Keys, string Line, string Title);
 internal sealed record OnboardingTryStep(string? Key, string Title);
 internal sealed record OnboardingWriting(string Example, WritingPlace Id, string Line, SettingsRow[] Setup, string Title);
-internal enum PracticeProgress { Opened, Typed, Submitted }
 internal enum SettingsAction { ShowScreenAccess, OpenShortcuts, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate }
 internal abstract record SettingsBinding {
     internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey);
@@ -2101,14 +2099,10 @@ internal static partial class SettingsDeclaration {
     ];
 
     internal static readonly Onboarding Onboarding = new Onboarding(
-        "onboarding-back",
-        "welcome-before-writing",
-        64,
         "settings-welcome-choices-title",
         "settings-welcome-choose",
         "settings-welcome-cite",
         "settings-welcome-cite-unset",
-        560,
         new Demo(
             "demo-choose-library-copy",
             "demo-cite",
@@ -2357,39 +2351,11 @@ internal static partial class SettingsDeclaration {
             "demo-tour-title",
             "demo-word-unavailable"
         ),
-        "welcome-editors",
-        SettingsPageId.Editors,
         2,
         "settings-welcome-home-windows",
-        [
-            new OnboardingInstruction(PracticeProgress.Opened, null, "welcome-press"),
-            new OnboardingInstruction(PracticeProgress.Typed, "Shannon", "welcome-type"),
-            new OnboardingInstruction(PracticeProgress.Submitted, "Enter", "welcome-press")
-        ],
-        new OnboardingStep(
-            OnboardingStepId.Practice,
-            "welcome-real-windows",
-            "settings-welcome-finish",
-            "settings-welcome-try-again",
-            "welcome-landed"
-        ),
         "settings-welcome-library-later",
         "settings-welcome-library-none",
         "settings-welcome-library-title",
-        new SettingsRow(
-            new SettingsBinding.Native(SettingsNative.LoginItem),
-            SettingsCapability.LoginItem,
-            new SettingsControl.Toggle(false),
-            null,
-            "general-login-description",
-            "general-login-description",
-            SettingsRowId.LoginItem,
-            "general-login-label",
-            ["settings-startup-words"],
-            null,
-            null
-        ),
-        "welcome-more-sources",
         [
             new OnboardingTip(
                 PickerActionId.Toggle,
@@ -2417,42 +2383,6 @@ internal static partial class SettingsDeclaration {
             )
         ],
         "settings-welcome-moves-title",
-        [
-            new OnboardingTip(
-                PickerActionId.Toggle,
-                "Shift+Enter",
-                "settings-welcome-tip-several-line",
-                "settings-welcome-tip-several"
-            ),
-            new OnboardingTip(
-                PickerActionId.Peek,
-                "Alt+P",
-                "settings-welcome-tip-peek-line",
-                "welcome-look"
-            ),
-            new OnboardingTip(
-                PickerActionId.Actions,
-                "Ctrl+K",
-                "settings-welcome-tip-commands-line",
-                "welcome-commands"
-            )
-        ],
-        [
-            new OnboardingStep(
-                OnboardingStepId.Library,
-                "settings-welcome-library-line",
-                "onboarding-next",
-                "welcome-not-now",
-                "onboarding-title"
-            ),
-            new OnboardingStep(
-                OnboardingStepId.Practice,
-                "welcome-practice-line",
-                "app-tray-open",
-                "welcome-skip",
-                "welcome-practice-title"
-            )
-        ],
         "settings-welcome-preview-title",
         new SettingsRecommended(
             "recommended-all-on",
@@ -2514,10 +2444,6 @@ internal static partial class SettingsDeclaration {
             "recommended-title",
             "recommended-turns-on"
         ),
-        [
-            SettingsLibrarySourceId.PreviousZotero,
-            SettingsLibrarySourceId.ZoteroWeb
-        ],
         new SettingsRow(
             new SettingsBinding.Native(SettingsNative.OpeningShortcut),
             SettingsCapability.Always,
@@ -2718,7 +2644,6 @@ internal static partial class SettingsDeclaration {
             ["ai-apps-words"] = "وكلاء ذكاء اصطناعي ربط فصل إزالة إعداد يدوي agents MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT AI apps connect disconnect remove manual setup",
             ["app-tray-help"] = "المساعدة",
             ["app-tray-idea"] = "اقترح فكرة…",
-            ["app-tray-open"] = "افتح Ibis",
             ["app-tray-problem"] = "أبلغ عن مشكلة…",
             ["app-tray-settings"] = "الإعدادات…",
             ["app-tray-shortcuts"] = "اختصارات لوحة المفاتيح",
@@ -3244,19 +3169,6 @@ internal static partial class SettingsDeclaration {
             ["shortcuts-configure"] = "إعداد الاختصار…",
             ["shortcuts-use-default"] = "استخدم الافتراضي",
             ["verify-command"] = "تحقّق من الاستشهادات",
-            ["welcome-before-writing"] = "Before you write",
-            ["welcome-commands"] = "Find any command",
-            ["welcome-editors"] = "Word, LibreOffice and Obsidian",
-            ["welcome-landed"] = "That's all it takes",
-            ["welcome-look"] = "Look at the paper first",
-            ["welcome-more-sources"] = "More Sources",
-            ["welcome-not-now"] = "Not Now",
-            ["welcome-practice-line"] = "Practice here with a few famous papers. Your documents stay untouched.",
-            ["welcome-practice-title"] = "Make your first citation",
-            ["welcome-press"] = "Press",
-            ["welcome-real-windows"] = "In your document, press your shortcut or open Ibis from the notification area.",
-            ["welcome-skip"] = "Skip",
-            ["welcome-type"] = "Type",
             ["preview-actual-size"] = "الحجم الفعلي",
             ["preview-back"] = "رجوع",
             ["preview-choose-file"] = "اختر ملف PDF…",
@@ -3529,7 +3441,6 @@ internal static partial class SettingsDeclaration {
             ["ai-apps-words"] = "agents MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT AI apps connect disconnect remove manual setup",
             ["app-tray-help"] = "Help",
             ["app-tray-idea"] = "Suggest an Idea…",
-            ["app-tray-open"] = "Open Ibis",
             ["app-tray-problem"] = "Report a Problem…",
             ["app-tray-settings"] = "Settings…",
             ["app-tray-shortcuts"] = "Keyboard Shortcuts",
@@ -4055,19 +3966,6 @@ internal static partial class SettingsDeclaration {
             ["shortcuts-configure"] = "Configure Shortcut…",
             ["shortcuts-use-default"] = "Use Default",
             ["verify-command"] = "Check Citations",
-            ["welcome-before-writing"] = "Before you write",
-            ["welcome-commands"] = "Find any command",
-            ["welcome-editors"] = "Word, LibreOffice and Obsidian",
-            ["welcome-landed"] = "That's all it takes",
-            ["welcome-look"] = "Look at the paper first",
-            ["welcome-more-sources"] = "More Sources",
-            ["welcome-not-now"] = "Not Now",
-            ["welcome-practice-line"] = "Practice here with a few famous papers. Your documents stay untouched.",
-            ["welcome-practice-title"] = "Make your first citation",
-            ["welcome-press"] = "Press",
-            ["welcome-real-windows"] = "In your document, press your shortcut or open Ibis from the notification area.",
-            ["welcome-skip"] = "Skip",
-            ["welcome-type"] = "Type",
             ["preview-actual-size"] = "Actual Size",
             ["preview-back"] = "Back",
             ["preview-choose-file"] = "Choose PDF…",
@@ -4340,7 +4238,6 @@ internal static partial class SettingsDeclaration {
             ["ai-apps-words"] = "agentes MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT apps IA conectar desconectar quitar configuración manual",
             ["app-tray-help"] = "Ayuda",
             ["app-tray-idea"] = "Sugerir una idea…",
-            ["app-tray-open"] = "Abrir Ibis",
             ["app-tray-problem"] = "Informar de un problema…",
             ["app-tray-settings"] = "Ajustes…",
             ["app-tray-shortcuts"] = "Atajos de teclado",
@@ -4866,19 +4763,6 @@ internal static partial class SettingsDeclaration {
             ["shortcuts-configure"] = "Configurar atajo…",
             ["shortcuts-use-default"] = "Usar valor por omisión",
             ["verify-command"] = "Comprobar citas",
-            ["welcome-before-writing"] = "Before you write",
-            ["welcome-commands"] = "Find any command",
-            ["welcome-editors"] = "Word, LibreOffice and Obsidian",
-            ["welcome-landed"] = "That's all it takes",
-            ["welcome-look"] = "Look at the paper first",
-            ["welcome-more-sources"] = "More Sources",
-            ["welcome-not-now"] = "Not Now",
-            ["welcome-practice-line"] = "Practice here with a few famous papers. Your documents stay untouched.",
-            ["welcome-practice-title"] = "Make your first citation",
-            ["welcome-press"] = "Press",
-            ["welcome-real-windows"] = "In your document, press your shortcut or open Ibis from the notification area.",
-            ["welcome-skip"] = "Skip",
-            ["welcome-type"] = "Type",
             ["preview-actual-size"] = "Tamaño real",
             ["preview-back"] = "Atrás",
             ["preview-choose-file"] = "Elegir PDF…",
@@ -5151,7 +5035,6 @@ internal static partial class SettingsDeclaration {
             ["ai-apps-words"] = "エージェント MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT AIアプリ 接続 切断 削除 手動設定",
             ["app-tray-help"] = "ヘルプ",
             ["app-tray-idea"] = "アイデアを提案…",
-            ["app-tray-open"] = "Ibisを開く",
             ["app-tray-problem"] = "問題を報告…",
             ["app-tray-settings"] = "設定…",
             ["app-tray-shortcuts"] = "キーボードショートカット",
@@ -5677,19 +5560,6 @@ internal static partial class SettingsDeclaration {
             ["shortcuts-configure"] = "ショートカットを設定…",
             ["shortcuts-use-default"] = "デフォルトを使用",
             ["verify-command"] = "引用を確認",
-            ["welcome-before-writing"] = "Before you write",
-            ["welcome-commands"] = "Find any command",
-            ["welcome-editors"] = "Word, LibreOffice and Obsidian",
-            ["welcome-landed"] = "That's all it takes",
-            ["welcome-look"] = "Look at the paper first",
-            ["welcome-more-sources"] = "More Sources",
-            ["welcome-not-now"] = "Not Now",
-            ["welcome-practice-line"] = "Practice here with a few famous papers. Your documents stay untouched.",
-            ["welcome-practice-title"] = "Make your first citation",
-            ["welcome-press"] = "Press",
-            ["welcome-real-windows"] = "In your document, press your shortcut or open Ibis from the notification area.",
-            ["welcome-skip"] = "Skip",
-            ["welcome-type"] = "Type",
             ["preview-actual-size"] = "実際のサイズ",
             ["preview-back"] = "戻る",
             ["preview-choose-file"] = "PDFを選択…",
@@ -5962,7 +5832,6 @@ internal static partial class SettingsDeclaration {
             ["ai-apps-words"] = "代理 连接 断开 移除 手动设置 agents MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT AI apps connect disconnect remove manual setup",
             ["app-tray-help"] = "帮助",
             ["app-tray-idea"] = "提出建议…",
-            ["app-tray-open"] = "打开 Ibis",
             ["app-tray-problem"] = "报告问题…",
             ["app-tray-settings"] = "设置…",
             ["app-tray-shortcuts"] = "键盘快捷键",
@@ -6488,19 +6357,6 @@ internal static partial class SettingsDeclaration {
             ["shortcuts-configure"] = "配置快捷键…",
             ["shortcuts-use-default"] = "使用默认",
             ["verify-command"] = "检查引用",
-            ["welcome-before-writing"] = "Before you write",
-            ["welcome-commands"] = "Find any command",
-            ["welcome-editors"] = "Word, LibreOffice and Obsidian",
-            ["welcome-landed"] = "That's all it takes",
-            ["welcome-look"] = "Look at the paper first",
-            ["welcome-more-sources"] = "More Sources",
-            ["welcome-not-now"] = "Not Now",
-            ["welcome-practice-line"] = "Practice here with a few famous papers. Your documents stay untouched.",
-            ["welcome-practice-title"] = "Make your first citation",
-            ["welcome-press"] = "Press",
-            ["welcome-real-windows"] = "In your document, press your shortcut or open Ibis from the notification area.",
-            ["welcome-skip"] = "Skip",
-            ["welcome-type"] = "Type",
             ["preview-actual-size"] = "实际大小",
             ["preview-back"] = "后退",
             ["preview-choose-file"] = "选择 PDF…",

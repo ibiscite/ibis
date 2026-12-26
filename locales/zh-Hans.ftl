@@ -292,6 +292,7 @@ picker-spelling-match = 拼写匹配
 picker-no-matches = 没有匹配的参考文献
 picker-no-matches-for = 没有与“{ $query }”匹配的结果
 picker-no-matches-in-library = “{ $name }”中没有匹配项。请在线查询，或减少搜索词。
+picker-no-matches-sends = “{ $name }”中没有匹配项。在线查询只会发送“{ $query }”。
 picker-more = 更多
 picker-use-style-order = 使用样式顺序
 picker-keep-my-order = 保持我的顺序
@@ -444,6 +445,7 @@ picker-word-refused =
     { $reason ->
         [automation] 未插入。macOS 尚未允许 Ibis 控制 Word。请在“隐私与安全性”›“自动化”中，打开 Ibis 下的 Microsoft Word。
         [not-in-front] 未插入。Word 已不在最前面。请点按文稿，然后重试。
+        [no-answer] 未插入。Word 没有响应。请稍等片刻，然后重试。
         [no-document] 未插入。Word 中没有打开的文稿。
         [changed] 未插入。Ibis 处理期间文稿发生了更改。请重试。
         [selection] 未插入。Ibis 无法在此处添加引用。请点按正文，然后重试。
@@ -468,9 +470,8 @@ picker-native-cite = 引用…
 picker-native-review-additions = 审阅…
 picker-online-lookup = 在线查询
 picker-online-enable-lookup = 打开并查询
-picker-online-lookup-named = 在线查询“{ $query }”
-picker-online-lookup-title = 在线查询
 picker-online-confirm-lookup = 要打开“在线操作”来添加参考文献吗？在线查询会发送你提交的标识符、网址或搜索文本。粘贴的法律引注由 Ibis 在本设备上读取。
+picker-online-confirm-sends = 要打开“在线操作”来添加参考文献吗？这次查询只会发送“{ $query }”。
 picker-online-confirm-pdf = 要在线查询 { $id } 吗？Ibis 会发送 PDF 中的标识符。
 picker-online-save-to-stage = 保存此参考文献，即可将其添加到草稿。
 picker-flag-unfinished = 未完成的参考文献
@@ -689,6 +690,7 @@ picker-allow-paste = 打开粘贴…
 picker-native-secure-input-shortcut = “安全键盘输入”已打开。快捷键可能不可用。
 picker-native-access-title = 允许 { $app } 粘贴
 picker-native-access-why = { $app } 需要辅助功能权限，才能在你来自的应用中按 ⌘V。它绝不会读取你输入的内容。
+picker-native-access-readd = 如果 { $app } 已开启，请在列表中选中它，点按减号按钮（−），然后重新添加。
 picker-native-move-earlier = 前移
 picker-native-main-menu = 主菜单
 picker-native-move-later = 后移
@@ -3253,7 +3255,7 @@ cli-check-cites-everything = \nocite{"{"}*{"}"} 引用整个参考文献表。�
 cli-check-quote-not-found = 所引文献的文本中没有这段引文
 cli-check-quote-on-other-page = 引文不在所引页，位于 { $pages }
 cli-check-quote-page-unknown = 引文在文献中，但印刷页码未知，未检查所引页
-cli-check-quote-unchecked = 所引文献没有可读取文本的附件
+cli-check-quote-unchecked = 未核对引文。无法读取附件文本。请对该文献运行 ibis attachments，检查是否有文件位于文献库文件夹之外。
 cli-check-quote-without-locator = 引文未标注页码或其他位置
 cli-citation-language = 注意：以 { $language } 写入。
 cli-library-stale-note = （上次成功读取的内容，刷新失败）
@@ -3520,3 +3522,36 @@ intake-saved = 已保存的参考文献数：{ $count }
 intake-save-to = 保存到 { $library }
 intake-zotero-limit = Ibis 每次最多可向 Zotero 保存 { $count } 条参考文献。请减少所选数量。
 intake-skipped = Ibis 已跳过无法在本地读取的文件或文件夹。
+
+search-unread-still-reading = { $count } 个 PDF（正在读取）
+search-unread-too-large = { $count } 个 PDF（文件过大）
+search-unread-could-not-open = { $count } 个 PDF（无法打开）
+search-unread-outside-library = { $count } 个 PDF（位于文献库文件夹之外）
+search-unread-switched-off = { $count } 个 PDF（已关闭读取功能）
+search-unread-line = Ibis 尚未搜索以下文件：{ $reasons }。
+search-no-matches-reading = 暂时没有匹配项。 { $coverage }
+search-no-matches-partial = 已搜索的内容中没有匹配项。 { $coverage }
+
+home-check-bib-case-duplicate = 参考文献中有仅大小写不同的键（{ $key } 和 { $current }）
+home-check-bib-not-closed = 参考文献第 { $line } 行的条目未闭合
+cli-check-bib-case-duplicate = 参考文献中有仅大小写不同的键（{ $key } 和 { $current }）
+cli-check-bib-not-closed = 参考文献第 { $line } 行的条目未闭合
+bib-export-untitled = 无标题文献
+
+document-style-back = 要恢复原样，请重新选择 { $style }。
+
+home-pack-ris-date-shortened = References.ris 简化或省略了《{ $title }》的出版日期。
+
+cli-share-ris-dates-shortened = RIS 简化或省略了 { $keys } 的出版日期。
+
+home-check-open-library = 已对照打开的文献库检查。
+
+home-check-bib-failed = 无法打开 { $files }。Ibis 使用了当前打开的文献库。
+home-check-bibliography = 已对照 { $files } 检查。
+check-unread-files = { $count } · 未读取以下引入的文件：{ $files }。
+
+loss-publication-date = 出版日期
+
+source-warning-key-case = 两个引用键仅大小写不同。Ibis 保留了两条文献。
+
+home-export-short-dates = RIS 简化或省略了 { $count } 条文献的出版日期。

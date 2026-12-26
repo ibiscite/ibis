@@ -837,11 +837,7 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<Option<Value>, EngineError> {
         let wanted = title_words(title);
-        let year = item.year.map(|year| year.to_string()).unwrap_or_default();
-        let query = [title, item.author.as_deref().unwrap_or_default(), &year]
-            .join(" ")
-            .trim()
-            .to_owned();
+        let query = search_words(title, item);
         let accept = |record: &Value| {
             let found = Metadata::read(|field| record.get(field), None);
             (found.title.as_ref() == Some(&wanted) || found.matches_variant(item))
@@ -1096,6 +1092,20 @@ pub(crate) fn is_list_of_references(text: &str) -> bool {
 /// a title.
 pub(crate) fn is_reference(text: &str) -> bool {
     one_reference(text).is_some()
+}
+
+/// What a title search sends: the title, its first author and the year.
+fn search_words(title: &str, item: &Evidence<'_>) -> String {
+    let year = item.year.map(|year| year.to_string()).unwrap_or_default();
+    let words = [title, item.author.as_deref().unwrap_or_default(), &year].join(" ");
+    words.trim().to_owned()
+}
+
+/// What `pasted_reference` sends for `text`. `None` when that isn't a reference.
+pub(crate) fn sent_for_reference(text: &str) -> Option<String> {
+    let line = one_reference(text)?;
+    let item = reference(&line)?;
+    item.doi.clone().or_else(|| Some(search_words(item.title?, &item)))
 }
 
 /// The work one pasted reference names, as a record to review before
