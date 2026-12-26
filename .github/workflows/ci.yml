@@ -164,6 +164,22 @@ jobs:
         run: |
           node scripts/csl-suite.mjs
           python3 scripts/why.py cargo nextest run --locked --workspace --lib --run-ignored only -E 'package(ibis-csl) & test(conformance)'
+      # Reuse the test programs nextest built, even if a test failed.
+      - name: Check the generated files
+        id: generated
+        if: "!cancelled() && matrix.part == 'rust'"
+        run: python3 scripts/why.py node scripts/gen.mjs --check
+      # What a stale branch should commit, so nobody has to build the workspace for it.
+      - name: Upload the generated files that were stale
+        if: "!cancelled() && steps.generated.outcome == 'failure'"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: generated-files
+          path: target/generated/
+          if-no-files-found: ignore
+          include-hidden-files: true
+          overwrite: true
+          retention-days: 3
 
       - name: Build Windows and check its contract, tray menus and picker commands
         if: matrix.part == 'windows'
@@ -198,21 +214,9 @@ jobs:
         if: matrix.part == 'windows'
         run: python scripts/why.py cargo test --locked -p ibis-native -p ibis-native-ffi -p ibis-os -p ibis-sources
 
-      - name: Check the generated files and the scripts
-        id: scripts
+      - name: Check the scripts
         if: matrix.part == 'linux'
-        run: python3 scripts/why.py scripts/dev.sh check scripts
-      # What a stale branch should commit, so nobody has to build the workspace for it.
-      - name: Upload the generated files that were stale
-        if: failure() && steps.scripts.outcome == 'failure'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: generated-files
-          path: target/generated/
-          if-no-files-found: ignore
-          include-hidden-files: true
-          overwrite: true
-          retention-days: 3
+        run: python3 scripts/why.py scripts/dev.sh check scripts --no-gen
       - name: Check GTK on a disposable desktop
         if: "!cancelled() && matrix.part == 'linux'"
         env:
