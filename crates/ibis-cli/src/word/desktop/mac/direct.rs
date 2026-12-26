@@ -43,15 +43,16 @@ impl Sender {
         self.event(b"core", b"setd", &[(b"----", &prop(key, obj)?), (b"data", v)])
             .map(drop)
     }
-    fn window(&self) -> Result<i32> {
-        self.position(b"ID  ", &prop(b"1004", &app())?)
+    /// The full name of the document in front.
+    fn front(&self) -> Result<String> {
+        self.shown(b"1501", &prop(b"1003", &app())?)
     }
 }
 
 #[derive(Clone)]
 struct Bound {
     name: String,
-    window: i32,
+    file: String,
     path: String,
     title: String,
 }
@@ -60,8 +61,8 @@ impl Bound {
         spec(b"docu", b"name", &string(&self.name), &app())
     }
     fn selection(&self) -> Result<Desc> {
-        let window = spec(b"cwin", b"ID  ", &number(self.window), &app())?;
-        prop(b"sele", &window)
+        // The document's own cursor, whichever document is in front.
+        prop(b"sele", &prop(b"1004", &self.doc()?)?)
     }
     fn check_path(&self, s: &Sender, d: &Desc) -> Result<()> {
         if !self.path.is_empty() {
@@ -73,7 +74,7 @@ impl Bound {
         Ok(())
     }
     fn check(&self, s: &Sender) -> Result<()> {
-        if s.shown(b"pnam", &prop(b"1003", &app())?)? != self.name || s.window()? != self.window {
+        if s.shown(b"pnam", &prop(b"1003", &app())?)? != self.name || s.front()? != self.file {
             return Err(Problem::Switched);
         }
         if !self.title.is_empty() && s.shown(b"pnam", &prop(b"1004", &app())?)? != self.title {
@@ -296,11 +297,7 @@ impl Word {
     fn binding(&self) -> Result<Bound> {
         Ok(Bound {
             name: self.name.clone().ok_or(Problem::NoDocument)?,
-            window: self
-                .window
-                .as_ref()
-                .and_then(|v| v.parse().ok())
-                .ok_or(Problem::NoDocument)?,
+            file: self.file.clone().ok_or(Problem::NoDocument)?,
             path: self.expected_path.clone(),
             title: self.expected_title.clone(),
         })
@@ -316,7 +313,7 @@ impl Word {
             let bound = match previous {
                 Some(bound) => bound,
                 None => Bound {
-                    window: s.window()?,
+                    file: s.front()?,
                     name: s.shown(b"pnam", &prop(b"1003", &app())?)?,
                     path,
                     title,
@@ -363,7 +360,7 @@ impl Word {
             None => self.reading(16, true)?,
         };
         self.name = Some(reading.bound.name.clone());
-        self.window = Some(reading.bound.window.to_string());
+        self.file = Some(reading.bound.file.clone());
         if prefetch && self.capture(false, true)?.as_ref() != Some(&reading.facts) {
             self.selection = None;
             reading = self.reading(16, true)?;
@@ -612,7 +609,7 @@ impl Bound {
         let d = self.doc()?;
         let sel = self.selection()?;
         for step in steps {
-            if s.window()? != self.window {
+            if s.front()? != self.file {
                 return Err(Problem::ChangeUnconfirmed);
             }
             match step {
@@ -647,7 +644,7 @@ impl Word {
             if s.count(b"docu", &app())? == 0 {
                 return Err(Problem::NoDocument);
             }
-            if b.coordinates(s)? != (start, end) || s.window()? != b.window {
+            if b.coordinates(s)? != (start, end) || s.front()? != b.file {
                 return Err(Problem::Changed);
             }
             if start != end {
@@ -726,7 +723,7 @@ mod tests {
         let a = timed(1);
         let b = timed(16);
         // Keep document contents out of the test log, including on failure.
-        assert!(a.bound.name == b.bound.name && a.bound.window == b.bound.window);
+        assert!(a.bound.name == b.bound.name && a.bound.file == b.bound.file);
         assert!(a.facts == b.facts && a.fields == b.fields);
     }
 }

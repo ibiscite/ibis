@@ -236,7 +236,8 @@ mod mac {
         name: Option<String>,
         expected_path: String,
         expected_title: String,
-        window: Option<String>,
+        /// The document's full name. Word for Mac gives its windows no number.
+        file: Option<String>,
         /// A reading made while the person still chooses.
         ahead: Option<direct::Reading>,
         selection: Option<(i32, i32, WordPlacement)>,
@@ -257,7 +258,7 @@ mod mac {
                 name: None,
                 expected_path,
                 expected_title: title.unwrap_or_default().into(),
-                window: None,
+                file: None,
                 ahead: None,
                 selection: None,
                 moving: Vec::new(),
@@ -309,8 +310,8 @@ mod mac {
             kind: ScriptKind,
         ) -> Result<String, Problem> {
             let name = self.name.as_deref().ok_or(Problem::NoDocument)?;
-            let window = self.window.as_deref().ok_or(Problem::NoDocument)?;
-            let mut all = vec![name, &self.expected_path, window];
+            let file = self.file.as_deref().ok_or(Problem::NoDocument)?;
+            let mut all = vec![name, &self.expected_path, file];
             all.extend(args.iter().map(String::as_str));
             osascript_within(time, source, &all, kind)
         }
@@ -517,11 +518,11 @@ end insertField"#;
     /// The document a change was planned for, still in front and editable.
     const EDITABLE: &str = r#"
 on editableDocument(argv)
-  set {docName, expectedPath, expectedWindow} to items 1 thru 3 of argv
+  set {docName, expectedPath, expectedFile} to items 1 thru 3 of argv
   tell application "Microsoft Word"
     if (count of documents) is 0 then error number -600
     set d to active document
-    if name of d is not docName or (id of active window as text) is not expectedWindow then error number -128
+    if name of d is not docName or (full name of d as text) is not expectedFile then error number -128
     my checkBoundDocument(d, expectedPath)
     if read only of d or protection type of d is not no document protection then error number 9002
     return d
@@ -933,12 +934,12 @@ end writeField{index}"#
 
             // The place is taken: the person may go to another app meanwhile.
             let name = self.name.as_deref().ok_or(Problem::NoDocument)?;
-            let window = self.window.as_deref().ok_or(Problem::NoDocument)?;
+            let file = self.file.as_deref().ok_or(Problem::NoDocument)?;
             let pieces = prefs.unwrap_or_default();
             let mut args = vec![
                 name.to_owned(),
                 self.expected_path.clone(),
-                window.to_owned(),
+                file.to_owned(),
                 (pieces.len() * 2).to_string(),
             ];
             for (key, value) in pieces {
@@ -983,10 +984,10 @@ on run argv
   set body to read argsFile as «class utf8»
   set AppleScript's text item delimiters to ASCII character 0
   set argv to text items of body
-  set {docName, expectedPath, expectedWindow, prefCount} to items 1 thru 4 of argv
+  set {docName, expectedPath, expectedFile, prefCount} to items 1 thru 4 of argv
   tell application "Microsoft Word"
     set d to active document
-    if name of d is not docName or (id of active window as text) is not expectedWindow then error number -128
+    if name of d is not docName or (full name of d as text) is not expectedFile then error number -128
     my checkBoundDocument(d, expectedPath)
   end tell
   my applyFields(d, argv)
