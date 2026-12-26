@@ -387,6 +387,38 @@ final class PickerTests: XCTestCase {
         XCTAssertFalse(panel.pickerIsOpen)
     }
 
+    /// A library that takes longer to read than the picker to open: the commands that need it are still off.
+    @MainActor
+    func testKeysPressedWhileThePickerOpensWaitForASlowLibrary() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        let records = (0..<4000).map { #"{"id": "invented-\#($0)", "type": "book", "title": "Invented quay \#($0)"}"# }
+        try Data("[\(records.joined(separator: ","))]".utf8).write(to: fixture.library)
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        let gate = AsyncStream<Void>.makeStream()
+        let store = PickerStore(engine: engine, file: fixture.library, libraryChange: { revision in
+            var held = gate.stream.makeAsyncIterator()
+            _ = await held.next()
+            return try await engine.libraryChange(revision: revision)
+        })
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
+        panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
+        panel.summon()
+        defer { panel.dismiss(forDelivery: true) }
+        try await eventually { store.isOpening }
+        try send("f", key: UInt16(kVK_ANSI_F), flags: [.command, .shift], to: panel)
+        try send("v", key: UInt16(kVK_ANSI_V), to: panel)
+        try await eventually { store.libraryLoading && !store.isOpening }
+        XCTAssertFalse(store.canRun(.format), "The library was read before the picker opened, so this test shows nothing.")
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(store.query, "")
+        gate.continuation.yield()
+        try await eventually { store.formatMenuOpen && store.formatQuery == "v" }
+        XCTAssertEqual(store.query, "")
+    }
+
     /// Sends the keys as a keyboard does: arrows carry the function and keypad flags.
     @MainActor
     func testArrowsAndDeleteWorkInCitationDetails() async throws {

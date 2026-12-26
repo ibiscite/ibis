@@ -1064,7 +1064,8 @@ pub(crate) fn start_file(path: &Path) -> Result<std::path::PathBuf, EngineError>
     ibis_os::atomic_file::AtomicFile::new(&path, b"")
         .and_then(ibis_os::atomic_file::AtomicFile::create)
         .map_err(not_created)?;
-    Ok(path)
+    // Remembered and shown the way the person knows it.
+    Ok(ibis_sources::plain_path(&path))
 }
 
 /// Why a new file could not be made.

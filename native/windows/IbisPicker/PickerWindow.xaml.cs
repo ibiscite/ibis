@@ -67,9 +67,9 @@ public sealed partial class PickerWindow : Window
         // The engine's screen replaces these once it arrives; until then they name each control.
         FormatLabel.Text = SettingsDeclaration.Text("formatLabel");
         AutomationProperties.SetName(FormatChooser, FormatLabel.Text);
-        ActionsButton.Content = SettingsDeclaration.Text("actionsTitle");
-        AutomationProperties.SetName(ActionsButton, (string)ActionsButton.Content);
-        CopyCitation.Content = SettingsDeclaration.Text("editCopy");
+        ActionsLabel.Text = SettingsDeclaration.Text("actionsTitle");
+        AutomationProperties.SetName(ActionsButton, ActionsLabel.Text);
+        DeliveryLabel.Text = SettingsDeclaration.Text("editCopy");
         dispatcher = DispatcherQueue;
         ConfigurePopup(connectServices);
         ConfigureCommands();
@@ -453,6 +453,7 @@ public sealed partial class PickerWindow : Window
     private void CompositionStarted(TextBox sender, TextCompositionStartedEventArgs args)
     {
         composing = true;
+        ShowReturnKey();
         // Even a cancelled composition retires a Return already in flight.
         if (!InputPending)
             shownInputRevision++;
@@ -463,6 +464,7 @@ public sealed partial class PickerWindow : Window
     private void CompositionEnded(TextBox sender, TextCompositionEndedEventArgs args)
     {
         composing = false;
+        ShowReturnKey();
         long source = libraryRevision, input = inputRevision;
         DispatcherQueue.TryEnqueue(() =>
         {
@@ -1059,7 +1061,8 @@ public sealed partial class PickerWindow : Window
                 ReadsAs.Text = state.ReadsAs ?? "";
                 ReadsAs.Visibility = ReadsAs.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
                 var deliver = state.Screen.Action(PickerActionId.Deliver);
-                CopyCitation.Content = deliver.Label;
+                DeliveryLabel.Text = deliver.Label;
+                AutomationProperties.SetName(CopyCitation, deliver.Label);
                 AutomationProperties.SetHelpText(CopyCitation, deliver.Refusal?.Text ?? "");
                 SetLibraryEmpty(state.Screen.Empty);
                 ShowHighlightCard(state);
@@ -1181,7 +1184,7 @@ public sealed partial class PickerWindow : Window
         ShowSearchPrompt();
         FormatArea.Visibility = formatOpen ? Visibility.Visible : Visibility.Collapsed;
         CitationDetailsArea.Visibility = detailsOpen ? Visibility.Visible : Visibility.Collapsed;
-        SuggestionArea.Visibility = mode == PickerMode.Results ? Visibility.Visible : Visibility.Collapsed;
+        HighlightArea.Visibility = SuggestionArea.Visibility = mode == PickerMode.Results ? Visibility.Visible : Visibility.Collapsed;
         Grid.SetRow(PreviewStrip, detailsOpen ? 0 : FooterRow(PickerFooterBand.Citation));
         ShelfChevron.Glyph = detailsOpen ? "\uE70E" : "\uE70D";
         ShowResultsArea();
@@ -1206,6 +1209,7 @@ public sealed partial class PickerWindow : Window
         FormatBack.Visibility = FormatOptions.Visibility = FormatOnce.Visibility = Show(formatOpen);
         if (!formatOpen)
             FormatRemember.Visibility = Visibility.Collapsed;
+        ShowReturnKey();
         if (!Practicing)
             CopyCitation.Visibility = Show(!formatOpen && screen?.EnterAction == PickerEnterAction.Deliver &&
                 (preview is not null || PreviewPending));

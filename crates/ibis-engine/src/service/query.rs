@@ -9,7 +9,7 @@ use ibis_core::{
 };
 use ibis_os::sync::MutexExt;
 use ibis_sources::zotero_source::ChildKind;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 impl Engine {
     /// Complete the last scope token against the same snapshot the search uses.
@@ -25,12 +25,11 @@ impl Engine {
         }
         let needle = normalize(partial.trim_start_matches(['"', '“']));
         let state = self.state().ok()?;
-        let mut choices = BTreeMap::new();
+        // Two places can have one name; each is its own choice. A tag is one everywhere.
+        let mut choices = BTreeSet::new();
         let mut add = |label: &str, value: &str| {
             if !label.is_empty() && !value.contains(['"', '“', '”']) && normalize(label).starts_with(&needle) {
-                choices
-                    .entry(label.to_owned())
-                    .or_insert_with(|| format!("{head}{prefix}\"{value}\" "));
+                choices.insert((label.to_owned(), value.to_owned()));
             }
         };
         if prefix == "lib:" {
@@ -59,13 +58,63 @@ impl Engine {
                 }
             }
         }
-        (!choices.is_empty()).then(|| {
-            choices
-                .into_iter()
-                .take(5)
-                .map(|(label, query)| PickerScopeSuggestion { label, query })
-                .collect()
-        })
+        let choices: Vec<_> = choices.into_iter().collect();
+        let alike = choices.chunk_by(|(one, _), (other, _)| one == other);
+        let shown = alike.flat_map(|alike| {
+            let alike = &alike[..alike.len().min(5)];
+            let places = |whole| -> Vec<_> {
+                let place = |(_, value): &(String, String)| self.scope_place(&state, prefix, value, whole);
+                alike.iter().map(place).collect()
+            };
+            let mut near = match alike {
+                [_] => vec![None],
+                _ => places(false),
+            };
+            if near.iter().collect::<HashSet<_>>().len() < alike.len() {
+                near = places(true);
+            }
+            alike
+                .iter()
+                .zip(near)
+                .map(|((name, value), place)| PickerScopeSuggestion {
+                    label: place.map_or_else(|| name.clone(), |place| format!("{name} ({place})")),
+                    query: format!("{head}{prefix}\"{value}\" "),
+                })
+        });
+        let shown: Vec<_> = shown.take(5).collect();
+        (!shown.is_empty()).then_some(shown)
+    }
+
+    /// Where one of several places with the same name is: the collection around it or
+    /// its library, and a file's folder. The whole way there when that is alike too.
+    fn scope_place(&self, state: &State, prefix: &str, value: &str, whole: bool) -> Option<String> {
+        let sources = self.shared.sources.recover_lock();
+        if prefix == "lib:" {
+            let path = sources.file_path(&LibraryId::new(value).ok()?)?;
+            let folder = path.parent()?;
+            return Some(if whole {
+                folder.display().to_string()
+            } else {
+                folder.file_name()?.to_string_lossy().into_owned()
+            });
+        }
+        let snapshot = state.index.snapshot();
+        let around = |collection: &'_ Collection| match &snapshot.get(collection.parent.as_ref()?)?.object {
+            LibraryObject::Collection(parent) => Some(parent),
+            _ => None,
+        };
+        let collection = *collections(snapshot, value, None).first()?;
+        let mut way: Vec<_> = std::iter::successors(around(collection), |parent| around(parent))
+            .take(if whole { 32 } else { 1 })
+            .map(|parent| parent.name.clone())
+            .collect();
+        if whole || way.is_empty() {
+            let library = &collection.id.library;
+            let info = state.libraries.get(library)?;
+            way.push(library_name(info, sources.file_path(library).as_deref()));
+        }
+        way.reverse();
+        Some(way.join(" / "))
     }
 }
 

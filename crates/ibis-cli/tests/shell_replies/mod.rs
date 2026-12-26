@@ -204,20 +204,14 @@ fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
     let opened: PickerOpenResult = serde_json::from_value(reply("library-open")).unwrap();
     assert!(matches!(opened.libraries[0].condition, PickerLibraryCondition::Ready));
     // An unlisted app takes keys.
-    let (one, two) = ("[@lantern]", "[@lantern; @bridge]");
     let lantern = typed("picker-act");
-    assert_eq!(lantern.screen.preview.unwrap().text, one);
+    assert_eq!(lantern.screen.preview.unwrap().text, "[@lantern]");
     let both = typed("picker-act.type-more");
     assert_eq!(both.citation.len(), 2);
-    // The rows stand in the citation's order, which a style can sort.
-    let first = if two.starts_with("[@lantern") {
-        "Invented Lantern"
-    } else {
-        "Invented Bridge"
-    };
-    assert_eq!(both.citation[0].row.title, first);
+    // The rows stand in the citation's order.
+    assert_eq!(both.citation[0].row.title, "Invented Lantern");
     let delivered: PickerDeliverResult = serde_json::from_value(reply("picker-deliver")).unwrap();
-    assert_eq!(delivered.text, two);
+    assert_eq!(delivered.text, "[@lantern; @bridge]");
     assert_eq!(delivered.plan.action, DeliveryAction::Copy);
     // After the acknowledgement the citation is spent: the next search starts a new one.
     let after: PickerState = serde_json::from_value(turn("picker-deliver", 1)["result"].clone()).unwrap();
