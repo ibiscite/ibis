@@ -1870,6 +1870,26 @@ fn picker_and_window_share_the_work_collected() {
 }
 
 #[test]
+fn a_checked_document_never_shares_a_work_that_took_the_key_later() {
+    let mut f = Fixture::new();
+    let path = f.path("paper.md");
+    fs::write(&path, "[@lantern2026]").unwrap();
+    f.report(HomeWork::OpenDocument { path: path.clone() });
+    fs::write(&f.library, LIBRARY.replace("An Invented Lantern", "Coastal tides")).unwrap();
+    // The Library page shows the new entry now. The report was about the one before.
+    f.rows();
+    let job = f.run(HomeWork::PrepareShare {
+        source: HomePackSource::Document { path },
+        choice: Default::default(),
+    });
+    assert!(
+        job.result.is_none() && job.status.contains("Invented Lantern"),
+        "{}",
+        job.status
+    );
+}
+
+#[test]
 fn a_report_stops_when_its_document_changes() {
     let mut f = Fixture::new();
     let path = f.path("paper.md");

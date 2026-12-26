@@ -133,6 +133,10 @@ struct ReaderSelection {
     value: RefCell<Option<Selection>>,
     generation: Cell<u64>,
     anchor: Cell<Option<PreviewPoint>>,
+    /// The engine is still reading what was just selected.
+    pending: Cell<bool>,
+    /// Share was pressed meanwhile, and whether to save. It goes on with the selection.
+    share_next: Cell<Option<bool>>,
 }
 
 impl ReaderSelection {
@@ -145,6 +149,8 @@ impl ReaderSelection {
     ) -> Option<(PreviewPoint, PreviewPoint)> {
         self.generation.set(self.generation.get() + 1);
         self.value.take();
+        self.pending.set(false);
+        self.share_next.take();
         let previous = self.anchor.take();
         let (from, to) = range.filter(|(from, to)| clicked || from != to)?;
         let start = PreviewPoint {
@@ -2239,6 +2245,7 @@ impl Reader {
         let (Some(doc), Some((from, to))) = (self.doc.get(), points) else {
             return;
         };
+        self.selection.pending.set(true);
         let revision = self.page_revision.get();
         let generation = self.selection.generation.get();
         let reader = self.clone();
@@ -2252,19 +2259,34 @@ impl Reader {
                 .client
                 .request_preview_select(&PreviewSelectRequest { doc, from, to, mode }, current)
                 .await;
-            if current()
-                && let Ok(Reply::Selection { value: selected }) = result
-            {
+            if reader.selection.generation.get() == generation {
+                reader.selection.pending.set(false);
+            }
+            if !current() {
+                return;
+            }
+            let share = reader.selection.share_next.take();
+            if let Ok(Reply::Selection { value: selected }) = result {
                 reader.selection.value.replace(Some(selected));
                 reader.fill_pages();
                 reader.change_selection.set_visible(true);
                 reader.draw_marks();
+                if let Some(save) = share {
+                    reader.save_next.set(save);
+                    reader.act(Action::Share);
+                }
+            } else if share.is_some() {
+                // Never the whole PDF in place of the passage.
+                reader.say(&word("picker-native-request-failed"));
             }
         });
     }
 
     fn act(self: &Rc<Self>, action: Action) {
         let Some(doc) = self.doc.get() else { return };
+        if matches!(action, Action::Share) && self.selection.pending.get() {
+            return self.selection.share_next.set(Some(self.save_next.take()));
+        }
         let selection = action_selection(action, self.selection.value.borrow().as_ref());
         self.send_action(PreviewActRequest {
             page: Some(self.place.get().page),

@@ -58,7 +58,14 @@ pub(super) struct Checked {
     pub fingerprint: Fingerprint,
     /// How many citations the library lacks.
     pub unresolved: usize,
-    pub items: Vec<ItemRef>,
+    /// What the document cites, as the check read it. A list read later never replaces this.
+    pub works: Vec<(ItemRef, ConfirmedWork)>,
+}
+
+impl Checked {
+    pub fn items(&self) -> Vec<ItemRef> {
+        self.works.iter().map(|(item, _)| item.clone()).collect()
+    }
 }
 
 impl Work {
@@ -107,7 +114,6 @@ impl Work {
             | FinishDocument { path, .. } => (&mut [], Some(path.as_str())),
             _ => return Ok(()),
         };
-        let from_document = path.is_some();
         let mut cited = vec![];
         if let Some(path) = path {
             let doc = self
@@ -131,10 +137,10 @@ impl Work {
             if Fingerprint::of_bytes(bytes) != doc.fingerprint {
                 return Err(changed());
             }
-            cited.clone_from(&doc.items);
+            cited.clone_from(&doc.works);
         }
         let snapshot = self.engine.snapshot().map_err(|e| self.words.error(e))?;
-        for id in items.iter_mut().chain(&mut cited) {
+        for id in items {
             let known = if from_picker {
                 self.picked.work(id, source).or_else(|| self.shown.work(id, source))
             } else {
@@ -146,8 +152,8 @@ impl Work {
             }
             *id = self.locate(&snapshot, id, known.as_ref())?;
         }
-        if from_document && let Some(doc) = &mut self.checked {
-            doc.items = cited;
+        for (id, work) in &cited {
+            self.locate(&snapshot, id, Some(work))?;
         }
         Ok(())
     }

@@ -2,6 +2,7 @@ use super::references::record_title;
 use super::{Rename, Target, Words, Work};
 use crate::chosen::{self, Chosen};
 use crate::request::{CitedAs, ItemSelector};
+use crate::service::verification::ConfirmedWork;
 use crate::write::{WriteError, WriteProblem};
 use crate::{
     CheckResult, DocumentProblem, ExportRequest, ExportResult, Finding, FormatIssueKind, FormatRefusal, FormatRequest,
@@ -319,6 +320,9 @@ impl Work {
         for item in &tools.items {
             if let Some(record) = snapshot.get(item).and_then(|r| r.object.as_record()) {
                 self.shown.record(record);
+                self.works
+                    .borrow_mut()
+                    .push((record.id.clone(), ConfirmedWork::read(record)));
             }
         }
         let citations = cited

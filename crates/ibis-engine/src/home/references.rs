@@ -218,7 +218,7 @@ impl Work {
         if document.is_some()
             && let Some(checked) = &self.checked
         {
-            review.expected = Some((checked.fingerprint.clone(), checked.items.clone()));
+            review.expected = Some((checked.fingerprint.clone(), checked.items()));
         }
         let pack = self
             .engine
