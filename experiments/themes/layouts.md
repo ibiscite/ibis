@@ -1,8 +1,8 @@
-# Twelve layouts
+# Layouts of the whole window
 
 [All themes](../README.md)
 
-How the whole window could be laid out, each in the same four situations. The maintainer’s answer: “None yet, keep exploring”. Go on in this order: the citation line right under the search with steady rows, the small window at the sentence, holes with ??word, no window, the pairs.
+How the whole window could be laid out, each in the same four situations, and one window that grows. The maintainer’s answer: “None yet, keep exploring”. Go on in this order: the citation line right under the search with steady rows, the small window at the sentence, holes with ??word, no window, the pairs.
 
 <a name="layout-today"></a>
 
@@ -426,4 +426,166 @@ Eight moments of one writing session, from the first sentence to the deadline.
 
 
 To try it, open `try/one-hour/index.html` on your computer.
+
+<a name="one-window"></a>
+
+## One window that grows
+
+**Kept for later.** Proposed on 26 December as “good in every situation”, and never voted on. The maintainer’s answer to the layouts: “None yet, keep exploring”.
+
+It starts as the picker and grows into a reading column, so there is never a second window. Built as a drawing you could press, beside four others.
+
+### One match
+
+
+<img src="../pictures/five-one-cite-one.webp" width="620" alt="One match">
+
+### 200 matches
+
+
+<img src="../pictures/five-one-cite-many.webp" width="620" alt="200 matches">
+
+### Three papers
+
+
+<img src="../pictures/five-one-three-papers.webp" width="620" alt="Three papers">
+
+### A look into a paper
+
+- For: The list stays beside the page.
+- Against: Covers most of a laptop while you look.
+
+<img src="../pictures/five-one-look.webp" width="620" alt="A look into a paper">
+
+### Reading
+
+
+<img src="../pictures/five-one-read.webp" width="620" alt="Reading">
+
+### An hour beside the text
+
+
+<img src="../pictures/five-one-hour.webp" width="620" alt="An hour beside the text">
+<img src="../pictures/five-one-hour-large-display.webp" width="620" alt="An hour beside the text">
+
+### On Windows
+
+
+<img src="../pictures/five-one-look-windows.webp" width="620" alt="On Windows">
+
+### On GNOME
+
+
+<img src="../pictures/five-one-look-gnome.webp" width="620" alt="On GNOME">
+
+### In LaTeX, before you type
+
+
+<img src="../pictures/five-one-empty-latex.webp" width="620" alt="In LaTeX, before you type">
+
+### Very little room
+
+
+<img src="../pictures/five-one-only-640.webp" width="620" alt="Very little room">
+
+
+<a name="five-layouts"></a>
+
+## Five layouts in the same situations
+
+**Kept for later.** A comparison. None was chosen; the first four are also among the twelve above.
+
+Today, the line, the margin, the page and the one window, side by side.
+
+### All at once
+
+- Against: Enlarge it to read it.
+
+<img src="../pictures/five-all-in-six-situations.webp" width="620" alt="All at once">
+
+### Part by part
+
+
+<img src="../pictures/five-each-part.webp" width="541" alt="Part by part">
+
+### Today: one match
+
+
+<img src="../pictures/five-today-cite-one.webp" width="620" alt="Today: one match">
+
+### Today: 200 matches
+
+
+<img src="../pictures/five-today-cite-many.webp" width="620" alt="Today: 200 matches">
+
+### Today: a look into a paper
+
+
+<img src="../pictures/five-today-look.webp" width="620" alt="Today: a look into a paper">
+
+### Today: an hour beside the text
+
+
+<img src="../pictures/five-today-hour.webp" width="620" alt="Today: an hour beside the text">
+
+### The line: one match
+
+
+<img src="../pictures/five-line-cite-one.webp" width="620" alt="The line: one match">
+
+### The line: 200 matches
+
+
+<img src="../pictures/five-line-cite-many.webp" width="620" alt="The line: 200 matches">
+
+### The line: a look into a paper
+
+
+<img src="../pictures/five-line-look.webp" width="620" alt="The line: a look into a paper">
+
+### The line: an hour beside the text
+
+
+<img src="../pictures/five-line-hour.webp" width="620" alt="The line: an hour beside the text">
+
+### The margin: one match
+
+
+<img src="../pictures/five-margin-cite-one.webp" width="620" alt="The margin: one match">
+
+### The margin: 200 matches
+
+
+<img src="../pictures/five-margin-cite-many.webp" width="620" alt="The margin: 200 matches">
+
+### The margin: a look into a paper
+
+
+<img src="../pictures/five-margin-look.webp" width="620" alt="The margin: a look into a paper">
+
+### The margin: an hour beside the text
+
+
+<img src="../pictures/five-margin-hour.webp" width="620" alt="The margin: an hour beside the text">
+
+### The page: one match
+
+
+<img src="../pictures/five-page-cite-one.webp" width="620" alt="The page: one match">
+
+### The page: 200 matches
+
+
+<img src="../pictures/five-page-cite-many.webp" width="620" alt="The page: 200 matches">
+
+### The page: a look into a paper
+
+
+<img src="../pictures/five-page-look.webp" width="620" alt="The page: a look into a paper">
+
+### The page: an hour beside the text
+
+
+<img src="../pictures/five-page-hour.webp" width="620" alt="The page: an hour beside the text">
+
 

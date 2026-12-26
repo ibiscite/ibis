@@ -13,8 +13,8 @@ What was drawn and tried from October to 26 December 2026: a picture of each opt
 
 - [Chosen, not built yet](themes/chosen.md): 14
 - [Chosen for the picker, being joined](themes/picker.md): 15
-- [Still to decide](themes/vote.md): 28
-- [Twelve layouts](themes/layouts.md): 13
+- [Still to decide](themes/vote.md): 29
+- [Layouts of the whole window](themes/layouts.md): 15
 - [Other ways to find and act](themes/ways.md): 5
 - [Around the source](themes/ideas.md): 9
 - [Real tries on Windows and the Mac](themes/built-tries.md): 7
@@ -22,7 +22,8 @@ What was drawn and tried from October to 26 December 2026: a picture of each opt
 - [Seven screens, two variants each](themes/screens.md): 7
 - [The first rounds](themes/rounds.md): 9
 - [Keys, website, looks and other apps](themes/others.md): 6
-- [The plans in full](themes/plans.md): 11
+- [Real screens from November and December](themes/screens.md): 4
+- [The plans in full](themes/plans.md): 15
 - [Older versions of the questions](themes/older.md): 9
 
 ## Chosen, not built yet
@@ -62,7 +63,7 @@ Also chosen, without a drawing:
 | `pictures/`, `films/` | One picture for each option, and the films |
 | `try/` | The working sketches |
 | `votes.json` | The maintainer's answers and comments of 26 December |
-| `plans/` | The longer plans, whole |
+| `plans/` | The longer plans, whole, and the research of October |
 | `prototypes/windows/` | The code of four Windows prototypes, as a git bundle |
 
 A vote says how something should be. It is not a yes to a release or to removing anything.

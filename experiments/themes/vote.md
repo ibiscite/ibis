@@ -712,3 +712,19 @@ Find a book among articles and a web page.
 
 To try it, open `try/experiments/try.html` on your computer.
 
+<a name="versions"></a>
+
+## When should Ibis point out a published paper?
+
+**Open.** No answer: it was left off the page to keep the list short.
+
+You cited an early version. Since then the paper was published.
+
+### A. On the draft, or B. At the check
+
+- For: A: you hear it while you write. B: nothing interrupts you.
+- Against: A can interrupt; B comes late.
+
+<img src="../pictures/question-versions.webp" width="620" alt="A. On the draft, or B. At the check">
+
+
