@@ -419,9 +419,10 @@ impl Picker {
         self.empty_detail.set_tooltip_text(detail);
         let pending = !self.practice.get() && state.screen.preview_pending;
         // While the engine formats the highlighted row's citation, the last one stays in place.
+        // A reviewed addition shows the key it will have.
         let shown = match (&state.screen.preview, &state.screen.shown_preview) {
             (Some(preview), _) => Some((&preview.display, preview.text.as_str())),
-            (None, Some(shown)) if pending => Some((&shown.display, shown.text.as_str())),
+            (None, Some(shown)) if !self.practice.get() => Some((&shown.display, shown.text.as_str())),
             _ => None,
         };
         let preview_text = shown.map_or_else(

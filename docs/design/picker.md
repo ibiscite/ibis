@@ -27,6 +27,7 @@ the list.
 - **Typing keeps the picker still.** Rows, headings and the citation stay until the next reply. A click on a row from an earlier query does nothing.
 - **Empty search** shows **Cited here recently**, then **Recently added**, up to twelve in all.
 - **No matches** always offers a next step: Look Up Online or Add Reference, and Clear Search. When nothing matches every word, the nearest results show as closest matches. A closest match, a spelling match or a tie waits for the person to confirm it.
+- **A new paper.** A pasted DOI, link or PDF that isn't in the library shows at once what will be written and where: the open `.bib` file, or Zotero. Return saves it and cites it exactly as the citation shows. Save Reference only saves, and Cancel goes back to the result. If the file or the citation changed meanwhile, the new one is shown first and the next Return decides. The next opening offers Undo Addition.
 - **Dragging.** Drag a row to drop that reference in the app's format, or drag the citation to drop all of it: the same plain and rich text that Return delivers. A refused citation cannot be dragged. On the Mac a row's paperclip drags its PDF.
 - **Sorting** by relevance, year (newest first) or date added is in Commands.
 

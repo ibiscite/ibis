@@ -20,11 +20,39 @@ pub(super) struct Online {
     confirmation: Option<String>,
     pdf: Option<PathBuf>,
     pdf_lookup: Option<Identifier>,
-    review: Option<(Destination, AdditionPreview)>,
+    review: Option<Review>,
     undo: Option<(AddUndo, Option<ItemRef>)>,
     result: Option<(String, bool)>,
     /// What the failed result offers: the setting that is off, or trying again.
     follow_up: Option<PickerActionId>,
+    /// The addition was cited as it was saved, so its Undo waits for the next opening.
+    cited: bool,
+}
+
+/// An addition as it will be written, shown before anything is.
+struct Review {
+    destination: Destination,
+    preview: AdditionPreview,
+    /// The reference read back from the new entry, with the key it will have.
+    written: Option<Arc<Snapshot>>,
+}
+
+impl Review {
+    fn new(destination: Destination, preview: AdditionPreview) -> Self {
+        let written = matches!(destination, Destination::Bibtex { .. })
+            .then(|| {
+                let library = crate::online::lookup_library();
+                ibis_sources::load_text(library, "addition.bib", &preview.contents).ok()
+            })
+            .flatten()
+            .map(|loaded| Arc::new(loaded.snapshot))
+            .filter(|snapshot| snapshot.objects().len() == 1);
+        Self {
+            destination,
+            preview,
+            written,
+        }
+    }
 }
 
 struct Lookup {
@@ -50,7 +78,31 @@ impl Online {
         self.confirmation = None;
         self.result = None;
         self.follow_up = None;
+        self.cited = false;
         self.cancel_preview();
+    }
+
+    /// The citation went out. When its reference was saved with it, the next
+    /// opening still says so and offers Undo.
+    pub(super) fn delivered(&mut self) {
+        let saved = self.saved() && self.undo.is_some();
+        let result = self.result.take().filter(|_| saved);
+        self.reset();
+        self.cited = result.is_some();
+        self.result = result;
+    }
+
+    /// What is left of it when the picker opens again.
+    pub(super) fn reopened(&mut self) -> Self {
+        if !self.cited {
+            return Self::default();
+        }
+        Self {
+            undo: self.undo.take(),
+            result: self.result.take(),
+            cited: true,
+            ..Self::default()
+        }
     }
 
     pub(super) fn cancel_preview(&mut self) {
@@ -58,7 +110,25 @@ impl Online {
     }
 
     pub(super) fn lookup(&self) -> Option<&Arc<Snapshot>> {
-        self.lookup.as_ref()?.snapshot.as_ref()
+        let lookup = self.lookup.as_ref()?;
+        let written = self.review.as_ref().and_then(|review| review.written.as_ref());
+        written.or(lookup.snapshot.as_ref())
+    }
+
+    pub(super) fn saved(&self) -> bool {
+        self.lookup.as_ref().is_some_and(|lookup| lookup.saved)
+    }
+
+    /// Whether this is the reviewed addition, and it has a key once it is saved.
+    pub(super) fn gets_key(&self, item: &ItemRef) -> bool {
+        let written = self.review.as_ref().and_then(|review| review.written.as_ref());
+        written
+            .and_then(|snapshot| snapshot.get(item)?.object.as_record())
+            .is_some_and(|record| matches!(record.citation_key(), Ok(Some(_))))
+    }
+
+    pub(super) fn reviews(&self) -> bool {
+        self.review.is_some()
     }
 
     pub(super) fn has_lookup(&self) -> bool {
@@ -78,11 +148,9 @@ impl Online {
             )
         } else {
             let (text, copy) = self.result.as_ref()?;
-            let command = (!copy
-                && self.lookup.as_ref().is_some_and(|lookup| lookup.saved)
-                && offered.contains(&PickerActionId::UndoLookup))
-            .then_some(PickerActionId::UndoLookup)
-            .or(self.follow_up);
+            let command = (!copy && (self.cited || self.saved()) && offered.contains(&PickerActionId::UndoLookup))
+                .then_some(PickerActionId::UndoLookup)
+                .or(self.follow_up);
             (text.clone(), command)
         };
         Some(PickerNotice {
@@ -101,7 +169,12 @@ impl Online {
         })
     }
 
-    pub(super) fn addition(&self, language: Language, actions: &[PickerAction]) -> Option<PickerAddition> {
+    pub(super) fn addition(
+        &self,
+        language: Language,
+        actions: &[PickerAction],
+        cite_label: Option<String>,
+    ) -> Option<PickerAddition> {
         let lookup = self.lookup.as_ref()?;
         if lookup.saved {
             return None;
@@ -117,13 +190,14 @@ impl Online {
                 .filter(|action| action.enabled && command(action.id).destination.is_some())
                 .cloned()
                 .collect(),
-            review: self.review.as_ref().map(|(_, preview)| PickerAdditionReview {
+            review: self.review.as_ref().map(|Review { preview, .. }| PickerAdditionReview {
                 changes: preview.changes.clone(),
                 target: preview.changes.file.clone(),
                 contents: preview.contents.clone(),
                 attachment: preview.attachment.clone(),
                 attachment_label: words("picker-online-attachment"),
                 confirm: preview.changes.confirm.clone(),
+                cite_label,
                 save_label: words("picker-online-confirm-save"),
                 cancel_label: words("picker-online-cancel-save"),
             }),
@@ -149,7 +223,7 @@ impl Online {
             .item
             .as_ref()
             .and_then(|item| snapshot.get(item))
-            .or_else(|| lookup.snapshot.as_ref()?.objects().first().map(AsRef::as_ref))
+            .or_else(|| self.lookup()?.objects().first().map(AsRef::as_ref))
             .and_then(|item| super::super::row(item, language, details))
         else {
             return;
@@ -324,8 +398,7 @@ impl PickerSession {
             .online
             .lookup
             .as_ref()
-            .is_some_and(|lookup| !lookup.saved && !lookup.existing)
-            && self.online.review.is_none();
+            .is_some_and(|lookup| !lookup.saved && !lookup.existing);
         let facts = commands::OnlineFacts {
             lookup: inputs.lookup.is_some() && self.online.lookup.is_none(),
             consent: self.awaiting_lookup_consent(),
@@ -341,6 +414,14 @@ impl PickerSession {
             .iter()
             .copied()
             .filter(|&id| command(id).online.is_some_and(|when| when(&facts)))
+            // The other places it can go: the reviewed one is on screen.
+            .filter(|&id| {
+                self.online.review.as_ref().is_none_or(|review| match id {
+                    PickerActionId::AddLookupBibtex => !matches!(review.destination, Destination::Bibtex { .. }),
+                    PickerActionId::AddLookupZotero => !matches!(review.destination, Destination::Zotero { .. }),
+                    _ => true,
+                })
+            })
             .collect();
         offered.sort_by_key(|&id| command(id).rank);
         offered
@@ -428,7 +509,36 @@ impl PickerSession {
         self.online.pdf_lookup = local.lookup;
         if self.online.pdf_lookup.is_some() {
             self.online.confirmation = Some(self.query.trim().to_owned());
+        } else {
+            self.review_addition(engine, &cancel);
         }
+        self.search(engine)
+    }
+
+    /// Show at once what saving to the library in front would write. Where that
+    /// isn't possible, the person still chooses a place as before.
+    fn review_addition(&mut self, engine: &Engine, cancel: &Cancellation) {
+        let destination = if let Some(path) = self.online_inputs(engine).bibtex {
+            Destination::Bibtex { path }
+        } else if self.opening.library.as_ref().is_some_and(|library| {
+            library.condition == PickerLibraryCondition::Ready && library.kind == LibraryKind::Zotero
+        }) {
+            Destination::Zotero { library: None }
+        } else {
+            return;
+        };
+        if self
+            .online
+            .lookup
+            .as_ref()
+            .is_some_and(|lookup| !lookup.existing && !lookup.saved)
+        {
+            let _ = self.save_turn(engine, destination, None, cancel);
+        }
+    }
+
+    pub(super) fn cancel_lookup_preview(&mut self, engine: &Engine) -> Result<(), EngineError> {
+        self.online.cancel_preview();
         self.search(engine)
     }
 
@@ -451,13 +561,14 @@ impl PickerSession {
     }
 
     pub(super) fn confirm_lookup(&mut self, engine: &Engine, confirm: Fingerprint) -> Result<(), EngineError> {
-        let Some((destination, preview)) = &self.online.review else {
-            return Err(crate::online::input());
-        };
-        if preview.changes.confirm != confirm {
-            return Err(crate::online::input());
-        }
-        self.save_turn(engine, destination.clone(), Some(confirm), &Cancellation::default())
+        let destination = self
+            .online
+            .review
+            .as_ref()
+            .filter(|review| review.preview.changes.confirm == confirm)
+            .map(|review| review.destination.clone())
+            .ok_or_else(crate::online::input)?;
+        self.save_turn(engine, destination, Some(confirm), &Cancellation::default())
     }
 
     fn save_turn(
@@ -484,7 +595,7 @@ impl PickerSession {
         self.online.review = None;
         self.online.result = None;
         match result.data {
-            Added::Preview { preview } => self.online.review = Some((destination, preview)),
+            Added::Preview { preview } => self.online.review = Some(Review::new(destination, preview)),
             Added::Existing { record } => {
                 lookup.set_saved_record(engine, *record)?;
                 lookup.existing = true;
@@ -572,6 +683,7 @@ impl PickerSession {
                     item: held,
                     saved: false,
                 });
+                self.review_addition(engine, cancel);
                 self.search(engine)?;
                 (None, false)
             }
