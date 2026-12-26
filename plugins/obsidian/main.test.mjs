@@ -418,7 +418,26 @@ test("words typed from a reference's PDF go in quoted, cited with their printed 
   await opened.onChooseSuggestion(found[0]);
   assert.equal(editor.value, "As @tidal-notebook writes: .");
   notices.pop();
-  editor.end = 27;
+  // The cursor still on the citation: the quotation goes after it, never into its key.
+  const quoted = "“Each tide rewrote the edge of the harbour” [@tidal-notebook, p. 42]";
+  for (const [before, after] of [["As @tidal-notebook", " writes."], ["See [see @tidal-notebook, p. 3]", "."],
+    ["See [[@tidal-notebook]]", "."], ["As @tidal-notebook [p. 3]", " writes."]]) {
+    for (const at of [before.indexOf("@") + 1, before.indexOf("@") + 4, before.length - (before.endsWith("]") ? 1 : 0)]) {
+      Object.assign(editor, { value: before + after, end: at });
+      editor.getCursor = () => ({ line: 0, ch: at });
+      Modal.prototype.open = function () { opened = this; };
+      await plugin.commands.find((c) => c.id === "quote-from-pdf").editorCallback(editor);
+      Modal.prototype.open = open;
+      if (!(opened instanceof IbisPlugin.QuoteModal)) continue;
+      await opened.onChooseSuggestion(found[0]);
+      assert.equal(editor.value, `${before} ${quoted}${after}`);
+    }
+  }
+  Object.assign(editor, { value: "As @tidal-notebook writes: .", end: 27 });
+  editor.getCursor = (side) => ({ line: 0, ch: side === "to" ? 27 : 6 });
+  Modal.prototype.open = function () { opened = this; };
+  await plugin.commands.find((c) => c.id === "quote-from-pdf").editorCallback(editor);
+  Modal.prototype.open = open;
   await opened.onChooseSuggestion(found[0]);
   assert.equal(editor.value, "As @tidal-notebook writes: “Each tide rewrote the edge of the harbour” [@tidal-notebook, p. 42].");
 });
@@ -1014,6 +1033,34 @@ test("the references base lists the notes folder's reference notes, newest first
   assert.match(base, /views:\n  - type: table\n    name: "All references"\n    order:\n      - file.name\n      - note.title\n      - note.authors\n      - note.year\n/);
   assert.match(base, /name: "By type"\n    groupBy:\n      property: note.type\n/);
   assert.doesNotMatch(IbisPlugin.referencesBase("/"), /inFolder/);
+});
+
+test("the panel follows the note beside it, reads it once its words are there, and lets go when it closes", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const plugin = new IbisPlugin();
+  plugins.push(plugin);
+  const ready = [], on = {}, note = new obsidian.MarkdownView(), counted = [];
+  let words = "", open = [{ view: note }];
+  note.editor = { getValue: () => words };
+  Object.assign(plugin.app.workspace, {
+    on: (name, act) => { on[name] = act; }, onLayoutReady: (act) => ready.push(act),
+    getMostRecentLeaf: () => open[0], getLeavesOfType: (type) => type === "markdown" ? open : [],
+  });
+  await plugin.onload();
+  plugin.count = () => counted.push(plugin.note?.editor.getValue());
+  const settle = () => t.mock.timers.tick(1);
+  // Obsidian opened with the panel in front, and the note's words are not read yet.
+  for (const act of ready) act();
+  settle();
+  words = "As [@dale2025].";
+  on["active-leaf-change"]();
+  settle();
+  on["layout-change"]();
+  settle();
+  open = [];
+  on["layout-change"]();
+  settle();
+  assert.deepEqual(counted, ["", words, undefined]);
 });
 
 test("the panel lists every reference of a long note, as the status bar counts them", needsIbis, async (t) => {
@@ -1729,4 +1776,13 @@ test("highlights keep the words, skip notes and already quoted text, and cite on
   await dialog.onChooseSuggestion(values[2]);
   assert.match(editor.value, /My words\n\n“Two lines”/);
   assert.doesNotMatch(editor.value, /No label/);
+  // Typed words or ticked rows are what goes in, never everything.
+  editor.value = "[@dale2025]";
+  await open();
+  assert.deepEqual(dialog.getSuggestions("lines").map(row => row.page), ["iv"]);
+  dialog.chooser = { values: dialog.getSuggestions(""), selectedItem: 2 };
+  dialog.keys.get("Shift+Enter")({ preventDefault() {} });
+  await dialog.onChooseSuggestion(dialog.getSuggestions("")[0]);
+  assert.match(editor.value, /Two lines/);
+  assert.doesNotMatch(editor.value, /My words|No label/);
 });

@@ -3630,6 +3630,7 @@ obsidian-quote-from-pdf = Quote from a reference’s PDF
 obsidian-insert-highlights = Insert highlights from Zotero
 obsidian-pick-highlights = Shift+Enter selects highlights. Enter inserts them.
 obsidian-all-highlights = Insert all highlights missing from this note
+obsidian-picked-highlights = Insert the selected highlights
 obsidian-no-highlights = Ibis found no Zotero highlights for { $key }.
 obsidian-already-inserted = All highlights are already in this note.
 obsidian-highlight-no-page = Zotero gave no page for one or more highlights. Those citations have no page.

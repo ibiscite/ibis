@@ -314,6 +314,7 @@ const WORDS = {
       },
       "rules": "ar"
     },
+    "pickedHighlights": "Insert the selected highlights",
     "placeKind": "نوع الموضع",
     "putCursor": "\u200fIbis: ضع المؤشر داخل استشهاد مثل [@key, p. 4] لتعديله.",
     "quoteFromPdf": "اقتبس من ملف PDF لمرجع",
@@ -641,6 +642,7 @@ const WORDS = {
       },
       "rules": "en-US"
     },
+    "pickedHighlights": "Insert the selected highlights",
     "placeKind": "Kind of place",
     "putCursor": "Ibis: put the cursor in a citation such as [@key, p. 4] to edit it.",
     "quoteFromPdf": "Quote from a reference’s PDF",
@@ -968,6 +970,7 @@ const WORDS = {
       },
       "rules": "es"
     },
+    "pickedHighlights": "Insert the selected highlights",
     "placeKind": "Tipo de localizador",
     "putCursor": "Ibis: coloca el cursor dentro de una cita como [@key, p. 4] para editarla.",
     "quoteFromPdf": "Citar un fragmento del PDF de una referencia",
@@ -1291,6 +1294,7 @@ const WORDS = {
       },
       "rules": "ja"
     },
+    "pickedHighlights": "Insert the selected highlights",
     "placeKind": "場所の種類",
     "putCursor": "Ibis：編集するには、[@key, p. 4] のような引用にカーソルを置いてください。",
     "quoteFromPdf": "参考文献のPDFから引用",
@@ -1614,6 +1618,7 @@ const WORDS = {
       },
       "rules": "zh-Hans"
     },
+    "pickedHighlights": "Insert the selected highlights",
     "placeKind": "位置类型",
     "putCursor": "Ibis：请将光标放在 [@key, p. 4] 这样的引用中以进行编辑。",
     "quoteFromPdf": "从参考文献的 PDF 中引用",
@@ -3145,6 +3150,23 @@ function onCitation(line, at) {
   return close >= 0 && line.slice(open, close).includes("@");
 }
 
+/**
+ * Where the citation around the cursor at `at` ends: after its closing bracket,
+ * the link it is in, or the page that follows its key. Null outside a citation.
+ */
+function citationEnd(line, at) {
+  for (const { 0: text, index } of line.matchAll(/\[+[^[\]]*@[^[\]]*\]+(?:\([^()]*\))?/gu)) {
+    if (at > index && at < index + text.length) return index + text.length;
+  }
+  for (const { index } of line.matchAll(/@/gu)) {
+    const found = keyAt(line, index);
+    if (!found || found.from !== index) continue;
+    const page = /^ \[[^[\]]*\](?!\()/u.exec(line.slice(found.to))?.[0].length || 0;
+    if (at > index && (at <= found.to || at < found.to + page)) return found.to + page;
+  }
+  return null;
+}
+
 /** Opens the reference note of the key under the cursor, or the note picker. */
 async function openNoteAtCursor(plugin) {
   const editor = plugin.app.workspace.getActiveViewOfType(MarkdownView)?.editor;
@@ -4485,6 +4507,7 @@ class HighlightModal extends SuggestModal {
     super(plugin.app);
     Object.assign(this, { plugin, editor, target, item, rows });
     this.picked = new Set();
+    this.every = {};
     this.setPlaceholder(word("pickHighlights"));
     this.modalEl?.addClass?.("ibis-picker");
     this.scope.register(["Shift"], "Enter", event => {
@@ -4494,19 +4517,21 @@ class HighlightModal extends SuggestModal {
       if (row?.quote && !event.repeat) {
         if (this.picked.has(row)) this.picked.delete(row);
         else this.picked.add(row);
-        if (row.element) this.renderSuggestion(row, row.element);
+        for (const shown of [row, this.every]) if (shown.element) this.renderSuggestion(shown, shown.element);
       }
       return false;
     });
   }
 
   getSuggestions(query) {
-    return [{}, ...this.rows.filter(row => row.text.toLowerCase().includes(query.toLowerCase()))];
+    const rows = this.rows.filter(row => row.text.toLowerCase().includes(query.toLowerCase()));
+    // Someone who typed is after particular highlights, never all of them.
+    return query.trim() ? rows : [this.every, ...rows];
   }
 
   renderSuggestion(row, el) {
-    if (!row.quote) return el.setText(word("allHighlights"));
     row.element = el;
+    if (!row.quote) return el.setText(word(this.picked.size ? "pickedHighlights" : "allHighlights"));
     const page = row.page ? word("quotePage", { page: row.page }) : "";
     el.setText([this.picked.has(row) && "✓", page, row.text].filter(Boolean).join(" · "));
   }
@@ -4519,7 +4544,7 @@ class HighlightModal extends SuggestModal {
       const paragraphs = [];
       let missing = false;
       for (const mark of this.rows) {
-        if (row.quote) {
+        if (row.quote || this.picked.size) {
           if (mark !== row && !this.picked.has(mark)) continue;
         } else if (seen.has(mark.quote) || target.text.includes(mark.quote) || target.text.includes(quotedWords(mark.text.replace(/\r\n?|\n/gu, " ")))) continue;
         seen.add(mark.quote);
@@ -4534,9 +4559,10 @@ class HighlightModal extends SuggestModal {
       // A cursor on the source key must never split the citation.
       const lines = target.text.split("\n");
       const to = { ...target.to };
-      if (onCitation(lines[to.line], to.ch)) to.ch = lines[to.line].length;
+      if (citationEnd(lines[to.line], to.ch) !== null) to.ch = lines[to.line].length;
       const before = to.ch || to.line ? "\n\n" : "";
-      const after = to.ch < lines[to.line].length || to.line + 1 < lines.length ? "\n\n" : "";
+      const next = to.ch < lines[to.line].length || lines[to.line + 1];
+      const after = next ? "\n\n" : "";
       editor.replaceRange(before + paragraphs.join("\n\n") + after, to);
       if (missing) new Notice(word("highlightNoPage"));
       remember(plugin, [item]).catch(() => {});
@@ -4595,9 +4621,15 @@ class QuoteModal extends SuggestModal {
       const quoted = await this.plugin.engine.call("quote", request);
       const page = quoted.cite_page;
       const citation = await cite(this.plugin, [{ ...this.item, locator: page ? { term: "page", value: page } : undefined }], (lost) => new Notice(lost));
-      const text = `${quotedWords(quoted.quote)} ${citation}`;
+      let text = `${quotedWords(quoted.quote)} ${citation}`;
       this.target.check();
-      const { to } = this.target;
+      const to = { ...this.target.to };
+      // A cursor on the source key must never split the citation.
+      const end = citationEnd(this.target.text.split("\n")[to.line], to.ch);
+      if (end !== null) {
+        to.ch = end;
+        text = ` ${text}`;
+      }
       this.editor.replaceRange(text, to);
       this.editor.setCursor?.({ line: to.line, ch: to.ch + text.length });
       if (!page) new Notice(word("quotePageUnknown"));
@@ -4792,7 +4824,9 @@ async function copyFinished(plugin, view) {
   } catch {
     await navigator.clipboard.writeText(done);
   }
-  new Notice(word("noteCopied", { style }));
+  // Named as the person chose it, "IEEE" and not "ieee".
+  const named = await plugin.engine.call("styles", { query: style, limit: 60 }).catch(() => null);
+  new Notice(word("noteCopied", { style: named?.styles.find((one) => one.id === style)?.title || style }));
 }
 
 /** The libraries this vault searches and where a new reference goes, as Settings says it. */
@@ -5118,19 +5152,13 @@ class IbisPlugin extends Plugin {
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW)) {
         if (leaf.view instanceof ReferencesView && leaf.view.stale && leaf.view.containerEl.isShown?.() !== false) leaf.view.refresh();
       }
+      this.followNote();
     }));
     // The panel follows the note being written, and its edits once typing pauses.
-    this.note = this.app.workspace.getActiveViewOfType(MarkdownView);
-    this.registerEvent(this.app.workspace.on("active-leaf-change", (leaf) => {
-      if (leaf && leaf.view instanceof MarkdownView && leaf.view !== this.note) {
-        this.note = leaf.view;
-        this.refresh(0);
-      }
-    }));
+    this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.followNote()));
     // A note opened in the same tab keeps its view, so follow the file too.
     this.registerEvent(this.app.workspace.on("file-open", () => {
-      const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-      if (view) this.note = view;
+      this.followNote();
       this.refresh(0);
     }));
     this.registerEvent(this.app.workspace.on("editor-change", (_editor, info) => {
@@ -5142,7 +5170,10 @@ class IbisPlugin extends Plugin {
     this.status = this.addStatusBarItem();
     this.status.addClass("mod-clickable", "ibis-status");
     this.registerDomEvent(this.status, "click", () => this.reveal());
-    this.app.workspace.onLayoutReady(() => this.refresh(0));
+    this.app.workspace.onLayoutReady(() => {
+      this.followNote();
+      this.refresh(0);
+    });
   }
 
   /** Asks what is chosen in Ibis now, and draws the notes again when that changes how they read. */
@@ -5204,9 +5235,25 @@ class IbisPlugin extends Plugin {
     });
   }
 
+  /**
+   * The note the panel and the status bar are about: the one in front, else the
+   * last one, while it is open. Obsidian names a note before its words are
+   * there, so it is read again once they are.
+   */
+  followNote() {
+    const { workspace } = this.app;
+    const open = workspace.getLeavesOfType("markdown").map((leaf) => leaf.view);
+    const last = [this.note, workspace.getMostRecentLeaf?.()?.view].find((view) => view instanceof MarkdownView && open.includes(view));
+    const note = workspace.getActiveViewOfType(MarkdownView) || last || null;
+    if (note === this.note && note?.editor?.getValue() === this.read) return;
+    this.note = note;
+    this.refresh(0);
+  }
+
   refresh(wait) {
     window.clearTimeout(this.waiting);
     this.waiting = window.setTimeout(() => {
+      this.read = this.note?.editor?.getValue();
       this.count();
       // A hidden panel reads the note again only when it shows.
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW)) {
