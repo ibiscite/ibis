@@ -3431,6 +3431,7 @@ internal static partial class SettingsDeclaration {
             ["wordFieldUnconfirmed"] = "لم يؤكد Word الإدراج. تحقّق من وجود الاستشهاد في المستند قبل إعادة المحاولة.",
             ["deliveryPartialInput"] = "تعذّر على Ibis إكمال اللصق. تحقّق من مستندك قبل إعادة المحاولة.",
             ["deliveryNoAnswer"] = "لا يستطيع Ibis تحديد ما إذا كان الاستشهاد قد أُدرج. تحقّق من المستند.",
+            ["deliveryStopped"] = "The citation stayed in the picker.",
             ["deliveryWriteFailed"] = "لم تقبل الحافظة الاستشهاد. حاول مجددًا.",
         },
         ["en-US"] = new() {
@@ -4233,6 +4234,7 @@ internal static partial class SettingsDeclaration {
             ["wordFieldUnconfirmed"] = "Word didn’t confirm the insert. Check whether the citation is in the document before retrying.",
             ["deliveryPartialInput"] = "Ibis couldn’t finish sending paste. Check your document before retrying.",
             ["deliveryNoAnswer"] = "Ibis can’t say whether the citation went in. Check the document.",
+            ["deliveryStopped"] = "The citation stayed in the picker.",
             ["deliveryWriteFailed"] = "The clipboard didn’t accept the citation. Try again.",
         },
         ["es"] = new() {
@@ -5035,6 +5037,7 @@ internal static partial class SettingsDeclaration {
             ["wordFieldUnconfirmed"] = "Word no ha confirmado la inserción. Comprueba si la cita está en el documento antes de volver a intentarlo.",
             ["deliveryPartialInput"] = "Ibis no pudo completar el pegado. Revisa el documento antes de volver a intentarlo.",
             ["deliveryNoAnswer"] = "Ibis no puede saber si la cita se insertó. Revisa el documento.",
+            ["deliveryStopped"] = "The citation stayed in the picker.",
             ["deliveryWriteFailed"] = "El portapapeles no aceptó la cita. Inténtalo de nuevo.",
         },
         ["ja"] = new() {
@@ -5837,6 +5840,7 @@ internal static partial class SettingsDeclaration {
             ["wordFieldUnconfirmed"] = "Wordで引用の挿入を確認できませんでした。再試行する前に、書類に引用が入っているか確認してください。",
             ["deliveryPartialInput"] = "Ibisはペーストを完了できませんでした。再試行する前に書類を確認してください。",
             ["deliveryNoAnswer"] = "引用が挿入されたかどうか、Ibisにはわかりません。書類を確認してください。",
+            ["deliveryStopped"] = "The citation stayed in the picker.",
             ["deliveryWriteFailed"] = "引用をクリップボードに書き込めませんでした。もう一度お試しください。",
         },
         ["zh-Hans"] = new() {
@@ -6639,6 +6643,7 @@ internal static partial class SettingsDeclaration {
             ["wordFieldUnconfirmed"] = "Word 未确认插入。重试前请检查引用是否已在文稿中。",
             ["deliveryPartialInput"] = "Ibis 未能完成粘贴。重试前请检查文稿。",
             ["deliveryNoAnswer"] = "Ibis 无法确定引用是否已插入。请检查文稿。",
+            ["deliveryStopped"] = "The citation stayed in the picker.",
             ["deliveryWriteFailed"] = "剪贴板未接受该引用。请重试。",
         },
     };

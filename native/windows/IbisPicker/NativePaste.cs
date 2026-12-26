@@ -91,8 +91,8 @@ internal static class NativePaste
     /// <summary>Write the granted citation for <paramref name="request"/>, from <see cref="Begin"/>. With
     /// <paramref name="paste"/> the write keeps a ticket for <see cref="Paste"/>, and
     /// what the person had copied comes back after it when the grant says so. Returns the write's receipt, or 0
-    /// when the clipboard was not written.</summary>
-    internal static async Task<uint> WriteAsync(uint request, PickerDeliverResult grant, bool paste,
+    /// on failure, or null if the picker changed before the write.</summary>
+    internal static async Task<uint?> WriteAsync(uint request, PickerDeliverResult grant, bool paste,
         Func<bool> current, CancellationToken token)
     {
         var buffers = new[] { grant.Text, grant.Html, grant.Rtf }
@@ -114,7 +114,7 @@ internal static class NativePaste
                 // deadline and Return mark. Let Windows message the picker.
                 await Task.Delay(10, token);
             }
-            return 0;
+            return null;
         }
         finally
         {

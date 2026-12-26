@@ -137,7 +137,7 @@ try
     {
         if (grant.Word is null) throw new Exception("Expected a Word grant.");
         events.Add("grant");
-        return Task.FromResult(PickerEngine.WordHeld);
+        return Task.FromResult<uint?>(PickerEngine.WordHeld);
     }, _ => throw new Exception("Unexpected paste"), token, async (_, cancellation) =>
     {
         // This turn would be read as the acknowledgement if Held had not gone first.

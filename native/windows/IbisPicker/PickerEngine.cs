@@ -111,6 +111,7 @@ internal sealed class PickerEngine : IDisposable
     internal event Action? SettingsChanged;
     internal event Action? Resync;
     internal event Action<EventDelivery>? DeliveryChanged;
+    internal event Action<string?>? EditorChanged;
     internal Language InterfaceLanguage { get; }
     private int nextId;
     private Language language = Language.EnUS;
@@ -373,15 +374,16 @@ internal sealed class PickerEngine : IDisposable
     }
 
     /// <summary>
-    /// Ask the engine for the citation, let the shell write it (<paramref name="write"/> returns a receipt, 0 when
-    /// nothing was written), and run a granted paste before the acknowledgement: the engine and the relay hold the
-    /// delivery until then. Return the engine's receipt for a native delivery.
+    /// Ask the engine for the citation, let the shell write it (<paramref name="write"/> returns a receipt, 0 on
+    /// failure or null if the picker changed), and run a granted paste before the acknowledgement.
+    /// The engine and the relay hold the delivery until then. Return the engine's receipt for a native delivery.
     /// </summary>
     /// <remarks>Held frees the RPC turn while the relay keeps the restart fence until the receipt.</remarks>
     public async Task<DeliveryReceipt?> DeliverAsync(PickerDelivery press, CopyReason? refusal,
-        Func<PickerDeliverResult, CancellationToken, Task<uint>> write,
+        Func<PickerDeliverResult, CancellationToken, Task<uint?>> write,
         Func<uint, Task<DeliveryEffect>> pasteWritten, CancellationToken cancellation,
-        Func<PickerDeliverResult, CancellationToken, Task<WordInsertion>>? wordHeld = null, long? started = null)
+        Func<PickerDeliverResult, CancellationToken, Task<WordInsertion>>? wordHeld = null, long? started = null,
+        Func<bool>? editorCurrent = null)
     {
         started ??= TimingStart();
         await GreetAsync(cancellation);
@@ -408,24 +410,30 @@ internal sealed class PickerEngine : IDisposable
             var result = await ExchangeAsync(EngineMethods.PickerDeliver, request, token);
             Timing("return-to-grant", started, result.Word is not null);
             bool pasting = result.Plan.Action == DeliveryAction.Paste;
-            uint receipt = 0;
+            uint? receipt = 0;
             token.ThrowIfCancellationRequested();
             if ((!pasting || (refusal is null && press.Intent is DeliveryIntentReturn { Shown: DeliveryAction.Paste }
                     or DeliveryIntentReturnBibliography { Shown: DeliveryAction.Paste })) &&
                 !string.IsNullOrEmpty(result.Text) && !result.Text.Contains('\0'))
                 receipt = await write(result, token);
 
+            // For an editor, Written itself sends the citation. Check again after the shell's await.
+            if (result.Editor is not null && editorCurrent?.Invoke() == false)
+                receipt = null;
             held = receipt == WordHeld;
             if (held && (result.Word is null || result.Editor is not null || wordHeld is null))
                 throw InvalidResponse("word-grant");
-            if (receipt != 0 && !held)
-                effect = pasting ? await pasteWritten(receipt) : new DeliveryEffectCopied();
+            if (receipt is > 0 && !held)
+                effect = pasting ? await pasteWritten(receipt.Value) : new DeliveryEffectCopied();
             if (result.DestinationSend is { } destinationSend)
             {
-                effect = new DeliveryEffectDestinationSent(Copied: receipt != 0, Send: destinationSend);
+                effect = new DeliveryEffectDestinationSent(Copied: receipt is > 0, Send: destinationSend);
             }
+            else if (receipt is null)
+                effect = new DeliveryEffectStopped();
             if (!held) effectAt = TimingStart();
-            var ack = held ? DeliveryAck.Held : receipt == 0 ? DeliveryAck.Declined : DeliveryAck.Written;
+            var ack = effect is DeliveryEffectStopped ? DeliveryAck.Stopped :
+                held ? DeliveryAck.Held : receipt is > 0 ? DeliveryAck.Written : DeliveryAck.Declined;
             if (held) heldAt = Stopwatch.GetTimestamp();
             var flushed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             Task<JsonElement>? confirmation;
@@ -458,6 +466,11 @@ internal sealed class PickerEngine : IDisposable
         {
             // Without an acknowledgement the held Word insertion never started.
             return DeliveryReceipt.Disconnected(effect, held);
+        }
+        // A stopped editor request gets a refusal, not a lost receipt.
+        catch (PickerRequestException error) when (effect is DeliveryEffectStopped && !error.ClosesConnection)
+        {
+            throw;
         }
         catch (IOException) when (effect is not DeliveryEffectWriteFailed && !cancellation.IsCancellationRequested)
         {
@@ -697,6 +710,8 @@ internal sealed class PickerEngine : IDisposable
             return;
         }
         if (change.Sequence <= sequence) return;
+        if (live && desktopSubscribed && change.Event is EventEditor editor)
+            EditorChanged?.Invoke(editor.Request);
         if (live && desktopSubscribed && !changes.Writer.TryWrite(change))
             throw InvalidResponse("desktop-changes");
         switch (change.Event)

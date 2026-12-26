@@ -476,8 +476,8 @@ impl<'a> Connection<'a> {
                 if self.pending.as_ref().is_some_and(|(until, _)| Instant::now() >= *until) {
                     return Err(ErrorCode::TimedOut.into());
                 }
-                // A decline or direct send already settled at the grant.
-                if !matches!(expected, delivery::Expected::Failed | delivery::Expected::Sent(..)) {
+                // A refusal or direct send already settled at the grant.
+                if !matches!(expected, delivery::Expected::Refused(_) | delivery::Expected::Sent(..)) {
                     let outcome = crate::delivered::Deliveries::beside(&self.settings)
                         .finish(id, request.effect)
                         .map_err(|_| ErrorCode::SourceUnavailable)?;

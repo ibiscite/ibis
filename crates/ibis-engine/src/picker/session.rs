@@ -606,15 +606,14 @@ impl PickerSession {
     }
 
     pub(super) fn set_receipt(&mut self, receipt: &mut DeliveryReceipt) {
+        use ibis_core::contract::picker::DeliveryEffect;
+
         // A refusal belongs to the draft until the person acts. Even a pinned
         // picker stays hidden if the person moved on to another document.
-        if matches!(
-            receipt.effect,
-            ibis_core::contract::picker::DeliveryEffect::WriteFailed {}
-        ) {
-            self.not_taken(&receipt.text);
-        } else {
-            receipt.say_outside = receipt.show && receipt.needs_attention && !self.surface.keep_open;
+        match receipt.effect {
+            DeliveryEffect::WriteFailed {} => self.not_taken(&receipt.text),
+            DeliveryEffect::Stopped {} => receipt.say_outside = false,
+            _ => receipt.say_outside = receipt.show && receipt.needs_attention && !self.surface.keep_open,
         }
         self.notices.set_receipt(receipt, Instant::now());
     }

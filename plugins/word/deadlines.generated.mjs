@@ -110,4 +110,4 @@ export const deadlineMs = {
   "home/start": 20000,
   "home/cancel": 20000
 };
-export const deliveryAck = {"written":"written","declined":"declined","held":"held"};
+export const deliveryAck = {"written":"written","declined":"declined","stopped":"stopped","held":"held"};
