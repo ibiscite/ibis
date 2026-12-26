@@ -28,13 +28,6 @@ final class PreviewReaderTests: XCTestCase {
         }
     }
 
-    func testFitIncludesBothScaledMargins() {
-        for width: CGFloat in [480, 900, 1200] {
-            let scale = PreviewCanvasZoom.fit(viewport: width, page: 612, margin: 16)
-            XCTAssertEqual(scale * 644, width, accuracy: 0.001)
-        }
-    }
-
     func testPreviewLooseFileKeepsExplicitLibrary() {
         let loose = PreviewOpenRequest(target: .file(path: "tides.pdf"), libraryFile: "references.bib")
         XCTAssertEqual(loose.withLibraryFallback("default.bib").libraryFile, "references.bib")
@@ -314,6 +307,15 @@ final class PreviewReaderTests: XCTestCase {
         XCTAssertNil(recent.handoff)
         XCTAssertNil(recent.printed)
         XCTAssertNil(recent.peek)
+    }
+
+    func testThePageFillsItsWindowUpToTheWidestThatReadsWell() {
+        let page: CGFloat = 612, margin = CGFloat(LayoutTokens.readerPageMargin)
+        for (viewport, width) in [(580, 548), (832, 800), (882, 850), (1500, 850)] as [(CGFloat, CGFloat)] {
+            let shown = PreviewCanvasZoom.fit(viewport: viewport, page: page, margin: margin) * page
+            XCTAssertEqual(shown, width, accuracy: 0.01)
+            XCTAssertLessThanOrEqual(shown + 2 * margin, viewport + 0.01, "both margins stay in view")
+        }
     }
 
     func testPreviewZoomOutNeverEnlargesAWidePage() {

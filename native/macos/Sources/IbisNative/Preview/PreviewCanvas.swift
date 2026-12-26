@@ -28,7 +28,7 @@ enum PreviewCanvasZoom: Equatable {
     case scale(CGFloat)
 
     static func fit(viewport: CGFloat, page: CGFloat, margin: CGFloat) -> CGFloat {
-        viewport / (page + 2 * margin)
+        min(viewport - 2 * margin, CGFloat(LayoutTokens.readerPageMax)) / page
     }
 
     func stepped(by factor: CGFloat, fit: CGFloat) -> Self {
@@ -317,7 +317,7 @@ private final class PreviewPaperView: NSView {
 }
 
 private final class PreviewDocumentView: NSView {
-    private let margin: CGFloat = 16
+    private let margin = CGFloat(LayoutTokens.readerPageMargin)
     private let tileSide = PreviewCanvasTileRequest.side
     private var model: PreviewCanvas?
     private var pages: [Int: PreviewCanvasPage] = [:]
@@ -429,7 +429,7 @@ private final class PreviewDocumentView: NSView {
     private func rebuild() {
         guard let model else { return }
         let scale = enclosingScrollView?.magnification ?? 1
-        let width = max(widestPage + margin * 2, viewportWidth / scale)
+        let width = max(widestPage + 2 * margin / scale, viewportWidth / scale)
         var y = margin
         frames = (0..<max(0, model.pageCount)).map { index in
             let size = pages[index + 1]?.size ?? estimate
