@@ -1170,7 +1170,7 @@ fn a_lookup_sends_only_the_ticked_rows() {
         picks,
     });
     let asked = requests.try_iter().collect::<Vec<_>>().join("\n");
-    assert!(asked.contains("An+open+invented"), "{asked}");
+    assert!(asked.contains("title+has+open"), "{asked}");
     assert!(asked.contains("open-paper"), "{asked}");
     assert!(!asked.contains("private") && !asked.contains("reeds"), "{asked}");
     // What was found before stays, and what stayed here can still be asked about.

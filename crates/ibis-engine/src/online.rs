@@ -1,6 +1,7 @@
 //! Explicit, opt-in requests. Resolving a batch is local. Only its DOI or URL
 //! strings reach the transport, and a lookup stays in memory until separately added.
 mod download;
+pub(crate) mod find;
 pub(crate) mod gist;
 pub(crate) mod http;
 mod integrate;
@@ -128,6 +129,19 @@ pub struct LookupResult {
     pub id: ItemRef,
     pub record: Value,
     pub citation: String,
+    /// A freely available PDF link reported by OpenAlex.
+    pub open_pdf: Option<String>,
+    /// The works a search by words found, the best fit first and no more than five.
+    /// `record` is then only the first of them, a guess until a person chooses.
+    /// Empty when an identifier or a whole reference named the work.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<LookupChoice>,
+}
+
+/// One work a search by words offers.
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+pub struct LookupChoice {
+    pub record: Value,
     /// A freely available PDF link reported by OpenAlex.
     pub open_pdf: Option<String>,
 }
@@ -363,7 +377,19 @@ pub(crate) fn lookup(engine: &Engine, request: LookupRequest, cancel: &Cancellat
             Ok::<_, EngineError>((direction, digits))
         })
         .transpose()?;
-    let (record, open_pdf) = lookup_input::record(engine, &request, cancel)?;
+    let mut choices = Vec::new();
+    let (record, open_pdf) = match lookup_input::look_up(engine, &request, cancel)? {
+        lookup_input::Found::Named(record, open_pdf) => (record, open_pdf),
+        lookup_input::Found::Offered(works) => {
+            let offer = |work: find::Work| LookupChoice {
+                record: work.record,
+                open_pdf: work.open_pdf,
+            };
+            choices = works.into_iter().map(offer).collect();
+            let first = choices.first().ok_or_else(not_found)?;
+            (first.record.clone(), first.open_pdf.clone())
+        }
+    };
     let mut result = preview_lookup(engine, record, open_pdf, request.style, cancel)?;
     if let Some((direction, digits)) = related {
         result.related = Some(lookup_openalex::related(
@@ -373,8 +399,40 @@ pub(crate) fn lookup(engine: &Engine, request: LookupRequest, cancel: &Cancellat
         )?);
         cancel.check()?;
     }
-    let text = result.citation.clone();
+    let text = if choices.is_empty() {
+        result.citation.clone()
+    } else {
+        let language = crate::catalogue::language();
+        crate::catalogue::say(language, "online-lookup-choices", &[("works", &offered(&choices))])
+    };
+    result.choices = choices;
     answer(result, text, false)
+}
+
+/// The works a search offers as a numbered list, each with the identifier that names it.
+pub fn offered(choices: &[LookupChoice]) -> String {
+    let mut lines = Vec::new();
+    for (at, choice) in choices.iter().enumerate() {
+        let title = choice.record["title"].as_str().unwrap_or_default();
+        let mut short: String = title.chars().take(120).collect();
+        if short.len() < title.len() {
+            short.push('…');
+        }
+        let authors = choice.record["author"].as_array().map_or(&[][..], Vec::as_slice);
+        let author = authors
+            .first()
+            .and_then(|author| author["family"].as_str().or(author["literal"].as_str()));
+        let year = choice.record["issued"]["date-parts"][0][0]
+            .as_u64()
+            .map(|year| year.to_string());
+        let about: Vec<&str> = author.into_iter().chain(year.as_deref()).collect();
+        let id = choice.record["DOI"]
+            .as_str()
+            .or(choice.record["id"].as_str())
+            .unwrap_or_default();
+        lines.push(format!("{}. {short} ({}) {id}", at + 1, about.join(", ")));
+    }
+    lines.join("\n")
 }
 
 pub(crate) fn preview_lookup(
@@ -411,6 +469,7 @@ pub(crate) fn preview_lookup(
         record,
         citation: text,
         open_pdf,
+        choices: Vec::new(),
     })
 }
 

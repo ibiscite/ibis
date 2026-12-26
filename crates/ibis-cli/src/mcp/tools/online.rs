@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 pub(super) const TOOLS: &[Tool] = &[
     Tool {
-        description: "Look up an identifier, public URL or search phrase, or read a pasted citation or reference.",
+        description: "Look up an identifier, public URL or search phrase, or read a pasted citation or reference. A search phrase answers with `choices`: ask the person which work they mean.",
         input: lookup_input,
         ..tool::<methods::Lookup>("lookup", "Look up a reference")
     },

@@ -11,7 +11,13 @@ impl PickerSession {
             || self.practice
             || self.asked_from_outside()
             || self.palette_input().is_some()
-            || request.item.is_none() && self.pending().iter().any(|entry| self.online.gets_key(&entry.row.id))
+            || request
+                .item
+                .as_ref()
+                .is_some_and(|item| self.online.awaits_choice(item))
+            || request.item.is_none()
+                && (self.pending().iter())
+                    .any(|entry| self.online.gets_key(&entry.row.id) || self.online.awaits_choice(&entry.row.id))
         {
             return Err(ErrorCode::BadInput.into());
         }

@@ -1228,6 +1228,14 @@ web pages, news, blogs, forums, video and podcasts. Supported oEmbed providers
 are YouTube, Vimeo, Spotify and Apple Podcasts. Paste a redirected page's final
 URL to look it up.
 
+Search text can fit several works, so it answers with up to five, the best fit
+first, each with the identifier that names it; with `--json` they are in
+`choices`, and `record` is only the first of them. Each word may stand in the
+title or be an author's name, a misspelt word is forgiven, and a year may be one
+off. OpenAlex gets the words that name a work, at most six, and a year only
+beside one or two words. Ibis puts its answers in order on this computer.
+`add` never saves a work found this way: add the one you mean by its identifier.
+
 Ibis parses printed case citations with a reporter and year, U.S. federal code
 sections and public laws, and federal bills with a Congress and year on this
 device. For example, `Invented Water Act, 12 U.S.C. § 345 (2019)` or

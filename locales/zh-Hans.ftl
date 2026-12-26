@@ -2251,6 +2251,8 @@ import-preflight-duplicate = 此引用键或记录标识重复
 import-preflight-placeholder = 此引用键是占位符
 import-preflight-too-large = 此条目太大，无法读取
 online-doi-no-updates = { $doi } — Crossref 未列出撤稿或更正。
+online-lookup-choices = 以下文献与你输入的词相符。请用标识符查询你要的那一条：
+    { $works }
 online-doi-not-found = { $doi } — Crossref 中没有此 DOI 的记录。
 online-doi-unavailable = { $doi } — Ibis 无法通过 Crossref 检查此 DOI。
 online-doi-invalid = { $doi } — 这不是有效的 DOI。
@@ -2568,6 +2570,7 @@ picker-online-free-copy = 查找免费副本
 picker-online-held = 已在 { $library } 中
 picker-online-held-unnamed = 已在你的文献库中
 picker-online-not-held = 尚未添加到你的文献库
+picker-online-choose = 在线找到以下文献。请选择你要的那一条。
 picker-word-done = 已在 Word 中完成。
 picker-word-not-done = Word 未能完成操作。
 picker-native-cite-selection = 引用所选内容
@@ -3508,6 +3511,7 @@ intake-summary = 新：{ $new }。文献库中已有：{ $held }。无法读取�
 intake-no-pdf = Ibis 无法打开的 PDF：{ $count }。
 intake-existing = 文献库中已有此条目
 intake-alike = 与已有的一条参考文献相似
+intake-guess = 按词语找到。请确认是否正确
 intake-new = 新参考文献
 intake-rest = { $count ->
    *[other] 另外 { $count } 条参考文献
