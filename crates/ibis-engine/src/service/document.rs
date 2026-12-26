@@ -97,7 +97,7 @@ pub struct ExportRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum CheckResult {
-    Checked(Checked),
+    Checked(Box<Checked>),
     /// The manuscript or the set could not be read; nothing was checked.
     Refused {
         file: Which,
@@ -1244,7 +1244,7 @@ impl Engine {
                 read.bibliography.push(name.to_string_lossy().into_owned());
             }
         }
-        let mut result = CheckResult::Checked(Checked {
+        let mut result = CheckResult::Checked(Box::new(Checked {
             read,
             set_offers,
             written,
@@ -1253,7 +1253,7 @@ impl Engine {
             } else {
                 Vec::new()
             },
-        });
+        }));
         result.note_unread_bibliography(&unread);
         checked(result)
     }
