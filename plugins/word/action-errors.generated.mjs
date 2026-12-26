@@ -22,6 +22,7 @@ export default {
   "actionStylePlacement": "Choose a style that keeps citations in the same place, in the text or in notes.",
   "actionTypedChanged": "The document changed. Find Citations again.",
   "actionTypedNotes": "This style puts citations in notes. Choose a style with author and year to repair citations in the text.",
+  "actionTypedWorkChanged": "A work has changed since you saw it. Nothing was written. Find Citations again.",
   "actionUnknownCommand": "Unknown command: {command}",
   "actionUnknownField": "No such field: {id}",
   "automation": "Writer automation failed ({kind}).",

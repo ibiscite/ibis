@@ -445,7 +445,7 @@ impl<'a> Metadata<'a> {
         if evidence
             .page
             .zip(self.pages)
-            .is_some_and(|(page, pages)| outside(page, pages))
+            .is_some_and(|(page, pages)| within_pages(page, pages) == Some(false))
         {
             problems.push(PageOutOfRange);
         }
@@ -542,31 +542,30 @@ fn without_section_mark(title: &str) -> &str {
         .map_or(title, str::trim_start)
 }
 
+fn page_ranges(text: &str) -> Option<Vec<(u64, u64)>> {
+    text.split(',')
+        .map(|range| {
+            let (first, last) = range
+                .split_once(['-', '–', '—'])
+                .map_or((range, range), |(first, last)| (first, last.trim_start_matches('-')));
+            let first = first.trim().parse().ok()?;
+            let last = last.trim().parse().ok()?;
+            (first <= last).then_some((first, last))
+        })
+        .collect()
+}
+
 /// Check only complete decimal ranges. Abbreviated ranges and edition-specific
 /// labels cannot establish a contradiction.
-fn outside(locator: &str, pages: &Value) -> bool {
-    fn ranges(text: &str) -> Option<Vec<(u64, u64)>> {
-        text.split(',')
-            .map(|range| {
-                let (first, last) = range
-                    .split_once(['-', '–', '—'])
-                    .map_or((range, range), |(first, last)| (first, last.trim_start_matches('-')));
-                let first = first.trim().parse().ok()?;
-                let last = last.trim().parse().ok()?;
-                (first <= last).then_some((first, last))
-            })
-            .collect()
-    }
+fn within_pages(locator: &str, pages: &Value) -> Option<bool> {
     let pages = pages.to_string();
-    let Some(allowed) = ranges(pages.trim_matches('"')) else {
-        return false;
-    };
-    let Some(claimed) = ranges(locator) else { return false };
-    claimed.into_iter().any(|(first, last)| {
-        !allowed
-            .iter()
-            .any(|&(low, high)| (low..=high).contains(&first) && (low..=high).contains(&last))
-    })
+    let allowed = page_ranges(pages.trim_matches('"'))?;
+    let claimed = page_ranges(locator)?;
+    Some(
+        claimed
+            .into_iter()
+            .all(|(first, last)| allowed.iter().any(|&(low, high)| low <= first && last <= high)),
+    )
 }
 
 impl Engine {
@@ -1582,6 +1581,13 @@ fn numbers(inside: &str) -> Option<(Vec<u32>, Option<&str>)> {
 }
 
 fn reference(text: &str) -> Option<Evidence<'_>> {
+    let (before, mut evidence) = reference_parts(text)?;
+    evidence.author = Some(author_name(before)?);
+    evidence.coauthors = coauthors(before);
+    Some(evidence)
+}
+
+fn reference_parts(text: &str) -> Option<(&str, Evidence<'_>)> {
     let (before, year, written_year, tail) = author_year(text, None)?;
     // An unnumbered line must look like a bibliographic entry (the year closes
     // a date or author statement, then a title starts).
@@ -1658,23 +1664,24 @@ fn reference(text: &str) -> Option<Evidence<'_>> {
             })
             .find(|word| public_doi(word).as_ref() == Some(doi))
     });
-    Some(Evidence {
-        written_doi,
-        written_year: Some(written_year),
-        letter: year_letter(text),
-        author: Some(author_name(before)?),
-        coauthors: coauthors(before),
-        journal: rest
-            .split([',', ';'])
-            .next()
-            .map(str::trim)
-            .filter(|name| !name.is_empty() && !name.contains(':') && public_doi(name).is_none())
-            .map(title_words),
-        year: Some(year),
-        title: Some(title),
-        title_variants,
-        ..known
-    })
+    Some((
+        before,
+        Evidence {
+            written_doi,
+            written_year: Some(written_year),
+            letter: year_letter(text),
+            journal: rest
+                .split([',', ';'])
+                .next()
+                .map(str::trim)
+                .filter(|name| !name.is_empty() && !name.contains(':') && public_doi(name).is_none())
+                .map(title_words),
+            year: Some(year),
+            title: Some(title),
+            title_variants,
+            ..known
+        },
+    ))
 }
 
 fn author_year<'a>(text: &'a str, before: Option<&'a str>) -> Option<(&'a str, u16, &'a str, &'a str)> {

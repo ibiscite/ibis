@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { bibliographyEditor, engineCall, TimedOut, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, findTyped, repairTyped, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
+import { bibliographyEditor, engineCall, TimedOut, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, findTyped, typedWords, repairTyped, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
 import { zoomPage, excelSelection, sameItem, stageReference, NothingAdded, cardLead, citationValues, citesCard, copyText, showPickerActions, reviewCitations, watchQuery, paneRequest, resultKey, addsReference, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
@@ -43,6 +43,7 @@ const words = {
   clueLocator: ({ term, value }) => term === "page" ? fill("printedPage", { page: value }) : `${(words.terms[term] ?? term).toLowerCase()} ${value}`,
   include: (clue) => fill("include", { clue }),
   typedInclude: (text) => fill("typedInclude", { text }),
+  typedChanges: (count) => count ? fill("typedChanges", { count }) : served.typedNoChanges,
   typedRepair: (count) => fill("typedRepair", { count }),
   typedSays: (text) => fill("typedSays", { text }),
   typedOther: (count) => fill("typedOther", { count }),
@@ -52,6 +53,8 @@ const words = {
     several: served.typedDoubtSeveral,
     "not-listed": served.typedDoubtNotListed,
     differs: served.typedDoubtDiffers,
+    ambiguous: served.typedDoubtAmbiguous,
+    quoted: served.typedDoubtQuoted,
     "not-in-library": served.typedDoubtNotInLibrary,
   },
   invalidClue: {
@@ -1741,12 +1744,35 @@ export function mountPane(page, office, word, host, platform) {
     return choices.filter(({ include }) => include.checked && !include.disabled);
   }
 
-  function countClues() {
+  let typedPreview = 0;
+  const pickedWorks = (picked) => picked.map((choice) => ({ ...chosen(choice, choice.picks), says: choice.says }));
+
+  function showChanges(count) {
+    found.count = count;
+    get("typed-changes").textContent = words.typedChanges(count);
+    citeAll.disabled = false;
+  }
+
+  function countClues(event) {
+    const ticket = ++typedPreview;
+    get("typed-changes").textContent = "";
     const count = selectedClues().length;
     const total = (found?.typed ?? found?.matches)?.length ?? 0;
     get("clue-count").textContent = total ? words.ready(count, total) : "";
     citeAll.replaceChildren(found?.typed ? words.typedRepair(count) : words.citeAll);
     citeAll.disabled = !count;
+    if (!found?.typed || !count) return;
+    if (!event) return showChanges(found.count);
+    // The selection changes disambiguation and the live list. Never enable
+    // Repair on a reply for an earlier set of ticks.
+    citeAll.disabled = true;
+    const picked = selectedClues();
+    const { scan } = found;
+    void withWord((doc) => typedWords(doc, scan, pickedWorks(picked), fields, newStyle())).then(({ words, count }) => {
+      if (ticket !== typedPreview) return;
+      for (const choice of picked) choice.show(words.get(choice.index));
+      showChanges(count);
+    }).catch((error) => { if (ticket === typedPreview) showError(error); });
   }
 
   // The typed citations the document's own list settles, then those to look at.
@@ -1757,7 +1783,7 @@ export function mountPane(page, office, word, host, platform) {
         cite, says, label: words.typedInclude(text), checked: sure, disabled: place !== "text",
         notes: place === "text"
           ? [...new Set(references.map(({ doubt }) => doubt).filter(Boolean))].map((doubt) => words.typedDoubts[doubt])
-          : [words.typedLost],
+          : [place === "formatted" ? words.typedFormatted : place === "revised" ? words.typedRevised : words.typedLost],
       });
     })] : [];
     return [
@@ -1808,12 +1834,16 @@ export function mountPane(page, office, word, host, platform) {
     const summary = element("label");
     summary.htmlFor = include.id = `include-${index}`;
     function showPicks() {
-      summary.replaceChildren(...match.references.map(({ locator, candidates }, at) => {
+      summary.replaceChildren(...match.references.map(({ locator, candidates, suppress_author }, at) => {
         const reference = element("span", "clue-reference");
-        const title = element("span", "row-title clue-title", candidates[picks[at]]
-          ? candidates[picks[at]].title || words.untitled
-          : words.noMatch);
-        reference.append(title);
+        const work = candidates[picks[at]];
+        if (suppress_author && work) {
+          const copy = element("span", "row-copy");
+          recordRow(copy, work);
+          reference.append(copy);
+        } else {
+          reference.append(element("span", "row-title clue-title", work ? work.title || words.untitled : words.noMatch));
+        }
         if (locator) reference.append(element("span", "clue-locator", words.clueLocator(locator)));
         return reference;
       }));
@@ -1854,11 +1884,13 @@ export function mountPane(page, office, word, host, platform) {
           pick.setAttribute("aria-pressed", "true");
           showPicks();
           choice.show(cite);
+          if (include.checked && found?.typed) countClues(true);
         });
         pick.setAttribute("aria-pressed", String(nth === 0));
         pick.className = "list-button";
         const copy = element("span", "row-copy");
         recordRow(copy, candidate);
+        if (candidate.detail) copy.append(element("span", "row-meta clue-detail", candidate.detail));
         pick.append(copy);
         return pick;
       });
@@ -1890,11 +1922,12 @@ export function mountPane(page, office, word, host, platform) {
   async function repair() {
     const picked = selectedClues();
     if (!picked.length) return;
-    const { other, repaired } = await withWord((doc) => repairTyped(doc, found.scan,
-      picked.map((choice) => ({ ...chosen(choice, choice.picks), says: choice.says })), fields, newStyle()));
+    const { other, repaired, count } = await withWord((doc) => repairTyped(doc, found.scan,
+      pickedWorks(picked), fields, newStyle(), found.count));
     if (other) {
       for (const choice of picked) if (other.has(choice.index)) choice.show(other.get(choice.index));
-      tell(words.typedOther(other.size));
+      if (count !== undefined) showChanges(count);
+      tell(count !== undefined ? words.typedRecheck : words.typedOther(other.size));
       return;
     }
     found = undefined;

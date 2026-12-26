@@ -3960,8 +3960,19 @@ word-pane-typed-doubt-unread = Ibis can’t read this one, so it stays as text.
 word-pane-typed-doubt-several = This author has several works from this year. Which one is it?
 word-pane-typed-doubt-not-listed = This document’s reference list doesn’t have it. Is this the work?
 word-pane-typed-doubt-differs = Your library has other details than this document’s reference list. Is this the work?
+word-pane-typed-doubt-ambiguous = This could be a date or part of the sentence. Is it a citation?
+word-pane-typed-doubt-quoted = This is inside a quotation. Should it become a live citation?
 word-pane-typed-doubt-not-in-library = Not in your library. Add it, then find the citations again.
 word-pane-typed-lost = Ibis can’t tell where Word has this one, so it stays as text.
+word-pane-typed-formatted = This citation stays as text because replacing it could remove its formatting.
+word-pane-typed-revised = This paragraph has tracked changes, so the citation stays as text.
+word-pane-typed-no-changes = No other citations or reference lists will change.
+word-pane-typed-changes =
+    { $count ->
+        [one] Repair will update { $count } other citation or reference list.
+       *[other] Repair will update { $count } other citations or reference lists.
+    }
+word-pane-typed-recheck = Nothing changed. Check the new count before you repair again.
 # $text is a citation as the style writes it, such as (Fen, 2021).
 word-pane-typed-says = Your text will say { $text }
 word-pane-typed-other =
@@ -4003,6 +4014,7 @@ word-pane-action-placeholder-changed = The document changed after placing the ne
 word-pane-action-style-placement = Choose a style that keeps citations in the same place, in the text or in notes.
 word-pane-action-clues-changed = The document changed. Find Placeholders again.
 word-pane-action-typed-changed = The document changed. Find Citations again.
+word-pane-action-typed-work-changed = A work has changed since you saw it. Nothing was written. Find Citations again.
 word-pane-action-typed-notes = This style puts citations in notes. Choose a style with author and year to repair citations in the text.
 word-pane-action-field-missing = Word didn’t keep the new field.
 word-pane-action-clues-not-formatted = Ibis didn’t format every selected placeholder.
