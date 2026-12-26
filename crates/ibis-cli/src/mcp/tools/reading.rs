@@ -247,6 +247,7 @@ fn find_in_output() -> Value {
             "citekey": {"type": ["string", "null"]},
             "passages": {"type": "array", "items": {"type": "object", "required": ["pdf_page", "pdf_page_index", "cite_page", "text", "quote"]}},
             "complete": {"type": "boolean"},
+            "notice": {"type": "string"},
             "pages_known": {"type": "boolean"},
             "provenance": {"type": "string"},
             "library_notes": {"type": "array", "items": {"type": "string"}},

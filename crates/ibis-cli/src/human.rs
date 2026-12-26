@@ -429,7 +429,7 @@ fn page_mark(page: Option<u32>, label: Option<&str>) -> Option<String> {
 fn find_in_summary(data: &ibis_engine::FindInResult) -> String {
     let passages = &data.passages;
     if passages.is_empty() {
-        return cli("cli-find-in-none", &[]);
+        return data.notice.clone().unwrap_or_else(|| cli("cli-find-in-none", &[]));
     }
     let mut lines = passages
         .iter()
@@ -720,6 +720,13 @@ fn check_report(result: &CheckResult) -> String {
             &[("files", &field(&checked.bibliography.join(", ")))],
         )
     };
+    if !checked.unread_bibliography.is_empty() {
+        coverage.push(' ');
+        coverage.push_str(&cli(
+            "check-unread-bibliography",
+            &[("files", &field(&checked.unread_bibliography.join(", ")))],
+        ));
+    }
     if !checked.unread_files.is_empty() {
         let files = checked
             .unread_files

@@ -1297,10 +1297,10 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
     if name == "serve" {
         return serve(engine, matches, args, defaults, input, output);
     }
-    let OpenedLibraries { names, tokens } = open_libraries(&backend, matches, name, defaults)?;
+    let opened = open_libraries(&backend, matches, name, defaults)?;
     if name == "sources" {
         return Ok(Execution::Result(
-            local(sources::run(engine, matches, args, &names, &tokens)?),
+            local(sources::run(engine, matches, args, &opened.names, &opened.tokens)?),
             None,
         ));
     }
@@ -1313,7 +1313,7 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         write_stream(errors, format!("ibis: {}\n", cli("cli-keys-waiting", &[])).as_bytes())
             .map_err(|error| Failure::new(ErrorCode::Internal, human::write_failure(&error)))?;
     }
-    run_method(&backend, matches, name, args, names, input, mode).map_err(|failure| {
+    run_method(&backend, matches, name, args, opened, input, mode).map_err(|failure| {
         if backend.lost() {
             Failure::new(ErrorCode::SourceUnavailable, cli("cli-engine-stopped", &[]))
         } else {
@@ -1420,6 +1420,7 @@ impl<'a> ServedLibraries<'a> {
 
 #[derive(Default)]
 struct OpenedLibraries {
+    unread_bibliography: Vec<PathBuf>,
     names: std::collections::BTreeMap<String, String>,
     tokens: std::collections::BTreeMap<LibraryId, String>,
 }
@@ -1462,6 +1463,8 @@ fn open_libraries_using(
     let web = source_values::<ibis_engine::settings::WebLibrary>(matches, "zotero-web");
     let mut named =
         !files.is_empty() || !named_groups.is_empty() || named_personal || !sources.is_empty() || !web.is_empty();
+    let mut allow_partial = false;
+    let mut unread_bibliography = Vec::new();
     // A manuscript checked with no library named is checked against the .bib
     // it names itself, as LaTeX, Pandoc or Typst would build it.
     if !named
@@ -1470,8 +1473,12 @@ fn open_libraries_using(
         // Beside the real manuscript, wherever the person's link to it is.
         && let Some(document) = commands::chosen(check, "document")?
     {
-        files.extend(ibis_engine::own_bibliography(&document));
-        if let Some(missing) = files.iter().find(|file| !file.is_file()) {
+        let declared = ibis_engine::own_bibliography(&document);
+        allow_partial = declared.len() > 1;
+        (files, unread_bibliography) = declared.into_iter().partition(|file| file.is_file());
+        if let Some(missing) = unread_bibliography.first()
+            && files.is_empty()
+        {
             let shown = |path: &Path| human::field(&path.display().to_string());
             return Err(Failure::new(
                 ErrorCode::NotFound,
@@ -1603,7 +1610,8 @@ fn open_libraries_using(
     };
     let lifetime = match name {
         "mcp" => headless::Lifetime::Session,
-        _ if transient || (asked && named) => headless::Lifetime::Transient,
+        // Do not reuse a cached copy of a bibliography that failed to reopen.
+        _ if allow_partial || transient || (asked && named) => headless::Lifetime::Transient,
         _ => headless::Lifetime::Shared,
     };
     let mut scope = selection.clone();
@@ -1622,10 +1630,19 @@ fn open_libraries_using(
         }
     }
     for path in &selection.files {
-        let library = engine
-            .open_file(path, &cancel)
-            .map_err(|error| Failure::explained(error, human::file_failure(path, error)))?;
-        names.insert(library.as_str().to_owned(), path.display().to_string());
+        match engine.open_file(path, &cancel) {
+            Ok(library) => {
+                names.insert(library.as_str().to_owned(), path.display().to_string());
+            }
+            Err(error)
+                if allow_partial
+                    && error.code != ErrorCode::Cancelled
+                    && (!names.is_empty() || Some(path) != selection.files.last()) =>
+            {
+                unread_bibliography.push(path.clone());
+            }
+            Err(error) => return Err(Failure::explained(error, human::file_failure(path, error))),
+        }
     }
     for source in &selection.adapters {
         let (name, library) = split_source(source);
@@ -1653,7 +1670,11 @@ fn open_libraries_using(
         let params = json!({"action":"open-zotero-web","libraries":selection.zotero_web,"reload":reload});
         dispatch(engine, Method::Libraries, &params, &cancel).map_err(zotero_web::open_failure)?;
     }
-    Ok(OpenedLibraries { names, tokens })
+    Ok(OpenedLibraries {
+        names,
+        tokens,
+        unread_bibliography,
+    })
 }
 
 /// Whether any library is open.
@@ -1690,10 +1711,11 @@ fn run_method<R: BufRead>(
     matches: &ArgMatches,
     name: &str,
     args: &ArgMatches,
-    names: std::collections::BTreeMap<String, String>,
+    opened: OpenedLibraries,
     input: &mut R,
     mode: OutputMode,
 ) -> Result<Execution, Failure> {
+    let names = opened.names;
     let out = out::Out::configured(mode, matches);
     let cancel = Cancellation::default();
     let method = Method::parse(name).map_err(EngineError::new)?;
@@ -1702,6 +1724,7 @@ fn run_method<R: BufRead>(
         matches,
         args,
         names: &names,
+        unread_bibliography: &opened.unread_bibliography,
         input,
         mode,
         out,

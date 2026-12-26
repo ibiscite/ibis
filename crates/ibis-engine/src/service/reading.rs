@@ -177,6 +177,9 @@ pub struct FindInResult {
     /// The parent reference's unique citation key, when the library provides one.
     pub citekey: Option<String>,
     pub passages: Vec<Passage>,
+    /// Why an empty search couldn't rule out a match.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notice: Option<String>,
     /// False when more passages hold the words than one answer gives.
     pub complete: bool,
     pub pages_known: bool,
@@ -449,7 +452,17 @@ impl Engine {
         let query = passage_query(&request.query)?;
         let (state, parent, text) = self.attachment_text(&request.attachment, false, cancel)?;
         let (passages, complete) = find_passages(&text, &query, cancel)?;
+        let mut coverage = SearchCoverage::default();
+        if passages.is_empty()
+            && let Body::Pages(pages) = &text.body
+        {
+            for page in pages {
+                cancel.check()?;
+                coverage.page(Some(page));
+            }
+        }
         let result = FindInResult {
+            notice: coverage.notice(),
             attachment: request.attachment.clone(),
             citekey: passage_key(&state, &parent),
             passages,
@@ -1193,6 +1206,42 @@ fn bodies(text: &DocumentText) -> Vec<(Option<u32>, &str)> {
     }
 }
 
+/// Across the whole search, including all batches in the PDF window.
+/// Blank pages are common, so mention them only when nothing matched.
+#[derive(Default)]
+pub(crate) struct SearchCoverage {
+    pub(crate) pages: u32,
+    pub(crate) matched: bool,
+    blank: u32,
+    failed: u32,
+}
+
+impl SearchCoverage {
+    pub(crate) fn page(&mut self, text: Option<&str>) {
+        self.pages += 1;
+        match text {
+            None => self.failed += 1,
+            Some(words) if !ibis_sources::reading::has_searchable_text(words) => self.blank += 1,
+            Some(_) => {}
+        }
+    }
+
+    pub(crate) fn notice(&self) -> Option<String> {
+        let skipped = self.blank + self.failed;
+        if self.matched || skipped == 0 {
+            return None;
+        }
+        let key = if self.blank == self.pages {
+            "preview-find-no-text"
+        } else if skipped == 1 {
+            "preview-find-one-skipped"
+        } else {
+            "preview-find-skipped"
+        };
+        crate::catalogue::text(key, None, &[("count", &skipped.to_string())])
+    }
+}
+
 /// The first passages of `text` that hold `query`, already folded, and
 /// whether they are all there are.
 fn find_passages(text: &DocumentText, query: &str, cancel: &Cancellation) -> Result<(Vec<Passage>, bool), EngineError> {
@@ -1246,16 +1295,15 @@ pub(super) struct QuotedIn {
 
 /// Printed pages where a quote starts. An ellipsis can omit words even across pages.
 fn quote_pages(text: &DocumentText, quote: &str, cancel: &Cancellation) -> Result<Vec<Option<String>>, EngineError> {
-    let query = PageWords::query(quote).replace("[...]", "...");
-    let parts: Vec<_> = query
-        .split("...")
-        .map(|part| part.trim().trim_start_matches(['[', '(']).trim_end_matches([']', ')']))
-        .map(str::trim)
-        .filter(|part| part.chars().any(char::is_alphanumeric))
-        .collect();
-    let Some((first, rest)) = parts.split_first() else {
-        return Ok(Vec::new());
-    };
+    const MAX_INSERTION_GAP: usize = 120;
+    let mut query = PageWords::query(quote).replace("[...]", "...");
+    // “…the coefficients.” closes the writer's sentence, not always the source's.
+    if query
+        .strip_suffix(['.', ',', ';', ':'])
+        .is_some_and(|said| !said.ends_with('.'))
+    {
+        query.pop();
+    }
     let mut whole = String::new();
     let mut starts = Vec::new();
     let mut at = 0;
@@ -1268,21 +1316,70 @@ fn quote_pages(text: &DocumentText, quote: &str, cancel: &Cancellation) -> Resul
     }
     let words = PageWords::new(&whole);
     let mut found = Vec::new();
-    for hit in words.matches(first) {
-        cancel.check()?;
-        let mut after = hit.chars.end;
-        if rest.iter().all(|part| {
-            words
-                .matches_from(part, after)
-                .next()
-                .inspect(|m| after = m.chars.end)
-                .is_some()
-        }) {
-            let index = starts.partition_point(|&(start, _)| start <= hit.chars.start) - 1;
-            let label = starts[index].1.and_then(|page| text.cite_page(page));
-            if !found.contains(&label) {
-                found.push(label);
+    // A bracket printed in the source is evidence too. Try it literally first.
+    let edited = quote::without_insertions(&query);
+    let literal = [query];
+    for (phrases, editorial) in std::iter::once((literal.as_slice(), false)).chain(edited.as_deref().map(|q| (q, true)))
+    {
+        let parts: Vec<_> = phrases
+            .iter()
+            .flat_map(|phrase| phrase.split("...").enumerate())
+            .map(|(i, part)| {
+                (
+                    i == 0 && editorial,
+                    part.trim().trim_start_matches('(').trim_end_matches(')').trim(),
+                )
+            })
+            .filter(|(_, part)| part.chars().any(char::is_alphanumeric))
+            .collect();
+        let Some(((_, first), rest)) = parts.split_first() else {
+            continue;
+        };
+        // Neither a replacement nor the end of a quotation can shorten a word or number.
+        let fits = |range: &std::ops::Range<usize>, last: bool| {
+            let text = &words.text;
+            let part = &text[range.clone()];
+            if editorial
+                && part.starts_with(char::is_alphanumeric)
+                && text[..range.start].ends_with(char::is_alphanumeric)
+            {
+                return false;
             }
+            if !(editorial || last) {
+                return true;
+            }
+            let tail = &text[range.end..];
+            !(part.ends_with(char::is_alphanumeric) && tail.starts_with(char::is_alphanumeric)
+                || part.ends_with(char::is_numeric)
+                    && tail
+                        .strip_prefix(['.', ','])
+                        .is_some_and(|rest| rest.starts_with(char::is_numeric)))
+        };
+        for hit in words.matches(first).filter(|hit| fits(&hit.bytes, rest.is_empty())) {
+            cancel.check()?;
+            let mut after = hit.chars.end;
+            if rest.iter().enumerate().all(|(i, &(bounded, part))| {
+                // A clarification can replace a short phrase. An ellipsis can span pages.
+                let limit = if bounded {
+                    after.saturating_add(MAX_INSERTION_GAP + 1)
+                } else {
+                    usize::MAX
+                };
+                words
+                    .matches_starting_in(part, after..limit)
+                    .find(|m| fits(&m.bytes, i + 1 == rest.len()))
+                    .inspect(|m| after = m.chars.end)
+                    .is_some()
+            }) {
+                let index = starts.partition_point(|&(start, _)| start <= hit.chars.start) - 1;
+                let label = starts[index].1.and_then(|page| text.cite_page(page));
+                if !found.contains(&label) {
+                    found.push(label);
+                }
+            }
+        }
+        if !found.is_empty() {
+            break;
         }
     }
     Ok(found)

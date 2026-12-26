@@ -3984,9 +3984,14 @@ preview-next-page = Next Page
 preview-find-count = { $index } of { $count }
 preview-match-count = { $index } of { $count }
 preview-find-incomplete = Search incomplete
+preview-find-no-text = This PDF has no text to search
+preview-find-one-skipped = No matches. Couldn’t search 1 page
+preview-find-skipped = No matches. Couldn’t search { $count } pages
 preview-no-matches = No matches
 preview-no-text = This page is an image without text
 preview-page-text = Page Text
+preview-reading = Reading this page…
+preview-reading-slow = Reading this page took too long. Try again.
 preview-fit-width = Fit Width
 preview-actual-size = Actual Size
 preview-zoom-in = Zoom In
@@ -4212,7 +4217,7 @@ cli-share-ris-dates-shortened = RIS shortened or omitted the publication date fo
 
 home-check-open-library = Checked against the open library.
 
-home-check-bib-failed = Couldn’t open { $files }. Ibis used the open library.
+check-unread-bibliography = Didn’t check { $files }. Missing keys may be there.
 
 loss-publication-date = the publication date
 
