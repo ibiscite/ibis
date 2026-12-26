@@ -329,7 +329,7 @@ fn markdown(
                         live: None,
                         narrative: found.narrative,
                         cites: found.cites,
-                        quote: quote_before(block, found.start, kind),
+                        quote: citation_quote(block, found.start, found.end, kind),
                     });
                 }
                 Found::Problem(problem) => out.problems.push(ScanFinding {
@@ -717,7 +717,7 @@ fn latex(
                 live: None,
                 narrative: TEX_NARRATIVE.contains(&name),
                 cites,
-                quote: quote_before(text, start, TextKind::Latex),
+                quote: citation_quote(text, start, text.len() - rest.len(), TextKind::Latex),
             });
         }
         at = text.len() - rest.len();
@@ -1035,7 +1035,7 @@ fn typst_text(
                             live: None,
                             narrative: false,
                             cites,
-                            quote: quote_before(masked, start, TextKind::Typst),
+                            quote: citation_quote(masked, start, masked.len() - read.rest.len(), TextKind::Typst),
                         });
                     }
                     at = masked.len() - read.rest.len();
@@ -1073,7 +1073,7 @@ fn typst_text(
                     locator,
                     ..Cite::default()
                 }],
-                quote: quote_before(masked, start, TextKind::Typst),
+                quote: citation_quote(masked, start, end, TextKind::Typst),
             });
         }
         at = start + 1 + key.len().max(1).min(masked.len() - start - 1);
@@ -1144,6 +1144,98 @@ fn place(text: &str) -> Option<Locator> {
 
 // ---- Quotations ----
 
+/// Only manuscript syntax identifies a block. Office paragraphs use
+/// quote_before directly, even if their text happens to start with '>'.
+fn citation_quote(text: &str, start: usize, end: usize, kind: TextKind) -> Option<String> {
+    let before = &text[..start];
+    let head = before.trim_end_matches(|c: char| c.is_whitespace() || c == '~');
+    let tail = &text[end..];
+    let inline = || quote_before(text, start, kind);
+    if before[head.len()..].matches('\n').count() > 1 {
+        return inline();
+    }
+    // Bound the backwards search even in an unbroken paragraph.
+    let floor = head.char_indices().rev().nth(MAX_QUOTE_CHARS * 2).map_or(0, |(i, _)| i);
+    let region = &head[floor..];
+    let body = match kind {
+        TextKind::Markdown | TextKind::Quarto => {
+            let mut lines = Vec::new();
+            for line in region.lines().rev().map(str::trim_start) {
+                let Some(words) = line.strip_prefix('>') else {
+                    if !lines.is_empty() && line.starts_with(":::") && line.contains("callout-") {
+                        return None;
+                    }
+                    break;
+                };
+                let words = words.trim();
+                if words.starts_with("[!") || words.starts_with('>') || words.starts_with(":::") {
+                    return None;
+                }
+                lines.push(words);
+            }
+            if lines.is_empty() {
+                return inline();
+            }
+            let mut following = tail.lines();
+            let suffix = following.next().unwrap_or("").trim();
+            if !matches!(suffix, "" | "." | "!" | "?")
+                || following.next().is_some_and(|line| line.trim_start().starts_with('>'))
+            {
+                return None;
+            }
+            lines.reverse();
+            lines.join(" ")
+        }
+        TextKind::Latex | TextKind::Typst => {
+            let pairs: &[(&str, &str)] = if kind == TextKind::Latex {
+                &[
+                    ("\\begin{quote}", "\\end{quote}"),
+                    ("\\begin{quotation}", "\\end{quotation}"),
+                    ("\\begin{displayquote}", "\\end{displayquote}"),
+                ]
+            } else {
+                &[("#quote(block: true)[", "]"), ("#quote(block:true)[", "]")]
+            };
+            let Some(body) = pairs.iter().find_map(|&(open, close)| {
+                // The citation either follows the closer or is the last thing inside it.
+                let after = tail.trim_start_matches(['.', '!', '?']).trim_start();
+                let inside = if after.starts_with(close) {
+                    region
+                } else {
+                    region.strip_suffix(close)?
+                };
+                let (_, body) = inside.rsplit_once(open)?;
+                if kind == TextKind::Typst {
+                    // Balanced editorial brackets belong to the quotation.
+                    let mut depth = 0usize;
+                    for c in body.chars() {
+                        match c {
+                            '[' => depth += 1,
+                            ']' => depth = depth.checked_sub(1)?,
+                            _ => {}
+                        }
+                    }
+                    (depth == 0).then_some(body)
+                } else {
+                    (!body.contains(close)).then_some(body)
+                }
+            }) else {
+                return inline();
+            };
+            body.trim().to_owned()
+        }
+    };
+    let body = body.trim();
+    if body.contains('@')
+        || body.contains("cite{")
+        || body.contains("cite[")
+        || quote_before(body, body.len(), kind).is_some()
+    {
+        return None;
+    }
+    quote_words(body, kind)
+}
+
 /// The words of a quotation that closes just before `start`, in the same
 /// paragraph: `"…"`, `“…”`, `«…»`, and in LaTeX also ``` ``…'' ``` and
 /// `\enquote{…}`. Markup is removed so the words read as the source prints
@@ -1188,6 +1280,10 @@ pub fn quote_before(text: &str, start: usize, kind: TextKind) -> Option<String> 
         let inner = &region[..region.len() - close.len()];
         &inner[inner.rfind(open)? + open.len()..]
     };
+    quote_words(body, kind)
+}
+
+fn quote_words(body: &str, kind: TextKind) -> Option<String> {
     let words = unmarked(body, kind);
     let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
     (words.chars().any(char::is_alphanumeric) && words.chars().count() <= MAX_QUOTE_CHARS).then_some(words)

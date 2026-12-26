@@ -403,6 +403,15 @@ fn check(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
     } else {
         catalogue::say(None, "home-check-bibliography", &[("files", &files.join(", "))])
     };
+    let skipped = strings(data.get("unread_bibliography"));
+    if !skipped.is_empty() {
+        coverage.push(' ');
+        coverage.push_str(&guidance.keep(catalogue::say(
+            None,
+            "check-unread-bibliography",
+            &[("files", &skipped.join(", "))],
+        )));
+    }
     let unread = strings(data.get("unread_files"));
     if !unread.is_empty() {
         coverage.push(' ');

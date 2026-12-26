@@ -51,6 +51,7 @@ pub(super) fn check_output() -> Value {
             "complete": {"type": "boolean", "description": "The whole text was read; a text read in part never settles."},
             "cites_everything": {"type": "boolean", "description": "\\nocite{*} cites the whole bibliography; only keys cited by name were checked."},
             "bibliography": {"type": "array", "items": {"type": "string"}, "description": "Open bibliography files used, filenames only."},
+            "unread_bibliography": {"type": "array", "items": {"type": "string"}, "description": "Bibliographies not checked. Missing keys may be in these files."},
             "unread_files": {"type": "array", "items": {"type": "string"}},
             "findings": {
                 "type": "array",
@@ -153,6 +154,10 @@ pub(super) fn check(
             }
             if !read.bibliography.is_empty() {
                 answer["bibliography"] = json!(read.bibliography);
+            }
+            if !read.unread_bibliography.is_empty() {
+                answer["unread_bibliography"] =
+                    json!(read.unread_bibliography.iter().take(MAX_FINDINGS).collect::<Vec<_>>());
             }
             if !read.unread_files.is_empty() {
                 answer["unread_files"] = json!(read.unread_files.iter().take(MAX_FINDINGS).collect::<Vec<_>>());
