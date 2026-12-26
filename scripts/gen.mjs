@@ -64,17 +64,16 @@ const WINDOWS_INSETS = {
   IbisPageInset: ["GapPage", "GapSection", "GapPage", "GapPage"],
   PickerCardInset: ["GapGroup", "GapRelated", "GapGroup", "GapRelated"],
   PickerDetailsInset: ["GapGroup", null, "GapGroup", "GapRelated"],
-  PickerEmptyCardInset: ["GapSection", "GapGroup", "GapSection", "GapGroup"],
-  PickerFooterInset: ["GapGroup", "GapTight", "GapSection", "GapTight"],
+  PickerEmptyCardInset: ["GapGroup", "GapGroup", "GapGroup", "GapGroup"],
   PickerFormatsInset: ["GapSection", "GapRelated", "GapSection", "GapRelated"],
-  PickerGroupHeadingInset: ["GapSection", "GapRelated", "GapGroup", "GapTight"],
+  PickerGroupHeadingInset: ["PickerTextIndent", "GapRelated", "GapGroup", "GapTight"],
   PickerHighlightMargin: ["GapSection", null, "GapSection", "GapRelated"],
   PickerNoticeInset: ["GapSection", null, "GapSection", "GapGroup"],
-  PickerPreviewInset: ["GapGroup", "GapTight", "GapGroup", "GapRelated"],
   PickerResultsInset: ["GapGroup", null, "GapGroup", "GapTight"],
-  PickerRowInset: ["GapRelated", null, "GapSection", null],
+  PickerRowInset: ["GapSection", null, "GapGroup", null],
   PickerSearchAreaInset: ["GapSection", "GapTight", "GapSection", "GapTight"],
-  PickerSearchTextInset: ["GapRelated", "GapTight", "GapRelated", "GapTight"],
+  PickerSearchTextInset: [null, "GapTight", "GapRelated", "GapTight"],
+  PickerSheetInset: ["PickerTextIndent", "GapRelated", null, "GapRelated"],
   PickerShelfButtonInset: ["GapGroup", "GapRelated", "GapRelated", "GapRelated"],
   SettingsHeadingInset: ["GapPage", "GapSection", "GapPage", "GapGroup"],
   SettingsStatusInset: ["GapPage", null, "GapPage", "GapRelated"],
@@ -126,11 +125,16 @@ function nativeLayout({ tokens, collapse, footer, frames }, design) {
   const rustDesign = roles("linux").filter(([key]) => !cssOnly.has(key)).map(([key, value]) => `    pub const ${key}: i32 = ${value};\n`).join("");
   const xaml = roles("windows").map(([key, value]) => {
     const name = pascal(key);
-    if (key.startsWith("RADIUS_")) return `    <CornerRadius x:Key="${name}">${value}</CornerRadius>\n`;
+    if (key.startsWith("RADIUS_")) {
+      const top = key === "RADIUS_CARD" ? `    <CornerRadius x:Key="${name}Top">${value},${value},0,0</CornerRadius>\n` : "";
+      return `    <CornerRadius x:Key="${name}">${value}</CornerRadius>\n` + top;
+    }
     if (key === "GAP_SECTION" || key === "GAP_PAGE") return `    <x:Double x:Key="${name}">${value}</x:Double>\n    <Thickness x:Key="${name}Inset">${value}</Thickness>\n`;
     return `    <x:Double x:Key="${name}">${value}</x:Double>\n`;
   }).join("");
   const windowsRoles = new Map(roles("windows").map(([key, value]) => [pascal(key), value]));
+  // Align the heading and sheet with the citation after its inset, quote mark and gap.
+  windowsRoles.set("PickerTextIndent", windowsRoles.get("GapGroup") + windowsRoles.get("IconLead") + windowsRoles.get("GapRelated"));
   const insets = Object.entries(WINDOWS_INSETS).map(([name, sides]) => {
     const values = sides.map((role) => role === null ? 0 : windowsRoles.get(role));
     if (values.includes(undefined)) throw new Error(`Unknown design role in ${name}`);

@@ -95,6 +95,21 @@ public sealed partial class PickerWindow
         AutomationProperties.SetHelpText(CitationPreviewButton, warnings);
         ShowDisplay(Preview, display, text, singleLine: true,
             quiet: index => index < (ulong)state.Citation.Length && !state.Citation[(int)index].Added, quietBrush: ReadsAs.Foreground);
+        if (state.Screen.AddPage is { } missing)
+            ShowMissingPage(missing);
+    }
+
+    /// <summary>The citation with a word to press where its page will stand. The word is never delivered.</summary>
+    private void ShowMissingPage(PickerAddPage missing)
+    {
+        Preview.Inlines.Clear();
+        AppendDisplayRuns(Preview.Inlines, missing.Before, singleLine: true, ReadsAs.Foreground);
+        var word = new Hyperlink { UnderlineStyle = UnderlineStyle.None };
+        word.Inlines.Add(new Run { Text = missing.Label });
+        AutomationProperties.SetName(word, missing.Description);
+        word.Click += (_, _) => EditDetails(missing.Target);
+        Preview.Inlines.Add(word);
+        AppendDisplayRuns(Preview.Inlines, missing.After, singleLine: true, ReadsAs.Foreground);
     }
 
     /// <summary>

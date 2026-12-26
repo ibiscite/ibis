@@ -6,7 +6,6 @@ using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 
@@ -70,6 +69,8 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
     private readonly PickerAction? command = row.Command is { } id ? commands?.FirstOrDefault(action => action.Id == id) : null;
     public string Shortcut => PickerKeys.Shown(command) ?? "";
     public string? Refusal => command?.Refusal?.Text;
+    /// <summary>A paper's title leads its row; a command is one plain line.</summary>
+    public Windows.UI.Text.FontWeight TitleWeight => Toggles ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
     public Visibility ReferenceVisibility => Toggles ? Visibility.Visible : Visibility.Collapsed;
     public string Glyph => command switch
     {
@@ -79,10 +80,10 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
     };
     public Visibility GlyphVisibility => Glyph.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
 
-    public string Byline { get; } = row.Command is null ? ReferenceByline(row, note) : "";
-    public string Reasons => string.Join(" · ", Row.MatchReasons.Select(reason => $"\u2068{reason}\u2069"));
+    /// <summary>Who, where, when, and why it matched. The place of a found sentence says that better.</summary>
+    public string Byline { get; } = row.Command is not null ? "" : string.Join(" · ",
+        new[] { ReferenceByline(row, note) }.Concat(row.Sentence is { Place: var place } ? [place] : row.MatchReasons).Where(part => part.Length > 0));
     public Visibility BylineVisibility => Byline.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-    public Visibility ReasonsVisibility => Row.MatchReasons.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     internal string? Note { get; } = note;
 
     internal static string ReferenceByline(PickerRow row, string? note)
@@ -152,7 +153,9 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
             (commands?.FirstOrDefault(action => action.Id == id) is { } current &&
              Shortcut == (PickerKeys.Shown(current) ?? "") && Refusal == current.Refusal?.Text)) &&
         Row.Id == next.Id && Row.Title == next.Title && Row.Flag == next.Flag &&
-        Row.Bylines.SequenceEqual(next.Bylines) && Row.MatchReasons.SequenceEqual(next.MatchReasons) &&
+        Row.Bylines.SequenceEqual(next.Bylines) && Row.MatchReasons.SequenceEqual(next.MatchReasons) && Row.About == next.About &&
+        Row.Sentence?.Place == next.Sentence?.Place &&
+        (Row.Sentence?.Words ?? []).SequenceEqual(next.Sentence?.Words ?? []) &&
         Row.DateText == next.DateText && Row.ItemType == next.ItemType && Row.KindLabel == next.KindLabel && Note == nextNote;
 }
 

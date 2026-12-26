@@ -9,7 +9,6 @@ using Microsoft.UI.Xaml.Media;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text.Json;
-using Windows.Graphics;
 using Windows.UI.ViewManagement;
 
 namespace IbisPicker;
@@ -141,8 +140,13 @@ public sealed partial class PickerWindow : Window
     private void ContrastChanged(UISettings sender, object args) =>
         dispatcher.TryEnqueue(() =>
         {
-            if (!closing.IsCancellationRequested)
-                SetAccent(savedSettings?.Preferences.Accent ?? catalog?.Accent ?? Accent.System);
+            if (closing.IsCancellationRequested)
+                return;
+            SetAccent(savedSettings?.Preferences.Accent ?? catalog?.Accent ?? Accent.System);
+            (SystemBackdrop as ThinAcrylic)?.Tint();
+            foreach (var text in pickerText.Keys.OfType<TextBlock>())
+                foreach (var marker in text.TextHighlighters)
+                    ColorMarker(text, marker);
         });
 
     private void RefreshSizeLimits()
@@ -1057,6 +1061,7 @@ public sealed partial class PickerWindow : Window
                 ShowFormat(state);
                 ShowCitation(state);
                 UpdatePeek();
+                UpdateSheet();
                 ShowScopes(state.Screen.ScopeSuggestions, state.Revision);
                 ShowFilters(state.Screen.Filters, state.Query);
                 ReadsAs.Text = state.ReadsAs ?? "";
@@ -1192,6 +1197,7 @@ public sealed partial class PickerWindow : Window
         ShowFooter();
         ShowPreviewStrip();
         UpdatePeek();
+        UpdateSheet();
         if (!detailsOpen && active && Search.IsEnabled)
             Search.Focus(FocusState.Programmatic);
         return true;
@@ -1362,6 +1368,7 @@ public sealed partial class PickerWindow : Window
             NoticeBar.IsOpen = false;
             NoticeBar.ActionButton = null;
             NoticeBar.Visibility = Visibility.Collapsed;
+            PlaceNotice();
             return;
         }
 
@@ -1373,6 +1380,7 @@ public sealed partial class PickerWindow : Window
         NoticeBar.Title = title ?? "";
         NoticeBar.Severity = severity;
         NoticeBar.Visibility = Visibility.Visible;
+        PlaceNotice();
         var peer = FrameworkElementAutomationPeer.CreatePeerForElement(NoticeBar);
         // The InfoBar announces its opening. Send replacements through the same activity.
         if (!NoticeBar.IsOpen)

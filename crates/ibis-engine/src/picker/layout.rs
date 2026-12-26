@@ -89,6 +89,9 @@ pub const fn picker_frame(platform: Platform, size: PickerSize) -> PickerFrame {
         (_, PickerSize::Large) => (760, 600),
         (Platform::MacOS, PickerSize::Compact) => (PICKER_COMPACT_MAC_WIDTH, STANDARD_HEIGHT),
         (Platform::MacOS, PickerSize::Standard) => (PICKER_MAC_WIDTH, STANDARD_HEIGHT),
+        // Room for the sheet under the results, which shows why a paper was found.
+        (Platform::Windows, PickerSize::Compact) => (640, 556),
+        (Platform::Windows, PickerSize::Standard) => (720, 556),
         (_, PickerSize::Compact) => (PICKER_COMPACT_DESKTOP_WIDTH, STANDARD_HEIGHT),
         (_, PickerSize::Standard) => (680, STANDARD_HEIGHT),
     };

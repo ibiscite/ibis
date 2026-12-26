@@ -28,8 +28,8 @@ internal static class LayoutTokens
 
     internal static (int Width, int Height) PickerFrame(PickerSize size) => size switch
     {
-        PickerSize.Compact => (600, 432),
-        PickerSize.Standard => (680, 432),
+        PickerSize.Compact => (640, 556),
+        PickerSize.Standard => (720, 556),
         PickerSize.Large => (760, 600),
         _ => throw new System.ArgumentOutOfRangeException(nameof(size)),
     };

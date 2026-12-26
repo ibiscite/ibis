@@ -12,6 +12,7 @@
     <CornerRadius x:Key="RadiusSmall">4</CornerRadius>
     <CornerRadius x:Key="RadiusControl">4</CornerRadius>
     <CornerRadius x:Key="RadiusCard">8</CornerRadius>
+    <CornerRadius x:Key="RadiusCardTop">8,8,0,0</CornerRadius>
     <CornerRadius x:Key="RadiusWindow">8</CornerRadius>
     <x:Double x:Key="Control">32</x:Double>
     <x:Double x:Key="Target">32</x:Double>

@@ -1,11 +1,8 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using System.Runtime.InteropServices;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
-using Windows.System;
 
 namespace IbisPicker;
 
@@ -49,7 +46,7 @@ public sealed partial class PickerWindow
             presenter.SetBorderAndTitleBar(false, false);
         }
 
-        SystemBackdrop = new DesktopAcrylicBackdrop();
+        SystemBackdrop = new ThinAcrylic(appearance, accessibility);
         if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
         {
             uint preference = RoundedCorners;
@@ -508,6 +505,7 @@ public sealed partial class PickerWindow
         pickerDialog?.Hide();
         openFlyout?.Hide();
         HidePeek();
+        ClearSheet();
         EndPractice();
         if (shown && !forDelivery && !keepCapture)
         {
