@@ -727,7 +727,7 @@ fn prompts_offer_citation_and_evidence_checks_with_completed_arguments() {
         .iter()
         .map(|prompt| prompt["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["cite", "check-manuscript", "check-claim"]);
+    assert_eq!(names, ["cite", "check-manuscript", "check-claim", "evidence-table"]);
     let args = &listed["result"]["prompts"][2]["arguments"];
     assert_eq!(args[0]["name"], "claim");
     assert_eq!(args[0]["required"], true);
@@ -786,8 +786,25 @@ fn prompts_offer_citation_and_evidence_checks_with_completed_arguments() {
             assert!(text.contains(term), "{term} missing from {text}");
         }
     }
+    let question = "What changed by \"30\"?\nUse both units.";
+    let got = call(
+        82,
+        "prompts/get",
+        json!({"name": "evidence-table", "arguments": {"question": question, "sources": "wick2024"}}),
+    );
+    let text = got["result"]["messages"][0]["content"]["text"].as_str().unwrap();
+    let input: Value = serde_json::from_str(text.lines().nth(1).unwrap()).unwrap();
+    assert_eq!(input, json!({"question": question, "sources": "wick2024"}));
+    for term in ["unit", "attachment", "pdf_page", "cite_page", "quote", "unverified"] {
+        assert!(text.contains(term), "{term} missing from {text}");
+    }
     for (id, params) in [
         (5, json!({"name": "cite", "arguments": {}})),
+        (83, json!({"name": "evidence-table", "arguments": {"question": " "}})),
+        (
+            84,
+            json!({"name": "evidence-table", "arguments": {"question": "Compare", "sources": ["wick2024"]}}),
+        ),
         (77, json!({"name": "check-claim", "arguments": {"claim": "  "}})),
         (
             78,
@@ -843,6 +860,8 @@ fn prompts_offer_citation_and_evidence_checks_with_completed_arguments() {
     assert_eq!(complete(10, "cite", "reference", "sleep")["values"], json!([]));
     assert_eq!(complete(80, "check-claim", "claim", "copper")["values"], json!([]));
     assert_eq!(complete(81, "check-claim", "reference", "demo")["values"], json!([]));
+    assert_eq!(complete(85, "evidence-table", "sources", "wick")["values"], json!([]));
+    assert_eq!(complete(86, "evidence-table", "question", "what")["values"], json!([]));
     let kinds = complete(11, "check-manuscript", "kind", "qua");
     assert_eq!(
         (&kinds["values"], &kinds["hasMore"]),
