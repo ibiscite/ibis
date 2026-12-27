@@ -1071,6 +1071,7 @@ pub struct PickerScreen {
     pub empty: Option<PickerEmpty>,
     pub sections: Vec<PickerSection>,
     pub search_prompt: Option<String>,
+    pub empty_search_hint: Option<String>,
     pub chosen_label: Option<String>,
     /// Label for the Repeat action on an added citation occurrence, when offered.
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -26,6 +26,7 @@ pub mod native;
 mod owner;
 pub(crate) use owner::{LIBRARY_SWITCHED, LibraryUndo};
 pub use owner::{Owner, Pending, Waited, Watching};
+pub mod welcome;
 pub mod writings;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -593,6 +594,10 @@ pub struct Device {
 const MAX_ATTACHMENT_TEXT: usize = 64;
 
 impl Settings {
+    pub(crate) fn first_run(&self) -> bool {
+        self.portable.library.is_none() && self.device.picker_notices.welcome_practiced.is_none()
+    }
+
     pub fn chosen(&self) -> Option<&LibrarySetting> {
         self.portable
             .library

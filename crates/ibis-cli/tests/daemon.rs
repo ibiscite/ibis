@@ -4900,6 +4900,7 @@ fn picker_connections_answer_the_shell_methods_and_refuse_the_rest() {
                     | ShellMethod::PracticeOpen
                     | ShellMethod::Practice
                     | ShellMethod::PracticePaper
+                    | ShellMethod::WelcomeStep
             );
             assert_eq!(
                 code(&mut engine, method.as_str()) != UNKNOWN,

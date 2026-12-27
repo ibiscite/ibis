@@ -417,6 +417,7 @@ impl<'a> Connection<'a> {
                     | ShellMethod::PracticeOpen
                     | ShellMethod::Practice
                     | ShellMethod::PracticePaper
+                    | ShellMethod::WelcomeStep
             )
         {
             return Ok(Turned::Reply(Err(self.refusal(ErrorCode::Usage.into()))));
@@ -617,6 +618,9 @@ impl<'a> Connection<'a> {
             }),
             ShellMethod::LibraryWatch => {
                 answer::<shell_methods::LibraryWatch>(params, |request| self.watch_libraries(request.after))
+            }
+            ShellMethod::WelcomeStep => {
+                answer::<shell_methods::WelcomeStep>(params, |request| Ok(settings::welcome::step(request)))
             }
             ShellMethod::PracticeOpen => {
                 answer::<shell_methods::PracticeOpen>(params, |request| self.open_practice(request))

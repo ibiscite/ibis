@@ -530,6 +530,9 @@ pub struct NoticeMemory {
     pub retired: BTreeSet<String>,
     #[serde(skip_serializing_if = "is_zero")]
     pub openings: u8,
+    /// Absent until Done. The first few openings after a skip teach both keys.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub welcome_practiced: Option<bool>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     tips_shown: BTreeMap<String, u8>,
     /// The day (counted from 1970) and the catalogue tip chosen for it.
@@ -698,6 +701,7 @@ impl NoticeMemory {
         !self.previous_opening_offered
             && self.retired.is_empty()
             && self.openings == 0
+            && self.welcome_practiced.is_none()
             && self.tips_shown.is_empty()
             && self.daily_tip.is_none()
             && self.crash_report_answered.is_none()

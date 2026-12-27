@@ -1072,6 +1072,8 @@ rows! {
         SettingsImport "settings/import": SettingsBackupRequest => SettingsBackupResult { action: SettingsImport, turn: Change, deadline: Change }
         /// Export portable settings to a file chosen by the person.
         SettingsExport "settings/export": SettingsBackupRequest => SettingsBackupResult { action: SettingsExport, turn: Change, deadline: Change }
+        /// Advance the introduction without changing any settings.
+        WelcomeStep "welcome/step": WelcomeRequest => WelcomeResult { turn: Read, deadline: Read }
         /// Cite a public DOI from Welcome using the person's online setting.
         WelcomeLookup "welcome/lookup": WelcomeLookupRequest => WelcomeLookupResult { action: WelcomeLookup, turn: Read, deadline: Read }
         /// The diagnostics report, with the shell's own facts.

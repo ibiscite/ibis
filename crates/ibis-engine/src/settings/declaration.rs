@@ -14,6 +14,7 @@ use ibis_core::contract::settings::{
     Accent, Appearance, BibliographyFormat, Density, InterfaceLanguage, OpeningPlacement, OptionLabel, PickerSize,
     Preference, SearchIcon, SettingsDetailTarget as Detail, SettingsLibrarySourceId, TextSize, WritingPlace,
 };
+pub use ibis_core::contract::settings::{OnboardingMomentId, OnboardingPlaceId, PracticeProgress};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::{borrow::Cow, collections::BTreeMap};
@@ -1729,17 +1730,6 @@ pub struct OnboardingMail {
     pub topic: &'static str,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum OnboardingPlaceId {
-    GoogleDocs,
-    Word,
-    Latex,
-    Markdown,
-    Anywhere,
-    LibreOffice,
-}
-
 /// A page the person recognises, and how a citation looks on it.
 #[derive(Serialize, JsonSchema)]
 pub struct OnboardingPlace {
@@ -1768,16 +1758,6 @@ pub struct OnboardingStyle {
     /// An output id for `picker/practice-paper`.
     pub output: &'static str,
     pub title: &'static str,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum OnboardingMomentId {
-    Cite,
-    Page,
-    Style,
-    Library,
-    Ready,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -1820,15 +1800,6 @@ pub enum OnboardingStepId {
     Practice,
     Writing,
     Settings,
-}
-
-/// The picker reports these events independently. Citing never implies typing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PracticeProgress {
-    Opened,
-    Typed,
-    Submitted,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -1924,7 +1895,7 @@ pub struct OnboardingWriting {
 
 /// The person learns by citing, twice, then sees the whole page change style.
 /// Return goes on from every moment.
-fn moments(platform: Platform) -> Vec<OnboardingMoment> {
+pub(super) fn moments(platform: Platform) -> Vec<OnboardingMoment> {
     use OnboardingMomentId::*;
     let moment = |id, title, line, next| OnboardingMoment {
         id,
@@ -2052,7 +2023,7 @@ fn opening() -> OnboardingOpening {
     }
 }
 
-fn places(platform: Platform) -> Vec<OnboardingPlace> {
+pub(super) fn places(platform: Platform) -> Vec<OnboardingPlace> {
     use OnboardingPlaceId::*;
     let style = |output, title| OnboardingStyle { output, title };
     let mut writing = writing(platform);

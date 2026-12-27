@@ -690,7 +690,7 @@ settings-word-fields = Editable citations in Word
 settings-word-fields-line = With paste on, the picker inserts editable fields without the pane. Turn this off for plain text.
 settings-word-fields-words = word microsoft office fields live update editable plain text zotero docx
 settings-word = Ibis pane in Word
-settings-word-line = The optional pane lists citations. Setup asks you to trust a certificate for this computer.
+settings-word-line = Setting up the optional pane asks you to trust a certificate for this computer.
 settings-word-help = Ibis makes a certificate that only this computer uses, asks you to trust it, and adds the Ibis pane to Word. Citations are kept in Zotero’s own format, so Zotero can update them too.
 settings-word-words = word microsoft office add-in addin pane plugin bibliography fields zotero docx
 settings-word-ready = Ready · In Word, click Ibis on the Home tab. If Word starts without it, open Ibis once from Add-ins › Developer Add-ins.
@@ -1451,6 +1451,8 @@ session-copy = Copy Bibliography
 writing-cancel = Cancel
 picker-open-zotero = Open Zotero
 picker-search-label = Search references
+picker-first-return = Return cites, Shift+Return adds another
+picker-first-enter = Enter cites, Shift+Enter adds another
 picker-apply = Apply
 # $word: a word that finds the person’s own cited reference, never a sample one.
 picker-tip-page = Next time, press { $key } to edit the page.

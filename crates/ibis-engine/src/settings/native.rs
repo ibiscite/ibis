@@ -384,15 +384,23 @@ pub fn change_settings(
             }
             return change(owner, opened, |portable| portable.key_output = format);
         }
-        SettingsChangeRequest::ChooseWritingPlaces { places } => {
-            let format = places.iter().find_map(|place| declaration::key_format(*place));
-            return change(owner, opened, |portable| {
-                if let Some(format) = format {
-                    portable.key_output = Some(format.into());
-                    // Someone who cites by key sees each row's key, unless they chose otherwise.
-                    portable.row_citekey.get_or_insert(true);
-                }
-            });
+        SettingsChangeRequest::FinishWelcome { place, practiced } => {
+            let (saved, _) = owner
+                .change(|settings| {
+                    let memory = &mut settings.device.picker_notices;
+                    if memory.welcome_practiced.is_none() {
+                        memory.welcome_practiced = Some(practiced);
+                        memory.openings = 0;
+                        if let Some(format) = declaration::key_format(place) {
+                            settings.portable.key_output = Some(format.into());
+                            // Show the key unless the person chose otherwise.
+                            settings.portable.row_citekey.get_or_insert(true);
+                        }
+                    }
+                    Ok::<_, SettingsError>(())
+                })
+                .map_err(EngineError::from)?;
+            return result(&saved, owner.path(), opened);
         }
         SettingsChangeRequest::UseRecommended { on, login } => return use_recommended(owner, opened, on, login),
         SettingsChangeRequest::SetCitationLocale { locale } => {
@@ -1327,7 +1335,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Result<S
         recommended_login: None,
         online_services: portable.online_services().into_iter().collect(),
         row_states: row_states(settings.device.pause_ai, backup_folder.as_ref()),
-        first_run: settings.portable.library.is_none(),
+        first_run: settings.first_run(),
         unpaywall_email: portable.unpaywall_email.clone(),
         kept_bib: settings.device.kept_bib.as_ref().map(|file| file.display().to_string()),
         editor_endpoint: SettingsEditorEndpoint {
@@ -1927,44 +1935,39 @@ mod tests {
     }
 
     #[test]
-    fn the_first_place_that_takes_keys_sets_the_key_format_and_shows_keys() {
-        let directory = tempfile::tempdir().unwrap();
-        let owner = Owner::open(directory.path().join("settings.json"));
-        let choose = |places: &[WritingPlace]| {
-            change_settings(
-                SettingsChangeRequest::ChooseWritingPlaces {
-                    places: places.to_vec(),
-                },
-                &owner,
-                None,
-                |_, _| unreachable!(),
-            )
-            .unwrap();
+    fn welcome_saves_the_place_and_practice_once_even_without_a_library() {
+        for (place, output, practiced) in [
+            (WritingPlace::Word, None, true),
+            (WritingPlace::Latex, Some("cite"), false),
+            (WritingPlace::Markdown, Some("pandoc"), true),
+        ] {
+            let directory = tempfile::tempdir().unwrap();
+            let owner = Owner::open(directory.path().join("settings.json"));
+            let finish = |place, practiced| {
+                change_settings(
+                    SettingsChangeRequest::FinishWelcome { place, practiced },
+                    &owner,
+                    None,
+                    |_, _| unreachable!(),
+                )
+                .unwrap()
+            };
+            assert!(!finish(place, practiced).first_run);
             let saved = owner.read().settings;
-            (saved.portable.key_output, saved.portable.output)
-        };
-        assert_eq!(choose(&[WritingPlace::Word, WritingPlace::Anywhere]), (None, None));
-        assert!(!owner.read().settings.portable.row_citekey());
-        assert!(
-            !appearance_sample(&owner.read().settings.portable)
-                .unwrap()
-                .full_byline
-                .contains("okafor2019")
-        );
-        assert_eq!(
-            choose(&[WritingPlace::Word, WritingPlace::Latex, WritingPlace::Markdown]),
-            (Some("cite".into()), None)
-        );
-        assert!(owner.read().settings.portable.row_citekey());
-        assert!(
-            appearance_sample(&owner.read().settings.portable)
-                .unwrap()
-                .full_byline
-                .contains("okafor2019")
-        );
-        assert_eq!(choose(&[WritingPlace::Markdown]), (Some("pandoc".into()), None));
-        // Choosing again with no key place keeps the format already set.
-        assert_eq!(choose(&[WritingPlace::GoogleDocs]), (Some("pandoc".into()), None));
+            assert_eq!(saved.device.picker_notices.welcome_practiced, Some(practiced));
+            assert_eq!(saved.portable.key_output.as_deref(), output);
+            assert_eq!(saved.portable.output, None);
+            assert_eq!(saved.portable.row_citekey(), output.is_some());
+            assert_eq!(
+                appearance_sample(&saved.portable)
+                    .unwrap()
+                    .full_byline
+                    .contains("okafor2019"),
+                output.is_some()
+            );
+            finish(WritingPlace::Latex, !practiced);
+            assert_eq!(owner.read().settings, saved);
+        }
     }
 
     #[test]
@@ -2514,7 +2517,7 @@ mod tests {
                 | SettingsChangeRequest::RemoveProject { .. }
                 | SettingsChangeRequest::SetDefaultFormat { .. }
                 | SettingsChangeRequest::SetDefaultKeyFormat { .. }
-                | SettingsChangeRequest::ChooseWritingPlaces { .. }
+                | SettingsChangeRequest::FinishWelcome { .. }
                 | SettingsChangeRequest::UseRecommended { .. }
                 | SettingsChangeRequest::SetAppFormat { .. }
                 | SettingsChangeRequest::ForgetApp { .. }
