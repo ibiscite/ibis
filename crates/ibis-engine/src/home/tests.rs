@@ -2823,6 +2823,33 @@ fn share_withholds_missing_links_and_pdfs_until_this_review_is_accepted() {
 }
 
 #[test]
+fn a_whole_list_export_cannot_cross_a_library_switch() {
+    let mut f = Fixture::new();
+    let first = f.rows().query;
+    f.library = f.library.with_file_name("other.bib");
+    fs::write(&f.library, "@book{other,title={Invented hillside}}").unwrap();
+    let current = f.rows().query;
+    assert_ne!(first.revision, current.revision);
+    let destination = f.path("export.bib");
+    fs::write(&destination, "Earlier export").unwrap();
+    let export = |query| HomeWork::ExportReferences {
+        replace: true,
+        items: vec![],
+        view: Some(query),
+        format: HomeExportFormat::Bibtex,
+        style: None,
+        destination: destination.clone(),
+    };
+    for stale in [first, HomeLibraryQuery::default()] {
+        let job = f.run(export(stale));
+        assert!(job.result.is_none(), "{}", job.status);
+        assert_eq!(fs::read_to_string(&destination).unwrap(), "Earlier export");
+    }
+    f.report(export(current));
+    assert!(fs::read_to_string(&destination).unwrap().contains("Invented hillside"));
+}
+
+#[test]
 fn share_uses_the_whole_filtered_list_in_its_shown_order() {
     let mut f = Fixture::new();
     let mut bib = LIBRARY.to_owned();
@@ -2844,7 +2871,7 @@ fn share_uses_the_whole_filtered_list_in_its_shown_order() {
         .read(
             HomeBrowseRequest {
                 selection: None,
-                query: query.clone(),
+                query,
                 language: Language::English,
                 select_all: None,
             },
@@ -2855,6 +2882,7 @@ fn share_uses_the_whole_filtered_list_in_its_shown_order() {
         )
         .unwrap();
     assert!(view.rows.len() < 310);
+    let query = view.query;
     let list = f.run(HomeWork::ReviewBibliography {
         items: vec![],
         style: None,
@@ -2931,11 +2959,9 @@ fn home_refuses_an_unseen_reference_and_never_truncates_a_large_list() {
         .map(|n| format!("@book{{key{n},title={{Invented book {n}}}}}\n"))
         .collect();
     fs::write(&f.library, bib).unwrap();
-    f.rows();
+    let query = f.rows().query;
     let job = f.run(HomeWork::PrepareShare {
-        source: HomePackSource::Shown {
-            query: Default::default(),
-        },
+        source: HomePackSource::Shown { query },
         choice: Default::default(),
     });
     assert!(

@@ -445,7 +445,7 @@ final class HomeStore: ObservableObject {
         var sort: HomeLibrarySort?
 
         func request(selected: ItemRef? = nil, offset: UInt64 = 0) -> HomeLibraryQuery {
-            HomeLibraryQuery(list: list, offset: offset, pdf: pdf, query: query, selected: selected, sort: sort,
+            HomeLibraryQuery(list: list, offset: offset, pdf: pdf, query: query, revision: nil, selected: selected, sort: sort,
                              source: source, year: year)
         }
     }

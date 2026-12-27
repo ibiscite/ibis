@@ -679,7 +679,7 @@ final class HomeWindowTests: XCTestCase {
     }
 
     private func browse(_ list: HomeLibraryListId, on home: EngineClient) async throws -> HomeLibraryView {
-        let query = HomeLibraryQuery(list: list, offset: 0, pdf: nil, query: "", selected: nil, sort: nil,
+        let query = HomeLibraryQuery(list: list, offset: 0, pdf: nil, query: "", revision: nil, selected: nil, sort: nil,
                                      source: nil, year: nil)
         return try await home.requestHomeBrowse(.init(language: .enUS, query: query, selectAll: nil, selection: nil))
     }

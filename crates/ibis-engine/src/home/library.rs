@@ -443,6 +443,7 @@ pub(super) struct Connected {
 type Order = (HomeLibraryQuery, Option<Vec<ItemRef>>, Arc<[usize]>);
 
 struct Cache {
+    revision: u64,
     snapshot: Arc<Snapshot>,
     /// References with a PDF on this computer, as far as the library says.
     pdfs: BTreeSet<ItemRef>,
@@ -491,6 +492,7 @@ impl Browse {
                 _ => None,
             });
             *cache = Some(Cache {
+                revision: super::offers::revision()?,
                 pdfs: files.collect(),
                 twins: BTreeSet::new(),
                 snapshot,
@@ -499,6 +501,9 @@ impl Browse {
             });
         }
         let cache = cache.as_mut().ok_or(ErrorCode::Internal)?;
+        // The same empty filter can describe entirely different libraries.
+        // Bind the returned query and cached order to this reading.
+        query.revision = Some(cache.revision);
         let lists::Lists {
             all: lists,
             to_review,

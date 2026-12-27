@@ -528,6 +528,8 @@ pub struct HomeBrowseRequest {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HomeLibraryQuery {
+    /// Set by Browse. Whole-list actions must echo the revision they displayed.
+    pub revision: Option<u64>,
     pub offset: usize,
     pub source: Option<String>,
     pub year: Option<String>,
