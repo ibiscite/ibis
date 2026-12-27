@@ -138,7 +138,7 @@ pub enum Turn {
     Discover,
     Edit(PickerIntent),
     Forms(PickerFormsRequest),
-    PracticeOpen,
+    PracticeOpen(PickerPracticeOpenRequest),
     Practice(PickerPracticeRequest),
     Search(String),
     Move(i32, Option<u64>),
@@ -278,10 +278,8 @@ impl Stream {
             }
             Turn::Edit(intent) => self.act(&intent),
             Turn::Forms(request) => self.request_picker_forms(&request).map(Reply::Forms),
-            Turn::PracticeOpen => self
-                .request_picker_practice_open(&PickerPracticeOpenRequest {
-                    language: catalogue::language(),
-                })
+            Turn::PracticeOpen(request) => self
+                .request_picker_practice_open(&request)
                 .map(Box::new)
                 .map(Reply::Practice),
             Turn::Practice(request) => self

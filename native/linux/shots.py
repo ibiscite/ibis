@@ -123,8 +123,8 @@ def picture(window, out, appearance, state):
     print(f"{appearance}/{state}.png")
 
 
-def capture_welcome(desktop, pid, out, appearance):
-    """Capture the four steps of the optional Welcome guide, before and after practice."""
+def capture_welcome(desktop, pid, out, appearance, opened):
+    """Capture the question and the practice document, then choose an invented library."""
     title = check.say("onboarding-title")
     welcome = check.wait(lambda: check.named(desktop, title, pyatspi.ROLE_FRAME),
                          "the Welcome window did not open")
@@ -133,35 +133,40 @@ def capture_welcome(desktop, pid, out, appearance):
         "the Welcome X11 window did not map").splitlines()[0]
     check.output("xdotool", "windowactivate", "--sync", window)
 
-    def step(page, heading):
-        progress = check.say("onboarding-progress", value=str(page), count="4")
-        check.wait(lambda: check.named(welcome, progress), f"Welcome did not reach step {page}")
-        check.wait(lambda: check.named(welcome, check.say(heading)), f"Welcome did not show step {page}")
+    def capture(state):
+        picture(window, out, appearance, state)
+        geometry = dict(line.split("=") for line in check.output("xdotool", "getwindowgeometry", "--shell", window).splitlines())
+        check.output("xdotool", "windowsize", "--sync", window, "360", "320")
+        picture(window, out, appearance, state + "-small")
+        check.output("xdotool", "windowsize", "--sync", window, geometry["WIDTH"], geometry["HEIGHT"])
 
-    step(1, "onboarding-title")
-    check.wait(lambda: check.named(welcome, check.say("choice-library-file")), "Welcome did not list the ways to a library")
-    picture(window, out, appearance, "welcome")
-    check.click(welcome, check.say("settings-welcome-try-citation"))
-    step(2, "settings-welcome-try-title")
+    check.welcome_question(welcome)
+    capture("welcome")
+    check.click(welcome, check.say("settings-welcome-writing-word"))
+    check.wait(lambda: check.named(welcome, check.say("app-tray-open")), "practice did not appear")
     picture(window, out, appearance, "welcome-2")
     check.try_practice(desktop, welcome)
     check.key("Return")
-    check.wait(lambda: check.named(welcome, check.say("settings-welcome-try-done")), "the practice citation did not land")
-    check.wait(lambda: not check.showing_picker(desktop), "the practice picker stayed open")
-    check.output("xdotool", "windowactivate", "--sync", window)
-    picture(window, out, appearance, "welcome-2-done")
-    check.press(welcome, "settings-welcome-moves-title")
-    check.wait(lambda: check.named(welcome, check.say("settings-welcome-tip-several")), "the other moves did not show")
-    picture(window, out, appearance, "welcome-2-more")
+    check.wait(lambda: check.named(welcome, check.say("welcome-cite-next")), "the citation did not land")
+    capture("welcome-2-done")
+    check.click(welcome, check.say("welcome-cite-next"))
+    check.try_practice(desktop, welcome, "Turing 433")
+    check.key("Return")
+    check.wait(lambda: check.showing(welcome, "433"), "the page did not land")
     check.click(welcome, check.say("onboarding-next"))
-    step(3, "settings-welcome-writing-title")
-    picture(window, out, appearance, "welcome-3")
-    check.press(welcome, "settings-welcome-writing-word")
-    check.wait(lambda: check.named(welcome, check.say("settings-welcome-writing-word-line")), "Welcome did not follow the choice")
-    picture(window, out, appearance, "welcome-3-word")
+    check.welcome_style(welcome)
+    capture("welcome-2-more")
+    check.click(welcome, check.say("welcome-set-up"))
+    check.wait(lambda: check.named(welcome, check.say("welcome-not-now")), "no library choice")
+    capture("welcome-3")
+    found = check.wait(lambda: check.named(welcome, opened.name) or check.named(welcome, opened.stem),
+                       "the invented JabRef library was not found")
+    check.take_way(welcome, check.plain(found.name))
+    check.wait(lambda: check.named(welcome, check.say("onboarding-next")), "the library did not open")
+    capture("welcome-3-word")
     check.click(welcome, check.say("onboarding-next"))
-    step(4, "settings-welcome-settings-title")
-    picture(window, out, appearance, "welcome-4")
+    check.wait(lambda: check.named(welcome, check.say("welcome-ready-title")), "Ready did not appear")
+    capture("welcome-4")
 
 
 def open_format_chooser(frame, query, citation):
@@ -644,6 +649,8 @@ def capture(binary, scenario, appearance, out):
             "missing": [Path(profile) / "Moved library.csljson"],
             "none": [],
         }[scenario.get("library", "ready")]
+        if scenario["id"] == "welcome":
+            _, opened = check.invented_zotero(profile)
         if scenario == PREVIEW_LINK:
             folder = check.ROOT / "fixtures/native-macos"
             params = {"operation": "choose-file", "file": str(folder / "Tidal Notebook.bib")}
@@ -817,7 +824,7 @@ def capture(binary, scenario, appearance, out):
                         if scenario["id"] == "settings-libraries":
                             check_online_grant(settings)
                 if scenario["id"] == "welcome":
-                    capture_welcome(desktop, app.pid, out, appearance)
+                    capture_welcome(desktop, app.pid, out, appearance, opened)
                     return
                 picture(window, out, appearance, scenario["id"])
                 if scenario == HOME_CITED:

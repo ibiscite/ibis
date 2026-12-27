@@ -14,7 +14,7 @@ final class NativeSettingsWindow: NSWindowController, NSWindowDelegate {
 
     init(engine: EngineClient, shortcuts: OpeningShortcuts, loginItem: LoginItem,
          libraries: LibrarySources? = nil,
-         pasteAccess: @escaping () -> Bool = { ibis_native_paste_granted() },
+         pasteAccess: @escaping () -> Bool = { ibis_native_full_paste_granted() },
          reloadLibrary: @escaping () -> Void = {},
          chooseLibrary: @escaping (NSWindow) -> Void = { _ in },
          aiAdditions: AiAdditions? = nil,
@@ -240,6 +240,7 @@ final class SettingsModel: ObservableObject {
     /// The settings file, named even when it cannot be read so it can be repaired.
     @Published private(set) var file: SettingsFile?
     @Published private(set) var pasteGranted = false
+    @Published private(set) var pasteLimited = false
     @Published var pane: SettingsPane
     @Published var query = "" { didSet { if query != oldValue { search() } } }
     @Published private(set) var matches: [SettingsMatch] = []
@@ -265,7 +266,7 @@ final class SettingsModel: ObservableObject {
     var capabilities: SettingsCapabilities { SettingsCapabilities(updates: updates != nil) }
 
     init(engine: EngineClient, libraries: LibrarySources? = nil,
-         pasteAccess: @escaping () -> Bool = { ibis_native_paste_granted() },
+         pasteAccess: @escaping () -> Bool = { ibis_native_full_paste_granted() },
          updates: UpdateStatus? = nil,
          updateFacts: @escaping () -> UpdateFacts? = { nil },
          openFile: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) },
@@ -342,6 +343,7 @@ final class SettingsModel: ObservableObject {
 
     func refreshPasteAccess() {
         pasteGranted = pasteAccess()
+        pasteLimited = !pasteGranted && ibis_native_paste_granted()
         screenGranted = CGPreflightScreenCaptureAccess()
     }
 

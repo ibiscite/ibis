@@ -134,6 +134,7 @@ def first_run(desktop, title, selection):
     invalid = selection.with_name("invalid-library.csv")
     invalid.write_text("title\nInvented reference\n", encoding="utf-8")
     window, _, welcome = launch(desktop, check.say("onboarding-title"))
+    check.welcome_library(welcome)
     choose = "choice-library-file"
     choose_library(desktop, welcome, check.take_way, choose, invalid)
     # The engine appends repair advice to the catalogue sentence.
