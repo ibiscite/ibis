@@ -1863,6 +1863,33 @@ fn replace_copy(picker: &mut Switcher<'_>, state: &PickerState) {
 }
 
 #[test]
+fn a_replaced_copy_does_not_revive_a_removed_work_in_a_key_list() {
+    let rig = Switching::new();
+    let books = rig.file(
+        "books.bib",
+        "@book{vale2024,title={Imaginary lanterns},author={Vale, Mira},year={2024}}
+         @book{fen2023,title={Invented bridges},author={Fen, Tavi},year={2023}}",
+    );
+    let mut picker = rig.picker();
+    picker.choose(&books);
+    in_apa(&mut picker);
+    in_document(&mut picker);
+    let query = "fen2023, vale2024";
+    let removed = crate::picker::tests::add_then_remove(&mut picker.picker.session, &picker.picker.engine, query);
+    assert_eq!(removed.screen.preview.as_ref().unwrap().text, "(Vale, 2024)");
+    replace_copy(&mut picker, &removed);
+
+    let retry = picker.act(PickerIntent::Preview);
+    assert!(retry.query.is_empty());
+    assert_eq!(retry.citation.len(), 1);
+    assert_eq!(titles(&retry), ["Imaginary lanterns"]);
+    assert_eq!(retry.screen.preview.unwrap().text, "(Vale, 2024)");
+    let typed = type_in(&mut picker, query);
+    assert_eq!(typed.citation.len(), 2);
+    assert_eq!(typed.screen.preview.unwrap().text, "(Fen, 2023; Vale, 2024)");
+}
+
+#[test]
 fn a_replaced_copy_keeps_a_screen_page_only_in_memory() {
     for staged in [false, true] {
         let rig = coast_library();

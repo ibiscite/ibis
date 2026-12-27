@@ -950,6 +950,11 @@ impl PickerSession {
         self.entries.clear();
         self.query.clear();
         self.read_query = false;
+        // The results and the removals in typed belong to the same search.
+        // A replaced copy must not propose its pasted list a second time.
+        self.found = None;
+        self.searched = None;
+        self.early = None;
         self.typed.clear();
         self.clear_selection();
         self.keep_order = false;
