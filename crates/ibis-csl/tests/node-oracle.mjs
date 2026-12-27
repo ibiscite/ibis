@@ -19,6 +19,7 @@ const styles = new Map(["apa", "chicago-author-date", "harvard-cite-them-right",
   const row = rows.find((row) => row[0] === canonical);
   return [style, unpack(row[7], row[8], row[9])];
 }));
+globalThis.__ibisApaXml = () => styles.get("apa");
 const english = header.locales.find((locale) => locale[0] === "en-US");
 globalThis.__ibisLocaleXml = () => unpack(english[3], english[4], english[5]);
 const patchCases = ["numeric", "author-date", "label"].map((format) => [format, `<style xmlns="http://purl.org/net/xbiblio/csl"><info><category citation-format='${format}'/></info><macro name="outside"><text variable="citation-number"/></macro><citation><layout><text variable="citation-number"/></layout></citation><bibliography second-field-align='margin'><sort><key variable="citation-number"/></sort><layout><group><text suffix=')' variable='citation-number' prefix='('/><text variable="title"/><text variable="citation-number"></text></group></layout></bibliography></style>`]);
@@ -41,6 +42,61 @@ try {
     assert.equal(bibliography.children[0].children[0].attrs.variable, "citation-number");
   }
 } finally { CSL.Engine = Engine; }
+// A different rules id runs the same XML in separate passes. Compare the
+// entire answer, including order, spans, coverage, layout and refusals.
+const makeBibliography = CSL.Engine.prototype.makeBibliography;
+const englishXml = __ibisLocaleXml;
+try {
+  globalThis.__ibisLocaleXml = (tag) => {
+    const row = header.locales.find(([name]) => name === tag);
+    return row ? unpack(row[3], row[4], row[5]) : null;
+  };
+  let walks;
+  CSL.Engine.prototype.makeBibliography = function (...args) {
+    walks++;
+    return makeBibliography.apply(this, args);
+  };
+  const apa = styles.get("apa");
+  const author = [{ family: "Işık", given: "Rui" }, { family: "Vega", given: "Zoë" }, { literal: "A & B" }];
+  const book = { type: "book", author, issued: { "date-parts": [[2026]] } };
+  const items = [
+    { ...book, id: "1", title: "Wind", URL: "https://example.org/?a=1&b=2", "ibis-rich-text": {
+      title: [{ text: "Wind ((a)) {{b}} \\ <x> & " }, { markup: "<i>" }, { markup: "<b>" },
+        { text: "“海” ² 🌊" }, { markup: "</b>" }, { markup: "</i>" }],
+    } },
+    { ...book, id: "2", title: "Air", DOI: "10.1234/air?x&y", language: "fr" },
+  ];
+  const cites = [{ id: "1" }, { id: "2" }, { id: "1" }];
+  const compare = (expectedWalks, changes = {}, rtf = true, xml = apa) => {
+    const run = (style) => __ibisFormat({
+      style, items, cites, bibliography: true, keep_order: false, numeric: false,
+      sentence_titles: true, locale: null, ...changes,
+    }, xml, rtf);
+    walks = 0;
+    const actual = run("apa");
+    assert.equal(walks, expectedWalks);
+    assert.equal(actual, run("separate"));
+    return JSON.parse(actual);
+  };
+  const copied = compare(1);
+  assert.equal(copied.status, "rendered");
+  assert.deepEqual(copied.coverage, [0, 1, 2]);
+  assert.match(copied.html, /<a href=/);
+  assert.match(copied.rtf, /\\par/);
+  const list = compare(1, { locale: "fr-FR", keep_order: true }, false);
+  assert.equal(list.status, "rendered");
+  assert.equal(list.rtf, undefined);
+  assert.equal(compare(1, { cites: [{ id: "1" }] }).status, "refused");
+  assert.equal(compare(1, { items: items.slice(0, 1) }).status, "refused");
+  // A late numeric range discards any earlier entries already serialized.
+  const article = { ...items[0], type: "article-journal", "container-title": "Journal", page: "1-9" };
+  assert.equal(compare(3, { items: [article, items[1]] }).status, "rendered");
+  // The id alone cannot opt a local style into reuse.
+  assert.equal(compare(3, {}, true, apa.replace('line-spacing="2"', 'line-spacing="3"')).layout.line_spacing, 3);
+} finally {
+  CSL.Engine.prototype.makeBibliography = makeBibliography;
+  globalThis.__ibisLocaleXml = englishXml;
+}
 // CSL inline strings use the same documented whitespace contract before either
 // processor. Keep this independent regex oracle separate from Rust's traversal.
 const requests = JSON.parse(fs.readFileSync(0, "utf8"), (_, value) => typeof value === "string" ? value.normalize("NFC").replace(/[\r\n\u0085\u2028\u2029]+/gu, " ").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u0084\u0086-\u009f]/gu, " ") : value);
