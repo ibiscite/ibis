@@ -59,3 +59,31 @@ row.ibis-receipt { background-color: color-mix(in srgb, var(--success-bg-color) 
   color: @accent_bg_color;
   outline: 1px solid alpha(currentColor, 0.18);
 }
+
+/* A practice document uses the system's paper and the application's type. */
+.ibis-document-bar {
+  background-color: color-mix(in srgb, currentColor 5%, transparent);
+  border-radius: var(--ibis-radius-card) var(--ibis-radius-card) 0 0;
+  padding: var(--ibis-gap-group) var(--ibis-gap-section);
+  font-weight: 600;
+}
+.ibis-document { padding: var(--ibis-gap-page); }
+.ibis-welcome-sentence { font-size: 1.35em; }
+.ibis-paper-line {
+  min-height: var(--ibis-gap-tight);
+  border-radius: var(--ibis-radius-small);
+  background-color: color-mix(in srgb, currentColor 9%, transparent);
+}
+.ibis-welcome-bar { padding: var(--ibis-gap-group); }
+.ibis-writing-place:focus {
+  color: var(--accent-color);
+  background-color: color-mix(in srgb, var(--accent-bg-color) 12%, transparent);
+}
+.ibis-welcome-compact .ibis-document-bar { padding: var(--ibis-gap-related) var(--ibis-gap-group); }
+.ibis-welcome-compact .ibis-document { padding: var(--ibis-gap-group); }
+.ibis-welcome-compact .ibis-welcome-sentence { font-size: 1.1em; }
+.ibis-welcome-compact .ibis-welcome-bar { padding: var(--ibis-gap-related); }
+.ibis-welcome-compact .ibis-writing-place {
+  min-height: var(--ibis-target);
+  padding: 0 var(--ibis-gap-related);
+}

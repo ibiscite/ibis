@@ -277,6 +277,57 @@ fn turning_tips_off_keeps_the_empty_picker_quiet() {
 }
 
 #[test]
+fn only_skipping_practice_teaches_the_keys_for_three_summons() {
+    for (practiced, tips) in [
+        (Some(false), true),
+        (Some(true), true),
+        (None, true),
+        (Some(false), false),
+    ] {
+        let rig = Switching::new();
+        coast(&rig, json!({"show_tips": tips}));
+        if let Some(practiced) = practiced {
+            rig.picker().call(
+                ShellMethod::SettingsChange,
+                json!({
+                    "operation": "finish-welcome", "place": "word", "practiced": practiced
+                }),
+            );
+        }
+        for opening in 1..=4 {
+            let mut picker = rig.picker();
+            let state = picker.open(false).1.state;
+            let teaches = practiced == Some(false) && tips && opening <= 3;
+            let hint = state.screen.empty_search_hint;
+            assert_eq!(
+                hint.is_some(),
+                teaches,
+                "practice {practiced:?}, tips {tips}, opening {opening}"
+            );
+            if let Some(hint) = hint {
+                assert!(hint.contains(if cfg!(target_os = "macos") {
+                    "Shift+Return"
+                } else {
+                    "Shift+Enter"
+                }));
+                assert!(state.screen.notice.is_none());
+                let resumed = picker.open_with(json!({"language":"en-US","resume":true,"summoned":false}));
+                assert_eq!(resumed.1.state.screen.empty_search_hint, Some(hint));
+                // An explicit reload takes the notice slot without counting as a new summon.
+                let reloaded = picker.open(true).1.state.screen;
+                assert!(
+                    reloaded
+                        .notice
+                        .is_some_and(|notice| notice.text.starts_with("Reloaded "))
+                );
+                assert!(reloaded.empty_search_hint.is_none());
+                assert!(type_in(&mut picker, "Vale").screen.empty_search_hint.is_none());
+            }
+        }
+    }
+}
+
+#[test]
 fn waiting_additions_reach_a_separate_picker_before_the_daily_tip() {
     use ibis_core::contract::system_actions::{AiAdditionDecision, SystemReferenceChange};
 

@@ -80,6 +80,14 @@ final class PickerOpeningTests: XCTestCase {
         XCTAssertNil(UpdateRelaunch.lastGrantCheck(defaults: defaults)?.before)
     }
 
+    func testAnOlderPerAppGrantIsComparedWithTheSameScopeAfterUpdating() throws {
+        let defaults = MemoryPreferences()
+        let now = Date()
+        defaults.set(["previousBuild": "1", "date": now, "granted": true], forKey: UpdateRelaunch.markerKey)
+        let check = try XCTUnwrap(UpdateRelaunch.consume(defaults: defaults, build: "2", now: now, granted: true))
+        XCTAssertFalse(check.lost)
+    }
+
     func testFailedOrExpiredUpdateDoesNotHidePicker() throws {
         let defaults = MemoryPreferences()
         let now = Date()

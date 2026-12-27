@@ -19,6 +19,15 @@ extension SettingsDeclaration {
         let words = text(id)
         return value.map { words.replacingOccurrences(of: "{IBIS_VALUE}", with: $0) } ?? words
     }
+
+    /// The words on either side of the value, for a value drawn as more than text.
+    static func parts(_ words: String) -> (before: String, after: String) {
+        guard let value = words.range(of: "{IBIS_VALUE}") else { return (words, "") }
+        // Fluent's isolates belong to the value, not the separate labels.
+        let before = words[..<value.lowerBound].trimmingCharacters(in: CharacterSet(charactersIn: "\u{2068}"))
+        let after = words[value.upperBound...].trimmingCharacters(in: CharacterSet(charactersIn: "\u{2069}"))
+        return (before, after)
+    }
 }
 
 /// The features of this build. The engine already leaves out rows the Mac does not have.

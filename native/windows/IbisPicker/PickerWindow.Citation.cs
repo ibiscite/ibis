@@ -148,7 +148,7 @@ public sealed partial class PickerWindow
             AppendDisplayRuns(inlines, node.Content, singleLine);
     }
 
-    private static void AppendDisplayRuns(InlineCollection inlines, IEnumerable<DisplayRun> parts, bool singleLine)
+    internal static void AppendDisplayRuns(InlineCollection inlines, IEnumerable<DisplayRun> parts, bool singleLine)
     {
         foreach (var part in parts)
         {

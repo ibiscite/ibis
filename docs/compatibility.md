@@ -76,15 +76,17 @@ Operating-system signing and updater signatures are separate; see
   confirm with your password or Touch ID, then click **Open** when macOS asks
   once more
   ([code signing](code-signing.md), [first run](first-run.md)).
-  Open Ibis from Applications after copying it off the disk image. To allow
-  pasting, turn on that copy in **Accessibility**. If it is missing, press
-  **+** below the list and choose Ibis in Applications. If Ibis is already on, select it
-  in the list, click the minus button (−), then add it again. Until the
-  grant is visible, Ibis copies citations for Command-V. If macOS turns off
-  the grant during an update, Ibis shows its permission alert after the
-  restart, but only when the build it updated from had recorded the grant as
-  on. If pasting stops after an update, turn Ibis on again in
-  Accessibility.
+  Open Ibis from Applications after copying it off the disk image.
+  Automatic paste is on by default. Turn it off during setup to copy only.
+  If you leave it on, Ibis asks macOS for access when you finish setup.
+  You can decline and paste manually with Command-V.
+
+  To review access, open **System Settings → Privacy & Security**. On macOS
+  27.3 or later, check **System & App Protection Override** for Ibis.
+  [Apple explains the scope of access](https://support.apple.com/en-us/149699)
+  and how to choose specific apps when that option is available. On older
+  systems, check **Accessibility** for the copy in Applications. If pasting
+  stops after an update, check that the writing app is still allowed.
 
 ### Bind a system shortcut
 

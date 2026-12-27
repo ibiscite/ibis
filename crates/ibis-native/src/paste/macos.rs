@@ -46,6 +46,7 @@ pub trait Host: Clone + Send + Sync + 'static {
 
 pub(super) mod diagnostics;
 mod focus;
+pub use focus::captured_accessibility;
 pub(crate) use focus::captured_window;
 #[allow(unsafe_code)]
 mod safety;
@@ -65,6 +66,12 @@ pub(super) fn observe_write_stamp() -> (super::SafetyStamp, Option<diagnostics::
     (stamp, trace.snapshot())
 }
 
+/// The passive, unscoped status used across updates and by the menu.
+pub fn any_accessibility_grant() -> bool {
+    focus::any_access()
+}
+
+/// Full access for setup and Settings. A single destination can be allowed separately.
 pub fn accessibility_granted() -> bool {
     focus::trusted()
 }
@@ -115,10 +122,17 @@ pub fn active_app_identity(expected_pid: i32) -> Option<String> {
 
 /// Prove the original document and input surface without reading text.
 pub fn opening_focus(expected_pid: i32) -> Option<u32> {
-    if !CGPreflightPostEventAccess() || active_application()?.processIdentifier() != expected_pid {
+    if !CGPreflightPostEventAccess() {
         return None;
     }
-    focus::capture(expected_pid, None, None).ok().map(|(token, _, _)| token)
+    let app = active_application()?;
+    if app.processIdentifier() != expected_pid {
+        return None;
+    }
+    let id = app.bundleIdentifier().map(|id| id.to_string());
+    focus::capture(expected_pid, id.as_deref(), None, None)
+        .ok()
+        .map(|(token, _, _)| token)
 }
 
 /// Capture only a globally verified window owned by the active target. Ibis in
@@ -159,7 +173,7 @@ pub fn frontmost_for(host: &impl Host, expected: Option<(i32, u32)>) -> Option<F
             .is_some_and(|front| front.pid != own && manual_accessibility_allowed(host, front));
     // Reading follows paste policy too: copy-only, refused and unapproved apps
     // are never asked for text, and paste off turns the whole feature off.
-    capture_front(active, own, own_window_key, |pid| {
+    capture_front(active, own, own_window_key, |front| {
         let trace = diagnostics::Trace::new(None);
         // A grant acquired later cannot authorize this earlier presentation.
         let result = trace.with(|| {
@@ -168,7 +182,8 @@ pub fn frontmost_for(host: &impl Host, expected: Option<(i32, u32)>) -> Option<F
                 return Err(CopyReason::NoPermission);
             }
             focus::capture(
-                pid,
+                front.pid,
+                front.id.as_deref(),
                 process.filter(|_| activation_allowed),
                 expected.map(|(_, token)| token),
             )
@@ -218,7 +233,7 @@ pub(super) fn capture_front(
     active: Option<Front>,
     own: i32,
     own_window_key: bool,
-    capture_window: impl FnOnce(i32) -> Result<(u32, Selection, Option<SelectedText>), CopyReason>,
+    capture_window: impl FnOnce(&Front) -> Result<(u32, Selection, Option<SelectedText>), CopyReason>,
 ) -> Option<Front> {
     if own_window_key {
         // Ibis is itself nonactivating: NSWorkspace can still name the prior
@@ -231,7 +246,7 @@ pub(super) fn capture_front(
     }
     let mut front = active?;
     if front.pid != own {
-        match capture_window(front.pid) {
+        match capture_window(&front) {
             Ok((window, selection, search)) => {
                 front.window = Some(window);
                 front.focus_failure = None;
@@ -536,11 +551,11 @@ impl<H: Host> PostDesk for Ready<'_, H> {
 
     fn selection_unchanged(&self, selection: &Selection) -> Result<(), CopyReason> {
         diagnostics::stage("selection");
-        focus::selection_unchanged(self.request.pid, selection, self.request.deadline)
+        focus::selection_unchanged(self.request.pid, self.request.window, selection, self.request.deadline)
     }
 
     fn refused(&self, reason: CopyReason) -> CopyReason {
-        focus::refused(self.request.pid, reason)
+        focus::refused(self.request.pid, self.request.window, reason)
     }
 
     fn change_count(&self) -> Option<i64> {

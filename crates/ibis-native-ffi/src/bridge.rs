@@ -569,6 +569,12 @@ fn paste_receipt(token: u32, context: *mut std::ffi::c_void, peer_open: Option<P
 // SAFETY: This unique symbol performs a passive grant check on the main thread.
 #[unsafe(no_mangle)]
 extern "C" fn ibis_native_paste_granted() -> bool {
+    MainThreadMarker::new().is_some() && macos::any_accessibility_grant() && CGPreflightPostEventAccess()
+}
+
+// SAFETY: This unique symbol performs a passive grant check on the main thread.
+#[unsafe(no_mangle)]
+extern "C" fn ibis_native_full_paste_granted() -> bool {
     MainThreadMarker::new().is_some() && macos::accessibility_granted() && CGPreflightPostEventAccess()
 }
 
@@ -613,13 +619,26 @@ fn paste_decision(
 extern "C" fn ibis_native_paste_decision(expected_pid: i32, enabled: bool) -> IbisDelivery {
     let permission = PastePermission {
         enabled,
-        granted: enabled && ibis_native_paste_granted(),
+        granted: enabled && MainThreadMarker::new().is_some() && CGPreflightPostEventAccess(),
         app: None,
     };
     let secure_input = macos::secure_input_enabled();
-    TARGET
-        .with_captured(|captured| paste_decision(captured, expected_pid, permission, secure_input))
-        .unwrap_or(IbisDelivery::PasteUnavailable)
+    // Never hold the capture lock over a system call. A newer window retires
+    // this token, so it cannot supply a grant for the old destination.
+    let Some((decision, window)) = TARGET.with_captured(|captured| {
+        (
+            paste_decision(captured, expected_pid, permission, secure_input),
+            captured.and_then(|capture| capture.window),
+        )
+    }) else {
+        return IbisDelivery::PasteUnavailable;
+    };
+    if decision == IbisDelivery::Pasted
+        && let Err(reason) = macos::captured_accessibility(window)
+    {
+        return reason.into();
+    }
+    decision
 }
 
 // SAFETY: This unique symbol can only request the app's own paste grants.

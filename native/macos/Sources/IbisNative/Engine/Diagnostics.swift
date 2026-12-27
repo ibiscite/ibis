@@ -99,7 +99,7 @@ enum Diagnostics {
                           deliveries: nil,
                           lastConnectionError: nil,
                           osVersion: osVersion,
-                          pastePermission: PermissionHelper.shared.isGranted,
+                          pastePermission: ibis_native_paste_granted(),
                           secureInput: PermissionHelper.shared.secureInputEnabled,
                           shortcutRegistered: shortcutRegistered,
                           system: .macos,
