@@ -66,6 +66,11 @@ pub(super) fn observe_write_stamp() -> (super::SafetyStamp, Option<diagnostics::
     (stamp, trace.snapshot())
 }
 
+/// The passive, unscoped status used across updates and by the menu.
+pub fn any_accessibility_grant() -> bool {
+    focus::any_access()
+}
+
 /// Full access for setup and Settings. A single destination can be allowed separately.
 pub fn accessibility_granted() -> bool {
     focus::trusted()

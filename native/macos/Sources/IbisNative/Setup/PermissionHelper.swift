@@ -14,7 +14,7 @@ final class PermissionHelper {
     private(set) var isShowing = false
 
     init(defaults: PreferenceStore = OwnPreferences.store,
-         granted: @escaping () -> Bool = { ibis_native_paste_granted() },
+         granted: @escaping () -> Bool = { ibis_native_full_paste_granted() },
          requestAccess: @escaping () -> Void = { ibis_native_request_paste_access() }) {
         self.defaults = defaults
         self.grantCheck = granted

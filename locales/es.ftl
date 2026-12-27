@@ -2003,6 +2003,7 @@ picker-native-settings-read-failed = Ibis no pudo leer tus ajustes.
 picker-native-settings-replace-library = Reemplazar biblioteca…
 picker-native-settings-paste-ready = Permitido
 picker-native-settings-paste-access-needed = Sin permiso · Ibis copia la cita
+picker-native-settings-paste-limited = Solo en las apps seleccionadas · En las demás, Ibis copia la cita
 picker-native-library-loading = Abriendo { $name }…
 picker-native-library-loading-hint = Una biblioteca grande puede tardar un minuto en abrirse por primera vez.
 picker-native-library-missing = No se encuentra { $name }

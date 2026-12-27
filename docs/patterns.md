@@ -125,9 +125,11 @@ essential lives only in a tooltip.
   prompts (Accessibility, Screen Recording, Automation, file access) are asked
   for at the moment a feature needs them, with one line on why, one button that
   opens the right place, and Ibis carrying on by itself once it is granted.
-  Welcome asks for nothing: its practice citation lands in Welcome itself. On a
-  denial or a cancelled portal, keep the citation and offer Copy; resume a
-  waiting paste only after checking the destination again.
+  Practice stays inside Welcome. On Mac, Ready explains automatic paste
+  and offers Copy Only. Request access once after saving first-run setup
+  with automatic paste enabled. Replay never requests it. On denial or a
+  cancelled portal, keep the citation and offer Copy. Resume a waiting paste
+  only after checking the destination again.
 - **Undo beats confirm.** Anything reversible happens at once with Undo. A
   confirmation is only for what can't be reversed or touches another person's
   file, and its buttons say the verb ("Apply 2 Changes", "Delete Library"),

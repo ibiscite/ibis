@@ -692,7 +692,10 @@ struct SettingsRowView: View {
     private func statusState(_ states: [SettingsStatusState]) -> SettingsStatusState? {
         let id: String? = switch row.binding {
         case .native(.pasteAccess):
-            model.saved?.preferences.paste != true ? "copying" : model.pasteGranted ? "allowed" : "needed"
+            if model.saved?.preferences.paste != true { "copying" }
+            else if model.pasteGranted { "allowed" }
+            else if model.pasteLimited { "limited" }
+            else { "needed" }
         case .native(.screenReading): model.screenGranted ? "allowed" : "needed"
         default: nil
         }

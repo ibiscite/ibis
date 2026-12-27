@@ -264,27 +264,35 @@ pub enum Action {
     RemoveIbis,
 }
 
-/// The paste permission as the shell finds it: allowed, needed, or not asked because Ibis copies.
-const PASTE_ACCESS: &[StatusState] = &[
-    StatusState {
-        id: "allowed",
-        text: "picker-native-settings-paste-ready",
-        action: None,
-    },
-    StatusState {
-        id: "needed",
-        text: "picker-native-settings-paste-access-needed",
-        action: Some(StatusAction {
-            id: StatusEffect::AllowPaste,
-            label: "general-paste-open",
-        }),
-    },
-    StatusState {
-        id: "copying",
-        text: "picker-native-paste-copy-mode",
-        // The paste switch is immediately above this status on Citing.
-        action: None,
-    },
+/// Access as reported by the shell. Only macOS can allow selected apps.
+const PASTE_ALLOWED: StatusState = StatusState {
+    id: "allowed",
+    text: "picker-native-settings-paste-ready",
+    action: None,
+};
+const PASTE_NEEDED: StatusState = status(
+    "needed",
+    "picker-native-settings-paste-access-needed",
+    StatusEffect::AllowPaste,
+    "general-paste-open",
+);
+const PASTE_COPYING: StatusState = StatusState {
+    id: "copying",
+    text: "picker-native-paste-copy-mode",
+    // The paste switch is immediately above this status on Citing.
+    action: None,
+};
+const PASTE_ACCESS: &[StatusState] = &[PASTE_ALLOWED, PASTE_NEEDED, PASTE_COPYING];
+const MAC_PASTE_ACCESS: &[StatusState] = &[
+    PASTE_ALLOWED,
+    PASTE_NEEDED,
+    PASTE_COPYING,
+    status(
+        "limited",
+        "picker-native-settings-paste-limited",
+        StatusEffect::AllowPaste,
+        "general-paste-open",
+    ),
 ];
 
 const CHECK_NOW: StatusAction = StatusAction {
@@ -507,7 +515,13 @@ fn paste_access_row(platform: Platform) -> Row {
             RowId::PasteAccess,
             "picker-native-settings-paste-access",
             "settings-paste-access-line",
-            Control::Status { states: PASTE_ACCESS },
+            Control::Status {
+                states: if matches!(platform, Platform::MacOS) {
+                    MAC_PASTE_ACCESS
+                } else {
+                    PASTE_ACCESS
+                },
+            },
             Binding::Native {
                 key: Native::PasteAccess,
             },
@@ -2743,7 +2757,11 @@ mod tests {
                 .filter(|state| state.action.is_some())
                 .map(|state| state.id)
                 .collect();
-            assert_eq!(buttons, ["needed"]);
+            if matches!(platform, Platform::MacOS) {
+                assert_eq!(buttons, ["needed", "limited"]);
+            } else {
+                assert_eq!(buttons, ["needed"]);
+            }
         }
         match platform {
             Platform::MacOS => {

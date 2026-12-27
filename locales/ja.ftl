@@ -1944,6 +1944,7 @@ picker-native-settings-read-failed = Ibisの設定を読み込めませんでし
 picker-native-settings-replace-library = ライブラリを変更…
 picker-native-settings-paste-ready = 許可済み
 picker-native-settings-paste-access-needed = 未許可 · Ibisはコピーします
+picker-native-settings-paste-limited = 選択したアプリのみ。ほかのアプリではコピーします
 picker-native-library-loading = { $name }を開いています…
 picker-native-library-loading-hint = 大きなライブラリは、初回に開くまで1分ほどかかることがあります。
 picker-native-library-missing = { $name } が見つかりません

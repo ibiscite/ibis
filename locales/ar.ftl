@@ -743,6 +743,7 @@ picker-native-settings-read-failed = تعذّر على Ibis قراءة إعدا�
 picker-native-settings-replace-library = استبدل المكتبة…
 picker-native-settings-paste-ready = مسموح
 picker-native-settings-paste-access-needed = غير مسموح · ينسخ Ibis بدلًا من ذلك
+picker-native-settings-paste-limited = التطبيقات المحددة فقط · ينسخ Ibis في غيرها
 picker-native-library-loading = يُفتح { $name }…
 picker-native-library-loading-hint = قد تستغرق المكتبة الكبيرة دقيقة لتُفتح أول مرة.
 picker-native-library-missing = تعذّر العثور على { $name }

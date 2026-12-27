@@ -5,6 +5,14 @@ import XCTest
 
 final class WelcomeTests: XCTestCase {
     @MainActor
+    func testReadyExplainsThePasteChoiceBeforeRequestingAccess() throws {
+        let rows = SettingsDeclaration.onboarding.ready
+        let toggle = try XCTUnwrap(rows.first { $0.id == .paste })
+        XCTAssertEqual(toggle.helpLine, "welcome-paste-permission")
+        XCTAssertFalse(rows.contains { $0.id == .pasteAccess })
+    }
+
+    @MainActor
     func testWelcomePracticeCompletesInsideIbis() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()

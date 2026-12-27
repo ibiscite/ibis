@@ -108,6 +108,12 @@ impl Check {
     }
 }
 
+/// Only for comparing grants across updates and displaying access. Never
+/// authorizes a specific window or substitutes for a full-access check.
+pub(in crate::paste::macos) fn any_access() -> bool {
+    Check::Legacy.granted()
+}
+
 pub(in crate::paste::macos) fn trusted() -> bool {
     SCOPE
         .with(|scope| scope.all_apps(None))

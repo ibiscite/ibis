@@ -507,7 +507,7 @@ mod native;
 pub use native::captured_accessibility;
 pub(crate) use native::captured_window;
 
-pub(super) use native::{capture, current, refused, request_trust, selection_unchanged, trusted};
+pub(super) use native::{any_access, capture, current, refused, request_trust, selection_unchanged, trusted};
 
 #[cfg(test)]
 mod tests {

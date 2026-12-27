@@ -291,7 +291,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private lazy var statusMenu = StatusItemMenu(snapshot: { [unowned self] in
         .init(shortcut: shortcuts.active, shortcutIssue: shortcuts.registrationIssue, secureInput: PermissionHelper.shared.secureInputEnabled,
               library: menuState.library, paste: menuState.paste,
-              pasteGranted: PermissionHelper.shared.isGranted, aiPaused: menuState.aiPaused,
+              pasteGranted: ibis_native_paste_granted(), aiPaused: menuState.aiPaused,
               aiConnected: connectedAssistant, monochrome: menuState.monochrome, lastAiRequest: lastAiRequest,
               pdfIndexStatus: pdfIndexStatus, recent: menuState.recent, newerSettings: menuState.newerSettings)
     }, updateEntry: { [weak self] in

@@ -23,7 +23,7 @@ use super::{
 
 mod trust;
 use trust::Check;
-pub(in crate::paste::macos) use trust::{request_trust, trusted};
+pub(in crate::paste::macos) use trust::{any_access, request_trust, trusted};
 
 // SAFETY: AXUIElement.h declares AXError=int32_t and pid_t=int.
 // AXUIElementRef/CFTypeRef/CFStringRef are opaque CF pointers. Copy/Create

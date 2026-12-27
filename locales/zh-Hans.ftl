@@ -659,6 +659,7 @@ picker-native-settings-read-failed = Ibis 无法读取你的设置。
 picker-native-settings-replace-library = 替换文献库…
 picker-native-settings-paste-ready = 已允许
 picker-native-settings-paste-access-needed = 未允许 · Ibis 改为拷贝
+picker-native-settings-paste-limited = 仅限所选 App · 在其他 App 中，Ibis 会拷贝引文
 picker-native-library-loading = 正在打开 { $name }…
 picker-native-library-loading-hint = 大型文献库首次打开可能需要一分钟。
 picker-native-library-missing = 找不到 { $name }

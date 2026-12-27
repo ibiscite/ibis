@@ -569,6 +569,12 @@ fn paste_receipt(token: u32, context: *mut std::ffi::c_void, peer_open: Option<P
 // SAFETY: This unique symbol performs a passive grant check on the main thread.
 #[unsafe(no_mangle)]
 extern "C" fn ibis_native_paste_granted() -> bool {
+    MainThreadMarker::new().is_some() && macos::any_accessibility_grant() && CGPreflightPostEventAccess()
+}
+
+// SAFETY: This unique symbol performs a passive grant check on the main thread.
+#[unsafe(no_mangle)]
+extern "C" fn ibis_native_full_paste_granted() -> bool {
     MainThreadMarker::new().is_some() && macos::accessibility_granted() && CGPreflightPostEventAccess()
 }
 
