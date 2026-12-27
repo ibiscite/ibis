@@ -1190,6 +1190,12 @@ on guardField(argv, fieldNo)
     if (count of fields of result range of f) is not 0 or (count of fields of field code of f) is not 0 then error number -128
     -- A mixed or unreadable attribute cannot establish a plain result.
     set p to properties of font object of result range of f
+    -- Word reports mixed faces as an empty name and mixed sizes or
+    -- colours as missing values. Replacing the result would flatten them.
+    if (class of (name of p)) is not text or (name of p) is "" then error number -128
+    if (class of (font size of p)) is not real or (font size of p) is less than or equal to 0 then error number -128
+    -- In the properties record Word calls automatic font colour “no highlight”.
+    if (color index of p) is not no highlight then error number -128
     if (underline of p) is not underline none or (highlight color index of result range of f) is not no highlight then error number -128
     set styleFlags to {italic of p, bold of p, small caps of p, superscript of p, subscript of p, hidden of p, strike through of p, double strike through of p, all caps of p}
     repeat with markValue in styleFlags
@@ -2330,7 +2336,17 @@ end run"#;
         ] {
             assert!(!source.contains(forbidden), "{forbidden}");
         }
-        for property in ["italic", "bold", "small caps", "superscript", "subscript", "underline"] {
+        for property in [
+            "name",
+            "font size",
+            "color index",
+            "italic",
+            "bold",
+            "small caps",
+            "superscript",
+            "subscript",
+            "underline",
+        ] {
             assert!(RESTORE_GUARDS.contains(&format!("{property} of p")));
         }
         // Compile the actual entry point, without sending an event to Word.
