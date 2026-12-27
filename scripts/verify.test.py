@@ -40,6 +40,27 @@ class Selection(unittest.TestCase):
         self.assertIn(verify.LISTS, verify.tests(["native/macos/Sources/IbisNative/App.swift"], quick=True))
         self.assertIsNone(verify.tests(["GUIDE.md"], quick=False))
 
+    def test_lists_alone_build_libraries_and_the_engine_integration_tests(self):
+        for path, quick in (("native/linux/src/main.rs", False), ("docs/guide.md", True),
+                            ("fixtures/changes.json", True), ("Cargo.lock", True)):
+            with self.subTest(path=path, quick=quick):
+                _, steps, _ = verify.plan([path], "linux", quick)
+                command = dict(steps)["tests"]
+                self.assertIn("--workspace", command)
+                self.assertIn("--lib", command)
+                self.assertEqual(command[command.index("--test") + 1], "engine")
+                self.assertEqual(command[-2:], ["-E", verify.LISTS])
+
+    def test_lists_with_other_tests_keep_all_workspace_targets(self):
+        for path, quick in (("plugins/word/session.mjs", True), ("crates/ibis-cli/tests/daemon.rs", True),
+                            ("fixtures/changes.json", False), ("locales/en-US.ftl", False)):
+            with self.subTest(path=path, quick=quick):
+                _, steps, _ = verify.plan([path], "linux", quick)
+                command = dict(steps)["tests"]
+                self.assertIn("--workspace", command)
+                self.assertNotIn("--lib", command)
+                self.assertNotIn("--test", command)
+
     def test_every_area_still_exists(self):
         """A renamed folder would leave its slow tests out for good."""
         for name, (_, places) in verify.AREAS.items():
