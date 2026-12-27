@@ -224,7 +224,11 @@ pub fn cross_reference(key: &str) -> bool {
     })
 }
 
-fn push_unread(out: &mut Vec<String>, raw: &str, latex: bool) {
+fn push_unread(out: &mut Manuscript, raw: Option<&str>, latex: bool) {
+    let Some(raw) = raw else {
+        out.unresolved_includes = true;
+        return;
+    };
     let path = raw.trim();
     if path.is_empty()
         || path.len() > 1024
@@ -235,10 +239,11 @@ fn push_unread(out: &mut Vec<String>, raw: &str, latex: bool) {
             .windows(2)
             .any(|pair| matches!(pair, [b'#', b'1'..=b'9']))
     {
+        out.unresolved_includes = true;
         return;
     }
-    if !out.iter().any(|existing| existing == path) {
-        out.push(path.to_owned());
+    if !out.unread_files.iter().any(|existing| existing == path) {
+        out.unread_files.push(path.to_owned());
     }
 }
 
@@ -487,7 +492,7 @@ fn markdown(
 ) {
     // Pandoc citations never cross a paragraph, so a damaged one stops only its own.
     for (start, block) in paragraphs(text) {
-        quarto_includes(block, &mut out.unread_files);
+        quarto_includes(block, out);
         for found in marker::read(block, work) {
             match found {
                 Found::Marker(mut found) => {
@@ -526,7 +531,7 @@ fn markdown(
 }
 
 /// Quarto include shortcodes (`{{< include path >}}`) inside a masked paragraph.
-fn quarto_includes(block: &str, out: &mut Vec<String>) {
+fn quarto_includes(block: &str, out: &mut Manuscript) {
     let mut at = 0;
     while let Some(offset) = block[at..].find("{{<") {
         let from = at + offset;
@@ -550,9 +555,7 @@ fn quarto_includes(block: &str, out: &mut Vec<String>) {
             } else {
                 arg.split_whitespace().next()
             };
-            if let Some(path) = path {
-                push_unread(out, path, false);
-            }
+            push_unread(out, path, false);
         }
         at = body_start + close + 3;
     }
@@ -843,6 +846,20 @@ fn latex(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Man
         let name = &text[start + 1..start + 1 + name_len];
         let multi = TEX_MULTI.contains(&name);
         let volume = TEX_VOLUME.contains(&name);
+        // These commands can change the search directory or execute another file.
+        if matches!(
+            name,
+            "import"
+                | "subimport"
+                | "includefrom"
+                | "subincludefrom"
+                | "inputfrom"
+                | "subinputfrom"
+                | "InputIfFileExists"
+                | "subfileinclude"
+        ) {
+            out.unresolved_includes = true;
+        }
         let include = TEX_INCLUDE.contains(&name);
         if name_len == 0 || !(multi || volume || include || TEX_SINGLE.contains(&name)) {
             at = start + 1 + name_len.max(1).min(text.len() - start - 1);
@@ -877,9 +894,7 @@ fn latex(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Man
             if work.check().is_err() {
                 return;
             }
-            if let Some(path) = path {
-                push_unread(&mut out.unread_files, path, true);
-            }
+            push_unread(out, path, true);
             at = text.len() - rest.len();
             continue;
         }
@@ -1014,6 +1029,7 @@ const TYPST_LINE: [&str; 5] = ["let", "set", "show", "import", "include"];
 struct Typst {
     masked: String,
     code: Vec<Range<usize>>,
+    unresolved_includes: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1052,6 +1068,7 @@ fn lex_typst(text: &str, work: &mut Work<'_>) -> Option<Typst> {
     let mut bytes = text.as_bytes().to_vec();
     let mut code = Vec::new();
     let mut code_from: Option<usize> = None;
+    let mut unresolved_includes = false;
     let mut stack: Vec<Mode> = Vec::new();
     let in_code = |stack: &[Mode]| matches!(stack.last(), Some(Mode::Code { .. }));
     let mut at = 0;
@@ -1122,6 +1139,13 @@ fn lex_typst(text: &str, work: &mut Work<'_>) -> Option<Typst> {
         }
         let mut next = at + c.len_utf8();
         match (stack.last().copied(), c) {
+            (Some(Mode::Code { .. }), 'i') if !text[..at].ends_with(label_char) => {
+                // Code can compute paths. Do not treat keywords in strings or comments as inputs.
+                unresolved_includes |= ["include", "import"].iter().any(|word| {
+                    rest.strip_prefix(word)
+                        .is_some_and(|tail| !tail.starts_with(label_char))
+                });
+            }
             (Some(Mode::Code { .. }), '"') => {
                 // A string, to its unescaped closing quote.
                 let mut j = at + 1;
@@ -1174,9 +1198,11 @@ fn lex_typst(text: &str, work: &mut Work<'_>) -> Option<Typst> {
                     .find(|d: char| !(d.is_alphanumeric() || d == '_' || d == '-' || d == '.'))
                     .unwrap_or(text.len() - next);
                 let name = &text[next..next + name_len];
+                unresolved_includes |= name == "import";
                 if TYPST_LINE.contains(&name) {
                     stack.push(Mode::Code { parens: 0, line: true });
-                } else if name_len > 0 && text[next + name_len..].starts_with('(') {
+                } else if text[next + name_len..].starts_with('(') || (name.is_empty() && text[next..].starts_with('{'))
+                {
                     stack.push(Mode::Code { parens: 0, line: false });
                 }
                 next += name_len;
@@ -1206,6 +1232,7 @@ fn lex_typst(text: &str, work: &mut Work<'_>) -> Option<Typst> {
     Some(Typst {
         masked: into_text(bytes),
         code,
+        unresolved_includes,
     })
 }
 
@@ -1239,6 +1266,7 @@ fn typst_text(
     let Some(lexed) = lex_typst(text, work) else {
         return;
     };
+    out.unresolved_includes |= lexed.unresolved_includes;
     let masked = lexed.masked.as_str();
     // Labels the document defines in markup (`<intro>`): `@intro` refers to them.
     let mut code = Ranges {
@@ -1277,9 +1305,7 @@ fn typst_text(
                 && !after.chars().next().is_some_and(label_char)
             {
                 let (path, next) = typst_include(after);
-                if let Some(path) = path {
-                    push_unread(&mut out.unread_files, &path, false);
-                }
+                push_unread(out, path.as_deref(), false);
                 at = start + "#include".len() + (after.len() - next.len());
                 continue;
             }
@@ -1373,8 +1399,10 @@ fn typst_include(after: &str) -> (Option<String>, &str) {
             return (None, after);
         };
         let rest = rest.trim_start();
-        let next = rest.strip_prefix(')').unwrap_or(rest);
-        (Some(path), next)
+        match rest.strip_prefix(')') {
+            Some(next) => (Some(path), next),
+            None => (None, after),
+        }
     } else {
         match typst_string(trimmed) {
             Some((path, next)) => (Some(path), next),

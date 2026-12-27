@@ -82,9 +82,15 @@ impl crate::Engine {
             } else {
                 root
             };
-            let names = named(kind, &text, folder);
-            unread |= names.iter().any(Result::is_err);
-            files.extend(names.into_iter().flatten());
+            for name in named_from(kind, &text, folder, root) {
+                let Ok(file) = name else {
+                    unread = true;
+                    continue;
+                };
+                // The typesetter may find it through a different search path.
+                unread |= !ibis_sources::is_file(&file, &|| cancel.is_cancelled()).unwrap_or(false);
+                files.push(file);
+            }
             let scan = self
                 .documents
                 .as_ref()
@@ -94,7 +100,7 @@ impl crate::Engine {
                 unread = true;
                 continue;
             };
-            unread |= !scan.complete();
+            unread |= !scan.complete() || scan.unresolved_includes;
             for name in scan.unread_files {
                 let mut include = if kind == TextKind::Typst && name.starts_with('/') {
                     root.join(name.trim_start_matches('/'))
@@ -172,6 +178,10 @@ fn read_names(document: &Path, cancel: &Cancellation) -> Result<Vec<Bibliography
 
 /// Resolve the names as written. Never probe a path supplied by an AI app.
 pub(super) fn named(kind: TextKind, text: &str, folder: &Path) -> Vec<BibliographyName> {
+    named_from(kind, text, folder, folder)
+}
+
+fn named_from(kind: TextKind, text: &str, folder: &Path, root: &Path) -> Vec<BibliographyName> {
     let names = match kind {
         TextKind::Latex => latex_bibliography(text),
         TextKind::Markdown | TextKind::Quarto => front_matter(text),
@@ -198,7 +208,7 @@ pub(super) fn named(kind: TextKind, text: &str, folder: &Path) -> Vec<Bibliograp
                         _ => return Err(bibliography_label(&name)),
                     }
                 }
-                return Ok(folder.join(relative));
+                return Ok(if rooted { root } else { folder }.join(relative));
             }
             Ok(folder.join(name))
         })

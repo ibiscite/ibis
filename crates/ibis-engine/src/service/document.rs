@@ -1168,6 +1168,7 @@ impl Engine {
                 .collect(),
             cites_everything: false,
             unread_files: Vec::new(),
+            unresolved_includes: false,
         };
         let kind = match kind {
             ibis_sources::document::Kind::Docx => ManuscriptKind::Docx,

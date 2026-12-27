@@ -184,11 +184,15 @@ impl Work {
     }
 
     pub(super) fn stage(&self, document: Option<&Path>) -> Result<tempfile::TempDir, String> {
+        let origin = document
+            .map(|path| super::saving::Origin::read(&self.engine, path, &self.cancel))
+            .transpose()
+            .map_err(|error| self.words.error(error))?;
         clear_old_packs()
             .and_then(|root| {
                 ibis_os::paths::private_folder(&root)?;
                 let stage = tempfile::Builder::new().prefix("ibis-pack-").tempdir_in(root)?;
-                fs::write(stage.path().join(ORIGIN), serde_json::to_vec(&document)?)?;
+                fs::write(stage.path().join(ORIGIN), serde_json::to_vec(&origin)?)?;
                 Ok(stage)
             })
             .map_err(|_| self.words.get("picker-native-request-failed"))
@@ -205,7 +209,7 @@ impl Work {
             .as_deref()
             .and_then(std::path::Path::file_stem)
             .and_then(|name| name.to_str())
-            .filter(|name| !matches!(*name, "." | ".."))
+            .filter(|name| !matches!(*name, "." | "..") && !(choice.folder && name.eq_ignore_ascii_case(ORIGIN)))
             .map_or_else(|| self.words.get("home-references-filename"), str::to_owned);
         if !choice.folder {
             filename.push_str(".zip");
