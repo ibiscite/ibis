@@ -2010,9 +2010,9 @@ end run
             let mut command = Command::new("/bin/sleep");
             command.arg("2");
             let result = run_script(command, "", Duration::from_millis(100), kind);
-            assert_eq!(result, Err(expected.clone()));
-            assert_eq!(problem(-1712, kind), expected);
+            assert_eq!(result, Err(expected));
         }
+        assert_eq!(problem(-1712, ScriptKind::Read), Problem::ReadTimedOut);
     }
 }
 

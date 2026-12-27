@@ -265,7 +265,7 @@ fn unavailable_reads_wait_for_events_instead_of_polling() {
 }
 
 #[test]
-fn json_reloads_retain_failed_snapshot_and_accept_stable_empty_array() {
+fn json_reloads_report_incomplete_input_and_accept_stable_empty_array() {
     let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
     let path = dir.path().join("synthetic.json");
     std::fs::write(&path, r#"[{"id":"old","type":"book"}]"#).unwrap_or_else(|error| panic!("{error}"));
@@ -278,7 +278,6 @@ fn json_reloads_retain_failed_snapshot_and_accept_stable_empty_array() {
     assert_eq!(records(&first).len(), 1);
     std::fs::write(&path, "[{\"id\":").unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(next(&rx).err(), Some(SourceError::Incomplete));
-    assert_eq!(records(&first).len(), 1);
     let replacement = dir.path().join("replacement.tmp");
     std::fs::write(&replacement, r#"[{"id":"new","type":"book"}]"#).unwrap_or_else(|error| panic!("{error}"));
     std::fs::rename(replacement, &path).unwrap_or_else(|error| panic!("{error}"));

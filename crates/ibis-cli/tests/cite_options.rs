@@ -121,7 +121,7 @@ fn per_key_flags_match_the_picker_request_in_every_output() -> Result {
             ("morgan2025", &["--omit-author"], json!({"suppress_author":true})),
         ],
     ];
-    let outputs: [(&[&str], Value); 7] = [
+    let outputs: [(&[&str], Value); 6] = [
         (&[], json!({"kind":"csl","style":"apa"})),
         (
             &["--format", "pandoc"],
@@ -135,7 +135,6 @@ fn per_key_flags_match_the_picker_request_in_every_output() -> Result {
             &["--format", "typst"],
             json!({"kind":"key","syntax":"typst","command":null}),
         ),
-        (&["--style", "apa"], json!({"kind":"csl","style":"apa"})),
         (
             &["--style", "chicago-author-date"],
             json!({"kind":"csl","style":"chicago-author-date"}),

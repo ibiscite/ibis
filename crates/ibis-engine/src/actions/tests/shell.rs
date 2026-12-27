@@ -343,7 +343,16 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
             .iter()
             .map(|a| a["label_id"].as_str().unwrap())
             .collect::<Vec<_>>(),
-        ["home-check-library", "home-tidy-file", "home-rename-files"]
+        [
+            "home-check-library",
+            "home-merge",
+            "home-tidy-file",
+            "home-rename-files"
+        ]
+    );
+    assert_eq!(
+        before["actions"][1]["target"],
+        json!({"command":"merge","extensions":["bib"]})
     );
     s.case::<HomeStart>();
     let save = s.case::<HomeSaveShare>();
