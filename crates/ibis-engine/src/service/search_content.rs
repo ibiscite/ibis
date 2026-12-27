@@ -584,6 +584,19 @@ impl Engine {
                 }
             }
         }
+        // A live inventory can stay unchanged when Zotero loses indexed text.
+        // Remember only a completed publication from before this request.
+        let warm =
+            if allowed.is_some() && !metadata_only && state.zotero_search.as_ref().is_some_and(|(z, _)| z.is_live()) {
+                self.shared
+                    .agent_search_content
+                    .recover_lock()
+                    .as_ref()
+                    .filter(|index| index.whole && index.retry.is_empty())
+                    .and_then(|index| Some((index.ready.as_ref()?.generation, index.revision.admitted.clone())))
+            } else {
+                None
+            };
         let mut generation = 0;
         let mut rejected = BTreeSet::new();
         loop {
@@ -632,6 +645,25 @@ impl Engine {
                     let Some(id) = &passage.attachment else { return Ok(None) };
                     sources.insert(id.clone(), SearchUse::Contributor);
                 }
+                // Only a plain miss relies on every text being readable. Hits
+                // and explicit exclusions keep their existing narrow checks.
+                let verify_miss = answer.complete
+                    && answer.hits.is_empty()
+                    && answer.list.is_none()
+                    && sources.is_empty()
+                    && rejected.is_empty();
+                if verify_miss
+                    && let Some((previous, admitted)) = &warm
+                    && *previous == generation
+                {
+                    for (id, file) in admitted.recover_lock().iter() {
+                        if matches!(file, Admitted::Zotero(_))
+                            && request.libraries.as_ref().is_none_or(|ids| ids.contains(&id.library))
+                        {
+                            sources.insert(id.clone(), SearchUse::Contributor);
+                        }
+                    }
+                }
                 let failed =
                     self.failed_sources(generation, sources, &rejected, cancel, deadline, |checked, pdf| {
                         checked.index.snapshot().fingerprints() == &answer.snapshot && !stale(checked, pdf)
@@ -655,7 +687,8 @@ impl Engine {
                 if !failed.is_empty() {
                     let before = rejected.len();
                     for (id, reason) in failed {
-                        if let Some(reason) = reason
+                        // Missing or changed text also invalidates an empty result.
+                        if let Some(reason) = reason.or_else(|| verify_miss.then_some(UnreadReason::CouldNotOpen))
                             && let Some((_, why)) = slot.as_mut().and_then(|index| index.pdfs.get_mut(&id))
                         {
                             *why = Some(reason);
@@ -2015,6 +2048,20 @@ printf '{"read":{"pages":1,"labels":null,"text":["Amber lantern."]}}'
         let requests = server.requests.lock().unwrap();
         assert!(requests.iter().any(|r| r.contains("itemType=attachment")));
         assert!(!requests.iter().any(|r| r.contains("/fulltext ")));
+    }
+
+    #[test]
+    fn a_live_miss_rechecks_the_warm_index_before_claiming_full_coverage() {
+        let server = sources::zotero_fixture::Server::new();
+        let engine = open_live(&server);
+        assert_eq!(granted_search(&engine, "brass").hits.len(), 1);
+        let good = std::mem::replace(&mut *server.fulltext.lock().unwrap(), json!({}));
+        let miss = granted_search(&engine, "quartz");
+        assert!(miss.hits.is_empty() && !miss.complete);
+        assert_eq!(miss.unread, [one(UnreadReason::CouldNotOpen)]);
+        *server.fulltext.lock().unwrap() = good;
+        let recovered = granted_search(&engine, "quartz");
+        assert!(recovered.hits.is_empty() && recovered.complete && recovered.unread.is_empty());
     }
 
     #[test]

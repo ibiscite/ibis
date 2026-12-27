@@ -1093,6 +1093,10 @@ pub struct ZoteroReading {
     base_folder: Arc<std::sync::OnceLock<Option<PathBuf>>>,
 }
 impl ZoteroReading {
+    pub fn is_live(&self) -> bool {
+        self.mode == Some(ZoteroMode::Live)
+    }
+
     pub fn database_current(&self, verify_log: bool, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> bool {
         if self.mode != Some(ZoteroMode::Closed) {
             return true;
@@ -1104,7 +1108,7 @@ impl ZoteroReading {
     }
 
     pub fn missing_inventory(&self, library: &LibraryId) -> bool {
-        self.mode == Some(ZoteroMode::Live)
+        self.is_live()
             && self
                 .search_children
                 .get(library)
