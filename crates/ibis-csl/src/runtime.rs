@@ -55,6 +55,12 @@ impl Session {
                             crate::catalog::locale_xml(&tag).ok().flatten()
                         })?,
                     )?;
+                    ctx.globals().set(
+                        "__ibisApaXml",
+                        Function::new(ctx.clone(), || {
+                            crate::catalog::resolve("apa").ok().map(|style| style.xml.to_string())
+                        })?,
+                    )?;
                     ctx.eval::<(), _>(include_str!("remember.js"))?;
                     ctx.eval::<(), _>(include_str!("bridge.js"))?;
                     // Snapshot trusted presentation data before any reference is supplied.
