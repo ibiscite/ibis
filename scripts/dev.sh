@@ -213,8 +213,12 @@ case "$system:$command" in
     gtk=$(build_gtk)
     off_desktop -s '-screen 0 1600x1000x24' dbus-run-session -- "${PYTHON:-python3}" native/linux/shots.py "$gtk" "$out" ${1:+--only "$@"} ;;
   linux:check|linux:try)
-    if [[ $command == check ]]; then
-      serial cargo test --locked -p ibis --test daemon shell_replies_are_captured_for_the_shells -- --exact
+    # CI runs the app and search provider while Quick check records the replies.
+    # A local check always records its own, even when an old capture is present.
+    if [[ $command == check && ${1:-} != --skip-shell-replies ]]; then
+      if [[ ${1:-} != --replay-shell-replies || ${IBIS_GTK_REPLIES:-} != success || ! -s target/shell-replies/settings-read.json ]]; then
+        serial cargo test --locked -p ibis --test daemon shell_replies_are_captured_for_the_shells -- --exact
+      fi
       profile=$(mktemp -d)
       trap 'rm -rf "$profile"' EXIT
       GDK_BACKEND=x11 IBIS_CONFIG_DIR="$profile" \
@@ -223,6 +227,7 @@ case "$system:$command" in
           --skip system_search::tests::providers_forward_exact_selections
       rm -rf "$profile"
       trap - EXIT
+      if [[ ${1:-} == --replay-shell-replies ]]; then exit 0; fi
     fi
     test_tools
     gtk=$(build_gtk)
