@@ -71,7 +71,7 @@ def wait(lock):
         left = deadline - monotonic()
         if left <= 0:
             sys.exit("Build stopped after waiting 60 minutes for a turn.")
-        sleep(min(5, left))
+        sleep(min(.25, left))
         held = take(lock)
 
     deadline = monotonic() + MEMORY_WAIT
