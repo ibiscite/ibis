@@ -92,12 +92,10 @@ def wait(lock):
 
 
 @contextmanager
-def turn(cwd=Path(".")):
-    if not local():
-        yield None
-        return
-    if os.environ.get("IBIS_BUILD_TURN"):
-        yield os.environ
+def keep_target(cwd=Path(".")):
+    """Sweep must spare the binaries until the last test has finished."""
+    if not local() or os.environ.get("IBIS_BUILD_TURN"):
+        yield
         return
     QUEUE.mkdir(parents=True, exist_ok=True)
     target = (cwd / os.environ.get("CARGO_TARGET_DIR", "target")).resolve()
@@ -112,11 +110,23 @@ def turn(cwd=Path(".")):
             fcntl.flock(note, fcntl.LOCK_EX)
         note.write(target.as_posix() + "\n")
         note.flush()
-        with (QUEUE / "turn.lock").open("a") as lock:
-            jobs = wait(lock)
-            env = dict(os.environ, IBIS_BUILD_TURN="1")
-            env.setdefault("CARGO_BUILD_JOBS", str(jobs))
-            yield env
+        yield
+
+
+@contextmanager
+def turn():
+    if not local():
+        yield None
+        return
+    if os.environ.get("IBIS_BUILD_TURN"):
+        yield os.environ
+        return
+    QUEUE.mkdir(parents=True, exist_ok=True)
+    with (QUEUE / "turn.lock").open("a") as lock:
+        jobs = wait(lock)
+        env = dict(os.environ, IBIS_BUILD_TURN="1")
+        env.setdefault("CARGO_BUILD_JOBS", str(jobs))
+        yield env
 
 
 def test_build(args):
@@ -141,7 +151,12 @@ def test_build(args):
 
 def run(command, finish, **options):
     """Only compilation holds the turn. Even a hung test leaves other builds free."""
-    with turn(options.get("cwd", Path("."))) as env:
+    with keep_target(options.get("cwd", Path("."))):
+        return run_protected(command, finish, **options)
+
+
+def run_protected(command, finish, **options):
+    with turn() as env:
         if env is None:
             return finish(command, **options)
         build = None
