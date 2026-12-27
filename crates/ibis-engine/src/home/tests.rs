@@ -2540,21 +2540,27 @@ fn share_protects_the_document_and_its_bibliographies() {
     f.report(HomeWork::OpenDocument { path: paper.clone() });
     let engine = Fixture::engine().unwrap();
     let settings = f.settings.clone();
-    let save = |file: &HomeShareFile, to: &str| {
-        save_share(
-            HomeSaveShareRequest {
-                language: Language::English,
-                library_file: None,
-                path: file.path.clone(),
-                destination: to.to_owned(),
-                replace: true,
-            },
-            &engine,
-            &settings,
-        )
-        .problem
+    let save = |session: &Session, file: &HomeShareFile, to: Option<&str>| {
+        session
+            .save_share(
+                HomeSaveShareRequest {
+                    language: Language::English,
+                    library_file: None,
+                    path: file.path.clone(),
+                    destination: to.map(str::to_owned),
+                    replace: to.is_some(),
+                },
+                &engine,
+                Fixture::engine,
+                &settings,
+                Instant::now() + Duration::from_secs(10),
+            )
+            .problem
     };
-    let mut files = Vec::new();
+    let later = f.path("later.bib");
+    fs::write(&later, LIBRARY).unwrap();
+    let original = fs::read(&paper).unwrap();
+    let mut previous = None;
     for way in [HomeShareAs::ReferenceFile, HomeShareAs::Pack, HomeShareAs::Bibliography] {
         let share = prepare(
             &mut f,
@@ -2565,23 +2571,28 @@ fn share_protects_the_document_and_its_bibliographies() {
                 ..Default::default()
             },
         );
-        files.extend(share.handoff.unwrap().files);
+        if let Some(file) = previous.take() {
+            assert!(save(&f.jobs, &file, None).unwrap().contains("out of date"));
+        }
+        // The draft can change while the save dialog is open. Protect both sets of inputs.
+        fs::write(&paper, "---\n\"bibliography\": later.bib\n---\n[@lantern2026]").unwrap();
+        for file in share.handoff.unwrap().files {
+            for kept in [&refs, &more, &paper, &later] {
+                let before = fs::read(kept).unwrap();
+                let problem = save(&f.jobs, &file, Some(kept)).unwrap();
+                assert!(problem.contains("Ibis reads this file itself"), "{problem}");
+                assert_eq!(fs::read(kept).unwrap(), before);
+            }
+            previous = Some(file);
+        }
+        fs::write(&paper, &original).unwrap();
+        f.report(HomeWork::OpenDocument { path: paper.clone() });
     }
     let items = vec![f.rows().rows[0].item.clone()];
     let share = prepare(&mut f, HomePackSource::Selection { items }, Default::default());
-    // The draft can change while the save dialog is open. Protect both sets of inputs.
-    let later = f.path("later.bib");
-    fs::write(&later, LIBRARY).unwrap();
-    fs::write(&paper, "---\n\"bibliography\": later.bib\n---\n[@lantern2026]").unwrap();
-    for file in files {
-        for kept in [&refs, &more, &paper, &later] {
-            let before = fs::read(kept).unwrap();
-            let problem = save(&file, kept).unwrap();
-            assert!(problem.contains("Ibis reads this file itself"), "{problem}");
-            assert_eq!(fs::read(kept).unwrap(), before);
-        }
-    }
-    assert_eq!(save(&share.handoff.unwrap().files[0], &refs), None);
+    let file = &share.handoff.unwrap().files[0];
+    assert_eq!(save(&f.jobs, file, None), None);
+    assert_eq!(save(&f.jobs, file, Some(&refs)), None);
 }
 
 #[test]

@@ -149,9 +149,10 @@ pub struct HomeStartRequest {
 pub struct HomeSaveShareRequest {
     pub language: Language,
     pub library_file: Option<String>,
-    /// The ready file, as the sheet was given it.
+    /// The ready file or folder, as the sheet was given it.
     pub path: String,
-    pub destination: String,
+    /// Without a destination, check the review before a native handoff.
+    pub destination: Option<String>,
     /// The system asked, and the person chose to replace the file there.
     pub replace: bool,
 }

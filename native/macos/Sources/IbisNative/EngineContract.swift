@@ -719,11 +719,11 @@ enum HomeOverviewMethod: ReconnectableRPC {
     typealias Reply = HomeLibraryOverview
 }
 
-/// Save a file the Share sheet has ready where the person chose.
+/// Recheck a staged handoff, including a document's attachments, and save a file if asked.
 enum HomeSaveShareMethod: PickerRPC {
     static let action = ActionId.homeSaveShare
     static let name = action.rawValue
-    static let deadlineMs = 20000
+    static let deadlineMs = 900000
     typealias Parameters = HomeSaveShareRequest
     typealias Reply = HomeSaveShareResult
 }
@@ -2832,7 +2832,7 @@ struct HomeSave: Codable, Hashable, Sendable {
 }
 
 struct HomeSaveShareRequest: Codable, Hashable, Sendable {
-    let destination: String
+    let destination: String?
     let language: Language
     let libraryFile: String?
     let path: String
