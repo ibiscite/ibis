@@ -494,7 +494,7 @@ fn quote(
         true,
         |engine, location| {
             let mut reply = engine.call::<methods::Quote>(request, cancel)?.data;
-            *location = reply.value.location.take();
+            *location = reply.value.location.take().map(|location| *location);
             if location.is_none() {
                 session.quotes.withdraw_on_success();
             }

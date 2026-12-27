@@ -20,7 +20,7 @@ pub struct QuoteResult {
     pub notice: String,
     /// Local only. A serialized answer cannot create a Reader offer.
     #[serde(skip)]
-    pub location: Option<QuoteLocation>,
+    pub location: Option<Box<QuoteLocation>>,
 }
 
 /// An exact, unique passage in one revision. Keep no PDF text between calls.
@@ -162,7 +162,7 @@ impl Engine {
             cite_page,
             text,
             notice,
-            location,
+            location: location.map(Box::new),
         };
         ensure_budget(&value)?;
         Ok(health::Checked {
