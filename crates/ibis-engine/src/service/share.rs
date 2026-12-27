@@ -20,6 +20,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use unicode_normalization::UnicodeNormalization;
 
 mod upload;
@@ -47,6 +48,8 @@ pub(crate) struct PackReview {
     pub expected: Option<(ibis_core::contract::Fingerprint, Vec<ItemRef>)>,
     pub upload: UploadPlan,
     pub titles: Vec<String>,
+    pub document: Option<PackedDocument>,
+    pub previous: Option<Arc<PackedDocument>>,
     pub omitted: Vec<(&'static str, String)>,
     pub ris_dates_shortened: Vec<String>,
     pub withheld: Vec<(LossField, String)>,
@@ -56,6 +59,107 @@ pub(crate) struct PackReview {
     pub attachments: usize,
     pub text: Option<String>,
     pub html: Option<String>,
+}
+
+/// A desktop pack can wait for approval after the scan has finished.
+/// Keep only the identities of its inputs. Never rebuild it under an old approval.
+pub(crate) struct PackedDocument {
+    pub path: PathBuf,
+    pub fingerprint: Fingerprint,
+    records: Vec<(ItemRef, Fingerprint)>,
+    unresolved: Vec<String>,
+    files: Option<Vec<Attachments<Arc<ReviewedFile>>>>,
+}
+
+/// Record the bytes as they go into the staged pack. A later copy for an
+/// upload, or for another format, must carry those very bytes.
+#[derive(PartialEq, Eq)]
+struct ReviewedFile {
+    stamp: PdfStamp,
+    digest: OnceLock<[u8; 32]>,
+}
+
+fn review_files(
+    found: &mut [Attachments<PackPdf>],
+    previous: Option<&PackedDocument>,
+) -> Vec<Attachments<Arc<ReviewedFile>>> {
+    let mut prior = previous
+        .and_then(|doc| doc.files.as_ref())
+        .into_iter()
+        .flatten()
+        .flat_map(|row| &row.files);
+    found
+        .iter_mut()
+        .map(|row| Attachments {
+            expected: row.expected,
+            files: row
+                .files
+                .iter_mut()
+                .map(|file| {
+                    let version = prior
+                        .next()
+                        .filter(|old| old.stamp == file.stamp)
+                        .cloned()
+                        .unwrap_or_else(|| {
+                            Arc::new(ReviewedFile {
+                                stamp: file.stamp,
+                                digest: OnceLock::new(),
+                            })
+                        });
+                    file.reviewed = Some(version.clone());
+                    version
+                })
+                .collect(),
+            missing: row.missing.clone(),
+        })
+        .collect()
+}
+
+impl PackedDocument {
+    pub(crate) fn includes_files(&self) -> bool {
+        self.files.is_some()
+    }
+
+    fn agrees(&self, previous: &Self) -> bool {
+        self.fingerprint == previous.fingerprint
+            && self.records == previous.records
+            && self.unresolved == previous.unresolved
+            && !matches!((&self.files, &previous.files), (Some(now), Some(then)) if now != then)
+    }
+
+    /// Compare in citation order, including newly resolved and newly ambiguous keys.
+    pub(crate) fn matches(&self, engine: &Engine, cancel: &Cancellation) -> Result<bool, EngineError> {
+        let mut unresolved = Vec::new();
+        let scanned = engine.pack_manuscript(&self.path, cancel, Some(&mut unresolved))?;
+        if unresolved != self.unresolved {
+            return Ok(false);
+        }
+        let found = scanned.found();
+        if scanned.fingerprint.as_ref() != Some(&self.fingerprint) || found.len() != self.records.len() {
+            return Ok(false);
+        }
+        let snapshot = scanned.state.index.snapshot();
+        let mut picks = Vec::new();
+        for (i, (current, (id, version))) in found.iter().zip(&self.records).enumerate() {
+            let Some(row) = snapshot.get(id) else { return Ok(false) };
+            if &current.item != id || row.fingerprints.full != *version {
+                return Ok(false);
+            }
+            if self.files.is_some() {
+                picks.push((i, row.clone()));
+            }
+        }
+        if let Some(files) = &self.files {
+            let mut now = engine.pdfs(&scanned.state, &picks, true, cancel)?;
+            if review_files(&mut now, Some(self)) != *files {
+                return Ok(false);
+            }
+            for file in now.iter().flat_map(|row| &row.files) {
+                copy_pdf(file, &mut std::io::sink(), cancel)?;
+            }
+        }
+        Ok(true)
+    }
 }
 
 /// The most bytes one pack holds, well within what any zip reader opens
@@ -152,10 +256,27 @@ pub(crate) enum Reach {
 pub(super) struct PackPdf {
     pub(super) path: PathBuf,
     stamp: PdfStamp,
+    reviewed: Option<Arc<ReviewedFile>>,
     /// The file's own extension, cleaned.
     extension: String,
     /// The library calls it a PDF, so it must open as one.
     pdf: bool,
+}
+
+/// One work's attachments, first located, then opened. Omitted names stay
+/// in the local review. Neither the pack nor a command response contains them.
+#[derive(Clone, Default, PartialEq, Eq)]
+struct Attachments<T> {
+    expected: usize,
+    files: Vec<T>,
+    missing: Vec<String>,
+}
+
+#[derive(Clone, Default)]
+struct AttachedPath {
+    path: PathBuf,
+    pdf: bool,
+    name: Option<String>,
 }
 
 impl Engine {
@@ -180,13 +301,14 @@ impl Engine {
     }
 
     /// Save a copy of the PDF the person opens from `item` at `destination`,
-    /// a path they chose in a save dialog, which asked before replacing a
-    /// file there. The copy is written beside it first, so a failed copy
-    /// leaves any file there as it was.
+    /// a path they chose in a save dialog. `replace` says that a file was there
+    /// and the dialog asked; without it no file is replaced. The copy is written
+    /// beside it first, so a failed copy leaves any file there as it was.
     pub(crate) fn save_pdf_copy(
         &self,
         item: &ItemRef,
         destination: &Path,
+        replace: bool,
         cancel: &Cancellation,
     ) -> Result<(), EngineError> {
         use ibis_sources::zotero_local::closed::{ClosedError, open_resident_file};
@@ -195,7 +317,12 @@ impl Engine {
             .into_iter()
             .next()
             .ok_or_else(|| error(ErrorCode::NotFound))?;
-        let destination = replaceable_path(destination)?;
+        let destination = if replace {
+            replaceable_path(destination)?
+        } else {
+            destination_path(destination)?
+        };
+        let there = replace.then(|| seen(&destination)).flatten();
         let stopped = cancel.clone();
         let mut original = open_resident_file(&source, Arc::new(move || stopped.is_cancelled()))
             .map_err(|failure| match failure {
@@ -216,10 +343,7 @@ impl Engine {
         std::io::copy(&mut original, staged.file_mut()).map_err(|failure| written(&failure))?;
         let stored = staged.stored().map_err(|failure| written(&failure))?;
         cancel.check()?;
-        stored
-            .replace()
-            .map_err(|failure| destination_error(&destination, &failure))?;
-        Ok(())
+        place_copy(stored, &destination, there)
     }
 
     /// A reference's local PDFs, for `reach`.
@@ -243,13 +367,13 @@ impl Engine {
                     &ItemSelector::Id(item.clone()),
                 )?;
                 let mut paths: Vec<PathBuf> = Vec::new();
-                for (path, pdf) in self
+                for file in self
                     .attachment_paths(&state, &[(0, pick.clone())], false, true, cancel)?
                     .into_iter()
-                    .flat_map(|(_, found)| found)
+                    .flat_map(|found| found.files)
                 {
                     cancel.check()?;
-                    if let Some(path) = pdf.then(|| ibis_sources::openable_file(&path)).flatten()
+                    if let Some(path) = file.pdf.then(|| ibis_sources::openable_file(&file.path)).flatten()
                         && !paths.contains(&path)
                     {
                         paths.push(path);
@@ -289,7 +413,7 @@ impl Engine {
         Ok(self
             .pdfs(&state, &[(0, pick.clone())], false, cancel)?
             .into_iter()
-            .flat_map(|(_, pdfs)| pdfs)
+            .flat_map(|found| found.files)
             .collect())
     }
 
@@ -323,6 +447,15 @@ impl Engine {
                     ErrorCode::BadInput,
                     ErrorReason::DocumentCitations,
                 ));
+            }
+            if let Some(review) = review.as_deref_mut() {
+                review.document = Some(PackedDocument {
+                    path: document.clone(),
+                    fingerprint: scanned.fingerprint.clone().ok_or(ErrorCode::BadInput)?,
+                    records: Vec::new(),
+                    unresolved: review.unresolved.clone(),
+                    files: None,
+                });
             }
             let (keys, selectors): (_, Vec<_>) = found
                 .into_iter()
@@ -479,24 +612,41 @@ impl Engine {
                 Err(_) => not_in_ris.push(at),
             }
         }
-        let found = if request.pdfs {
+        let mut found = if request.pdfs {
             self.pdfs(&state, &picks, true, cancel)?
         } else {
             Vec::new()
         };
-        let without_pdf: Vec<usize> = found
-            .iter()
-            .zip(&picks)
-            .filter(|((_, files), _)| files.is_empty())
-            .map(|(_, (index, _))| *index)
-            .collect();
-        let files_left_out: Vec<usize> = found
-            .iter()
-            .zip(&picks)
-            .filter(|((expected, files), _)| !files.is_empty() && files.len() < *expected)
-            .map(|(_, (index, _))| *index)
-            .collect();
-        let found: Vec<Vec<PackPdf>> = found.into_iter().map(|(_, files)| files).collect();
+        if let Some(review) = review.as_deref_mut()
+            && let Some(document) = &mut review.document
+        {
+            document.records = picks
+                .iter()
+                .map(|(_, row)| (row.object.id().clone(), row.fingerprints.full.clone()))
+                .collect();
+            let previous = review.previous.as_deref().filter(|old| old.path == document.path);
+            document.files = request.pdfs.then(|| review_files(&mut found, previous));
+            if previous.is_some_and(|old| !document.agrees(old)) {
+                return Err(EngineError::because(
+                    ErrorCode::BadInput,
+                    ErrorReason::DocumentCitations,
+                ));
+            }
+        }
+        let mut without_pdf = Vec::new();
+        let mut files_left_out = Vec::new();
+        let mut omitted_names = BTreeMap::new();
+        for (attachments, (index, _)) in found.iter().zip(&picks) {
+            if attachments.files.is_empty() {
+                without_pdf.push(*index);
+            } else if attachments.files.len() < attachments.expected {
+                files_left_out.push(*index);
+            }
+            if review.is_some() && !attachments.missing.is_empty() {
+                omitted_names.insert(*index, attachments.missing.join(", "));
+            }
+        }
+        let found: Vec<_> = found.into_iter().map(|found| found.files).collect();
         let data = request.reference_files;
         let (bibtex, not_in_ris, ris_dates_shortened, not_in_csv) = if data {
             (bibtex, not_in_ris, ris_dates_shortened, not_in_csv)
@@ -620,8 +770,12 @@ impl Engine {
                 .iter()
                 .filter_map(|loss| Some((loss.field, titles.get(&loss.item?)?.clone())))
                 .collect();
-            review.missing = result.without_pdf.iter().map(|i| titles[i].clone()).collect();
-            review.partial = result.files_left_out.iter().map(|i| titles[i].clone()).collect();
+            let label = |i: &usize| match omitted_names.get(i) {
+                Some(names) => format!("{} ({names})", titles[i]),
+                None => titles[i].clone(),
+            };
+            review.missing = result.without_pdf.iter().map(label).collect();
+            review.partial = result.files_left_out.iter().map(label).collect();
             review.attachments = attachments;
             if !request.pdfs && !request.reference_files {
                 for (name, content) in &files {
@@ -665,7 +819,7 @@ impl Engine {
         picks: &[(usize, SnapshotObject)],
         any: bool,
         cancel: &Cancellation,
-    ) -> Result<Vec<(usize, Vec<PackPdf>)>, EngineError> {
+    ) -> Result<Vec<Attachments<PackPdf>>, EngineError> {
         let cancelled: Arc<dyn Fn() -> bool + Send + Sync> = {
             let cancel = cancel.clone();
             Arc::new(move || cancel.is_cancelled())
@@ -673,9 +827,14 @@ impl Engine {
         let found = self.attachment_paths(state, picks, any, self.outside_library(), cancel)?;
         let private = ibis_sources::identity::cache_dir().and_then(|root| root.join("pdf-words").canonicalize().ok());
         let mut sized = Vec::with_capacity(found.len());
-        for (mut expected, paths) in found {
+        for Attachments {
+            mut expected,
+            files: paths,
+            mut missing,
+        } in found
+        {
             let mut pdfs: Vec<PackPdf> = Vec::new();
-            for (path, pdf) in paths {
+            for AttachedPath { path, pdf, name } in paths {
                 cancel.check()?;
                 // Even an explicit outside-files grant excludes Ibis's own search text.
                 if private
@@ -699,12 +858,22 @@ impl Engine {
                     pdfs.push(PackPdf {
                         path,
                         stamp: file.stamp(),
+                        reviewed: None,
                         extension,
                         pdf,
                     });
+                } else if !matches!(opened, Err(ibis_sources::pdf::Refusal::NotLocal))
+                    && let Some(name) = name
+                {
+                    // A non-file can be the library folder itself. Keep its name private.
+                    missing.push(name);
                 }
             }
-            sized.push((expected, pdfs));
+            sized.push(Attachments {
+                expected,
+                files: pdfs,
+                missing,
+            });
         }
         cancel.check()?;
         Ok(sized)
@@ -713,7 +882,6 @@ impl Engine {
     /// Where each pick's attachments are, as its library names them: the
     /// path and whether the library calls it a PDF; and how many
     /// files it names. `outside` allows paths beyond the library's folders.
-    #[allow(clippy::type_complexity, reason = "One list of attachments per pick.")]
     fn attachment_paths(
         &self,
         state: &State,
@@ -721,8 +889,8 @@ impl Engine {
         any: bool,
         outside: bool,
         cancel: &Cancellation,
-    ) -> Result<Vec<(usize, Vec<(PathBuf, bool)>)>, EngineError> {
-        let mut found = vec![(0, Vec::new()); picks.len()];
+    ) -> Result<Vec<Attachments<AttachedPath>>, EngineError> {
+        let mut found = vec![Attachments::default(); picks.len()];
         let mut by_file: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
         for (at, (_, pick)) in picks.iter().enumerate() {
             cancel.check()?;
@@ -737,10 +905,13 @@ impl Engine {
                         if !(any || attachment.is_pdf()) || attachment.link_only {
                             continue;
                         }
-                        found[at].0 += 1;
+                        found[at].expected += 1;
+                        let name = attachment.file_name().map(str::to_owned);
                         if let Ok(Some(path)) = reading.file(&mut zotero, source, &attachment, outside) {
                             let pdf = attachment.is_pdf();
-                            found[at].1.push((path, pdf));
+                            found[at].files.push(AttachedPath { path, pdf, name });
+                        } else if let Some(name) = name {
+                            found[at].missing.push(name);
                         }
                     }
                 }
@@ -754,12 +925,20 @@ impl Engine {
                 .map(|&at| &picks[at].1)
                 .map(|row| (row.object.id(), &row.fingerprints.full))
                 .collect();
-            let located = ibis_sources::attachment_files(&library, &parents, outside, &|| cancel.is_cancelled())
-                .map_err(|failure| match failure {
-                    // The library changed since it was read: try again once it settles.
-                    ibis_sources::SourceError::Changing => error(ErrorCode::NotFound),
-                    failure => sources::source_error(failure),
-                })?;
+            let wanted: HashSet<_> = parents.iter().map(|(item, _)| *item).collect();
+            let mut names = BTreeMap::new();
+            let named = |parent: &ItemRef, key: &str, name: &str| {
+                if any && wanted.contains(parent) {
+                    names.insert(key.to_owned(), name.to_owned());
+                }
+            };
+            let located =
+                ibis_sources::attachment_files_named(&library, &parents, outside, &|| cancel.is_cancelled(), named)
+                    .map_err(|failure| match failure {
+                        // The library changed since it was read: try again once it settles.
+                        ibis_sources::SourceError::Changing => error(ErrorCode::NotFound),
+                        failure => sources::source_error(failure),
+                    })?;
             for (&at, attachments) in members.iter().zip(located) {
                 let kept: Vec<(String, bool)> = self
                     .listed(state, &Owner::Snapshot, &picks[at].1)?
@@ -770,14 +949,21 @@ impl Engine {
                         (attachment.key, pdf)
                     })
                     .collect();
-                found[at].0 = kept.len();
+                found[at].expected = kept.len();
                 for (key, file) in attachments {
                     if let Some(&(_, pdf)) = kept.iter().find(|(kept, _)| *kept == key)
                         && let Ok(Some(path)) = file
                     {
-                        found[at].1.push((path, pdf));
+                        found[at].files.push(AttachedPath {
+                            path,
+                            pdf,
+                            name: names.remove(&key),
+                        });
                     }
                 }
+                found[at]
+                    .missing
+                    .extend(kept.iter().filter_map(|(key, _)| names.remove(key)));
             }
         }
         cancel.check()?;
@@ -1404,6 +1590,33 @@ fn replaceable_path(path: &Path) -> Result<PathBuf, EngineError> {
     }
 }
 
+/// What tells the file at `path` from one saved there later; none when the
+/// name is free.
+fn seen(path: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
+    let found = path.symlink_metadata().ok()?;
+    Some((found.len(), found.modified().ok()))
+}
+
+/// Give `stored` the name `path`, in place of the file `there` that the person
+/// chose to replace, and of no other: one that came since is refused.
+fn place_copy(
+    stored: ibis_os::atomic_file::StoredFile,
+    path: &Path,
+    there: Option<(u64, Option<std::time::SystemTime>)>,
+) -> Result<(), EngineError> {
+    let placed = match there {
+        Some(_) if seen(path) != there => {
+            return Err(EngineError::because(
+                ErrorCode::BadInput,
+                ErrorReason::DestinationChanged,
+            ));
+        }
+        Some(_) => stored.replace(),
+        None => stored.create(),
+    };
+    placed.map_err(|failure| destination_error(path, &failure))
+}
+
 /// An absolute path a save dialog gave, in its real folder.
 fn chosen_path(path: &Path) -> Result<PathBuf, EngineError> {
     let invalid = || EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationUnwritable);
@@ -1471,7 +1684,42 @@ fn copy_pdf(planned: &PackPdf, out: &mut impl Write, cancel: &Cancellation) -> R
     if pdf.stamp() != planned.stamp {
         return Err(changed());
     }
-    pdf.copy_to(out).map_err(|_| changed())?;
+    let Some(reviewed) = &planned.reviewed else {
+        pdf.copy_to(out).map_err(|_| changed())?;
+        return Ok(());
+    };
+    use sha2::{Digest, Sha256};
+    struct Copy<'a, W> {
+        out: &'a mut W,
+        hash: Sha256,
+        cancel: &'a Cancellation,
+    }
+    impl<W: Write> Write for Copy<'_, W> {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if self.cancel.is_cancelled() {
+                return Err(std::io::Error::other("cancelled"));
+            }
+            let n = self.out.write(bytes)?;
+            self.hash.update(&bytes[..n]);
+            Ok(n)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            self.out.flush()
+        }
+    }
+    let mut copy = Copy {
+        out,
+        hash: Sha256::new(),
+        cancel,
+    };
+    pdf.copy_to(&mut copy).map_err(|_| changed())?;
+    let actual: [u8; 32] = copy.hash.finalize().into();
+    if reviewed.digest.get_or_init(|| actual) != &actual {
+        return Err(EngineError::because(
+            ErrorCode::BadInput,
+            ErrorReason::DocumentCitations,
+        ));
+    }
     Ok(())
 }
 
@@ -1593,11 +1841,11 @@ mod tests {
         .clone();
 
         let copy = folder.path().join("saved.pdf");
-        engine.save_pdf_copy(&item, &copy, &cancel).unwrap();
+        engine.save_pdf_copy(&item, &copy, false, &cancel).unwrap();
         assert_eq!(mode(&copy), mode(&plain_file));
 
         std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o640)).unwrap();
-        engine.save_pdf_copy(&item, &copy, &cancel).unwrap();
+        engine.save_pdf_copy(&item, &copy, true, &cancel).unwrap();
         assert_eq!(mode(&copy), 0o640);
     }
 
@@ -1749,7 +1997,15 @@ mod tests {
         std::fs::create_dir(&copies).unwrap();
         let copy = copies.join("Lee 2026 - An Invented Atlas.pdf");
         std::fs::write(&copy, "older").unwrap();
-        engine.save_pdf_copy(&item, &copy, &Cancellation::default()).unwrap();
+        // It came after the save dialog closed, which so never asked about it.
+        let failure = engine
+            .save_pdf_copy(&item, &copy, false, &Cancellation::default())
+            .unwrap_err();
+        assert_eq!(failure.reason, Some(ErrorReason::DestinationExists));
+        assert_eq!(std::fs::read(&copy).unwrap(), b"older");
+        engine
+            .save_pdf_copy(&item, &copy, true, &Cancellation::default())
+            .unwrap();
         assert_eq!(std::fs::read(&copy).unwrap(), b"%PDF-1.7\ninvented\n");
         // Saving over the PDF itself changes nothing.
         let source = directory.path().join("x1.pdf");
@@ -1760,10 +2016,41 @@ mod tests {
             .set_modified(std::time::SystemTime::UNIX_EPOCH)
             .unwrap();
         let before = std::fs::metadata(&source).unwrap().modified().unwrap();
-        engine.save_pdf_copy(&item, &source, &Cancellation::default()).unwrap();
+        engine
+            .save_pdf_copy(&item, &source, true, &Cancellation::default())
+            .unwrap();
         assert_eq!(std::fs::metadata(&source).unwrap().modified().unwrap(), before);
         assert_eq!(std::fs::read(&source).unwrap(), b"%PDF-1.7\ninvented\n");
         assert_eq!(std::fs::read_dir(&copies).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_saved_copy_never_takes_the_place_of_a_file_that_came_since() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("Atlas.pdf");
+        let copy = || {
+            let staged = ibis_os::atomic_file::AtomicFile::export(&path, b"copy").unwrap();
+            staged.stored().unwrap()
+        };
+        let reason = |result: Result<(), EngineError>| result.unwrap_err().reason;
+        // The name was free when the copy began.
+        let (free, stored) = (seen(&path), copy());
+        std::fs::write(&path, "theirs").unwrap();
+        assert_eq!(
+            reason(place_copy(stored, &path, free)),
+            Some(ErrorReason::DestinationExists)
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"theirs");
+        // The person chose to replace a file, and another one is there now.
+        let (chosen, stored) = (seen(&path), copy());
+        std::fs::write(&path, "another").unwrap();
+        assert_eq!(
+            reason(place_copy(stored, &path, chosen)),
+            Some(ErrorReason::DestinationChanged)
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"another");
+        place_copy(copy(), &path, seen(&path)).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"copy");
     }
 
     #[test]

@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 # The add-on's own commands on real documents in a private, headless Writer.
-# Run with a Python that imports UNO and IBIS set to the program to test:
-#   IBIS=/path/to/ibis /usr/bin/python3 plugins/libreoffice/writer_live_test.py
+#   IBIS=/path/to/ibis node plugins/libreoffice/writer_live.test.mjs
+# Append one or more unittest names, like WriterLiveTest.test_a_comment_on_a_citation_stays.
+# WriterLiveTest.time_chicago times the 100th insertion and three updates.
 # It needs no script provider: the menu runs here and drives Writer through UNO,
 # with only its message boxes and dialogs replaced by what a person would see
 # or answer.
@@ -9,6 +10,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -43,6 +45,18 @@ VALE = reference("Vale, Avery", "Lanterns of the North", 2024)
 FEN = reference("Fen, Rowan", "Clouds over Hills", 2023)
 
 
+def load_tests(loader, tests, pattern):
+    """Give each half its own Writer and its own deadline. A direct run still gets every case."""
+    group = os.environ.get("IBIS_WRITER_TEST_GROUP")
+    if group is None:
+        return tests
+    cases = [case for suite in tests for case in suite]
+    selected = cases[("1", "2").index(group)::2]
+    if not selected:
+        raise RuntimeError("Empty Writer test group")
+    return unittest.TestSuite(selected)
+
+
 @unittest.skipUnless(IBIS and Path(SOFFICE).exists(), "set IBIS, with LibreOffice installed")
 class WriterLiveTest(unittest.TestCase):
     @classmethod
@@ -52,7 +66,8 @@ class WriterLiveTest(unittest.TestCase):
         os.environ.update(IBIS_CONFIG_DIR=str(cls.folder / "ibis"), IBIS_TEST_PROFILE="1")
         # `setup` writes the add-on, words and all, and hands it to a program that ignores it.
         subprocess.run([IBIS, "libreoffice", "setup"], check=True, stdout=subprocess.DEVNULL,
-                       env={**os.environ, "IBIS_LIBREOFFICE_PROGRAM": "/bin/true"})
+                       env={**os.environ, "IBIS_LIBREOFFICE_PROGRAM": "/bin/true",
+                            "IBIS_LIBREOFFICE_PROFILE": str(cls.folder / "office/user")})
         oxt = next((cls.folder / "ibis").rglob("ibis.oxt"))
         cls.requests = oxt.parent / "libreoffice"
         cls.requests.mkdir(mode=0o700, exist_ok=True)
@@ -974,6 +989,87 @@ class WriterLiveTest(unittest.TestCase):
     def names(self):
         return self.document.getReferenceMarks().getElementNames()
 
+    def time_chicago(self):
+        """Seed the first 98 notes so this can run over a slow UNO connection."""
+        from writer_adapter_test import island
+        writer = self.writer.Writer(self.document)
+        with writer.still():
+            for n in range(98):
+                self.body.insertString(self.body.getEnd(), f" Claim {n}.", False)
+                note = self.document.createInstance("com.sun.star.text.Footnote")
+                self.body.insertTextContent(self.body.getEnd(), note, False)
+                writer.attach(note.createTextCursor(), island(n), False)
+        for book in (VALE, FEN):
+            self.type(" One more.")
+            start = time.monotonic()
+            self.assertEqual(self.cite(book, style="chicago-notes-bibliography"), [])
+            self.assertEqual(self.answer, "Arrived")
+        print(f"Insertion 100 took {time.monotonic() - start:.3f} s", flush=True)
+        paper = writer.read()
+        self.assertEqual(len(paper["fields"]), 100)
+        self.assertEqual(self.document.getFootnotes().getCount(), 100)
+        self.assertTrue(all(field["text"] for field in paper["fields"]))
+        for _ in range(3):
+            start = time.monotonic()
+            self.assertEqual(self.command("refresh"), [])
+            print(f"Update Citations took {time.monotonic() - start:.3f} s", flush=True)
+            self.assertEqual(self.writer.Writer(self.document).read(), paper)
+
+    def test_damaged_citation_in_a_paper(self):
+        for n in range(30):
+            self.type(f" Claim {n}.")
+            self.assertEqual(self.cite(reference(f"River{n}, Robin", f"Island {n}", 2020)), [])
+            self.assertEqual(self.answer, "Arrived")
+
+        def snapshot():
+            return self.writer.Writer(self.document).read(), self.body.getString()
+
+        def rename(old, new):
+            writer = self.writer.Writer(self.document)
+            mark = self.document.getReferenceMarks().getByName(old)
+            anchor = mark.getAnchor()
+            cursor = anchor.getText().createTextCursorByRange(anchor)
+            writer.loosen(mark)
+            writer.attach(cursor, new, False)
+
+        from writer_adapter_test import island_style
+        file = island_style(self.folder / "ibis" / "styles")
+        for style in ("APA", "IEEE", "Chicago (notes)", "Island Notes"):
+            self.assertEqual(self.restyle(style), [])
+            if style == "Island Notes":
+                file.unlink()
+            paper, _ = snapshot()
+            self.assertEqual(len(paper["fields"]), 30)
+            field = paper["fields"][16]
+            code = field["code"]
+            second = paper["fields"][22]
+            broken_second = "ZOTERO_ITEM CSL_CITATION {} RNDsecond"
+            rename(second["code"], broken_second)
+            for broken in ("ZOTERO_ITEM CSL_CIT RNDdamaged", 'ZOTERO_ITEM CSL_CITATION {"citationItems":[{"id":"unknown"}]}',
+                           "ZOTERO_ITEM CSL_CITATION {bad}"):
+                with self.subTest(style=style, broken=broken):
+                    rename(code, broken)
+                    before = snapshot()
+                    told, = self.command("refresh")
+                    self.assertIn("17", told)
+                    self.assertIn(field["text"][:80], told)
+                    self.assertIn("23", told)
+                    self.assertIn(second["text"][:80], told)
+                    if style == "Chicago (notes)":
+                        self.assertIn("footnote 17", told)
+                    self.assertNotIn("Swap", told)
+                    if style == "Island Notes":
+                        self.assertIn(style, told)
+                        self.assertIn(".csl", told)
+                    self.assertEqual(snapshot(), before)
+                    rename(broken, code)
+            rename(broken_second, second["code"])
+            if style == "Island Notes":
+                island_style(file.parent)
+                self.addCleanup(file.unlink)
+            self.assertEqual(self.command("refresh"), [])
+            self.assertEqual(snapshot()[0], paper)
+
     def test_a_table_takes_citations_in_the_order_of_the_text(self):
         self.type("Claim.")
         self.cite(VALE)
@@ -1312,5 +1408,20 @@ while header := ibis.stdout.readline():
         self.assertEqual((self.body.getString(), sorted(self.names()), self.writer.Writer(self.document).read()), before)
 
 
+class WriterRunner(unittest.TextTestRunner):
+    def run(self, test):
+        result = super().run(test)
+        failed = set()
+        for case, _ in result.failures + result.errors:
+            # Repeat the whole method once, even if several subtests failed.
+            case = getattr(case, "test_case", case)
+            if isinstance(case, WriterLiveTest):
+                failed.add(case.id().removeprefix("__main__."))
+        if failed:
+            command = shlex.join(["node", str(HERE / "writer_live.test.mjs"), *sorted(failed)])
+            print(f"IBIS={shlex.quote(IBIS)} {command}", file=sys.stderr)
+        return result
+
+
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main(testRunner=WriterRunner)

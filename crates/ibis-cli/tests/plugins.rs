@@ -2,6 +2,7 @@
 
 use ibis_engine::test_support::TestHome;
 use std::path::Path;
+use std::process::Command;
 
 #[test]
 fn word() {
@@ -40,7 +41,19 @@ fn libreoffice() {
 
 #[test]
 fn writer_leaves_what_a_person_wrote_alone() {
-    node_tests("libreoffice", "writer_live.test.mjs", &[], true);
+    writer_group("1");
+}
+
+#[test]
+fn writer_leaves_what_a_person_wrote_alone_second_group() {
+    writer_group("2");
+}
+
+fn writer_group(group: &str) {
+    let home = TestHome::new().unwrap();
+    let mut node = home.command("node");
+    node.env("IBIS_WRITER_TEST_GROUP", group);
+    run_node_tests(&mut node, "libreoffice", "writer_live.test.mjs", &[], true);
 }
 
 #[test]
@@ -155,11 +168,14 @@ fn uninstall_plans_writer_cleanup_and_gives_recovery_when_the_extension_tool_is_
 }
 
 fn node_tests(plugin: &str, files: &str, only: &[&str], allow_skips: bool) {
+    let home = TestHome::new().unwrap();
+    run_node_tests(&mut home.command("node"), plugin, files, only, allow_skips);
+}
+
+fn run_node_tests(node: &mut Command, plugin: &str, files: &str, only: &[&str], allow_skips: bool) {
     let allow_skips = allow_skips && !(cfg!(target_os = "linux") && std::env::var_os("CI").is_some());
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins").join(plugin);
-    let home = TestHome::new().unwrap();
-    let out = home
-        .command("node")
+    let out = node
         .current_dir(folder)
         .env("IBIS", env!("CARGO_BIN_EXE_ibis"))
         .args(["--test", "--test-isolation=none", "--test-reporter=tap"])

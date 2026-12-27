@@ -28,16 +28,13 @@ impl<'a> Connection<'a> {
         if self.session.app_reference_list().is_some() {
             self.history().enabled(&self.settings);
         }
-        if matches!(
-            intent,
-            PickerIntent::Online {
-                command: PickerActionId::EnableOnlineLookup,
-                ..
-            }
-        ) {
-            if !self.session.awaiting_lookup_consent() {
-                return Err(ErrorCode::BadInput.into());
-            }
+        // A press on an older question changes no setting: the session shows the new one.
+        if let PickerIntent::Online {
+            command: PickerActionId::EnableOnlineLookup,
+            sends,
+        } = &intent
+            && self.session.consents(sends.as_deref())
+        {
             self.owner()
                 .change(|saved| {
                     saved.portable.set_online_actions(true);

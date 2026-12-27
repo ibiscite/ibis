@@ -11,7 +11,7 @@ use crate::word::{
     document::{self, Command as Edit, Document, Problem, Snapshot},
 };
 use crate::{Defaults, Failure};
-use clap::{Arg, ArgMatches, Command};
+use clap::{ArgMatches, Command};
 use ibis_core::contract::{EngineError, ErrorCode, ExitCode};
 use ibis_engine::libreoffice::{State, Status, status};
 use ibis_engine::{
@@ -34,11 +34,7 @@ pub(super) fn command() -> Command {
                 .about("Change the front Writer document; the Ibis add-on runs this")
                 .hide(true)
                 .subcommand_required(true)
-                .subcommand(
-                    Command::new("insert")
-                        .arg(Arg::new("token").required(true).hide(true))
-                        .about("The citation the picker sent, at the cursor"),
-                )
+                .subcommand(Command::new("insert").about("The citation the picker sent, at the cursor"))
                 .subcommand(Command::new("bibliography").about("A bibliography at the cursor"))
                 .subcommand(Command::new("entries").about("The person's own words for entries of the bibliography"))
                 .subcommand(Command::new("restyle"))
@@ -72,25 +68,46 @@ pub(super) fn run(
         }
         Some(("edit", edit)) => {
             let output = RefCell::new(output);
-            let (name, params) = edit.subcommand().ok_or(EngineError::new(ErrorCode::Usage))?;
-            let mut writer = Writer {
-                input,
-                output: &output,
-                placed: None,
-                shown: None,
-                corrects: false,
-            };
-            let answer = change(engine, matches, defaults, name, params, &mut writer);
-            let line = match &answer {
-                Ok(outcome) => json!({ "done": outcome, "corrected": writer.corrects }),
-                Err(problem) => json!({ "failed": sentence(problem) }),
-            };
-            protocol::write_frame(*output.borrow_mut(), &line).map_err(|_| EngineError::new(ErrorCode::Internal))?;
-            Ok(if answer.is_ok() {
-                ExitCode::Ok
-            } else {
-                ExitCode::Internal
-            })
+            let name = edit.subcommand_name().ok_or(EngineError::new(ErrorCode::Usage))?;
+            // Only the engine lasts between insertions. Each token starts a new
+            // edit with its own snapshot, library choices and undo step.
+            loop {
+                let token = if name == "insert" {
+                    let Some(frame) = protocol::read_frame(input).map_err(|_| EngineError::new(ErrorCode::BadInput))?
+                    else {
+                        return Ok(ExitCode::Ok);
+                    };
+                    Some(frame)
+                } else {
+                    None
+                };
+                let mut writer = Writer {
+                    input: &mut *input,
+                    output: &output,
+                    shown: None,
+                    corrects: false,
+                };
+                let answer = change(
+                    engine,
+                    matches,
+                    defaults,
+                    name,
+                    token.as_ref().and_then(Value::as_str),
+                    &mut writer,
+                );
+                let line = match &answer {
+                    Ok(outcome) => json!({ "done": outcome, "corrected": writer.corrects }),
+                    Err(problem) => json!({ "failed": refusal(problem) }),
+                };
+                protocol::write_frame(*output.borrow_mut(), &line)
+                    .map_err(|_| EngineError::new(ErrorCode::Internal))?;
+                if answer.is_err() {
+                    return Ok(ExitCode::Internal);
+                }
+                if token.is_none() {
+                    return Ok(ExitCode::Ok);
+                }
+            }
         }
         _ => Err(EngineError::new(ErrorCode::Usage).into()),
     }
@@ -119,7 +136,7 @@ fn change(
     matches: &ArgMatches,
     defaults: Defaults,
     name: &str,
-    params: &ArgMatches,
+    token: Option<&str>,
     writer: &mut Writer<impl BufRead, impl Write>,
 ) -> Result<document::Outcome, Problem> {
     let output = writer.output;
@@ -144,14 +161,15 @@ fn change(
     let command = match name {
         "insert" => {
             // The picker left what it chose; without it there is nothing to insert.
-            let (citation, corrected) = params
-                .get_one::<String>("token")
-                .and_then(|token| libreoffice::take(token))
-                .ok_or(Problem::Refused("no-citation".into()))?;
+            let missing = || Problem::Refused("no-citation".into());
+            let token = token.ok_or_else(missing)?;
+            let (citation, corrected) = libreoffice::take(token).ok_or_else(missing)?;
             if let Some(corrected) = corrected {
                 writer.corrects = true;
-                let field = asked_field(&writer.read()?, &corrected.asked)
-                    .ok_or(Problem::Refused("citation-changed".into()))?;
+                let Some(field) = writer.read().ok().and_then(|now| asked_field(&now, &corrected.asked)) else {
+                    libreoffice::answer(token, libreoffice::Answer::Refused(libreoffice::Refusal::Changed));
+                    return Err(Problem::Refused("citation-changed".into()));
+                };
                 Edit::Revise(
                     field,
                     ibis_engine::FieldSet::Correct {
@@ -201,13 +219,12 @@ fn change(
         false,
         &mut fields,
     );
-    if name == "insert"
-        && let Some(token) = params.get_one::<String>("token")
-    {
+    if let Some(token) = token {
         use libreoffice::{Answer, Refusal};
         let answer = match &result {
             Ok(_) => Answer::Arrived,
             Err(Problem::Damaged(message)) => Answer::Refused(Refusal::Damaged(message.clone())),
+            Err(Problem::MissingStyle(style)) => Answer::Refused(Refusal::Damaged(libreoffice::missing_style(style))),
             Err(Problem::Changed | Problem::Switched) => Answer::Refused(Refusal::Changed),
             Err(Problem::Refused(_)) => Answer::Refused(Refusal::Failed),
             Err(_) => Answer::Unknown,
@@ -243,8 +260,6 @@ struct Writer<'a, R, W> {
     input: &'a mut R,
     /// Shared with the word of how far the citations are.
     output: &'a RefCell<W>,
-    /// The empty field placed for this command, where the cursor goes after.
-    placed: Option<String>,
     /// The next edit must start from the document the dialog showed.
     shown: Option<Snapshot>,
     /// The picker changed a citation that was already there.
@@ -411,10 +426,9 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
                 "heading": heading,
             }),
             WordInsertion::Citation { code, footnote, raised } => {
-                let before = self.ask(json!({ "action": "preceding" }))?;
-                let after = self.ask(json!({ "action": "following" }))?;
-                let text = |beside: &Value| beside.as_str().unwrap_or_default().to_owned();
-                let (space, space_after) = citation_spaces(&text(&before), &text(&after), raised);
+                let [before, after]: [String; 2] = serde_json::from_value(self.ask(json!({ "action": "beside" }))?)
+                    .map_err(|_| Problem::Word(None))?;
+                let (space, space_after) = citation_spaces(&before, &after, raised);
                 json!({
                     "action": "placeholder",
                     "name": name(&code),
@@ -426,9 +440,7 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
             }
         };
         let placed = self.ask(placed)?;
-        let id = placed.as_str().ok_or(Problem::Word(None))?.to_owned();
-        self.placed = Some(id.clone());
-        Ok(id)
+        placed.as_str().map(str::to_owned).ok_or(Problem::Word(None))
     }
 
     fn remove(&mut self, id: &str, _code: &str) -> Result<(), Problem> {
@@ -441,10 +453,6 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
             "prefs": prefs,
             "edits": edits.iter().map(|edit| &edit.source).collect::<Vec<_>>(),
         }))?;
-        if let Some(id) = self.placed.take() {
-            // Typing goes on after the new citation; where the cursor ends is no failure.
-            let _ = self.ask(json!({ "action": "after", "id": id }));
-        }
         Ok(())
     }
 
@@ -459,7 +467,7 @@ impl<R: BufRead, W: Write> Document for Writer<'_, R, W> {
 }
 
 /// What the add-on shows when an edit stops, in Writer's terms.
-fn sentence(problem: &Problem) -> String {
+fn refusal(problem: &Problem) -> Value {
     match problem {
         // `no-citation` tells a late insert to exit quietly after picker fallback.
         Problem::Refused(reason)
@@ -478,14 +486,13 @@ fn sentence(problem: &Problem) -> String {
                     | "kept-held"
             ) =>
         {
-            reason.clone()
+            reason.as_str().into()
         }
-        Problem::MissingStyle(style) if ibis_engine::outputs::is_custom_style(style) => "refusal-unknown-style".into(),
-        Problem::MissingStyle(style) => format!("refusal-unknown-style:{style}"),
-        Problem::Damaged(_) => "refusal-unreadable-field".into(),
-        Problem::NoDocument => "open-first".to_owned(),
+        Problem::MissingStyle(style) => json!({"message": libreoffice::missing_style(style)}),
+        Problem::Damaged(message) => json!({"message": message}),
+        Problem::NoDocument => "open-first".into(),
         Problem::Changed | Problem::Switched => "field-changed".into(),
-        Problem::Refused(reason) => format!("refusal-{reason}"),
+        Problem::Refused(reason) => format!("refusal-{reason}").into(),
         // The add-on takes back whatever a stopped edit had changed.
         _ => "failed".into(),
     }

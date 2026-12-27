@@ -657,11 +657,9 @@ fn formatted_citations_are_rtf_as_zotero_writes_them() {
 fn a_reply_crosses_the_daemon() {
     let (engine, _folder) = open(Some(LIBRARY));
     let params = json!({"app":"word","style":"apa","fields":[{"id":"b1","code":" ADDIN ZOTERO_ITEM CSL_CITATION {} ","text":"","note":0,"set":{"citation":[{"item":{"by":"key","value":"fen2023"}}]}}]});
-    let reply = engine
-        .reply(crate::Method::Fields, &params, &Cancellation::default())
-        .unwrap()
-        .data;
-    let back: crate::Reply = serde_json::from_value(serde_json::to_value(&reply).unwrap()).unwrap();
+    let method = crate::Method::Fields;
+    let reply = engine.reply(method, &params, &Cancellation::default()).unwrap().data;
+    let back = method.decode_reply(json!(reply)).unwrap();
     assert!(matches!(back, crate::Reply::Fields(FieldsResult::Refreshed(answer)) if answer.edits.len() == 1));
 }
 
@@ -1625,6 +1623,42 @@ fn damaged_citations_are_repaired_one_at_a_time_and_the_last_one_settles_the_doc
 }
 
 #[test]
+fn writer_names_both_damaged_citations_in_reading_order_before_a_missing_style() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request = numbered(&engine, &["vale2024"; 30]);
+    request.app = FieldsApp::Libreoffice;
+    request.prefs = None;
+    request.fields[16].code = "ZOTERO_ITEM CSL_CITATION {} RNDlost".into();
+    request.fields[16].text = "Island".into();
+    request.fields[16].note = 4;
+    request.fields[22].code = "ZOTERO_ITEM CSL_CIT".into();
+    request.fields[22].text = "River".into();
+    let list = request.fields.pop().unwrap();
+    request.fields.insert(2, list);
+    for (style, restore) in [("ieee", false), ("missing-island-style", true)] {
+        request.fields[0].set = restore.then_some(FieldSet::Restore);
+        request.style = Some(style.into());
+        let FieldsRefusal::Damaged { field, message } = refused(&engine, &request) else {
+            panic!()
+        };
+        assert_eq!(field, request.fields[17].id);
+        for part in [
+            "17",
+            "footnote 4",
+            "Island",
+            "23",
+            "River",
+            "Save As",
+            "Add Citation",
+            "Update Citations",
+        ] {
+            assert!(message.contains(part), "{message}");
+        }
+        assert_eq!(message.contains(".csl"), style != "ieee");
+    }
+}
+
+#[test]
 fn damaged_insert_names_the_field_in_word_and_writer() {
     let (engine, _folder) = open(Some(LIBRARY));
     let independent = ibis_csl::styles("", 500, 0)
@@ -1732,13 +1766,14 @@ fn malformed_codes_and_ambiguous_preferences_are_refused_before_conversion() {
     let mut request = word_fixture("apa");
     request.app = FieldsApp::Libreoffice;
     let original = request.fields[1].code.clone();
-    for broken in [
-        format!("{original} {{}}"),
-        original.replace(r#""locator":"7""#, r#""locator":["7"]"#),
-    ] {
-        request.fields[1].code = broken;
-        assert_eq!(refused(&engine, &request), FieldsRefusal::UnreadableField("c2".into()));
-    }
+    request.fields[1].code = format!("{original} {{}}");
+    let refusal = refused(&engine, &request);
+    assert!(
+        matches!(&refusal, FieldsRefusal::Damaged { field, .. } if field == "c2"),
+        "{refusal:?}"
+    );
+    request.fields[1].code = original.replace(r#""locator":"7""#, r#""locator":["7"]"#);
+    assert_eq!(refused(&engine, &request), FieldsRefusal::UnreadableField("c2".into()));
     request.fields[1].code = original;
     let prefs = request.prefs.take().unwrap();
     request.prefs = Some(prefs.replace("<style ", "<style id='bogus'/><style "));
@@ -2436,4 +2471,50 @@ fn going_back_names_only_an_existing_different_style() {
     request.prefs = None;
     request.fields.clear();
     assert!(answer(&engine, &request).style_back.is_none());
+}
+
+#[test]
+fn writer_insertions_match_a_fresh_document_after_each_change() {
+    let library = format!(
+        "{LIBRARY}
+@book{{vale2, author = {{Vale, Avery}}, title = {{Amber}}, year = {{2024}}}}
+@book{{vale3, author = {{Vale, Robin}}, title = {{Harbours}}, year = {{2024}}}}"
+    );
+    for style in ["apa", "ieee", "chicago-notes-bibliography"] {
+        let (engine, _folder) = open(Some(&library));
+        let mut request = word_fixture("apa");
+        request.app = FieldsApp::Libreoffice;
+        request.style = Some(style.into());
+        request.prefs = None;
+        request.fields = vec![field("list", 0, Some(FieldSet::Bibliography))];
+        for (i, key) in ["vale2024", "vale2024", "fen2023", "vale2", "vale3", "vale2024"]
+            .iter()
+            .enumerate()
+        {
+            let at = if i == 2 { 0 } else { i };
+            request.fields.insert(
+                at,
+                field(&i.to_string(), 0, Some(FieldSet::Citation(vec![cite(key, None)]))),
+            );
+            if style.starts_with("chicago") {
+                for (index, each) in request.fields[..=i].iter_mut().enumerate() {
+                    each.note = index as u32 + 1;
+                }
+            }
+            let changed = answer(&engine, &request);
+            if i == 1 {
+                assert!(changed.edits.iter().all(|edit| edit.id != "0"));
+            }
+            apply(&mut request, &changed);
+            let (fresh, _dir) = open(None);
+            let mut rebuilt = request.clone();
+            for each in &mut rebuilt.fields {
+                each.set = Some(FieldSet::Restore);
+            }
+            let full = answer(&fresh, &rebuilt);
+            assert_eq!(full.edits.len(), rebuilt.fields.len());
+            apply(&mut rebuilt, &full);
+            assert_eq!(request.fields, rebuilt.fields, "{style} {i}");
+        }
+    }
 }

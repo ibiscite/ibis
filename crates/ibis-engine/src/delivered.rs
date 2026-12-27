@@ -170,7 +170,7 @@ impl Deliveries {
             entries.iter().any(|entry| {
                 let elsewhere = matches!(
                     entry.outcome.effect,
-                    Some(DeliveryEffect::Copied { .. } | DeliveryEffect::WriteFailed {})
+                    Some(DeliveryEffect::Copied { .. } | DeliveryEffect::Stopped {} | DeliveryEffect::WriteFailed {})
                 );
                 entry.draft.as_ref() == Some(draft) && entry.at_ms >= since && !elsewhere
             })
@@ -190,7 +190,7 @@ impl Deliveries {
                     send: DestinationSend::Confirmed,
                     ..
                 } => WriteStatus::Committed,
-                DeliveryEffect::WriteFailed {} => WriteStatus::Refused,
+                DeliveryEffect::Stopped {} | DeliveryEffect::WriteFailed {} => WriteStatus::Refused,
                 DeliveryEffect::PasteSent {}
                 | DeliveryEffect::Unknown { .. }
                 | DeliveryEffect::DestinationSent {

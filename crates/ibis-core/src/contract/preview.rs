@@ -274,7 +274,7 @@ pub struct PreviewOutline {
 pub struct PreviewHits {
     pub hits: Vec<PreviewHit>,
     pub searched_pages: u32,
-    /// Explanation for an empty search, on the final batch only.
+    /// Pages left out of the search, even when there are matches.
     pub notice: Option<String>,
     pub done: bool,
 }

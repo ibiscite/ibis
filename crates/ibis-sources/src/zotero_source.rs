@@ -1,5 +1,5 @@
 //! Raw live acquisition and immutable publication through the shared mapper.
-use crate::pdf::PdfReader;
+use crate::pdf::{LocalPdf, PdfReader, Refusal};
 use crate::reading::{DocumentText, SourceAttachment, TextState};
 use crate::zotero_local::api::{Presence, Transport, TransportError, presence};
 use crate::zotero_local::bbt::{BbtError, BbtLibrary, KeyBudget, KeyScan, LiveBbt};
@@ -976,6 +976,65 @@ impl ZoteroSource {
     }
 }
 
+#[derive(Clone, Copy)]
+struct FileLocation<'a> {
+    key: &'a str,
+    location: &'a str,
+    imported: bool,
+}
+
+/// An import can have indexed text before the file is downloaded. A
+/// missing link has no location against which to check permission.
+enum CheckedFile {
+    Allowed(Option<PathBuf>),
+    Missing,
+}
+
+impl FileLocation<'_> {
+    fn checked(self, path: Option<PathBuf>) -> CheckedFile {
+        if path.is_none() && !self.imported {
+            CheckedFile::Missing
+        } else {
+            CheckedFile::Allowed(path)
+        }
+    }
+}
+
+impl<'a> From<&'a SourceAttachment> for FileLocation<'a> {
+    fn from(file: &'a SourceAttachment) -> Self {
+        Self {
+            key: &file.key,
+            location: &file.location,
+            imported: file.imported,
+        }
+    }
+}
+
+/// Coverage of an attachment in the text search index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchRead {
+    Complete,
+    Partial,
+    OutsideLibrary,
+    Refused(Refusal),
+    Budget,
+    CouldNotOpen,
+}
+
+impl SearchRead {
+    fn failure(error: ZoteroError) -> Self {
+        match error {
+            ZoteroError::AttachmentOutsideLibrary => Self::OutsideLibrary,
+            ZoteroError::Closed(ClosedError::CloudOnly) => Self::Refused(Refusal::CloudOnly),
+            ZoteroError::Closed(ClosedError::TimedOut | ClosedError::Cancelled)
+            | ZoteroError::Live(LiveError::Transport(TransportError::TimedOut)) => Self::Refused(Refusal::TimedOut),
+            ZoteroError::Live(LiveError::Transport(TransportError::TooLarge)) => Self::Budget,
+            error if error.limited() => Self::Refused(Refusal::TooLarge),
+            _ => Self::CouldNotOpen,
+        }
+    }
+}
+
 /// The attachments of the published Zotero libraries and their text:
 /// Zotero's local API while it runs, the last closed read and Zotero's
 /// text cache while it is closed, and the PDF itself through the extractor's
@@ -1129,16 +1188,12 @@ impl ZoteroReading {
         }
     }
 
-    pub fn visit_pdf_attachments(&self, mut visit: impl FnMut(ItemRef, ItemRef)) {
+    pub fn visit_pdf_attachments(&self, mut visit: impl FnMut(&LibraryId, &str, &str)) {
         for (id, _) in &self.libraries {
-            let item = |key: &str| ItemRef {
-                library: id.clone(),
-                key: key.into(),
-            };
             if let Some(children) = self.search_children.get(id) {
-                for (parent, key, _, pdf) in &children.attachments {
-                    if *pdf {
-                        visit(item(key), item(parent));
+                for file in &children.attachments {
+                    if file.content_type.eq_ignore_ascii_case("application/pdf") {
+                        visit(id, &file.key, &file.parent);
                     }
                 }
             }
@@ -1146,7 +1201,7 @@ impl ZoteroReading {
                 for (parent, attachments) in parents {
                     for a in attachments {
                         if a.content_type.eq_ignore_ascii_case("application/pdf") {
-                            visit(item(&a.key), item(parent));
+                            visit(id, &a.key, parent);
                         }
                     }
                 }
@@ -1154,28 +1209,135 @@ impl ZoteroReading {
         }
     }
 
-    /// Feed a local search index with Zotero's already indexed attachment
-    /// text. This runs off the search thread, with a shared budget.
+    /// Feed a search index with Zotero's already indexed attachment text.
+    /// `allowed` is the app's grant, or `None` for the person's own search.
     pub fn index_search_text(
         &self,
         transport: LocalZotero,
         content: &mut ibis_core::search::SearchContent,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
-        mut searched: impl FnMut(ItemRef, bool),
+        allowed: Option<&BTreeSet<LibraryId>>,
+        outside: bool,
+        mut searched: impl FnMut(ItemRef, SearchRead),
     ) {
+        // The child inventory already has its own budget. Location replies
+        // must not consume any of the allowance for full text either.
+        let mut locations = transport.with_byte_budget(32 * 1024 * 1024);
         let mut transport = transport.with_byte_budget(32 * 1024 * 1024);
         let item = |library: &LibraryId, key: &str| ItemRef {
             library: library.clone(),
             key: key.into(),
         };
         for (id, library) in &self.libraries {
+            if let Some(libraries) = allowed {
+                if !libraries.contains(id) {
+                    continue;
+                }
+                // Only reuse a verified storage root for this library in this pass.
+                let mut storage = None;
+                let mut read = |parent: &ItemRef, file: FileLocation<'_>, counts: Option<closed::IndexedCounts>| {
+                    if transport.exhausted() {
+                        return Err(SearchRead::Budget);
+                    }
+                    let CheckedFile::Allowed(path) = self
+                        .checked_file(&mut locations, parent, file, outside, &mut storage)
+                        .map_err(SearchRead::failure)?
+                    else {
+                        return Err(SearchRead::Refused(Refusal::Missing));
+                    };
+                    if cancelled() {
+                        return Err(SearchRead::Refused(Refusal::TimedOut));
+                    }
+                    let indexed = match self.mode {
+                        Some(ZoteroMode::Live) => fulltext::indexed(&mut transport, *library, file.key)
+                            .map_err(|error| SearchRead::failure(text_error(error)))?
+                            .map(|found| (found.text, found.indexed_pages, found.total_pages)),
+                        Some(ZoteroMode::Closed) => match self.data.as_deref().zip(counts) {
+                            Some((data, counts)) => closed::read_text_cache(data, file.key, cancelled.clone())
+                                .map_err(|error| SearchRead::failure(error.into()))?
+                                .map(|text| (text, counts.indexed_pages, counts.total_pages)),
+                            None => None,
+                        },
+                        None => None,
+                    };
+                    // Only diagnose the file if Zotero had no words to search.
+                    indexed.filter(|(text, _, _)| !text.trim().is_empty()).ok_or_else(|| {
+                        let Some(path) = path else {
+                            return SearchRead::Refused(Refusal::Missing);
+                        };
+                        match LocalPdf::open_any(&path, cancelled.clone()) {
+                            Err(reason) => SearchRead::Refused(reason),
+                            Ok(_) => SearchRead::CouldNotOpen,
+                        }
+                    })
+                };
+                let mut index = |parent: &str, file: FileLocation<'_>, counts| {
+                    let parent = item(id, parent);
+                    let status = if cancelled() {
+                        SearchRead::Refused(Refusal::TimedOut)
+                    } else if !content.has_room() {
+                        SearchRead::Budget
+                    } else {
+                        match read(&parent, file, counts) {
+                            _ if cancelled() => SearchRead::Refused(Refusal::TimedOut),
+                            Ok((text, pages, total)) => {
+                                if !content.add_attachment(parent, &text) {
+                                    SearchRead::Budget
+                                } else if pages.zip(total).is_some_and(|(read, total)| read < total) {
+                                    SearchRead::Partial
+                                } else {
+                                    SearchRead::Complete
+                                }
+                            }
+                            Err(reason) => reason,
+                        }
+                    };
+                    searched(item(id, file.key), status);
+                };
+                if let Some(children) = self.search_children.get(id) {
+                    for file in children.attachments.iter().filter(|file| file.listed) {
+                        let location = FileLocation {
+                            key: &file.key,
+                            location: &file.path,
+                            imported: file.imported,
+                        };
+                        index(&file.parent, location, None);
+                    }
+                }
+                if let Some(parents) = self.closed.as_ref().and_then(|all| all.get(id)) {
+                    for (parent, files) in parents {
+                        for file in files
+                            .iter()
+                            .take(fulltext::MAX_ATTACHMENTS)
+                            .filter(|file| !file.link_only)
+                        {
+                            let location = FileLocation {
+                                key: &file.key,
+                                location: &file.path,
+                                imported: file.imported,
+                            };
+                            index(parent, location, file.indexed);
+                        }
+                    }
+                }
+                continue;
+            }
             if cancelled() || !content.has_room() {
                 return;
             }
+            let mut searched = |id, complete: bool| {
+                let read = if complete {
+                    SearchRead::Complete
+                } else {
+                    SearchRead::Refused(Refusal::TooLarge)
+                };
+                searched(id, read);
+            };
             match self.mode {
                 Some(ZoteroMode::Live) => {
                     if let Some(children) = self.search_children.get(id) {
-                        for (parent, key, _, _) in &children.attachments {
+                        for file in &children.attachments {
+                            let (parent, key) = (&file.parent, &file.key);
                             if cancelled() || !content.has_room() {
                                 return;
                             }
@@ -1324,6 +1486,7 @@ impl ZoteroReading {
                     media_type: found.content_type,
                     link_only: found.link_only,
                     location: found.path,
+                    imported: found.imported,
                 })
                 .collect(),
             Some(ZoteroMode::Closed) => self
@@ -1337,6 +1500,7 @@ impl ZoteroReading {
                     media_type: found.content_type.clone(),
                     link_only: found.link_only,
                     location: found.path.clone(),
+                    imported: found.imported,
                 })
                 .collect(),
             None => return Err(ZoteroError::LibraryNotFound),
@@ -1466,24 +1630,11 @@ impl ZoteroReading {
         if attachment.link_only {
             return Ok(TextState::NoFile);
         }
-        // A base-folder link is contained when Zotero names its base folder:
-        // the running Zotero, or the profile's preferences while it is
-        // closed. An empty location still permits indexed-only imported
-        // attachments.
-        let base_folder = attachment.location.starts_with(BASE_FOLDER)
-            && matches!(self.mode, Some(ZoteroMode::Live | ZoteroMode::Closed));
-        if !outside_library
-            && !base_folder
-            && !attachment.location.is_empty()
-            && !attachment.location.starts_with("storage:")
-            && !Path::new(&attachment.location).is_absolute()
-        {
-            return Err(ZoteroError::AttachmentOutsideLibrary);
-        }
-        let file = self.file(transport, parent, attachment, outside_library)?;
-        if file.is_none() && Path::new(&attachment.location).is_absolute() {
-            return Ok(TextState::Refused(crate::pdf::Refusal::Missing));
-        }
+        let CheckedFile::Allowed(file) =
+            self.checked_file(transport, parent, attachment.into(), outside_library, &mut None)?
+        else {
+            return Ok(TextState::Refused(Refusal::Missing));
+        };
         let library = self.library(&parent.library)?;
         let indexed = match self.mode {
             Some(ZoteroMode::Live) => fulltext::indexed(transport, library, &attachment.key)
@@ -1530,6 +1681,33 @@ impl ZoteroReading {
         Ok(text)
     }
 
+    fn checked_file(
+        &self,
+        transport: &mut impl Transport,
+        parent: &ItemRef,
+        attachment: FileLocation<'_>,
+        outside_library: bool,
+        storage: &mut Option<PathBuf>,
+    ) -> Result<CheckedFile, ZoteroError> {
+        // A base-folder link is contained when Zotero names its base folder:
+        // the running Zotero, or the profile's preferences while it is
+        // closed. An empty location still permits indexed-only imported
+        // attachments.
+        let base_folder = attachment.location.starts_with(BASE_FOLDER)
+            && matches!(self.mode, Some(ZoteroMode::Live | ZoteroMode::Closed));
+        if attachment.location.is_empty() {
+            return Ok(attachment.checked(None));
+        }
+        if !outside_library
+            && !base_folder
+            && !attachment.location.starts_with("storage:")
+            && !Path::new(attachment.location).is_absolute()
+        {
+            return Err(ZoteroError::AttachmentOutsideLibrary);
+        }
+        self.resolve_file(transport, parent, attachment, outside_library, storage)
+    }
+
     /// The attachment's stored file or an absolute linked file, inside Zotero's
     /// storage unless `outside_library`. A file linked relative to Zotero's
     /// base folder (Settings › Advanced › Files and Folders, used by ZotFile,
@@ -1543,48 +1721,71 @@ impl ZoteroReading {
         attachment: &SourceAttachment,
         outside_library: bool,
     ) -> Result<Option<PathBuf>, ZoteroError> {
+        Ok(
+            match self.resolve_file(transport, parent, attachment.into(), outside_library, &mut None)? {
+                CheckedFile::Allowed(path) => path,
+                CheckedFile::Missing => None,
+            },
+        )
+    }
+
+    fn resolve_file(
+        &self,
+        transport: &mut impl Transport,
+        parent: &ItemRef,
+        attachment: FileLocation<'_>,
+        outside_library: bool,
+        storage: &mut Option<PathBuf>,
+    ) -> Result<CheckedFile, ZoteroError> {
         let (path, base) = if let Some(name) = attachment.location.strip_prefix("storage:") {
             let mut parts = Path::new(name).components();
             let (Some(std::path::Component::Normal(name)), None) = (parts.next(), parts.next()) else {
-                return Ok(None);
+                return Ok(CheckedFile::Missing);
             };
-            if !valid_key(&attachment.key) {
-                return Ok(None);
+            if !valid_key(attachment.key) {
+                return Ok(CheckedFile::Missing);
             }
-            let relative = Path::new("storage").join(&attachment.key).join(name);
+            let relative = Path::new("storage").join(attachment.key).join(name);
+            if self.mode == Some(ZoteroMode::Live) && storage.is_none() {
+                let Some(path) = fulltext::attachment_file(transport, self.library(&parent.library)?, attachment.key)?
+                else {
+                    return Ok(attachment.checked(None));
+                };
+                if !path.ends_with(&relative) {
+                    return Ok(CheckedFile::Missing);
+                }
+                *storage = path.ancestors().nth(3).map(closed::trusted_folder);
+            }
             let data = if self.mode == Some(ZoteroMode::Live) {
-                fulltext::attachment_file(transport, self.library(&parent.library)?, &attachment.key).and_then(|path| {
-                    if !path.ends_with(&relative) {
-                        return None;
-                    }
-                    path.ancestors().nth(3).map(closed::trusted_folder)
-                })
+                storage.as_ref()
             } else {
-                self.data.clone()
+                self.data.as_ref()
             };
-            let Some(data) = data else { return Ok(None) };
+            let Some(data) = data else {
+                return Ok(CheckedFile::Missing);
+            };
             (data.join(relative), Some(data.join("storage")))
         } else if let Some(relative) = attachment.location.strip_prefix(BASE_FOLDER) {
             // Zotero writes these with `/` on every system.
             let relative = Path::new(relative);
             let depth = relative.components().count();
-            if !valid_key(&attachment.key)
+            if !valid_key(attachment.key)
                 || depth == 0
                 || !relative
                     .components()
                     .all(|part| matches!(part, std::path::Component::Normal(_)))
             {
-                return Ok(None);
+                return Ok(CheckedFile::Missing);
             }
             let base = match self.mode {
                 // Zotero joins its base folder and the link; the folder is the
                 // rest of the path it reports, which must end with the link.
                 Some(ZoteroMode::Live) => {
                     let Some(path) =
-                        fulltext::attachment_file(transport, self.library(&parent.library)?, &attachment.key)
+                        fulltext::attachment_file(transport, self.library(&parent.library)?, attachment.key)?
                             .filter(|path| path.ends_with(relative))
                     else {
-                        return Ok(None);
+                        return Ok(CheckedFile::Missing);
                     };
                     path.ancestors().nth(depth).map(closed::trusted_folder)
                 }
@@ -1592,31 +1793,31 @@ impl ZoteroReading {
                     .base_folder
                     .get_or_init(|| self.data.as_deref().and_then(base_folder_of))
                     .clone(),
-                _ => return Ok(None),
+                _ => return Ok(CheckedFile::Missing),
             };
             match base {
                 Some(base) => (base.join(relative), Some(base)),
-                None if outside_library => return Ok(None),
+                None if outside_library => return Ok(CheckedFile::Missing),
                 None => return Err(ZoteroError::AttachmentOutsideLibrary),
             }
         } else {
-            let path = Path::new(&attachment.location);
+            let path = Path::new(attachment.location);
             if !path.is_absolute() {
-                return Ok(None);
+                return Ok(CheckedFile::Missing);
             }
             (path.to_owned(), self.data.as_ref().map(|data| data.join("storage")))
         };
         if !outside_library && base.is_none() {
             return Err(ZoteroError::AttachmentOutsideLibrary);
         }
-        crate::file::attachment_path(base.as_deref().unwrap_or(Path::new("")), &path, outside_library).map_err(
-            |error| match error {
+        crate::file::attachment_path(base.as_deref().unwrap_or(Path::new("")), &path, outside_library)
+            .map(|path| attachment.checked(path))
+            .map_err(|error| match error {
                 crate::SourceError::AttachmentOutsideLibrary | crate::SourceError::Missing => {
                     ZoteroError::AttachmentOutsideLibrary
                 }
                 _ => ZoteroError::Location,
-            },
-        )
+            })
     }
 }
 
@@ -2768,6 +2969,42 @@ mod tests {
     }
 
     #[test]
+    fn an_expired_search_reports_every_remaining_pdf_as_timed_out() {
+        let mut reading = ZoteroSource::default().reading();
+        let id = library_id(&[], Library::User);
+        reading.mode = Some(ZoteroMode::Live);
+        reading.libraries = vec![(id.clone(), Library::User)];
+        let attachments = (0..2)
+            .map(|i| fulltext::SearchAttachment {
+                parent: format!("REF{i:05}"),
+                key: format!("PDF{i:05}"),
+                version: 1,
+                content_type: "application/pdf".into(),
+                path: String::new(),
+                imported: true,
+                listed: true,
+            })
+            .collect();
+        reading.search_children = Arc::new(BTreeMap::from([(
+            id.clone(),
+            fulltext::SearchChildren {
+                attachments,
+                ..Default::default()
+            },
+        )]));
+        let mut outcomes = Vec::new();
+        reading.index_search_text(
+            LocalZotero::on_port(0),
+            &mut Default::default(),
+            Arc::new(|| true),
+            Some(&BTreeSet::from([id])),
+            false,
+            |_, read| outcomes.push(read),
+        );
+        assert_eq!(outcomes, [SearchRead::Refused(Refusal::TimedOut); 2]);
+    }
+
+    #[test]
     fn a_closed_read_lists_attachments_and_reads_zoteros_text_cache() {
         let attachment = |key: &str, library_id, indexed: Option<u32>| closed::ClosedAttachment {
             revision: ibis_core::contract::Fingerprint::of_bytes(b"invented attachment revision"),
@@ -2777,6 +3014,7 @@ mod tests {
             title: format!("Invented {key}"),
             content_type: "application/pdf".into(),
             link_only: false,
+            imported: true,
             path: format!("storage:{key}.pdf"),
             last_read: (key == "PDF00002").then_some(1_780_000_000),
             indexed: indexed.map(|pages| closed::IndexedCounts {
@@ -2856,6 +3094,7 @@ mod tests {
             Some(closed::trusted_folder(data.path()).join("storage/PDF00001/PDF00001.pdf"))
         );
         let mut elsewhere = found[0].clone();
+        elsewhere.imported = false;
         for location in ["storage:../PDF00002/x.pdf", "storage:"] {
             elsewhere.location = location.into();
             assert_eq!(
@@ -2874,7 +3113,7 @@ mod tests {
             );
             assert!(matches!(
                 reading.text(unused, &parent, &elsewhere, None, true, Arc::new(|| false)),
-                Ok(TextState::Text(_))
+                Ok(TextState::Refused(Refusal::Missing))
             ));
         }
         // While Zotero is closed, its profile's base folder holds

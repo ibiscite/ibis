@@ -325,6 +325,7 @@ pub(crate) const MINIMUM: &[(DeliveryEffect, &str)] = &{
         (Unknown { uncertainty: WordField }, "wordFieldUnconfirmed"),
         (Unknown { uncertainty: PartialInput }, "deliveryPartialInput"),
         (Unknown { uncertainty: NoAnswer }, "deliveryNoAnswer"),
+        (Stopped {}, "deliveryStopped"),
         (WriteFailed {}, "deliveryWriteFailed"),
     ]
 };
@@ -346,7 +347,7 @@ pub fn disconnected_receipt(effect: DeliveryEffect) -> DeliveryReceipt {
         text: words[key].clone(),
         show: true,
         needs_attention: true,
-        say_outside: true,
+        say_outside: !matches!(effect, DeliveryEffect::Stopped {}),
         copied_text: None,
         fix: None,
         counts_for_login: false,
@@ -382,7 +383,7 @@ pub(super) enum Expected {
     Held(bool),
     Sent(DestinationSend, bool),
     Clipboard(DeliveryAction, Option<CopyReason>),
-    Failed,
+    Refused(DeliveryEffect),
 }
 
 impl Expected {
@@ -393,7 +394,8 @@ impl Expected {
         match ack {
             DeliveryAck::Held => Self::Held(grant.word.is_some()),
             DeliveryAck::Written => Self::Clipboard(grant.plan.action, grant.plan.reason),
-            DeliveryAck::Declined => Self::Failed,
+            DeliveryAck::Declined => Self::Refused(DeliveryEffect::WriteFailed {}),
+            DeliveryAck::Stopped => Self::Refused(DeliveryEffect::Stopped {}),
         }
     }
 
@@ -401,7 +403,7 @@ impl Expected {
         match *self {
             Self::Held(field) => held_effect(field, effect),
             Self::Sent(send, copied) => effect == DeliveryEffect::DestinationSent { send, copied },
-            Self::Failed => effect == DeliveryEffect::WriteFailed {},
+            Self::Refused(expected) => effect == expected,
             Self::Clipboard(action, _) => match effect {
                 DeliveryEffect::Copied { .. } => true,
                 DeliveryEffect::PasteSent {} => action == DeliveryAction::Paste,
@@ -546,6 +548,7 @@ pub(super) fn receipt(
                 code.trim_start_matches('-'),
             )
         }
+        DeliveryEffect::Stopped {} => crate::catalogue::say(language, "picker-delivery-stopped", &[]),
         DeliveryEffect::WriteFailed {} => match &word {
             Some(WordInsertion::Damaged { message }) => message.clone(),
             Some(WordInsertion::Refused { reason }) => {
@@ -576,7 +579,7 @@ pub(super) fn receipt(
             send: DestinationSend::Confirmed,
             ..
         } => Some(DocumentEnd::Arrived),
-        DeliveryEffect::WriteFailed {} => Some(DocumentEnd::Refused(())),
+        DeliveryEffect::Stopped {} | DeliveryEffect::WriteFailed {} => Some(DocumentEnd::Refused(())),
         DeliveryEffect::Unknown { .. }
         | DeliveryEffect::DestinationSent {
             send: DestinationSend::Unconfirmed,
@@ -601,7 +604,7 @@ pub(super) fn receipt(
     let copied_text = delivered_text.filter(|_| confirmation && show && preferences.show_copied_text());
     DeliveryReceipt {
         needs_attention,
-        say_outside: show && needs_attention,
+        say_outside: show && needs_attention && !matches!(effect, DeliveryEffect::Stopped {}),
         effect,
         text,
         show,
@@ -979,7 +982,7 @@ pub(super) fn deliver(
         // Held waits for the receipt. Without an answer, the person decides.
         let owed = match (&result, destination_send) {
             (Ok(DeliveryAck::Held), None) => owed,
-            (Ok(DeliveryAck::Declined), None) => {
+            (Ok(DeliveryAck::Declined | DeliveryAck::Stopped), None) => {
                 if let Some(owed) = owed {
                     owed.failed();
                 }
@@ -1005,6 +1008,7 @@ pub(super) fn deliver(
                 copied: *ack == DeliveryAck::Written,
             }),
             (Ok(DeliveryAck::Declined), _) => Some(DeliveryEffect::WriteFailed {}),
+            (Ok(DeliveryAck::Stopped), _) => Some(DeliveryEffect::Stopped {}),
             (Ok(DeliveryAck::Written), _) if editor_copy.is_some() => {
                 Some(if matches!(request.intent, DeliveryIntent::Copy {}) {
                     DeliveryEffect::Copied { reason: None }
@@ -1024,7 +1028,7 @@ pub(super) fn deliver(
         }
         // The optional clipboard write cannot undo a send already handed off.
         let completed = result.map(|ack| {
-            if destination_send.is_some() && ack == DeliveryAck::Declined {
+            if destination_send.is_some() && matches!(ack, DeliveryAck::Declined | DeliveryAck::Stopped) {
                 DeliveryAck::Written
             } else {
                 ack
@@ -1459,7 +1463,7 @@ mod tests {
         let settings_path = dir.path().join("settings.json");
         std::fs::write(&settings_path, r#"{"paste":true}"#).unwrap();
         let (drafts, deliveries) = (Drafts::beside(&settings_path), Deliveries::beside(&settings_path));
-        let ids = ["a", "b", "c"].map(|id| DeliveryId::try_from(id.repeat(32)).unwrap());
+        let ids = ["a", "b", "c", "d"].map(|id| DeliveryId::try_from(id.repeat(32)).unwrap());
         let paste = |id: &DeliveryId, until, answer: io::Result<DeliveryAck>| {
             let mut session = tests::session(&engine, "apa");
             tests::act(&mut session, &engine, json!({"intent":"type","query":"lanterns"}));
@@ -1510,11 +1514,23 @@ mod tests {
         assert!(!left);
         assert!(deliveries.contains(&ids[0]));
         assert!(drafts.unsent(None, &deliveries).is_some());
-        // The app refused the write.
-        assert!(paste(&ids[1], whole(), Ok(DeliveryAck::Declined)));
-        assert!(drafts.unsent(None, &deliveries).is_some());
+        // Even if the receipt is lost, a stopped paste and a refused write stay distinct.
+        for (id, ack, effect) in [
+            (&ids[1], DeliveryAck::Declined, DeliveryEffect::WriteFailed {}),
+            (&ids[2], DeliveryAck::Stopped, DeliveryEffect::Stopped {}),
+        ] {
+            assert!(paste(id, whole(), Ok(ack)));
+            assert!(drafts.unsent(None, &deliveries).is_some());
+            let lookup = WriteLookup {
+                operation: id.clone().into(),
+                session: None,
+            };
+            let outcome = deliveries.lookup(&lookup).unwrap().unwrap();
+            assert_eq!(outcome.status, ibis_core::contract::write::WriteStatus::Refused);
+            assert_eq!(outcome.effect, Some(effect));
+        }
         // The engine ends during the handover.
-        assert!(paste(&ids[2], whole(), Err(io::ErrorKind::BrokenPipe.into())));
+        assert!(paste(&ids[3], whole(), Err(io::ErrorKind::BrokenPipe.into())));
         assert!(drafts.unsent(None, &deliveries).is_none());
     }
 

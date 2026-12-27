@@ -328,8 +328,12 @@ public partial class App : Application
             (_, _) => dispatcher.TryEnqueue(Quit), null, Timeout.Infinite, executeOnlyOnce: true);
         lifetime.Register(() => { picker = null; removal.Unregister(null); remove.Dispose(); });
         if (activationPipe is not null)
-            _ = Task.Run(() => PickerLaunch.Listen(activationPipe,
-                request => dispatcher.TryEnqueue(() => Dispatch(request)), lifetime));
+            _ = Task.Run(() => PickerLaunch.Listen(activationPipe, request =>
+            {
+                if (request is null or { Kind: LaunchKind.PickerLink })
+                    picker?.CancelDelivery();
+                return dispatcher.TryEnqueue(() => Dispatch(request));
+            }, lifetime));
         if (!WindowsLoginItem.TestProfile && RegisterNotifications(picker, dispatcher) is { } open)
             open();
         else if (launch is not null || !startup)

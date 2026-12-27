@@ -1,4 +1,4 @@
-//! Inputs for the shell bindings, produced by `node scripts/gen.mjs`.
+//! Engine schema and shell inputs for `node scripts/gen.mjs`.
 use ibis_core::contract::Language;
 use ibis_core::contract::picker::PickerIntent;
 use ibis_core::contract::settings::PickerSize;
@@ -7,6 +7,17 @@ use ibis_engine::actions::ActionId;
 use ibis_engine::settings::declaration::Platform;
 use ibis_engine::{Method, ShellMethod, catalogue, picker, settings::declaration};
 use std::{collections::BTreeMap, fs, path::PathBuf};
+
+#[test]
+#[ignore = "writes the generated schema for gen.mjs"]
+fn write_schema_snapshot() -> Result<(), Box<dyn std::error::Error>> {
+    let directory = PathBuf::from(std::env::var_os("IBIS_GEN_DIR").ok_or("set IBIS_GEN_DIR")?);
+    fs::write(
+        directory.join("engine-contract.schema.json"),
+        serde_json::to_string_pretty(&ibis_core::contract::schema())? + "\n",
+    )?;
+    Ok(())
+}
 
 #[test]
 #[ignore = "writes the shell inputs for gen.mjs"]

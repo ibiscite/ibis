@@ -1,10 +1,6 @@
-const RELEASES = "https://github.com/ibiscite/ibis/releases";
+import { PACKAGES, RELEASES } from "./packages.mjs";
+
 const INVENTORY = "https://api.github.com/repos/ibiscite/ibis/releases?per_page=30";
-const PACKAGES = new Map([
-  ["/download/mac", "Ibis-macOS-Apple-silicon.dmg"],
-  ["/download/windows", "Ibis-Windows-x64.exe"],
-  ["/download/linux", "Ibis-Linux-x64.run"],
-]);
 
 function releaseAsset(releases, filename) {
   if (!Array.isArray(releases)) return;
@@ -37,20 +33,21 @@ async function download(filename) {
     });
     if (response.ok) return releaseAsset(await response.json(), filename);
   } catch {
-    // GitHub's release list is the fallback when discovery is unavailable.
+    // The Get page names the file to look for if discovery fails.
   }
 }
 
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
-    const filename = PACKAGES.get(pathname.replace(/\/$/, ""));
+    const platform = /^\/download\/([^/]+)\/?$/.exec(pathname)?.[1];
+    const filename = PACKAGES.get(platform);
     if (!filename || !["GET", "HEAD"].includes(request.method)) return env.ASSETS.fetch(request);
     const location = await download(filename);
     return new Response(null, {
       status: 302,
       headers: {
-        Location: location ?? RELEASES,
+        Location: location ?? `/get/#download-${platform}`,
         "Cache-Control": location ? "public, max-age=60" : "no-store",
         "Referrer-Policy": "strict-origin-when-cross-origin",
         "X-Robots-Tag": "noindex",

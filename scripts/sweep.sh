@@ -205,6 +205,27 @@ live_lock() {
   else kill -0 "$pid" 2>/dev/null; fi
 }
 
+# Windows deletes the note when its owner dies. Elsewhere its lock goes away.
+building() {
+  local note target
+  for note in "$HOME"/.cache/ibis-build/target-*; do
+    [ -f "$note" ] || continue
+    IFS= read -r target < "$note" || continue
+    # A checkout or shared folder can contain the target. Windows spells paths two ways.
+    while [[ $target == */* && ! $1 -ef $target ]]; do target=${target%/*}; done
+    [[ $1 -ef $target ]] || continue
+    if [ "$os" != windows ] && "${PYTHON:-python3}" -c '
+import fcntl
+try:
+    fcntl.flock(0, fcntl.LOCK_SH | fcntl.LOCK_NB)
+except BlockingIOError:
+    raise SystemExit(1)
+' < "$note"; then continue; fi
+    return 0
+  done
+  return 1
+}
+
 freed=0
 sweep() {
   local path=$1 head=$2 branch=$3 locked=$4 why wait size extra
@@ -217,6 +238,7 @@ sweep() {
   wait=${why%% *} why=${why#* }
   [ -z "$(git -C "$path" status --porcelain 2>/dev/null)" ] || { say "keep $path: uncommitted work"; return; }
   in_use "$path" && { say "keep $path: in use"; return; }
+  building "$path" && { say "keep $path: needed by a build"; return; }
   [ -n "$(find "$path" -name .git -prune -o -mmin "-$wait" -print -quit 2>/dev/null)" ] && { say "keep $path: changed in the last $wait minutes"; return; }
   size=$(kb "$path")
   extra=$(git -C "$path" status --porcelain --ignored=matching 2>/dev/null | sed -n 's/^!! //p' |
@@ -240,7 +262,8 @@ running() { grep -qF -e "$1/" <<<"$(ps ax -o command= 2>/dev/null)"; }
 
 # Why this target must stay now, if it must.
 busy() {
-  if in_use "$1" || running "$1"; then echo 'a program runs from it'
+  if building "$1"; then echo 'needed by a build'
+  elif in_use "$1" || running "$1"; then echo 'a program runs from it'
   elif [ -n "$(find "$1" -type f -mmin -3 -print -quit 2>/dev/null)" ]; then echo 'being written'; fi
 }
 

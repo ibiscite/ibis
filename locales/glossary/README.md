@@ -9,8 +9,12 @@ direction and review status. Only a fluent human reviewer can change a language 
 A new message needs no draft: English says it. When English changes, run
 `node scripts/translations.mjs stale`, then remove the old draft and its record, or redo it.
 To redo one, check it against English, including variables, references, selectors, plural
-forms and platform names. Record it with `node scripts/translations.mjs record TAG ID ...`
-and run `node scripts/gen.mjs`. On Mac, check a built app's words with
+forms and platform names. Record it with `node scripts/translations.mjs record TAG[,TAG...] [ID ...]`
+and run `node scripts/gen.mjs`. Use comma-separated tags like `es,ja` to record the same
+ids in several languages or to limit `stale` to those languages. Without ids, `record`
+fills in only the missing entries in each record.
+
+On Mac, check a built app's words with
 `node scripts/macos-system-words.mjs PATH_TO_BUILT_IBIS_APP`.
 
 Before a language comes back:

@@ -711,6 +711,223 @@ mod picker {
         });
     }
 
+    fn with_marked_atlas(rows_first: bool, body: impl FnOnce(&mut Picker<'_>)) {
+        let shared = Shared::new();
+        let text = if rows_first {
+            "Invented roads and a brass lantern"
+        } else {
+            *shared.server.added.lock().unwrap() = Some(super::harbour());
+            "An invented atlas and a brass lantern"
+        };
+        *shared.server.highlight.lock().unwrap() = Some(json!({
+            "key":"ANNO0001", "version":1, "itemType":"annotation", "annotationType":"highlight",
+            "parentItem":"PDFA0001", "annotationPageLabel":"42", "annotationText":text, "annotationComment":"",
+            "annotationSortIndex":"00042|000100|00100", "dateModified":"2026-01-02T03:04:00Z",
+        }));
+        shared.connect(|picker| {
+            assert!(picker.open_with(json!({"language":"en-US","rows_first":rows_first})).0);
+            let started = Instant::now();
+            while picker.search("brass lantern").is_empty() {
+                assert!(
+                    started.elapsed() < Duration::from_secs(5),
+                    "highlights never became searchable"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            body(picker);
+        });
+    }
+
+    fn press_return(picker: &mut Picker<'_>, shown: &PickerState) -> PickerState {
+        picker.act(
+            serde_json::from_value(json!({
+                "intent":"enter", "shown":shown.revision, "run_action":true
+            }))
+            .unwrap(),
+        )
+    }
+
+    #[test]
+    fn rows_first_keeps_the_visible_previews_page_until_the_new_preview_arrives() {
+        with_marked_atlas(true, |picker| {
+            let type_words =
+                |picker: &mut Picker<'_>, words: &str| picker.act(PickerIntent::Type { query: words.into() });
+            type_words(picker, "brass lantern");
+            let shown = picker.act(PickerIntent::Preview);
+            assert!(shown.screen.preview.as_ref().unwrap().text.contains("42"));
+            let rows = type_words(picker, "invented atlas");
+            assert!(rows.screen.shown_preview.as_ref().unwrap().text.contains("42"));
+            assert!(rows.citation[0].details.locator.is_none());
+            let changed = press_return(picker, &rows);
+            assert!(changed.deliver.is_none());
+            assert!(!changed.screen.preview.as_ref().unwrap().text.contains("42"));
+            assert!(press_return(picker, &changed).deliver.is_some());
+
+            // The reverse change also waits, but typing a page takes effect right away.
+            let rows = type_words(picker, "brass lantern");
+            assert!(rows.screen.shown_preview.is_some());
+            let changed = press_return(picker, &rows);
+            assert!(changed.deliver.is_none());
+            assert!(changed.screen.preview.as_ref().unwrap().text.contains("42"));
+            let rows = type_words(picker, "brass lantern, p. 63");
+            let sent = press_return(picker, &rows);
+            assert!(sent.deliver.is_some());
+            assert_eq!(sent.citation[0].details.locator.as_ref().unwrap().value, "63");
+        });
+    }
+
+    #[test]
+    fn a_semicolon_keeps_the_page_of_the_best_or_chosen_row() {
+        with_marked_atlas(false, |picker| {
+            for (words, choose, page) in [
+                ("invented atlas", false, Some("42")),
+                ("atlas invented", false, None),
+                ("brass lantern", true, Some("42")),
+                ("invented atlas, p. 63", false, Some("63")),
+                ("brass lantern, p. 63", true, Some("63")),
+            ] {
+                let first = picker.act(PickerIntent::Type { query: words.into() });
+                if choose {
+                    picker.act(PickerIntent::Highlight {
+                        item: first.highlight.unwrap(),
+                    });
+                }
+                let shown = picker.act(PickerIntent::Type {
+                    query: format!("{words}; harbour charts"),
+                });
+                assert_eq!(shown.citation.len(), 2, "{words}");
+                let first_page =
+                    |state: &PickerState| state.citation[0].details.locator.as_ref().map(|p| p.value.clone());
+                assert_eq!(first_page(&shown).as_deref(), page);
+                assert!(shown.citation[1].details.locator.is_none());
+                let preview = &shown.screen.preview.as_ref().unwrap().text;
+                match page {
+                    Some(label) => assert!(preview.contains(label)),
+                    None => assert!(!preview.contains("42")),
+                }
+                if page == Some("42") {
+                    let blind =
+                        picker.act(serde_json::from_value(json!({"intent":"enter","run_action":true})).unwrap());
+                    assert!(blind.deliver.is_none());
+                }
+                let sent = press_return(picker, &shown);
+                assert!(sent.deliver.is_some());
+                assert_eq!(first_page(&sent).as_deref(), page);
+            }
+        });
+    }
+
+    #[test]
+    fn a_repeated_title_takes_the_typed_page_over_a_proposal() {
+        with_marked_atlas(false, |picker| {
+            let check = |state: &PickerState, page: &str| {
+                assert_eq!(state.citation.len(), 1);
+                assert_eq!(state.citation[0].details.locator.as_ref().unwrap().value, page);
+                assert!(state.screen.preview.as_ref().unwrap().text.contains(page));
+            };
+            for (query, page) in [
+                ("invented atlas; invented atlas, p. 63", "63"),
+                ("atlas invented; invented atlas, p. 63", "63"),
+                ("invented atlas; invented atlas, p. 63;", "63"),
+                ("invented atlas, p. 17; invented atlas, p. 63", "17"),
+                ("invented atlas; invented atlas, p. 42", "42"),
+            ] {
+                let shown = picker.act(PickerIntent::Type { query: query.into() });
+                check(&shown, page);
+                // Even a typed 42 is the person's own page.
+                let sent = picker.act(serde_json::from_value(json!({"intent":"enter","run_action":true})).unwrap());
+                assert!(sent.deliver.is_some(), "{query}");
+                check(&sent, page);
+            }
+            picker.act(PickerIntent::Type {
+                query: "invented atlas, p. 17".into(),
+            });
+            picker.act(PickerIntent::Add {
+                shown: None,
+                details: None,
+            });
+            let held = picker.act(PickerIntent::Type {
+                query: "invented atlas; invented atlas, p. 63".into(),
+            });
+            check(&held, "17");
+        });
+    }
+
+    #[test]
+    fn return_delivers_the_previewed_highlight_page_or_the_page_typed() {
+        let mark = |key: &str, page: &str, text: &str, comment: &str| {
+            json!({
+                "key":key, "version":1, "itemType":"annotation", "annotationType":"highlight",
+                "parentItem":"PDFA0001", "annotationPageLabel":page, "annotationText":text, "annotationComment":comment,
+                "annotationSortIndex":key, "dateModified":"2026-01-02T03:04:00Z",
+            })
+        };
+        for second in [false, true] {
+            let shared = Shared::new();
+            let mut marks = vec![
+                mark("ANNO0001", "42", "The invented atlas", ""),
+                mark("ANNO0002", "xii", "A brass lantern", ""),
+                mark("ANNO0003", "S12", "A map", "Check the crossing"),
+                mark("ANNO0004", "1204-05", "A copper kettle", ""),
+            ];
+            if second {
+                marks.push(mark("ANNO0005", "57", "The invented atlas", ""));
+            }
+            *shared.server.highlight.lock().unwrap() = Some(Value::Array(marks));
+            shared.connect(|picker| {
+                assert!(picker.open(false).0);
+                let started = Instant::now();
+                while picker.search("brass lantern").is_empty() {
+                    assert!(
+                        started.elapsed() < Duration::from_secs(5),
+                        "highlights never became searchable"
+                    );
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                for (words, expected) in [
+                    ("invented atlas", (!second).then_some("42")),
+                    ("invented atla", None),
+                    ("atlas invented", None),
+                    ("invented atlas, p. 63", Some("63")),
+                    ("brass lantern", Some("xii")),
+                    ("check the crossing", Some("S12")),
+                    ("copper kettle", Some("1204-05")),
+                ] {
+                    let shown = picker.act(PickerIntent::Type { query: words.into() });
+                    let page =
+                        |state: &PickerState| state.citation[0].details.locator.as_ref().map(|p| p.value.clone());
+                    assert_eq!(page(&shown).as_deref(), expected, "{words}");
+                    let reasons = &shown.screen.sections[0].rows[0].match_reasons;
+                    if words == "invented atlas" {
+                        assert!(reasons.iter().any(|reason| reason.contains("42")));
+                        assert_eq!(reasons.iter().any(|reason| reason.contains("57")), second);
+                    }
+                    let preview = shown.screen.preview.as_ref().unwrap();
+                    match expected {
+                        // A citation style can expand a range or change its dash.
+                        Some("1204-05") => assert!(preview.text.contains("1204") && preview.text.contains("05")),
+                        Some(page) => assert!(preview.text.contains(page), "{}", preview.text),
+                        None => assert!(!preview.text.contains("42") && !preview.text.contains("57")),
+                    }
+                    let sent = picker.act(
+                        serde_json::from_value(json!({
+                            "intent":"enter", "shown":shown.revision, "run_action":true, "copy":true
+                        }))
+                        .unwrap(),
+                    );
+                    assert_eq!(page(&sent), page(&shown));
+                    let grant = sent.deliver.as_ref().unwrap();
+                    let ready = sent.screen.preview.as_ref().unwrap();
+                    assert_eq!(ready.text, preview.text);
+                    assert_eq!(grant.ticket, ready.ticket);
+                    assert_eq!(grant.content_hash, ready.content_hash);
+                    // The copy callback checks the actual text against this preview.
+                    assert!(picker.deliver(&sent));
+                }
+            });
+        }
+    }
+
     #[test]
     fn picker_offers_the_references_selected_in_zotero() {
         use ibis_core::contract::picker::PickerSuggestionKind;
