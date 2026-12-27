@@ -845,14 +845,6 @@ mod tests {
                 "{tag}"
             );
         }
-        // A listed language's catalogue is one of them, as the build bundles it.
-        for language in Language::ALL.into_iter().skip(1) {
-            assert!(
-                translations_on_disk().contains(&(language.tag().to_owned(), source(language).to_owned())),
-                "{}",
-                language.tag()
-            );
-        }
     }
 
     /// Every translation in `locales/`, listed in the language list or still

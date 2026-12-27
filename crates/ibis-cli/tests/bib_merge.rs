@@ -553,6 +553,7 @@ fn citations_need_no_change_when_the_alias_is_kept() {
     let with_alias = "@book{lake,title={Lakes},doi={10.5555/lakes},ids={old}}";
     let pair = Pair::new(book, with_alias);
     pair.write("draft.md", "[@old]");
+    assert_eq!(pair.json(&["--leave", "lake:ids"])["review"]["suggest_documents"], true);
     let result = pair.json(&["--document", "draft.md", "--leave", "lake:ids"]);
     assert_eq!(result["renamed"][0]["cited_in"][0], "draft.md:1", "{result}");
     let result = pair.json(&["--document", "draft.md", "--take", "lake:ids", "--yes"]);
@@ -766,8 +767,12 @@ fn a_clash_changes_only_exact_citations_and_returns_one_undo_per_file() {
     assert_eq!(text["count"], 5);
     assert_eq!(text["lines"].as_array().unwrap().len(), 4);
     assert_eq!(text["lines"][0]["after"], "[@fena; @Fen; @fen2; @fena]");
-    let omitted = pair.json(&[args.as_slice(), &["--leave", "fena", "--change-text", "--yes"]].concat());
+    let blocked = pair.refused(&[args.as_slice(), &["--leave", "fena", "--change-text"]].concat());
+    assert_eq!(blocked["key"], "fen");
+    assert!(blocked["message"].as_str().unwrap().contains("draft.md:1"));
+    let omitted = pair.json(&[args.as_slice(), &["--leave", "fena", "--yes"]].concat());
     assert!(omitted["review"]["text"].is_null());
+    assert!(omitted["review"]["notes"].to_string().contains("draft.md:1"));
     assert_eq!(pair.read("ours.bib"), CLOUDS);
     args.push("--change-text");
     let pending = pair.json(&args);
@@ -999,6 +1004,21 @@ fn a_chain_blocks_both_ends_of_the_ambiguous_step_but_not_an_independent_change(
     pair.write("paper.md", "[@b]");
     pair.merge(&[args.as_slice(), &["--yes"]].concat());
     assert_eq!(pair.read("paper.md"), "[@z]");
+}
+
+#[test]
+fn an_omitted_clash_suppresses_the_preview_of_an_independent_rewrite() {
+    let pair = Pair::new(
+        "@book{y,title={Sea}}\n@book{z,doi={10.5555/ice}}",
+        "@book{y,title={Sky}}\n@book{b,doi={10.5555/ice}}",
+    );
+    pair.write("draft.md", "[@y; @b]");
+    let preview = pair.json(&["--document", "draft.md", "--leave", "ya"]);
+    assert!(preview["review"]["text"].is_null());
+    assert!(preview["review"]["notes"].to_string().contains("draft.md:1"));
+    pair.write("draft.md", "[@b]");
+    let independent = pair.json(&["--document", "draft.md", "--leave", "ya"]);
+    assert_eq!(independent["review"]["text"]["lines"][0]["after"], "[@z]");
 }
 
 #[test]
@@ -1247,6 +1267,38 @@ fn a_field_choice_is_never_reused_as_a_key() {
     assert!(result["review"]["lines"][0]["id"].is_number());
     assert_eq!(pair.read("draft.md"), "[@x:note]");
     assert_eq!(pair.read("ours.bib"), ours);
+}
+
+#[test]
+fn only_real_aliases_preserve_a_different_spelling() {
+    let pair = Pair::new(
+        "@article{shore,title={Sea},doi={10.5555/sea}}",
+        "@article{Shore,title={Sea},doi={10.5555/sea}}",
+    );
+    pair.write("draft.md", "[@Shore]");
+    let preview = pair.merge(&["--document", "draft.md"]);
+    assert!(preview.contains("[@shore]"), "{preview}");
+}
+
+#[test]
+fn a_relative_pdf_that_would_point_elsewhere_is_named_and_omitted() {
+    let pair = Pair::new("", "");
+    fs::create_dir(pair.0.path().join("other")).unwrap();
+    pair.write("other/list.bib", "@book{waves,title={Waves},file={paper.pdf}}");
+    pair.write("paper.pdf", "unrelated");
+    let output = pair.run(&["merge", "ours.bib", "other/list.bib"]);
+    let preview = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        output.status.success() && preview.contains("paper.pdf") && !preview.contains("file={paper.pdf}"),
+        "{preview}"
+    );
+    assert!(
+        pair.run(&["merge", "ours.bib", "other/list.bib", "--yes"])
+            .status
+            .success()
+    );
+    let saved = pair.read("ours.bib");
+    assert!(saved.contains("Waves") && !saved.contains("paper.pdf"));
 }
 
 #[test]

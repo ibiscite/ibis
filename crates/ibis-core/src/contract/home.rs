@@ -493,6 +493,9 @@ pub enum HomeResult {
     Read {
         item: ItemRef,
     },
+    Merge {
+        review: Box<HomeMergeView>,
+    },
     Intake {
         review: IntakeReview,
     },
@@ -815,6 +818,61 @@ pub struct RecordWords {
     pub heading: String,
 }
 
+/// A revision names this exact selection and preview on this connection.
+/// A new answer replaces it, even when just one tick changed.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeMergeView {
+    pub details_label: String,
+    pub revision: u64,
+    pub heading: String,
+    pub message: Option<String>,
+    pub lines: Vec<HomeMergeLine>,
+    pub clashes: Vec<HomeMergeClash>,
+    pub only_yours: Vec<String>,
+    pub formatting: Option<String>,
+    pub notes: Vec<String>,
+    pub choose_text: Option<String>,
+    pub text_extensions: Vec<String>,
+    pub back: Option<String>,
+    pub places: Vec<HomeMergePlace>,
+    pub apply: String,
+    pub can_apply: bool,
+    pub cancel: String,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeMergeLine {
+    /// None for a field. An empty list is a closed disclosure.
+    pub details: Option<Vec<String>>,
+    pub id: usize,
+    pub kind: HomeMergeKind,
+    pub label: String,
+    pub taken: bool,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum HomeMergeKind {
+    New,
+    Added,
+    Different,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeMergeClash {
+    pub heading: String,
+    pub ours: String,
+    pub theirs: String,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeMergePlace {
+    pub location: String,
+    pub before: String,
+    pub after: String,
+}
+
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "action", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum HomeLibraryChange {
@@ -834,6 +892,29 @@ pub enum HomeLibraryChange {
         author: String,
         year: String,
         path: String,
+    },
+    /// The Library accepts both lists to compare and files to import.
+    DropFiles {
+        paths: Vec<String>,
+    },
+    ReadMerge {
+        path: String,
+    },
+    MergeDetails {
+        revision: u64,
+        id: usize,
+    },
+    ToggleMerge {
+        revision: u64,
+        id: usize,
+    },
+    /// Choose their text. None returns to the bibliography alone.
+    PreviewMergeText {
+        revision: u64,
+        path: Option<String>,
+    },
+    ApplyMerge {
+        revision: u64,
     },
     ReadIntake {
         paths: Vec<String>,
@@ -1072,6 +1153,10 @@ pub enum HomeTarget {
         path: String,
     },
     CheckLibrary {},
+    /// Choose one file for ReadMerge.
+    Merge {
+        extensions: Vec<String>,
+    },
     OpenDocument {
         path: String,
     },

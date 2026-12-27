@@ -26,6 +26,7 @@ mod document_tools;
 mod findings;
 mod intake_review;
 mod library;
+mod merge_review;
 mod record_fields;
 use library::Run;
 pub(crate) use library::reference_rows;
@@ -523,6 +524,7 @@ impl Home {
                 if !home.library.saves.borrow().is_empty() || home.library.saving.borrow().is_some() {
                     return glib::Propagation::Stop;
                 }
+                home.dismiss_merge();
                 home.library.clear_requests();
                 home.generation.set(home.generation.get() + 1);
                 home.cancel_job.take();
@@ -945,17 +947,31 @@ impl Home {
         self.render();
         let home = self.clone();
         let generation = self.generation.get();
+        let source = self.library.source_generation.get();
+        let library = home.library_file.borrow().clone();
         glib::spawn_future_local(async move {
             if generation != home.generation.get() {
                 return;
             }
-            let library = home.library_file.borrow().clone();
+            let switched =
+                || source != home.library.source_generation.get() && matches!(work, HomeWork::LibraryChange { .. });
+            if switched() {
+                home.library.saving.take();
+                home.end(destination);
+                return;
+            }
             let answer = home.run_job(library, work.clone(), generation).await;
             if generation != home.generation.get() {
                 return;
             }
             home.library.reading.set(false);
             home.cancel_job.take();
+            if switched() {
+                // Undo remains on the originating library in the engine.
+                home.library.saving.take();
+                home.end(destination);
+                return;
+            }
             match answer {
                 Ok(state) => home.complete(state, work, destination),
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
@@ -1131,6 +1147,7 @@ impl Home {
                     self.bibliographies.borrow_mut()[slot(destination)] = Some(Bibliography { text, html, rtf });
                 }
             }
+            HomeResult::Merge { review } => self.merge_dialog(*review),
             HomeResult::Intake { review } => {
                 if let Some((dialog, _)) = self.library.saving.take() {
                     dialog.force_close();
@@ -1388,9 +1405,8 @@ impl Home {
         let save = self.library.saves.borrow_mut().pop_front();
         if let Some((dialog, error, change)) = save {
             self.save_from(dialog, error, change);
-        } else if !self.library.pending.borrow().is_empty() {
-            let paths = self.library.pending.take();
-            self.import_paths(paths);
+        } else if let Some(change) = self.next_files() {
+            self.change_library(change);
         } else if let Some(path) = self.pending_document.take() {
             self.open(path);
         } else if let Some(run) = self.next.take() {

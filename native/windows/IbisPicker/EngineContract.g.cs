@@ -2406,6 +2406,12 @@ public sealed partial record HomeJobState(
 [JsonDerivedType(typeof(HomeLibraryChangeSave), "save")]
 [JsonDerivedType(typeof(HomeLibraryChangeUndo), "undo")]
 [JsonDerivedType(typeof(HomeLibraryChangeAttachPdf), "attach-pdf")]
+[JsonDerivedType(typeof(HomeLibraryChangeDropFiles), "drop-files")]
+[JsonDerivedType(typeof(HomeLibraryChangeReadMerge), "read-merge")]
+[JsonDerivedType(typeof(HomeLibraryChangeMergeDetails), "merge-details")]
+[JsonDerivedType(typeof(HomeLibraryChangeToggleMerge), "toggle-merge")]
+[JsonDerivedType(typeof(HomeLibraryChangePreviewMergeText), "preview-merge-text")]
+[JsonDerivedType(typeof(HomeLibraryChangeApplyMerge), "apply-merge")]
 [JsonDerivedType(typeof(HomeLibraryChangeReadIntake), "read-intake")]
 [JsonDerivedType(typeof(HomeLibraryChangeLookUpIntake), "look-up-intake")]
 [JsonDerivedType(typeof(HomeLibraryChangeReviewTitles), "review-titles")]
@@ -2421,6 +2427,21 @@ public sealed partial record HomeLibraryChangeAttachPdf(
     [property: JsonPropertyName("path"), JsonRequired] string Path,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
     [property: JsonPropertyName("year"), JsonRequired] string Year) : HomeLibraryChange;
+public sealed partial record HomeLibraryChangeDropFiles(
+    [property: JsonPropertyName("paths"), JsonRequired] string[] Paths) : HomeLibraryChange;
+public sealed partial record HomeLibraryChangeReadMerge(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeLibraryChange;
+public sealed partial record HomeLibraryChangeMergeDetails(
+    [property: JsonPropertyName("id"), JsonRequired] ulong Id,
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision) : HomeLibraryChange;
+public sealed partial record HomeLibraryChangeToggleMerge(
+    [property: JsonPropertyName("id"), JsonRequired] ulong Id,
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision) : HomeLibraryChange;
+public sealed partial record HomeLibraryChangePreviewMergeText(
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
+    [property: JsonPropertyName("path")] string? Path = null) : HomeLibraryChange;
+public sealed partial record HomeLibraryChangeApplyMerge(
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision) : HomeLibraryChange;
 public sealed partial record HomeLibraryChangeReadIntake(
     [property: JsonPropertyName("paths"), JsonRequired] string[] Paths,
     [property: JsonPropertyName("text"), JsonRequired] string Text) : HomeLibraryChange;
@@ -2624,6 +2645,70 @@ public sealed partial record HomeLineChange(
     [property: JsonPropertyName("after"), JsonRequired] string After,
     [property: JsonPropertyName("before"), JsonRequired] string Before);
 
+public sealed partial record HomeMergeClash(
+    [property: JsonPropertyName("heading"), JsonRequired] string Heading,
+    [property: JsonPropertyName("ours"), JsonRequired] string Ours,
+    [property: JsonPropertyName("theirs"), JsonRequired] string Theirs);
+
+[JsonConverter(typeof(HomeMergeKindConverter))]
+public enum HomeMergeKind { New, Added, Different }
+
+internal sealed class HomeMergeKindConverter : JsonConverter<HomeMergeKind>
+{
+    internal static HomeMergeKind? Parse(string? wire) => wire switch
+    {
+        "new" => HomeMergeKind.New,
+        "added" => HomeMergeKind.Added,
+        "different" => HomeMergeKind.Different,
+        _ => null,
+    };
+
+    internal static string Wire(HomeMergeKind value) => value switch
+    {
+        HomeMergeKind.New => "new",
+        HomeMergeKind.Added => "added",
+        HomeMergeKind.Different => "different",
+        _ => throw new JsonException($"Unknown HomeMergeKind {value}"),
+    };
+
+    public override HomeMergeKind Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown HomeMergeKind");
+
+    public override void Write(Utf8JsonWriter writer, HomeMergeKind value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+public sealed partial record HomeMergeLine(
+    [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled,
+    [property: JsonPropertyName("id"), JsonRequired] ulong Id,
+    [property: JsonPropertyName("kind"), JsonRequired] HomeMergeKind Kind,
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("taken"), JsonRequired] bool Taken,
+    [property: JsonPropertyName("details")] string[]? Details = null);
+
+public sealed partial record HomeMergePlace(
+    [property: JsonPropertyName("after"), JsonRequired] string After,
+    [property: JsonPropertyName("before"), JsonRequired] string Before,
+    [property: JsonPropertyName("location"), JsonRequired] string Location);
+
+public sealed partial record HomeMergeView(
+    [property: JsonPropertyName("apply"), JsonRequired] string Apply,
+    [property: JsonPropertyName("can_apply"), JsonRequired] bool CanApply,
+    [property: JsonPropertyName("cancel"), JsonRequired] string Cancel,
+    [property: JsonPropertyName("clashes"), JsonRequired] HomeMergeClash[] Clashes,
+    [property: JsonPropertyName("details_label"), JsonRequired] string DetailsLabel,
+    [property: JsonPropertyName("heading"), JsonRequired] string Heading,
+    [property: JsonPropertyName("lines"), JsonRequired] HomeMergeLine[] Lines,
+    [property: JsonPropertyName("notes"), JsonRequired] string[] Notes,
+    [property: JsonPropertyName("only_yours"), JsonRequired] string[] OnlyYours,
+    [property: JsonPropertyName("places"), JsonRequired] HomeMergePlace[] Places,
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
+    [property: JsonPropertyName("text_extensions"), JsonRequired] string[] TextExtensions,
+    [property: JsonPropertyName("back")] string? Back = null,
+    [property: JsonPropertyName("choose_text")] string? ChooseText = null,
+    [property: JsonPropertyName("formatting")] string? Formatting = null,
+    [property: JsonPropertyName("message")] string? Message = null);
+
 public sealed partial record HomeModel(
     [property: JsonPropertyName("cloud_folders"), JsonRequired] HomeCloudFolder[] CloudFolders,
     [property: JsonPropertyName("document_extensions"), JsonRequired] string[] DocumentExtensions,
@@ -2708,6 +2793,7 @@ public sealed partial record HomeReport(
 [JsonDerivedType(typeof(HomeResultBibliography), "bibliography")]
 [JsonDerivedType(typeof(HomeResultOpen), "open")]
 [JsonDerivedType(typeof(HomeResultRead), "read")]
+[JsonDerivedType(typeof(HomeResultMerge), "merge")]
 [JsonDerivedType(typeof(HomeResultIntake), "intake")]
 [JsonDerivedType(typeof(HomeResultRecordProblems), "record-problems")]
 [JsonDerivedType(typeof(HomeResultLibraryChanged), "library-changed")]
@@ -2733,6 +2819,8 @@ public sealed partial record HomeResultOpen(
     [property: JsonPropertyName("uri"), JsonRequired] string Uri) : HomeResult;
 public sealed partial record HomeResultRead(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : HomeResult;
+public sealed partial record HomeResultMerge(
+    [property: JsonPropertyName("review"), JsonRequired] HomeMergeView Review) : HomeResult;
 public sealed partial record HomeResultIntake(
     [property: JsonPropertyName("review"), JsonRequired] IntakeReview Review) : HomeResult;
 public sealed partial record HomeResultRecordProblems(
@@ -2916,6 +3004,7 @@ public sealed partial record HomeStartRequest(
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "command", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(HomeTargetCheckDocument), "check-document")]
 [JsonDerivedType(typeof(HomeTargetCheckLibrary), "check-library")]
+[JsonDerivedType(typeof(HomeTargetMerge), "merge")]
 [JsonDerivedType(typeof(HomeTargetOpenDocument), "open-document")]
 [JsonDerivedType(typeof(HomeTargetReveal), "reveal")]
 [JsonDerivedType(typeof(HomeTargetOpenLink), "open-link")]
@@ -2925,6 +3014,8 @@ public abstract partial record HomeTarget;
 public sealed partial record HomeTargetCheckDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
 public sealed partial record HomeTargetCheckLibrary : HomeTarget;
+public sealed partial record HomeTargetMerge(
+    [property: JsonPropertyName("extensions"), JsonRequired] string[] Extensions) : HomeTarget;
 public sealed partial record HomeTargetOpenDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
 public sealed partial record HomeTargetReveal(

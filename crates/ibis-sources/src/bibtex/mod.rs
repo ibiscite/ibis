@@ -461,11 +461,7 @@ fn load_entry(
     let bib = Bibliography::parse(&resolved.source).map_err(|_| unreadable())?;
     let parsed = bib.get(&entry.key).ok_or_else(unreadable)?;
     let mut record = convert::convert(source, &entry.kind, parsed, &resolved.fields, &mut problems);
-    let file = resolved
-        .fields
-        .get("file")
-        .map(|value| convert::literal_value(value))
-        .or_else(|| bibdesk_files(&resolved.fields));
+    let file = attachment_field(&resolved.fields);
     if !problems.is_empty() {
         record
             .warnings
@@ -494,12 +490,19 @@ fn load_entry(
     })
 }
 
-/// BibDesk's `bdsk-file-1`, `bdsk-file-2` and on, as one `file` value.
-fn bibdesk_files(fields: &std::collections::HashMap<String, String>) -> Option<String> {
+fn bibdesk_file(value: &str) -> Option<String> {
+    crate::bibdesk::relative_path(&convert::literal_value(value))
+        .map(|path| path.replace('\\', "\\\\").replace(':', "\\:").replace(';', "\\;"))
+}
+
+/// An inherited `file` also takes precedence over BibDesk's numbered fields.
+fn attachment_field(fields: &HashMap<String, String>) -> Option<String> {
+    if let Some(value) = fields.get("file") {
+        return Some(convert::literal_value(value));
+    }
     let paths: Vec<String> = (1..=crate::bibdesk::MAX_FILES)
         .map_while(|n| fields.get(&format!("bdsk-file-{n}")))
-        .filter_map(|value| crate::bibdesk::relative_path(&convert::literal_value(value)))
-        .map(|path| path.replace('\\', "\\\\").replace(':', "\\:").replace(';', "\\;"))
+        .filter_map(|value| bibdesk_file(value))
         .collect();
     (!paths.is_empty()).then(|| paths.join(";"))
 }
