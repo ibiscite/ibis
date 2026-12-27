@@ -69,6 +69,7 @@ class NativeCheck(unittest.TestCase):
             with check.profile(shots=mode == "shots") as env:
                 root = Path(env["IBIS_TEST_ROOT"])
                 self.assertEqual(env["IBIS_TEST_PROFILE"], mode)
+                self.assertEqual((Path(env["IBIS_CONFIG_DIR"]) / ".ibis-test-profile").read_bytes(), b"")
                 self.assertTrue(all(Path(env[k]).resolve().is_relative_to(root) for k in keys))
                 subprocess.run([sys.executable, "-c", """
 import os, sys, tempfile
@@ -84,6 +85,14 @@ for key in sys.argv[1:]:
         self.assertNotEqual(*roots)
         self.assertFalse(any(root.exists() for root in roots))
         self.assertEqual({p.name: p.read_text() for p in home.iterdir()}, dict.fromkeys(keys, "untouched"))
+
+    def test_manual_profile(self):
+        with patch.dict(os.environ, dict.fromkeys(("TMPDIR", "TEMP", "TMP"), str(self.root))):
+            command = [sys.executable, "-B", check.__file__, "profile"]
+            folder = Path(subprocess.check_output(command, text=True).strip())
+        self.assertEqual(folder.parent, self.root)
+        self.assertEqual([p.name for p in folder.iterdir()], [".ibis-test-profile"])
+        self.assertEqual((folder / ".ibis-test-profile").read_bytes(), b"")
 
     def test_root(self):
         link = self.root / "link"

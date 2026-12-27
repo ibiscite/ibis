@@ -27,7 +27,7 @@ class Builds(unittest.TestCase):
         env = mock.patch.dict(os.environ, HOME=str(self.home), CARGO_TARGET_DIR=str(self.target))
         env.start()
         self.addCleanup(env.stop)
-        for name in ("CI", "IBIS_BUILD_TURN", "CARGO_BUILD_JOBS"):
+        for name in ("CI", "IBIS_BUILD_TURN", "CARGO_BUILD_JOBS", "CARGO_BUILD_TARGET", "CARGO_BUILD_BUILD_DIR"):
             os.environ.pop(name, None)
         queue = mock.patch.multiple(build_turn, QUEUE=self.home / ".cache/ibis-build",
                                     available=lambda: 8 * build_turn.GIB)
@@ -43,6 +43,13 @@ class Builds(unittest.TestCase):
             self.assertEqual(len(said.getvalue().splitlines()), 1)
             self.assertIn("5 GiB", said.getvalue())
         self.assertNotIn("CARGO_BUILD_JOBS", os.environ)
+
+    def test_next_build_notices_a_free_turn_within_a_quarter_second(self):
+        with mock.patch.object(build_turn, "take", side_effect=[False, True]), \
+                mock.patch.object(build_turn, "sleep") as pause, contextlib.redirect_stderr(io.StringIO()):
+            build_turn.wait(None)
+        pause.assert_called_once()
+        self.assertLessEqual(pause.call_args.args[0], .25)
 
     def test_a_long_queue_still_leaves_ten_minutes_for_memory(self):
         now = 0
@@ -71,7 +78,7 @@ class Builds(unittest.TestCase):
             return 2 * build_turn.GIB - 1
 
         with mock.patch.multiple(build_turn, available=low_memory, MEMORY_WAIT=0), contextlib.redirect_stderr(io.StringIO()):
-            with self.assertRaisesRegex(SystemExit, "less than 2 GiB"), build_turn.turn():
+            with self.assertRaisesRegex(SystemExit, "less than 2 GiB"), build_turn.keep_target(), build_turn.turn():
                 self.fail("started without enough memory")
         self.assertFalse(self.needed(self.target))
 
@@ -97,7 +104,7 @@ class Builds(unittest.TestCase):
         crash = """import os, build_turn
 build_turn.available = lambda: 8 * build_turn.GIB
 build_turn.TURN_WAIT = 0
-with build_turn.turn():
+with build_turn.keep_target(), build_turn.turn():
     os._exit(17)
 """
         def attempt():
@@ -111,8 +118,92 @@ with build_turn.turn():
         crashed = attempt()
         self.assertEqual(crashed.returncode, 17, crashed.stderr)
         self.assertFalse(self.needed(self.target))
-        with build_turn.turn():
+        with build_turn.keep_target(), build_turn.turn():
             self.assertTrue(self.needed(self.target))
+
+    def test_sweep_spares_running_tests_while_the_next_build_can_start(self):
+        def finish(command, env=None):
+            if env is None:
+                with (build_turn.QUEUE / "turn.lock").open("a") as lock:
+                    self.assertTrue(build_turn.take(lock))
+                self.assertTrue(self.needed(self.target))
+                raise TimeoutError
+            return 0
+
+        with self.assertRaises(TimeoutError):
+            build_turn.run(["cargo", "nextest", "run"], finish)
+        self.assertFalse(self.needed(self.target))
+
+    def test_nextest_runs_the_built_selection_without_a_second_cargo_build(self):
+        calls = []
+        with mock.patch.dict(os.environ, CARGO_TARGET_DIR=str(Path.cwd() / "target")):
+            def finish(command, env=None, **options):
+                calls.append(command)
+                if env is None:
+                    self.assertIn("--binaries-metadata", command)
+                    self.assertIn("--cargo-metadata", command)
+                    self.assertNotIn("--lib", command)
+                    self.assertIn("test(one)", command)
+                    for flag in ("--cargo-metadata", "--binaries-metadata"):
+                        path = Path(command[command.index(flag) + 1])
+                        self.assertTrue(path.read_bytes())
+                    return 13
+                options["stdout"].write(b"{}")
+                return 0
+
+            args = ["cargo", "nextest", "run", "--locked", "-p", "ibis", "--lib",
+                    "-E", "test(one)", "--test-threads", "2", "--no-fail-fast"]
+            self.assertEqual(build_turn.run(args, finish), 13)
+            self.assertEqual(len(calls), 3)
+            self.assertEqual(calls[0][:2], ["cargo", "metadata"])
+            self.assertEqual(calls[0][-2:], ["--filter-platform", "host-tuple"])
+            self.assertEqual(calls[1][:3], ["cargo", "nextest", "list"])
+            self.assertIn("ibis", calls[1])
+            self.assertNotIn("--test-threads", calls[1])
+            self.assertIn("--test-threads", calls[2])
+            self.assertFalse(Path(calls[2][calls[2].index("--binaries-metadata") + 1]).exists())
+
+    def test_nextest_build_failure_leaves_no_metadata_and_preserves_diagnostics(self):
+        with mock.patch.dict(os.environ, CARGO_TARGET_DIR=str(Path.cwd() / "target")):
+            log = io.BytesIO()
+            paths = []
+
+            def finish(command, env=None, stdout=None, stderr=None):
+                self.assertIs(stderr, log)
+                self.assertIn("IBIS_BUILD_TURN", env)
+                paths.append(Path(stdout.name))
+                if command[1] == "metadata":
+                    return 0
+                stderr.write(b"error from compiler")
+                return 42
+
+            command = ["cargo", "nextest", "run", "--locked", "--workspace"]
+            self.assertEqual(build_turn.run(command, finish, stdout=log, stderr=subprocess.STDOUT), 42)
+            self.assertEqual(log.getvalue(), b"error from compiler")
+            self.assertEqual(len(paths), 2)
+            self.assertFalse(any(path.exists() for path in paths))
+
+    def test_nextest_leaves_other_modes_alone(self):
+        args = ["cargo", "nextest", "run", "--locked"]
+        self.assertIsNone(build_turn.nextest_selection(args, Path.cwd()))  # Shared target
+        with mock.patch.dict(os.environ, CARGO_TARGET_DIR=str(Path.cwd() / "target")):
+            for custom in (["--no-run"], ["--profile", "quick"], ["--", "--skip", "slow"], ["-E"]):
+                self.assertIsNone(build_turn.nextest_selection(args + custom, Path.cwd()))
+
+    def test_custom_targets_and_linked_build_folders_are_not_private(self):
+        command = ["cargo", "nextest", "run", "--locked"]
+        with mock.patch.dict(os.environ, CARGO_BUILD_TARGET_DIR=str(self.target)):
+            del os.environ["CARGO_TARGET_DIR"]
+            self.assertIsNone(build_turn.nextest_selection(command, self.home))
+            with build_turn.keep_target(self.home):
+                self.assertTrue(self.needed(self.target))
+        with mock.patch.dict(os.environ, CARGO_TARGET_DIR=str(self.home / "target")):
+            for name in ("CARGO_BUILD_TARGET", "CARGO_BUILD_BUILD_DIR"):
+                with mock.patch.dict(os.environ, {name: "custom"}):
+                    self.assertIsNone(build_turn.nextest_selection(command, self.home))
+            if os.name != "nt":
+                (self.home / "target").symlink_to(self.target, target_is_directory=True)
+                self.assertIsNone(build_turn.nextest_selection(command, self.home))
 
     def test_only_local_compilation_takes_the_turn(self):
         fixes, steps, _ = verify.plan(["Cargo.lock", "scripts/gen.mjs"], "linux", quick=True)
@@ -121,8 +212,8 @@ with build_turn.turn():
         calls = []
 
         def finish(command, **options):
-            held = any(build_turn.QUEUE.glob("target-*"))
-            self.assertEqual(held, "IBIS_BUILD_TURN" in options.get("env", {}))
+            held = "IBIS_BUILD_TURN" in options.get("env", {})
+            self.assertEqual(any(build_turn.QUEUE.glob("target-*")), build_turn.local())
             calls.append((command, held))
             return 0
 
@@ -134,7 +225,8 @@ with build_turn.turn():
             verify.check(generate)
             verify.check(lint)
             verify.check(tests)
-        self.assertEqual(calls, [(generate, True), (lint, True), ([*verify.NEXTEST, "-E", tests[-1], "--no-run"], True),
+        build = [*verify.NEXTEST, "--lib", "--test", "engine", "-E", tests[-1], "--no-run"]
+        self.assertEqual(calls, [(generate, True), (lint, True), (build, True),
                                  (tests, False), (generate, False), (lint, False), (tests, False)])
         del os.environ["CI"]
         with mock.patch.object(verify, "finish", return_value=9) as failed:
@@ -155,7 +247,7 @@ with build_turn.turn():
                 calls = []
 
                 def finish(words, env=None):
-                    held = any(build_turn.QUEUE.glob("target-*"))
+                    held = env is not None and "IBIS_BUILD_TURN" in env
                     calls.append((words, held))
                     return 0 if held else 13
 

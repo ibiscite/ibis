@@ -141,7 +141,10 @@ impl PreviewSession {
     ) -> Result<PreviewJob, PreviewError> {
         let id = self.next_id()?;
         let current = self.views.get_mut(&view).ok_or(PreviewError::Stale)?;
-        let opening = matches!(work, PreviewWork::Open(_) | PreviewWork::OpenConfigured { .. });
+        let opening = matches!(
+            work,
+            PreviewWork::Open(_) | PreviewWork::OpenConfigured { .. } | PreviewWork::OpenQuote { .. }
+        );
         if opening {
             if generation <= current.generation {
                 return Err(PreviewError::Stale);
@@ -232,7 +235,33 @@ impl PreviewSession {
                     } => Some(start.saturating_add(1)..end),
                     _ => None,
                 };
+                let open = |target, at: OpenAt<'_>| {
+                    shared
+                        .open(&engine, target, at, &tried, &cancel, deadline)
+                        .map(|(document, opened)| {
+                            Completion::Opened(Box::new(Installed {
+                                document,
+                                engine: engine.clone(),
+                                info: Arc::new(opened),
+                            }))
+                        })
+                };
                 let completion = match work {
+                    PreviewWork::OpenQuote {
+                        attachment,
+                        pdf_page,
+                        quote,
+                    } => engine.preview_quote_target(&attachment, &cancel).and_then(|target| {
+                        open(
+                            target,
+                            OpenAt {
+                                pdf_page: Some(pdf_page),
+                                quote: Some(&quote),
+                                quote_attachment: Some(&attachment),
+                                ..OpenAt::default()
+                            },
+                        )
+                    }),
                     PreviewWork::Open(_) | PreviewWork::OpenConfigured { .. } => {
                         let (target, printed, quote, passage, library, profile) = match work {
                             PreviewWork::Open(target) => (target, None, None, None, None, None),
@@ -255,15 +284,15 @@ impl PreviewSession {
                             })
                             .map_err(PreviewError::from)
                             .and_then(|()| {
-                                let at = (printed.as_deref(), quote.as_deref(), passage.as_ref());
-                                shared.open(&engine, target, at, &tried, &cancel, deadline)
-                            })
-                            .map(|(document, opened)| {
-                                Completion::Opened(Box::new(Installed {
-                                    document,
-                                    engine: engine.clone(),
-                                    info: Arc::new(opened),
-                                }))
+                                open(
+                                    target,
+                                    OpenAt {
+                                        printed: printed.as_deref(),
+                                        quote: quote.as_deref(),
+                                        passage: passage.as_ref(),
+                                        ..OpenAt::default()
+                                    },
+                                )
                             })
                     }
                     _ => document

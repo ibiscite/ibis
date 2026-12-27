@@ -12,7 +12,10 @@ For a numbered build, set `IBIS_RELEASE_CHANNEL=stable` and
 
 In **Actions → Release**, choose **Run workflow** on `main`. Leave **version**
 blank for Nightly or enter a new version such as `0.3.14`. **Platforms**
-defaults to `mac`. Enter `mac,windows,linux` to ship all three.
+defaults to `mac,windows,linux`. To ship a Nightly for fewer systems, enter a
+comma-separated list. A numbered release requires all three, a new version and
+passing **Checks** and **Mac** on the selected main commit. Complete the device
+checks and qualification in [the release checklist](https://github.com/ibiscite/ibis/issues/3367).
 Mac means Apple silicon. The workflow must start the installed copy before
 publication. With the signing credentials configured, it signs the Mac app
 with the pinned certificate and signs the Windows package with Microsoft

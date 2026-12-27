@@ -76,6 +76,16 @@ pub fn scratch() -> io::Result<TempDir> {
     tempfile::tempdir_in(root)
 }
 
+/// Only for new directories owned by the fixture, never a path from the environment.
+pub fn mark_test_profile(folder: &Path) -> io::Result<()> {
+    std::fs::create_dir_all(folder)?;
+    if std::fs::read_dir(folder)?.next().is_some() {
+        return Err(io::ErrorKind::AlreadyExists.into());
+    }
+    std::fs::File::create_new(folder.join(".ibis-test-profile"))?;
+    Ok(())
+}
+
 /// Owns an invented home and removes it when the test ends.
 pub struct TestHome {
     directory: TempDir,
@@ -97,6 +107,7 @@ impl TestHome {
         let directory = builder.tempdir_in(std::env::temp_dir().canonicalize()?)?;
         let home = directory.path().join("home");
         std::fs::create_dir(&home)?;
+        mark_test_profile(&home.join("config"))?;
         Ok(Self { directory, home })
     }
 

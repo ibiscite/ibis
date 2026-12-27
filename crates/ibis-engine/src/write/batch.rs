@@ -143,7 +143,7 @@ impl Engine {
             }
         }
         let after = pdfs.attached(after)?;
-        let token = pdfs.save(&store, file, &before, &after, true, cancel)?;
+        let token = pdfs.save(&store, file, &before, &after, bib::Adding::Batch(&named), cancel)?;
         let _ = self.reload_libraries(Some(&file.library), &Cancellation::default());
         let item = (self.snapshot().ok())
             .zip(keys.last())

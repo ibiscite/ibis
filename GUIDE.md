@@ -83,10 +83,17 @@ every step by a crash, a full disk and a lost drive.
 After a large change, `node scripts/leftovers.mjs` lists core code only
 tests reach.
 
-A build that no release run or package manager made refuses the real Ibis folder of
-the person at the computer. Tests, `cargo run` and `scripts/dev.sh` use a profile inside the
-checkout. For anything else, name one with `IBIS_CONFIG_DIR=/full/path`.
-`IBIS_OWN_LIBRARY=1` opens the real one; only the person it belongs to sets that.
+Test builds refuse personal profiles, including custom ones. Cargo and CI use the
+checkout's marked `.test-profile`. Git ignores everything there except the mark.
+Use invented data even for manual runs. `scripts/dev.sh run` keeps a separate profile in
+`.local/test-profile`. For a manual check, run `python3 scripts/native_check.py profile`
+and set `IBIS_CONFIG_DIR` to the path it prints. Remove the temporary folder when done.
+
+Only test tools create the empty `.ibis-test-profile` file. Never add one to an existing
+profile. Even an empty folder needs the mark. Each process checks the folders Ibis
+manages for links and files with multiple names when it first uses a profile or
+switches profiles. Use a local folder outside cloud sync. Only the owner sets
+`IBIS_OWN_LIBRARY=1` to open their own library.
 
 CI, the scripts and test fixtures set `IBIS_TEST_PROFILE=1` for offline tests.
 Set `0` to try real lookups. `scripts/dev.sh shots` uses the real defaults offline.
@@ -94,10 +101,11 @@ Set `0` to try real lookups. `scripts/dev.sh shots` uses the real defaults offli
 A failed check on GitHub says in a line each what broke, on the run's summary page and
 beside the code. Read that, not the log: `gh api repos/ibiscite/ibis/check-runs/JOB/annotations`.
 
-Quick check runs the Rust tests on Linux. A pull request also builds Windows and
-GNOME, and runs the Mac tests when it changes the Mac app or the core. A draft runs
-only Quick check, and its `Checks` stays red until it is marked ready and all has
-run. GitHub may have no free Mac: `Checks` then passes with a warning. A cancelled
+Quick check, Test CLI and Test daemon share the Rust tests on Linux. A pull
+request also builds Windows and GNOME, and runs the Mac tests when it changes
+the Mac app or the core. A draft runs the full Rust suite in Quick check alone.
+Its `Checks` stays red until it is marked ready and all has run.
+GitHub may have no free Mac: `Checks` then passes with a warning. A cancelled
 Mac fails it. The "Mac" status on main's last commit stays yellow until one has
 passed it; every merge asks GitHub for one again, or run `scripts/dev.sh check main`
 on a Mac. Main checks one merge at a time and then the newest, so a merge in between
@@ -119,6 +127,11 @@ uses the computer, and `--uninstall` stops it.
 Set one build folder for all worktrees in your shell environment:
 `export CARGO_TARGET_DIR="$HOME/ibis-target/dev" CARGO_INCREMENTAL=0`. The cleanup only
 finds folders named `ibis-target*` in the home folder or beside the checkout.
+If Rust names fields or variants that exist only on another branch, retry the
+failed check with this checkout's own output, for example
+`CARGO_TARGET_DIR="$PWD/target" scripts/dev.sh check native`. Keep that setting for
+the rest of this task. Leave the shared folder intact for other builds.
+
 Check for 20 GB of free disk. `scripts/dev.sh` waits for memory and a turn to build,
 then runs tests without the turn. Set `CARGO_BUILD_JOBS` to choose the worker count.
 

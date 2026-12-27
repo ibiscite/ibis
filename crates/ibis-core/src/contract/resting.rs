@@ -1,5 +1,5 @@
-//! What rests until after the first release: hidden from people here, once for
-//! every app, while its code stays. Bringing a part back is one arm below.
+//! Features currently hidden across all apps. The release checklist tracks
+//! which to offer. Keep the decision here so every shell agrees.
 use super::settings::OnlineService;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

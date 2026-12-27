@@ -14,7 +14,7 @@
 use ibis_core::contract::picker::PasteChoice;
 use ibis_core::contract::settings::AppDelivery;
 use ibis_core::destination::{AppId, AppPaste, CopyReason, PasteSafety, System, finds_in_app, lookup};
-use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
+use ibis_os::atomic_file::{AtomicFile, FileLock, open_private};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::{self, Read};
@@ -70,7 +70,7 @@ pub struct Grants {
 
 /// Keeps the checked choice stable while the native client writes and posts.
 pub(crate) struct PasteLease {
-    _lock: fs::File,
+    _lock: FileLock,
     pub(crate) preference: Option<AppPaste>,
 }
 
@@ -243,12 +243,11 @@ impl Grants {
         })
     }
 
-    fn delivery_lock(&self, wait: Duration) -> io::Result<fs::File> {
+    fn delivery_lock(&self, wait: Duration) -> io::Result<FileLock> {
         // A read can lease a new profile. Only the writer's lock marks a
         // grant store that was written before and subsequently went missing.
         let lock = open_private(&self.path.with_extension("json.delivery.lock"))?;
-        lock_within(&lock, wait)?;
-        Ok(lock)
+        FileLock::acquire(lock, wait)
     }
 
     /// The saved file, or an empty one that needs recovery when what is saved
@@ -298,7 +297,7 @@ impl Grants {
         })?;
         let written = self.lock_path().exists();
         let lock = open_private(&self.lock_path())?;
-        lock_within(&lock, LOCK_WAIT)?;
+        let _lock = FileLock::acquire(lock, LOCK_WAIT)?;
         let mut file = self.current_after(written)?;
         change(&mut file)?;
         if file.apps.len() > MAX_APPS {

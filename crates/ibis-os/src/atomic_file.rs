@@ -369,6 +369,29 @@ pub fn open_private(path: &Path) -> io::Result<File> {
     options.open(path)
 }
 
+/// An exclusive lock held until the end of the operation, including early returns.
+#[must_use]
+#[derive(Debug)]
+pub struct FileLock(File);
+
+impl FileLock {
+    pub fn acquire(file: File, limit: std::time::Duration) -> io::Result<Self> {
+        lock_within(&file, limit)?;
+        Ok(Self(file))
+    }
+
+    pub fn file(&self) -> &File {
+        &self.0
+    }
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        // Closing our handle alone leaves the lock held by a forked helper until exec.
+        while matches!(self.0.unlock(), Err(error) if error.kind() == io::ErrorKind::Interrupted) {}
+    }
+}
+
 /// Take `lock` exclusively, waiting at most `limit`. A holder that stays
 /// longer, such as a suspended process, gives `WouldBlock`: the caller fails
 /// that one change and can try again, instead of waiting forever.

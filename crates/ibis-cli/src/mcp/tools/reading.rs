@@ -24,7 +24,7 @@ pub(super) const TOOLS: &[Tool] = &[
         ..action::<methods::Read>("Read attachment text", Some(read))
     },
     Tool {
-        description: "Find a phrase in an attachment using its id from outline. Returns up to 10 passages in reading order, the parent citekey, zero-based PDF page indices, verified printed page labels, and exact words for quote.",
+        description: "Find a phrase by id from attachments. Up to 10 passages match the words, which alone do not prove a claim. Pass quote and pdf_page (one-based) to quote. pdf_page_index is zero-based. Cite only a verified cite_page.",
         input: find_in_input,
         output: find_in_output,
         ..action::<methods::FindIn>("Find words in an attachment", Some(find_in))
@@ -36,7 +36,7 @@ pub(super) const TOOLS: &[Tool] = &[
         ..action::<methods::IndexPdfs>("Queue PDF indexing", Some(index_pdfs))
     },
     Tool {
-        description: "Find exact words on a PDF page and return paste-ready text when the printed page is known. When cite_page is null, ask the user for the printed page and pass it as page. Never use pdf_page as the printed page.",
+        description: "Verify words on a PDF page. Check the context with read using the returned attachment and pdf_page as both first_page and last_page. When cite_page is null, ask the user for the printed page and pass it as page. Never cite pdf_page.",
         input: quote_input,
         output: quote_output,
         ..action::<methods::Quote>("Quote a PDF with a citation", Some(quote))
@@ -111,6 +111,10 @@ fn permitted(
 
 fn read_input() -> Value {
     let mut schema = restricted(Method::Read, &["attachment", "first_page", "last_page", "offset"]);
+    schema["properties"]["quote"] = json!({
+        "type": "string", "minLength": 1, "maxLength": 1024,
+        "description": "To locate a verified quotation, pass its quote and set first_page and last_page to its pdf_page."
+    });
     for page in ["first_page", "last_page"] {
         schema["properties"][page]["minimum"] = json!(1);
     }
@@ -231,6 +235,12 @@ fn read_output() -> Value {
             "pages": {"type": "array", "items": page_output()},
             "pages_known": {"type": "boolean"},
             "next": {"type": "object"},
+            "quote_range": {
+                "type": "object",
+                "description": "Unique match on a complete page, in Unicode scalar values of the returned text. Start is zero-based and end is exclusive.",
+                "properties": {"start": {"type": "integer"}, "end": {"type": "integer"}},
+                "required": ["start", "end"]
+            },
             "provenance": {"type": "string"},
             "library_notes": {"type": "array", "items": {"type": "string"}},
             "source_health": health_output(false)
@@ -245,7 +255,17 @@ fn find_in_output() -> Value {
         "properties": {
             "attachment": {"type": "string"},
             "citekey": {"type": ["string", "null"]},
-            "passages": {"type": "array", "items": {"type": "object", "required": ["pdf_page", "pdf_page_index", "cite_page", "text", "quote"]}},
+            "passages": {"type": "array", "items": {
+                "type": "object",
+                "properties": {
+                    "pdf_page": {"type": ["integer", "null"], "minimum": 1, "description": "Physical page for quote, counted from 1."},
+                    "pdf_page_index": {"type": ["integer", "null"], "minimum": 0, "description": "Physical page index, counted from 0."},
+                    "cite_page": {"type": ["string", "null"], "description": "Verified printed label, null when unknown."},
+                    "text": {"type": "string"},
+                    "quote": {"type": "string"}
+                },
+                "required": ["pdf_page", "pdf_page_index", "cite_page", "text", "quote"]
+            }},
             "complete": {"type": "boolean", "description": "Whether all matches from the pages searched are shown."},
             "notice": {"type": "string", "description": "Pages Ibis could not search. Mention them even when other pages matched."},
             "pages_known": {"type": "boolean"},
@@ -261,6 +281,7 @@ fn quote_output() -> Value {
     json!({
         "type": "object",
         "properties": {
+            "attachment": {"type": "string", "description": "The attachment id for read or page_image."},
             "citekey": {"type": ["string", "null"]},
             "quote": {"type": "string"},
             "pdf_page": {"type": "integer", "minimum": 1},
@@ -271,7 +292,7 @@ fn quote_output() -> Value {
             "library_notes": {"type": "array", "items": {"type": "string"}},
             "source_health": health_output(false)
         },
-        "required": ["citekey", "quote", "pdf_page", "cite_page", "text", "notice", "provenance", "source_health"]
+        "required": ["attachment", "citekey", "quote", "pdf_page", "cite_page", "text", "notice", "provenance", "source_health"]
     })
 }
 
@@ -360,15 +381,26 @@ fn read(
     cancel: &Cancellation,
 ) -> Result<Value, Refusal> {
     let attachment = text_argument(arguments, "attachment")?;
+    let quote = arguments
+        .contains_key("quote")
+        .then(|| text_argument(arguments, "quote"))
+        .transpose()?;
     let request = ReadRequest {
         attachment: attachment.to_owned(),
         first_page: page_argument(arguments, "first_page")?,
         last_page: page_argument(arguments, "last_page")?,
         offset: number_argument(arguments, "offset")?.map(|offset| usize::try_from(offset).unwrap_or(usize::MAX)),
     };
-    with_attachment(engine, session, attachment, |engine| {
-        engine.call::<methods::Read>(request, cancel).map(|reply| reply.data)
-    })
+    let mut range = None;
+    let mut answer = with_attachment(engine, session, attachment, |engine| {
+        let read = engine.call::<methods::Read>(request.clone(), cancel)?.data;
+        range = quote.and_then(|words| read.value.quote_range(&request, words));
+        Ok(read)
+    })?;
+    if let Some(range) = range {
+        answer["quote_range"] = json!(range);
+    }
+    Ok(answer)
 }
 
 fn index_pdfs(
