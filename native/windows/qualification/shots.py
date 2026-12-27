@@ -143,7 +143,7 @@ def welcome_tour(driver, process, read, welcome, library, capture, *, shortcut=N
         wait(process, lambda: part in find("Sentence" + moment).get("name", ""), f"{part} on the page")
 
     button("PlaceWord", "settings-welcome-writing-word", invoke=False)
-    wait(process, lambda: find("PlaceGoogleDocs", focus=True).get("focused"), "first writing choice")
+    wait(process, lambda: find("PlaceWord").get("focused"), "initial Word focus")
     wait(process, lambda: "(Shannon, 1948)" in find("SampleSentence").get("name", ""), "one sample page")
     capture("welcome")
     button("PlaceWord", "settings-welcome-writing-word")
@@ -277,6 +277,9 @@ def capture(executable, scenario, theme, output, module, driver, document):
                     original = driver.resize(window, 560, 460)
                     capture_window(window, process.pid, output / theme / f"{name}-small.png")
                     if name == "welcome":
+                        press(0x25)
+                        wait(process, lambda: read(window, action="HomeReviewControl", reviewQuery={
+                            "id": "PlaceGoogleDocs"}).get("focused"), "Google Docs to the left of Word")
                         press(0x28)  # Down moves to the first button on the second row.
                         wait(process, lambda: read(window, action="HomeReviewControl", reviewQuery={
                             "id": "PlaceMarkdown"}).get("focused"), "Markdown below Google Docs")

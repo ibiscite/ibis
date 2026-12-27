@@ -310,11 +310,27 @@ public sealed partial class WelcomeWindow : Window
         Begin();
     }
 
-    private void FocusAfterLayout(Control control) => DispatcherQueue.TryEnqueue(() =>
+    private void FocusAfterLayout(Control control)
     {
-        if (!Rows.IsClosed && control.IsLoaded)
-            control.Focus(FocusState.Programmatic);
-    });
+        // Newly created choices may still be waiting for their first layout
+        // when the dispatcher next runs. Focus once they join the visual tree.
+        if (control.IsLoaded)
+            DispatcherQueue.TryEnqueue(Focus);
+        else
+            control.Loaded += OnLoaded;
+
+        void OnLoaded(object sender, RoutedEventArgs args)
+        {
+            control.Loaded -= OnLoaded;
+            Focus();
+        }
+
+        void Focus()
+        {
+            if (!Rows.IsClosed && control.IsLoaded && control.Visibility == Visibility.Visible)
+                control.Focus(FocusState.Programmatic);
+        }
+    }
 
     private void Announce(string words) =>
         FrameworkElementAutomationPeer.CreatePeerForElement(Heading)?.RaiseNotificationEvent(
