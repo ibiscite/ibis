@@ -128,13 +128,16 @@ impl Picker {
             key.set_selectable(true);
             card.append(&key);
         }
+        let passage = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
+        passage.set_visible(false);
+        card.append(&passage);
         let preview = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
         card.append(&preview);
         let section = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
         card.append(&section);
         card.update_property(&[gtk::accessible::Property::Label(&row.title)]);
         let id = row.id.clone();
-        self.peek_section.replace(Some(section));
+        self.peek_section.replace(Some((section, passage.clone())));
         self.peek_revision.set(Some(self.revision.get()));
         self.peek.replace(Some(id.clone()));
         self.peek_pane.set_child(Some(&card));
@@ -148,7 +151,7 @@ impl Picker {
         let expand = Rc::downgrade(self);
         let update = expand.clone();
         preview_window::peek(
-            &preview,
+            (&preview, passage),
             self.preview_client(),
             preview_client::item_target(&id),
             self.library_file.borrow().clone(),
@@ -169,7 +172,7 @@ impl Picker {
     /// The engine's citation and reference-list entry for the reference Peek shows,
     /// in the chosen format and with its styling, and where it was cited before.
     pub(super) fn show_peek_text(&self, peek: &PickerPeek) {
-        let Some(section) = self.peek_section.borrow().clone() else {
+        let Some((section, passage)) = self.peek_section.borrow().clone() else {
             return;
         };
         while let Some(child) = section.first_child() {
@@ -186,8 +189,12 @@ impl Picker {
             );
         };
         if let Some(sentence) = &peek.sentence {
-            head(&sentence.place);
-            section.append(&preview_window::sentence(&sentence.words));
+            while let Some(child) = passage.first_child() {
+                passage.remove(&child);
+            }
+            passage.append(&line(&sentence.place, &["dim-label"]));
+            passage.append(&preview_window::sentence(&sentence.words));
+            passage.set_visible(true);
         }
         for shown in [peek.citation.as_ref(), peek.entry.as_ref()].into_iter().flatten() {
             head(&shown.label);

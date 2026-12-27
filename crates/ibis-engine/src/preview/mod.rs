@@ -541,18 +541,22 @@ impl Document {
                 // Keep inferred contents responsive on a long document. The
                 // native window can still jump and search throughout the PDF.
                 let mut entries = Vec::new();
+                let mut first_lines = Vec::new();
+                let mut sampled = 0;
                 let until = Instant::now() + Duration::from_millis(450);
                 let running = || stopped() || Instant::now() >= until;
                 for n in 1..=renderer.pages() {
                     if running() || entries.len() >= 256 {
                         break;
                     }
+                    sampled = n;
                     if let Ok(output) = renderer.call(Request::Text(n), &stopped)
                         && let Reply::Text(words) = output.reply
                     {
-                        inferred_headings(n, &words, &mut entries);
+                        inferred_headings(n, &words, &mut entries, &mut first_lines);
                     }
                 }
+                trim_running_heads(&mut entries, &first_lines, sampled);
                 return Ok(PreviewResult::Contents {
                     entries,
                     inferred: true,
@@ -632,7 +636,46 @@ fn stage_print(bytes: &[u8], cancel: &Cancellation) -> Result<PreviewResult, Pre
     Ok(PreviewResult::Print(file.into_temp_path()))
 }
 
-fn inferred_headings(page: u32, words: &PageText, entries: &mut Vec<Bookmark>) {
+// Only the first line can be a running head. Keep a chapter of the same name.
+fn trim_running_heads(entries: &mut Vec<Bookmark>, first_lines: &[(usize, i32)], pages: u32) {
+    if pages < 3 {
+        return;
+    }
+    let mut counts = HashMap::new();
+    for &(index, size) in first_lines {
+        let entry = &entries[index];
+        let key = (entry.title.as_str(), entry.place.y, size);
+        let (_, sides) = counts.entry(key).or_insert((index, [0u32; 2]));
+        sides[(entry.place.page % 2) as usize] += 1;
+    }
+    // Two occurrences alone could be chapters. Look for a complete alternating
+    // pattern with a separate heading under each head in a short sample.
+    let alternating = first_lines.len() == pages as usize
+        && first_lines.iter().enumerate().all(|(n, &(index, size))| {
+            let entry = &entries[index];
+            let other = &entries[first_lines[n % 2].0];
+            entry.title == other.title
+                && entry.place.y == entries[first_lines[0].0].place.y
+                && size == first_lines[0].1
+                && entries.get(index + 1).is_some_and(|next| {
+                    next.place.page == entry.place.page && next.place.y > entry.place.y && next.title != entry.title
+                })
+        });
+    let mut remove = vec![false; entries.len()];
+    for &(index, size) in first_lines {
+        let entry = &entries[index];
+        let (first, sides) = counts[&(entry.title.as_str(), entry.place.y, size)];
+        let total = sides[0] + sides[1];
+        let side = entry.place.page % 2;
+        let on_side = sides[side as usize];
+        remove[index] = index != first
+            && (alternating || total >= 3 && total * 2 > pages || on_side >= 3 && on_side * 2 > (pages + side) / 2);
+    }
+    let mut remove = remove.into_iter();
+    entries.retain(|_| remove.next() != Some(true));
+}
+
+fn inferred_headings(page: u32, words: &PageText, entries: &mut Vec<Bookmark>, first_lines: &mut Vec<(usize, i32)>) {
     let mut fonts: Vec<_> = words
         .chars
         .iter()
@@ -657,6 +700,9 @@ fn inferred_headings(page: u32, words: &PageText, entries: &mut Vec<Bookmark>) {
         {
             let title: String = line.iter().collect::<String>().trim().to_owned();
             if (3..=120).contains(&title.len()) && title.chars().any(char::is_alphabetic) {
+                if text[..start].iter().all(|ch| ch.is_whitespace()) {
+                    first_lines.push((entries.len(), words.chars[start].font_size));
+                }
                 entries.push(Bookmark {
                     title,
                     level: 1,

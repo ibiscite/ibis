@@ -2,7 +2,7 @@
 //! that starts it. Scoped job events carry progress and the final result.
 
 use super::change::ChangeSet;
-use super::{Fingerprint, ItemRef, Language, Place};
+use super::{Fingerprint, ItemRef, Language, LibraryId, Place};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -207,6 +207,7 @@ pub enum HomeWork {
         app: Option<String>,
     },
     ReviewBibliography {
+        view: Option<HomeLibraryQuery>,
         items: Vec<ItemRef>,
         style: Option<String>,
     },
@@ -214,6 +215,7 @@ pub enum HomeWork {
         item: ItemRef,
     },
     ExportReferences {
+        view: Option<HomeLibraryQuery>,
         items: Vec<ItemRef>,
         format: HomeExportFormat,
         destination: String,
@@ -503,8 +505,10 @@ pub enum HomeResult {
         form: Box<RecordForm>,
     },
     LibraryChanged {
+        problem: bool,
         message: String,
-        item: Option<ItemRef>,
+        /// Empty when the selection should stay as it was.
+        items: Vec<ItemRef>,
         /// Takes back this change. The Library's own Undo is for the newest
         /// one, which another window may have made since.
         undo: Option<HomeLibraryUndo>,
@@ -514,6 +518,7 @@ pub enum HomeResult {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HomeBrowseRequest {
+    pub selection: Option<Vec<ItemRef>>,
     /// Choose every match, up to 1,000: the rows are then all of them, from one reading.
     pub select_all: Option<bool>,
     pub language: Language,
@@ -523,6 +528,8 @@ pub struct HomeBrowseRequest {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HomeLibraryQuery {
+    /// Set by Browse. Whole-list actions must echo the revision they displayed.
+    pub revision: Option<u64>,
     pub offset: usize,
     pub source: Option<String>,
     pub year: Option<String>,
@@ -600,6 +607,9 @@ pub struct HomeLibraryUndo {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct HomeLibraryView {
+    pub scope: String,
+    /// Replace %n with the size of the live selection.
+    pub selection_label: String,
     pub years: Vec<String>,
     pub sources: Vec<HomeLibrarySource>,
     /// The Show filter's choices after All, in order.
@@ -616,7 +626,10 @@ pub struct HomeLibraryView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undo: Option<HomeLibraryUndo>,
     pub selection: Vec<ItemRef>,
+    pub positions: Vec<usize>,
     pub can_select_all: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<String>,
     /// New references can be added where this library is kept.
     pub can_add: bool,
     /// Whether Ibis knows which references have a PDF, so they can be told apart.
@@ -631,10 +644,10 @@ pub struct HomeLibraryView {
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct HomeLibraryRow {
+    pub metadata: String,
     pub can_open: bool,
     pub key: String,
-    pub venue: String,
-    pub sources: Vec<String>,
+    pub show_key: bool,
     pub item: ItemRef,
     pub title: String,
     pub author: String,
@@ -666,18 +679,12 @@ pub struct HomeLibraryWords {
     /// The filter that shows a list of its own.
     pub show: String,
     pub add_menu: String,
-    pub venue: String,
     pub source: String,
     pub files: String,
-    pub open: String,
-    pub export: String,
-    pub share: String,
     pub clear_filters: String,
     pub select_all: String,
     pub search: String,
-    pub add: String,
     pub title: String,
-    pub author: String,
     pub year: String,
     pub cite: String,
     pub all: String,
@@ -686,16 +693,12 @@ pub struct HomeLibraryWords {
     pub without_pdf: String,
     pub import_files: String,
     pub back: String,
-    pub cancel: String,
-    pub documents: String,
-    pub empty: String,
     pub pdf: String,
     pub attach_pdf: String,
     /// Opens and closes one reference's details.
     pub details: String,
     /// Shows again what the last Check Library found.
     pub check_results: String,
-    pub refresh: String,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -878,6 +881,7 @@ pub struct HomeMergePlace {
 pub enum HomeLibraryChange {
     /// Add the reference typed in the form.
     Save {
+        library: Option<LibraryId>,
         draft: RecordDraft,
     },
     Undo {
@@ -923,6 +927,8 @@ pub enum HomeLibraryChange {
     /// Read the same inputs again, now asking online services about what only
     /// a PDF or a search could name. The picks stay as they are.
     LookUpIntake {
+        /// Local drafts in review order. Never used for lookup.
+        titles: Vec<String>,
         revision: u64,
         picks: Vec<usize>,
     },
@@ -940,6 +946,11 @@ pub enum HomeLibraryChange {
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct IntakeReview {
+    pub limit: usize,
+    pub limit_message: String,
+    /// Replace %n with the sum of the ticked weights.
+    pub save_count: String,
+    pub incoming: String,
     pub revision: u64,
     pub rows: Vec<IntakeRow>,
     pub message: Option<String>,
@@ -962,6 +973,11 @@ pub enum IntakeState {
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct IntakeRow {
+    pub draft: String,
+    /// Only the first row of a group carries its heading.
+    pub heading: String,
+    pub weight: usize,
+    pub comparison: Vec<RecordProperty>,
     pub existing: Option<ItemRef>,
     pub title_prompt: Option<String>,
     pub title: String,
@@ -984,14 +1000,13 @@ pub struct HomeOverviewRequest {
 /// A source problem leaves the overview visible without actionable rows.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HomeLibraryOverview {
+    pub destination: Option<LibraryId>,
     /// The name people know it by, such as “Zotero” or a file's name.
     pub name: String,
     /// What kind of source it is, such as “Zotero library”.
     pub kind: String,
     /// The file, for a library read from one.
     pub path: Option<String>,
-    /// That file again when Ibis can change it: a `.bib` it could read.
-    pub bibliography: Option<String>,
     /// Such as “1,204 references”; none while it cannot be read.
     pub references: Option<String>,
     /// Such as “Checked 3 days ago” or “Not checked yet”.

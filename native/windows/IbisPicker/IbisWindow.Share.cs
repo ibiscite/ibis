@@ -25,18 +25,22 @@ public sealed partial class IbisWindow
     }
 
     private bool sharing;
+    private ContentDialog? libraryShareDialog;
 
-    private void ShowShare(HomePackSource source, string? file, string? style) =>
+    private void ShowShare(HomePackSource source, string? file, string? style, int? generation = null) =>
         RunWhenReady(async (client, _) =>
         {
+            if (generation is not null && generation != libraryGeneration) return;
             sharing = true;
             ShareReceipt.IsOpen = false;
-            try { await ShareAsync(client, model!, source, file, style); }
-            finally { sharing = false; }
+            try { await ShareAsync(client, model!, source, file, style, generation); }
+            finally { sharing = false; libraryShareDialog = null; }
         });
 
-    private async Task ShareAsync(PickerEngine client, HomeModel loaded, HomePackSource source, string? file, string? initialStyle)
+    private async Task ShareAsync(PickerEngine client, HomeModel loaded, HomePackSource source, string? file,
+        string? initialStyle, int? generation)
     {
+        bool Switched() => generation is not null && generation != libraryGeneration;
         var words = loaded.Share.Words;
         // The margin keeps the scroller from cutting off the focus frame.
         var inset = new Thickness(DesignTokens.GapTight, 0, DesignTokens.GapTight, DesignTokens.GapTight);
@@ -190,6 +194,7 @@ public sealed partial class IbisWindow
         };
         send.Click += async (_, _) => { if (ready is { } answer) await Deliver(answer, answer.Main, true); };
         save.Click += async (_, _) => { if (ready is { } answer) await Deliver(answer, HomeShareMain.Save, false); };
+        if (generation is not null) libraryShareDialog = dialog;
         await dialog.ShowAsync();
         await pending;
 
@@ -201,7 +206,7 @@ public sealed partial class IbisWindow
 
         void Request(HomeWork work)
         {
-            if (closed || sending || closing.IsCancellationRequested) return;
+            if (closed || sending || closing.IsCancellationRequested || Switched()) return;
             ready = null;
             SetActions();
             error.IsOpen = false;
@@ -220,9 +225,10 @@ public sealed partial class IbisWindow
                 {
                     _ = ShowProgress(request);
                     await previous;
-                    if (request.IsCancellationRequested || closing.IsCancellationRequested) return;
+                    await client.EnsureSubscribedAsync(closing.Token);
+                    if (request.IsCancellationRequested || closing.IsCancellationRequested || Switched()) return;
                     var job = await client.RunHomeAsync(work, closing.Token, file, cancel: request.Token);
-                    if (request.IsCancellationRequested || closing.IsCancellationRequested) return;
+                    if (request.IsCancellationRequested || closing.IsCancellationRequested || Switched()) return;
                     if (job.Result is HomeResultShare result) Draw(result.Share);
                     else Fail(job.Status);
                 }
@@ -313,6 +319,7 @@ public sealed partial class IbisWindow
         void SetSending(bool value)
         {
             sending = value;
+            if (!sending && Switched()) { dialog.Hide(); return; }
             way.IsEnabled = style.IsEnabled = format.IsEnabled = !value;
             foreach (CheckBox box in switches.Children) box.IsEnabled = !value;
             SetActions();
@@ -320,7 +327,7 @@ public sealed partial class IbisWindow
 
         async Task Deliver(HomeShare answer, HomeShareMain action, bool share)
         {
-            bool IsCurrent() => ReferenceEquals(ready, answer) && !closed && !closing.IsCancellationRequested;
+            bool IsCurrent() => ReferenceEquals(ready, answer) && !closed && !closing.IsCancellationRequested && !Switched();
 
             // Without a destination the engine checks each file just before Windows takes it.
             async Task<bool> SaveOrValidate(HomeShareFile item, string? destination = null, bool replace = false)
@@ -410,7 +417,7 @@ public sealed partial class IbisWindow
                     AutomationProperties.SetName(upload, offer.Label);
                     upload.Click += async (_, _) =>
                     {
-                        if (ready?.Handoff != pack || sending) return;
+                        if (ready?.Handoff != pack || sending || Switched()) return;
                         SetSending(true);
                         uploads.Children.Clear();
                         var receipt = await UploadPack(client, id, loaded.Words);

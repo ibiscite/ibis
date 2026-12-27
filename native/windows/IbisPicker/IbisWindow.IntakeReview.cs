@@ -8,20 +8,27 @@ namespace IbisPicker;
 
 public sealed partial class IbisWindow
 {
+    private ContentDialog? intakeDialog;
+
     internal void AddReference() => RunWhenReady((client, _) => IntakeReviewAsync(client, [], ""));
 
     private void PasteIntake() => RunWhenReady(async (client, _) =>
     {
         try
         {
+            var source = libraryGeneration;
             var data = Clipboard.GetContent();
             if (data.Contains(StandardDataFormats.StorageItems))
             {
                 var files = await data.GetStorageItemsAsync();
+                if (source != libraryGeneration) return;
                 await IntakeReviewAsync(client, files.Select(f => f.Path).Where(p => p.Length > 0).ToArray(), "");
             }
             else if (data.Contains(StandardDataFormats.Text))
-                await IntakeReviewAsync(client, [], await data.GetTextAsync());
+            {
+                var text = await data.GetTextAsync();
+                if (source == libraryGeneration) await IntakeReviewAsync(client, [], text);
+            }
         }
         catch (OperationCanceledException) { }
         catch (COMException) { ShowProblem(SettingsDeclaration.Text("requestFailed")); }
@@ -32,8 +39,7 @@ public sealed partial class IbisWindow
     {
         internal IntakeRow Row { get; } = row;
         internal bool Picked { get; set; } = row.State == IntakeState.Selected;
-        internal string Title { get; set; } = "";
-        internal bool Open { get; set; }
+        internal string Title { get; set; } = row.Draft;
         internal ulong Index { get; } = (ulong)index;
     }
 
@@ -57,50 +63,52 @@ public sealed partial class IbisWindow
         }
     }
 
-    private static void DrawIntakeLine(StackPanel panel, IntakeLine line, string more, Action picked, string open, Action<ItemRef> show)
+    private static void DrawIntakeLine(StackPanel panel, IntakeLine line, Action picked, Action<IntakeLine>? inspect)
     {
         var row = line.Row;
-        var check = new CheckBox { Content = ReviewText(row.Title), IsChecked = line.Picked, IsEnabled = row.State != IntakeState.Blocked };
+        if (row.Heading.Length > 0) panel.Children.Add(ReviewText(row.Heading));
+        var pair = new Grid();
+        pair.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        pair.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+        var check = new CheckBox { IsChecked = line.Picked, IsEnabled = row.State != IntakeState.Blocked, MinWidth = 0 };
         AutomationProperties.SetName(check, row.Title);
         check.Click += (_, _) =>
         {
             line.Picked = check.IsChecked == true;
+            inspect?.Invoke(line);
             picked();
         };
-        panel.Children.Add(check);
-        panel.Children.Add(ReviewText(row.Reason));
-        if (row.Existing is { } existing)
+        pair.Children.Add(check);
+        var title = new TextBlock { Text = row.Title, TextWrapping = TextWrapping.Wrap, MaxLines = 2 };
+        FrameworkElement paper = title;
+        if (inspect is not null)
         {
-            var button = new Button { Content = open };
-            button.Click += (_, _) => show(existing);
-            panel.Children.Add(button);
+            var button = new Button { Content = title, HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Left };
+            button.Click += (_, _) => inspect(line);
+            paper = button;
         }
-        if (row.TitlePrompt is { } prompt)
-        {
-            var title = new TextBox { Header = prompt, Text = line.Title };
-            title.TextChanged += (_, _) =>
-            {
-                line.Title = title.Text;
-                picked();
-            };
-            panel.Children.Add(title);
-        }
-        if (row.Details.Length == 0) return;
-        var details = new StackPanel { Spacing = DesignTokens.GapTight };
-        foreach (var detail in row.Details)
-            details.Children.Add(ReviewText($"{detail.Label}  {detail.Value}"));
-        var expander = new Expander { Header = more, Content = details, IsExpanded = line.Open };
-        expander.Expanding += (_, _) => line.Open = true;
-        expander.Collapsed += (_, _) => line.Open = false;
-        panel.Children.Add(expander);
+        Grid.SetColumn(paper, 1);
+        pair.Children.Add(paper);
+        panel.Children.Add(pair);
+        if (row.Reason.Length > 0) panel.Children.Add(ReviewText(row.Reason));
     }
 
     private async Task IntakeReviewAsync(PickerEngine client, string[] paths, string text, bool dropped = false)
     {
+        var source = libraryGeneration;
         Navigation.SelectedItem = LibraryItem;
         var words = model!.Words;
         var content = new StackPanel { Spacing = DesignTokens.GapGroup };
         var dialog = ReferenceDialog(words.AddReference, content);
+        async Task<ContentDialogResult> ShowAsync()
+        {
+            if (source != libraryGeneration) return ContentDialogResult.None;
+            intakeDialog = dialog;
+            try { return await dialog.ShowAsync(); }
+            finally { intakeDialog = null; }
+        }
+        dialog.Resources["ContentDialogMaxWidth"] = 760d;
         dialog.CloseButtonText = words.Cancel;
         dialog.DefaultButton = ContentDialogButton.Primary;
         TextBlock failure = ReviewText("");
@@ -109,6 +117,7 @@ public sealed partial class IbisWindow
         Func<HomeLibraryChange>? lookUp = null;
         if (paths.Length == 0 && string.IsNullOrWhiteSpace(text))
         {
+            if (overview is { } current) content.Children.Add(ReviewText(current.Name));
             var input = new TextBox
             {
                 PlaceholderText = words.ReferenceInput, AcceptsReturn = true,
@@ -141,7 +150,7 @@ public sealed partial class IbisWindow
                 AddLibraryButton(buttons, words.ChooseFolder, () => Choose(true));
             }
             dialog.StartIn(input);
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            if (await ShowAsync() != ContentDialogResult.Primary) return;
             text = input.Text;
             save = () => new HomeLibraryChangeReadIntake(Paths: paths, Text: input.Text);
         }
@@ -153,9 +162,10 @@ public sealed partial class IbisWindow
             ContentDialogResult.Secondary => lookUp?.Invoke(),
             _ => null,
         };
-        while (!closing.IsCancellationRequested)
+        while (!closing.IsCancellationRequested && source == libraryGeneration)
         {
             var result = await JobAsync(client, new HomeWorkLibraryChange(change));
+            if (source != libraryGeneration) return;
             if (result is HomeResultMerge merge)
             {
                 await MergeReviewAsync(client, merge.Review);
@@ -171,7 +181,7 @@ public sealed partial class IbisWindow
                 // Nothing was read or saved. What the person typed or reviewed can be tried again.
                 failure.Text = Problem.Title;
                 failure.Visibility = Visibility.Visible;
-                if (Next(await dialog.ShowAsync()) is not { } again) return;
+                if (Next(await ShowAsync()) is not { } again) return;
                 change = again;
                 continue;
             }
@@ -180,36 +190,75 @@ public sealed partial class IbisWindow
             failure = ReviewText("");
             failure.Visibility = Visibility.Collapsed;
             content.Children.Add(failure);
+            content.Children.Add(ReviewText(review.Save));
             if (review.Message is { } message) content.Children.Add(ReviewText(message));
             var lines = review.Rows.Select((row, index) => new IntakeLine(row, index)).ToArray();
+            var limit = ReviewText(review.LimitMessage);
+            content.Children.Add(limit);
             bool NeedsTitle() => lines.Any(line => line.Picked && line.Row.TitlePrompt is not null);
             void EnableSave()
             {
-                dialog.PrimaryButtonText = NeedsTitle() ? words.ReviewIntake : review.Save;
-                dialog.IsPrimaryButtonEnabled = lines.Any(line => line.Picked)
+                ulong count = lines.Aggregate(0UL, (sum, line) => sum + (line.Picked ? line.Row.Weight : 0));
+                limit.Visibility = count > review.Limit ? Visibility.Visible : Visibility.Collapsed;
+                dialog.PrimaryButtonText = NeedsTitle() ? words.ReviewIntake : count == 0 ? words.AddReference : review.SaveCount.Replace("%n", count.ToString());
+                dialog.IsPrimaryButtonEnabled = count > 0 && count <= review.Limit
                     && lines.All(line => !line.Picked || line.Row.TitlePrompt is null || !string.IsNullOrWhiteSpace(line.Title));
             }
-            ItemRef? existing = null;
-            content.Children.Add(new ItemsRepeater
+            var panes = new Grid { Height = Math.Min(340, Navigation.ActualHeight * 0.42), ColumnSpacing = DesignTokens.GapGroup };
+            panes.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+            var detail = new StackPanel { Spacing = DesignTokens.GapRelated };
+            void Inspect(IntakeLine line)
             {
-                Layout = new StackLayout { Spacing = DesignTokens.GapGroup }, ItemsSource = lines,
-                ItemTemplate = new ReviewRows((panel, line) => DrawIntakeLine(panel, (IntakeLine)line, words.ReviewIntake, EnableSave,
-                    words.OpenReference, item => { existing = item; dialog.Hide(); })),
-            });
+                detail.Children.Clear();
+                if (line.Row.TitlePrompt is { } prompt)
+                {
+                    var title = new TextBox { Header = prompt, Text = line.Title };
+                    title.TextChanged += (_, _) => { line.Title = title.Text; EnableSave(); };
+                    detail.Children.Add(title);
+                }
+                void Fields(string label, RecordProperty[] fields)
+                {
+                    if (fields.Length == 0) return;
+                    detail.Children.Add(ReviewText(label));
+                    foreach (var field in fields) detail.Children.Add(ReviewText($"{field.Label}  {field.Value}"));
+                }
+                Fields(words.Library, line.Row.Comparison);
+                if (line.Row.Existing is { } item)
+                    AddLibraryButton(detail, words.OpenReference, () => source == libraryGeneration ? OpenReferenceAsync(client, item) : Task.CompletedTask);
+                Fields(review.Incoming, line.Row.Details);
+            }
+            var inspector = new ScrollViewer();
+            if (lines.Length == 1)
+            {
+                var form = new StackPanel { Spacing = DesignTokens.GapRelated };
+                DrawIntakeLine(form, lines[0], EnableSave, null);
+                form.Children.Add(detail);
+                inspector.Content = form;
+            }
+            else
+            {
+                panes.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
+                var list = new ItemsRepeater
+                {
+                    Layout = new StackLayout { Spacing = DesignTokens.GapRelated }, ItemsSource = lines,
+                    ItemTemplate = new ReviewRows((panel, line) => DrawIntakeLine(panel, (IntakeLine)line, EnableSave, Inspect)),
+                };
+                inspector.Content = detail;
+                Grid.SetColumn(inspector, 1);
+                panes.Children.Add(new ScrollViewer { Content = list });
+            }
+            panes.Children.Add(inspector);
+            content.Children.Add(panes);
+            if (lines.Length > 0) Inspect(lines[0]);
             EnableSave();
             dialog.SecondaryButtonText = review.LookUp ?? "";
             ulong[] Picks() => lines.Where(line => line.Picked).Select(line => line.Index).ToArray();
-            lookUp = () => new HomeLibraryChangeLookUpIntake(Revision: review.Revision, Picks: Picks());
+            lookUp = () => new HomeLibraryChangeLookUpIntake(Picks(), review.Revision, lines.Select(l => l.Title).ToArray());
             save = () => NeedsTitle()
                 ? new HomeLibraryChangeReviewTitles(Revision: review.Revision, Picks: Picks(),
                     Titles: lines.Where(line => line.Picked).Select(line => line.Title).ToArray())
                 : new HomeLibraryChangeSaveIntake(Revision: review.Revision, Picks: Picks());
-            var answer = await dialog.ShowAsync();
-            if (existing is not null)
-            {
-                await OpenReferenceAsync(client, existing);
-                return;
-            }
+            var answer = await ShowAsync();
             if (Next(answer) is not { } next) return;
             change = next;
         }

@@ -7,31 +7,43 @@ struct HomeLibraryBrowser: View {
     let homeWords: HomeWords
     @State private var removal: HomeLibraryRow?
     @FocusState private var listFocused: Bool
+    @Environment(\.dynamicTypeSize) private var size
+    @State private var noticeHeight: CGFloat = 0
 
     var body: some View {
         if let library = store.library {
-            VStack(spacing: 0) {
-                notices
-                browser(library)
-            }
-            // The window decides the height. A message that is still measuring itself can ask for more than the
-            // window has, and then the list stays pushed out of it.
-            .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
-            .inspector(isPresented: Binding(
-                get: { store.libraryPane != nil },
-                set: { if !$0 { store.libraryPane = nil } }
-            )) {
-                Group {
-                    if store.libraryPane == .check {
-                        HomeCheckResults(store: store, words: homeWords)
-                    } else if let row = library.selected, row.item == store.librarySelection || store.libraryLoading {
-                        // The last reference's details stay until the next one's are here; their actions wait.
-                        details(row, library).id(row.item)
-                    } else if store.libraryLoading {
-                        ProgressView()
+            GeometryReader { space in
+                let narrow = MacLayout.needsBack(space.size.width, large: size > .large)
+                HStack(spacing: 0) {
+                    if !narrow || store.libraryPane == nil {
+                        browser(library)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                            .overlay(alignment: .bottom) {
+                                notices
+                                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { noticeHeight = $0 }
+                            }
+                    }
+                    if store.libraryPane != nil {
+                        if !narrow { Divider() }
+                        VStack(alignment: .leading) {
+                            if narrow {
+                                Button(library.words.back, systemImage: "chevron.backward") { store.libraryPane = nil }
+                                    .padding([.top, .horizontal])
+                            }
+                            if store.libraryPane == .check {
+                                HomeCheckResults(store: store, words: homeWords)
+                            } else if let row = library.selected, row.item == store.librarySelection || store.libraryLoading {
+                                details(row, library).id(row.item)
+                            } else { ProgressView() }
+                        }
+                        .frame(width: narrow ? nil : min(330, space.size.width - MacLayout.homeListMinimum - 1))
+                        .frame(maxHeight: .infinity, alignment: .topLeading)
+                        .onExitCommand { store.libraryPane = nil }
                     }
                 }
-                .inspectorColumnWidth(min: MacLayout.homeDetailsMinimum, ideal: 330)
+                .overlay(alignment: .bottom) {
+                    if narrow && store.libraryPane != nil { notices }
+                }
             }
             .onChange(of: store.libraryPane) { _, pane in
                 if pane == nil, store.librarySearch?.hasFocus != true { listFocused = true }
@@ -58,62 +70,40 @@ struct HomeLibraryBrowser: View {
         }
     }
 
-    @ViewBuilder private var notices: some View {
-        if store.busy || store.messages[.library] != nil || store.receipt != nil || store.savedFiles[.library] != nil {
-            Form {
-                HomeStatusRows(store: store, words: homeWords)
+    private var notices: some View {
+        VStack {
+            if store.libraryPane != .check, let review = store.inlineReview() {
+                ReviewChangesView(store: store, review: review, words: homeWords)
+                    .id(review.id).padding().background(.regularMaterial)
+            } else {
+                LibraryNoticeView(store: store, words: homeWords)
             }
-            .formStyle(.grouped)
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        if let error = store.libraryReadError {
-            Label(error, systemImage: "exclamationmark.triangle")
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding()
-        }
-        // Check Library shows its own changes beside what it found.
-        if store.libraryPane != .check, let review = store.inlineReview() {
-            ReviewChangesView(store: store, review: review, words: homeWords)
-                .id(review.id)
-                .padding()
         }
     }
 
-    private func browser(_ library: HomeLibraryView) -> some View {
-        let words = library.words
-        return VStack(spacing: DesignTokens.gapRelated) {
-            HStack {
-                Picker(words.show, selection: filter(\.list)) {
-                    Text(words.all).tag(nil as HomeLibraryListId?)
-                    ForEach(library.lists, id: \.id) { list in
-                        Text("\(list.title) (\(list.count))").tag(Optional(list.id))
-                    }
-                }
-                .pickerStyle(.menu)
-                .fixedSize()
-                filters(library)
-                Spacer()
-                if let keepAll = library.keepAll {
-                    Button(PickerWords.text(.aiKeepAll)) { store.aiAdditions?.review(keepAll) }
+    @ViewBuilder private func browser(_ library: HomeLibraryView) -> some View {
+        if store.libraryRows.isEmpty {
+            ContentUnavailableView {
+                Label(library.matches, systemImage: "books.vertical")
+            } actions: {
+                if store.libraryFilters != HomeStore.LibraryFilters() {
+                    Button(library.words.clearFilters, action: store.clearFilters)
+                } else if library.canAdd {
+                    Button(homeWords.addReference) { store.openAddReference() }
                 }
             }
-            .padding([.top, .horizontal])
-            if let note = library.note {
-                Text(note).foregroundStyle(supportingInk)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal)
-            }
-            if store.libraryRows.isEmpty {
-                ContentUnavailableView {
-                    Label(library.matches, systemImage: "books.vertical")
-                } actions: {
-                    if store.libraryFilters != HomeStore.LibraryFilters() {
-                        Button(words.clearFilters, action: store.clearFilters)
-                    }
-                }
-                .frame(maxHeight: .infinity)
-            } else {
+        } else {
+            ScrollViewReader { proxy in
                 rows(library)
+                    .onAppear {
+                        if let selected = store.librarySelection { proxy.scrollTo(selected) }
+                    }
+                    .onChange(of: store.libraryLoading) { _, loading in
+                        if !loading, store.libraryNotice?.change != nil,
+                           let added = store.libraryRows.first(where: { store.chosen.contains($0.item) }) {
+                            proxy.scrollTo(added.item)
+                        }
+                    }
             }
         }
     }
@@ -121,13 +111,12 @@ struct HomeLibraryBrowser: View {
     private func rows(_ library: HomeLibraryView) -> some View {
         List(selection: Binding<Set<ItemRef>>(get: { store.chosen }, set: store.selectLibraryItems)) {
             ForEach(store.libraryRows, id: \.item) { row in
-                let sources = library.sources.count > 1
-                    ? library.sources.filter { row.sources.contains($0.id) }.map(\.name) : []
                 HStack {
                     VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
-                        Text(row.title).font(.headline).lineLimit(2)
-                        Text(([row.author, row.year, row.key] + sources).filter { !$0.isEmpty }.joined(separator: " · "))
-                            .foregroundStyle(.secondary).lineLimit(1)
+                        Text(row.title).macTextStyle(.headline).lineLimit(2)
+                        if !row.metadata.isEmpty {
+                            Text(row.metadata).macTextStyle(.callout).foregroundStyle(.secondary).lineLimit(row.showKey ? nil : 1)
+                        }
                         if let review = row.toReview {
                             Text(review.detail).foregroundStyle(.secondary).lineLimit(1)
                         }
@@ -140,13 +129,20 @@ struct HomeLibraryBrowser: View {
                     if row.hasPdf { Image(systemName: "doc").accessibilityLabel(library.words.pdf) }
                 }
                 .padding(.vertical, DesignTokens.gapTight)
-                .tag(row.item)
+                .frame(minHeight: 48)
+                .tag(row.item).id(row.item)
                 .onAppear {
                     if row.item == store.libraryRows.last?.item { store.moreLibraryItems() }
                 }
             }
         }
+        .contentMargins(.bottom, noticeHeight, for: .scrollContent)
         .focused($listFocused)
+        .onExitCommand {
+            if store.libraryPane != nil { store.libraryPane = nil }
+            else { store.selectLibraryItems([]) }
+        }
+        .onChange(of: store.addingReference) { _, open in if !open { listFocused = true } }
         .contextMenu(forSelectionType: ItemRef.self) { items in
             HomeReferenceActions(store: store, library: library, items: items.sorted { $0.key < $1.key })
         } primaryAction: { items in
@@ -154,70 +150,11 @@ struct HomeLibraryBrowser: View {
         }
     }
 
-    private func filters(_ library: HomeLibraryView) -> some View {
-        let words = library.words
-        let filters = store.libraryFilters
-        let names = [
-            library.sources.first { $0.id == filters.source }?.name,
-            filters.year,
-            filters.pdf.map { $0 == .with ? words.withPdf : words.withoutPdf },
-            library.sorts.first { $0.sort == filters.sort }?.title
-        ].compactMap { $0 }
-        let active = names.joined(separator: " · ")
-        return Menu {
-            if library.sources.count > 1 {
-                Picker(words.source, selection: filter(\.source)) {
-                    Text(words.all).tag(nil as String?)
-                    ForEach(library.sources, id: \.id) { Text($0.name).tag(Optional($0.id)) }
-                }
-            }
-            Picker(words.year, selection: filter(\.year)) {
-                Text(words.all).tag(nil as String?)
-                ForEach(library.years, id: \.self) { Text($0).tag(Optional($0)) }
-            }
-            Picker(words.sort, selection: Binding<HomeLibrarySort>(
-                get: { library.sort },
-                set: { store.setLibraryFilter(\.sort, to: $0) }
-            )) {
-                ForEach(library.sorts, id: \.sort) { Text($0.title).tag($0.sort) }
-            }
-            if library.knowsPdfs {
-                Picker(words.files, selection: filter(\.pdf)) {
-                    Text(words.all).tag(nil as HomeLibraryPdf?)
-                    Text(words.withPdf).tag(Optional(HomeLibraryPdf.with))
-                    Text(words.withoutPdf).tag(Optional(HomeLibraryPdf.without))
-                }
-            }
-        } label: {
-            Label {
-                Text(names.isEmpty ? words.filter : active)
-            } icon: {
-                // The menu button takes its spoken name from the picture, whatever the text beside it says.
-                Image(nsImage: NSImage(systemSymbolName: "line.3.horizontal.decrease",
-                                       accessibilityDescription: words.filter) ?? NSImage())
-            }
-        }
-        .menuStyle(.borderlessButton)
-        .accessibilityLabel(words.filter)
-        .accessibilityValue(active)
-        .help(words.filter)
-    }
-
-    private func filter<Value>(_ key: WritableKeyPath<HomeStore.LibraryFilters, Value>) -> Binding<Value> {
-        Binding(get: { store.libraryFilters[keyPath: key] },
-                set: { store.setLibraryFilter(key, to: $0) })
-    }
-
     private func details(_ row: HomeLibraryRow, _ library: HomeLibraryView) -> some View {
         Form {
             Section {
-                VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
-                    Text(row.title).font(.title3)
-                    Text([row.author, row.year].filter { !$0.isEmpty }.joined(separator: " · "))
-                        .foregroundStyle(.secondary)
-                }
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
+                Text(row.title).macTextStyle(.title3).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
                 let actions = HomeReferenceActions(store: store, library: library, items: [row.item], inspected: row)
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: DesignTokens.gapTight) { actions }
@@ -227,12 +164,14 @@ struct HomeLibraryBrowser: View {
                 .disabled(store.busy || store.libraryLoading || store.libraryReadError != nil)
             }
             Section {
-                ForEach(Array(row.details.enumerated()), id: \.offset) { _, property in
-                    LabeledContent(property.label) {
-                        if let link = property.link, let url = URL(string: link) {
-                            Link(property.value, destination: url)
-                        } else {
-                            Text(property.value).textSelection(.enabled)
+                ForEach(Array(row.details.enumerated()), id: \.offset) { index, property in
+                    if index != 0 || property.label != library.words.title {
+                        LabeledContent(property.label) {
+                            if let link = property.link, let url = URL(string: link) {
+                                Link(property.value, destination: url)
+                            } else {
+                                Text(property.value).textSelection(.enabled)
+                            }
                         }
                     }
                 }
@@ -249,11 +188,12 @@ private struct HomeReferenceActions: View {
     let items: [ItemRef]
 
     var inspected: HomeLibraryRow?
+    var toolbar = false
 
     var body: some View {
         if !items.isEmpty {
             let row = inspected ?? (items.count == 1 ? store.libraryRows.first { $0.item == items[0] } : nil)
-            Button(library.words.cite) { store.copy(items, app: store.listApp) }
+            if inspected == nil { Button(library.words.cite) { store.copy(items, app: store.listApp) } }
             if let row, row.hasPdf {
                 Button(PickerWords.text(.previewOpen)) { store.openPreview?(row.item) }
             }
@@ -274,13 +214,14 @@ private struct HomeReferenceActions: View {
     }
 
     @ViewBuilder private func more(_ row: HomeLibraryRow?) -> some View {
-        let words = library.words
-        if let row {
-            if row.canOpen { Button(words.open) { store.openReference(row.item) } }
-            if row.canAttach { Button(words.attachPdf) { store.attachPdf(to: row) } }
+        if let row, let words = store.model?.words {
+            if row.canOpen { Button(words.openReference) { store.openReference(row.item) } }
+            if row.canAttach { Button(library.words.attachPdf) { store.attachPdf(to: row) } }
         }
-        Menu(words.export) {
-            HomeExportOptions(choices: store.model?.exports ?? []) { store.exportReferences(items, choice: $0) }
+        if !toolbar, let model = store.model {
+            Menu(model.words.exportReferences) {
+                HomeExportOptions(choices: model.exports) { store.exportReferences(items, choice: $0) }
+            }
         }
         if let edit = inspected?.edit { HomeActionButton(store: store, action: edit) }
     }
@@ -291,13 +232,22 @@ struct HomeLibraryActions: View {
     @ObservedObject var store: HomeStore
     let library: HomeLibraryView
 
+    @Binding var choosingStyle: Bool
+
     var body: some View {
         let words = library.words
-        HomeReferenceActions(store: store, library: library, items: store.selectedItems)
-        Divider()
-        Button(words.selectAll, action: store.selectAllLibraryItems)
-            .disabled(!library.canSelectAll)
-        if let undo = library.undo { Button(undo.label) { store.changeLibrary(.undo(change: undo.change)) } }
+        if let keepAll = library.keepAll {
+            Button(PickerWords.text(.aiKeepAll)) { store.aiAdditions?.review(keepAll) }
+        }
+        HomeReferenceActions(store: store, library: library, items: store.selectedItems, toolbar: true)
+        Button(words.selectAll, action: store.selectAllLibraryItems).disabled(!library.canSelectAll)
+        if let undo = library.undo {
+            Button(undo.label) { store.changeLibrary(.undo(change: undo.change)) }
+        }
+        if let model = store.model {
+            Divider()
+            HomeListActions(store: store, words: model.words, choosingStyle: $choosingStyle)
+        }
         if let overview = store.overview {
             Divider()
             HomeActionList(store: store, actions: overview.actions)
@@ -306,6 +256,8 @@ struct HomeLibraryActions: View {
             }
             if !overview.actions.isEmpty { Text(overview.checked) }
         }
+        Divider()
+        if let model = store.model { Button(model.words.refresh, action: store.refresh) }
     }
 }
 
@@ -334,5 +286,110 @@ private struct HomeCheckResults: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+struct LibraryFiltersMenu: View {
+    @ObservedObject var store: HomeStore
+    let library: HomeLibraryView
+
+    var body: some View {
+        let words = library.words
+        Picker(words.show, selection: filter(\.list)) {
+            Text(words.all).tag(nil as HomeLibraryListId?)
+            ForEach(library.lists, id: \.id) { list in
+                Text("\(list.title) (\(list.count))").tag(Optional(list.id))
+            }
+        }
+        .pickerStyle(.inline)
+        Divider()
+        if library.sources.count > 1 {
+            Picker(words.source, selection: filter(\.source)) {
+                Text(words.all).tag(nil as String?)
+                ForEach(library.sources, id: \.id) { Text($0.name).tag(Optional($0.id)) }
+            }
+        }
+        Picker(words.year, selection: filter(\.year)) {
+            Text(words.all).tag(nil as String?)
+            ForEach(library.years, id: \.self) { Text($0).tag(Optional($0)) }
+        }
+        if library.knowsPdfs {
+            Picker(words.files, selection: filter(\.pdf)) {
+                Text(words.all).tag(nil as HomeLibraryPdf?)
+                Text(words.withPdf).tag(Optional(HomeLibraryPdf.with))
+                Text(words.withoutPdf).tag(Optional(HomeLibraryPdf.without))
+            }
+        }
+        Picker(words.sort, selection: Binding<HomeLibrarySort>(
+            get: { library.sort },
+            set: { store.setLibraryFilter(\.sort, to: $0) }
+        )) {
+            ForEach(library.sorts, id: \.sort) { Text($0.title).tag($0.sort) }
+        }
+        Divider()
+        Button(words.clearFilters, action: store.clearFilters)
+            .disabled(store.libraryFilters == HomeStore.LibraryFilters())
+    }
+
+    private func filter<Value>(_ key: WritableKeyPath<HomeStore.LibraryFilters, Value>) -> Binding<Value> {
+        Binding(get: { store.libraryFilters[keyPath: key] },
+                set: { store.setLibraryFilter(key, to: $0) })
+    }
+}
+
+private struct LibraryNoticeView: View {
+    @ObservedObject var store: HomeStore
+    let words: HomeWords
+    @State private var hovering = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        Group {
+            if store.busy && store.sharing == nil && !store.addingReference {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    if let job = store.job {
+                        Text(job.status)
+                        if job.cancellable { Button(words.cancel, action: store.cancel) }
+                    }
+                }
+            } else if let problem = store.libraryProblem {
+                HStack {
+                    Label(problem, systemImage: "exclamationmark.triangle").textSelection(.enabled)
+                    Button(words.refresh, action: store.refresh)
+                    close
+                }
+            } else if let notice = store.libraryNotice {
+                HStack {
+                    Text(notice.text).textSelection(.enabled)
+                    if let path = notice.file {
+                        Menu(URL(fileURLWithPath: path).lastPathComponent) {
+                            Button(words.openDocument) { store.openDocument(path) }
+                            Button(words.revealFile) { store.reveal(path) }
+                        }.lineLimit(1).truncationMode(.middle).frame(maxWidth: 180)
+                    }
+                    if let undo = store.library?.undo, notice.change == undo.change {
+                        Button(undo.label) { store.changeLibrary(.undo(change: undo.change)) }.focused($focused)
+                    }
+                    close
+                }
+                .onHover { hovering = $0 }
+                .task(id: hovering || focused) {
+                    guard !notice.problem, !hovering, !focused else { return }
+                    try? await Task.sleep(for: .seconds(notice.change != nil ? 6 : 3))
+                    if !Task.isCancelled, store.libraryNotice?.id == notice.id { store.libraryNotice = nil }
+                }
+                .id(notice.id)
+            }
+        }
+        .padding(DesignTokens.gapRelated)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: DesignTokens.gapRelated))
+        .padding(DesignTokens.gapRelated)
+    }
+
+    private var close: some View {
+        Button(PickerWords.text(.dismissNotice), systemImage: "xmark", action: store.dismissLibraryNotice)
+        .labelStyle(.iconOnly)
+        .buttonStyle(.borderless)
     }
 }

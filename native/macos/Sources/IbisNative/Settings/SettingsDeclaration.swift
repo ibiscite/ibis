@@ -4172,6 +4172,7 @@ enum SettingsDeclaration {
         "preview-similar-passage": .previewSimilarPassage,
         "preview-since-cited": .previewSinceCited,
         "preview-try-again": .previewTryAgain,
+        "preview-unlinked": .previewUnlinked,
         "preview-unverified": .previewUnverified,
         "preview-window": .previewWindow,
         "preview-zoom": .previewZoom,

@@ -69,7 +69,7 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
             onEmpty: Keep, onFailure: failure => throw new PreviewFailure(failure),
             onLink: Keep, onLinked: Keep, onOpen: Keep, onPage: Keep, onTile: Keep,
             onOutline: Keep, onHits: Keep, onGoTo: Keep, onText: Keep, onHighlights: Keep, onSelection: Keep,
-            onEffect: Keep, onKeys: Keep, onWords: Keep);
+            onCitation: Keep, onEffect: Keep, onKeys: Keep, onWords: Keep);
     }
 
     private static IOException InvalidReply() => new(SettingsDeclaration.Text("invalidFrame"));
@@ -145,7 +145,7 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
 
     internal async Task<WinPreviewFind> Find(ulong doc, string query, uint from, CancellationToken token) =>
         await PreviewFindAsync(new(doc, query, from), token) is PreviewWireReplyHits { Value: not null } result
-            ? new(result.Value.Hits.Select(Hit).ToArray(), checked((uint)result.Value.SearchedPages), result.Value.Done, result.Value.Notice)
+            ? new(result.Value.Hits.Select(Hit).ToArray(), checked((uint)result.Value.SearchedPages), result.Value.Done, result.Value.Notice ?? result.Value.Incomplete)
             : throw InvalidReply();
 
     internal async Task<PreviewWireGoTo> GoTo(ulong doc, string printed, CancellationToken token) =>
@@ -170,9 +170,9 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
             ? result.Value : throw InvalidReply();
 
     internal Task<PreviewWireReply> ActionReply(ulong doc, string action, uint? page, PreviewWirePageField? pages, ulong? selection,
-        CancellationToken token) =>
+        CancellationToken token, bool? preview = null, string? revision = null) =>
         PreviewActAsync(new(PreviewWireActionConverter.Parse(action) ?? throw InvalidReply(),
-            doc, Page: page, Pages: pages, Selection: selection), token);
+            doc, Page: page, Pages: pages, Preview: preview, Revision: revision, Selection: selection), token);
 
     internal Task<PreviewWireReply> Link(PreviewWireLinkRequest request) =>
         PreviewLinkAsync(request, CancellationToken.None);

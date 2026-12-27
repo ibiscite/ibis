@@ -4,6 +4,7 @@ struct RecordFields: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var store: HomeStore
     let cancel: String
+    @State private var destination: HomeLibraryOverview?
     @State private var form: RecordForm?
     @State private var values: [String: String] = [:]
     @State private var people: [Creator] = []
@@ -44,7 +45,11 @@ struct RecordFields: View {
     var body: some View {
         VStack(alignment: .leading) {
             if let form {
-                Text(form.words.heading).font(.headline)
+                HStack {
+                    Text(form.words.heading).macTextStyle(.headline)
+                    Spacer()
+                    if let name = destination?.name { Text(name).lineLimit(1) }
+                }
                 Form {
                     Section {
                         if !form.types.isEmpty {
@@ -77,7 +82,7 @@ struct RecordFields: View {
                     Button(form.words.save) {
                         attempted = true
                         error = nil
-                        store.saveRecord(draft(form, type: form.itemType)) { result in
+                        store.saveRecord(draft(form, type: form.itemType), library: destination?.destination) { result in
                             if let result { show(result) } else { dismiss() }
                         }
                     }
@@ -86,10 +91,10 @@ struct RecordFields: View {
             }
         }
         .padding()
-        .frame(minWidth: 540, minHeight: 560, idealHeight: 680)
+        .frame(width: 540, height: min(680, (store.window?.contentLayoutRect.height ?? 592) - 32))
         .disabled(loading || store.busy)
         .interactiveDismissDisabled(loading || store.busy)
-        .task { await load(nil) }
+        .task { destination = store.overview; await load(nil) }
     }
 
     private func creators(_ form: RecordForm) -> some View {

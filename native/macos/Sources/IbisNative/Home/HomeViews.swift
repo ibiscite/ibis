@@ -108,7 +108,7 @@ struct HomeContent: View {
             store.drop(urls)
         }
         .dropDestination(for: String.self, isEnabled: store.section == .library && !store.busy) { strings, _ in
-            store.changeLibrary(.readIntake(paths: [], text: strings.joined(separator: "\n")))
+            store.queueFiles(.readIntake(paths: [], text: strings.joined(separator: "\n")))
         }
         .sheet(isPresented: $store.showingMerge, onDismiss: store.resumeFiles) {
             MergeReviewSheet(store: store)
@@ -132,19 +132,14 @@ struct HomeContent: View {
     }
 }
 
-/// The section every form starts with while there is something to say: a
-/// running job, a message, the Undo receipt of the last change.
-struct HomeStatusRows: View {
+/// Progress and receipts in a document.
+private struct HomeStatusRows: View {
     @ObservedObject var store: HomeStore
     let words: HomeWords
-    /// Off where an empty state says the message instead.
-    var showsMessage = true
-
-    private var message: String? { showsMessage ? store.messages[store.section] : nil }
-
     var body: some View {
         // The Share sheet says itself what it is doing.
         let busy = store.busy && store.sharing == nil
+        let message = store.messages[store.section]
         if busy || message != nil || store.receipt != nil || store.savedFiles[store.section] != nil {
             if let result = store.savedFiles[store.section] {
                 Section {
@@ -181,7 +176,7 @@ struct HomeStatusRows: View {
                 if let receipt = store.receipt {
                     LabeledContent {
                         HStack {
-                            Button(receipt.undoLabel ?? words.undo, action: store.undoReceipt)
+                            Button(words.undo, action: store.undoReceipt)
                                 .keyboardShortcut("z", modifiers: .command)
                             Button(PickerWords.text(.dismissNotice), systemImage: "xmark", action: store.dismissReceipt)
                                 .labelStyle(.iconOnly)
@@ -375,56 +370,16 @@ struct CitationFormatChoice: View {
     @Binding var selection: SettingsCatalogueOption?
     let search: (String) async throws -> [SettingsCatalogueOption]
     @State private var choosing = false
-    @State private var query = ""
-    @State private var results: [SettingsCatalogueOption] = []
-    @State private var failed = false
-
-    /// In a toolbar the button stands alone, with the label as its tooltip.
-    var compact = false
-
     var body: some View {
-        Group {
-            if compact {
-                chooser.fixedSize().help(label)
-            } else {
-                // The row spans the form; only its button keeps its own width.
-                LabeledContent(label) { chooser.fixedSize() }
+        LabeledContent(label) { chooser.fixedSize() }
+            .popover(isPresented: $choosing) {
+                CitationStyleSearch(prompt: prompt, defaultLabel: defaultLabel, selection: $selection,
+                                    search: search, choosing: $choosing)
             }
-        }
-        .popover(isPresented: $choosing) {
-            VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
-                NativeTextField(text: query, focusOnAttach: true, placeholder: prompt,
-                                style: .search, change: { query = $0 })
-                if query.isEmpty, let defaultLabel { Button(defaultLabel) { select(nil) } }
-                if failed { Text(PickerWords.text(.requestFailed)) }
-                else if results.isEmpty && !query.isEmpty { Text(PickerWords.text(.noFormats)) }
-                List(results, id: \.id) { style in
-                    Button { select(style) } label: {
-                        Text(style.label).frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .buttonStyle(.plain)
-                }
-                .listStyle(.plain)
-            }
-            .padding(DesignTokens.gapGroup)
-            .frame(width: MacLayout.popoverWidth, height: MacLayout.popoverWidth)
-            .task(id: query) {
-                do {
-                    if !query.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
-                    let options = try await search(query)
-                    try Task.checkCancellation()
-                    results = options
-                    failed = false
-                } catch where !Task.isCancelled {
-                    failed = true
-                } catch {}
-            }
-        }
     }
 
     private var chooser: some View {
         Button {
-            query = ""
             choosing = true
         } label: {
             // A pop-up button's shape: the choice, then its chevrons.
@@ -434,7 +389,47 @@ struct CitationFormatChoice: View {
             }
         }
     }
+}
 
+struct CitationStyleSearch: View {
+    let prompt: String
+    let defaultLabel: String?
+    @Binding var selection: SettingsCatalogueOption?
+    let search: (String) async throws -> [SettingsCatalogueOption]
+    @Binding var choosing: Bool
+    @State private var query = ""
+    @State private var results: [SettingsCatalogueOption] = []
+    @State private var failed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+            NativeTextField(text: query, focusOnAttach: true, placeholder: prompt,
+                            style: .search, change: { query = $0 })
+            if query.isEmpty, let defaultLabel { Button(defaultLabel) { select(nil) } }
+            if failed { Text(PickerWords.text(.requestFailed)) }
+            else if results.isEmpty && !query.isEmpty { Text(PickerWords.text(.noFormats)) }
+            List(results, id: \.id) { style in
+                Button { select(style) } label: {
+                    Text(style.label).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+            }
+            .listStyle(.plain)
+        }
+        .padding(DesignTokens.gapGroup)
+        .frame(width: MacLayout.popoverWidth, height: MacLayout.popoverWidth)
+        .task(id: query) {
+            do {
+                if !query.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+                let options = try await search(query)
+                try Task.checkCancellation()
+                results = options
+                failed = false
+            } catch where !Task.isCancelled {
+                failed = true
+            } catch {}
+        }
+    }
     private func select(_ style: SettingsCatalogueOption?) {
         selection = style
         choosing = false

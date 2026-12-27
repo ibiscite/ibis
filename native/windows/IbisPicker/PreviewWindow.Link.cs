@@ -31,6 +31,7 @@ public sealed partial class PreviewWindow
             return;
         document = current.Linked(linked);
         ShowReference(document);
+        RefreshCitation();
     }
 
     private async Task LinkToReference(WinPreviewDoc opened, PreviewWireLinkDialog initial)

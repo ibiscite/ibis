@@ -66,9 +66,9 @@ internal sealed class SaveDestination
     }
 
     // False means create exclusively, even if a file appears after this check.
-    internal (string Path, bool Replace)? Confirm(CancellationToken token)
+    internal (string Path, bool Replace)? Confirm(CancellationToken token, Func<bool>? isCurrent = null)
     {
-        while (!token.IsCancellationRequested)
+        while (!token.IsCancellationRequested && isCurrent?.Invoke() != false)
         {
             if (Inspect(Path) == expected) return (Path, expected is not null);
             if (!Pick(Path)) return null;
