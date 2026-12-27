@@ -240,8 +240,22 @@ pub struct QuoteReopen {
 }
 
 impl QuoteReopen {
-    /// Commit only the local handoff under the settings writer lock. Resolve
-    /// the match beforehand and never edit settings inside `open`.
+    /// Whether the offer may still be shown. A click checks again under the writer lock.
+    pub fn current(&self, saved: &Settings, app: Option<&str>, library: &LibraryId) -> bool {
+        // Some monotonic clocks stop while the computer sleeps.
+        const WINDOW: Duration = Duration::from_secs(5 * 60);
+        self.app.as_deref() == app
+            && &self.library == library
+            && self.started.elapsed() < WINDOW
+            && self.issued.elapsed().is_ok_and(|age| age < WINDOW)
+            && saved.device.ai_access_revision.as_ref() == Some(&self.revision)
+            && active(saved, app)
+            && app.is_none_or(|id| search_enabled(saved, id))
+            && scope(saved, app, library) == self.remaining
+    }
+
+    /// Commit only the local handoff under the settings writer lock. Never
+    /// edit settings or do slow Reader work inside `open`.
     pub fn open_if_current<T>(
         self,
         path: &Path,
@@ -249,23 +263,9 @@ impl QuoteReopen {
         library: &LibraryId,
         open: impl FnOnce() -> T,
     ) -> Option<T> {
-        const WINDOW: Duration = Duration::from_secs(5 * 60);
-        if self.app.as_deref() != app || &self.library != library {
-            return None;
-        }
-        super::with_delivery_settings(path, |saved| {
-            let saved = saved?;
-            // Some monotonic clocks stop while the computer sleeps.
-            (self.started.elapsed() < WINDOW
-                && self.issued.elapsed().is_ok_and(|age| age < WINDOW)
-                && saved.device.ai_access_revision.as_ref() == Some(&self.revision)
-                && active(saved, app)
-                && app.is_none_or(|id| search_enabled(saved, id))
-                && scope(saved, app, library) == self.remaining)
-                .then(open)
-        })
-        .ok()
-        .flatten()
+        super::with_delivery_settings(path, |saved| self.current(saved?, app, library).then(open))
+            .ok()
+            .flatten()
     }
 }
 

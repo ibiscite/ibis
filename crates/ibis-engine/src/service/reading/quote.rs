@@ -1,7 +1,7 @@
 use super::*;
 
 /// A quotation found on one verified physical page of the reference's PDF.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct QuoteResult {
     /// Reopen this version of the attachment at `pdf_page` with `read` or `page_image`.
     pub attachment: String,
@@ -18,6 +18,45 @@ pub struct QuoteResult {
     pub text: Option<String>,
     /// Where the quotation was found and whether the printed page needs checking.
     pub notice: String,
+    /// Local only. A serialized answer cannot create a Reader offer.
+    #[serde(skip)]
+    pub location: Option<QuoteLocation>,
+}
+
+/// An exact, unique passage in one revision. Keep no PDF text between calls.
+#[derive(Debug)]
+pub struct QuoteLocation {
+    attachment: String,
+    pdf_page: u32,
+    bytes: std::ops::Range<usize>,
+    words: Fingerprint,
+}
+
+impl QuoteLocation {
+    /// After the local click, recover just the verified words. Reader still
+    /// checks the rendered snapshot and uniqueness before showing anything.
+    pub fn reader_work(
+        self,
+        engine: &Engine,
+        cancel: &Cancellation,
+    ) -> Result<crate::preview::PreviewWork, EngineError> {
+        let (_, _, document) = engine.attachment_text(&self.attachment, true, cancel)?;
+        let Body::Pages(pages) = &document.body else {
+            return Err(no_such_pages());
+        };
+        let page = pages.get(self.pdf_page as usize - 1).ok_or_else(no_such_pages)?;
+        let page = PageWords::new(page);
+        let quote = page
+            .text
+            .get(self.bytes)
+            .filter(|words| Fingerprint::of_bytes(words.as_bytes()) == self.words)
+            .ok_or(ErrorCode::NotFound)?;
+        Ok(crate::preview::PreviewWork::OpenQuote {
+            attachment: self.attachment,
+            pdf_page: self.pdf_page,
+            quote: quote.to_owned(),
+        })
+    }
 }
 
 impl Engine {
@@ -43,11 +82,18 @@ impl Engine {
             _ => return Err(error(ErrorCode::BadInput)),
         };
         let (state, parent, document) = self.attachment_text(&request.attachment, true, cancel)?;
+        let mut location = None;
         let (pdf_page, quote, across) = match (request.pdf_page, next) {
             (Some(first), Some(_)) => locate_across(&document, &words, first, cancel)?,
             _ => {
-                let (page, quote) = locate(&document, &words, request.pdf_page, cancel)?;
-                (page, quote, false)
+                let found = locate(&document, &words, request.pdf_page, cancel)?;
+                location = found.exact.map(|bytes| QuoteLocation {
+                    attachment: request.attachment.clone(),
+                    pdf_page: found.page,
+                    bytes,
+                    words: Fingerprint::of_bytes(found.quote.as_bytes()),
+                });
+                (found.page, found.quote, false)
             }
         };
         // A page the reader numbered, when the PDF has no label for it.
@@ -108,6 +154,7 @@ impl Engine {
             cite_page,
             text,
             notice,
+            location,
         };
         ensure_budget(&value)?;
         Ok(health::Checked {
@@ -144,9 +191,15 @@ fn locate_across(
         return Ok((first, found.quote, true));
     }
     let next = first.checked_add(1).ok_or_else(no_such_pages)?;
-    let (page, quote) =
+    let found =
         locate(document, words, Some(first), cancel).or_else(|_| locate(document, words, Some(next), cancel))?;
-    Ok((page, quote, false))
+    Ok((found.page, found.quote, false))
+}
+
+struct Located {
+    page: u32,
+    quote: String,
+    exact: Option<std::ops::Range<usize>>,
 }
 
 fn locate(
@@ -154,7 +207,7 @@ fn locate(
     words: &str,
     requested_page: Option<u32>,
     cancel: &Cancellation,
-) -> Result<(u32, String), EngineError> {
+) -> Result<Located, EngineError> {
     let Body::Pages(pages) = &document.body else {
         return Err(no_such_pages());
     };
@@ -181,8 +234,18 @@ fn locate(
                 ErrorReason::QuoteMultiplePages,
             ));
         }
-        let page = u32::try_from(index + 1).map_err(|_| error(ErrorCode::ResourceLimit))?;
-        found = Some((page, hit.quote));
+        // Reader needs one exact match, including overlapping occurrences.
+        // Alternate line-break spellings cannot be recovered by byte range.
+        let exact = if hit.quote == words && page.text.get(hit.bytes.clone()) == Some(words) {
+            page.unique_quote(words).map(|unique| unique.bytes)
+        } else {
+            None
+        };
+        found = Some(Located {
+            page: u32::try_from(index + 1).map_err(|_| error(ErrorCode::ResourceLimit))?,
+            quote: hit.quote,
+            exact,
+        });
     }
     found.ok_or_else(|| EngineError::because(ErrorCode::NotFound, ErrorReason::QuoteNotFound))
 }
