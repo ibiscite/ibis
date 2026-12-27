@@ -51,7 +51,7 @@ pub use review::{
     IdentifierIssue, IdentifierProblem, OpenAccessCheck, OpenAccessResult, OpenAccessStatus, SuggestedChange,
     Suggestions, fixes,
 };
-pub(crate) use review::{identifiers, names, open_access, open_access_checks, unpaywall_ready};
+pub(crate) use review::{identifiers, initials_of, names, open_access, open_access_checks, unpaywall_ready};
 
 /// The filename supplies the stable ID. Named software is requested
 /// explicitly. Every other catalogue has its own Settings switch.
@@ -201,6 +201,14 @@ fn bib_snapshot(engine: &Engine, path: &std::path::Path, cancel: &Cancellation) 
     let loaded = ibis_sources::load_text(ibis_sources::library_id(&path), "reference.bib", &text)
         .map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::OnlineBib))?;
     Ok(loaded.snapshot)
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CheckIdentifiersRequest {
+    pub target: CheckScope,
+    #[serde(default)]
+    pub search_titles: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
@@ -1015,4 +1023,4 @@ fn plain(text: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

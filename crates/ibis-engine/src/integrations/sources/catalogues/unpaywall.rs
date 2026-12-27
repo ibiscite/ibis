@@ -2,7 +2,7 @@ use super::*;
 
 pub(super) const SOURCE: Catalogue = Catalogue::service(ID, OnlineService::Unpaywall, &["api.unpaywall.org"]);
 
-pub(super) fn check(http: &Http, email: &str, doi: String) -> OpenAccessCheck {
+pub(super) fn check(http: &Http, doi: String) -> OpenAccessCheck {
     let mut check = OpenAccessCheck {
         doi,
         status: OpenAccessStatus::CouldNotCheck,
@@ -14,7 +14,6 @@ pub(super) fn check(http: &Http, email: &str, doi: String) -> OpenAccessCheck {
     if doi_path(&mut endpoint, &check.doi).is_err() {
         return check;
     }
-    endpoint.query_pairs_mut().append_pair("email", email);
     match metadata(http, &endpoint, JSON) {
         Ok(body) => {
             check.status = OpenAccessStatus::Found;

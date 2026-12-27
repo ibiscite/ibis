@@ -823,6 +823,28 @@ fn an_entry_that_is_never_closed_stops_an_addition_and_is_named() {
 }
 
 #[test]
+fn review_online_ai_resolution_keeps_a_named_version() {
+    let mut fixture = Fixture::new();
+    let server = crate::online::tests::Server::new();
+    fs::write(
+        &fixture.settings,
+        r#"{"online_actions":true,"online_services":["arxiv","crossref"]}"#,
+    )
+    .unwrap();
+    fixture.engine.online_test_http = Some(std::sync::Arc::new(server.http()));
+    let engine = fixture.engine.with_online_settings(fixture.settings);
+    let fields = json!({"type":"article","title":"Invented tides","number":"arXiv:2601.00003v3"});
+    let (resolved, _) = resolve(
+        &engine,
+        fields.as_object().unwrap().clone(),
+        None,
+        &Cancellation::default(),
+    )
+    .unwrap();
+    assert_eq!(resolved["number"], "arXiv:2601.00003v3");
+}
+
+#[test]
 fn a_swapped_pdf_stops_the_addition_that_would_reuse_it() {
     let fixture = Fixture::new();
     let engine = &fixture.engine;

@@ -617,7 +617,6 @@ impl Engine {
         self.online_http(cancel)?.require(service)
     }
 
-    /// The online client, allowed only the services switched on now.
     /// What online checks last found, when this engine has a settings profile.
     pub(crate) fn online_status(&self) -> Option<Arc<crate::online::status::Status>> {
         self.online_settings.as_deref().map(crate::online::status::read)
@@ -626,22 +625,21 @@ impl Engine {
     pub(crate) fn online_http(&self, cancel: &Cancellation) -> Result<crate::online::http::Http, EngineError> {
         use ibis_core::contract::settings::OnlineService;
         let path = self.online_permission(cancel)?;
-        let (services, email) = crate::settings::load(path)
+        let services = crate::settings::load(path)
             .cites()
             .map(|settings| {
                 let portable = &settings.portable;
-                let services = OnlineService::ALL
+                OnlineService::ALL
                     .into_iter()
                     .filter(|service| portable.online_service(*service))
-                    .collect();
-                (services, portable.unpaywall_email.clone())
+                    .collect()
             })
             .unwrap_or_default();
         #[cfg(test)]
         if let Some(http) = &self.online_test_http {
-            return Ok(http.allowing(cancel, services, email));
+            return Ok(http.allowing(cancel, services, Some(path)));
         }
-        Ok(crate::online::http::Http::shared().allowing(cancel, services, email))
+        Ok(crate::online::http::Http::shared().allowing(cancel, services, Some(path)))
     }
 
     /// One-shot callers read files without installing background watches.

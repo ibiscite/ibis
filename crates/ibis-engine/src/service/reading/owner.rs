@@ -47,7 +47,7 @@ impl Owners {
 }
 
 /// What a PDF says about its work, compared by the one duplicate rule.
-pub(crate) struct Said(Identity);
+pub(crate) struct Said(pub(crate) Identity);
 
 impl Said {
     /// Only what the PDF states: its file name is no title to go by.
