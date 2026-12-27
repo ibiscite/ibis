@@ -129,6 +129,17 @@ test("reject unverified pages and report refusals, including after reopening", a
   }
 });
 
+test("search shows the server’s PDF notice with or without matches", () => {
+  const { nodes, show } = host();
+  const unread = [{ reason: "switched-off" }];
+  const guidance = "Ibis skipped some PDFs. Check Settings › AI Apps › Read files.";
+  show({ hits: [{ ref: "atlas" }], complete: true, unread, guidance });
+  assert.ok(nodes.note.textContent.includes(guidance));
+  const empty_message = "No matches in what was searched. " + guidance;
+  show({ hits: [], complete: false, unread, empty_message });
+  assert.equal(nodes.note.textContent, empty_message);
+});
+
 test("search and cite still show server notices and the requested citation", async () => {
   const { nodes, messages, show, reply } = host();
   show({ hits: [{ ref: "atlas" }], complete: false, library_notes: ["Library needs attention."] });

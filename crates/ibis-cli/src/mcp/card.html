@@ -113,7 +113,10 @@ function restylable(args) {
 function checks(result) {
   const data = (result && result.structuredContent) || {};
   const lines = summary(result).split("\n").filter((line) => /^(Notice|Loss|Warning): /.test(line));
-  if (data.complete === false && Array.isArray(data.hits)) lines.unshift("More references match than are listed. Ask in the chat to narrow the search.");
+  if (Array.isArray(data.hits)) {
+    if (data.guidance) lines.unshift(data.guidance);
+    if (data.complete === false && !data.unread?.length) lines.unshift("More references match than are listed. Ask in the chat to narrow the search.");
+  }
   return [...lines, ...(data.library_notes || []).filter((note) => typeof note === "string")].join("\n");
 }
 // A reused frame may still have a citation or a page request in flight.

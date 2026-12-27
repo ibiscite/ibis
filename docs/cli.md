@@ -5,7 +5,11 @@
 `ibis search` and MCP search wait up to five seconds for PDF text. The daemon
 keeps reading after it answers, so a later search can find more. Without the
 daemon, reading stops when the process exits. MCP searches PDF text only in
-libraries and locations you have allowed.
+libraries and locations you have allowed. When file reading is off for an
+AI app, search reports that it skipped some PDFs. The `switched-off` entry
+in `unread` omits `count`. Other reasons and personal searches keep their
+counts. To include those PDFs, choose **Remember** for the app and library
+in **Settings › AI Apps › Read files**.
 
 When you remember the gist of a passage, try `ibis search` with a sentence.
 **Closest passages** shows suggestions from indexed PDFs after the search results.
@@ -2050,10 +2054,11 @@ library ids from `ibis libraries --json`, including the Zotero profile;
 it stays on this computer and is not part of a settings backup. The modern
 `tools/list` result is private and expires immediately so a fresh listing
 reflects the current choice. A call to a disabled attachment tool points to
-the permission in Ibis settings, and `show` says how many files are attached
-and which setting opens them. While the person has paused Ibis for AI apps, the
-tools stay listed and each one answers that it is paused, as do the start
-instructions, so an app never takes Ibis for gone and cites from memory.
+the permission in Ibis settings. When files are attached, `show` reports
+`files_readable` and includes the `files` count only with permission.
+While the person has paused Ibis for AI apps, the tools stay listed and
+each one answers that it is paused, as do the start instructions, so an app
+never takes Ibis for gone and cites from memory.
 The `ibis attachments`,
 `ibis read`, `ibis find` and `ibis quote` commands do not need this choice.
 

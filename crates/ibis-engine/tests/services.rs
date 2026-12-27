@@ -363,7 +363,7 @@ fn unread_pdfs_do_not_imply_more_results() {
         reply.unread,
         vec![ibis_engine::UnreadPdfs {
             reason: ibis_engine::UnreadReason::SwitchedOff,
-            count: 1,
+            count: Some(1),
         }]
     );
     let pasted = switched_off.search(&request("@vale2024 @unmatched"), &cancel).unwrap();
@@ -392,7 +392,7 @@ fn unread_pdfs_do_not_imply_more_results() {
         .unwrap();
     assert!(agent.complete);
     assert_eq!(agent.unread[0].reason, ibis_engine::UnreadReason::SwitchedOff);
-    assert_eq!(agent.unread[0].count, 1);
+    assert_eq!(agent.unread[0].count, None);
 }
 
 #[cfg(unix)]
@@ -516,7 +516,7 @@ fn pdf_word_cache_survives_restart_and_reports_failures() {
         pending.unread,
         vec![ibis_engine::UnreadPdfs {
             reason: ibis_engine::UnreadReason::StillReading,
-            count: 7
+            count: Some(7)
         }]
     );
     let finished = finish(&engine);
@@ -526,15 +526,15 @@ fn pdf_word_cache_survives_restart_and_reports_failures() {
     assert!(finished.hint.is_none());
     assert!(finished.unread.contains(&ibis_engine::UnreadPdfs {
         reason: ibis_engine::UnreadReason::OutsideLibrary,
-        count: 1,
+        count: Some(1),
     }));
     assert!(finished.unread.contains(&ibis_engine::UnreadPdfs {
         reason: ibis_engine::UnreadReason::TooLarge,
-        count: 1,
+        count: Some(1),
     }));
     assert!(finished.unread.contains(&ibis_engine::UnreadPdfs {
         reason: ibis_engine::UnreadReason::CouldNotOpen,
-        count: 1,
+        count: Some(1),
     }));
     let denied = engine.search_for_mcp(&req, &Default::default(), &cancel).unwrap();
     assert!(denied.hits.is_empty());
@@ -542,7 +542,7 @@ fn pdf_word_cache_survives_restart_and_reports_failures() {
         denied.unread,
         vec![ibis_engine::UnreadPdfs {
             reason: ibis_engine::UnreadReason::SwitchedOff,
-            count: 7
+            count: None
         }]
     );
     let words = cache.join("pdf-words");

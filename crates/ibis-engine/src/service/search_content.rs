@@ -53,11 +53,13 @@ fn refusal(reason: Refusal) -> UnreadReason {
     }
 }
 
-/// PDFs a search did not look in, with why and how many.
+/// PDFs a search did not look in, grouped by reason.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct UnreadPdfs {
     pub reason: UnreadReason,
-    pub count: usize,
+    /// Absent for AI apps when reading is switched off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub count: Option<usize>,
 }
 
 /// One short localized line explaining which PDFs were not searched.
@@ -67,9 +69,7 @@ pub fn unread_summary(unread: &[UnreadPdfs], language: Language) -> Option<Strin
     }
     let mut parts = Vec::with_capacity(unread.len());
     for entry in unread {
-        if entry.count == 0 {
-            continue;
-        }
+        let Some(count @ 1..) = entry.count else { continue };
         let id = match entry.reason {
             UnreadReason::Inventory => "search-unread-inventory",
             UnreadReason::StillReading => "search-unread-still-reading",
@@ -83,14 +83,26 @@ pub fn unread_summary(unread: &[UnreadPdfs], language: Language) -> Option<Strin
             UnreadReason::TimedOut => "search-unread-timed-out",
             UnreadReason::PartlyRead => "search-unread-partly-read",
         };
-        if let Some(part) = crate::catalogue::count_in(language, id, entry.count) {
+        if let Some(part) = crate::catalogue::count_in(language, id, count) {
             parts.push(part);
         }
     }
-    if parts.is_empty() {
-        return None;
+    let mut lines = Vec::new();
+    if !parts.is_empty() {
+        lines.push(crate::catalogue::text_in(
+            language,
+            "search-unread-line",
+            None,
+            &[("reasons", &parts.join(", "))],
+        )?);
     }
-    crate::catalogue::text_in(language, "search-unread-line", None, &[("reasons", &parts.join(", "))])
+    if unread
+        .iter()
+        .any(|entry| entry.reason == UnreadReason::SwitchedOff && entry.count.is_none())
+    {
+        lines.push(crate::catalogue::text_in(language, "search-pdfs-skipped", None, &[])?);
+    }
+    (!lines.is_empty()).then(|| lines.join(" "))
 }
 
 /// Empty-result line for an unfinished or partial search; never a plain "No matches".
@@ -203,6 +215,20 @@ fn record_failure(failed: &mut Failures, id: &ItemRef, result: Result<bool, Refu
 
 type Coverage = BTreeMap<ItemRef, (ItemRef, Option<UnreadReason>)>;
 
+// Never accumulate a disabled library’s PDF count, even for a partial or timed-out search.
+fn tally(
+    totals: &mut BTreeMap<UnreadReason, Option<usize>>,
+    access: TextAccess<'_>,
+    library: &LibraryId,
+    reason: Option<UnreadReason>,
+) {
+    if matches!(access, TextAccess::Agent(ids) if !ids.contains(library) || reason == Some(UnreadReason::SwitchedOff)) {
+        totals.insert(UnreadReason::SwitchedOff, None);
+    } else if let Some(reason) = reason {
+        *totals.entry(reason).or_default().get_or_insert(0) += 1;
+    }
+}
+
 fn counts(pdfs: &Coverage, scope: SearchScope<'_>, access: TextAccess<'_>) -> Vec<UnreadPdfs> {
     let mut counts = BTreeMap::new();
     for (parent, reason) in pdfs.values() {
@@ -211,13 +237,7 @@ fn counts(pdfs: &Coverage, scope: SearchScope<'_>, access: TextAccess<'_>) -> Ve
         {
             continue;
         }
-        let reason = match access {
-            TextAccess::Agent(ids) if !ids.contains(&parent.library) => Some(UnreadReason::SwitchedOff),
-            _ => *reason,
-        };
-        if let Some(reason) = reason {
-            *counts.entry(reason).or_default() += 1;
-        }
+        tally(&mut counts, access, &parent.library, *reason);
     }
     counts
         .into_iter()
@@ -254,12 +274,7 @@ pub(super) fn unfinished(state: &State, scope: SearchScope<'_>, access: TextAcce
         {
             return;
         }
-        let reason = if matches!(access, TextAccess::Agent(ids) if !ids.contains(library)) {
-            UnreadReason::SwitchedOff
-        } else {
-            UnreadReason::TimedOut
-        };
-        *totals.entry(reason).or_default() += 1;
+        tally(&mut totals, access, library, Some(UnreadReason::TimedOut));
     };
     for parent in state.index.pdfs().filter_map(|a| a.parent.as_ref()) {
         count(&parent.library, &parent.key);
@@ -275,7 +290,7 @@ pub(super) fn unfinished(state: &State, scope: SearchScope<'_>, access: TextAcce
     if count > 0 {
         unread.push(UnreadPdfs {
             reason: UnreadReason::Inventory,
-            count,
+            count: Some(count),
         });
     }
     unread
@@ -1131,24 +1146,7 @@ impl Engine {
             for listener in wake.into_iter().filter_map(|w| w.upgrade()) {
                 listener();
             }
-            let in_scope = |library: &LibraryId, key: &str| {
-                scope.libraries.is_none_or(|ids| ids.contains(library))
-                    && scope.items.is_none_or(|items| items.contains(&item(library, key)))
-            };
-            let mut count = state
-                .index
-                .pdfs()
-                .filter_map(|a| a.parent.as_ref())
-                .filter(|parent| in_scope(&parent.library, &parent.key))
-                .count();
-            if let Some((z, _)) = &state.zotero_search {
-                z.visit_pdf_attachments(|library, _, parent| count += usize::from(in_scope(library, parent)));
-            }
-            let unread = (count > 0).then_some(UnreadPdfs {
-                reason: UnreadReason::SwitchedOff,
-                count,
-            });
-            return (None, unread.into_iter().collect());
+            return (None, unfinished(state, scope, access));
         }
         let mut pdfs = Coverage::new();
         for a in state.index.pdfs() {
@@ -1628,7 +1626,7 @@ printf '{"read":{"pages":1,"labels":null,"text":["Brass lantern"]}}'
             first.unread,
             [UnreadPdfs {
                 reason: UnreadReason::StillReading,
-                count: 1
+                count: Some(1)
             }]
         );
         let next = engine.command_search(&request, &cancel).unwrap();
@@ -1739,7 +1737,42 @@ mod tests {
     use std::{fs, path::Path};
 
     fn one(reason: UnreadReason) -> UnreadPdfs {
-        UnreadPdfs { reason, count: 1 }
+        UnreadPdfs { reason, count: Some(1) }
+    }
+
+    #[test]
+    fn unfinished_agent_search_counts_only_permitted_pdfs_in_scope() {
+        let home = crate::test_support::scratch().unwrap();
+        let engine = Engine::new().unwrap().without_file_watches();
+        let open = |key: &str| {
+            let bib = home.path().join(format!("{key}.bib"));
+            fs::write(
+                &bib,
+                format!("@book{{{key},title={{Atlas}},file={{:a.pdf:PDF;:b.pdf:PDF}}}}"),
+            )
+            .unwrap();
+            engine.open_file_id(&bib, &Cancellation::default()).unwrap()
+        };
+        let allowed = [open("north")];
+        open("south");
+        let state = engine.state().unwrap();
+        let grants = BTreeSet::from(allowed.clone());
+        let access = TextAccess::Agent(&grants);
+        let unread = unfinished(&state, SearchScope::default(), access);
+        assert_eq!(
+            json!(unread),
+            json!([{"reason":"switched-off"}, {"reason":"timed-out","count":2}])
+        );
+        let line = no_matches_unread(&unread, Language::English).unwrap();
+        assert!(line.contains("2 PDFs") && line.contains("skipped some PDFs"), "{line}");
+        let scope = SearchScope {
+            libraries: Some(&allowed),
+            items: None,
+        };
+        assert_eq!(
+            json!(unfinished(&state, scope, access)),
+            json!([{"reason":"timed-out","count":2}])
+        );
     }
 
     fn check_linked_pdf(engine: Engine, home: &Path, personal_hits: usize) {
@@ -1826,7 +1859,7 @@ mod tests {
                     denied.unread,
                     [UnreadPdfs {
                         reason: UnreadReason::SwitchedOff,
-                        count
+                        count: None
                     }]
                 );
                 break;
@@ -1987,7 +2020,13 @@ printf '{"read":{"pages":1,"labels":null,"text":["Amber lantern."]}}'
             .unwrap();
         assert_eq!(
             answer.unread,
-            [one(UnreadReason::SwitchedOff), one(UnreadReason::CouldNotOpen)]
+            [
+                UnreadPdfs {
+                    reason: UnreadReason::SwitchedOff,
+                    count: None
+                },
+                one(UnreadReason::CouldNotOpen)
+            ]
         );
         notified.recv_timeout(Duration::from_secs(2)).unwrap();
         let after = events.snapshot().sequence;

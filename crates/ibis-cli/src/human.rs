@@ -1851,7 +1851,7 @@ mod terminal_tests {
         if let Response::Engine(Reply::Search(ref mut data)) = unfinished {
             data.unread = vec![ibis_engine::UnreadPdfs {
                 reason: ibis_engine::UnreadReason::StillReading,
-                count: 3,
+                count: Some(3),
             }];
         }
         assert_eq!(

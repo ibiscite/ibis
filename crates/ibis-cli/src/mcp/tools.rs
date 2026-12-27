@@ -264,7 +264,7 @@ fn outline(schema: Value) -> Value {
 /// Clients can validate either a successful answer or the required recovery data.
 fn output_schema(tool: &Tool) -> Value {
     let mut success = (tool.output)();
-    if !matches!(tool.name, "search" | "cite") {
+    if tool.name != "cite" {
         success["properties"]["guidance"] = json!({"type":"string"});
     }
     // The shared contract describes the closed recovery vocabulary. Keep the
@@ -961,7 +961,11 @@ fn search_output() -> Value {
             }, "required":["ref","key","near_page","exact","sentence","note"]}},
             "complete": {"type": "boolean", "description": "False: more match; use more distinctive words."},
             "empty_message":{"type":"string"},
-            "unread":{"type":"array","items":{"type":"object","properties":{"reason":{"type":"string"},"count":{"type":"integer"}},"required":["reason","count"]}},
+            "unread":{"type":"array","items":{
+                "type":"object","properties":{"reason":{"type":"string"},"count":{"type":"integer"}},"required":["reason"],
+                "if":{"properties":{"reason":{"const":"switched-off"}}},
+                "then":{"not":{"required":["count"]}},"else":{"required":["count"]}
+            }},
             "missing": {"type": "array", "items": {"type": "string"}, "description": "Pasted keys or identifiers the library lacks."},
             "public_links": {"type": "array", "items": {"type": "string"}, "description": "Public resolver links for unmatched identifiers."},
             "collections": {"type": "array", "items": {"type": "object", "properties": {
@@ -1215,14 +1219,14 @@ fn show(
             {
                 data.insert("citation_keys".into(), json!(record.citation_keys));
             }
-            // An app that may not read files still says that there is one.
+            // Show that files exist without disclosing how many unless the app may read them.
             let item = shown.object.id();
             if let Ok(files @ 1..) = engine.attached(item) {
-                data.insert("files".into(), json!(files));
-                data.insert(
-                    "files_readable".into(),
-                    json!(reading::allowed(engine, session, &item.library)),
-                );
+                let readable = reading::allowed(engine, session, &item.library);
+                data.insert("files_readable".into(), json!(readable));
+                if readable {
+                    data.insert("files".into(), json!(files));
+                }
             }
             data.insert("provenance".into(), json!(PROVENANCE));
             noted(

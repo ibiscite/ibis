@@ -311,7 +311,7 @@ pub struct SearchResult {
     pub hits: Vec<SearchHit>,
     /// True when every match is included; independent of library source health.
     pub complete: bool,
-    /// PDFs this search did not look in, by reason and count.
+    /// PDFs this search did not look in, grouped by reason.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread: Vec<UnreadPdfs>,
 
@@ -1218,7 +1218,11 @@ impl Engine {
                     .join(" · ")
             })
         };
-        let coverage = if hits.is_empty() || unread.iter().any(|u| u.reason == UnreadReason::StillReading) {
+        let coverage = if hits.is_empty()
+            || unread
+                .iter()
+                .any(|u| u.reason == UnreadReason::StillReading || u.count.is_none())
+        {
             unread_summary(&unread, crate::catalogue::language())
         } else {
             None
