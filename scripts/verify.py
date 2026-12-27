@@ -145,9 +145,15 @@ def tests(paths, quick):
     if everything or any(path.startswith("fixtures/") for path in paths):
         chosen.append("all()" if not quick else LISTS)
     elif not quick:
-        changed = {package(path) for path in rust if (ROOT / "/".join(path.split("/")[:2]) / "Cargo.toml").exists()}
+        # These three libraries bundle their top-level tests into integration
+        # programs that check their own membership. Helpers under tests/support
+        # can be included by other crates, so keep their reverse dependencies.
+        integration = {path for path in rust if re.fullmatch(r"crates/ibis-(core|engine|sources)/tests/[^/]+\.rs", path)}
+        changed = {package(path) for path in rust if path not in integration
+                   and (ROOT / "/".join(path.split("/")[:2]) / "Cargo.toml").exists()}
         if any(path.startswith("locales/") for path in paths):
             changed.add("ibis-engine")
+        chosen += [f"(package(={name}) & kind(test))" for name in {package(path) for path in integration} - changed]
         chosen += [f"rdeps(={name})" for name in changed]
     chosen = sorted(set(filter(None, chosen)))
     if not chosen:

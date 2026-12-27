@@ -138,6 +138,21 @@ class Selection(unittest.TestCase):
             for command in (command[2] for step, command in steps if "app" in step):
                 self.assertRegex(script, rf"(?m)^  (?:[\w:|]+\|)?{name}:{command}[|)]")
 
+    def test_integration_tests_do_not_change_the_libraries_they_test(self):
+        parity = "crates/ibis-engine/tests/parity.rs"
+        for crate, filename in (("ibis-engine", "parity"), ("ibis-core", "engine_contract"),
+                                ("ibis-sources", "file_sources")):
+            chosen = verify.tests([f"crates/{crate}/tests/{filename}.rs"], quick=False)
+            self.assertIn(f"(package(={crate}) & kind(test))", chosen)
+            self.assertIn(verify.LISTS, chosen)
+            self.assertNotIn("rdeps(", chosen)
+
+        for other in ("crates/ibis-engine/src/lib.rs", "crates/ibis-engine/Cargo.toml",
+                      "crates/ibis-engine/tests/support/zotero.rs", "locales/en-US.ftl"):
+            self.assertIn("rdeps(=ibis-engine)", verify.tests([parity, other], quick=False))
+        self.assertIn("all()", verify.tests([parity, "Cargo.lock"], quick=False))
+        self.assertNotIn("kind(test)", verify.tests([parity], quick=True))
+
     def test_script_checks_follow_their_imports_and_fall_back_to_the_full_suite(self):
         def checks(*names):
             _, steps, _ = verify.plan(["scripts/" + name for name in names], "macos")
