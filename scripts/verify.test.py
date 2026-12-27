@@ -20,6 +20,16 @@ def ran(filter, test):
 
 
 class Selection(unittest.TestCase):
+    def test_slow_tests_run_only_for_their_area(self):
+        writer = verify.tests(["crates/ibis-engine/src/write/bib.rs"], quick=False)
+        self.assertIn("rdeps(=ibis-engine)", writer)
+        self.assertFalse(ran(writer, "plugins::word"))
+        pane = verify.tests(["plugins/word/session.mjs"], quick=False)
+        self.assertTrue(ran(pane, "plugins::word"))
+        self.assertTrue(ran(pane, "plugins::google_docs"))
+        self.assertFalse(ran(pane, "plugins::libreoffice"))
+        self.assertNotIn(") - (", verify.tests(["Cargo.lock"], quick=False))
+
     def test_live_writer_groups_follow_the_addon_and_its_harness(self):
         names = ["plugins::writer_leaves_what_a_person_wrote_alone",
                  "plugins::writer_leaves_what_a_person_wrote_alone_second_group"]
@@ -32,7 +42,9 @@ class Selection(unittest.TestCase):
                      "plugins/libreoffice/extension/python/ibis.py", "crates/ibis-cli/tests/plugins.rs",
                      "crates/ibis-cli/src/libreoffice.rs", "crates/ibis-cli/src/word/document.rs",
                      "crates/ibis-engine/src/libreoffice.rs", "crates/ibis-engine/src/service/document/fields.rs",
-                     "crates/ibis-engine/src/protocol.rs", "crates/ibis-csl/src/lib.rs"):
+                     "crates/ibis-engine/src/protocol.rs", "crates/ibis-csl/src/lib.rs",
+                     "crates/ibis-core/src/citable.rs", "crates/ibis-core/src/citable/text.rs",
+                     "crates/ibis-os/src/paths.rs", "crates/ibis-cli/Cargo.toml"):
             for quick in (False, True):
                 with self.subTest(path=path, quick=quick):
                     chosen, _, left = verify.tests([path], quick).partition(") - (")
@@ -44,16 +56,6 @@ class Selection(unittest.TestCase):
                 self.assertIn("rdeps(", chosen)
                 self.assertEqual(groups(chosen), [])
                 self.assertEqual(groups(left), names)
-
-    def test_slow_tests_run_only_for_their_area(self):
-        writer = verify.tests(["crates/ibis-engine/src/write/bib.rs"], quick=False)
-        self.assertIn("rdeps(=ibis-engine)", writer)
-        self.assertFalse(ran(writer, "plugins::word"))
-        pane = verify.tests(["plugins/word/session.mjs"], quick=False)
-        self.assertTrue(ran(pane, "plugins::word"))
-        self.assertTrue(ran(pane, "plugins::google_docs"))
-        self.assertFalse(ran(pane, "plugins::libreoffice"))
-        self.assertNotIn(") - (", verify.tests(["Cargo.lock"], quick=False))
 
     def test_quick_runs_the_tests_beside_the_change(self):
         quick = verify.tests(["crates/ibis-engine/src/write/bib.rs", "crates/ibis-cli/tests/records.rs"], quick=True)

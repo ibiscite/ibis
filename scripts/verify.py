@@ -59,7 +59,9 @@ AREAS = {
         "crates/ibis-cli/src/lib.rs", "crates/ibis-cli/src/main.rs", "crates/ibis-cli/src/word.rs",
         "crates/ibis-cli/src/word/document.rs", "crates/ibis-engine/src/service/document.rs",
         "crates/ibis-engine/src/integrations/destinations/libreoffice.rs", "crates/ibis-engine/src/protocol.rs",
-        "crates/ibis-engine/src/picker/correction.rs", "crates/ibis-core/src/contract/picker.rs",
+        # Document edits share citation fields, identifiers and file handling across these crates.
+        "crates/ibis-core/", "crates/ibis-os/", "crates/ibis-cli/Cargo.toml", "crates/ibis-engine/Cargo.toml",
+        "crates/ibis-engine/src/picker/correction.rs",
         "crates/ibis-engine/src/library/identity.rs", "crates/ibis-engine/src/settings/custom_styles.rs",
         "crates/ibis-csl/", "crates/ibis-engine/src/format", "crates/ibis-engine/src/service/formatting.rs",
         "crates/ibis-engine/src/outputs.rs", "crates/ibis-engine/src/catalogue.rs", "locales/")),
