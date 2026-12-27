@@ -13,7 +13,7 @@ enum State {
     Clear,
     Choosing(u32, Option<PreviewPoint>),
     Clearing,
-    Reading(PreviewPoint, PreviewPoint, PreviewSelectionMode),
+    Reading(PreviewPoint, PreviewPoint, PreviewSelectionMode, Option<String>),
     Read(PreviewPoint, PreviewPoint, Selection),
     Refused(String),
 }
@@ -28,6 +28,21 @@ pub(super) enum Origin {
 pub(super) struct Intent {
     pub params: PreviewActRequest,
     pub save: bool,
+}
+
+impl Intent {
+    /// Extraction can outlast a page turn. The selection ID names the quotation,
+    /// while the page identifies the field that will answer a printed-page prompt.
+    pub fn at_page(mut self, page: u32) -> Self {
+        if self.params.selection.is_some()
+            && matches!(self.params.action, Action::CopyWithCitation | Action::Cite)
+            && self.params.page != Some(page)
+        {
+            self.params.page = Some(page);
+            self.params.pages = None;
+        }
+        self
+    }
 }
 
 pub(super) enum Outcome {
@@ -63,7 +78,9 @@ impl Passage {
 
     pub fn on_page(&self, page: u32) -> bool {
         match self.state {
-            State::Reading(a, b, _) | State::Read(a, b, _) => (a.page.min(b.page)..=a.page.max(b.page)).contains(&page),
+            State::Reading(a, b, ..) | State::Read(a, b, _) => {
+                (a.page.min(b.page)..=a.page.max(b.page)).contains(&page)
+            }
             State::Choosing(start, _) => start == page,
             _ => false,
         }
@@ -105,18 +122,28 @@ impl Passage {
     pub fn release(
         &mut self,
         doc: u64,
-        range: Option<PageRange>,
+        input: SelectionInput,
         mode: PreviewSelectionMode,
         extend: bool,
-    ) -> Option<PreviewSelectRequest> {
+    ) -> Result<Option<PreviewSelectRequest>, String> {
         let State::Choosing(page, anchor) = self.state else {
-            return None;
+            return Err(word("pdf-selection-required"));
         };
         let clicked = matches!(mode, PreviewSelectionMode::Word | PreviewSelectionMode::Line);
-        let Some(((x, y), end)) = range.filter(|(a, b)| clicked || a != b) else {
-            self.waiting = None;
-            self.state = State::Clearing;
-            return None;
+        let ((x, y), end, expected) = match input {
+            SelectionInput::Transcript(chosen) => (chosen.from, chosen.to, Some(chosen.text)),
+            SelectionInput::Drag(start, end) if clicked || start != end => (start, end, None),
+            SelectionInput::Clear | SelectionInput::Drag(..) => {
+                self.waiting = None;
+                self.state = State::Clearing;
+                return Ok(None);
+            }
+            SelectionInput::Unmapped => {
+                self.waiting = None;
+                let reason = word("pdf-selection-required");
+                self.state = State::Refused(reason.clone());
+                return Err(reason);
+            }
         };
         let start = PreviewPoint { page, x, y };
         let from = if extend { anchor.unwrap_or(start) } else { start };
@@ -125,8 +152,8 @@ impl Passage {
             x: end.0,
             y: end.1,
         };
-        self.state = State::Reading(from, to, mode);
-        Some(PreviewSelectRequest { doc, from, to, mode })
+        self.state = State::Reading(from, to, mode, expected);
+        Ok(Some(PreviewSelectRequest { doc, from, to, mode }))
     }
 
     pub fn press(&mut self, mut params: PreviewActRequest, origin: Origin) -> Outcome {
@@ -187,7 +214,10 @@ impl Passage {
         let waiting = self.waiting.take();
         self.state = match (&self.state, reply) {
             (State::Clearing, Ok(Reply::Empty {})) => State::Clear,
-            (State::Reading(from, to, mode), Ok(Reply::Selection { value }))
+            (State::Reading(_, _, _, Some(expected)), Ok(Reply::Selection { value })) if expected != &value.text => {
+                State::Refused(word("pdf-selection-required"))
+            }
+            (State::Reading(from, to, mode, _), Ok(Reply::Selection { value }))
                 if !value.text.trim().is_empty()
                     || matches!(mode, PreviewSelectionMode::Region) && !value.rects_by_page.is_empty() =>
             {
@@ -228,7 +258,13 @@ mod tests {
 
     fn release(state: &mut Passage) -> PreviewSelectRequest {
         state
-            .release(7, Some(((1, 2), (3, 4))), PreviewSelectionMode::Text, false)
+            .release(
+                7,
+                SelectionInput::Drag((1, 2), (3, 4)),
+                PreviewSelectionMode::Text,
+                false,
+            )
+            .unwrap()
             .unwrap()
     }
 
@@ -251,6 +287,29 @@ mod tests {
         })
     }
 
+    fn transcript(bounds: Option<std::ops::Range<usize>>) -> SelectionInput {
+        use ibis_engine::preview::{PageText, PreviewChar};
+        let text = "ABCD\nΩ";
+        let page = PageText {
+            text: text.into(),
+            chars: text
+                .chars()
+                .zip(0..)
+                .map(|(_, index)| PreviewChar {
+                    rect: (index < 4).then_some(PreviewRect {
+                        left: index * 10,
+                        right: index * 10 + 10,
+                        top: 0,
+                        bottom: 20,
+                    }),
+                    font_size: 12,
+                })
+                .collect(),
+            runs: vec![],
+        };
+        SelectionInput::transcript(&page, bounds)
+    }
+
     fn chosen() -> Passage {
         let mut state = Passage::default();
         let turn = state.begin(1);
@@ -264,6 +323,96 @@ mod tests {
             panic!("expected one action")
         };
         intent
+    }
+
+    #[test]
+    fn an_unmapped_transcript_never_shares_the_file_or_the_previous_passage() {
+        for bounds in [4..5, 5..6, 6..7] {
+            let mut state = chosen();
+            let turn = state.begin(1);
+            assert!(matches!(
+                press(&mut state, Action::Share, Origin::Bar, 1),
+                Outcome::Wait
+            ));
+            assert!(
+                state
+                    .release(7, transcript(Some(bounds)), PreviewSelectionMode::Text, false)
+                    .is_err()
+            );
+            assert!(matches!(state.finish(turn, Ok(Reply::Empty {})), Outcome::Wait));
+            assert!(state.value().is_none());
+            for origin in [Origin::Bar, Origin::SaveAs] {
+                assert!(matches!(press(&mut state, Action::Share, origin, 1), Outcome::Say(_)));
+            }
+            let clear = state.begin(1);
+            assert!(
+                state
+                    .release(7, transcript(None), PreviewSelectionMode::Text, false)
+                    .unwrap()
+                    .is_none()
+            );
+            state.finish(clear, Ok(Reply::Empty {}));
+            assert!(
+                run(press(&mut state, Action::Share, Origin::Bar, 1))
+                    .params
+                    .selection
+                    .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn transcript_commands_require_the_exact_selected_words_even_for_one_letter() {
+        for (range, returned, accepted) in [(1..3, "BC", true), (1..3, "ABC", false), (2..3, "C", true)] {
+            let mut state = chosen();
+            let turn = state.begin(1);
+            let request = state
+                .release(7, transcript(Some(range.clone())), PreviewSelectionMode::Text, false)
+                .unwrap()
+                .unwrap();
+            assert_eq!((request.from.x, request.to.x), (range.start as i32 * 10 + 5, 25));
+            assert!(matches!(
+                press(&mut state, Action::CopyWithCitation, Origin::Selection, 1),
+                Outcome::Wait
+            ));
+            let outcome = state.finish(turn, words(5, returned));
+            if accepted {
+                assert_eq!(run(outcome).params.selection, Some(5));
+                assert_eq!(state.value().unwrap().text, returned);
+            } else {
+                assert!(matches!(outcome, Outcome::Say(_)));
+                assert!(state.value().is_none());
+                assert!(matches!(
+                    press(&mut state, Action::Share, Origin::Bar, 1),
+                    Outcome::Say(_)
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn a_queued_quotation_asks_and_resumes_in_the_same_field_after_navigation() {
+        let mut state = chosen();
+        let turn = state.begin(2);
+        release(&mut state);
+        assert!(matches!(
+            press(&mut state, Action::CopyWithCitation, Origin::Selection, 2),
+            Outcome::Wait
+        ));
+        let mut reply = words(5, "East wind").unwrap();
+        if let Reply::Selection { value } = &mut reply {
+            value.rects_by_page[0].page = 2;
+            value.pages.clear();
+        }
+        let asked = run(state.finish(turn, Ok(reply))).at_page(7).params;
+        assert_eq!(
+            (asked.action, asked.page, asked.selection),
+            (Action::CopyWithCitation, Some(7), Some(5))
+        );
+        assert!(asked.pages.is_none());
+        let answer = run(press(&mut state, Action::Resume, Origin::Bar, 7)).at_page(7).params;
+        assert_eq!((answer.page, answer.selection), (asked.page, asked.selection));
+        assert_eq!(answer.pages.unwrap().text, "xvi");
     }
 
     #[test]
@@ -365,7 +514,12 @@ mod tests {
         press(&mut state, Action::Share, Origin::Bar, 2);
         let escape = state.begin(2);
         assert!(!state.current(drag));
-        assert!(state.release(7, None, PreviewSelectionMode::Text, false).is_none());
+        assert!(
+            state
+                .release(7, SelectionInput::Clear, PreviewSelectionMode::Text, false)
+                .unwrap()
+                .is_none()
+        );
         assert!(matches!(state.finish(escape, Ok(Reply::Empty {})), Outcome::Wait));
         assert!(
             run(press(&mut state, Action::Share, Origin::Bar, 2))
@@ -377,16 +531,26 @@ mod tests {
             press(&mut state, Action::Cite, Origin::Selection, 2),
             Outcome::Say(_)
         ));
-        let point = Some(((5, 6), (5, 6)));
+        let point = || SelectionInput::Drag((5, 6), (5, 6));
         let word = state.begin(2);
-        assert!(state.release(7, point, PreviewSelectionMode::Word, false).is_some());
+        assert!(
+            state
+                .release(7, point(), PreviewSelectionMode::Word, false)
+                .unwrap()
+                .is_some()
+        );
         press(&mut state, Action::Copy, Origin::Selection, 2);
         state.reset();
         assert!(matches!(state.finish(word, words(9, "Late")), Outcome::Wait));
         assert!(state.value().is_none());
         state.begin(2);
         press(&mut state, Action::Share, Origin::Bar, 2);
-        assert!(state.release(7, point, PreviewSelectionMode::Text, false).is_none());
+        assert!(
+            state
+                .release(7, point(), PreviewSelectionMode::Text, false)
+                .unwrap()
+                .is_none()
+        );
         assert!(matches!(state.finish(state.turn, Ok(Reply::Empty {})), Outcome::Wait));
     }
 
@@ -433,7 +597,13 @@ mod tests {
         let turn = state.begin(1);
         assert!(!state.allows(&menu(Needs::Text, true), false));
         assert!(state.allows(&menu(Needs::Text, true), true));
-        state.release(7, Some(((1, 2), (3, 4))), PreviewSelectionMode::Region, false);
+        let area = SelectionInput::Drag((1, 2), (3, 4));
+        assert!(
+            state
+                .release(7, area, PreviewSelectionMode::Region, false)
+                .unwrap()
+                .is_some()
+        );
         assert!(state.allows(&menu(Needs::Selection, false), false));
         press(&mut state, Action::Copy, Origin::Bar, 1);
         assert!(matches!(state.finish(turn, words(5, "")), Outcome::Say(_)));

@@ -3,7 +3,7 @@
 use adw::prelude::*;
 use glib::subclass::prelude::ObjectSubclassIsExt;
 use gtk::{gdk, glib};
-use ibis_engine::preview::{PageInfo, PageText, PixelRect, PreviewRect, Tile};
+use ibis_engine::preview::{PageInfo, PageText, PixelRect, PreviewRect, Tile, TranscriptSelection};
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -96,7 +96,21 @@ fn visible_tiles(full: PixelRect, x: f64, y: f64, width: f64, height: f64) -> Ve
     out
 }
 
-pub type PageRange = ((i32, i32), (i32, i32));
+pub enum SelectionInput {
+    Clear,
+    Unmapped,
+    Drag((i32, i32), (i32, i32)),
+    Transcript(TranscriptSelection),
+}
+
+impl SelectionInput {
+    pub fn transcript(text: &PageText, bounds: Option<std::ops::Range<usize>>) -> Self {
+        match bounds {
+            None => Self::Clear,
+            Some(range) => TranscriptSelection::new(text, range).map_or(Self::Unmapped, Self::Transcript),
+        }
+    }
+}
 
 /// Where each color goes on a page.
 type Highlights = Vec<(gdk::RGBA, Vec<PreviewRect>)>;
@@ -275,7 +289,7 @@ impl Page {
         text: PageText,
         empty: &str,
         label: &str,
-        select: impl Fn(Option<PageRange>) + 'static,
+        select: impl Fn(SelectionInput) + 'static,
         expanded: impl Fn(bool) + 'static,
     ) {
         let buffer = self.text.buffer();
@@ -301,12 +315,10 @@ impl Page {
             {
                 return;
             }
-            select(buffer.selection_bounds().and_then(|(start, end)| {
-                let chars = text.chars.get(start.offset() as usize..end.offset() as usize)?;
-                let first = chars.iter().find_map(|character| character.rect)?;
-                let last = chars.iter().rev().find_map(|character| character.rect)?;
-                Some(((first.left, first.top), (last.right, last.bottom)))
-            }));
+            let bounds = buffer
+                .selection_bounds()
+                .map(|(start, end)| start.offset() as usize..end.offset() as usize);
+            select(SelectionInput::transcript(&text, bounds));
         });
     }
 
@@ -323,7 +335,7 @@ impl Page {
     pub fn connect_selection(
         &self,
         begin: impl Fn() -> Option<u64> + 'static,
-        select: impl Fn(u64, Option<PageRange>, i32, gdk::ModifierType) + 'static,
+        select: impl Fn(u64, SelectionInput, i32, gdk::ModifierType) + 'static,
     ) {
         let presses = Rc::new(Cell::new(1));
         let clicks = gtk::GestureClick::builder().button(gdk::BUTTON_PRIMARY).build();
@@ -339,7 +351,7 @@ impl Page {
         let cancel = select.clone();
         gesture.connect_cancel(move |_, _| {
             if let Some(id) = cancelled.take() {
-                cancel(id, None, 1, gdk::ModifierType::empty());
+                cancel(id, SelectionInput::Unmapped, 1, gdk::ModifierType::empty());
             }
         });
         let page_width = f64::from(self.info.width);
@@ -347,7 +359,7 @@ impl Page {
         gesture.connect_drag_end(move |gesture, dx, dy| {
             let Some(id) = turn.take() else { return };
             let (Some((x, y)), Some(canvas)) = (gesture.start_point(), gesture.widget()) else {
-                return select(id, None, 1, gdk::ModifierType::empty());
+                return select(id, SelectionInput::Unmapped, 1, gdk::ModifierType::empty());
             };
             let point = |x: f64, y: f64| {
                 (
@@ -356,12 +368,14 @@ impl Page {
                 )
             };
             let times = presses.replace(1);
-            select(
-                id,
-                Some((point(x, y), point(x + dx, y + dy))),
-                times,
-                gesture.current_event_state(),
-            );
+            let (from, to) = (point(x, y), point(x + dx, y + dy));
+            // A drag lost to clipping or rounding is not a click to clear the passage.
+            let input = if from == to && (dx != 0.0 || dy != 0.0) {
+                SelectionInput::Unmapped
+            } else {
+                SelectionInput::Drag(from, to)
+            };
+            select(id, input, times, gesture.current_event_state());
         });
         self.canvas.add_controller(gesture);
     }

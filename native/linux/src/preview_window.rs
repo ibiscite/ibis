@@ -3,7 +3,7 @@ use crate::{
     design,
     layout_tokens::{READER_PAGE_MARGIN, READER_PAGE_MAX},
     preview_client::Client,
-    preview_page::{Page, PageRange},
+    preview_page::{Page, SelectionInput},
     word, word_with,
 };
 use adw::prelude::*;
@@ -2380,10 +2380,10 @@ impl Reader {
     fn clear_selection(self: &Rc<Self>) {
         self.close_review();
         let turn = self.selection.borrow_mut().begin(self.place.get().page);
-        self.select(turn, None, 1, gdk::ModifierType::empty());
+        self.select(turn, SelectionInput::Clear, 1, gdk::ModifierType::empty());
     }
 
-    fn select(self: &Rc<Self>, turn: u64, range: Option<PageRange>, presses: i32, modifiers: gdk::ModifierType) {
+    fn select(self: &Rc<Self>, turn: u64, input: SelectionInput, presses: i32, modifiers: gdk::ModifierType) {
         let Some(doc) = self.doc.get() else { return };
         if !self.selection.borrow().current(turn) {
             return;
@@ -2395,8 +2395,12 @@ impl Reader {
             _ => PreviewSelectionMode::Text,
         };
         let extend = matches!(mode, PreviewSelectionMode::Text) && modifiers.contains(gdk::ModifierType::SHIFT_MASK);
-        let request = self.selection.borrow_mut().release(doc, range, mode, extend);
+        let request = self.selection.borrow_mut().release(doc, input, mode, extend);
         self.show_selection();
+        let request = match request {
+            Ok(request) => request,
+            Err(reason) => return self.say(&reason),
+        };
         let reader = self.clone();
         glib::spawn_future_local(async move {
             let current = || reader.open.get() && reader.selection.borrow().current(turn);
@@ -2442,7 +2446,7 @@ impl Reader {
         match outcome {
             Outcome::Wait => (),
             Outcome::Say(message) => self.say(&message),
-            Outcome::Run(intent) => self.send_action(intent),
+            Outcome::Run(intent) => self.send_action(intent.at_page(self.place.get().page)),
         }
     }
 

@@ -2348,8 +2348,9 @@ fn select_pages(id: u64, select: &Select, pages: &[(PageInfo, Option<PageText>)]
                                 .rect
                                 .filter(|r| !clicked || (!character.is_whitespace() && beside(*r, point)));
                             rect.map(|r| {
-                                let dx = i64::from(point.x) - i64::from(r.left + (r.right - r.left) / 2);
-                                let dy = i64::from(point.y) - i64::from(r.top + (r.bottom - r.top) / 2);
+                                let (x, y) = glyph_center(r);
+                                let dx = i64::from(point.x) - i64::from(x);
+                                let dy = i64::from(point.y) - i64::from(y);
                                 (index, dx.saturating_mul(dx).saturating_add(dy.saturating_mul(dy)))
                             })
                         })
@@ -3511,6 +3512,30 @@ mod tests {
             read("The tide of\r\n1204", "nights was the one"),
             "The tide of 1204\nnights was the"
         );
+    }
+
+    #[test]
+    fn transcript_offsets_pick_the_same_letters_on_the_pdf() {
+        let (info, words) = sheet(1, "ABCD");
+        let mut words = words.unwrap();
+        // Adjacent letters share an edge, so a corner would tie with the previous letter.
+        for c in &mut words.chars {
+            let rect = c.rect.as_mut().unwrap();
+            rect.right = rect.left + 200;
+        }
+        for (range, expected) in [(1..3, "BC"), (2..3, "C")] {
+            let chosen = TranscriptSelection::new(&words, range).unwrap();
+            let point = |(x, y)| Point { page: 1, x, y };
+            let request = Select {
+                doc: 1,
+                from: point(chosen.from),
+                to: point(chosen.to),
+                mode: Mode::Text,
+            };
+            let selected = select_pages(1, &request, &[(info.clone(), Some(words.clone()))]).unwrap();
+            assert_eq!(chosen.text, expected);
+            assert_eq!(selected.text, expected);
+        }
     }
 
     #[test]
