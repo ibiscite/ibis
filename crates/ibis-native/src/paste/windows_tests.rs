@@ -13,7 +13,7 @@ struct Fake {
     password: Option<bool>,
     password_queries: Option<std::sync::Arc<PasswordQueries>>,
     after_password: Option<fn(&Fake)>,
-    after_focus_wait: Option<fn(&Fake)>,
+    after_focus_wait: Option<fn(&Fake, Duration)>,
     front_queries: Cell<u32>,
     after_front_query: Option<fn(&Fake)>,
     posts: RefCell<Vec<i32>>,
@@ -22,6 +22,7 @@ struct Fake {
     window: Cell<usize>,
     control: Cell<Option<NonZeroUsize>>,
     runtime: Option<Vec<i32>>,
+    runtime_requested: Cell<bool>,
     before_last: Option<fn(&Fake)>,
     restorable: Cell<bool>,
     sequence: Cell<Option<u32>>,
@@ -59,6 +60,7 @@ impl Fake {
             window: Cell::new(100),
             control: Cell::new(NonZeroUsize::new(101)),
             runtime: Some(vec![11, 22]),
+            runtime_requested: Cell::new(false),
             before_last: None,
             restorable: Cell::new(true),
             sequence: Cell::new(Some(if clipboard == "other text" { 18 } else { 17 })),
@@ -145,7 +147,8 @@ impl TicketDesk for Fake {
         }
         front
     }
-    fn focused_field(&self, pid: i32) -> Option<Field> {
+    fn focused_field(&self, pid: i32, check_runtime: bool) -> Option<Field> {
+        self.runtime_requested.set(check_runtime);
         if let Some(change) = self.after_password {
             change(self);
         }
@@ -156,7 +159,7 @@ impl TicketDesk for Fake {
         }?;
         Some(Field {
             password,
-            runtime: self.runtime.clone(),
+            runtime: if check_runtime { self.runtime.clone() } else { None },
         })
     }
     fn captured_focus(window: &Focus) -> &Focus {
@@ -165,13 +168,13 @@ impl TicketDesk for Fake {
     fn focused_control(&self, window: usize) -> Option<NonZeroUsize> {
         (self.window.get() == window).then(|| self.control.get()).flatten()
     }
-    fn wait(&self, _: Duration) {
+    fn wait(&self, time: Duration) {
         let mut fronts = self.fronts.borrow_mut();
         if fronts.len() > 1 {
             fronts.remove(0);
         }
         if let Some(change) = self.after_focus_wait {
-            change(self);
+            change(self, time);
         }
     }
 
@@ -297,12 +300,45 @@ fn enter_posts_exactly_one_paste_to_the_captured_app_once_it_is_back_in_front() 
 }
 
 #[test]
+fn the_original_control_can_take_focus_after_its_window_returns() {
+    let mut desk = Fake::new("[@synthetic]");
+    desk.control.set(None);
+    desk.after_focus_wait = Some(|desk, time| {
+        if time == RETURN_STEP {
+            desk.control.set(NonZeroUsize::new(101));
+        }
+    });
+    assert!(matches!(
+        deliver_ticket(&desk, &ticket(), consent(true)),
+        Delivered::Pasted { .. }
+    ));
+    assert_eq!(desk.input_requests.borrow().len(), 1);
+}
+
+#[test]
+fn losing_focus_after_readiness_does_not_restart_the_wait() {
+    let mut desk = Fake::new("[@synthetic]");
+    desk.after_focus_wait = Some(|desk, time| {
+        assert_eq!(time, SETTLE, "must not poll for a return to the original control");
+        desk.control.set(None);
+    });
+    assert_eq!(
+        deliver_ticket(&desk, &ticket(), consent(true)),
+        copied("target-changed")
+    );
+    assert!(desk.input_requests.borrow().is_empty());
+}
+
+#[test]
 fn another_control_in_the_same_window_stops_the_paste_even_at_the_last_guard() {
     for point in 0..3 {
         let mut desk = Fake::new("[@synthetic]");
         let move_focus = |desk: &Fake| desk.control.set(NonZeroUsize::new(102));
         match point {
-            0 => move_focus(&desk),
+            0 => {
+                move_focus(&desk);
+                desk.after_focus_wait = Some(|_, _| panic!("must not wait for a different control to change back"));
+            }
             1 => desk.after_password = Some(move_focus),
             _ => desk.before_last = Some(move_focus),
         }
@@ -313,7 +349,10 @@ fn another_control_in_the_same_window_stops_the_paste_even_at_the_last_guard() {
         assert_eq!(desk.posts.borrow().len(), usize::from(point == 2));
         assert!(desk.input_requests.borrow().is_empty());
         #[cfg(debug_assertions)]
-        assert_eq!(tickets::diagnosis::last(), ("post.queue", "focus"));
+        assert_eq!(
+            tickets::diagnosis::last(),
+            (if point == 0 { "readiness" } else { "post.queue" }, "focus")
+        );
     }
 }
 
@@ -332,6 +371,19 @@ fn missing_keyboard_focus_never_matches_even_when_both_reads_fail() {
 }
 
 #[test]
+fn a_slow_selection_does_not_discard_an_observed_runtime_id() {
+    let (release, blocked) = std::sync::mpsc::channel::<()>();
+    let (runtime, search) = PasswordQueries::default().selection(42, Duration::from_millis(250), move |observed| {
+        let _ = observed.set(vec![11, 22]);
+        let _ = blocked.recv_timeout(Duration::from_secs(2));
+        Selection::of_text("Late lantern").1
+    });
+    let _ = release.send(());
+    assert!(search.is_none());
+    assert_eq!(runtime, Some(vec![11, 22]));
+}
+
+#[test]
 fn elements_sharing_a_control_must_still_match_the_captured_runtime_id() {
     for runtime in [Some(vec![11, 23]), None] {
         let desk = Fake {
@@ -342,6 +394,7 @@ fn elements_sharing_a_control_must_still_match_the_captured_runtime_id() {
             deliver_ticket(&desk, &ticket(), consent(true)),
             copied("target-changed")
         );
+        assert!(desk.runtime_requested.get());
         assert!(desk.posts.borrow().is_empty());
     }
 }
@@ -360,6 +413,7 @@ fn a_stable_control_can_paste_without_an_optional_runtime_id() {
         deliver_ticket(&desk, &ticket, consent(true)),
         Delivered::Pasted { .. }
     ));
+    assert!(!desk.runtime_requested.get());
     assert_eq!(desk.input_requests.borrow().len(), 1);
 }
 

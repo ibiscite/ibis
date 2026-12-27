@@ -61,7 +61,7 @@ pub trait TicketDesk {
     fn frontmost(&self) -> Option<Front>;
     /// UI Automation checks the focused field in the target process. Failure
     /// or timeout is unproven, not evidence of a password field.
-    fn focused_field(&self, pid: i32) -> Option<Field>;
+    fn focused_field(&self, pid: i32, check_runtime: bool) -> Option<Field>;
     fn captured_focus(window: &Self::Window) -> &Focus;
     /// Native input queue only, also sampled under the injection locks.
     fn focused_control(&self, window: usize) -> Option<std::num::NonZeroUsize>;
@@ -108,33 +108,24 @@ impl<D: TicketDesk> TicketDeskGuard<'_, D> {
         self.desk.check_clipboard(self.ticket.clipboard)
     }
 
-    fn in_front(&self) -> bool {
-        let front = self
-            .ticket
-            .target
-            .window
-            .as_ref()
-            .is_some_and(|window| self.desk.window_in_front(window));
-        #[cfg(debug_assertions)]
-        if !front {
+    /// While the window comes back its child may not have focus yet. Only
+    /// readiness can wait for that. A different control ends this attempt.
+    fn focus_ready(&self) -> Result<bool, CopyReason> {
+        let window = self.ticket.target.window.as_ref().ok_or(CopyReason::TargetChanged)?;
+        if !self.desk.window_in_front(window) {
+            #[cfg(debug_assertions)]
             diagnosis::guard("window");
+            return Ok(false);
         }
-        front
-    }
-
-    fn focused(&self) -> bool {
-        if !self.in_front() {
-            return false;
-        }
-        let matches = self.ticket.target.window.as_ref().is_some_and(|window| {
-            let focus = D::captured_focus(window);
-            focus.control.is_some() && self.desk.focused_control(focus.active) == focus.control
-        });
+        let focus = D::captured_focus(window);
+        let result = match (focus.control, self.desk.focused_control(focus.active)) {
+            (Some(expected), Some(current)) if expected == current => return Ok(true),
+            (Some(_), None) => Ok(false),
+            _ => Err(CopyReason::TargetChanged),
+        };
         #[cfg(debug_assertions)]
-        if !matches {
-            diagnosis::guard("focus");
-        }
-        matches
+        diagnosis::guard("focus");
+        result
     }
 
     fn target_in_front(&self, request: &DeliveryRequest) -> Result<(), CopyReason> {
@@ -143,7 +134,7 @@ impl<D: TicketDesk> TicketDeskGuard<'_, D> {
             .desk
             .frontmost()
             .is_some_and(|front| front.pid == request.pid && front.id.as_deref() == Some(&request.id))
-            && self.focused();
+            && self.focus_ready() == Ok(true);
         // The front-app and clipboard probes can wait, and a clipboard manager
         // can replace the citation meanwhile: the clipboard is checked last.
         self.current()?;
@@ -213,14 +204,20 @@ impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
 
     fn frontmost(&self) -> Result<Option<Front>, CopyReason> {
         self.current()?;
-        Ok(self.in_front().then(|| self.desk.frontmost()).flatten())
+        Ok(self.focus_ready()?.then(|| self.desk.frontmost()).flatten())
     }
 
     fn finish(&self, request: DeliveryRequest, _: &DeliveryTicket<D::Window>) -> PostResult {
         if let Err(result) = self.checked(&request) {
             return result;
         }
-        let field = self.desk.focused_field(request.pid);
+        let expected = self
+            .ticket
+            .target
+            .window
+            .as_ref()
+            .and_then(|window| D::captured_focus(window).runtime.as_deref());
+        let field = self.desk.focused_field(request.pid, expected.is_some());
         if let Err(result) = self.checked(&request) {
             return result;
         }
@@ -230,10 +227,7 @@ impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
         if field.password {
             return PostResult::Copied(CopyReason::SecureField);
         }
-        if let Some(window) = self.ticket.target.window.as_ref()
-            && let Some(expected) = &D::captured_focus(window).runtime
-            && field.runtime.as_ref() != Some(expected)
-        {
+        if expected.is_some() && field.runtime.as_deref() != expected {
             #[cfg(debug_assertions)]
             diagnosis::guard("focus");
             return PostResult::Copied(CopyReason::TargetChanged);
@@ -244,7 +238,7 @@ impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
         let last = || {
             let result = if self.desk.check_clipboard(self.ticket.clipboard).is_err() {
                 Some(PostResult::Copied(CopyReason::ClipboardChanged))
-            } else if !self.focused() {
+            } else if self.focus_ready() != Ok(true) {
                 Some(PostResult::Copied(CopyReason::TargetChanged))
             } else {
                 None

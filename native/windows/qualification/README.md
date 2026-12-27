@@ -55,8 +55,19 @@ Start-Process "$bundle/IbisPicker.exe"
    Paste manually to verify the citation stayed on the clipboard. Cancel the dialog.
 3. Remove the gate file and its result. Copy `blue lantern` again and repeat
    in an empty Notepad document without moving focus. Expect one citation,
-   a fresh `Pasted` result and the original clipboard back. Quit the test
-   app, discard the document and remove the temporary profile.
+   a fresh `Pasted` result and the original clipboard back.
+4. Open the picker from Header again and pin it. Click Footer, click back
+   into the visible picker, then press Return on a citation. With Footer
+   still the dialog's focused control, expect a copy and no insertion.
+   Summon with Ctrl+Shift+Y from Footer to capture it explicitly. Return
+   should now paste there once. Cancel the dialog, quit the test app,
+   discard the document and remove the temporary profile.
+
+By the time the pinned picker's activation handler runs, the editor no
+longer has keyboard focus. The picker keeps the original capture for that
+Return. Refreshing it on click would need a separate handoff before
+activation. A shortcut from the editor or a new showing after delivery
+can take a fresh capture.
 
 The last check compares the active window and keyboard focus HWND. For
 controls sharing one HWND, a captured UI Automation runtime ID is checked

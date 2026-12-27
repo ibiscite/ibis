@@ -146,25 +146,22 @@ fn runtime_id(field: &uiautomation::UIElement) -> Option<Vec<i32>> {
 /// Keep the focused element's ID even for an empty selection or a control
 /// without a text pattern. Use the existing bounded worker for both reads.
 fn selection_and_focus(pid: i32) -> (Option<Vec<i32>>, Option<SelectedText>) {
-    SELECTION_QUERIES
-        .run(pid, ASK_LIMIT, move || {
-            if foreground_pid() != Some(pid) {
-                return None;
-            }
-            let field = uiautomation::UIAutomation::new().ok()?.get_focused_element().ok()?;
-            if field.get_process_id().ok()? != u32::try_from(pid).ok()? {
-                return None;
-            }
-            let runtime = runtime_id(&field);
-            let search = if field.is_password().unwrap_or(true) {
-                None
-            } else {
-                selected_text(&field)
-            };
-            Some((runtime, search))
-        })
-        .flatten()
-        .unwrap_or_default()
+    SELECTION_QUERIES.selection(pid, ASK_LIMIT, move |observed| {
+        if foreground_pid() != Some(pid) {
+            return None;
+        }
+        let field = uiautomation::UIAutomation::new().ok()?.get_focused_element().ok()?;
+        if field.get_process_id().ok()? != u32::try_from(pid).ok()? {
+            return None;
+        }
+        if let Some(runtime) = runtime_id(&field) {
+            let _ = observed.set(runtime);
+        }
+        if field.is_password().unwrap_or(true) {
+            return None;
+        }
+        selected_text(&field)
+    })
 }
 
 /// Only a short, single-line selection seeds the search. Never read the rest of the field.
@@ -237,7 +234,7 @@ fn foreground_pid() -> Option<i32> {
 }
 
 /// Check the identity of the same element we ask about password entry.
-fn focused_field(pid: i32) -> Option<Field> {
+fn focused_field(pid: i32, check_runtime: bool) -> Option<Field> {
     let native_pid = u32::try_from(pid).ok()?;
     // A thread of its own: UI Automation needs COM set up on the thread that
     // calls it, and a hung app must not hold the paste.
@@ -255,7 +252,11 @@ fn focused_field(pid: i32) -> Option<Field> {
             let password = field.is_password().ok()?;
             Some(Field {
                 password,
-                runtime: if password { None } else { runtime_id(&field) },
+                runtime: if check_runtime && !password {
+                    runtime_id(&field)
+                } else {
+                    None
+                },
             })
         })
         .flatten()
@@ -488,8 +489,8 @@ impl<H: Host> TicketDesk for Win<'_, H> {
         app
     }
 
-    fn focused_field(&self, pid: i32) -> Option<Field> {
-        focused_field(pid)
+    fn focused_field(&self, pid: i32, check_runtime: bool) -> Option<Field> {
+        focused_field(pid, check_runtime)
     }
 
     fn captured_focus(window: &Window) -> &Focus {
@@ -1206,7 +1207,7 @@ mod tests {
                     }
                     // Wait as delivery does: a clipboard reader reacting to the
                     // copy, such as clipboard history, would make Notepad drop it.
-                    (focused_field(front.pid).is_some_and(|field| !field.password) && clipboard_free(window))
+                    (focused_field(front.pid, false).is_some_and(|field| !field.password) && clipboard_free(window))
                         .then_some(())
                 })
                 .ok_or(last)
