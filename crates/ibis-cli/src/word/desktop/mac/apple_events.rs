@@ -23,6 +23,14 @@ unsafe extern "C" {
     fn CFURLCopyFileSystemPath(url: *const NSURL, style: isize) -> *mut NSString;
 }
 
+/// CFURL and Word can spell the same accented file name in different
+/// Unicode forms. Keep case, accents and every other distinction intact.
+pub(super) fn same_spelling(left: &str, right: &str) -> bool {
+    left == right
+        || NSString::from_str(left).precomposedStringWithCanonicalMapping()
+            == NSString::from_str(right).precomposedStringWithCanonicalMapping()
+}
+
 pub(super) fn hfs(path: &str) -> Option<String> {
     let url = NSURL::fileURLWithPath(&NSString::from_str(path)).URLByResolvingSymlinksInPath()?;
     // SAFETY: NSURL and NSString bridge to CFURL and CFString. Copy returns +1.

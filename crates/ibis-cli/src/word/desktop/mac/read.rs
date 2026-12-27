@@ -73,7 +73,10 @@ impl Bound {
         if !title.is_empty() && s.shown(b"pnam", &w)? != title {
             return Err(Problem::Changed);
         }
-        if !path.is_empty() && bound.file != path && hfs(path).as_ref() != Some(&bound.file) {
+        if !path.is_empty()
+            && !same_spelling(&bound.file, path)
+            && !hfs(path).is_some_and(|name| same_spelling(&bound.file, &name))
+        {
             return Err(Problem::NoDocument);
         }
         if bound.file.is_empty() || bound.file != s.shown(b"1501", &bound.doc()?)? {
@@ -144,6 +147,13 @@ fn revisions(s: &Sender, r: &Desc) -> Result<Vec<Revision>> {
     (1..=n).map(|i| revision(s, r, i)).collect()
 }
 
+fn preference(name: String, value: impl FnOnce() -> Result<String>) -> Result<Option<(String, String)>> {
+    if !name.starts_with(crate::word::document::PREF) {
+        return Ok(None);
+    }
+    Ok(Some((name, value()?)))
+}
+
 fn survey(s: &Sender, b: &Bound) -> Result<Survey> {
     let d = b.doc()?;
     let mut facts = Survey {
@@ -175,10 +185,14 @@ fn survey(s: &Sender, b: &Bound) -> Result<Survey> {
         }
     }
     let n = s.count(PROPERTIES, &d)?;
-    facts.properties = s.many(n as usize, |s, i| {
-        let p = item(PROPERTIES, i as i32 + 1, &b.doc()?)?;
-        Ok((s.shown(b"pnam", &p)?, s.shown(b"DPVu", &p)?))
-    })?;
+    facts.properties = s
+        .many(n as usize, |s, i| {
+            let p = item(PROPERTIES, i as i32 + 1, &b.doc()?)?;
+            preference(s.shown(b"pnam", &p)?, || s.shown(b"DPVu", &p))
+        })?
+        .into_iter()
+        .flatten()
+        .collect();
     Ok(facts)
 }
 
@@ -384,6 +398,29 @@ impl Word {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_spelling_keeps_case_and_accents_but_accepts_both_unicode_forms() {
+        assert!(same_spelling("Disk:Café.docx", "Disk:Cafe\u{301}.docx"));
+        assert!(!same_spelling("Disk:Café.docx", "Disk:Cafe.docx"));
+        assert!(!same_spelling("Disk:Café.docx", "Disk:café.docx"));
+    }
+
+    #[test]
+    fn unrelated_document_properties_need_no_text_value() {
+        assert_eq!(
+            preference("Template date".into(), || panic!("unrelated property read")),
+            Ok(None)
+        );
+        assert_eq!(
+            preference("ZOTERO_PREF_1".into(), || Err(Problem::Changed)),
+            Err(Problem::Changed)
+        );
+        assert_eq!(
+            preference("ZOTERO_PREF_2".into(), || Ok("style".into())),
+            Ok(Some(("ZOTERO_PREF_2".into(), "style".into())))
+        );
+    }
 
     #[test]
     fn only_an_unchanged_survey_keeps_the_field_rows() {
