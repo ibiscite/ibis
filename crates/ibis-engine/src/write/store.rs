@@ -233,8 +233,11 @@ impl Proposals {
         // which temporary name the atomic replacement will consume.
         let pending = if let Some((path, id)) = undo {
             let number = backup_number(path).ok_or(WriteProblem::BackupFailed)?;
-            let stamp = Fingerprint::of_bytes(before);
-            let marked = path.with_file_name(format!("undo-{id}-{}.ibis-backup-{number}", stamp.as_str()));
+            let stage = undo_stage(target, &id);
+            let text = std::str::from_utf8(after).map_err(|_| WriteProblem::Invalid)?;
+            let stamp = super::bib::created(&stage, &stage, text).ok();
+            let stamp = stamp.as_ref().map_or("unknown", Fingerprint::as_str);
+            let marked = path.with_file_name(format!("undo-{id}-{stamp}.ibis-backup-{number}"));
             sync_directory(&target.path);
             fs::rename(path, &marked).map_err(|_| {
                 let _ = fs::remove_file(&backup);
@@ -306,23 +309,40 @@ impl Proposals {
                 .and_then(|name| name.strip_prefix("undo-"))
                 .and_then(|name| name.split_once(".ibis-backup-"))
                 .and_then(|(note, _)| note.split_once('-'))
-                .filter(|(id, stamp)| valid_id(id) && stamp.len() == 64 && stamp.bytes().all(|b| b.is_ascii_hexdigit()))
+                .filter(|(id, stamp)| {
+                    valid_id(id)
+                        && (*stamp == "unknown" || stamp.len() == 64 && stamp.bytes().all(|b| b.is_ascii_hexdigit()))
+                })
                 .ok_or(WriteProblem::BackupFailed)?;
             let stage = undo_stage(target, id);
-            if stage.try_exists().map_err(|_| WriteProblem::BackupFailed)?
-                && super::bib::read(&stage)? == super::bib::read(&path)?
-                && Fingerprint::of_bytes(super::bib::read(&target.path)?.as_bytes()).as_str() == stamp
-            {
-                if original.try_exists().map_err(|_| WriteProblem::BackupFailed)? {
-                    return Err(WriteProblem::BackupFailed.into());
+            match fs::symlink_metadata(&stage) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                    fs::remove_file(&path).map_err(|_| WriteProblem::BackupFailed)?;
+                    let _ = fs::remove_file(super::files::kept(&original));
+                    sync_directory(&path);
+                    continue;
                 }
-                fs::rename(&path, &original).map_err(|_| WriteProblem::BackupFailed)?;
-                ready.push((number, original));
-            } else {
-                fs::remove_file(&path).map_err(|_| WriteProblem::BackupFailed)?;
-                let _ = fs::remove_file(super::files::kept(&original));
+                Err(_) => return Err(WriteProblem::BackupFailed.into()),
+                Ok(metadata) if !metadata.is_file() => continue,
+                Ok(_) => {}
             }
+            // An intact stage proves Undo never published. Restore only the
+            // backup name. The receipt still has to match the current text.
+            let text = super::bib::read(&stage)?;
+            if text != super::bib::read(&path)?
+                || stamp != "unknown" && super::bib::created(&stage, &stage, &text)?.as_str() != stamp
+            {
+                continue;
+            }
+            if original.try_exists().map_err(|_| WriteProblem::BackupFailed)? {
+                return Err(WriteProblem::BackupFailed.into());
+            }
+            fs::rename(&path, &original).map_err(|_| WriteProblem::BackupFailed)?;
             sync_directory(&path);
+            ready.push((number, original));
+            if stamp != "unknown" {
+                super::bib::discard_stage(&stage, stamp);
+            }
         }
         Ok(ready)
     }
