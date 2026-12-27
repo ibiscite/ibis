@@ -200,9 +200,12 @@ async function inspect({ attachment, pdf_page, quote }) {
   $("context").hidden = false;
   const status = $("status"), page = $("page");
   status.textContent = "Reading page…";
+  const args = { attachment, first_page: pdf_page, last_page: pdf_page };
+  // Expanding PDF ligatures can put the returned quote over the input limit.
+  if (quote.trim() && Array.from(quote).length <= 1024) args.quote = quote;
   let result;
   try {
-    result = await send("tools/call", { name: "read", arguments: { attachment, first_page: pdf_page, last_page: pdf_page } });
+    result = await send("tools/call", { name: "read", arguments: args });
   } catch {
     if (mine === asked) status.textContent = "This app could not load the page. Ask in the chat instead.";
     return;
@@ -218,17 +221,20 @@ async function inspect({ attachment, pdf_page, quote }) {
   } else if (typeof part.text !== "string" || !part.text.trim()) {
     notes.push("No readable text on this page.");
   } else {
-    // next can also point to the following page, even for a complete read.
-    if (part.cut || data.next?.first_page === pdf_page) notes.push("Only part of this page is shown.");
-    const text = part.text, at = text.indexOf(quote);
+    // Only the engine can confirm uniqueness. Its offsets count Unicode scalars.
+    const partial = part.cut || (data.next != null && (data.next.first_page !== pdf_page + 1 || data.next.offset != null));
+    const { start, end } = (args.quote && data.quote_range) || {};
+    const chars = Array.from(part.text);
     page.hidden = false;
-    if (at < 0 || at !== text.lastIndexOf(quote)) {
-      notes.push(at < 0 ? "No exact match in the displayed text." : "These words appear more than once in this text.");
-      page.textContent = text;
+    if (partial || !Number.isSafeInteger(start) || !Number.isSafeInteger(end)
+        || start < 0 || end <= start || end > chars.length) {
+      notes.push(partial ? "Only part of this page is shown."
+        : "Ibis could not confirm a single match. The words may appear more than once.");
+      page.textContent = part.text;
     } else {
       const mark = document.createElement("mark");
-      mark.textContent = quote;
-      page.replaceChildren(text.slice(0, at), mark, text.slice(at + quote.length));
+      mark.textContent = chars.slice(start, end).join("");
+      page.replaceChildren(chars.slice(0, start).join(""), mark, chars.slice(end).join(""));
       page.scrollTop = mark.offsetTop - page.clientHeight / 3;
     }
   }

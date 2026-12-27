@@ -227,6 +227,22 @@ impl PageWords {
         Self::new(text).folded
     }
 
+    /// A verified quotation must keep its wording and identify one passage.
+    /// Restart one character after the first start: matches() skips overlaps.
+    pub fn unique_quote(&self, quote: &str) -> Option<PageMatch> {
+        let query = Self::query(quote);
+        let hit = self.matches(&query).next()?;
+        if hit.quote != quote
+            || self
+                .matches_starting_in(&query, hit.chars.start + 1..usize::MAX)
+                .next()
+                .is_some()
+        {
+            return None;
+        }
+        Some(hit)
+    }
+
     pub(super) fn source(&self, bytes: Range<usize>) -> Range<usize> {
         let at = |n| self.origins.partition_point(|&(b, _)| (b as usize) < n);
         self.origins[at(bytes.start)].1 as usize..self.origins[at(bytes.end) - 1].1 as usize + 1

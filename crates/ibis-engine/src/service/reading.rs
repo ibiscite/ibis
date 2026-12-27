@@ -149,6 +149,29 @@ pub struct ReadResult {
     pub next: Option<ReadNext>,
 }
 
+impl ReadResult {
+    /// Half-open Unicode scalar range in the physical lines returned by this read.
+    /// Neither chunk of a split page can establish uniqueness on its own.
+    pub fn quote_range(&self, request: &ReadRequest, quote: &str) -> Option<std::ops::Range<usize>> {
+        let [page] = self.pages.as_slice() else { return None };
+        let number = request.first_page?;
+        if !self.pages_known
+            || self.attachment != request.attachment
+            || request.last_page != Some(number)
+            || request.offset.unwrap_or(0) != 0
+            || page.pdf_page != Some(number)
+            || page.cut
+            || self
+                .next
+                .as_ref()
+                .is_some_and(|next| next.offset.is_some() || next.first_page != number.checked_add(1))
+        {
+            return None;
+        }
+        Some(PageWords::new(&page.text).unique_quote(quote)?.chars)
+    }
+}
+
 /// One page's text, or the text read when pages are not known.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PageText {

@@ -11,7 +11,9 @@ function host() {
   const messages = [];
   const parent = { postMessage: message => messages.push(structuredClone(message)) };
   const element = tag => ({
-    tag, children: [], options: [], textContent: "",
+    tag, children: [], options: [],
+    get textContent() { return this.children.map(node => node.textContent ?? node).join(""); },
+    set textContent(text) { this.replaceChildren(text); },
     click() { this.onclick(); },
     addEventListener(name, handler) { this["on" + name] = handler; },
     setAttribute(name, value) { this[name] = value; },
@@ -19,7 +21,7 @@ function host() {
     replaceChildren(...nodes) { this.children = nodes; },
   });
   const nodes = Object.fromEntries([...html.matchAll(/<(\w+) [^>]*id="(\w+)"[^>]*>/g)]
-    .map(([markup, tag, id]) => [id, { ...element(tag), hidden: markup.includes(" hidden") }]));
+    .map(([markup, tag, id]) => [id, Object.assign(element(tag), { hidden: markup.includes(" hidden") })]));
   const window = { ...element(), parent };
   runInNewContext(html.split("<script>")[1].split("</script>")[0], {
     window, document: { getElementById: id => nodes[id], createElement: element,
@@ -49,9 +51,13 @@ test("the quote stands alone until the user requests its physical page", async (
   assert.equal(messages.length, 1); // initialize only
   nodes.inspect.click();
   assert.deepEqual(messages.at(-1).params, { name: "read",
-    arguments: { attachment: "file-a", first_page: 8, last_page: 8 } });
-  await reply(messages.at(-1), read("At low tide <img>", { next: { first_page: 9 } }));
+    arguments: { attachment: "file-a", first_page: 8, last_page: 8, quote: "low tide" } });
+  await reply(messages.at(-1), read("🌊 At low\ntide <img>", {
+    quote_range: { start: 5, end: 13 }, next: { first_page: 9 },
+  }));
+  assert.equal(nodes.page.children[0], "🌊 At ");
   assert.equal(nodes.page.children[1].tag, "mark");
+  assert.equal(nodes.page.children[1].textContent, "low\ntide");
   assert.equal(nodes.page.children[2], " <img>");
   assert.doesNotMatch(nodes.status.textContent, /part/i);
   assert.match(nodes.location.textContent, /Printed page unknown/);
@@ -59,32 +65,60 @@ test("the quote stands alone until the user requests its physical page", async (
   assert.equal(messages.length, 2);
 });
 
-test("show interruptions, source warnings and ambiguity without picking an occurrence", async () => {
+test("show source warnings and ambiguity without picking an occurrence", async () => {
   const { nodes, messages, show, reply } = host();
   show({ ...quote, text: "“low tide” (Bay, p. iv)", notice: "Citing page iv as supplied." });
   assert.match(nodes.words.textContent, /p\. iv/);
   nodes.inspect.click();
-  const result = read("low tide, low tide", { next: { first_page: 8, offset: 18 },
+  const result = read("low tide, low\ntide", {
     source_health: { status: "findings", findings: [{ code: "source-warnings", count: 2 }] } });
   await reply(messages.at(-1), { ...result, content: [{ text: "Warning: Check the scan." }] });
-  assert.match(nodes.status.textContent, /part/i);
   assert.match(nodes.status.textContent, /more than once/i);
   assert.match(nodes.status.textContent, /Check the scan/);
   assert.match(nodes.status.textContent, /library/i);
   assert.match(nodes.location.textContent, /as supplied/);
-  assert.equal(nodes.page.textContent, "low tide, low tide");
+  assert.deepEqual(nodes.page.children, ["low tide, low\ntide"]);
+});
+
+test("never infer a highlight from literal text or use a partial page or invalid range", async () => {
+  const { nodes, messages, show, reply } = host();
+  const text = "low tide";
+  const quote_range = { start: 0, end: 8 };
+  for (const extra of [
+    {}, { quote_range: { start: -1, end: 8 } }, { quote_range: { start: 1, end: 1 } },
+    { quote_range: { start: 0, end: 9 } }, { quote_range: { start: 0, end: 7.5 } },
+    { quote_range, pages: [{ pdf_page: 8, cut: true, text }] },
+    { quote_range, next: { first_page: 8, offset: 8 } },
+    { quote_range, next: { offset: 8 } },
+  ]) {
+    show(quote);
+    nodes.inspect.click();
+    await reply(messages.at(-1), read(text, extra));
+    assert.deepEqual(nodes.page.children, [text]);
+    if (extra.pages || extra.next) assert.match(nodes.status.textContent, /part/i);
+  }
+});
+
+test("a quote expanded beyond the input limit still lets the user read the page", async () => {
+  const { nodes, messages, show, reply } = host();
+  const text = "ffi".repeat(350);
+  show({ ...quote, quote: text });
+  nodes.inspect.click();
+  assert.equal(messages.at(-1).params.arguments.quote, undefined);
+  await reply(messages.at(-1), read(text));
+  assert.deepEqual(nodes.page.children, [text]);
 });
 
 test("reject unverified pages and report refusals, including after reopening", async () => {
   const { nodes, messages, show, reply } = host();
   show(quote);
   nodes.inspect.click();
-  await reply(messages.at(-1), read("", { pages: [{ pdf_page: 8, cut: true, text: "low\ntide" }] }));
-  assert.match(nodes.status.textContent, /part/i);
-  assert.match(nodes.status.textContent, /no exact match/i);
+  await reply(messages.at(-1), read("low tide", { quote_range: { start: 0, end: 8 } }));
+  assert.equal(nodes.page.children[1].tag, "mark");
   nodes.inspect.click();
-  for (const result of [read("wrong", { attachment: "other" }), read("wrong", { pages_known: false }),
-    read("", { pages: [{ pdf_page: 9, text: "wrong" }] }), read("  "), read("", { pages: [] }),
+  const proof = { quote_range: { start: 0, end: 8 } };
+  for (const result of [read("low tide", { ...proof, attachment: "other" }), read("low tide", { ...proof, pages_known: false }),
+    read("", { ...proof, pages: [{ pdf_page: 9, text: "low tide" }] }), read("  "), read("", { pages: [] }),
     { isError: true, content: [{ text: "File access revoked." }] }]) {
     nodes.inspect.click();
     await reply(messages.at(-1), result);

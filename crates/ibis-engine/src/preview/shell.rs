@@ -1864,19 +1864,11 @@ fn before(page: u32, words: &[PreviewRect]) -> PreviewPlace {
 
 pub(super) fn quote_hit(page: u32, text: &PageText, quote: &str, require_unique: bool) -> Option<PreviewHit> {
     let words = PageWords::new(&text.text);
-    let query = PageWords::query(quote);
-    let hit = words.matches(&query).next()?;
-    // Ordinary jumps take the first match. Evidence must identify a single passage.
-    // Restart after the first character, since matches() skips overlapping occurrences.
-    if require_unique
-        && (hit.quote != quote
-            || words
-                .matches_starting_in(&query, hit.chars.start + 1..usize::MAX)
-                .next()
-                .is_some())
-    {
-        return None;
-    }
+    let hit = if require_unique {
+        words.unique_quote(quote)?
+    } else {
+        words.matches(&PageWords::query(quote)).next()?
+    };
     let rects = text_rects(text, hit.chars.start, hit.chars.end);
     rects.first()?;
     Some(PreviewHit {
