@@ -438,12 +438,11 @@ fn copy_beside(file: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
         .into_owned();
     for number in 1..1000 {
         let copy = file.with_file_name(format!("{stem} (changed {number}).bib"));
-        // Skip occupied names, including read-only files and dangling links.
-        // create still has to win the name if another writer arrives now.
+        // Avoid writing another full copy for each occupied name.
         if copy.symlink_metadata().is_ok() {
             continue;
         }
-        match AtomicFile::new(&copy, bytes).and_then(AtomicFile::create) {
+        match AtomicFile::create_backup(&copy, bytes) {
             Ok(()) => return Ok(copy),
             Err(failure) if failure.kind() == ErrorKind::AlreadyExists => continue,
             Err(failure) => return Err(failure),
@@ -625,6 +624,28 @@ mod tests {
         assert_eq!(copy, theirs);
         let done = outcome(&file).unwrap();
         assert_eq!((done.references, done.error), (2, None));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_long_backup_name_needs_no_room_for_a_temporary_suffix() {
+        let folder = crate::test_support::scratch().unwrap();
+        let stem = "a".repeat(235);
+        let file = folder.path().join(format!("{stem}.bib"));
+        let theirs = format!("{}% keep this note\n", crate::service::bibfile::BIB_MARKER);
+        std::fs::write(&file, &theirs).unwrap();
+        let copy = copy_beside(&file, theirs.as_bytes()).unwrap();
+        assert_eq!(copy, folder.path().join(format!("{stem} (changed 1).bib")));
+        place_with_copy(
+            &mut Destination::read(&file).unwrap(),
+            &folder.path().join("settings.json"),
+            b"new",
+            &copy,
+            &Fingerprint::of_bytes(theirs.as_bytes()),
+        )
+        .unwrap();
+        assert_eq!(std::fs::read_to_string(file).unwrap(), "new");
+        assert_eq!(std::fs::read_to_string(copy).unwrap(), theirs);
     }
 
     #[test]

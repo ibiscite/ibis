@@ -35,7 +35,18 @@ impl AtomicFile {
     /// existing file stages privately and keeps the target's permissions.
     pub fn shared(path: &Path) -> io::Result<Self> {
         permissions(path)?;
-        let ordinary = probe(path, false)?;
+        Self::sibling(path, Some(probe(path, false)?))
+    }
+
+    /// Save a private backup without replacing an occupied name. The backup
+    /// name may already fill the filesystem's limit, so stage at a short name.
+    pub fn create_backup(path: &Path, bytes: &[u8]) -> io::Result<()> {
+        let mut staged = Self::sibling(path, None)?;
+        staged.file.write_all(bytes)?;
+        staged.create()
+    }
+
+    fn sibling(path: &Path, ordinary: Option<Permissions>) -> io::Result<Self> {
         let (temporary, file) = numbered(path, ".ibis-export", create_private)?;
         let temporary = Temporary {
             path: temporary,
@@ -43,7 +54,7 @@ impl AtomicFile {
         };
         Ok(Self {
             file,
-            ordinary: Some(ordinary),
+            ordinary,
             temporary,
             path: path.to_path_buf(),
         })
@@ -516,6 +527,11 @@ mod tests {
                 .create_with(refused, |_, _| Err(io::ErrorKind::PermissionDenied.into()))
         };
         create(b"invented")?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(path.metadata()?.permissions().mode() & 0o077, 0);
+        }
         let failure = create(b"other").err();
         assert_eq!(failure.map(|error| error.kind()), Some(io::ErrorKind::AlreadyExists));
         assert_eq!(fs::read(&path)?, b"invented");
