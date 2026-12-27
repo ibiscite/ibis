@@ -78,7 +78,7 @@ class Builds(unittest.TestCase):
             return 2 * build_turn.GIB - 1
 
         with mock.patch.multiple(build_turn, available=low_memory, MEMORY_WAIT=0), contextlib.redirect_stderr(io.StringIO()):
-            with self.assertRaisesRegex(SystemExit, "less than 2 GiB"), build_turn.turn():
+            with self.assertRaisesRegex(SystemExit, "less than 2 GiB"), build_turn.keep_target(), build_turn.turn():
                 self.fail("started without enough memory")
         self.assertFalse(self.needed(self.target))
 
@@ -104,7 +104,7 @@ class Builds(unittest.TestCase):
         crash = """import os, build_turn
 build_turn.available = lambda: 8 * build_turn.GIB
 build_turn.TURN_WAIT = 0
-with build_turn.turn():
+with build_turn.keep_target(), build_turn.turn():
     os._exit(17)
 """
         def attempt():
@@ -118,8 +118,21 @@ with build_turn.turn():
         crashed = attempt()
         self.assertEqual(crashed.returncode, 17, crashed.stderr)
         self.assertFalse(self.needed(self.target))
-        with build_turn.turn():
+        with build_turn.keep_target(), build_turn.turn():
             self.assertTrue(self.needed(self.target))
+
+    def test_sweep_spares_running_tests_while_the_next_build_can_start(self):
+        def finish(command, env=None):
+            if env is None:
+                with (build_turn.QUEUE / "turn.lock").open("a") as lock:
+                    self.assertTrue(build_turn.take(lock))
+                self.assertTrue(self.needed(self.target))
+                raise TimeoutError
+            return 0
+
+        with self.assertRaises(TimeoutError):
+            build_turn.run(["cargo", "nextest", "run"], finish)
+        self.assertFalse(self.needed(self.target))
 
     def test_only_local_compilation_takes_the_turn(self):
         fixes, steps, _ = verify.plan(["Cargo.lock", "scripts/gen.mjs"], "linux", quick=True)
@@ -128,8 +141,8 @@ with build_turn.turn():
         calls = []
 
         def finish(command, **options):
-            held = any(build_turn.QUEUE.glob("target-*"))
-            self.assertEqual(held, "IBIS_BUILD_TURN" in options.get("env", {}))
+            held = "IBIS_BUILD_TURN" in options.get("env", {})
+            self.assertEqual(any(build_turn.QUEUE.glob("target-*")), build_turn.local())
             calls.append((command, held))
             return 0
 
@@ -163,7 +176,7 @@ with build_turn.turn():
                 calls = []
 
                 def finish(words, env=None):
-                    held = any(build_turn.QUEUE.glob("target-*"))
+                    held = env is not None and "IBIS_BUILD_TURN" in env
                     calls.append((words, held))
                     return 0 if held else 13
 
