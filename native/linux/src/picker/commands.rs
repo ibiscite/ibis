@@ -47,6 +47,9 @@ impl Picker {
         let Some(item) = self.row_id(row) else {
             return;
         };
+        if !self.row_menus.borrow().iter().any(|menu| menu.items.contains(&item)) {
+            return;
+        }
         if self.row_menu_target.borrow().as_ref() != Some(&item) {
             self.enqueue(Input::Edit(PickerIntent::Highlight { item: item.clone() }));
         }
@@ -118,10 +121,15 @@ impl Picker {
                     self,
                     move |_, _| {
                         if picker.current_menu_target(&item, revision) {
-                            picker.enqueue(Input::Edit(PickerIntent::RowAction {
+                            let intent = PickerIntent::RowAction {
                                 item: item.clone(),
                                 action,
-                            }));
+                            };
+                            if Presses::copies(action) {
+                                picker.enqueue(Input::Press(picker.begin_press(), intent));
+                            } else {
+                                picker.enqueue(Input::Edit(intent));
+                            }
                         }
                     }
                 ));
@@ -178,7 +186,12 @@ impl Picker {
 
     /// The one executor for what a reply asks: run a command, copy what a row command
     /// made, or open its PDF or Zotero item.
-    pub(super) fn perform_effect(self: &Rc<Self>, effect: PickerEffect) {
+    pub(super) fn perform_effect(self: &Rc<Self>, effect: PickerEffect, press: Option<Press>) {
+        let can_copy = || {
+            press.is_some_and(|press| {
+                self.owns_focus() && self.presses.current(press, Some(self.clipboard_changes.get()))
+            })
+        };
         let copying = matches!(effect, PickerEffect::CopyCitation { .. } | PickerEffect::Copy { .. });
         let done = match effect {
             PickerEffect::Run { action } => {
@@ -195,11 +208,16 @@ impl Picker {
             }
             PickerEffect::CopyCitation { content } => {
                 let data = citation_content(&content.text, content.html.as_deref(), content.rtf.as_deref());
-                self.search.clipboard().set_content(Some(&data)).is_ok()
+                if !can_copy() {
+                    return;
+                }
+                self.publish_copy(&data)
             }
             PickerEffect::Copy { text } => {
-                self.search.clipboard().set_text(&text);
-                true
+                if !can_copy() {
+                    return;
+                }
+                self.publish_copy(&gdk::ContentProvider::for_value(&text.to_value()))
             }
             PickerEffect::Open { uri, page } => open_link(&uri, page),
             // The file manager selects the file, through the portal when sandboxed.
@@ -364,6 +382,7 @@ impl Picker {
             // Choosing the file again grants access through the document portal.
             AllowFileAccess => self.open_file_chooser(self.library_file.borrow().as_deref()),
             LocateLibrary => self.open_chooser(true),
+            SuggestClipboard => self.clipboard_tool.emit_clicked(),
             SearchFromScreen => self.search_from_screen(),
             OpenSource => self.open_source(self.library_file.borrow().as_deref()),
             Reload => self.enqueue(Input::Reload),
@@ -422,7 +441,8 @@ impl Picker {
                 if text.is_empty() {
                     let _ = self.search.activate_action("app.add-reference", None);
                 } else {
-                    self.enqueue(Input::Edit(PickerIntent::LookupText { text }));
+                    let sends = self.lookup_sends.borrow().clone();
+                    self.enqueue(Input::Edit(PickerIntent::AddReference { text, sends }));
                 }
             }
             Actions => self.toggle_commands(false),

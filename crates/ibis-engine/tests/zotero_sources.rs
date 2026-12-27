@@ -664,7 +664,14 @@ mod picker {
             picker.act(PickerIntent::Dismiss);
             assert!(picker.open(false).0);
             // The highlights are read beside the picker.
-            while picker.search("brass crossing").is_empty() {
+            // Words of its PDF can find the paper sooner, so wait for the highlight itself.
+            let mut highlighted = || {
+                let query = "brass crossing".into();
+                let found = picker.act(PickerIntent::Type { query });
+                let mut reasons = found.screen.references().flat_map(|row| &row.match_reasons);
+                reasons.any(|reason| reason.starts_with("Highlight"))
+            };
+            while !highlighted() {
                 assert!(
                     started.elapsed() < Duration::from_secs(5),
                     "highlights never became searchable"
@@ -1255,13 +1262,7 @@ mod picker {
         /// The titles a search shows.
         pub fn search(&mut self, query: &str) -> Vec<String> {
             let state = self.act(PickerIntent::Type { query: query.into() });
-            state
-                .screen
-                .sections
-                .iter()
-                .flat_map(|section| &section.rows)
-                .map(|row| row.title.clone())
-                .collect()
+            state.screen.references().map(|row| row.title.clone()).collect()
         }
 
         /// What the Library window shows: when it asks again, whether its rows
@@ -1629,7 +1630,7 @@ fn a_stalled_or_refusing_zotero_never_delays_or_empties_the_opening() {
         picker.inner.finish_check();
         // Moving acts on the rows shown; the next search finds what the check found.
         let moved = picker.act(PickerIntent::Move { step: 1, shown: None });
-        assert!(moved.screen.sections.iter().all(|section| section.rows.is_empty()));
+        assert!(moved.screen.references().next().is_none());
         assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
 
         // A check that finds nothing new leaves the opening's citation deliverable.
@@ -1686,12 +1687,7 @@ fn a_check_never_changes_the_rows_a_turn_acts_on() {
         shared.server.gone.store(true, Ordering::SeqCst);
         let (_, reopened) = picker.open(true);
         picker.inner.finish_check();
-        let shown: Vec<_> = reopened
-            .screen
-            .sections
-            .iter()
-            .flat_map(|section| &section.rows)
-            .collect();
+        let shown: Vec<_> = reopened.screen.references().collect();
         assert_eq!(shown.first().map(|row| row.title.as_str()), Some("Invented atlas"));
         // Neither a refused search nor Add takes up what the check found:
         // Add cites the highlighted row the shell showed.
@@ -1706,7 +1702,7 @@ fn a_check_never_changes_the_rows_a_turn_acts_on() {
             Ok(ibis_engine::picker::connection::Turned::Reply(Err(_)))
         ));
         let kept = picker.kept();
-        let rows = kept.screen.sections.iter().flat_map(|section| &section.rows);
+        let rows = kept.screen.references();
         assert_eq!(
             rows.map(|row| &row.id).collect::<Vec<_>>(),
             [&shown[0].id],

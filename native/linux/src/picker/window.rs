@@ -26,7 +26,7 @@ impl Picker {
         // Search drives keyboard selection, so Tab skips the whole results subtree.
         let scrolled = gtk::ScrolledWindow::builder()
             .child(&results)
-            .min_content_height(layout_tokens::PICKER_ROW as i32)
+            .min_content_height(layout_tokens::PICKER_ROW_MEDIUM as i32)
             .focusable(false)
             .propagate_natural_height(true)
             .hscrollbar_policy(gtk::PolicyType::Never)
@@ -65,7 +65,11 @@ impl Picker {
         chevron.set_accessible_role(gtk::AccessibleRole::Presentation);
         let shelf = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_GROUP);
         shelf.append(&quote);
-        shelf.append(&preview);
+        let citation = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
+        let left_out = gtk::Label::builder().wrap(true).xalign(0.0).visible(false).build();
+        citation.append(&preview);
+        citation.append(&left_out);
+        shelf.append(&citation);
         shelf.append(&reference_count);
         shelf.append(&chevron);
         let details_button = gtk::Button::builder()
@@ -260,7 +264,7 @@ impl Picker {
             .hscrollbar_policy(gtk::PolicyType::Never)
             .width_request(280)
             // Three rows leave room for a notice above the footer.
-            .min_content_height(3 * layout_tokens::PICKER_ROW as i32)
+            .min_content_height(3 * layout_tokens::PICKER_ROW_MEDIUM as i32)
             .visible(false)
             .build();
         let separator = gtk::Separator::new(gtk::Orientation::Vertical);
@@ -291,6 +295,8 @@ impl Picker {
             .margin_top(design::GAP_TIGHT)
             .margin_bottom(design::GAP_TIGHT)
             .build();
+        let notice_icon = gtk::Image::builder().visible(false).css_classes(["dim-label"]).build();
+        notice_line.append(&notice_icon);
         notice_line.append(&status);
         status
             .bind_property("visible", &notice_line, "visible")
@@ -310,6 +316,15 @@ impl Picker {
         use ibis_engine::picker::layout::{PICKER_FOOTER, PickerFooterBand};
         let shelf_home = gtk::Box::new(gtk::Orientation::Vertical, 0);
         shelf_home.append(&details_button);
+        let lookup_line = gtk::Label::builder()
+            .wrap(true)
+            .wrap_mode(pango::WrapMode::WordChar)
+            .xalign(0.0)
+            .margin_start(design::GAP_GROUP)
+            .margin_end(design::GAP_GROUP)
+            .visible(false)
+            .build();
+        shelf_home.append(&lookup_line);
         content.append(&scopes);
         content.append(&filters);
         content.append(&suggestion.row);
@@ -463,7 +478,11 @@ impl Picker {
             suggestion,
             results,
             preview,
+            left_out,
+            lookup_line,
+            lookup_sends: RefCell::default(),
             reference_count,
+            notice_icon,
             notice_fix,
             places,
             notice_dismiss,
@@ -573,9 +592,8 @@ impl Picker {
             online_result: RefCell::new(None),
             reviewing_addition: Cell::new(false),
             accept_row_input: Cell::new(false),
-            pressed: Cell::default(),
+            presses: Presses::default(),
             clipboard_changes: Rc::default(),
-            clipboard_at_press: Cell::default(),
             input_revision: Cell::default(),
             closed: Cell::new(false),
             row_actions: RefCell::default(),
@@ -642,8 +660,29 @@ impl Picker {
                     .section_heads
                     .borrow()
                     .iter()
-                    .find(|(index, ..)| Some(*index) == usize::try_from(row.index()).ok())
-                    .map(|(_, kind, title)| section_header(*kind, title.as_deref(), picker.palette.borrow().is_some()));
+                    .find(|head| Some(head.index) == usize::try_from(row.index()).ok())
+                    .map(|head| {
+                        let label = section_header(head.kind, head.title.as_deref(), picker.palette.borrow().is_some());
+                        let Some((query, word)) = head.word.clone() else {
+                            return label.upcast::<gtk::Widget>();
+                        };
+                        let line = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_GROUP);
+                        label.set_hexpand(true);
+                        label.set_ellipsize(pango::EllipsizeMode::End);
+                        line.append(&label);
+                        line.append(&gtk::Label::new(head.more.as_deref()));
+                        let button = gtk::Button::builder().child(&line).css_classes(["flat"]).build();
+                        let search = picker.search.clone();
+                        button.connect_clicked(move |_| {
+                            if search.text().as_str() != query.as_str() {
+                                return;
+                            }
+                            search.set_text(&word);
+                            search.grab_focus_without_selecting();
+                            search.set_position(-1);
+                        });
+                        button.upcast()
+                    });
                 row.set_header(heading.as_ref());
             }
         ));
@@ -720,6 +759,7 @@ impl Picker {
             let Some(picker) = picker.upgrade() else { return };
             picker.applying_query.set(true);
             if open {
+                picker.cancel_delivery();
                 picker.close_details();
                 picker.close_peek();
                 picker.details_button.set_visible(false);
@@ -938,7 +978,7 @@ impl Picker {
         self.copy.connect_clicked(glib::clone!(
             #[weak(rename_to = picker)]
             self,
-            move |_| picker.press(None, DeliveryVariant::Primary, false)
+            move |_| picker.press(None, DeliveryVariant::Primary, picker.lookup_line.is_visible())
         ));
         if let Some(view) = self.results.adjustment() {
             view.connect_value_changed(glib::clone!(
@@ -990,7 +1030,7 @@ impl Picker {
                 move |_, _, y| {
                     let item = if row_only {
                         let row = picker.results.row_at_y(y as i32)?;
-                        Some(picker.row_id(&row)?)
+                        Some(picker.row_id(&row).filter(|id| !picker.is_command(id))?)
                     } else {
                         None
                     };
@@ -1070,7 +1110,7 @@ impl Picker {
                 self,
                 move |_, preedit| {
                     if !preedit.is_empty() && !picker.composing.get() {
-                        picker.cancel_return();
+                        picker.advance_input();
                     }
                     picker.composing.set(!preedit.is_empty());
                 }
@@ -1309,21 +1349,27 @@ impl Picker {
             .set_icon_from_icon_name(gtk::EntryIconPosition::Primary, icon.filter(|_| !self.format.is_open()));
     }
 
-    pub(super) fn stays_on_click_away(&self, picker: &adw::ApplicationWindow) -> bool {
+    pub(super) fn owns_focus(&self) -> bool {
+        gtk::Window::list_toplevels()
+            .iter()
+            .filter_map(|widget| widget.downcast_ref::<gtk::Window>())
+            .any(|window| window.is_visible() && window.is_active())
+    }
+
+    pub(super) fn stays_on_click_away(&self) -> bool {
         self.stay_rules.borrow().iter().any(|rule| match rule {
             PickerStayRule::KeepOpen => self.keep_open.get(),
             PickerStayRule::ReviewingAddition => self.reviewing_addition.get(),
             PickerStayRule::ReadingScreen => self.reading_screen.get(),
             PickerStayRule::ChooserOpen => self.outside.get() > 0,
-            // Adwaita can present a dialog in its own transient window.
-            // Wayland deactivates the picker before the modal gets focus.
+            // A transient dialog may still be waiting for focus on Wayland.
             PickerStayRule::OwnWindowActive => gtk::Window::list_toplevels()
                 .iter()
                 .filter_map(|widget| widget.downcast_ref::<gtk::Window>())
                 .any(|window| {
                     window.is_visible()
-                        && (window.is_active()
-                            || (window.is_modal() && window.transient_for().as_ref() == Some(picker.upcast_ref())))
+                        && window.is_modal()
+                        && window.transient_for() == self.search.root().and_downcast::<gtk::Window>()
                 }),
         })
     }
@@ -1388,6 +1434,11 @@ impl Picker {
         // GTK's default size includes the decorations. A different size is a manual resize.
         let size = window.default_size();
         if resize
+            && !self
+                .rows
+                .borrow()
+                .iter()
+                .any(|row| row.command == Some(PickerActionId::LookupOnline))
             && size == self.automatic_size.get()
             && let Some((_, preset)) = self.frame.get()
         {

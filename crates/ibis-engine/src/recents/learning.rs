@@ -54,7 +54,7 @@ pub(crate) fn record(settings: &Path, context: Context<'_>, items: &[ItemRef]) -
     if items.is_empty() || !enabled(settings) {
         return Ok(());
     }
-    let path = settings.with_file_name("recents.json");
+    let path = super::file(settings);
     let _writer = crate::settings::writer_lock(settings).map_err(io::Error::other)?;
     if !enabled(settings) {
         return Ok(());
@@ -83,7 +83,7 @@ pub(crate) fn record(settings: &Path, context: Context<'_>, items: &[ItemRef]) -
 }
 
 pub(crate) fn clear(settings: &Path) -> io::Result<()> {
-    let path = settings.with_file_name("recents.json");
+    let path = super::file(settings);
     let _writer = crate::settings::writer_lock(settings).map_err(io::Error::other)?;
     if let Some(mut history) = SavedHistory::read(&path)
         && !history.search.is_empty()
@@ -118,8 +118,8 @@ pub(crate) fn affinities(
     snapshot: &Snapshot,
     cited: &[String],
 ) -> Option<Affinities> {
-    let path = settings.with_file_name("recents.json");
-    if (!path.is_file() && cited.is_empty()) || !enabled(settings) {
+    let path = super::file(settings);
+    if (cited.is_empty() && !path.symlink_metadata().is_ok_and(|meta| meta.is_file())) || !enabled(settings) {
         return None;
     }
     let mut scores = Affinities::new();

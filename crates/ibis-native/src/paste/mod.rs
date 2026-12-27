@@ -336,6 +336,17 @@ impl LastTarget {
         write_ticket(&self.0, &self.1, attempt, write)
     }
 
+    /// A system with a change count must prove publication even for a plain copy.
+    pub fn write_counted(
+        &self,
+        attempt: Option<CopyAttempt>,
+        write: impl FnOnce() -> Result<Option<i64>, String>,
+    ) -> Result<u32, String> {
+        self.write_copy(attempt, || {
+            write()?.map(Some).ok_or_else(|| "The clipboard changed.".to_owned())
+        })
+    }
+
     /// Take the ticket of the write `token` named, once. A stale delivery
     /// leaves a newer write's ticket alone.
     pub fn take_ticket(&self, token: Option<u32>) -> Option<DeliveryTicket> {

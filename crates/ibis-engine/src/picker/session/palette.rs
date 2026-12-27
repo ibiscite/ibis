@@ -30,6 +30,11 @@ impl PickerSession {
             if self.reference_target().map(|row| &row.id) != selected.as_ref() {
                 return Ok(self.state(engine));
             }
+            // Commands covered the disclosure at the press.
+            if action == Action::AddReference && crate::online::shows_first(&self.query) {
+                self.lookup_text(engine, self.query.clone(), true, None)?;
+                return Ok(self.state(engine));
+            }
         } else {
             // The words named the command, so they are done.
             self.query.clear();
@@ -118,7 +123,12 @@ impl PickerSession {
 
     /// The commands whose name was typed, for below the papers. One is marked only
     /// when the person moved to it or no paper fits.
-    pub(super) fn commands_below(&mut self, screen: &PickerScreen, language: Language) -> Option<PickerSection> {
+    pub(super) fn commands_below(
+        &mut self,
+        screen: &mut PickerScreen,
+        language: Language,
+        lookup: Option<String>,
+    ) -> Option<PickerSection> {
         let found = self.found.as_ref();
         let listens = self.choices.commands_in_search
             && self.opening.ready()
@@ -129,24 +139,43 @@ impl PickerSession {
             && !self.online.waits()
             && found.is_none_or(|found| found.hidden.is_none())
             && filter_tokens(&self.query).next().is_none();
-        let actions = if listens {
+        let mut actions = if listens {
             named(screen, &self.query, !self.added.is_empty(), language)
         } else {
             Vec::new()
         };
-        let rows = self.list_commands(&actions, &Links::default(), None);
+        let lookup = lookup.filter(|_| actions.is_empty());
+        if lookup.is_some() {
+            let action = |id| screen.actions.iter().find(|action| action.id == id && action.enabled);
+            actions.push(action(PickerActionId::LookupOnline)?);
+            if self.rows().next().is_none() {
+                actions.extend(action(PickerActionId::AddReference));
+            }
+        }
+        let mut rows = self.list_commands(&actions, &Links::default(), None);
+        if lookup.is_some()
+            && let Some(row) = rows.first_mut()
+        {
+            row.title = catalogue::say(language, "picker-look-for", &[("query", self.query.trim())]);
+        }
         self.palette_highlight = self
             .palette_highlight
             .take()
             .filter(|id| self.palette_rows.contains(id))
             .or_else(|| {
                 let first = self.palette_rows.first()?;
-                self.rows().next().is_none().then(|| first.clone())
+                (self.rows().next().is_none() || lookup.is_some() && self.highlight.is_none()).then(|| first.clone())
             });
+        let heading = lookup.is_none();
+        if self.palette_highlight.as_ref() == self.palette_rows.first() {
+            screen.lookup_line = lookup;
+        }
         (!rows.is_empty()).then(|| PickerSection {
-            heading: true,
+            word: None,
+            more: None,
+            heading,
             kind: PickerSectionKind::Best,
-            title: Some(crate::catalogue::say(language, "palette-actions-title", &[])),
+            title: heading.then(|| crate::catalogue::say(language, "palette-actions-title", &[])),
             rows,
         })
     }
@@ -158,12 +187,13 @@ impl PickerSession {
             section.rows.retain(|row| self.visible_result(&row.id));
         }
         sections.retain(|section| !section.rows.is_empty());
-        // A lone list of matches needs no heading; any other list has one.
-        let several = sections.len() > 1;
+        if self.offers_cited() {
+            return vec![self.cited_section()];
+        }
+        // Every list of references stands under a heading, so the first row keeps its place from the
+        // recent references to the matches.
         for section in &mut sections {
-            section.heading = section.title.is_some()
-                || several
-                || !matches!(section.kind, PickerSectionKind::Best | PickerSectionKind::Closest);
+            section.heading = true;
         }
         sections
     }
@@ -222,6 +252,17 @@ impl Links {
             page: page.and_then(|page| pdf(Some(page))),
             zotero,
         }
+    }
+
+    /// Share only a public DOI or the work’s own web address.
+    pub(crate) fn share(record: &ibis_core::contract::Record) -> Option<String> {
+        let ids = ibis_core::identifier::of_record(record);
+        ["doi", "url"].into_iter().find_map(|kind| {
+            ids.iter()
+                .find(|id| id.kind == kind)?
+                .public_link()
+                .filter(|url| crate::actions::home::web_link(url))
+        })
     }
 
     /// The page on the web a reference names.
@@ -431,6 +472,8 @@ pub(super) fn sections(
 ) -> Vec<PickerSection> {
     if !input.trim().is_empty() {
         return vec![PickerSection {
+            word: None,
+            more: None,
             heading: false,
             kind: PickerSectionKind::Best,
             title: None,
@@ -443,6 +486,8 @@ pub(super) fn sections(
         match sections.last_mut() {
             Some(section) if section.title == title => section.rows.push(row),
             _ => sections.push(PickerSection {
+                word: None,
+                more: None,
                 heading: false,
                 kind: PickerSectionKind::Best,
                 title,
@@ -468,9 +513,12 @@ pub(super) fn row(action: &PickerAction) -> PickerRow {
             .map(|key| crate::keys::Binding::from(key).to_string())
     });
     PickerRow {
+        marks: Vec::new(),
+        line_parts: Vec::new(),
         id: command_id(action.id),
         cite: Fingerprint::of_bytes(b"picker actions"),
         title: action.label.clone(),
+        citation: None,
         authors: Vec::new(),
         first_author: None,
         author_count: 0,
@@ -484,6 +532,8 @@ pub(super) fn row(action: &PickerAction) -> PickerRow {
         full_byline: details.clone().unwrap_or_default(),
         bylines: details.into_iter().collect(),
         match_reasons: Vec::new(),
+        sentence: None,
+        about: None,
         command: Some(action.id),
         flag: None,
     }

@@ -28,7 +28,7 @@ enum PreviewCanvasZoom: Equatable {
     case scale(CGFloat)
 
     static func fit(viewport: CGFloat, page: CGFloat, margin: CGFloat) -> CGFloat {
-        viewport / (page + 2 * margin)
+        min(viewport - 2 * margin, CGFloat(LayoutTokens.readerPageMax)) / page
     }
 
     func stepped(by factor: CGFloat, fit: CGFloat) -> Self {
@@ -106,10 +106,11 @@ struct PreviewCanvas: NSViewRepresentable {
     let loadTile: @MainActor (PreviewCanvasTileRequest) async throws -> CGImage
     let loadText: @MainActor (Int) async throws -> [PreviewCanvasLine]
     let onPlace: (PreviewCanvasPoint) -> Void
-    let onSelection: (PreviewCanvasDrag?) -> Void
+    let onSelectionStart: (UUID) -> Void
+    let onSelection: (PreviewCanvasDrag?, UUID?) -> Void
     var onFit: (CGFloat) -> Void = { _ in }
     var onZoom: (PreviewCanvasZoom) -> Void = { _ in }
-    var register: (NSView) -> Void = { _ in }
+    var register: (PreviewDocumentView) -> Void = { _ in }
     var menu: () -> NSMenu? = { nil }
 
     func makeNSView(context: Context) -> NSScrollView {
@@ -316,8 +317,8 @@ private final class PreviewPaperView: NSView {
     }
 }
 
-private final class PreviewDocumentView: NSView {
-    private let margin: CGFloat = 16
+final class PreviewDocumentView: NSView {
+    private let margin = CGFloat(LayoutTokens.readerPageMargin)
     private let tileSide = PreviewCanvasTileRequest.side
     private var model: PreviewCanvas?
     private var pages: [Int: PreviewCanvasPage] = [:]
@@ -345,10 +346,13 @@ private final class PreviewDocumentView: NSView {
     private var viewportWidth: CGFloat = 0
     private var estimate = CGSize(width: 612, height: 792)
     private var widestPage: CGFloat = 612
-    private var start: PreviewCanvasPoint?
-    private var regionEnd: PreviewCanvasPoint?
-    private var dragMode: PreviewCanvasDrag.Mode = .text
-    private var dragEvent = false
+    private struct Tracking {
+        let id = UUID()
+        let start: PreviewCanvasPoint
+        let mode: PreviewCanvasDrag.Mode
+        var end: PreviewCanvasPoint?
+    }
+    private var tracking: Tracking?
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -378,6 +382,7 @@ private final class PreviewDocumentView: NSView {
     }
 
     func stop() {
+        cancelSelection()
         pageTask?.cancel()
         textTask?.cancel()
         tileTask?.cancel()
@@ -429,7 +434,7 @@ private final class PreviewDocumentView: NSView {
     private func rebuild() {
         guard let model else { return }
         let scale = enclosingScrollView?.magnification ?? 1
-        let width = max(widestPage + margin * 2, viewportWidth / scale)
+        let width = max(widestPage + 2 * margin / scale, viewportWidth / scale)
         var y = margin
         frames = (0..<max(0, model.pageCount)).map { index in
             let size = pages[index + 1]?.size ?? estimate
@@ -509,7 +514,7 @@ private final class PreviewDocumentView: NSView {
                           lines: lines, action: model.selectLabel) { [weak self] rect in
                 let from = PreviewCanvasPoint(page: page, point: CGPoint(x: rect.minX, y: rect.midY))
                 let to = PreviewCanvasPoint(page: page, point: CGPoint(x: rect.maxX, y: rect.midY))
-                self?.model?.onSelection(PreviewCanvasDrag(from: from, to: to, mode: .text))
+                self?.select(PreviewCanvasDrag(from: from, to: to, mode: .text), gesture: nil)
             }
             view.showFailure(failedPages.contains(page) ? model.drawFailure : "")
             let transient = regionRects(page: page)
@@ -660,10 +665,14 @@ private final class PreviewDocumentView: NSView {
         }
     }
 
-    private func updatePlace() {
-        guard let place = currentPlace, place != lastPlace else { return }
+    private func updatePlace(immediately: Bool = false) {
+        guard let place = currentPlace, immediately || place != lastPlace else { return }
         lastPlace = place
         placeTask?.cancel()
+        if immediately {
+            model?.onPlace(place)
+            return
+        }
         placeTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(180))
             guard !Task.isCancelled, let self else { return }
@@ -681,9 +690,9 @@ private final class PreviewDocumentView: NSView {
         paper.keys.sorted().compactMap { paper[$0] }
     }
 
-    private func location(_ event: NSEvent, withinPaper: Bool) -> PreviewCanvasPoint? {
+    private func location(_ event: NSEvent, withinPaper: Bool, on fixedPage: Int? = nil) -> PreviewCanvasPoint? {
         let location = convert(event.locationInWindow, from: nil)
-        guard let page = page(at: location.y) else { return nil }
+        guard let page = fixedPage ?? page(at: location.y), frames.indices.contains(page - 1) else { return nil }
         let frame = frames[page - 1]
         guard !withinPaper || frame.contains(location) else { return nil }
         return PreviewCanvasPoint(page: page, point: CGPoint(
@@ -692,50 +701,77 @@ private final class PreviewDocumentView: NSView {
         ))
     }
 
+    func stopTracking() {
+        guard tracking != nil else { return }
+        tracking = nil
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: window)
+        scheduleRefresh()
+    }
+
+    @objc private func cancelSelection(_ notification: Notification? = nil) {
+        guard let tracking else { return }
+        stopTracking()
+        model?.onSelection(nil, tracking.id)
+    }
+
+    override func cancelOperation(_ sender: Any?) { cancelSelection() }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow !== window { cancelSelection() }
+        super.viewWillMove(toWindow: newWindow)
+    }
+
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
-        start = location(event, withinPaper: true)
-        regionEnd = nil
-        dragEvent = false
-        dragMode = event.modifierFlags.contains(.option) ? .region
+        stopTracking()
+        guard let start = location(event, withinPaper: true) else {
+            model?.onSelection(nil, nil)
+            return
+        }
+        let mode: PreviewCanvasDrag.Mode = event.modifierFlags.contains(.option) ? .region
             : event.clickCount == 2 ? .word : event.clickCount > 2 ? .line : .text
-        model?.onSelection(nil)
+        let drag = Tracking(start: start, mode: mode)
+        tracking = drag
+        NotificationCenter.default.addObserver(self, selector: #selector(cancelSelection(_:)),
+            name: NSWindow.didResignKeyNotification, object: window)
+        model?.onSelectionStart(drag.id)
+    }
+
+    private func endpoint(_ event: NSEvent, for drag: Tracking) -> PreviewCanvasPoint? {
+        location(event, withinPaper: false, on: drag.mode == .region ? drag.start.page : nil)
+    }
+
+    private func select(_ drag: PreviewCanvasDrag, gesture: UUID?) {
+        stopTracking()
+        // A delayed scroll from before mouse-up must not count as leaving the passage.
+        if enclosingScrollView != nil { updatePlace(immediately: true) }
+        model?.onSelection(drag, gesture)
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard start != nil else { return }
+        guard let drag = tracking else { return }
         autoscroll(with: event)
-        dragEvent = true
-        if dragMode == .region {
-            regionEnd = location(event, withinPaper: false)
-            scheduleRefresh()
-        }
+        tracking?.end = endpoint(event, for: drag)
+        if drag.mode == .region { scheduleRefresh() }
     }
 
     override func mouseUp(with event: NSEvent) {
-        defer {
-            start = nil
-            regionEnd = nil
-            scheduleRefresh()
+        guard let drag = tracking else { return }
+        let clicked = drag.mode == .word || drag.mode == .line
+        guard let end = endpoint(event, for: drag), clicked || (drag.end != nil && drag.start != end) else {
+            cancelSelection()
+            return
         }
-        guard let start, let end = location(event, withinPaper: false) else { return }
-        let clicked = dragMode == .word || dragMode == .line
-        guard clicked || (dragEvent && start != end) else { return }
-        model?.onSelection(PreviewCanvasDrag(from: start, to: end, mode: dragMode))
+        select(PreviewCanvasDrag(from: drag.start, to: end, mode: drag.mode), gesture: drag.id)
     }
 
     override func menu(for event: NSEvent) -> NSMenu? { model?.menu() }
 
     private func regionRects(page: Int) -> [CGRect] {
-        guard let start, let end = regionEnd, page >= min(start.page, end.page),
-              page <= max(start.page, end.page) else { return [] }
-        let (first, last) = start.page <= end.page ? (start, end) : (end, start)
-        let frame = frames[page - 1]
-        let left = min(first.point.x, last.point.x)
-        let right = max(first.point.x, last.point.x)
-        let top = page == first.page ? first.point.y : 0
-        let bottom = page == last.page ? last.point.y : frame.height
-        return [CGRect(x: left, y: min(top, bottom), width: right - left, height: abs(bottom - top))]
+        guard let tracking, tracking.mode == .region, page == tracking.start.page,
+              let end = tracking.end?.point else { return [] }
+        let start = tracking.start.point
+        return [CGRect(x: start.x, y: start.y, width: end.x - start.x, height: end.y - start.y).standardized]
     }
 
     override func keyDown(with event: NSEvent) {

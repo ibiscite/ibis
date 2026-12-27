@@ -35,8 +35,8 @@ static CHOICE: Mutex<(u64, Result<Option<AppPaste>, CopyReason>)> = Mutex::new((
 /// The delivery begun before the engine's grant: its request token and, when
 /// it was begun for the capture still in front of the picker, its attempt.
 static PENDING: Mutex<Option<Pending>> = Mutex::new(None);
-/// The clipboard mark when the person last pressed Return, for the next request.
-static PRESSED: Mutex<Option<windows::ClipboardMark>> = Mutex::new(None);
+/// Only the matching press can use this clipboard mark.
+static PRESSED: Mutex<Option<(u64, windows::ClipboardMark)>> = Mutex::new(None);
 /// What the person had copied before a paste, until it is theirs again.
 static BACK: GiveBack = GiveBack::new();
 
@@ -55,8 +55,8 @@ fn choice_for(generation: u64) -> Result<Option<AppPaste>, CopyReason> {
     }
 }
 
-/// Whether the engine still holds the delivery's grant; the picker answers
-/// from its engine connection. Called on the paste's own thread.
+/// Whether the picker still authorizes the operation. Called synchronously on
+/// the UI thread for writes and on the paste worker for key injection.
 pub type IbisPeerOpen = extern "C" fn(context: usize) -> bool;
 
 #[derive(Default)]
@@ -220,11 +220,13 @@ pub extern "C" fn ibis_native_capture_choice(generation: u64, choice: u32) {
 
 /// The person pressed Return, or a button that delivers. What they copy from
 /// here on is theirs: the citation, however late, never replaces it.
-// SAFETY: This unique symbol only reads clipboard metadata.
+// SAFETY: This unique symbol records the owner and reads clipboard metadata.
 #[unsafe(no_mangle)]
-pub extern "C" fn ibis_native_pressed() {
+pub extern "C" fn ibis_native_pressed(picker: usize, press: u64) {
+    // Editor and tray copies can precede the first foreground capture.
+    PICKER.store(picker, Ordering::Release);
     if let Ok(mut pressed) = PRESSED.lock() {
-        *pressed = Some(windows::ClipboardMark::pressed());
+        *pressed = Some((press, windows::ClipboardMark::pressed()));
     }
 }
 
@@ -234,7 +236,7 @@ pub extern "C" fn ibis_native_pressed() {
 /// `ibis_native_write` takes, or 0. A capture other than the latest only copies.
 // SAFETY: This unique symbol returns a value token, never a native pointer.
 #[unsafe(no_mangle)]
-pub extern "C" fn ibis_native_begin(generation: u64) -> u32 {
+pub extern "C" fn ibis_native_begin(generation: u64, press: u64) -> u32 {
     let Ok(request) = ibis_native::paste::next_token() else {
         return 0;
     };
@@ -242,11 +244,14 @@ pub extern "C" fn ibis_native_begin(generation: u64) -> u32 {
     let attempt = current.then(|| TARGET.begin_copy(|| GENERATION.load(Ordering::Acquire), |_| choice_for(generation)));
     match PENDING.lock() {
         Ok(mut pending) => {
-            let Ok(mut pressed) = PRESSED.lock() else { return 0 };
+            let Ok(mut mark) = PRESSED.lock() else { return 0 };
+            let Some((_, pressed)) = mark.take_if(|(id, _)| *id == press) else {
+                return 0;
+            };
             *pending = Some(Pending {
                 request,
                 reader: windows::ReaderWait::default(),
-                pressed: pressed.take().unwrap_or_else(windows::ClipboardMark::pressed),
+                pressed,
                 attempt,
             });
             request
@@ -264,7 +269,8 @@ pub extern "C" fn ibis_native_begin(generation: u64) -> u32 {
 ///
 /// # Safety
 ///
-/// Each non-null buffer is readable for its length for the call.
+/// Each non-null buffer is readable for its length for the call. The callback
+/// stays live for the call and must not reenter clipboard code.
 // SAFETY: This symbol is unique. The caller keeps each buffer readable for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ibis_native_write(
@@ -274,6 +280,7 @@ pub unsafe extern "C" fn ibis_native_write(
     rtf: IbisUtf8,
     paste: bool,
     give_back: bool,
+    authorized: Option<IbisPeerOpen>,
 ) -> u32 {
     let Ok(mut pending) = PENDING.lock() else { return 0 };
     let Some(current) = pending.as_mut().filter(|p| p.request == request) else {
@@ -308,15 +315,25 @@ pub unsafe extern "C" fn ibis_native_write(
     let transient = attempt.is_some();
     let (mut saved, mut written) = (None, None);
     let receipt = TARGET
-        .write_copy(attempt, || {
-            (written, saved) = writing.write(content, transient, pressed, give_back)?;
+        .write_counted(attempt, || {
+            (written, saved) = writing.write(content, transient, pressed, give_back, || {
+                authorized.is_some_and(|check| check(0))
+            })?;
             Ok(written.as_ref().and_then(windows::ClipboardMark::ticket))
         })
         .unwrap_or(0);
-    if let Some(written) = written {
+    if receipt != 0
+        && let Some(written) = written
+    {
         BACK.wrote(receipt, written, saved);
     }
     receipt
+}
+
+// SAFETY: This unique symbol only checks the clipboard mark for this receipt.
+#[unsafe(no_mangle)]
+pub extern "C" fn ibis_native_copy_current(receipt: u32) -> bool {
+    BACK.current(receipt)
 }
 
 /// The opening shortcut came while the picker is open: 1 when it stands behind
@@ -522,7 +539,8 @@ mod tests {
         assert_eq!(choice_for(first), Err(CopyReason::PasteUnavailable));
 
         // A delivery begun for the first capture keeps no attempt.
-        let request = ibis_native_begin(first);
+        ibis_native_pressed(0, 41);
+        let request = ibis_native_begin(first, 41);
         assert_ne!(request, 0);
         assert!(
             PENDING
@@ -531,7 +549,12 @@ mod tests {
                 .as_ref()
                 .is_some_and(|pending| pending.attempt.is_none())
         );
-        let request = ibis_native_begin(second);
+        // A late Return cannot borrow the next copy's clipboard mark.
+        ibis_native_pressed(0, 43);
+        assert_eq!(ibis_native_begin(second, 41), 0);
+        let request = ibis_native_begin(second, 43);
+        assert_ne!(request, 0);
+        assert_eq!(ibis_native_begin(second, 43), 0);
         assert!(
             PENDING
                 .lock()
@@ -543,7 +566,7 @@ mod tests {
         // Without a picker window nothing is written, and the request is spent.
         PICKER.store(0, Ordering::Release);
         assert_eq!(
-            unsafe { ibis_native_write(request, text("(Vale, 2024)"), none(), none(), true, true) },
+            unsafe { ibis_native_write(request, text("(Vale, 2024)"), none(), none(), true, true, None) },
             0
         );
         assert!(PENDING.lock().unwrap().is_none());
@@ -557,6 +580,7 @@ mod tests {
                     none(),
                     true,
                     true,
+                    None,
                 )
             },
             0

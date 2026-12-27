@@ -18,7 +18,7 @@ use super::{Drafts, PdfPlaces, PickerDraft, PickerPractice, PickerResume, Picker
 use crate::citations::SessionId;
 use crate::diagnostics::{self, Problems};
 use crate::method::{ShellMethod, ShellRow, shell_methods};
-use crate::recents::{List, RecentGroup, SessionReferences};
+use crate::recents::{Cited, List, RecentGroup, SessionReferences};
 use crate::settings::{self, Owner};
 use crate::{Cancellation, Engine, PreparedFileReload};
 use delivering::Delivered;
@@ -117,6 +117,7 @@ pub struct Connection<'a> {
     target: Option<AppId>,
     target_identity: Option<String>,
     history_document: Option<PickerHistoryDocument>,
+    _history_files: Option<watches::Files>,
     site: Option<AppId>,
     session: PickerSession,
     pending: Option<(Instant, Delivered)>,
@@ -164,6 +165,8 @@ pub struct Connection<'a> {
     editor: Option<editors::Request>,
     editor_listener: Option<Attached>,
     last_delivery: Option<delivery::Granted>,
+    /// A copy can be replaced while its confirmation travels back to the picker.
+    confirming_copy: Option<(DeliveryId, PickerResume)>,
     ai_files: Option<watches::Files>,
     ai_dirty: Arc<AtomicBool>,
     library_files: Option<watches::Files>,
@@ -206,6 +209,7 @@ impl<'a> Connection<'a> {
             target: None,
             target_identity: None,
             history_document: None,
+            _history_files: None,
             site: None,
             session: PickerSession::default(),
             pending: None,
@@ -229,6 +233,7 @@ impl<'a> Connection<'a> {
             editor: None,
             editor_listener: None,
             last_delivery: None,
+            confirming_copy: None,
             ai_files: None,
             ai_dirty: Arc::default(),
             library_files: None,
@@ -260,6 +265,7 @@ impl<'a> Connection<'a> {
             return Default::default();
         }
         let _speaking = crate::catalogue::speak(self.language);
+        self.check_history();
         let mut events = Vec::new();
         if let Some(mut state) = self.session.search_late(&self.engine) {
             self.session
@@ -340,10 +346,7 @@ impl<'a> Connection<'a> {
         ) -> Result<ibis_core::contract::preview::PreviewReply, EngineError>,
     ) -> Result<ibis_core::contract::preview::PreviewReply, EngineError> {
         use ibis_core::contract::preview::{PreviewEffect, PreviewReply};
-        let places = self
-            .history()
-            .enabled(&self.settings)
-            .then(|| PdfPlaces::beside(&self.settings));
+        let places = self.check_history().then(|| PdfPlaces::beside(&self.settings));
         let saved = settings.then(|| self.owner().view());
         let chosen = saved.as_ref().and_then(|s| s.cites().ok());
         let library = chosen.and_then(|s| s.chosen().cloned());
@@ -391,14 +394,13 @@ impl<'a> Connection<'a> {
         refusal(self.language, error)
     }
 
-    /// Answer one turn. A held delivery calls `grant` with its grant, which
-    /// sends it and returns the shell's word that its native write ended.
+    /// A direct send asks permission before the final native grant.
     pub fn answer(
         &mut self,
         method: ShellMethod,
         params: &Value,
         until: Instant,
-        grant: impl FnOnce(&PickerDeliverResult) -> io::Result<DeliveryAck>,
+        grant: impl FnMut(&PickerDeliverResult) -> io::Result<DeliveryAck>,
     ) -> io::Result<Turned> {
         // Every word in this turn is in the shell's language, whatever the
         // process's: Settings, notices and refusals included.
@@ -412,11 +414,11 @@ impl<'a> Connection<'a> {
         {
             return Ok(Turned::Reply(Err(self.refusal(ErrorCode::Usage.into()))));
         }
-        let places = self
-            .history()
-            .enabled(&self.settings)
-            .then(|| PdfPlaces::beside(&self.settings));
+        let places = self.check_history().then(|| PdfPlaces::beside(&self.settings));
         self.session.set_pdf_places(places);
+        if !matches!(method, ShellMethod::DeliveryReceipt) {
+            self.confirming_copy = None;
+        }
         // A refusal is kept for diagnostics once, where it is made.
         let mut noted = false;
         #[deny(unreachable_patterns)]
@@ -446,6 +448,15 @@ impl<'a> Connection<'a> {
                     owner.updates.listen(&owner, &changes);
                     owner.additions.listen(&changes, self.language);
                 }
+                let wake = self.services.wake_changes.clone();
+                let history = self.history();
+                if let Some(mut files) = watches::Files::libraries(move || {
+                    history.dirty.store(true, Ordering::Release);
+                    wake();
+                }) {
+                    files.bind([crate::recents::file(&self.settings)], false);
+                    self._history_files = Some(files);
+                }
                 self.session.wake = Some(self.services.wake_changes.clone());
                 self.preview.subscribe(self.services.wake_changes.clone());
                 self.changes = Some(changes.clone());
@@ -464,6 +475,18 @@ impl<'a> Connection<'a> {
                 )
             }),
             ShellMethod::DeliveryReceipt => answer::<shell_methods::DeliveryReceipt>(params, |mut request| {
+                // Only the very next turn can take back this exact copy. Never repeat the write.
+                if self.last_delivery.is_none()
+                    && request.effect == delivery::CLIPBOARD_CHANGED
+                    && request.word.is_none()
+                    && let Some((_, resume)) = self.confirming_copy.take_if(|(id, _)| *id == request.delivery)
+                {
+                    self.session.resume_citation(&self.engine, resume);
+                    self.keep();
+                    let mut receipt = delivery::clipboard_changed(self.language);
+                    self.session.set_receipt(&mut receipt);
+                    return Ok(receipt);
+                }
                 let grant = self.last_delivery.as_ref().ok_or(ErrorCode::BadInput)?;
                 grant.validate(&mut request)?;
                 let delivery::Granted { id, expected, .. } = grant;
@@ -478,7 +501,7 @@ impl<'a> Connection<'a> {
                     let ack = if let Some((_, mut delivered)) = self.pending.take() {
                         let owed = delivered.owed.take();
                         match request.effect {
-                            DeliveryEffect::WriteFailed {} => {
+                            DeliveryEffect::Stopped {} | DeliveryEffect::WriteFailed {} => {
                                 if let Some(owed) = owed {
                                     owed.failed();
                                 }
@@ -505,6 +528,9 @@ impl<'a> Connection<'a> {
                     }
                 }
                 let grant = self.last_delivery.take().ok_or(ErrorCode::BadInput)?;
+                if !matches!(request.effect, DeliveryEffect::Copied { .. }) {
+                    self.confirming_copy = None;
+                }
                 let mut receipt = grant.finish(request, &self.owner().view().settings.portable);
                 self.session.set_receipt(&mut receipt);
                 Ok(receipt)
@@ -609,6 +635,7 @@ impl<'a> Connection<'a> {
                 }
                 Ok(reply)
             }),
+            ShellMethod::Place => answer::<shell_methods::Place>(params, |request| Ok(super::layout::place(&request))),
             ShellMethod::Drag => {
                 answer::<shell_methods::Drag>(params, |request| self.session.drag(&self.engine, request))
             }
@@ -756,6 +783,7 @@ impl<'a> Connection<'a> {
                 if clear_history {
                     history.forget().map_err(|_| ErrorCode::SourceUnavailable)?;
                 }
+                self.check_history();
                 if checked.is_some() {
                     self.checked = checked;
                 }
@@ -919,10 +947,16 @@ impl<'a> Connection<'a> {
                 self.home.browse.shown = history.shown.clone();
                 self.home.browse.last = history.last.clone();
                 self.home.picked = history.picked.clone();
+                self.home.owner = Some(self.owner());
                 self.home.checked_documents = history.checked_documents.clone();
                 self.home.cited = history.enabled(&self.settings).then(|| history.refs.clone());
                 self.home
                     .start(request, self.services.engine, self.settings.clone(), changes.clone())
+            }),
+            ShellMethod::HomeSaveShare => answer::<shell_methods::HomeSaveShare>(params, |request| {
+                Ok(self
+                    .home
+                    .save_share(request, &self.engine, self.services.engine, &self.settings, until))
             }),
             ShellMethod::HomeCancel => {
                 answer::<shell_methods::HomeCancel>(params, |request| self.home.cancel(request.id))
@@ -933,6 +967,15 @@ impl<'a> Connection<'a> {
             && !noted
         {
             self.services.problems.note(method.as_str(), *error);
+            if matches!(method, ShellMethod::SettingsChange | ShellMethod::SettingsImport) {
+                let enabled = self.check_history();
+                if self.history().refs.lock().forget_failed {
+                    return Ok(Turned::Reply(Err(ShellError {
+                        text: crate::recents::clear_failure(!enabled),
+                        ..self.refusal(*error)
+                    })));
+                }
+            }
         }
         self.keep_bib();
         Ok(Turned::Reply(result.map_err(|error| self.refusal(error))))
@@ -947,6 +990,18 @@ impl<'a> Connection<'a> {
         request: ibis_core::contract::settings::SettingsReadRequest,
     ) -> Result<ibis_core::contract::settings::SettingsResult, EngineError> {
         let mut saved = settings::native::read_settings(request, &self.owner(), self.opened().as_ref())?;
+        if let Some(sheet) = &mut saved.library_sources
+            && let Ok((_, health)) = self.engine.snapshot_with_health()
+            && health.entries_to_check() > 0
+        {
+            if !sheet.hint.is_empty() {
+                sheet.hint.push('\n');
+            }
+            sheet.hint.push_str(&crate::health::entries_to_check(
+                self.language,
+                health.entries_to_check(),
+            ));
+        }
         saved.recent_copies = self.history().recent_copies(&self.settings);
         saved.editor_endpoint = self.editors.status();
         Ok(saved)
@@ -1179,15 +1234,16 @@ impl<'a> Connection<'a> {
         if fresh {
             if let Ok((_, prior)) = owner.change(|saved| {
                 let show_tips = saved.portable.show_tips();
+                let commands = saved.portable.commands_in_search();
                 let memory = &mut saved.device.picker_notices;
                 memory.openings = memory.openings.saturating_add(1).min(4);
                 if show_tips {
-                    memory.choose_daily_tip(super::session::today(std::time::SystemTime::now()), |tip| {
-                        cfg!(target_os = "macos")
-                            || !matches!(
-                                tip,
-                                NoticePrompt::DragTip | NoticePrompt::VerifyTip | NoticePrompt::DetailsTip
-                            )
+                    memory.choose_daily_tip(super::session::today(SystemTime::now()), |tip| match tip {
+                        NoticePrompt::CommandsTip => commands,
+                        NoticePrompt::DragTip | NoticePrompt::VerifyTip | NoticePrompt::DetailsTip => {
+                            cfg!(target_os = "macos")
+                        }
+                        _ => true,
                     });
                 }
                 let prior = memory.clone();

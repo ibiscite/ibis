@@ -1234,7 +1234,7 @@ impl Engine {
             .and_then(|store| write(&store, path, before, &after, create, alongside, cancel));
         match written {
             Ok(undo) => {
-                change.undo = Some(undo);
+                change.undo = undo;
                 Ok(BibResult::Applied(change))
             }
             Err(error) => Ok(refused(error)),
@@ -1301,7 +1301,7 @@ fn write(
     create: bool,
     alongside: Alongside<'_>,
     cancel: &Cancellation,
-) -> Result<Fingerprint, WriteError> {
+) -> Result<Option<Fingerprint>, WriteError> {
     // Before the lock: reading many PDFs must not hold up another save.
     let renamed = match &alongside {
         Alongside::Renamed(renamed) => files::noted(path, renamed.to_vec(), cancel)?,
@@ -1314,7 +1314,13 @@ fn write(
         let staged =
             ibis_os::atomic_file::AtomicFile::new(path, after.as_bytes()).map_err(|_| WriteProblem::NotWritten)?;
         let known = |object: &Path| {
-            bib::created(path, object, after).map_err(|_| std::io::Error::from(std::io::ErrorKind::NotFound))
+            // A Windows drive without file IDs can still save, but cannot prove
+            // which file Undo would delete.
+            let undo = bib::created(path, object, after).ok();
+            if undo.is_none() && !cfg!(windows) {
+                return Err(std::io::ErrorKind::NotFound.into());
+            }
+            Ok(undo)
         };
         return Ok(staged.create_known(known).map_err(|_| WriteProblem::NotWritten)?);
     }
@@ -1337,6 +1343,7 @@ fn write(
             })
         }
     }
+    .map(Some)
 }
 
 #[cfg(test)]
@@ -1801,6 +1808,7 @@ mod tests {
             .map(|(pair, alongside)| {
                 write(&store, &path, &pair[0], &pair[1], false, alongside, &cancel)
                     .unwrap_or_else(|error| panic!("{error:?}"))
+                    .expect("a replacement has a backup")
             })
             .collect();
         for (at, undo) in undos.iter().enumerate().rev() {
@@ -2116,6 +2124,28 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&to).unwrap(), written);
         std::fs::remove_file(&to).unwrap();
         std::fs::rename(original, &to).unwrap();
+        // Exercise a changed creation time even when NTFS tunnelling is off.
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::FileTimesExt;
+            let writer = std::fs::File::options().write(true).open(&to).unwrap();
+            assert!(matches!(
+                engine.bib(&undo, &cancel),
+                Ok(BibResult::Refused {
+                    refusal: WriteProblem::Changed,
+                    ..
+                })
+            ));
+            assert_eq!(std::fs::read_to_string(&to).unwrap(), written);
+            drop(writer);
+            let times = std::fs::FileTimes::new().set_created(std::time::UNIX_EPOCH);
+            std::fs::File::options()
+                .write(true)
+                .open(&to)
+                .unwrap()
+                .set_times(times)
+                .unwrap();
+        }
         assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone { .. })));
         assert!(!to.exists());
     }

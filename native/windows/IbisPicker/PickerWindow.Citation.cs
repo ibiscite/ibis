@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Documents;
 using Windows.UI.Text;
 
@@ -10,6 +11,7 @@ namespace IbisPicker;
 public sealed partial class PickerWindow
 {
     private CitationDetailsEditor? editor;
+    private bool showItemType;
     private PickerFormsRequest? requestedForms;
     private readonly MenuFlyout citationMenu = new();
 
@@ -34,14 +36,8 @@ public sealed partial class PickerWindow
         };
     }
 
-    private string? chosenLabel;
-
     private void ShowCitation(PickerState? state)
     {
-        int added = state?.Citation.Count(entry => entry.Added) ?? 0;
-        ReferencesBadge.Visibility = added > 1 ? Visibility.Visible : Visibility.Collapsed;
-        ReferencesLabel.Text = added > 1 ? added.ToString(System.Globalization.CultureInfo.CurrentCulture) : "";
-        chosenLabel = added > 1 ? state?.AddedLabel : null;
         ShowPreview(state);
         if (state is not null)
             ShowDetailForms(state);
@@ -57,18 +53,34 @@ public sealed partial class PickerWindow
 
     private void ShowPreview(PickerState? state)
     {
-        // While the engine formats the highlighted row's citation, the last one stays in place.
-        // A reviewed addition shows the key it will have.
+        LeftOut.Text = state?.Screen.LeftOut ?? "";
+        LeftOut.Visibility = LeftOut.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        LookupLine.Text = state?.Screen.LookupLine ?? "";
+        LookupLine.Visibility = LookupLine.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        // Citation is what Enter sends. A search hit may join the added papers,
+        // while the recent row highlighted after Add may have no part in it.
+        int count = state?.Citation.Length ?? 0;
+        bool allAdded = state is not null && count > 0 && state.Citation.All(entry => entry.Added);
+        string? label = allAdded ? state?.Screen.ChosenLabel ?? state?.AddedLabel : null;
+        if (count > 1)
+            label ??= count.ToString(System.Globalization.CultureInfo.CurrentCulture);
+        // Never pair the previous key with a new list of papers while formatting.
         var (text, display, warnings) = state?.Screen switch
         {
             { Preview: { Text.Length: > 0 } rendered } =>
                 (rendered.Text, rendered.Display, string.Join("\n", rendered.Warnings.Select(warning => warning.Text))),
-            { ShownPreview: { Text.Length: > 0 } shown } => (shown.Text, shown.Display, ""),
+            { ShownPreview: { Text.Length: > 0 } shown, PreviewPending: var pending } when pending is not true || label is null =>
+                (shown.Text, shown.Display, ""),
             _ => (null, null, ""),
         };
+        ReferencesLabel.Text = label ?? "";
+        ReferencesBadge.Visibility = label is not null && (text is not null || !allAdded)
+            ? Visibility.Visible : Visibility.Collapsed;
         // A pending or refused preview must leave the chosen references reachable in their card.
-        if (text is null && state?.Screen.ChosenLabel is { } chosenText)
+        if (text is null && state is not null && label is not null)
         {
+            string chosenText = allAdded ? label :
+                string.Join(" / ", state.Citation.Select(entry => entry.Row.Title));
             Preview.Text = chosenText;
             CitationPreviewButton.Visibility = Visibility.Visible;
             AutomationProperties.SetName(CitationPreviewButton, chosenText);
@@ -90,23 +102,41 @@ public sealed partial class PickerWindow
         ShowStatusLine();
         // The card says what it holds and, with several references, how many; the badge itself stays silent.
         string name = SettingsDeclaration.Text("token", text);
-        AutomationProperties.SetName(CitationPreviewButton, chosenLabel is { } chosen ? $"{name}, {chosen}" : name);
+        if (state.Screen.LeftOut is { } loss)
+            name += " " + loss;
+        AutomationProperties.SetName(CitationPreviewButton, label is null ? name : $"{name}, {label}");
         ToolTipService.SetToolTip(CitationPreviewButton, warnings.Length == 0 ? text : $"{text}\n{warnings}");
         AutomationProperties.SetHelpText(CitationPreviewButton, warnings);
-        ShowDisplay(Preview, display, text, singleLine: true,
-            quiet: index => index < (ulong)state.Citation.Length && !state.Citation[(int)index].Added, quietBrush: ReadsAs.Foreground);
+        ShowDisplay(Preview, display, text, singleLine: true);
+        if (state.Screen.AddPage is { } missing)
+            ShowMissingPage(missing);
     }
 
-    /// <summary>
-    /// The engine's rich runs as text, with italics, bold, small caps, underline and superscripts kept, as the
-    /// Mac draws them. Runs of a reference not yet added take the quiet brush.
-    /// </summary>
-    internal static void ShowDisplay(TextBlock target, DisplayTree display, string fallback, bool singleLine,
-        Func<ulong, bool>? quiet = null, Microsoft.UI.Xaml.Media.Brush? quietBrush = null) =>
-        ShowDisplay(target.Inlines, display, fallback, singleLine, quiet, quietBrush);
+    /// <summary>The citation with a word to press where its page will stand. The word is never delivered.</summary>
+    private void ShowMissingPage(PickerAddPage missing)
+    {
+        Preview.Inlines.Clear();
+        AppendDisplayRuns(Preview.Inlines, missing.Before, singleLine: true);
+        var word = new Hyperlink { UnderlineStyle = UnderlineStyle.Single };
+        // The preview's theme brush can change after the first citation is drawn.
+        BindingOperations.SetBinding(word, TextElement.ForegroundProperty, new Binding
+        {
+            Source = Preview,
+            Path = new PropertyPath(nameof(Preview.Foreground)),
+            Mode = BindingMode.OneWay,
+        });
+        word.Inlines.Add(new Run { Text = missing.Label });
+        AutomationProperties.SetName(word, missing.Description);
+        word.Click += (_, _) => EditDetails(missing.Target);
+        Preview.Inlines.Add(word);
+        AppendDisplayRuns(Preview.Inlines, missing.After, singleLine: true);
+    }
 
-    private static void ShowDisplay(InlineCollection inlines, DisplayTree display, string fallback, bool singleLine,
-        Func<ulong, bool>? quiet = null, Microsoft.UI.Xaml.Media.Brush? quietBrush = null)
+    /// <summary>Preserve the engine's typography, inheriting the foreground of the whole citation.</summary>
+    internal static void ShowDisplay(TextBlock target, DisplayTree display, string fallback, bool singleLine) =>
+        ShowDisplay(target.Inlines, display, fallback, singleLine);
+
+    private static void ShowDisplay(InlineCollection inlines, DisplayTree display, string fallback, bool singleLine)
     {
         inlines.Clear();
         if (!display.Nodes.Any(node => node.Content.Length > 0))
@@ -115,14 +145,10 @@ public sealed partial class PickerWindow
             return;
         }
         foreach (var node in display.Nodes)
-        {
-            bool provisional = quiet is not null && node.Item is { } index && quiet(index);
-            AppendDisplayRuns(inlines, node.Content, singleLine, provisional ? quietBrush : null);
-        }
+            AppendDisplayRuns(inlines, node.Content, singleLine);
     }
 
-    private static void AppendDisplayRuns(InlineCollection inlines, IEnumerable<DisplayRun> parts, bool singleLine,
-        Microsoft.UI.Xaml.Media.Brush? brush = null)
+    private static void AppendDisplayRuns(InlineCollection inlines, IEnumerable<DisplayRun> parts, bool singleLine)
     {
         foreach (var part in parts)
         {
@@ -132,15 +158,13 @@ public sealed partial class PickerWindow
                 if (line > 0)
                     inlines.Add(new LineBreak());
                 var run = new Run { Text = lines[line] };
-                if (brush is not null)
-                    run.Foreground = brush;
-                if (part.Bold == true)
+                if (part.Bold is true)
                     run.FontWeight = Microsoft.UI.Text.FontWeights.Bold;
-                if (part.Italic == true)
+                if (part.Italic is true)
                     run.FontStyle = FontStyle.Italic;
-                if (part.Underline == true)
+                if (part.Underline is true)
                     run.TextDecorations = TextDecorations.Underline;
-                if (part.SmallCaps == true)
+                if (part.SmallCaps is true)
                     Typography.SetCapitals(run, FontCapitals.SmallCaps);
                 if (part.Script is Script.Superscript or Script.Subscript)
                     Typography.SetVariants(run, part.Script == Script.Superscript ? FontVariants.Superscript : FontVariants.Subscript);
@@ -174,8 +198,9 @@ public sealed partial class PickerWindow
         OrderControls.Visibility = order is null ? Visibility.Collapsed : Visibility.Visible;
         if (order is not null)
         {
-            OrderStatus.Text = SettingsDeclaration.Text(order.Checked == true ? "picker-order-kept" : "picker-order-style");
-            OrderButton.Content = order.Label;
+            OrderStatus.Text = SettingsDeclaration.Text(order.Checked is true ? "picker-order-kept" : "picker-order-style");
+            OrderLabel.Text = order.Label;
+            AutomationProperties.SetName(OrderButton, order.Label);
         }
         foreach (var action in screen?.Actions ?? [])
             if (action.CitationMenu && action.Enabled)
@@ -231,7 +256,7 @@ public sealed partial class PickerWindow
             var byline = PickerResult.ReferenceByline(entry.Row, entry.Note);
             if (byline.Length > 0)
                 text.Children.Add(new TextBlock { Text = byline, Foreground = ReadsAs.Foreground,
-                    FontSize = DesignTokens.BylineText * TextFactor, TextWrapping = TextWrapping.Wrap });
+                    FontSize = CaptionText * TextFactor, TextWrapping = TextWrapping.Wrap });
             Grid.SetColumn(text, 1);
             line.Children.Add(text);
             var row = new Button
@@ -302,7 +327,7 @@ public sealed partial class PickerWindow
         var id = target.Item;
         var occurrence = target.Occurrence;
         requestedForms = null;
-        editor = new CitationDetailsEditor(entry, catalog.Locators, details =>
+        editor = new CitationDetailsEditor(entry, catalog.Locators, showItemType, details =>
         {
             SubmitAct(new PickerIntentDetails(details, target), clearSearch: occurrence is null);
         });

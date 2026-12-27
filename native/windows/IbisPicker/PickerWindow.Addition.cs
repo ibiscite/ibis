@@ -44,6 +44,7 @@ public sealed partial class PickerWindow
         reviewingAddition = true;
         try
         {
+            Resize();
             var choice = await dialog.ShowAsync();
             if (!IsCurrent(source, input) || screen?.Addition?.Review?.Confirm != review.Confirm)
                 return;
@@ -58,6 +59,8 @@ public sealed partial class PickerWindow
         finally
         {
             reviewingAddition = false;
+            if (!closing.IsCancellationRequested && AppWindow.IsVisible)
+                Resize();
             // The shortcut was pressed in another window meanwhile. Saving comes first, and a
             // refused one goes back to the review.
             if (capture != openedFor)

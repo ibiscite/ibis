@@ -81,48 +81,45 @@ internal static class NativePaste
 
     /// <summary>The person pressed Return, or a button that delivers. What they copy from here on is never
     /// replaced.</summary>
-    internal static void Pressed() => ibis_native_pressed();
+    internal static void Pressed(nint picker, ulong press) => ibis_native_pressed((nuint)picker, press);
 
     /// <summary>Before asking the engine for the citation: freeze the target of the showing the picker opened for, and
     /// start the paste's deadline. Returns the request for
     /// <see cref="WriteAsync"/>; a capture a later showing replaced only copies.</summary>
-    internal static uint Begin(NativeCapture? openedFor) => ibis_native_begin(openedFor?.Generation ?? 0);
+    internal static uint Begin(NativeCapture? openedFor, ulong press) => ibis_native_begin(openedFor?.Generation ?? 0, press);
 
     /// <summary>Write the granted citation for <paramref name="request"/>, from <see cref="Begin"/>. With
     /// <paramref name="paste"/> the write keeps a ticket for <see cref="Paste"/>, and
     /// what the person had copied comes back after it when the grant says so. Returns the write's receipt, or 0
     /// on failure, or null if the picker changed before the write.</summary>
-    internal static async Task<uint?> WriteAsync(uint request, PickerDeliverResult grant, bool paste,
-        Func<bool> current, CancellationToken token)
+    internal static async Task<uint?> WriteAsync(uint request, string text, string? html, string? rtf, bool paste,
+        bool giveBack, Func<bool> current, CancellationToken token)
     {
-        var buffers = new[] { grant.Text, grant.Html, grant.Rtf }
-            .Select(text => text is null ? null : Encoding.UTF8.GetBytes(text)).ToArray();
+        var buffers = new[] { text, html, rtf }
+            .Select(value => value is null ? null : Encoding.UTF8.GetBytes(value)).ToArray();
+        PeerOpen authorized = _ => !token.IsCancellationRequested && current();
         var pins = buffers.Select(bytes => bytes is null ? default : GCHandle.Alloc(bytes, GCHandleType.Pinned)).ToArray();
         try
         {
             Utf8 Borrow(int index) => buffers[index] is { } bytes
                 ? new Utf8(pins[index].AddrOfPinnedObject(), (nuint)bytes.Length)
                 : default;
-            while (current())
-            {
-                token.ThrowIfCancellationRequested();
-                uint receipt = ibis_native_write(request, Borrow(0), Borrow(1), Borrow(2), paste ? (byte)1 : (byte)0,
-                    paste && grant.GiveBack ? (byte)1 : (byte)0);
-                if (receipt != uint.MaxValue)
-                    return receipt;
-                // Only a busy open leaves the request unspent. Rust keeps its
-                // deadline and Return mark. Let Windows message the picker.
-                await Task.Delay(10, token);
-            }
-            return null;
+            return await DeliveryPresses.WriteAsync(current, () =>
+                ibis_native_write(request, Borrow(0), Borrow(1), Borrow(2), paste ? (byte)1 : (byte)0,
+                    paste && giveBack ? (byte)1 : (byte)0, Marshal.GetFunctionPointerForDelegate(authorized)), token);
         }
         finally
         {
+            GC.KeepAlive(authorized);
             foreach (var pin in pins)
                 if (pin.IsAllocated)
                     pin.Free();
         }
     }
+
+    [DllImport(Library, EntryPoint = "ibis_native_copy_current", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    internal static extern bool CopyCurrent(uint receipt);
 
     /// <summary>The opening shortcut came while the picker is open: whether it stands behind another app and must
     /// open anew for the window in front.</summary>
@@ -195,13 +192,14 @@ internal static class NativePaste
     private static extern void ibis_native_capture_choice(ulong generation, uint choice);
 
     [DllImport(Library, ExactSpelling = true)]
-    private static extern void ibis_native_pressed();
+    private static extern void ibis_native_pressed(nuint picker, ulong press);
 
     [DllImport(Library, ExactSpelling = true)]
-    private static extern uint ibis_native_begin(ulong generation);
+    private static extern uint ibis_native_begin(ulong generation, ulong press);
 
     [DllImport(Library, ExactSpelling = true)]
-    private static extern uint ibis_native_write(uint request, Utf8 text, Utf8 html, Utf8 rtf, byte paste, byte giveBack);
+    private static extern uint ibis_native_write(uint request, Utf8 text, Utf8 html, Utf8 rtf, byte paste,
+        byte giveBack, nint authorized);
 
     [DllImport(Library, ExactSpelling = true)]
     private static extern void ibis_native_return_focus();

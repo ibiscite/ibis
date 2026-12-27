@@ -13,7 +13,7 @@ public sealed partial class PickerWindow
             CancelDelivery();
     }
 
-    private async Task<uint?> AnswerEditor(DeliveryPress attempt, DeliveryAction action,
+    private async Task<uint?> AnswerEditor(DeliveryPresses.Press attempt, DeliveryAction action,
         Func<bool> current, Func<Task<uint?>>? copy)
     {
         uint? copied = !current() ? null : copy is null ? 0u : await copy();

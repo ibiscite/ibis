@@ -86,7 +86,7 @@ fn wait_for_proof<T>(open: impl FnMut() -> Option<T>) -> Option<T> {
 /// Without a mark for a paste ticket, an unchanged transient write
 /// is republished as an ordinary copy under the same lock. `pressed` is the
 /// mark at Return: a clipboard changed since is left alone. `replacing`
-/// runs just before the write, with the clipboard held open.
+/// saves any previous copy and checks the press with the clipboard still open.
 #[cfg(target_os = "windows")]
 pub(super) fn write(
     owner: usize,
@@ -94,15 +94,14 @@ pub(super) fn write(
     content: ClipboardContent<'_>,
     transient: bool,
     pressed: ClipboardMark,
-    replacing: impl FnOnce(),
+    replacing: impl FnOnce() -> bool,
 ) -> Result<Option<ClipboardMark>, String> {
     let owner = owner as clipboard_win::types::HWND;
     use clipboard_win::Clipboard;
     // No other app can write while it is open.
-    if !pressed.same(&ClipboardMark::capture()) {
+    if !pressed.same(&ClipboardMark::capture()) || !replacing() {
         return Err(FAILED.to_string());
     }
-    replacing();
     let formats = publish(content, transient)?;
     // CloseClipboard can advance the sequence again when Windows adds
     // synthesized text formats.
@@ -223,7 +222,7 @@ fn publish(content: ClipboardContent<'_>, transient: bool) -> Result<Vec<u32>, S
 fn windows_sequence(owner: clipboard_win::types::HWND, written: &ClipboardMark) -> Option<ClipboardMark> {
     // Reopening without emptying leaves ownership intact and prevents a
     // foreign write during this proof. If another app wins the close/reopen
-    // race, copy succeeds but automatic paste has no receipt. Never read data
+    // race, the write has no receipt. Never read data
     // (including a potentially blocked foreign delayed-rendering format).
     let _open = wait_for_proof(|| clipboard_win::Clipboard::new_for(owner).ok())?;
     written.sequence_while_open(owner)
@@ -590,7 +589,7 @@ mod tests {
             },
             true,
             pressed,
-            || {},
+            || true,
         )?;
         let sequence = sequence.ok_or("clipboard sequence")?;
         // The receipt must match the completed write, including any sequence
@@ -690,7 +689,7 @@ mod tests {
             },
             false,
             pressed,
-            || {},
+            || true,
         )?;
         let next_sequence = next_sequence.ok_or("next clipboard sequence")?;
         assert_ne!(next_sequence, sequence);

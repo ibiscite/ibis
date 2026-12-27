@@ -40,7 +40,7 @@ pub(super) enum Correcting {
 }
 
 /// A reference on the shelf, and whether Ibis proposed its page.
-type Shown = (PickerRow, PickerDetails, bool);
+type Shown = (PickerRow, PickerDetails, bool, super::draft::Origin);
 
 /// Whether the picker can show this citation at all.
 pub(crate) fn readable(code: &str) -> bool {
@@ -99,10 +99,10 @@ impl PickerSession {
                 }
                 let (shown, places) = shown
                     .into_iter()
-                    .map(|((row, details, proposed), place)| {
+                    .map(|((row, details, proposed, origin), place)| {
                         // The library can have it now, or not anymore.
                         let row = place.map_or(row, |place| rows[place].0.clone());
-                        ((row, details, proposed), place)
+                        ((row, details, proposed, origin), place)
                     })
                     .unzip();
                 (shown, places, keep_order)
@@ -141,7 +141,7 @@ impl PickerSession {
                 .and_then(|object| super::row(object, self.language(), self.choices().details))
                 .or_else(|| self.held_row(outside.get(name)?))?;
             references.push((row.id.clone(), cited.details.clone()));
-            shown.push((row, cited.details.clone(), false));
+            shown.push((row, cited.details.clone(), false, Default::default()));
         }
         let correction = Correction {
             asked,
@@ -168,14 +168,18 @@ impl PickerSession {
         outside.is_some_and(|outside| outside.get(item).is_some())
     }
 
-    /// The correction and what is on the shelf, for a library read again.
-    pub(super) fn take_correction(&mut self) -> Option<Correcting> {
+    /// A reload keeps the shelf. A replaced copy also keeps pending entries
+    /// after it, which have no place in the original document.
+    pub(super) fn take_correction(&mut self, copied: Option<Vec<Shown>>) -> Option<Correcting> {
         let correction = self.correction.take()?;
         let places = self.occurrences().map(|id| correction.places.get(&id).copied());
-        let proposed = self.kept_added().map(|kept| kept.page_proposed);
-        let shown = self.added().zip(proposed);
-        let shown = shown.map(|((row, details), proposed)| (row.clone(), details.clone(), proposed));
-        let shown = shown.zip(places).collect();
+        let shown = copied.unwrap_or_else(|| {
+            self.added()
+                .zip(self.kept_added())
+                .map(|((row, _), kept)| (row.clone(), kept.details, kept.page_proposed, kept.origin))
+                .collect()
+        });
+        let shown = shown.into_iter().zip(places.chain(std::iter::repeat(None))).collect();
         Some(Correcting::Shown(Box::new(correction), shown, self.keeps_order()))
     }
 

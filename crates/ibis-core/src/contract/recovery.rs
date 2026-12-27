@@ -303,6 +303,7 @@ impl EngineError {
                 | ErrorReason::QuoteMultiplePages
                 | ErrorReason::QuoteNeedsPdf => R::EditInput,
                 ErrorReason::DestinationExists
+                | ErrorReason::DestinationInUse
                 | ErrorReason::DestinationChanged
                 | ErrorReason::DestinationUnwritable
                 | ErrorReason::DocumentCitations

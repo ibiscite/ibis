@@ -224,10 +224,10 @@ mod tests {
     }
 
     #[test]
-    fn the_card_names_only_what_a_lookup_sends() {
-        let empty = typed(r#"zzqxv unknown words in:"Chapter 2" "#).screen.empty.unwrap();
-        let detail = unmarked(&empty.detail.unwrap());
-        assert!(detail.ends_with("sends “zzqxv unknown words” to OpenAlex."), "{detail}");
+    fn the_lookup_names_only_what_leaves() {
+        let screen = typed(r#"zzqxv unknown words in:"Chapter 2" "#).screen;
+        let detail = unmarked(&screen.lookup_line.unwrap());
+        assert_eq!(detail, "Sends only “zzqxv unknown words” to OpenAlex.");
     }
 
     #[test]

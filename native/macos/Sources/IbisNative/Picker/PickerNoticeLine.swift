@@ -89,7 +89,7 @@ struct PickerNoticeLine: View {
 
     private var symbol: String {
         switch notice.kind {
-        case .problem: "exclamationmark.triangle.fill"
+        case .problem: notice.status?.cause == .libraryWarnings ? "checklist" : "exclamationmark.triangle.fill"
         case .undo, .resumedDraft: "arrow.uturn.backward"
         case .copy: notice.status?.fix == .allowPaste ? "lock.circle" : "doc.on.clipboard"
         case .offer, .onlineResult: "info.circle"

@@ -1,8 +1,21 @@
 import AppKit
 
+extension PickerBox {
+    /// AppKit measures up from the bottom. The engine measures down.
+    init(_ frame: CGRect) {
+        let rect = frame.integral
+        self.init(height: Int64(rect.height), width: Int64(rect.width), x: Int64(rect.minX), y: Int64(-rect.maxY))
+    }
+
+    var rect: CGRect {
+        CGRect(x: CGFloat(x), y: -CGFloat(y + height), width: CGFloat(width), height: CGFloat(height))
+    }
+}
+
 /// The picker remembers the top-left corner relative to a display, so moving
 /// that display in System Settings does not change the saved position on it.
-/// Without a remembered move it opens where Settings › General says.
+/// It opens beside the line being written where the app says where that is.
+/// Otherwise a remembered move wins, then where Settings › General says.
 @MainActor
 struct PickerPlacement {
     struct Display: Equatable {
@@ -25,146 +38,111 @@ struct PickerPlacement {
         }
     }
 
+    /// The window of the text being written, for what opens beside it.
+    struct Text {
+        let window: CGRect
+        let line: CGRect?
+    }
+
+    /// Both in screen coordinates, from the bottom left.
+    struct Writing: Equatable {
+        let line: CGRect
+        let window: CGRect?
+    }
+
     private static let defaultsKey = "PickerPositionsByDisplay"
     private let defaults: PreferenceStore?
     private var saved: [String: [Double]]
-    private var dragAnchor: CGPoint?
-    private var defaultTop: CGFloat?
+    private static let sizesKey = "PickerSizesByDisplay"
+    private var sizes: [String: [Double]]
+    private var anchor: CGPoint?
+    private var moved = false
     private var opening = OpeningPlacement.centre
+    /// The line being written when the picker opened, and the window it is in.
+    private(set) var writing: Writing?
     private(set) var display: Display?
 
     init(defaults: PreferenceStore? = nil) {
         self.defaults = defaults
+        sizes = defaults?.dictionary(forKey: Self.sizesKey) as? [String: [Double]] ?? [:]
         saved = defaults?.dictionary(forKey: Self.defaultsKey) as? [String: [Double]] ?? [:]
     }
 
-    mutating func open(on display: Display, size: CGSize, header: CGFloat, restore: Bool = true, inset: CGFloat = 0,
-                       placement: OpeningPlacement = .centre) -> CGRect {
+    mutating func open(on display: Display, placement: OpeningPlacement, restore: Bool = true, writing: Writing? = nil) {
         self.display = display
-        dragAnchor = nil
+        self.writing = placement == .sentence ? writing : nil
         opening = placement
-        let area = Self.inset(display.visible, by: inset)
-        let size = Self.fitted(size, in: area.size)
-        defaultTop = switch placement {
-        case .centre: min(area.maxY, display.visible.maxY - display.visible.height / 4 + header / 2)
-        default: Self.frame(placement, size: size, in: display.visible, margin: inset).maxY
+        moved = false
+        anchor = nil
+        if restore, let offset = saved[display.id], offset.count == 2,
+           offset.allSatisfy({ abs($0) <= Double(Int32.max) }) {
+            anchor = CGPoint(x: display.bounds.minX + offset[0], y: display.bounds.maxY - offset[1])
         }
-        if restore, let offset = saved[display.id], offset.count == 2, offset.allSatisfy(\.isFinite) {
-            let anchor = CGPoint(x: display.bounds.minX + offset[0], y: display.bounds.maxY - offset[1])
-            let searchHeight = min(header, size.height)
-            let searchBand = CGRect(x: anchor.x, y: anchor.y - searchHeight, width: size.width, height: searchHeight)
-            guard area.contains(searchBand) else {
-                // A move that no longer fits centres the picker until the next opening.
-                let frame = Self.center(size, in: area)
-                opening = .centre
-                defaultTop = frame.maxY
-                return frame
-            }
-            dragAnchor = anchor
-            return Self.anchoredFrame(size, at: anchor, in: area)
-        }
-        // Spotlight sits a quarter down the display; a corner keeps its two margins.
-        return Self.anchoredFrame(size, at: defaultAnchor(width: size.width, top: defaultTop ?? area.maxY,
-                                                          on: display, in: area, margin: inset), in: area)
     }
 
-    /// A new size keeps the top edge, or the margins of the corner it opened in.
-    func fit(_ frame: CGRect, size: CGSize, inset: CGFloat = 0) -> CGRect? {
+    func request(size: PickerSize) -> PickerPlaceRequest? {
         guard let display else { return nil }
-        let area = Self.inset(display.visible, by: inset)
-        let size = Self.fitted(size, in: area.size)
-        let top = opening == .centre ? defaultTop ?? frame.maxY
-            : Self.frame(opening, size: size, in: display.visible, margin: inset).maxY
-        let anchor = dragAnchor ?? defaultAnchor(width: size.width, top: top,
-                                                 on: display, in: area, margin: inset)
-        return Self.anchoredFrame(size, at: anchor, in: area)
-    }
-
-    /// The undragged top-left corner: centred across the display, or beside the chosen corner's side.
-    private func defaultAnchor(width: CGFloat, top: CGFloat, on display: Display, in area: CGRect,
-                               margin: CGFloat) -> CGPoint {
-        guard opening != .centre else { return CGPoint(x: area.midX - width / 2, y: top) }
-        let x = Self.frame(opening, size: CGSize(width: width, height: 0), in: display.visible, margin: margin).minX
-        return CGPoint(x: x, y: top)
-    }
-
-    /// Where a picker of `size` sits on a display's usable frame: `margin`
-    /// from the corner's two edges, less where the frame would not fit, and
-    /// never past the far edges. Centre is the middle of the frame.
-    static func frame(_ placement: OpeningPlacement, size: CGSize, in visible: CGRect,
-                      margin: CGFloat = CGFloat(LayoutTokens.pickerInset)) -> CGRect {
-        let size = fitted(size, in: visible.size)
-        let spare = CGSize(width: visible.width - size.width, height: visible.height - size.height)
-        let inset = CGSize(width: min(margin, spare.width / 2), height: min(margin, spare.height / 2))
-        let (x, y): (CGFloat, CGFloat) = switch placement {
-        case .centre: (spare.width / 2, spare.height / 2)
-        case .topLeft: (inset.width, spare.height - inset.height)
-        case .topRight: (spare.width - inset.width, spare.height - inset.height)
-        case .bottomLeft: (inset.width, inset.height)
-        case .bottomRight: (spare.width - inset.width, inset.height)
+        let custom = self.size(on: display)
+        let writing = moved ? nil : self.writing
+        let bar = anchor.map { point in
+            let height = MacLayout.initialHeight
+            return PickerBox(CGRect(x: point.x, y: point.y - height, width: 0, height: height))
         }
-        return CGRect(origin: CGPoint(x: visible.minX + x, y: visible.minY + y), size: size)
+        return PickerPlaceRequest(area: PickerBox(display.visible), document: writing?.window.map(PickerBox.init),
+                                  height: custom.map { UInt64($0.height.rounded()) }, placement: opening, saved: bar,
+                                  sentence: writing.map { PickerBox($0.line) }, size: size,
+                                  width: custom.map { UInt64($0.width.rounded()) })
     }
 
-    private static func anchoredFrame(_ size: CGSize, at anchor: CGPoint, in area: CGRect) -> CGRect {
-        let top = min(area.maxY, max(anchor.y, area.minY + min(size.height, MacLayout.initialHeight)))
-        let height = min(size.height, top - area.minY)
-        return clampedFrame(CGSize(width: size.width, height: height), at: CGPoint(x: anchor.x, y: top), in: area)
-    }
-
-    private static func clampedFrame(_ size: CGSize, at anchor: CGPoint, in area: CGRect) -> CGRect {
-        CGRect(x: min(max(anchor.x, area.minX), area.maxX - size.width),
-               y: min(max(anchor.y - size.height, area.minY), area.maxY - size.height),
-               width: size.width, height: size.height)
-    }
-
-    mutating func remember(_ frame: CGRect, on display: Display, size: CGSize, inset: CGFloat = 0) -> CGRect {
+    mutating func remember(_ frame: CGRect, on display: Display) {
         self.display = display
-        let area = Self.inset(display.visible, by: inset)
-        let size = Self.fitted(size, in: area.size)
-        let frame = Self.clampedFrame(size, at: CGPoint(x: frame.minX, y: frame.maxY), in: area)
-        dragAnchor = CGPoint(x: frame.minX, y: frame.maxY)
+        moved = true
+        anchor = CGPoint(x: frame.minX, y: frame.maxY)
+        // Beside a line a move holds only until the picker closes.
+        guard writing == nil else { return }
         saved[display.id] = [frame.minX - display.bounds.minX, display.bounds.maxY - frame.maxY]
         defaults?.set(saved, forKey: Self.defaultsKey)
-        return frame
+    }
+
+    func size(on display: Display) -> CGSize? {
+        guard let pair = sizes[display.id], pair.count == 2,
+              pair.allSatisfy({ $0 > 0 && $0 <= Double(Int32.max) }) else { return nil }
+        return CGSize(width: pair[0], height: pair[1])
+    }
+
+    mutating func saveSize(_ size: CGSize?, on display: Display) {
+        sizes[display.id] = size.map { [$0.width, $0.height] }
+        defaults?.set(sizes, forKey: Self.sizesKey)
     }
 
     mutating func reset(on display: Display) {
+        saveSize(nil, on: display)
+        forgetPosition(on: display)
+    }
+
+    mutating func forgetPosition(on display: Display) {
         saved.removeValue(forKey: display.id)
         defaults?.set(saved, forKey: Self.defaultsKey)
     }
 
-    mutating func screensChanged(_ displays: [Display], size: CGSize, header: CGFloat, inset: CGFloat = 0) -> CGRect? {
-        guard let previous = display else { return nil }
+    mutating func screensChanged(_ displays: [Display]) {
+        guard let previous = display else { return }
         if let current = displays.first(where: { $0.id == previous.id }) {
-            guard current != previous else { return nil }
-            return open(on: current, size: size, header: header, inset: inset, placement: opening)
+            if current != previous { open(on: current, placement: opening) }
+        } else if let remaining = displays.first {
+            open(on: remaining, placement: .centre, restore: false)
         }
-        guard let remaining = displays.first else { return nil }
-        display = remaining
-        dragAnchor = nil
-        let area = Self.inset(remaining.visible, by: inset)
-        let frame = Self.center(Self.fitted(size, in: area.size), in: area)
-        opening = .centre
-        defaultTop = frame.maxY
-        return frame
     }
 
-    static func openingLimit(in area: CGRect, inset: CGFloat) -> CGSize {
-        Self.inset(area, by: inset).size
+    /// The line being written in `app`, where the app says where that is.
+    static func writing(in app: NSRunningApplication?) -> Writing? {
+        guard let app, let line = AccessibilityWindow.writingLine(of: app) else { return nil }
+        return Writing(line: flipped(line.bounds), window: line.window.map(flipped))
     }
 
-    private static func inset(_ area: CGRect, by margin: CGFloat) -> CGRect {
-        area.insetBy(dx: min(margin, area.width / 4), dy: min(margin, area.height / 4))
-    }
-
-    private static func fitted(_ size: CGSize, in area: CGSize) -> CGSize {
-        CGSize(width: min(size.width, area.width), height: min(size.height, area.height))
-    }
-
-    private static func center(_ size: CGSize, in area: CGRect) -> CGRect {
-        CGRect(x: area.midX - size.width / 2, y: area.midY - size.height / 2,
-               width: size.width, height: size.height)
+    /// Accessibility measures from the top left of the first display.
+    static func flipped(_ rect: CGRect) -> CGRect {
+        CGRect(x: rect.minX, y: (NSScreen.screens.first?.frame.maxY ?? 0) - rect.maxY, width: rect.width, height: rect.height)
     }
 
     static func targetScreen(for app: NSRunningApplication?) -> NSScreen? {

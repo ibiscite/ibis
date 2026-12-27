@@ -443,7 +443,7 @@ pub fn same_local_file(
 }
 
 /// Identify a local file by its open handle, refusing multiply linked files.
-pub(crate) fn unlinked_file_identity(file: &std::fs::File, metadata: &std::fs::Metadata) -> Option<[u64; 2]> {
+pub fn unlinked_file_identity(file: &std::fs::File, metadata: &std::fs::Metadata) -> Option<[u64; 2]> {
     let (identity, links) = platform::file_identity(file, metadata)?;
     (links == 1).then_some(identity)
 }

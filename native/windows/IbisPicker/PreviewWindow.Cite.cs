@@ -36,12 +36,13 @@ public sealed partial class PreviewWindow
     /// `again` when the page or the selection changed.
     private void FillPages(bool again)
     {
-        string? known = selectionBlocked ? null : selection?.Pages ?? (page?.Page == place.Page ? page.Label ?? "" : null);
+        bool onPassage = passage.OnPage(place.Page);
+        string? known = onPassage ? selection?.Pages : page?.Page == place.Page ? page.Label ?? "" : null;
         if (again || pages.Text == (filledPages ?? ""))
             pages.Text = known ?? "";
         filledPages = known;
         // The pages from the last citation through this one.
-        string? through = !selectionBlocked && selection is null ? page?.Through : null;
+        string? through = !onPassage && page?.Page == place.Page ? page.Through : null;
         since.Content = through ?? "";
         since.Visibility = through is null ? Visibility.Collapsed : Visibility.Visible;
     }

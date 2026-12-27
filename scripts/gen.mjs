@@ -48,7 +48,6 @@ export function obsidianWords({ languages, words }) {
 // WinUI Thickness values use left, top, right, bottom role order.
 const WINDOWS_INSETS = {
   GapGroupBottomInset: [null, null, null, "GapGroup"],
-  GapGroupRightInset: [null, null, "GapGroup", null],
   GapRelatedBottomInset: [null, null, null, "GapRelated"],
   GapRelatedRightInset: [null, null, "GapRelated", null],
   GapRelatedHorizontalInset: ["GapRelated", null, "GapRelated", null],
@@ -56,25 +55,23 @@ const WINDOWS_INSETS = {
   GapSectionHorizontalInset: ["GapSection", null, "GapSection", null],
   GapTightBottomInset: [null, null, null, "GapTight"],
   GapTightHorizontalInset: ["GapTight", null, "GapTight", null],
-  GapTightLeftInset: ["GapTight", null, null, null],
   GapTightRightInset: [null, null, "GapTight", null],
-  GapTightTopInset: [null, "GapTight", null, null],
   GapTightVerticalInset: [null, "GapTight", null, "GapTight"],
   IbisPageInset: ["GapPage", "GapSection", "GapPage", "GapPage"],
+  PickerActionsInset: [null, "GapTight", "GapRelated", "GapTight"],
   PickerCardInset: ["GapGroup", "GapRelated", "GapGroup", "GapRelated"],
   PickerDetailsInset: ["GapGroup", null, "GapGroup", "GapRelated"],
-  PickerEmptyCardInset: ["GapSection", "GapGroup", "GapSection", "GapGroup"],
-  PickerFooterInset: ["GapGroup", "GapTight", "GapSection", "GapTight"],
+  PickerEmptyCardInset: ["PickerTextIndent", null, "GapSection", "GapRelated"],
+  PickerFooterInset: ["PickerTextIndent", "GapTight", "GapSection", "GapRelated"],
   PickerFormatsInset: ["GapSection", "GapRelated", "GapSection", "GapRelated"],
-  PickerGroupHeadingInset: ["GapSection", "GapRelated", "GapGroup", "GapTight"],
-  PickerHighlightMargin: ["GapSection", null, "GapSection", "GapRelated"],
+  PickerGroupHeadingInset: ["GapSection", "GapRelated", null, "GapTight"],
+  PickerHighlightMargin: ["PickerHighlightIndent", null, "GapSection", "GapRelated"],
   PickerNoticeInset: ["GapSection", null, "GapSection", "GapGroup"],
-  PickerPreviewInset: ["GapGroup", "GapTight", "GapGroup", "GapRelated"],
-  PickerResultsInset: ["GapGroup", null, "GapGroup", "GapTight"],
-  PickerRowInset: ["GapRelated", null, "GapSection", null],
+  PickerPreviewInset: ["PickerTextIndent", "GapRelated", "GapSection", "GapTight"],
+  PickerResultsInset: ["PickerListIndent", null, "GapGroup", "GapTight"],
+  PickerRowInset: ["PickerRowIndent", null, "GapRelated", null],
   PickerSearchAreaInset: ["GapSection", "GapTight", "GapSection", "GapTight"],
-  PickerSearchTextInset: ["GapRelated", "GapTight", "GapRelated", "GapTight"],
-  PickerShelfButtonInset: ["GapGroup", "GapRelated", "GapRelated", "GapRelated"],
+  PickerSearchTextInset: [null, "GapRelated", "GapRelated", "GapRelated"],
   SettingsHeadingInset: ["GapPage", "GapSection", "GapPage", "GapGroup"],
   SettingsStatusInset: ["GapPage", null, "GapPage", "GapRelated"],
   PreviewFindInset: ["GapSection", "GapTight", "GapSection", "GapRelated"],
@@ -125,11 +122,21 @@ function nativeLayout({ tokens, collapse, footer, frames }, design) {
   const rustDesign = roles("linux").filter(([key]) => !cssOnly.has(key)).map(([key, value]) => `    pub const ${key}: i32 = ${value};\n`).join("");
   const xaml = roles("windows").map(([key, value]) => {
     const name = pascal(key);
-    if (key.startsWith("RADIUS_")) return `    <CornerRadius x:Key="${name}">${value}</CornerRadius>\n`;
+    if (key.startsWith("RADIUS_")) {
+      const top = key === "RADIUS_CARD" ? `    <CornerRadius x:Key="${name}Top">${value},${value},0,0</CornerRadius>\n` : "";
+      return `    <CornerRadius x:Key="${name}">${value}</CornerRadius>\n` + top;
+    }
     if (key === "GAP_SECTION" || key === "GAP_PAGE") return `    <x:Double x:Key="${name}">${value}</x:Double>\n    <Thickness x:Key="${name}Inset">${value}</Thickness>\n`;
     return `    <x:Double x:Key="${name}">${value}</x:Double>\n`;
   }).join("");
   const windowsRoles = new Map(roles("windows").map(([key, value]) => [pascal(key), value]));
+  // Search starts after the mark and its gap. WinUI draws the selection 4 epx inside the list item.
+  const text = windowsRoles.get("GapSection") + windowsRoles.get("GapPage") + windowsRoles.get("GapRelated");
+  const row = windowsRoles.get("GapSection") + windowsRoles.get("GapTight");
+  windowsRoles.set("PickerTextIndent", text);
+  windowsRoles.set("PickerListIndent", text - row);
+  windowsRoles.set("PickerRowIndent", row);
+  windowsRoles.set("PickerHighlightIndent", text - windowsRoles.get("GapGroup"));
   const insets = Object.entries(WINDOWS_INSETS).map(([name, sides]) => {
     const values = sides.map((role) => role === null ? 0 : windowsRoles.get(role));
     if (values.includes(undefined)) throw new Error(`Unknown design role in ${name}`);
@@ -147,28 +154,27 @@ function nativeLayout({ tokens, collapse, footer, frames }, design) {
 }
 
 /** The picker words Windows shows in the tray, Settings, and notices. */
-export const WINDOWS_PICKER_WORDS = ["open", "bibliographyCopied", "choose", "settings", "quit", "about", "closeWindow", "settingsSearch", "settingsNoResults",
+export const WINDOWS_PICKER_WORDS = ["open", "bibliographyCopied", "choose", "settings", "quit", "settingsSearch", "settingsNoResults",
   "commandPalette", "commandPaletteHelp", "searchReferences", "openReference",
   "openLibrary", "recentPickerCitations", "noLibrarySelected",
   "missingShortcut", "tryAgain", "timedOut", "wordInsertFailed", "disconnected", "invalidFrame", "noEngine",
-  "editorDeliveryUnconfirmed", "requestFailed", "done", "settingsSaveFailed",
+  "editorDeliveryUnconfirmed", "requestFailed", "done",
   "startupDisabledByUser", "startupDisabledByPolicy", "startupEnabledByPolicy", "startupReadFailed", "startupChangeFailed",
   "recordShortcut", "shortcutNotAssigned", "shortcutInvalid", "shortcutNeedsCtrlOrAlt", "shortcutAltGr",
-  "shortcutReserved", "shortcutInUse", "shortcutNotSaved", "paste", "sampleReferences", "practiceConfirm", "practiceResult", "ownLibrary", "formatPreviewUnavailable", "copyVersion", "versionCopied", "versionCopyFailed", "updateOfferTitle", "updateOfferBody",
+  "shortcutReserved", "shortcutInUse", "shortcutNotSaved", "paste", "sampleReferences", "practiceConfirm", "practiceResult", "ownLibrary", "formatPreviewUnavailable", "updateOfferTitle", "updateOfferBody",
   "searchFromScreen", "addReferenceMenu", "reviewAdditions", "lastAiRequest",
-  "aiAdded", "aiKeep", "aiRemove", "aiKeepAll", "aiReviewPrevious", "aiReviewNext", "aiConfirmAdd", "aiDontAdd", "aiAuthorizeZotero",
+  "aiKeep", "aiRemove", "aiKeepAll", "aiConfirmAdd", "aiDontAdd",
   "verifyCitations", "verifyFix", "verifyAdd", "verifyCopied",
   "readerPage", "readerPageOf",
-  "ocrLanguage", "ocrUnavailable", "suggestClipboard", "dismissSuggestion", "snipUnavailable", "useCopiedScreenshot", "readingScreenText", "copiedScreenshot",
+  "ocrLanguage", "ocrUnavailable", "suggestClipboard", "dismissSuggestion", "snipUnavailable", "useCopiedScreenshot", "readingScreenText",
   "best", "closest", "chosenReferences", "citedHere", "recentlyAdded", "pasted", "cited", "token",
   "editPage", "moveEarlier", "moveLater", "remove", "locatorType", "before", "beforeExample", "after", "afterExample",
   "showAs", "formatDefault", "formatForget", "formatLibraryUsual",
-  "addNamed", "removeNamed", "peekNamed", "currentFormat",
-  "detailsAdd", "references", "formatBackToReferences", "formatOptions", "pinFormat", "unpinFormat", "useOnce",
-  "resetConfirm", "resetConfirmLine", "resetConfirmButton", "cancel", "copyDiagnostics", "diagnosticsCopied",
-  "app", "aboutMission", "whatsNew",
-  "add", "copyInstead", "search", "searchFormats", "noFormats", "copyCitation",
-  "copyKey", "openIbisWindow", "windowShare",
+  "addNamed", "removeNamed", "currentFormat",
+  "detailsAdd", "formatBackToReferences", "formatOptions", "pinFormat", "unpinFormat", "useOnce",
+  "resetConfirm", "resetConfirmLine", "resetConfirmButton", "cancel", "diagnosticsCopied",
+  "app", "whatsNew",
+  "copyInstead", "search", "searchFormats", "noFormats", "openIbisWindow", "nameTaken",
   "pickerWindow", "settingsWindow", "searchResults", "formatLabel", "actionsTitle", "editCopy"];
 
 /** Check literal native lookups after resolving the same words the shells receive. */

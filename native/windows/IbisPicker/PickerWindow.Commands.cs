@@ -114,7 +114,9 @@ public sealed partial class PickerWindow
         AutomationProperties.SetAcceleratorKey(ActionsButton, ActionsKey.Text);
         if (commands is { } actions)
             ActionsLabel.Text = actions.Label.TrimEnd('…', '.');
-        if (Action(PickerActionId.Deliver) is { } deliver)
+        if (screen?.LookupLine is { } lookup)
+            ToolTipService.SetToolTip(CopyCitation, lookup);
+        else if (Action(PickerActionId.Deliver) is { } deliver)
         {
             // The primary names what Enter does; the Copy key copies instead.
             string? key = PickerKeys.Shown(deliver);
@@ -134,8 +136,10 @@ public sealed partial class PickerWindow
     private void ShowReturnKey()
     {
         var focused = Layout.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) : null;
-        DeliveryKey.Opacity = !composing && mode == PickerMode.Results && screen?.EnterAction == PickerEnterAction.Deliver
+        DeliveryKey.Opacity = !composing && mode == PickerMode.Results &&
+            (screen?.LookupLine is not null || screen?.EnterAction == PickerEnterAction.Deliver)
             && (focused is not ButtonBase || ReferenceEquals(focused, CopyCitation)) ? 1 : 0;
+        DeliveryCap.Opacity = DeliveryKey.Opacity;
     }
 
     private void RunEarlyKey()
@@ -150,7 +154,11 @@ public sealed partial class PickerWindow
         if (action is { Enabled: false })
             return;
         earlyKey = null;
-        if (action is not null && CanRun(action.Id))
+        if (action is null || !CanRun(action.Id))
+            return;
+        if (action.Id == PickerActionId.AddReference && !string.IsNullOrWhiteSpace(Search.Text))
+            SubmitAct(new PickerIntentAddReference(Search.Text, null));
+        else
             Run(action.Id, Search);
     }
 
@@ -287,6 +295,9 @@ public sealed partial class PickerWindow
             case PickerActionId.Reload:
                 ReloadLibrary();
                 break;
+            case PickerActionId.SuggestClipboard:
+                SuggestClipboard(this, new RoutedEventArgs());
+                break;
             case PickerActionId.SearchFromScreen:
                 SearchFromScreen(Handle);
                 break;
@@ -327,7 +338,7 @@ public sealed partial class PickerWindow
                 if (string.IsNullOrWhiteSpace(Search.Text))
                     OpenAddReference();
                 else
-                    SubmitAct(new PickerIntentLookupText(Search.Text));
+                    SubmitAct(new PickerIntentAddReference(Search.Text, screen?.LookupSends));
                 break;
             case PickerActionId.ResetPosition:
                 PlacePopup(Handle, reset: true);
@@ -468,8 +479,8 @@ public sealed partial class PickerWindow
         }
         if (mode == PickerMode.Results && ScopeKey(pressed, inSearch ? Search : origin, args.KeyStatus.WasKeyDown))
             return true;
-        // Return and Space still press a focused button.
-        if (pressed is "Return" or "Space" && origin is ButtonBase)
+        // Return and Space still press a focused button, and Return the word that asks for a page.
+        if (pressed is "Return" or "Space" && (origin is ButtonBase || FocusManager.GetFocusedElement(Layout.XamlRoot) is Microsoft.UI.Xaml.Documents.Hyperlink))
             return false;
         if (pressed == "Escape")
         {

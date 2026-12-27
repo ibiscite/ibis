@@ -63,10 +63,17 @@ struct PickerShelfRegion: View {
                         if let problem = store.clientProblem {
                             PickerProblemLine(problem: problem, store: store, focus: focus).pickerSurface()
                         } else if let notice = store.engineNotice, !store.practicing {
-                            PickerNoticeLine(notice: notice, store: store, focus: focus).pickerSurface()
+                            PickerNoticeLine(notice: notice, store: store, focus: focus)
+                                .pickerSurface(notice.kind == .tip ? .card : .bare)
                         }
                     case .citation:
-                        if store.showsCitationShelf { PickerCitationShelf(store: store, focus: focus) }
+                        if let line = store.screen?.lookupLine {
+                            Text(line).fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .pickerSurface()
+                        } else if store.showsCitationShelf {
+                            PickerCitationShelf(store: store, focus: focus)
+                        }
                     case .actions:
                         if store.practicing {
                             PickerPracticeLine(store: store).pickerSurface()
@@ -113,15 +120,28 @@ struct PickerShelfRegion: View {
                     try? await Task.sleep(for: .milliseconds(250))
                     if !Task.isCancelled { showProgress = true }
                 }
-            Button(PickerWords.text(.commands), action: openCommands)
+            Button(action: openCommands) {
+                HStack(spacing: scale.tightSpacing) {
+                    Text(PickerWords.text(.commands)).fixedSize()
+                    PickerKeycap(glyph: store.key(for: .actions)?.glyph ?? "⌘K")
+                }
+            }
             .buttonStyle(.bordered)
             .pickerKeyboardFocus(enabled: store.canHoldFocus(.actions, focused: focus.wrappedValue),
                                  activate: openCommands)
             .focused(focus, equals: .actions)
             .help([store.title(.actions), store.key(for: .actions)?.glyph].compactMap { $0 }.joined(separator: "  "))
             .anchor(.actions)
-            .pickerKeyHint(store.key(for: .actions), shown: store.numbers)
-            if store.screen?.enterAction == .deliver {
+            if store.screen?.lookupLine != nil, let lookup = store.action(.lookupOnline) {
+                Button(lookup.shortLabel) { store.deliver(runAction: true) }
+                    .buttonStyle(.borderedProminent)
+                    .pickerKeyboardFocus(enabled: store.canHoldFocus(.lookup, focused: focus.wrappedValue)) {
+                        store.deliver(runAction: true)
+                    }
+                    .focused(focus, equals: .lookup)
+                    .accessibilityHint(store.screen?.lookupLine ?? "")
+                    .anchor(.delivery)
+            } else if store.screen?.enterAction == .deliver {
                 ViewThatFits(in: .horizontal) {
                     deliveryButton(store.deliveryTitle)
                     deliveryButton(store.deliveryShortTitle)
@@ -131,7 +151,6 @@ struct PickerShelfRegion: View {
                 .focused(focus, equals: .delivery)
                 .layoutPriority(Double(CollapseRole.content.rawValue))
                 .anchor(.delivery)
-                .pickerKeyHint(store.key(for: .deliver), shown: store.numbers)
             }
         }
         .controlSize(scale.footerControlSize)
@@ -144,6 +163,9 @@ struct PickerShelfRegion: View {
             HStack(spacing: scale.tightSpacing) {
                 Text(store.screen?.formatName ?? PickerWords.text(.format))
                     .lineLimit(compact ? nil : 1)
+                if let key = store.key(for: .format) {
+                    PickerKeycap(glyph: key.glyph).opacity(store.numbers ? 1 : 0)
+                }
                 Image(systemName: "chevron.up.chevron.down").macTextStyle(.caption)
                     .anchor(.formatDisclosure, if: ReviewState.requested != nil)
             }
@@ -156,7 +178,6 @@ struct PickerShelfRegion: View {
         .help([store.screen?.formatContext, store.key(for: .format)?.glyph].compactMap { $0 }.joined(separator: "  "))
         .accessibilityLabel(store.screen?.formatAccessibilityLabel ?? PickerWords.text(.format))
         .anchor(.format)
-        .pickerKeyHint(store.key(for: .format), shown: store.numbers)
     }
 
     private var enabled: Bool {
@@ -171,7 +192,10 @@ struct PickerShelfRegion: View {
 
     @ViewBuilder private func deliveryButton(_ title: String) -> some View {
         let button = Button(action: deliver) {
-            Text(title).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: scale.tightSpacing) {
+                Text(title).fixedSize(horizontal: false, vertical: true)
+                PickerKeycap(glyph: "↩", selected: true)
+            }
         }
         .disabled(!enabled)
         .help([store.deliveryTitle, store.deliveryKey, store.key(for: .copy)?.glyph].compactMap { $0 }.joined(separator: "  "))

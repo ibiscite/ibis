@@ -35,8 +35,12 @@ if (SnipResult.Token(snip, "current") is not null)
     throw new Exception("Cancelled snip accepted.");
 CheckTaggedReplies();
 CheckInactiveCopy();
+await CheckDeliveryPresses();
 await CheckPickerReplies();
 CheckHighContrastEvents();
+await CheckReaderSelection();
+await CheckReaderSave();
+if (OperatingSystem.IsWindows()) CheckReplacementConsent();
 await CheckReaderShare();
 if (args is ["--reader-share"])
     return;
@@ -107,8 +111,29 @@ try
         (await engine.PickerActAsync(new PickerIntentDismissSuggestion(), token)).Suggestion is not null)
         throw new Exception("Clipboard suggestion did not round-trip.");
     await engine.PickerActAsync(new PickerIntentUseFormat("apa"), token);
+    var sample = new TaskCompletionSource<PickerState>(TaskCreationOptions.RunContinuationsAsynchronously);
+    void SampleReady(Change change)
+    {
+        if (change.Event is EventPicker { State: var state } && state.Query == "lantern zzqxv" &&
+            state.Screen.Sections.FirstOrDefault()?.Word == "lantern")
+            sample.TrySetResult(state);
+    }
+    engine.Changed += SampleReady;
+    var typedMiss = await engine.PickerActAsync(new PickerIntentType("lantern zzqxv"), token);
+    if (typedMiss.Screen.Sections.Any(section => section.Word is not null))
+        throw new Exception("Typing must return before the word sample.");
+    var near = await sample.Task.WaitAsync(token);
+    engine.Changed -= SampleReady;
+    var paper = near.References.Single();
+    if (near.Screen.Sections.First().Word != "lantern" || near.Screen.LookupLine is null ||
+        near.Highlight != near.Rows.Last().Id || near.Screen.PeekTarget is not null ||
+        !paper.Marked(paper.Title).SequenceEqual([("Invented ", false), ("Lantern", true)]))
+        throw new Exception("The word heading, marked title and online selection must agree.");
+    var chinese = paper with { Title = "𠀀研究中国历史", Marks = [new PickerMark("𠀀研究中国历史", [new PickerRange(5, 3)])] };
+    if (!chinese.Marked(chinese.Title).SequenceEqual([("𠀀研究", false), ("中国", true), ("历史", false)]))
+        throw new Exception("Draw only the marked range after a supplementary character.");
     var found = await engine.PickerActAsync(new PickerIntentType(resolved.Text), token);
-    if (found.Rows.Single().Title != "Invented Lantern")
+    if (found.References.Single().Title != "Invented Lantern")
         throw new Exception("The desktop result did not open its reference.");
     var page = await engine.HomeBrowseAsync(new(engine.InterfaceLanguage, new HomeLibraryQuery(0, "lantern"), true), token);
     if (page.Rows is not [var row] || page.Selection.Single() != row.Item)
@@ -129,27 +154,53 @@ try
     if (link.Effect is not PickerEffectOpen { Uri: "https://example.net/invented" } || link.Palette is not null)
         throw new Exception("Open Reference did not return the highlighted work's link.");
     var before = await engine.PickerActAsync(new PickerIntentPreview(), token);
-    var press = (await engine.PickerActAsync(new PickerIntentEnter(RunAction: true, Press: 7, Shown: before.Revision), token)).Deliver;
-    if (press is not { Press: 7, Intent: DeliveryIntentReturn })
+    var presses = new DeliveryPresses();
+    var attempt = presses.Begin(0, null);
+    var press = (await engine.PickerActAsync(new PickerIntentEnter(RunAction: true, Press: attempt.Id, Shown: before.Revision), token)).Deliver;
+    if (press is not { Intent: DeliveryIntentReturn } || presses.Answer(press.Press) != attempt)
         throw new Exception("Return on the reference on screen did not deliver.");
     var events = new List<string>();
     string? operation = null;
-    var result = await engine.DeliverAsync(press, null, (grant, _) =>
+    var reserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var delayed = engine.DeliverAsync(press, null, _ => presses.Current(attempt),
+        (_, _) => Task.FromResult<uint?>(PickerEngine.WordHeld),
+        _ => throw new Exception("Unexpected paste"), _ => throw new Exception("Unexpected copy"), token, async (_, cancellation) =>
+        {
+            reserved.SetResult();
+            await release.Task.WaitAsync(cancellation);
+            if (presses.Current(attempt)) throw new Exception("Word received a retired citation.");
+            return null;
+        });
+    if (await Task.WhenAny(delayed, reserved.Task).WaitAsync(token) == delayed)
+        throw new Exception($"No Word reservation. Received {(await delayed)?.Effect}");
+    presses.Cancel(); // The summon arrives while Word is finding its document.
+    release.SetResult();
+    if ((await delayed)?.Effect is not DeliveryEffectStopped)
+        throw new Exception("A cancelled Word reservation was reported as a failed write.");
+    before = await engine.PickerActAsync(new PickerIntentPreview(), token);
+    attempt = presses.Begin(1, null);
+    press = (await engine.PickerActAsync(new PickerIntentEnter(RunAction: true, Press: attempt.Id, Shown: before.Revision), token)).Deliver;
+    if (press is null || presses.Answer(press.Press) != attempt)
+        throw new Exception("The next Return lost its own identity.");
+    var result = await engine.DeliverAsync(press, null, _ => presses.Current(attempt), (grant, _) =>
     {
         if (grant.Word is null) throw new Exception("Expected a Word grant.");
         events.Add("grant");
         return Task.FromResult<uint?>(PickerEngine.WordHeld);
-    }, _ => throw new Exception("Unexpected paste"), token, async (_, cancellation) =>
+    }, _ => throw new Exception("Unexpected paste"), _ => throw new Exception("Unexpected copy"), token, async (_, cancellation) =>
     {
         // This turn would be read as the acknowledgement if Held had not gone first.
         await engine.SettingsReadAsync(new SettingsReadRequestRead(), cancellation);
         string path = Directory.GetFiles(home.FullName, "deliveries.json", SearchOption.AllDirectories).Single();
         using var pending = JsonDocument.Parse(File.ReadAllText(path));
-        var outcome = pending.RootElement.GetProperty("entries")[0].GetProperty("outcome");
+        var outcome = pending.RootElement.GetProperty("entries").EnumerateArray()
+            .Select(entry => entry.GetProperty("outcome")).Single(entry => entry.GetProperty("status").GetString() == "unknown");
         operation = outcome.GetProperty("operation").GetString();
         if (outcome.GetProperty("status").GetString() != "unknown")
             throw new Exception("Word was reported written before insertion");
         events.Add("insert");
+        presses.Cancel(); // Word already has the citation.
         return new WordInsertionWritten(0);
     });
     if (result?.Effect is not DeliveryEffectWordInserted) throw new Exception("Missing receipt");
@@ -159,6 +210,22 @@ try
     if (recovered.Outcome.Status != WriteStatus.Committed || recovered.Receipt?.Effect is not DeliveryEffectWordInserted
         || !events.SequenceEqual(new[] { "grant", "insert", "receipt" }))
         throw new Exception("Delivery did not finish exactly once");
+
+    var retry = await engine.PickerActAsync(new PickerIntentType("lantern"), token);
+    foreach (int replaceAt in new[] { 1, 2 })
+    {
+        var copy = (await engine.PickerActAsync(new PickerIntentEnter(RunAction: false, Copy: true,
+            Shown: retry.Revision), token)).Deliver ?? throw new Exception("Missing copy after clipboard replacement.");
+        int checks = 0;
+        var failed = await engine.DeliverAsync(copy, null, _ => true, (_, _) => Task.FromResult<uint?>(5),
+            _ => throw new Exception("Copy pasted"), receipt => receipt == 5 && ++checks != replaceAt, token);
+        if (checks != replaceAt || failed?.Effect is not DeliveryEffectWriteFailed ||
+            failed.Text != "The clipboard changed. Copy the citation again.")
+            throw new Exception("A newer clipboard was reported as a successful copy.");
+        retry = await engine.PickerActAsync(new PickerIntentPreview(), token);
+        if (retry.Screen.Preview is not { } preview || preview.Ticket == copy.Ticket)
+            throw new Exception("The picker lost the citation or reused the spent ticket.");
+    }
 
     var account = await engine.SettingsDetailAsync(new SettingsDetailRequest(new SettingsDetailTargetZoteroWeb()), token);
     if (!account.Groups.SelectMany(group => group.Rows).SelectMany(row => row.Controls)
@@ -184,7 +251,7 @@ try
         throw new Exception("Wrong document reference.");
     var choice = tools.Exports.Single(option => option.Format == HomeExportFormat.ReadingListMarkdown);
     string output = Path.Combine(home.FullName, $"{choice.File.Basename}.{choice.File.Extension}");
-    if ((await engine.RunHomeAsync(new HomeWorkExportDocument(output, choice.Format, manuscript, "apa"), token, file)).Result
+    if ((await engine.RunHomeAsync(new HomeWorkExportDocument(output, choice.Format, manuscript, Replace: false, Style: "apa"), token, file)).Result
         is not HomeResultReport { Report.Saved: var saved } || saved != output || !File.Exists(output))
         throw new Exception("Missing reading list.");
 
@@ -259,6 +326,59 @@ finally
     }
 }
 
+static async Task CheckDeliveryPresses()
+{
+    var presses = new DeliveryPresses();
+    long input = 4;
+    var first = presses.Begin(input, null);
+    presses.Cancel();
+    var second = presses.Begin(input, null);
+    if (presses.Answer(first.Id) is not null || presses.Answer(second.Id) != second)
+        throw new Exception("An Escape followed by Copy revived the cancelled Return.");
+
+    input++;
+    presses.Deactivated(ownWindow: true, handingOff: false);
+    presses.Deactivated(ownWindow: false, handingOff: true);
+    if (input == second.Input || !presses.Current(second))
+        throw new Exception("Typing, Preview or handoff cancelled the press.");
+    presses.Deactivated(ownWindow: false, handingOff: false);
+    if (presses.Current(second)) throw new Exception("Leaving kept a delivery alive.");
+
+    if (DeliveryPresses.Copies(PickerRowAction.QuickLookPdf))
+        throw new Exception("Quick Look replaced a delivery.");
+    foreach (var action in new[] { PickerRowAction.CopyCitation, PickerRowAction.CopyEntry })
+    {
+        if (!DeliveryPresses.Copies(action)) throw new Exception($"Missing protection for {action}.");
+        var press = presses.Begin(input, null);
+        int calls = 0;
+        // A changed sequence ends the native request. Never try again with a newer count.
+        var changed = await DeliveryPresses.WriteAsync(() => presses.Current(press), () =>
+        {
+            if (++calls != 1) throw new Exception($"Retried {action} over a newer copy.");
+            return 0;
+        }, default);
+        if (changed != 0 || calls != 1) throw new Exception($"Ignored a changed clipboard for {action}.");
+
+        press = presses.Begin(input, null);
+        calls = 0;
+        var receipt = await DeliveryPresses.WriteAsync(() => presses.Current(press), () =>
+        {
+            if (++calls != 1) throw new Exception($"Retried {action} after Escape.");
+            presses.Cancel();
+            return uint.MaxValue;
+        }, default);
+        if (receipt is not null || calls != 1) throw new Exception($"Lost cancellation of {action}.");
+
+        press = presses.Begin(input, null);
+        var stopped = await DeliveryPresses.WriteAsync(() => presses.Current(press), () =>
+        {
+            presses.Cancel(); // The native check refused publication after saving the old clipboard.
+            return 0;
+        }, default);
+        if (stopped is not null) throw new Exception($"Reported a cancelled {action} as a write failure.");
+    }
+}
+
 static async Task<PickerLaunch> CheckActivation()
 {
     var direct = PickerLaunch.InstanceKey("user", "WindowsApps/Ibis", null);
@@ -306,19 +426,27 @@ static async Task<PickerLaunch> CheckActivation()
 
 static void CheckInactiveCopy()
 {
-    var press = new InactiveCopy(1, 42);
+    var presses = new DeliveryPresses();
+    var unknown = presses.Begin(0, null, 0);
     var shown = new DeliveryIntentReturn(DeliveryAction.Copy);
     var grant = new PickerDeliverResult(false, new DeliveryPlan(DeliveryAction.Copy, "Copy", "Copy Citation"), "Vale");
-    if (!press.Allows(1, 42, shown, grant) || !press.Allows(1, 42, new DeliveryIntentCopy(), grant))
+    if (presses.AllowsInactiveCopy(unknown, 0, shown, grant))
+        throw new Exception("An unknown foreground cannot authorize Copy.");
+    var press = presses.Begin(0, null, 42);
+    if (!presses.AllowsInactiveCopy(press, 42, shown, grant) || !presses.AllowsInactiveCopy(press, 42, new DeliveryIntentCopy(), grant))
         throw new Exception("A visible Copy button must work without activation.");
-    if (default(InactiveCopy).Allows(0, 0, shown, grant) ||
-        press.Allows(2, 42, shown, grant) || press.Allows(1, 43, shown, grant))
+    if (presses.AllowsInactiveCopy(press, 43, shown, grant))
         throw new Exception("A copy waiting for the clipboard must stop when the person moves on.");
-    if (press.Allows(1, 42, new DeliveryIntentReturn(DeliveryAction.Paste), grant) ||
-        press.Allows(1, 42, shown, grant with { Plan = grant.Plan with { Action = DeliveryAction.Paste } }) ||
-        press.Allows(1, 42, shown, grant with { Editor = new PickerEditorDelivery(true) }) ||
-        press.Allows(1, 42, shown, grant with { DestinationSend = DestinationSend.Confirmed }))
+    if (presses.AllowsInactiveCopy(press, 42, new DeliveryIntentReturn(DeliveryAction.Paste), grant) ||
+        presses.AllowsInactiveCopy(press, 42, shown, grant with { Plan = grant.Plan with { Action = DeliveryAction.Paste } }) ||
+        presses.AllowsInactiveCopy(press, 42, shown, grant with { Editor = new PickerEditorDelivery(true) }) ||
+        presses.AllowsInactiveCopy(press, 42, shown, grant with { DestinationSend = DestinationSend.Confirmed }))
         throw new Exception("Only a plain copy can proceed without activation.");
+    if (presses.AllowsInactiveCopy(press, 42, shown, grant with { AuthorizeSend = true }))
+        throw new Exception("An inactive copy authorized a direct send.");
+    presses.Cancel();
+    if (presses.AllowsInactiveCopy(press, 42, shown, grant))
+        throw new Exception("A cancelled copy revived in the same foreground window.");
 }
 
 static void CheckHighContrastEvents()
@@ -348,6 +476,187 @@ static void CheckHighContrastEvents()
     catch (System.Runtime.InteropServices.COMException error) when (error.HResult == unexpected)
     {
     }
+}
+
+static async Task CheckReaderSelection()
+{
+    var passage = new ReaderSelection();
+    var point = new WinPreviewPoint(1, 0, 0);
+    var end = point with { X = 4000 };
+    var words = new WinPreviewSelection(7, "Lantern", [], "1");
+    foreach (var mode in new[] { PreviewWireSelectionMode.Text, PreviewWireSelectionMode.Word, PreviewWireSelectionMode.Line })
+    {
+        var to = mode == PreviewWireSelectionMode.Text ? end : point;
+        var read = new TaskCompletionSource<WinPreviewSelection?>();
+        passage.Start(point, to, mode, () => read.Task);
+        var share = passage.ForAction();
+        if (!passage.Allows(text: true) || !passage.Allows(text: false))
+            throw new Exception($"Commands unavailable while reading {mode}.");
+        if (share.IsCompleted) throw new Exception($"Share did not wait for {mode}.");
+        read.SetResult(null);
+        if ((await share).Ready || (await passage.ForAction()).Ready || passage.Allows(text: false))
+            throw new Exception($"An empty {mode} became the PDF.");
+        passage.Start(point, to, mode, () => Task.FromResult<WinPreviewSelection?>(words with { Text = " " }));
+        if ((await passage.ForAction()).Ready) throw new Exception($"Shared blank {mode}.");
+        read = new TaskCompletionSource<WinPreviewSelection?>();
+        passage.Start(point, to, mode, () => read.Task);
+        share = passage.ForAction();
+        read.SetResult(words);
+        if (await share != (true, words.Id)) throw new Exception($"Lost {mode}.");
+    }
+    foreach (bool clear in new[] { false, true })
+    {
+        var old = new TaskCompletionSource<WinPreviewSelection?>();
+        passage.Start(point, end, PreviewWireSelectionMode.Text, () => old.Task);
+        var share = passage.ForAction();
+        passage.Start(point, clear ? point : end, PreviewWireSelectionMode.Text,
+            () => Task.FromResult<WinPreviewSelection?>(words with { Id = 8 }));
+        old.SetResult(words);
+        if ((await share).Ready || await passage.ForAction() != (true, clear ? (ulong?)null : 8UL))
+            throw new Exception("A late selection displaced the current one.");
+    }
+    var pending = new TaskCompletionSource<WinPreviewSelection?>();
+    passage.Start(point with { Page = 3 }, end with { Page = 3 }, PreviewWireSelectionMode.Text, () => pending.Task);
+    var waiting = passage.ForAction();
+    if (!passage.OnPage(3) || passage.OnPage(9)) throw new Exception("Wrong page for Cite.");
+    pending.SetResult(words);
+    if (await waiting != (true, words.Id) || await passage.ForAction() != (true, words.Id))
+        throw new Exception("A page turn lost the passage.");
+    var review = passage.ReviewToken;
+    var confirm = new TaskCompletionSource<bool>();
+    var sharing = ReaderShare.Review(_ => confirm.Task, () => throw new Exception("Shared a stale passage."), review);
+    passage.Start(point, end, PreviewWireSelectionMode.Region,
+        () => Task.FromResult<WinPreviewSelection?>(words with { Text = "" }));
+    confirm.SetResult(true);
+    try { await sharing; }
+    catch (OperationCanceledException) when (review.IsCancellationRequested) { }
+    if (!review.IsCancellationRequested || passage.Allows(text: true) || !passage.Allows(text: false))
+        throw new Exception("A replacement region kept the previous review or text commands.");
+    if (await passage.ForAction() != (true, words.Id)) throw new Exception("Lost an image region.");
+    review = passage.ReviewToken;
+    passage.Clear();
+    if (!review.IsCancellationRequested || passage.Allows(text: false)) throw new Exception("Review survived clear.");
+}
+
+static async Task CheckReaderSave()
+{
+    var folder = Directory.CreateTempSubdirectory("ibis-reader-save-");
+    string source = Path.Combine(folder.FullName, "source.pdf");
+    string path = Path.Combine(folder.FullName, "copy.pdf");
+    Task Save(bool replace) => ReaderShare.SaveCopy(source, path, () => (path, replace), CancellationToken.None);
+    async Task Refuse(bool replace)
+    {
+        try { await Save(replace); }
+        catch (Exception error) when (error is UnauthorizedAccessException or IOException) { return; }
+        throw new Exception("Reader replaced a protected file.");
+    }
+    try
+    {
+        File.WriteAllText(source, "first");
+        await Save(false);
+        File.WriteAllText(source, "second");
+        await ReaderShare.SaveCopy(source, path, () => null, CancellationToken.None);
+        await Refuse(false);
+        if (OperatingSystem.IsWindows())
+        {
+            File.SetAttributes(path, FileAttributes.ReadOnly);
+            try { await Refuse(true); }
+            finally { File.SetAttributes(path, FileAttributes.Normal); }
+            using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+                await Refuse(true);
+        }
+        if (File.ReadAllText(path) != "first" || folder.GetFiles().Length != 2)
+            throw new Exception("Failed save damaged the old copy or left a temporary file.");
+        var elsewhere = folder.CreateSubdirectory("elsewhere");
+        string changed = Path.Combine(elsewhere.FullName, "renamed.pdf");
+        int checks = 0;
+        await ReaderShare.SaveCopy(source, path, () =>
+        {
+            checks++;
+            return (changed, false);
+        }, CancellationToken.None);
+        if (checks != 2 || File.ReadAllText(path) != "first" || File.ReadAllText(changed) != "second" ||
+            folder.GetFiles().Length != 2 || elsewhere.GetFiles().Length != 1)
+            throw new Exception("Reader did not stage and check the new destination.");
+        await Save(true);
+        if (File.ReadAllText(path) != "second") throw new Exception("Reader copy was not replaced.");
+        path = Path.Combine(folder.FullName, "gone", "copy.pdf");
+        await Refuse(false);
+    }
+    finally { folder.Delete(true); }
+}
+
+static void CheckReplacementConsent()
+{
+    var folder = Directory.CreateTempSubdirectory("ibis-replace-");
+    string path = Path.Combine(folder.FullName, "copy.pdf");
+    string other = Path.Combine(folder.FullName, "other.pdf");
+    try
+    {
+        var token = CancellationToken.None;
+        void MustAskAgain(Action change, bool existing = true)
+        {
+            int dialogs = 0;
+            var destination = SaveDestination.Choose((previous, overwrite) =>
+            {
+                if (++dialogs == 1)
+                {
+                    if (existing) overwrite(path);
+                    return path;
+                }
+                if (previous != path) throw new Exception("Lost the chosen folder or name.");
+                return null;
+            });
+            change();
+            if (destination?.Confirm(token) is not null || dialogs != 2)
+                throw new Exception("Consent followed the name to a changed file.");
+        }
+        if (SaveDestination.Choose((previous, _) => previous is null ? path : null)?.Confirm(token) != (path, false))
+            throw new Exception("An absent file allowed replacement.");
+        MustAskAgain(() => File.WriteAllText(path, "A"), existing: false);
+        File.WriteAllText(other, "B");
+        File.SetLastWriteTimeUtc(other, File.GetLastWriteTimeUtc(path));
+        MustAskAgain(() => File.Move(other, path, overwrite: true));
+        var written = File.GetLastWriteTimeUtc(path);
+        MustAskAgain(() => { File.AppendAllText(path, "C"); File.SetLastWriteTimeUtc(path, written); });
+        MustAskAgain(() => File.SetLastWriteTimeUtc(path, written.AddMinutes(1)));
+        MustAskAgain(() => File.Delete(path));
+
+        // Windows can ask more than once in one dialog, or return a new name after No.
+        File.WriteAllText(other, "D");
+        var renamed = SaveDestination.Choose((previous, overwrite) =>
+        {
+            if (previous is not null) return null;
+            overwrite(other);
+            return path;
+        });
+        if (renamed?.Confirm(token) != (path, false)) throw new Exception("Consent followed a declined name.");
+        File.WriteAllText(path, "E");
+        int attempts = 0;
+        var retry = SaveDestination.Choose((previous, overwrite) =>
+        {
+            if (++attempts > 2) throw new Exception("Asked again about an unchanged file.");
+            overwrite(path);
+            if (previous is null) return path;
+            overwrite(other);
+            return other;
+        });
+        File.AppendAllText(path, "F");
+        if (retry?.Confirm(token) != (other, true) || attempts != 2)
+            throw new Exception("Lost the replacement approved in the reopened dialog.");
+
+        attempts = 0;
+        var vanished = SaveDestination.Choose((previous, overwrite) =>
+        {
+            if (++attempts > 2) return null;
+            if (previous is null) overwrite(path);
+            return path;
+        });
+        File.Delete(path);
+        if (vanished?.Confirm(token) != (path, false) || attempts != 2)
+            throw new Exception("A new dialog inherited an earlier overwrite decision.");
+    }
+    finally { folder.Delete(true); }
 }
 
 static async Task CheckReaderShare()

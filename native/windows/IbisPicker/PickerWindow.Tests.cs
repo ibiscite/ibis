@@ -1,5 +1,10 @@
 #if DEBUG
+using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
 
 namespace IbisPicker;
 
@@ -12,11 +17,32 @@ public sealed partial class PickerWindow
             Bounds = new MonitorRect { Left = -1920, Top = 100 },
             Work = new MonitorRect { Left = -1920, Top = 140, Right = 0, Bottom = 1140 },
         };
-        if (RestorePosition(display, [100, 600], 1.5, 900, 84) is not { X: -1770, Y: 1000 } ||
-            RestorePosition(display, [100, 20], 1.5, 900, 84) is not null ||
-            RestorePosition(display, [700, 100], 1.5, 900, 84) is not null ||
-            RestorePosition(display, [100, 650], 1.5, 900, 84) is not null)
-            throw new InvalidOperationException("Keep the display-relative corner only if the search row fits.");
+        var popup = new Windows.Graphics.SizeInt32(900, 540);
+        if (RestorePosition(display, [100, 300], 1.5, popup) is not { X: -1770, Y: 550 } ||
+            RestorePosition(display, [100, 20], 1.5, popup) is not null ||
+            RestorePosition(display, [700, 100], 1.5, popup) is not null ||
+            RestorePosition(display, [100, 600], 1.5, popup) is not null)
+            throw new InvalidOperationException("The footer must fit on the display too.");
+        // A 150% display left of the primary, with the taskbar along its left edge.
+        var work = new MonitorRect { Left = -1848, Top = 100, Right = 0, Bottom = 1180 };
+        var caret = new MonitorRect { Left = -1547, Top = 1101, Right = -1545, Bottom = 1128 };
+        var request = PlacementRequest(OpeningPlacement.Sentence, PickerSize.Standard, work, caret, 1.5);
+        if (request.Area is not { X: 0, Y: 0, Width: 1232, Height: 720 } ||
+            request.Sentence is not { X: 200, Y: 667, Width: 2, Height: 19 } ||
+            PlacementRequest(request.Placement, request.Size, work, null, 1.5).Sentence is not null)
+            throw new InvalidOperationException("Send only a known line, in the same units as the usable display.");
+        var above = new PickerBox(X: 200, Y: 99, Width: 720, Height: 556);
+        if (ScreenFrame(above, work, 1.5) is not { X: -1548, Y: 249, Width: 1080, Height: 834 })
+            throw new InvalidOperationException("Put the returned frame above the line on the same display.");
+        work.Left--;
+        caret.Left = -1;
+        caret.Right = 0;
+        if (PlacementRequest(request.Placement, request.Size, work, caret, 1.5).Sentence is not { X: 1231 })
+            throw new InvalidOperationException("The last physical pixel belongs to the display.");
+        caret.Bottom = caret.Top;
+        if (PlacementRequest(request.Placement, request.Size, work, caret, 1.5).Sentence is not null)
+            throw new InvalidOperationException("Rounding must not turn an empty caret into a line.");
+
         double needed = PeekWidth + PeekGap;
         if (ChoosePeekSide(needed, needed, PeekWidth) != PeekSide.Right ||
             ChoosePeekSide(needed, needed - 1, PeekWidth) != PeekSide.Left ||
@@ -26,20 +52,114 @@ public sealed partial class PickerWindow
         var picker = new PickerWindow(connectServices: false);
         try
         {
+            var beside = new PickerPlace(above with { Height = 260 }, OpeningPlacement.Sentence, Room: above with { Height = 260 });
+            picker.PlacePopup(picker.Handle, frame: new PopupFrame(picker.Handle, display, picker.DisplayScale, PickerSize.Standard, beside));
+            if (!picker.openedBesideLine || picker.openingBounds is null)
+                throw new InvalidOperationException("A move beside a line belongs only to this opening.");
+            picker.reviewingAddition = true;
+            if (picker.DesiredFrame != LayoutTokens.PickerFrame(PickerSize.Large))
+                throw new InvalidOperationException("Give the addition review room even in a short opening.");
+            picker.reviewingAddition = false;
+            picker.ApplyFrame(PickerSize.Large);
+            if (picker.DesiredFrame != LayoutTokens.PickerFrame(PickerSize.Large))
+                throw new InvalidOperationException("Larger Picker must override the opening size.");
+            picker.ApplyFrame(PickerSize.Standard);
+            if (picker.DesiredFrame != (720, 260))
+                throw new InvalidOperationException("Restore the short frame after a temporary enlargement.");
+            picker.PlacePopup(picker.Handle);
+            if (picker.openedBesideLine || picker.DesiredFrame != LayoutTokens.PickerFrame(PickerSize.Standard))
+                throw new InvalidOperationException("A new opening without a frame inherited the old line or height.");
+
             picker.ShowScreen(null);
-            if (picker.LibraryTool.Visibility != Microsoft.UI.Xaml.Visibility.Visible ||
-                picker.ScreenSearchTool.Visibility != Microsoft.UI.Xaml.Visibility.Visible ||
+            double edge = picker.SearchArea.Padding.Left + picker.IbisSearchMark.Width +
+                picker.IbisSearchMark.Margin.Right + picker.Search.Padding.Left;
+            if (picker.SearchArea.BorderThickness.Bottom != 0 || edge != picker.ReadsAs.Margin.Left ||
+                edge != picker.PreviewStrip.Padding.Left || edge != picker.CitationFooter.Padding.Left)
+                throw new InvalidOperationException("Search, paper and citation must share a leading edge without a search divider.");
+            picker.CheckPaperRows(edge);
+            if (picker.FormatChooser.Parent != picker.ActionsButton.Parent ||
+                picker.CitationPreviewButton.HorizontalContentAlignment != Microsoft.UI.Xaml.HorizontalAlignment.Left)
+                throw new InvalidOperationException("Keep the style with Commands and the arrow with the citation.");
+            picker.FormatChooser.Visibility = Visibility.Visible;
+            picker.ShowPreviewStrip();
+            if (picker.PreviewStrip.Visibility == Visibility.Visible)
+                throw new InvalidOperationException("A style on its own must leave just the action row.");
+            picker.ShowFooter();
+            if (picker.SheetCite.IsTabStop || picker.SheetCite.IsHitTestVisible || picker.SheetCite.Opacity != 0 ||
+                AutomationProperties.GetName(picker.SheetCite) != picker.SheetCiteLabel.Text)
+                throw new InvalidOperationException("A page still loading must reserve its label without offering a button.");
+
+            var sentence = new TextBlock();
+            PreviewWireWords[] words = [new(false, new string('x', 72)), new(true, "lantern")];
+            ShowFoundWords(sentence, FromFoundWord(words, 2.25), "In the PDF");
+            if (sentence.Inlines.Count != 3 || sentence.Inlines[0] is not Run source ||
+                !source.Text.Contains("In the PDF") || sentence.Inlines[1] is not Run { Text: "\u2026" } ||
+                sentence.Inlines[2] is not Run { Text: "lantern", TextDecorations: Windows.UI.Text.TextDecorations.Underline })
+                throw new InvalidOperationException("Keep the source and the marked word together even after an unbroken prefix.");
+            ShowFoundWords(sentence, [new(false, "Second paper")]);
+            if (sentence.Inlines.Count != 1 || sentence.Inlines[0] is not Run { Text: "Second paper" })
+                throw new InvalidOperationException("A new paper inherited the old passage or source.");
+
+            if (picker.LibraryTool.Visibility != Visibility.Visible ||
+                picker.ScreenSearchTool.Visibility != Visibility.Visible ||
                 picker.LibraryTool.IsHitTestVisible || picker.ScreenSearchTool.IsHitTestVisible ||
                 picker.DeliveryKey.Opacity != 0 || picker.ActionsKey.Text != PickerKeys.Shown(DefaultCommandsKey))
                 throw new InvalidOperationException("Reserve the tools and show only the commands key before the first reply.");
             picker.Search.IsEnabled = true;
             picker.SetSearchText("Invented lanterns", select: true);
+            picker.WordClicked(new Microsoft.UI.Xaml.Controls.Button { Tag = "Invented" }, null!);
+            if (picker.Search.Text != "Invented lanterns")
+                throw new InvalidOperationException("An old heading must keep newly typed words.");
             if (picker.Search.SelectionLength != picker.Search.Text.Length)
                 throw new InvalidOperationException("A restored search must be replaceable.");
             picker.SetSearchText("");
+            var first = new PickerResultGroup(new(PickerSectionKind.Best, []), first: true);
+            var later = new PickerResultGroup(new(PickerSectionKind.CitedHere, [], Heading: true));
+            picker.resultGroups = [first, later];
+            picker.screen = new([], new(DeliveryAction.Copy, "", ""), [], [], "", "", false, [], [], [],
+                true, PickerSize.Standard, default, [], [], [], EmptySearchHint: "First hint");
+            picker.CitationPreviewButton.Visibility = Visibility.Visible;
+            picker.ShowFooter();
+            picker.ShowPreviewStrip();
+            picker.ShowPageAction(true);
+            picker.SetNoticeBar("Library updated");
+            if (Grid.GetRow(picker.NoticeBar) != Grid.GetRow(picker.Results) ||
+                picker.NoticeBar.VerticalAlignment != VerticalAlignment.Bottom ||
+                picker.PreviewStrip.Visibility != Visibility.Visible || picker.CitationLine.Visibility != Visibility.Visible ||
+                picker.SheetCite.Visibility != Visibility.Visible || !picker.SheetCite.IsEnabled ||
+                !picker.SheetCite.IsHitTestVisible || !picker.SheetCite.IsTabStop || picker.SheetCite.Opacity != 1)
+                throw new InvalidOperationException("A notice must leave the list in place and Cite This Page available.");
+            picker.SetNoticeBar(null);
+            if (!picker.SheetCite.IsEnabled)
+                throw new InvalidOperationException("Dismissing a notice must not change the page action.");
+            picker.ShowPageAction(false);
+            picker.CitationPreviewButton.Visibility = Visibility.Collapsed;
+            picker.ShowPreviewStrip();
+            picker.ShowEmptySearchHint(picker.screen.EmptySearchHint);
+            if (first.HeadingVisibility != Visibility.Collapsed || first.HintVisibility != Visibility.Visible ||
+                first.SearchHint != "First hint" || later.HintVisibility != Visibility.Collapsed ||
+                ToolTipService.GetToolTip(picker.Search) is not "First hint")
+                throw new InvalidOperationException("Show the keys on the first group alone, even without a heading.");
+            picker.SetMode(PickerMode.Formats);
+            if (ToolTipService.GetToolTip(picker.Search) is not null)
+                throw new InvalidOperationException("Change Format inherited the library reminder.");
+            picker.SetMode(PickerMode.Results);
+            if (ToolTipService.GetToolTip(picker.Search) is not "First hint")
+                throw new InvalidOperationException("Returning to an empty search must restore the reminder.");
+            picker.palette = new([]);
+            picker.ShowEmptySearchHint(picker.screen.EmptySearchHint);
+            if (ToolTipService.GetToolTip(picker.Search) is not null || first.SearchHint != "\u00a0")
+                throw new InvalidOperationException("Commands inherited the library reminder.");
+            picker.palette = null;
+            picker.ShowEmptySearchHint(picker.screen.EmptySearchHint);
+            picker.screen = null;
             long undo = picker.BeginInput();
             picker.Search.Text = "vale";
             picker.QueryChanged(picker.Search, null);
+            if (first.SearchHint != "\u00a0" || first.HintVisibility != Visibility.Visible ||
+                ToolTipService.GetToolTip(picker.Search) is not null)
+                throw new InvalidOperationException("Typing must clear the keys without moving the first row.");
+            picker.resultGroups = [];
             if (picker.SearchAfterUndo(undo, "vale") != "vale" || picker.SearchAfterUndo(picker.inputRevision, "vale") != "")
                 throw new InvalidOperationException("Only words typed after Undo follow the library switch.");
             picker.Search.Select(4, 0);
@@ -75,6 +195,12 @@ public sealed partial class PickerWindow
             if (presenter.IsAlwaysOnTop)
                 throw new InvalidOperationException("Keep Open did not unpin the picker.");
             picker.CheckDeliveryCancellation();
+
+            // The first citation can arrive before the preview gets its theme brush.
+            picker.ShowMissingPage(new([], [], "Add page for Vale", "add page", new(0, new("vale", "papers"), 1)));
+            picker.Preview.Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush();
+            if (picker.Preview.Inlines[0] is not Hyperlink link || link.Foreground != picker.Preview.Foreground)
+                throw new InvalidOperationException("Add page must follow the citation's foreground after it appears.");
         }
         finally
         {
@@ -85,7 +211,7 @@ public sealed partial class PickerWindow
     // Use the picker's actual handlers and continuations without a grant, clipboard or Word process.
     private void CheckDeliveryCancellation()
     {
-        DeliveryPress PressNow() => TakePress(inputRevision, DeliveryMark, null);
+        DeliveryPresses.Press PressNow() => presses.Begin(inputRevision, editorRequest);
         void MustStop(string reason, System.Action change)
         {
             var press = PressNow();
@@ -105,6 +231,11 @@ public sealed partial class PickerWindow
         CloseFormats();
 
         ActivationChanged(true);
+        var own = PressNow();
+        ActivationChanged(false, ownWindow: true);
+        ActivationChanged(true);
+        if (!Wanted(own))
+            throw new InvalidOperationException("Moving to Preview retired Return.");
         MustStop("Reactivating a pinned picker revived Return.", () =>
         {
             ActivationChanged(false);
@@ -113,10 +244,10 @@ public sealed partial class PickerWindow
         summonPending = true; // Do not open an engine. Even a coalesced summon cancels immediately.
         MustStop("A queued shortcut left Return live.", () => Summon(fromShortcut: true));
 
-        var background = new InactiveCopy(DeliveryMark, 42);
+        var background = presses.Begin(inputRevision, editorRequest, 42);
         var copy = new PickerDeliverResult(false, new DeliveryPlan(DeliveryAction.Copy, "Copy", "Copy Citation"), "Vale");
         ForegroundChanged();
-        if (background.Allows(DeliveryMark, 42, new DeliveryIntentCopy(), copy))
+        if (presses.AllowsInactiveCopy(background, 42, new DeliveryIntentCopy(), copy))
             throw new InvalidOperationException("An inactive Copy survived a foreground round trip.");
 
         editorRequest = "first";
@@ -158,13 +289,109 @@ public sealed partial class PickerWindow
         var word = new NativeCapture(1, null, 42);
         capture = word;
         var held = PressNow();
-        bool Waiting() => WaitingForWord(held, word, libraryRevision, inputRevision);
+        bool Waiting() => WaitingForWord(held, word, libraryRevision);
         if (!Waiting())
             throw new InvalidOperationException("The picker's own hide prevented a Word insertion.");
         Summon(fromShortcut: true);
         if (Waiting())
             throw new InvalidOperationException("A cancelled Word delivery could still start.");
         summonPending = false;
+    }
+
+    private void CheckPaperRows(double edge)
+    {
+        var paper = new ListViewItem { Style = Results.ItemContainerStyle };
+        var group = Results.GroupStyle[0];
+        var header = new ListViewHeaderItem { Style = group.HeaderContainerStyle };
+        var caption = (Grid)group.HeaderTemplate.LoadContent();
+        var label = (TextBlock)caption.FindName("GroupCaption");
+        var hint = (TextBlock)caption.FindName("GroupHint");
+        var row = (Grid)Results.ItemTemplate.LoadContent();
+        var toggle = (Button)row.FindName("RowToggle");
+        ShowRowTools(row, false, PointerDeviceType.Mouse);
+        if (toggle.Visibility != Visibility.Visible)
+            throw new InvalidOperationException("The row under the pointer must offer Add.");
+        ShowRowTools(row, false, null);
+        if (toggle.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("Leaving an unselected row must hide Add.");
+        ShowRowTools(row, false, PointerDeviceType.Touch);
+        if (toggle.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("Touch must not reveal Add before selection.");
+        ShowRowTools(row, true, PointerDeviceType.Touch);
+        if (toggle.Visibility != Visibility.Visible)
+            throw new InvalidOperationException("A selected row must keep Add for touch.");
+        const double fieldInset = 4; // WinUI's ListViewItemPresenter
+        if (edge != Results.Padding.Left + header.Margin.Left + caption.Margin.Left ||
+            edge != Results.Padding.Left + paper.Padding.Left || edge - Results.Padding.Left - fieldInset != 16 ||
+            Results.Padding.Right + fieldInset != CitationFooter.Padding.Right)
+            throw new InvalidOperationException("Align the heading and title, with selection from 16 before them to the Paste edge.");
+        double plus = Results.Padding.Right + paper.Padding.Right + toggle.MinWidth / 2;
+        double clear = SearchArea.Padding.Right + SearchTools.Margin.Right + LibraryTool.MinWidth / 2;
+        if (plus != clear || clear != 38 || Search.Padding.Top != 8 || Search.Padding.Bottom != 8 ||
+            SearchArea.RowDefinitions.Count != 0 || SearchArea.Padding.Bottom + caption.Margin.Top != 12)
+            throw new InvalidOperationException("Keep one search row, 12 px before the heading and Add under Clear.");
+        if (header.HorizontalContentAlignment != HorizontalAlignment.Stretch ||
+            Results.Padding.Right + header.Margin.Right + hint.Margin.Right != CitationFooter.Padding.Right ||
+            Grid.GetRow(hint) != Grid.GetRow(label) || Grid.GetColumn(label) != 0 || Grid.GetColumn(hint) != 1 ||
+            caption.ColumnDefinitions[0].Width.GridUnitType != GridUnitType.Auto ||
+            caption.ColumnDefinitions[1].Width.GridUnitType != GridUnitType.Star || caption.ColumnSpacing < DesignTokens.GapRelated ||
+            hint.TextAlignment != TextAlignment.Right || hint.TextWrapping != TextWrapping.NoWrap ||
+            hint.TextTrimming != TextTrimming.CharacterEllipsis ||
+            AutomationProperties.GetAccessibilityView(hint) != Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw)
+            throw new InvalidOperationException("Trim the keys between the heading and the Paste edge without announcing them twice.");
+
+        foreach (var (size, height) in new[] { (Density.Small, 56), (Density.Medium, 64), (Density.Large, 92) })
+            if (RowHeight(size, 1) != height || RowHeight(size, 2.25) != height * 2.25)
+                throw new InvalidOperationException("Scale the entire reference row with the text.");
+
+        var title = (TextBlock)row.FindName("RowTitle");
+        var line = (TextBlock)row.FindName("RowSentence");
+        var about = (TextBlock)row.FindName("RowAbout");
+        var source = new PickerRow(1, ["Ada Vale"], ["Ada Vale"], "", "", new("lamp", "papers"),
+            PickerRowKind.Book, "Book", [], [], new string('T', 140), About: "A summary");
+        var match = new PickerSentence("In the PDF", [new(false, new string('x', 120)), new(true, "lantern")]);
+        var hit = new PickerResult(source with { Sentence = match });
+        ShowDensity(paper, hit);
+        ShowRowWords(row, hit);
+        if (paper.Height != ReferenceHeight || line.Visibility != Visibility.Visible || about.Visibility != Visibility.Collapsed ||
+            title.MaxLines != 1 || row.Children[0] is not StackPanel { VerticalAlignment: VerticalAlignment.Center } words || !words.Children.Contains(title) ||
+            !hit.ToString().Contains(source.KindLabel) || hit.Glyph.Length != 0)
+            throw new InvalidOperationException("Centre a three-line match and keep the type in the spoken label.");
+        var plain = new PickerResult(source);
+        string original = plain.Byline;
+        plain.ShowItemType = true;
+        hit.ShowItemType = true;
+        if (plain.Byline != "\u2068Book\u2069 · " + original || hit.Byline != plain.Byline ||
+            plain.ToString() != new PickerResult(source).ToString())
+            throw new InvalidOperationException("Lead the byline with the type without repeating it aloud.");
+        plain.ShowItemType = false;
+        var data = new PickerResult(source with { ItemType = "dataset", KindLabel = "Dataset" }) { ShowItemType = true };
+        if (plain.Byline != original || original.Contains("Book") || data.Byline != "\u2068Dataset\u2069 · " + original)
+            throw new InvalidOperationException("Switching the type off must restore the byline, and datasets get one type.");
+        var previous = density;
+        density = Density.Large;
+        ShowDensity(paper, plain);
+        ShowRowWords(row, plain);
+        if (paper.Height != ReferenceHeight || about.Visibility != Visibility.Visible || about.Text != source.About ||
+            about.MaxLines != 2 || about.TextWrapping != TextWrapping.Wrap)
+            throw new InvalidOperationException("A large row must leave two lines for its abstract.");
+        ShowRowWords(row, hit);
+        if (about.Visibility != Visibility.Collapsed || line.Visibility != Visibility.Visible)
+            throw new InvalidOperationException("A matching sentence replaces the abstract.");
+        density = previous;
+        ShowDensity(paper, plain);
+        ShowRowWords(row, plain);
+        if (paper.Height != ReferenceHeight || line.Visibility != Visibility.Collapsed || line.Inlines.Count != 0 ||
+            about.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("A recycled two-line row must keep its height without a blank third line.");
+
+        var peek = PeekPanel(hit.Row, new PickerPeek("Preview", [], false, [],
+            Entry: new(new DisplayTree([]), "Entry", "Vale, 2026")));
+        if (peek.Child is not ScrollViewer { Content: StackPanel contents } ||
+            !contents.Children.OfType<TextBlock>().Any(t => t.Text == source.Title && t.MaxLines == 0 && t.TextWrapping == TextWrapping.Wrap) ||
+            !contents.Children.OfType<TextBlock>().Any(t => t.MaxLines == 0 && t.TextWrapping == TextWrapping.Wrap &&
+                t.Inlines.OfType<Run>().Select(run => run.Text).SequenceEqual(match.Words.Select(word => word.Text))))
+            throw new InvalidOperationException("Peek must show the full title and sentence even with a shortened entry.");
     }
 }
 #endif
