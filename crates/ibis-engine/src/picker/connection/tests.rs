@@ -1797,6 +1797,39 @@ fn a_repeat_checks_the_work_and_its_pages_after_reopening() {
 }
 
 #[test]
+fn a_staged_repeat_still_checks_the_work_and_page_after_dismissal() {
+    for (before, after, valid) in [
+        ("10.1234/one", "10.1234/two", false),
+        ("pages={10--80}", "pages={10--20}", false),
+        ("pages={10--80}", "pages={60--90}", true),
+        ("Island Atlas", "Revised charts", true),
+    ] {
+        let rig = coast_library();
+        let old = COAST.replace("year={2022}", "year={2022},pages={10--80},doi={10.1234/one}");
+        rig.file("coast.bib", &old);
+        let (mut picker, _) = remembered(&rig);
+        assert_eq!(titles(&picker.act(add())), ["Island Atlas"]);
+        picker.act(PickerIntent::Dismiss);
+        drop(picker);
+        rig.file("coast.bib", &old.replace(before, after));
+        let mut picker = rig.picker();
+        let restored = picker.open(false).1.state;
+        assert_eq!(cited(&restored).len(), usize::from(valid), "{after}");
+        if valid {
+            assert_eq!(restored.citation[0].details.locator.as_ref().unwrap().value, "71");
+        } else {
+            assert!(
+                restored.citation.iter().all(|entry| entry.details.locator.is_none()),
+                "{after}"
+            );
+        }
+        rig.picker().picker.history().forget().unwrap();
+        picker.act(PickerIntent::Preview);
+        assert!(picker.picker.session.draft().is_empty());
+    }
+}
+
+#[test]
 fn changing_language_retires_the_old_return() {
     let rig = coast_library();
     let (mut picker, before) = remembered(&rig);

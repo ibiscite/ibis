@@ -17,7 +17,7 @@ use super::actions::ScreenInput;
 use super::draft::{Missing, Origin};
 use super::{Bibliography, PickerChoices, PickerOpening, RenderedPreview};
 
-mod again;
+pub(super) mod again;
 mod drag;
 mod enter;
 mod notice;
@@ -758,7 +758,7 @@ impl PickerSession {
         self.added.iter().map(|entry| {
             let proposed = entry.proposed.is_some() && entry.proposed == entry.details.locator;
             super::draft::KeptItem {
-                origin: entry.origin,
+                origin: entry.origin.clone(),
                 ..super::draft::KeptItem::new(&entry.row, &entry.details, proposed)
             }
         })
@@ -800,18 +800,18 @@ impl PickerSession {
     pub(super) fn copy_draft(&self) -> PickerDraft {
         let mut draft = self.delivery_draft(self.pending());
         let filled = self.typed_for_added();
-        let repeat = self.marked_again().map(|_| *self.opening.history_epoch);
+        let mut repeated = self.marked_origins().into_iter();
         // pending() starts with the shelf in occurrence order, before formatting.
         for (index, item) in draft.items.iter_mut().enumerate() {
             item.origin = if let Some(added) = self.added.get(index) {
-                let mut origin = added.origin;
+                let mut origin = added.origin.clone();
                 origin.read |= self.read_query && filled.iter().any(|(id, _)| id == &item.item);
                 origin
             } else {
-                Origin {
+                repeated.next().unwrap_or(Origin {
                     read: self.read_query,
-                    repeat,
-                }
+                    ..Origin::default()
+                })
             };
         }
         draft
@@ -821,17 +821,24 @@ impl PickerSession {
         self.read_query || self.added.iter().any(|entry| entry.origin.read)
     }
 
-    pub(super) fn reopen_last(&mut self, engine: &Engine, draft: PickerDraft) -> Result<PickerState, EngineError> {
+    pub(super) fn reopen_last(&mut self, engine: &Engine, mut draft: PickerDraft) -> Result<PickerState, EngineError> {
         if self.asked_from_outside() || self.practice || !self.opening.ready() {
             return Err(ErrorCode::Usage.into());
         }
         let snapshot = engine.snapshot()?;
-        if draft.items.iter().any(|kept| kept.located(&snapshot).is_none()) {
-            return Err(ErrorCode::NotFound.into());
+        for kept in &mut draft.items {
+            let item = kept.located(&snapshot).ok_or(ErrorCode::NotFound)?;
+            if kept.origin.work.is_none() {
+                let record = snapshot
+                    .get(&item)
+                    .and_then(|object| object.object.as_record())
+                    .ok_or(ErrorCode::NotFound)?;
+                kept.origin.work = Some(again::work(record).ok_or(ErrorCode::NotFound)?);
+            }
+            kept.origin.repeat = Some(*self.opening.history_epoch);
         }
         self.delivered();
         self.restore_citation(engine, draft);
-        self.mark_repeated();
         Ok(self.refresh(engine))
     }
 
@@ -2023,7 +2030,7 @@ impl PickerSession {
         self.added.push(Added {
             origin: Origin {
                 read: self.read_query,
-                repeat: None,
+                ..Origin::default()
             },
             occurrence: self.next_occurrence,
             row,
@@ -2088,7 +2095,7 @@ impl PickerSession {
         }
         let filled = self.typed_for_added();
         let keep_order = self.pending_order();
-        let repeated = self.marked_again().is_some();
+        let repeated = self.marked_origins();
         let (added, pending): (Vec<_>, Vec<_>) = self.pending().into_iter().partition(|entry| entry.added);
         let pending: Vec<_> = pending.into_iter().map(|entry| (entry.row, entry.details)).collect();
         if pending.iter().any(|(row, _)| self.lookup_item(&row.id)) {
@@ -2133,8 +2140,8 @@ impl PickerSession {
                 self.stage(row, details);
             }
         }
-        if repeated {
-            self.mark_repeated();
+        for (entry, origin) in self.added.iter_mut().zip(repeated) {
+            entry.origin = origin;
         }
         if keep_search {
             Ok(())
@@ -2426,7 +2433,7 @@ impl PickerSession {
         let chose_from_empty_search = self.reference_query().trim().is_empty() && self.chosen == self.highlight;
         if let Some(again) = self.marked_again().filter(|_| !self.blocked() && !self.marks_command()) {
             decided = chose_from_empty_search && !self.highlight.as_ref().is_some_and(|id| self.unconfirmed(id));
-            for (row, details) in &again.entries {
+            for (row, details, _) in &again.entries {
                 entries.push(proposed(entries.len(), row, details.clone()));
             }
         } else if !self.blocked()
