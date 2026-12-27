@@ -134,6 +134,61 @@ with build_turn.keep_target(), build_turn.turn():
             build_turn.run(["cargo", "nextest", "run"], finish)
         self.assertFalse(self.needed(self.target))
 
+    def test_nextest_runs_the_built_selection_without_a_second_cargo_build(self):
+        calls = []
+        with mock.patch.dict(os.environ, CARGO_TARGET_DIR=str(Path.cwd() / "target")):
+            def finish(command, env=None, **options):
+                calls.append(command)
+                if env is None:
+                    self.assertIn("--binaries-metadata", command)
+                    self.assertIn("--cargo-metadata", command)
+                    self.assertNotIn("--lib", command)
+                    self.assertIn("test(one)", command)
+                    for flag in ("--cargo-metadata", "--binaries-metadata"):
+                        path = Path(command[command.index(flag) + 1])
+                        self.assertTrue(path.read_bytes())
+                    return 13
+                options["stdout"].write(b"{}")
+                return 0
+
+            args = ["cargo", "nextest", "run", "--locked", "-p", "ibis", "--lib",
+                    "-E", "test(one)", "--test-threads", "2", "--no-fail-fast"]
+            self.assertEqual(build_turn.run(args, finish), 13)
+            self.assertEqual(len(calls), 3)
+            self.assertEqual(calls[0][:2], ["cargo", "metadata"])
+            self.assertEqual(calls[1][:3], ["cargo", "nextest", "list"])
+            self.assertIn("ibis", calls[1])
+            self.assertNotIn("--test-threads", calls[1])
+            self.assertIn("--test-threads", calls[2])
+            self.assertFalse(Path(calls[2][calls[2].index("--binaries-metadata") + 1]).exists())
+
+    def test_nextest_build_failure_leaves_no_metadata_and_preserves_diagnostics(self):
+        with mock.patch.dict(os.environ, CARGO_TARGET_DIR=str(Path.cwd() / "target")):
+            log = io.BytesIO()
+            paths = []
+
+            def finish(command, env=None, stdout=None, stderr=None):
+                self.assertIs(stderr, log)
+                self.assertIn("IBIS_BUILD_TURN", env)
+                paths.append(Path(stdout.name))
+                if command[1] == "metadata":
+                    return 0
+                stderr.write(b"error from compiler")
+                return 42
+
+            command = ["cargo", "nextest", "run", "--locked", "--workspace"]
+            self.assertEqual(build_turn.run(command, finish, stdout=log, stderr=subprocess.STDOUT), 42)
+            self.assertEqual(log.getvalue(), b"error from compiler")
+            self.assertEqual(len(paths), 2)
+            self.assertFalse(any(path.exists() for path in paths))
+
+    def test_nextest_leaves_other_modes_alone(self):
+        args = ["cargo", "nextest", "run", "--locked"]
+        self.assertIsNone(build_turn.nextest_selection(args, Path.cwd()))  # Shared target
+        with mock.patch.dict(os.environ, CARGO_TARGET_DIR=str(Path.cwd() / "target")):
+            for custom in (["--no-run"], ["--profile", "quick"], ["--", "--skip", "slow"], ["-E"]):
+                self.assertIsNone(build_turn.nextest_selection(args + custom, Path.cwd()))
+
     def test_only_local_compilation_takes_the_turn(self):
         fixes, steps, _ = verify.plan(["Cargo.lock", "scripts/gen.mjs"], "linux", quick=True)
         generate = dict(fixes)["generated files"]
