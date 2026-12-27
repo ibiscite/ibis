@@ -248,10 +248,17 @@ impl Proposals {
         } else {
             None
         };
-        let written = check().and_then(|()| staged.replace().map_err(|_| WriteProblem::NotWritten.into()));
+        // On refusal keep the stage alive until the receipt has its
+        // original name again. Its absence would signal a published Undo.
+        let written = match check() {
+            Ok(()) => staged.replace().map_err(|_| WriteProblem::NotWritten.into()),
+            Err(problem) => Err(problem),
+        };
         if let Err(problem) = written {
-            if let Some((path, marked)) = pending {
-                let _ = fs::rename(marked, path);
+            if let Some((path, marked)) = pending
+                && fs::rename(marked, path).is_ok()
+            {
+                sync_directory(path);
             }
             let _ = fs::remove_file(&backup);
             return Err(problem);
