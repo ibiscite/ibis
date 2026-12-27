@@ -5,7 +5,7 @@
     reason = "This module owns the engine's private queue and cache files. Original PDFs use LocalPdf's bounded source reads."
 )]
 
-use super::{LocalPdf, MAX_ANSWER_BYTES, MAX_TEXT_BYTES, PdfDocument, PdfReader, PdfStamp, Refusal};
+use super::{LocalPdf, MAX_ANSWER_BYTES, MAX_TEXT_BYTES, PdfDocument, PdfReader, PdfRevision, PdfStamp, Refusal};
 use ibis_core::contract::Fingerprint;
 use ibis_os::atomic_file::{AtomicFile, FileLock, open_private};
 use schemars::JsonSchema;
@@ -85,17 +85,17 @@ impl PdfIndex {
         }
         self.0.directory().map_err(|_| Refusal::Unavailable)?;
         let lock = open_private(&self.0.root.join("queue.lock")).map_err(|_| Refusal::Unavailable)?;
-        self.enqueue_revision(path, stamp, lock)
+        self.enqueue_revision(path, stamp, lock, false)
     }
 
-    fn enqueue_revision(&self, path: &Path, stamp: PdfStamp, lock: File) -> Result<bool, Refusal> {
+    fn enqueue_revision(&self, path: &Path, stamp: PdfStamp, lock: File, refresh: bool) -> Result<bool, Refusal> {
         let lock = FileLock::acquire(lock, Duration::from_millis(100)).map_err(|_| Refusal::Unavailable)?;
         let entry = self.0.entry(path, stamp);
         let queued = match read::<Job>(&entry, MAX_JOB_BYTES) {
-            Some(Job {
-                state: State::Failed(refusal),
-                ..
-            }) if retryable(refusal) => {
+            Some(job)
+                if (refresh && matches!(job.state, State::Ready))
+                    || matches!(job.state, State::Failed(reason) if retryable(reason)) =>
+            {
                 self.0.save(
                     &entry,
                     &Job {
@@ -146,6 +146,7 @@ impl PdfIndex {
         &self,
         path: &Path,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+        expected: Option<&PdfRevision>,
     ) -> Result<Option<CachedRead>, Refusal> {
         if !self.0.root.is_dir() {
             return Ok(None);
@@ -159,7 +160,18 @@ impl PdfIndex {
             return Ok(None);
         }
         let cached = match job.state {
-            State::Ready => self.0.document(&entry).filter(valid).map(Ok),
+            State::Ready => {
+                let ready = checkpoint(&entry.with_extension("text"), expected).filter(valid);
+                if ready.is_none() && expected.is_some() {
+                    // Identical file metadata does not identify the same words. Rebuild
+                    // with the worker so scans can go through OCR again too.
+                    let lock = open_private(&self.0.root.join("queue.lock")).map_err(|_| Refusal::Unavailable)?;
+                    self.enqueue_revision(path, stamp, lock, true)?;
+                    Some(Err(Refusal::Indexing))
+                } else {
+                    ready.map(Ok)
+                }
+            }
             State::Failed(reason) => Some(Err(reason)),
             State::Waiting | State::Ocr { .. } => Some(Err(Refusal::Indexing)),
         };
@@ -281,32 +293,38 @@ impl Queue {
             .map_err(|_| Refusal::Unavailable)
     }
 
-    fn document(&self, entry: &Path) -> Option<PdfDocument> {
-        read(&entry.with_extension("text"), MAX_ANSWER_BYTES)
-    }
-
     fn extract(&self, entry: &Path, job: &mut Job) -> Result<(), Refusal> {
         let current = || {
             let pdf = LocalPdf::open(&job.file, Arc::new(|| false))?;
             (pdf.stamp() == job.stamp).then_some(pdf).ok_or(Refusal::NotLocal)
         };
-        current()?;
+        let revision = PdfRevision::read(&job.file, Arc::new(|| false))?;
+        if revision.stamp != job.stamp {
+            return Err(Refusal::NotLocal);
+        }
+        let publish = |document: &PdfDocument| {
+            let after = PdfRevision::read(&job.file, Arc::new(|| false))?;
+            if !revision.matches_snapshot(after.stamp, &after.content) {
+                return Err(Refusal::NotLocal);
+            }
+            self.save(&entry.with_extension("text"), &(&revision.content, document))
+        };
         // If a process stopped after saving text but before the job receipt,
         // the finished text is already a complete checkpoint.
-        if self.document(entry).as_ref().is_some_and(valid) {
+        if checkpoint(&entry.with_extension("text"), Some(&revision))
+            .as_ref()
+            .is_some_and(valid)
+        {
             return Ok(());
         }
         let partial = entry.with_extension("partial");
-        let mut document = match read::<PdfDocument>(&partial, MAX_ANSWER_BYTES) {
+        let mut document = match checkpoint(&partial, Some(&revision)) {
             Some(document) if self.reader.ocr.is_some() => document,
             _ => match self
                 .reader
                 .read_uncached(&job.file, false, Arc::new(|| false), &mut None)
             {
-                Ok(document) => {
-                    current()?;
-                    return self.save(&entry.with_extension("text"), &document);
-                }
+                Ok(document) => return publish(&document),
                 Err(Refusal::NoText) if self.reader.ocr.is_some() => {
                     self.reader
                         .read_uncached(&job.file, true, Arc::new(|| false), &mut None)?
@@ -334,7 +352,7 @@ impl Queue {
                 done: page,
                 total: document.pages,
             };
-            self.save(&partial, &document)?;
+            self.save(&partial, &(&revision.content, &document))?;
             self.save(entry, job)?;
         }
         current()?;
@@ -342,8 +360,14 @@ impl Queue {
             return Err(Refusal::NoText);
         }
         document.revision = Fingerprint::of_bytes(&serde_json::to_vec(&document).map_err(|_| Refusal::Damaged)?);
-        self.save(&entry.with_extension("text"), &document)
+        publish(&document)
     }
+}
+
+/// Keep the proof and the text in one atomic checkpoint, even across OCR restarts.
+fn checkpoint(path: &Path, expected: Option<&PdfRevision>) -> Option<PdfDocument> {
+    let (content, document): (Fingerprint, PdfDocument) = read(path, MAX_ANSWER_BYTES)?;
+    expected.is_none_or(|pdf| pdf.content == content).then_some(document)
 }
 
 fn retryable(refusal: Refusal) -> bool {
@@ -412,7 +436,7 @@ mod tests {
         let lock = open_private(&queue.join("queue.lock")).unwrap();
         let inherited = lock.try_clone().unwrap();
         let expected = if fail_save { Err(Refusal::Unavailable) } else { Ok(true) };
-        assert_eq!(index.enqueue_revision(&pdf, stamp, lock), expected);
+        assert_eq!(index.enqueue_revision(&pdf, stamp, lock, false), expected);
         assert_eq!(index.enqueue(&next, Arc::new(|| false)), Ok(true));
         drop(inherited);
     }
@@ -444,7 +468,7 @@ mod tests {
         let stamp = LocalPdf::open(&pdf, Arc::new(|| false)).unwrap().stamp();
         let mut observed = None;
         assert_eq!(
-            reader.read_stamped(&pdf, false, Arc::new(|| false), &mut observed),
+            reader.read_stamped(&pdf, false, Arc::new(|| false), None, &mut observed),
             Err(Refusal::Indexing)
         );
         assert_eq!(observed, Some(stamp));
@@ -460,11 +484,36 @@ mod tests {
         assert_eq!(reopened.index().unwrap().progress().ready, 1);
         assert_eq!(
             reopened
-                .read_stamped(&pdf, false, Arc::new(|| false), &mut observed)
+                .read_stamped(&pdf, false, Arc::new(|| false), None, &mut observed)
                 .unwrap()
                 .text,
             Some(vec!["Invented paper".into()])
         );
         assert_eq!(observed, Some(stamp));
+
+        // A new attachment id must never pair the previous text with a
+        // different document that happens to keep the same file metadata.
+        let modified = fs::metadata(&pdf).unwrap().modified().unwrap();
+        let program = scratch.join("invented-extractor");
+        let new_text = fs::read_to_string(&program)
+            .unwrap()
+            .replace("Invented paper", "Revised paper");
+        fs::write(&program, new_text).unwrap();
+        fs::write(&pdf, b"%PDF-1.6\n").unwrap();
+        File::options()
+            .write(true)
+            .open(&pdf)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+        let revision = PdfRevision::read(&pdf, Arc::new(|| false)).unwrap();
+        assert_eq!(stamp, revision.stamp);
+        let explicit = || reopened.read_stamped(&pdf, false, Arc::new(|| false), Some(&revision), &mut None);
+        assert_eq!(explicit(), Err(Refusal::Indexing));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while reopened.index().unwrap().progress().waiting > 0 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(explicit().unwrap().text, Some(vec!["Revised paper".into()]));
     }
 }

@@ -284,7 +284,7 @@ impl PdfReader {
         labels_only: bool,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Result<PdfDocument, Refusal> {
-        self.read_stamped(path, labels_only, cancelled, &mut None)
+        self.read_stamped(path, labels_only, cancelled, None, &mut None)
     }
 
     /// Keep the stamp from the same handle or index entry as the answer,
@@ -294,11 +294,12 @@ impl PdfReader {
         path: &Path,
         labels_only: bool,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+        expected: Option<&PdfRevision>,
         observed: &mut Option<PdfStamp>,
     ) -> Result<PdfDocument, Refusal> {
         *observed = None;
         if let Some(index) = &self.index {
-            if let Some((stamp, cached)) = index.cached(path, cancelled.clone())? {
+            if let Some((stamp, cached)) = index.cached(path, cancelled.clone(), expected)? {
                 match cached {
                     Ok(mut ready) => {
                         if labels_only {

@@ -225,12 +225,14 @@ pub fn text_of(
     };
     let mut stamp = None;
     let text = match zotero {
-        Some(text) if text.complete() => match reader.read_stamped(file, true, cancelled, &mut stamp) {
-            Ok(document) => TextState::Text(text.with_labels(&document)),
-            Err(Refusal::CloudOnly) => TextState::Refused(Refusal::CloudOnly),
-            Err(_) => TextState::Text(text),
-        },
-        zotero => match reader.read_stamped(file, false, cancelled, &mut stamp) {
+        Some(text) if text.complete() => {
+            match reader.read_stamped(file, true, cancelled, revision.as_ref(), &mut stamp) {
+                Ok(document) => TextState::Text(text.with_labels(&document)),
+                Err(Refusal::CloudOnly) => TextState::Refused(Refusal::CloudOnly),
+                Err(_) => TextState::Text(text),
+            }
+        }
+        zotero => match reader.read_stamped(file, false, cancelled, revision.as_ref(), &mut stamp) {
             Ok(document) => {
                 let mut text = DocumentText::from_pdf(document);
                 if let Some(indexed) = zotero {
