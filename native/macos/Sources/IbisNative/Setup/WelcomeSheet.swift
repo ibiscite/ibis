@@ -53,7 +53,7 @@ struct WelcomeSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.gapPage) {
             CitedWords.text(lines)
-                .keyframeAnimator(initialValue: LandingInk.rest, trigger: dips) { text, strength in
+                .keyframeAnimator(initialValue: LandingInk.rest, trigger: reduceMotion ? 0 : dips) { [reduceMotion] text, strength in
                     text.textRenderer(LandingInk(strength: reduceMotion ? LandingInk.rest : strength))
                 } keyframes: { _ in
                     KeyframeTrack {

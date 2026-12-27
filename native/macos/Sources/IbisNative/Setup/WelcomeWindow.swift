@@ -233,10 +233,10 @@ final class WelcomeSetup: ObservableObject {
                 }
                 problem = nil
                 withAnimation(animation) {
-                    state = result.state
-                    if result.state.question || !result.state.opening { sceneTime = WelcomeStage.end }
+                    self.state = result.state
+                    if result.state.question || !result.state.opening { self.sceneTime = WelcomeStage.end }
                 }
-                if landedNow, let entry = cited.first(where: { $0.moment == step }) {
+                if landedNow, let entry = cited.first(where: { $0.moment == self.step }) {
                     AccessibilityNotification.Announcement(sentence(entry.text)).post()
                 }
                 then?(result.effect)
@@ -610,7 +610,7 @@ private struct WelcomeView: View {
                 if !opaque && contrast != .increased {
                     LinearGradient(colors: [dark ? Color.ibisScarletOnDark : Color.ibisScarlet, .clear],
                                    startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.62))
-                        .keyframeAnimator(initialValue: 0.0, trigger: setup.dips) { glow, warmth in
+                        .keyframeAnimator(initialValue: 0.0, trigger: reduceMotion ? 0 : setup.dips) { [reduceMotion] glow, warmth in
                             glow.opacity((dark ? 0.13 : 0.10) + (reduceMotion ? 0 : warmth))
                         } keyframes: { _ in
                             KeyframeTrack {

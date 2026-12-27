@@ -1749,7 +1749,7 @@ final class PickerStore: ObservableObject {
                   rows.contains(where: { $0.id == item && $0.command != nil }), state?.query == query {
             // Only a command the person saw can run. A late match never takes Return.
             guard settled else { return }
-            send(.enter(clicked: item, copy: false, page: nil, press: inputs, runAction: true,
+            send(.enter(clicked: item, copy: false, page: nil, press: deliveryMark, runAction: true,
                         seen: nil, shown: state?.revision, variant: .primary))
         } else if isOpening || practicing {
             pendingReturn = (query, variant, copy, runAction)
