@@ -629,6 +629,45 @@ fn a_reload_keeps_a_typed_page_off_other_papers() {
 }
 
 #[test]
+fn a_page_stays_bound_after_reselection_or_a_move_during_reload() {
+    let original = "@book{marsh,title={Marsh Lanterns},author={Vale, Ann},year={2022}}";
+    for reselect in [false, true] {
+        let rig = Switching::new();
+        let file = rig.file("lanterns.bib", original);
+        std::fs::write(
+            &rig.settings,
+            json!({"library":{"bibtex":file},"output":"apa"}).to_string(),
+        )
+        .unwrap();
+        let mut picker = rig.picker();
+        picker.open(false);
+        let typed = type_in(&mut picker, "lanterns, p. 23");
+        let item = typed.highlight.unwrap();
+        if reselect {
+            picker.act(PickerIntent::Remove {
+                item: item.clone(),
+                occurrence: None,
+            });
+            let again = picker.act(PickerIntent::Highlight { item: item.clone() });
+            assert_eq!(again.citation[0].details.locator.as_ref().unwrap().value, "23");
+        }
+        rig.file("lanterns.bib", &original.replace("Vale", "Reed"));
+        let request = json!({"language":"en-US","resume":true,"summoned":false,"reload":true});
+        let loading: PickerOpenResult = serde_json::from_value(picker.call(ShellMethod::Open, request)).unwrap();
+        if !reselect {
+            picker.act(PickerIntent::Move {
+                step: -1,
+                shown: Some(loading.state.revision),
+            });
+        }
+        let read = picker.loaded.recv_timeout(Duration::from_secs(5)).unwrap();
+        let ready = picker.picker.complete_library(read).unwrap().state;
+        assert!(ready.screen.preview.is_none());
+        assert!(picker.act(press(&ready, None)).deliver.is_none());
+    }
+}
+
+#[test]
 fn a_reload_checks_pages_before_a_semicolon_too() {
     let rig = Switching::new();
     let original = "@book{marsh,title={Marsh Lanterns},author={Vale, Ann},year={2022}}";
@@ -642,6 +681,10 @@ fn a_reload_checks_pages_before_a_semicolon_too() {
     picker.open(false);
     let typed = type_in(&mut picker, "lanterns, p. 23;");
     assert_eq!(typed.citation[0].details.locator.as_ref().unwrap().value, "23");
+    rig.file("lanterns.bib", &format!("{original}\n@book{{new,title={{Lanterns}}}}"));
+    let better = picker.open(true).1.state;
+    assert_eq!(better.citation[0].row.id, typed.citation[0].row.id);
+    assert_eq!(better.citation[0].details.locator.as_ref().unwrap().value, "23");
     rig.file("lanterns.bib", &original.replace("Vale", "Reed"));
     let ready = picker.open(true).1.state;
     assert!(ready.citation.is_empty());

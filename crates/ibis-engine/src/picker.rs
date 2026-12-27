@@ -1440,21 +1440,19 @@ pub(crate) fn search(
         // A row the person moved to is what they cite, not the best match for its words.
         // A pasted list cites every reference it names.
         if finished.list.is_none()
-            && let Some(picked) = chosen.get(index).and_then(|typed| typed.picked.as_ref())
+            && let Some(picked) = chosen.get(index).and_then(session::Typed::selected_item)
         {
             let among = |hits: &[crate::service::SearchHit]| {
-                let hit = hits.iter().find(|hit| hit.item.object.id() == &picked.item)?;
+                let hit = hits.iter().find(|hit| hit.item.object.id() == picked)?;
                 Some((row(&hit.item, language, details)?, highlight_page(hit)))
             };
             // A list sorted another way can offer a row far down this one.
             let row = match among(&found.hits) {
-                None if found.hits.len() == 50 => {
-                    among(&search(piece, PickerSort::Relevance, Some(&picked.item))?.0.hits)
-                }
+                None if found.hits.len() == 50 => among(&search(piece, PickerSort::Relevance, Some(picked))?.0.hits),
                 row => row,
             };
             // One that left the library is asked for again: no other match may take its place unseen.
-            let gone = row.is_none() && engine.snapshot()?.get(&picked.item).is_none();
+            let gone = row.is_none() && engine.snapshot()?.get(picked).is_none();
             if row.is_some() || gone {
                 finished.unresolved = row.is_none();
                 let (selected, page) = row.unzip();

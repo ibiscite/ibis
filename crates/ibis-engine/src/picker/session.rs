@@ -111,6 +111,13 @@ impl Typed {
         self.removed.insert(item.clone());
     }
 
+    pub(super) fn selected_item(&self) -> Option<&ItemRef> {
+        self.detailed_row
+            .as_ref()
+            .map(|(id, _)| id)
+            .or_else(|| self.picked.as_ref().map(|picked| &picked.item))
+    }
+
     pub(super) fn accepts_row(&self, row: &PickerRow) -> bool {
         self.detailed_row
             .as_ref()
@@ -2952,27 +2959,34 @@ impl PickerSession {
         (entries, decided, fixed)
     }
 
-    /// Keep the identity from the preview, even while a library is loading.
-    /// Editing the words or choosing a row allows the details to move again.
-    fn remember_typed_details(&mut self, entries: &[PickerEntry]) {
-        if self.opening.ready() && self.palette_input().is_none() {
-            let pieces = self.typed.iter_mut().filter(|typing| !typing.text.trim().is_empty());
-            for (typing, segment) in pieces.zip(self.found.iter().flat_map(|found| &found.segments)) {
-                if typing.detailed_row.is_some()
-                    || typing.details_owner.is_some()
-                    || segment.list.is_some()
-                    || (segment.locator.is_none() && segment.prefix.is_none())
-                {
-                    continue;
-                }
-                let id = if segment.complete {
-                    segment.row.as_ref().map(|row| &row.id)
-                } else {
-                    self.highlight.as_ref()
-                };
-                if let Some(entry) = entries.iter().find(|entry| Some(&entry.row.id) == id) {
-                    typing.detailed_row = Some((entry.row.id.clone(), entry.row.cite.clone()));
-                }
+    /// A move made while the library is loading still names a visible row,
+    /// even though the picker cannot prepare its citation yet.
+    fn remember_typed_details(&mut self) {
+        let Some(found) = self.found.as_ref().filter(|_| self.palette_input().is_none()) else {
+            return;
+        };
+        let pieces = self.typed.iter_mut().filter(|typing| !typing.text.trim().is_empty());
+        for (typing, segment) in pieces.zip(&found.segments) {
+            if typing.detailed_row.is_some()
+                || segment.list.is_some()
+                || (segment.locator.is_none() && segment.prefix.is_none())
+            {
+                continue;
+            }
+            let row = if segment.complete {
+                segment.row.as_ref()
+            } else {
+                found
+                    .sections
+                    .iter()
+                    .flat_map(|section| &section.rows)
+                    .find(|row| self.highlight.as_ref() == Some(&row.id))
+            };
+            if let Some(row) = row
+                && !typing.removed.contains(&row.id)
+                && typing.details_for(&row.id)
+            {
+                typing.detailed_row = Some((row.id.clone(), row.cite.clone()));
             }
         }
     }
@@ -3295,7 +3309,7 @@ impl PickerSession {
         self.keep_cited(engine);
         let language = self.language;
         let (mut entries, citation_decided, fixed) = self.pending_decided();
-        self.remember_typed_details(&entries);
+        self.remember_typed_details();
         // Remember draft order before the style arranges the preview.
         let proposed = enter::Pending::new(&entries, fixed, self.opening.loading());
         for entry in &mut entries {
