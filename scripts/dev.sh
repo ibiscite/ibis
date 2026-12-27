@@ -10,6 +10,7 @@
 #   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|main [COMMIT]|real [--record]|release]
 #     Default: Rust format, Clippy and tests. Real asks the real Zotero and the real
 #     lookup services what the tests take from stand-ins; --record writes down what Zotero answers.
+#     CI splits rust into replies and after-replies to upload the Mac replies early.
 #     Release does that too, and compares Zotero Quick Copy.
 #     Main, on a Mac: test a commit of main, its last one if it has not passed yet.
 #   scripts/dev.sh library COUNT [OUT]        write a large invented .bib, messy like a real one
@@ -94,11 +95,18 @@ if [[ $command == check ]]; then
   suite=${1:-rust}
   shift || true
   case "$suite" in
-    rust|tests)
-      if [[ $suite == rust ]]; then
+    rust|replies|after-replies|tests)
+      replies='test(=shell_replies_are_captured_for_the_shells)'
+      if [[ $suite == rust || $suite == replies ]]; then
         cargo fmt --all --check
+      fi
+      if [[ $suite == rust || $suite == after-replies ]]; then
         serial cargo clippy --all-targets --locked -- -D warnings
       fi
+      case "$suite" in
+        replies) set -- --fail-fast -E "$replies" ;;
+        after-replies) set -- -E "!$replies" "$@" ;;
+      esac
       case " $* " in
         *" --no-run "*|*" --no-fail-fast "*|*" --fail-fast "*|*" --max-fail "*|*" --max-fail="*) ;;
         *) set -- --no-fail-fast "$@" ;;
@@ -130,7 +138,7 @@ if [[ $command == check ]]; then
       serial cargo build --quiet --locked -p ibis
       exec "${PYTHON:-python3}" scripts/lookups.py "${CARGO_TARGET_DIR:-target}/debug/ibis" ;;
     native) ;;
-    *) echo 'Expected rust, tests, scripts, native, main, real or release.' >&2; exit 2 ;;
+    *) echo 'Expected rust, replies, after-replies, tests, scripts, native, main, real or release.' >&2; exit 2 ;;
   esac
 fi
 
@@ -213,8 +221,12 @@ case "$system:$command" in
     gtk=$(build_gtk)
     off_desktop -s '-screen 0 1600x1000x24' dbus-run-session -- "${PYTHON:-python3}" native/linux/shots.py "$gtk" "$out" ${1:+--only "$@"} ;;
   linux:check|linux:try)
-    if [[ $command == check ]]; then
-      serial cargo test --locked -p ibis --test daemon shell_replies_are_captured_for_the_shells -- --exact
+    # CI runs the app and search provider while Quick check records the replies.
+    # A local check always records its own, even when an old capture is present.
+    if [[ $command == check && ${1:-} != --skip-shell-replies ]]; then
+      if [[ ${1:-} != --replay-shell-replies || ${IBIS_GTK_REPLIES:-} != success || ! -s target/shell-replies/settings-read.json ]]; then
+        serial cargo test --locked -p ibis --test daemon shell_replies_are_captured_for_the_shells -- --exact
+      fi
       profile=$(mktemp -d)
       trap 'rm -rf "$profile"' EXIT
       GDK_BACKEND=x11 IBIS_CONFIG_DIR="$profile" \
@@ -223,6 +235,7 @@ case "$system:$command" in
           --skip system_search::tests::providers_forward_exact_selections
       rm -rf "$profile"
       trap - EXIT
+      if [[ ${1:-} == --replay-shell-replies ]]; then exit 0; fi
     fi
     test_tools
     gtk=$(build_gtk)
