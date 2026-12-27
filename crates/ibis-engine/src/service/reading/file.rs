@@ -37,12 +37,22 @@ impl Engine {
             .found_file(&found, cancel)?
             .ok_or_else(|| EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NoAttachmentText))?;
         let cancelled = cancel.clone();
-        let bytes = PdfReader::any_attachment_bytes(&path, max_bytes, Arc::new(move || cancelled.is_cancelled()))
-            .map_err(|refusal| match refusal {
-                Refusal::TooLarge => error(ErrorCode::ResourceLimit),
-                Refusal::CloudOnly => unreadable(TextState::Refused(refusal)),
+        let stop = Arc::new(move || cancelled.is_cancelled());
+        let bytes = if found.listed.is_pdf() {
+            let pdf = found.pdf.as_ref().ok_or_else(|| match found.text {
+                TextState::Refused(Refusal::TooLarge) => error(ErrorCode::ResourceLimit),
                 _ => EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NoAttachmentText),
             })?;
+            pdf.bytes(&path, max_bytes, stop)
+        } else {
+            PdfReader::any_attachment_bytes(&path, max_bytes, stop).map(Some)
+        }
+        .map_err(|refusal| match refusal {
+            Refusal::TooLarge => error(ErrorCode::ResourceLimit),
+            Refusal::CloudOnly => unreadable(TextState::Refused(refusal)),
+            _ => EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NoAttachmentText),
+        })?
+        .ok_or_else(|| error(ErrorCode::NotFound))?;
         cancel.check()?;
         let media_type = match found.listed.media_type.trim() {
             "" => "application/octet-stream".to_owned(),

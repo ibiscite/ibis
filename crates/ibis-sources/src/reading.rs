@@ -3,7 +3,7 @@
 //! gave, a title and a media type, and text held in memory for one call.
 use ibis_core::contract::Fingerprint;
 
-use crate::pdf::{PdfDocument, PdfReader, Refusal};
+use crate::pdf::{PdfDocument, PdfReader, PdfRevision, Refusal};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -181,29 +181,58 @@ impl DocumentText {
     }
 }
 
+/// Only a request for an attachment id needs a check of all the PDF bytes.
+/// Searching for quotations never streams files to compute ids.
+#[derive(Clone, Copy)]
+pub enum PdfRead<'a> {
+    Attachment(Option<&'a PdfReader>),
+    Search(&'a PdfReader),
+}
+
 /// An attachment's text from Zotero's index, the PDF itself, or both.
 ///
 /// Zotero's text wins while its pages are trusted and cover the file; the PDF
 /// then gives only its labels, which count when its page count matches
 /// exactly. Otherwise the PDF's own text is read, and Zotero's partial or
 /// unpaged text is kept when the PDF cannot be read. An online-only file
-/// reports that state even when Zotero has indexed text for it.
+/// reports that state even when Zotero has indexed text for it. The revision
+/// identifies the selected PDF, if any. Zotero text alone has none.
 pub fn text_of(
     zotero: Option<DocumentText>,
-    pdf: Option<(&PdfReader, &Path)>,
+    pdf: Option<(PdfRead<'_>, &Path)>,
     cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
-) -> TextState {
-    let Some((reader, file)) = pdf else {
-        return zotero.map_or(TextState::NotIndexed, TextState::Text);
+) -> (TextState, Option<PdfRevision>) {
+    let Some((access, file)) = pdf else {
+        return (zotero.map_or(TextState::NotIndexed, TextState::Text), None);
     };
-    let zotero = zotero.filter(DocumentText::has_searchable_text);
-    match zotero {
-        Some(text) if text.complete() => match reader.read(file, true, cancelled) {
-            Ok(document) => TextState::Text(text.with_labels(&document)),
-            Err(Refusal::CloudOnly) => TextState::Refused(Refusal::CloudOnly),
-            Err(_) => TextState::Text(text),
-        },
-        zotero => match reader.read(file, false, cancelled) {
+    let zotero = match access {
+        PdfRead::Attachment(None) => zotero,
+        _ => zotero.filter(DocumentText::has_searchable_text),
+    };
+    let (reader, revision) = match access {
+        PdfRead::Search(reader) => (reader, None),
+        PdfRead::Attachment(reader) => {
+            let revision = match PdfRevision::read(file, cancelled.clone()) {
+                Ok(revision) => Some(revision),
+                Err(Refusal::CloudOnly) => return (TextState::Refused(Refusal::CloudOnly), None),
+                Err(reason) => return (zotero.map_or(TextState::Refused(reason), TextState::Text), None),
+            };
+            let Some(reader) = reader else {
+                return (zotero.map_or(TextState::NotIndexed, TextState::Text), revision);
+            };
+            (reader, revision)
+        }
+    };
+    let mut stamp = None;
+    let text = match zotero {
+        Some(text) if text.complete() => {
+            match reader.read_stamped(file, true, cancelled, revision.as_ref(), &mut stamp) {
+                Ok(document) => TextState::Text(text.with_labels(&document)),
+                Err(Refusal::CloudOnly) => TextState::Refused(Refusal::CloudOnly),
+                Err(_) => TextState::Text(text),
+            }
+        }
+        zotero => match reader.read_stamped(file, false, cancelled, revision.as_ref(), &mut stamp) {
             Ok(document) => {
                 let mut text = DocumentText::from_pdf(document);
                 if let Some(indexed) = zotero {
@@ -216,7 +245,14 @@ pub fn text_of(
             Err(Refusal::CloudOnly) => TextState::Refused(Refusal::CloudOnly),
             Err(refusal) => zotero.map_or(TextState::Refused(refusal), TextState::Text),
         },
+    };
+    // Never pair text extracted from another open handle with this revision.
+    if let (Some(stamp), Some(revision)) = (stamp, &revision)
+        && stamp != revision.stamp()
+    {
+        return (TextState::Refused(Refusal::NotLocal), None);
     }
+    (text, revision)
 }
 
 pub fn has_searchable_text(text: &str) -> bool {
@@ -251,10 +287,16 @@ mod pdf_tests {
         let reader = reader(&root);
         let file = root.join("invented.pdf");
         std::fs::write(&file, "%PDF-1.7\n").unwrap();
-        let pdf = Some((&reader, file.as_path()));
+        let pdf = Some((PdfRead::Attachment(Some(&reader)), file.as_path()));
+
+        let search = Some((PdfRead::Search(&reader), file.as_path()));
+        assert!(matches!(
+            text_of(None, search, Arc::new(|| false)),
+            (TextState::Text(_), None)
+        ));
 
         let complete = DocumentText::from_zotero("Zotero one\u{c}Zotero two".into(), Some(2), Some(2));
-        let TextState::Text(text) = text_of(Some(complete), pdf, Arc::new(|| false)) else {
+        let (TextState::Text(text), Some(_)) = text_of(Some(complete), pdf, Arc::new(|| false)) else {
             panic!("text")
         };
         assert!(text.body == Body::Pages(vec!["Zotero one".into(), "Zotero two".into()]));
@@ -265,7 +307,7 @@ mod pdf_tests {
 
         // Zotero counted three pages, the PDF two: no labels, never shifted ones.
         let other = DocumentText::from_zotero("One\u{c}Two\u{c}Three".into(), Some(3), Some(3));
-        let TextState::Text(text) = text_of(Some(other), pdf, Arc::new(|| false)) else {
+        let (TextState::Text(text), Some(_)) = text_of(Some(other), pdf, Arc::new(|| false)) else {
             panic!("text")
         };
         assert_eq!(text.cite_pages, None);
@@ -274,14 +316,14 @@ mod pdf_tests {
         let before = text.revision.clone();
         std::fs::write(&file, "%PDF-1.7\nreplacement\n").unwrap();
         let other = DocumentText::from_zotero("One\u{c}Two\u{c}Three".into(), Some(3), Some(3));
-        let TextState::Text(changed) = text_of(Some(other), pdf, Arc::new(|| false)) else {
+        let (TextState::Text(changed), Some(_)) = text_of(Some(other), pdf, Arc::new(|| false)) else {
             panic!("text")
         };
         assert_ne!(changed.revision, before);
 
         // A partial index gives way to the PDF's own pages.
         let partial = DocumentText::from_zotero("Zotero one".into(), Some(1), Some(2));
-        let TextState::Text(text) = text_of(Some(partial.clone()), pdf, Arc::new(|| false)) else {
+        let (TextState::Text(text), Some(_)) = text_of(Some(partial.clone()), pdf, Arc::new(|| false)) else {
             panic!("text")
         };
         assert!(text.body == Body::Pages(vec!["PDF one".into(), "PDF two".into()]));
@@ -292,13 +334,17 @@ mod pdf_tests {
         assert!(
             text_of(
                 Some(partial.clone()),
-                Some((&reader, gone.as_path())),
+                Some((PdfRead::Attachment(Some(&reader)), gone.as_path())),
                 Arc::new(|| false)
-            ) == TextState::Text(partial)
+            ) == (TextState::Text(partial), None)
         );
         assert!(
-            text_of(None, Some((&reader, gone.as_path())), Arc::new(|| false)) == TextState::Refused(Refusal::Missing)
+            text_of(
+                None,
+                Some((PdfRead::Attachment(Some(&reader)), gone.as_path())),
+                Arc::new(|| false)
+            ) == (TextState::Refused(Refusal::Missing), None)
         );
-        assert!(text_of(None, None, Arc::new(|| false)) == TextState::NotIndexed);
+        assert!(text_of(None, None, Arc::new(|| false)) == (TextState::NotIndexed, None));
     }
 }

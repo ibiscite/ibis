@@ -696,6 +696,43 @@ mod tests {
     }
 
     #[test]
+    fn indexed_zotero_text_alone_cannot_authorize_a_page_image() {
+        let home = crate::test_support::scratch().unwrap();
+        let root = home.path();
+        let engine = open_closed(root, 0, Some("storage:paper.pdf")).with_pdf_reader(
+            ibis_sources::pdf::PdfReader::new(root.join("missing-extractor"))
+                .with_index(root.join("index"), Some(root.join("unused-helper"))),
+        );
+        let cancel = Cancellation::default();
+        let item = ItemSelector::Id(ItemRef {
+            library: engine.libraries().unwrap().libraries[0].id.clone(),
+            key: "SYNTH001".into(),
+        });
+        let outline = OutlineRequest { item };
+        let selected = || engine.outline(&outline, &cancel).unwrap().value.attachments.remove(0);
+        let attachment = selected();
+        assert_eq!(attachment.text, TextAvailability::Available);
+        // A later download requires a fresh id even when the extractor
+        // cannot start and the indexed text stays the same.
+        let bytes = ibis_sources::pdf::invented::invented_pdf(&["Brass lantern"], None);
+        fs::write(root.join("library/storage/FILE0001/paper.pdf"), &bytes).unwrap();
+        let request = PageImageRequest {
+            attachment: attachment.id,
+            pdf_page: 1,
+            width: None,
+        };
+        let failure = engine.page_image(&request, &cancel).err().unwrap();
+        assert_eq!(failure.code, ErrorCode::NotFound);
+        let current = selected();
+        assert_ne!(current.id, request.attachment);
+        assert_eq!(current.text, TextAvailability::Available);
+        let sent = engine
+            .attachment_file(&current.id, bytes.len() as u64, &cancel)
+            .unwrap();
+        assert_eq!(sent.value.bytes, bytes.len() as u64);
+    }
+
+    #[test]
     fn reader_and_agent_agree_on_indexed_text_with_and_without_a_download() {
         use ibis_sources::{reading::TextState, zotero_source::ZoteroError};
         for live in [true, false] {
@@ -765,8 +802,8 @@ mod tests {
                 let file = files.iter().find(|a| a.key == key).unwrap();
                 let read = reader.text(&mut transport, &parent, file, None, false, Arc::new(|| false));
                 let unread = match read {
-                    Ok(TextState::Text(_)) => None,
-                    Ok(TextState::Refused(Refusal::Missing)) => Some(UnreadReason::Missing),
+                    Ok((TextState::Text(_), None)) => None,
+                    Ok((TextState::Refused(Refusal::Missing), None)) => Some(UnreadReason::Missing),
                     Err(ZoteroError::AttachmentOutsideLibrary) => Some(UnreadReason::OutsideLibrary),
                     other => panic!("unexpected reader result for {case}: {other:?}"),
                 };
