@@ -15,8 +15,10 @@
 //!
 //! The copy lies in a private temporary folder, removed after the read.
 use super::{ClosedError, ClosedWarning, Control, platform};
+use ibis_os::atomic_file::{FileLock, create_private};
+use ibis_os::checked_file::resident;
 use rusqlite::{Connection, OpenFlags};
-use std::fs::{File, Metadata};
+use std::fs::{self, File, Metadata};
 use std::hash::{DefaultHasher, Hasher};
 use std::io::{ErrorKind, Read, Seek, Write};
 use std::path::{Path, PathBuf};
@@ -32,11 +34,12 @@ const KEYS: &str = "better-bibtex/read-only.json";
 
 /// The start of the temporary folder's name.
 const COPY: &str = "ibis-zotero-";
-/// No read takes this long, so an older copy is what a crash of Ibis left.
+const OWNER: &str = ".ibis-zotero-copy";
 const LEFT_BEHIND: Duration = Duration::from_secs(60 * 60);
 
 pub(super) struct Source {
     folder: PathBuf,
+    _owner: FileLock,
     copy: tempfile::TempDir,
 }
 
@@ -148,12 +151,21 @@ pub(super) fn read<T>(
     control: &Control,
     query: impl FnOnce(&Source) -> Result<T, ClosedError>,
 ) -> Result<T, ClosedError> {
+    read_in(data, &std::env::temp_dir(), control, query)
+}
+
+fn read_in<T>(
+    data: &Path,
+    root: &Path,
+    control: &Control,
+    query: impl FnOnce(&Source) -> Result<T, ClosedError>,
+) -> Result<T, ClosedError> {
     let folder = platform::directory(data, control)?;
     for wait in [0, 100, 400] {
         // Zotero saves often while it starts.
         std::thread::sleep(Duration::from_millis(wait));
         control.check()?;
-        match copied(&folder, control) {
+        match copied(&folder, root, control) {
             Err(ClosedError::Changing) => {}
             source => return query(&source?),
         }
@@ -162,7 +174,7 @@ pub(super) fn read<T>(
 }
 
 /// One state of the library, copied, with Zotero's files closed again.
-fn copied(folder: &Path, control: &Control) -> Result<Source, ClosedError> {
+fn copied(folder: &Path, root: &Path, control: &Control) -> Result<Source, ClosedError> {
     let (database, seen) = open(folder, DATABASE)?.ok_or(ClosedError::NotFound)?;
     control.check()?;
     let log = open(folder, LOG)?;
@@ -174,8 +186,8 @@ fn copied(folder: &Path, control: &Control) -> Result<Source, ClosedError> {
         return Err(ClosedError::TooLarge);
     }
     refuse_hot_journal(folder)?;
-    remove_left_behind();
-    let copy = tempfile::Builder::new().prefix(COPY).tempdir().map_err(copying)?;
+    remove_left_behind(root, SystemTime::now());
+    let (copy, owner) = new_copy(root).map_err(copying)?;
     let (database_copy, log_copy) = (copy.path().join(DATABASE), copy.path().join(LOG));
     if let Some((log, _)) = &log {
         copy_to(log, &log_copy, control)?;
@@ -196,26 +208,93 @@ fn copied(folder: &Path, control: &Control) -> Result<Source, ClosedError> {
     }
     Ok(Source {
         folder: folder.to_owned(),
+        _owner: owner,
         copy,
     })
 }
 
+/// The lock lasts through the query, even if the computer sleeps for hours.
+fn new_copy(root: &Path) -> std::io::Result<(tempfile::TempDir, FileLock)> {
+    let mut builder = tempfile::Builder::new();
+    builder.prefix(COPY);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        builder.permissions(fs::Permissions::from_mode(0o700));
+    }
+    let copy = builder.tempdir_in(root)?;
+    let owner = FileLock::acquire(create_private(&copy.path().join(OWNER))?, Duration::ZERO)?;
+    let name = copy.path().file_name().ok_or(ErrorKind::InvalidInput)?;
+    owner.file().write_all(name.as_encoded_bytes())?;
+    Ok((copy, owner))
+}
+
 /// Removes the copies of reads that never ended, as when Ibis was killed.
-fn remove_left_behind() {
-    let Ok(folder) = std::fs::read_dir(std::env::temp_dir()) else {
+fn remove_left_behind(root: &Path, now: SystemTime) {
+    let Ok(folder) = fs::read_dir(root) else {
         return;
     };
     for entry in folder.flatten() {
-        let old = |seen: Metadata| {
-            seen.is_dir()
-                && seen
-                    .modified()
-                    .is_ok_and(|at| at.elapsed().is_ok_and(|age| age > LEFT_BEHIND))
-        };
-        if entry.file_name().to_string_lossy().starts_with(COPY) && entry.metadata().is_ok_and(old) {
-            let _ = std::fs::remove_dir_all(entry.path());
+        if entry.file_name().to_string_lossy().starts_with(COPY) {
+            let _ = remove_abandoned(&entry, now);
         }
     }
+}
+
+fn copy_file(path: &Path) -> Option<File> {
+    if !fs::symlink_metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let file = platform::open_regular(path).ok()??;
+    let (_, links) = platform::file_identity(&file, &file.metadata().ok()?)?;
+    (links == 1).then_some(file)
+}
+
+fn remove_abandoned(entry: &fs::DirEntry, now: SystemTime) -> std::io::Result<()> {
+    let seen = entry.metadata()?;
+    if !seen.is_dir() || !resident(&seen) || now.duration_since(seen.modified()?).unwrap_or_default() <= LEFT_BEHIND {
+        return Ok(());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if seen.uid() != nix::unistd::geteuid().as_raw() || seen.mode() & 0o077 != 0 {
+            return Ok(());
+        }
+    }
+    let path = entry.path();
+    let Some(marker) = copy_file(&path.join(OWNER)) else {
+        return Ok(());
+    };
+    let owner = FileLock::acquire(marker, Duration::ZERO)?;
+    let name = entry.file_name();
+    let mut bytes = Vec::new();
+    owner.file().take(name.len() as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes != name.as_encoded_bytes() {
+        return Ok(());
+    }
+
+    // Check the whole folder before removing anything. Never recurse.
+    let mut files = Vec::new();
+    for item in fs::read_dir(&path)? {
+        let item = item?;
+        let name = item.file_name();
+        if name == OWNER {
+            continue;
+        }
+        if !matches!(name.to_str(), Some(DATABASE | LOG | JOURNAL | "zotero.sqlite-shm"))
+            || copy_file(&item.path()).is_none()
+        {
+            return Ok(());
+        }
+        files.push(item.path());
+    }
+    for file in files {
+        fs::remove_file(file)?;
+    }
+    fs::remove_file(path.join(OWNER))?;
+    drop(owner); // Windows finishes deleting the marker when its handle closes.
+    fs::remove_dir(path)
 }
 
 fn open(folder: &Path, name: &str) -> Result<Option<(File, Metadata)>, ClosedError> {

@@ -1,7 +1,6 @@
 use super::*;
 use crate::zotero_local::closed::tests::{control, edit, fixture, read_fixture};
 use rusqlite::Connection;
-use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -329,28 +328,61 @@ fn a_folder_with_any_name_is_read() {
 #[test]
 fn a_read_leaves_no_copy_behind() {
     let dir = fixture();
-    let copy = Cell::new(None);
-    let failed = read(dir.path(), &control(), |source| {
-        copy.set(Some(source.copy.path().to_owned()));
+    let root = tempfile::tempdir().unwrap();
+    let failed = read_in(dir.path(), root.path(), &control(), |source| {
+        remove_left_behind(root.path(), SystemTime::now() + LEFT_BEHIND * 2);
+        assert_eq!(title(source).unwrap(), "The Synthetic Atlas");
         Err::<(), _>(ClosedError::Cancelled)
     });
     assert_eq!(failed, Err(ClosedError::Cancelled));
-    let copy = copy.take().unwrap();
-    assert!(!copy.exists());
+    assert!(fs::read_dir(root.path()).unwrap().next().is_none());
+}
 
-    // Killed while it read, Ibis left one; the next read removes it once old.
-    std::fs::create_dir(&copy).unwrap();
-    std::fs::write(copy.join(DATABASE), "invented").unwrap();
-    read(dir.path(), &control(), title).unwrap();
-    assert!(copy.exists());
-    #[cfg(unix)]
-    {
-        let old = SystemTime::now() - LEFT_BEHIND - Duration::from_secs(60);
-        File::open(&copy).unwrap().set_modified(old).unwrap();
-        read(dir.path(), &control(), title).unwrap();
-        assert!(!copy.exists());
+/// A killed reader loses its lock without removing its temporary folder.
+fn abandoned(root: &Path) -> PathBuf {
+    let (copy, _owner) = new_copy(root).unwrap();
+    fs::write(copy.path().join(DATABASE), "invented").unwrap();
+    copy.keep()
+}
+
+#[test]
+fn only_an_old_abandoned_copy_is_removed() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let copy = abandoned(root);
+    for name in [LOG, JOURNAL, "zotero.sqlite-shm"] {
+        fs::write(copy.join(name), "invented").unwrap();
     }
-    let _ = std::fs::remove_dir_all(copy);
+    remove_left_behind(root, SystemTime::now());
+    assert!(copy.join(DATABASE).is_file());
+
+    let unrelated = abandoned(root);
+    fs::remove_file(unrelated.join(OWNER)).unwrap();
+    let wrong = abandoned(root);
+    fs::write(wrong.join(OWNER), "another folder").unwrap();
+    let extra = abandoned(root);
+    fs::write(extra.join("notes"), "keep me").unwrap();
+    let nested = abandoned(root);
+    fs::create_dir(nested.join(LOG)).unwrap();
+    let linked = abandoned(root);
+    fs::hard_link(linked.join(DATABASE), linked.join(LOG)).unwrap();
+    #[cfg(unix)]
+    let symlink = {
+        let folder = abandoned(root);
+        std::os::unix::fs::symlink(unrelated.join(DATABASE), folder.join(LOG)).unwrap();
+        folder
+    };
+
+    remove_left_behind(root, SystemTime::now() + LEFT_BEHIND * 2);
+    assert!(!copy.exists());
+    for folder in [&unrelated, &wrong, &extra, &nested, &linked] {
+        assert_eq!(fs::read(folder.join(DATABASE)).unwrap(), b"invented");
+    }
+    assert_eq!(fs::read(extra.join("notes")).unwrap(), b"keep me");
+    assert!(nested.join(LOG).is_dir());
+    assert!(linked.join(LOG).is_file());
+    #[cfg(unix)]
+    assert!(symlink.join(LOG).is_symlink() && symlink.join(DATABASE).is_file());
 }
 
 #[cfg(unix)]
