@@ -170,6 +170,16 @@ public sealed partial class PickerWindow
             picker.palette = null;
             picker.ShowEmptySearchHint(picker.screen.EmptySearchHint);
             picker.screen = null;
+            // Hold TextChanged back as if Ctrl+K beat it to the dispatcher.
+            picker.composing = true;
+            picker.Search.Text = "lamp";
+            picker.composing = false;
+            long beforeCommands = picker.inputRevision;
+            picker.OpenCommands();
+            if (picker.lastTyped != beforeCommands + 1 || picker.inputRevision != picker.lastTyped + 1 ||
+                picker.Search.Text.Length != 0 || picker.inputQuery.Length != 0)
+                throw new InvalidOperationException("Commands must save the visible search before clearing it.");
+
             long undo = picker.BeginInput();
             picker.Search.Text = "vale";
             picker.QueryChanged(picker.Search, null);
