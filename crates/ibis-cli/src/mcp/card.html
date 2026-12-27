@@ -17,6 +17,12 @@
   select, input, .row button { font: inherit; padding: 4px 6px; }
   textarea { box-sizing: border-box; width: 100%; margin-top: 8px; font: inherit; resize: vertical; }
   .note { color: var(--color-text-secondary, GrayText); font-size: 12px; margin-top: 4px; white-space: pre-line; }
+  #quotation { overflow-wrap: anywhere; }
+  #words { margin: 8px 0; padding-inline-start: 10px; border-inline-start: 3px solid var(--color-border-info, Highlight);
+    font-size: 16px; white-space: pre-wrap; }
+  #inspect { font: inherit; margin-top: 8px; padding: 4px 8px; }
+  #warnings, #status { white-space: pre-line; }
+  #page { position: relative; max-height: 16em; overflow: auto; white-space: pre-wrap; margin-top: 6px; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -38,6 +44,17 @@
   <button id="copy" type="button">Copy</button>
 </div>
 <textarea id="text" rows="3" readonly hidden aria-label="Citation"></textarea>
+<section id="quotation" aria-label="Quotation" hidden>
+  <strong id="key" dir="auto"></strong>
+  <blockquote id="words" dir="auto"></blockquote>
+  <div id="location"></div>
+  <div id="warnings"></div>
+  <button id="inspect" type="button" aria-expanded="false" aria-controls="context" hidden></button>
+  <div id="context" hidden>
+    <div id="status" role="status"></div>
+    <div id="page" role="region" tabindex="0" aria-label="PDF page text" dir="auto" hidden></div>
+  </div>
+</section>
 <div class="note" id="note" role="status"></div>
 <script>
 // Everything from a library is shown with textContent or value, never as markup.
@@ -64,9 +81,9 @@ window.addEventListener("message", (event) => {
     // Host requests are answered; only messages without a method are replies.
     if (message.id !== undefined) post({ id: message.id, result: {} });
     const params = message.params || {};
-    if (message.method === "ui/notifications/tool-input") input = params.arguments || {};
+    if (message.method === "ui/notifications/tool-input") { reset(); input = params.arguments || {}; }
     else if (message.method === "ui/notifications/tool-result") show(params);
-    else if (message.method === "ui/notifications/tool-cancelled") say("The call was cancelled.");
+    else if (message.method === "ui/notifications/tool-cancelled") { reset(); say("The call was cancelled."); }
     else if (message.method === "ui/notifications/host-context-changed") theme(params);
   } else if (waiting.has(message.id)) {
     const { resolve, reject, timer } = waiting.get(message.id);
@@ -96,10 +113,23 @@ function restylable(args) {
 function checks(result) {
   const data = (result && result.structuredContent) || {};
   const lines = summary(result).split("\n").filter((line) => /^(Notice|Loss|Warning): /.test(line));
-  if (data.complete === false) lines.unshift("More references match than are listed. Ask in the chat to narrow the search.");
+  if (data.complete === false && Array.isArray(data.hits)) lines.unshift("More references match than are listed. Ask in the chat to narrow the search.");
   return [...lines, ...(data.library_notes || []).filter((note) => typeof note === "string")].join("\n");
 }
+// A reused frame may still have a citation or a page request in flight.
+function reset() {
+  ++asked;
+  chosen = null;
+  $("hits").replaceChildren();
+  $("controls").hidden = $("text").hidden = $("quotation").hidden = true;
+  $("inspect").onclick = null;
+  $("style").disabled = $("form").disabled = false;
+  clear();
+  say("");
+  closePage();
+}
 function show(result) {
+  reset();
   const data = result.structuredContent || {};
   select("style", input.style);
   select("form", input.form);
@@ -107,7 +137,6 @@ function show(result) {
     hits = data.hits;
     cited = data.cited_with || {};
     const list = $("hits");
-    list.replaceChildren();
     hits.forEach((hit, index) => {
       const button = document.createElement("button");
       button.type = "button";
@@ -124,12 +153,86 @@ function show(result) {
       list.append(item);
     });
     say([hits.length ? "Pick a reference to cite it." : data.empty_message || "No references match.", checks(result)].filter(Boolean).join("\n"));
+  } else if (typeof data.quote === "string" && !result.isError) {
+    $("quotation").hidden = false;
+    $("key").textContent = data.citekey || "";
+    $("words").textContent = data.text || data.quote;
+    // The server distinguishes a verified printed label from one supplied by the user.
+    $("location").textContent = data.notice;
+    $("warnings").textContent = readingChecks(result);
+    $("inspect").hidden = !(typeof data.attachment === "string" && data.attachment.trim()
+      && Number.isSafeInteger(data.pdf_page) && data.pdf_page > 0);
+    $("inspect").textContent = `Show text of PDF page ${data.pdf_page}`;
+    $("inspect").onclick = () => inspect(data);
   } else if (typeof data.text === "string") {
     shown(result);
     $("style").disabled = $("form").disabled = !restylable(input);
   } else {
     say(summary(result));
   }
+}
+function readingChecks(result) {
+  const health = result.structuredContent?.source_health;
+  const warnings = [checks(result)];
+  if (health?.status === "findings") {
+    for (const finding of health.findings) {
+      if (finding.code === "source-warnings") warnings.push(`Check library entries (${finding.count}).`);
+      else if (!result.structuredContent.library_notes?.length) warnings.push("The library could not be refreshed.");
+    }
+  }
+  return warnings.filter(Boolean).join("\n");
+}
+function closePage() {
+  $("context").hidden = $("page").hidden = true;
+  $("page").replaceChildren();
+  $("status").textContent = "";
+  $("inspect").setAttribute("aria-expanded", "false");
+}
+async function inspect({ attachment, pdf_page, quote }) {
+  const mine = ++asked;
+  if (!$("context").hidden) {
+    closePage();
+    $("inspect").textContent = `Show text of PDF page ${pdf_page}`;
+    return;
+  }
+  $("inspect").textContent = "Hide page text";
+  $("inspect").setAttribute("aria-expanded", "true");
+  $("context").hidden = false;
+  const status = $("status"), page = $("page");
+  status.textContent = "Reading page…";
+  let result;
+  try {
+    result = await send("tools/call", { name: "read", arguments: { attachment, first_page: pdf_page, last_page: pdf_page } });
+  } catch {
+    if (mine === asked) status.textContent = "This app could not load the page. Ask in the chat instead.";
+    return;
+  }
+  if (mine !== asked) return;
+  const data = result?.structuredContent;
+  const part = data?.pages?.[0];
+  const notes = [result && readingChecks(result), data?.notice];
+  if (!result || result.isError) {
+    notes.push(summary(result) || "Ibis could not read this page.");
+  } else if (data?.attachment !== attachment || data.pages_known !== true || data.pages?.length !== 1 || part?.pdf_page !== pdf_page) {
+    notes.push("Ibis could not confirm this PDF page.");
+  } else if (typeof part.text !== "string" || !part.text.trim()) {
+    notes.push("No readable text on this page.");
+  } else {
+    // next can also point to the following page, even for a complete read.
+    if (part.cut || data.next?.first_page === pdf_page) notes.push("Only part of this page is shown.");
+    const text = part.text, at = text.indexOf(quote);
+    page.hidden = false;
+    if (at < 0 || at !== text.lastIndexOf(quote)) {
+      notes.push(at < 0 ? "No exact match in the displayed text." : "These words appear more than once in this text.");
+      page.textContent = text;
+    } else {
+      const mark = document.createElement("mark");
+      mark.textContent = quote;
+      page.replaceChildren(text.slice(0, at), mark, text.slice(at + quote.length));
+      page.scrollTop = mark.offsetTop - page.clientHeight / 3;
+    }
+  }
+  status.textContent = notes.filter(Boolean).join("\n") || "Page text loaded.";
 }
 function shown(result) {
   $("controls").hidden = $("text").hidden = false;
@@ -180,10 +283,12 @@ $("form").addEventListener("change", cite);
 $("copy").addEventListener("click", async () => {
   const text = $("text").value;
   if (!text) return;
+  const mine = asked;
   try {
     await navigator.clipboard.writeText(text);
-    say("Copied.");
+    if (mine === asked) say("Copied.");
   } catch {
+    if (mine !== asked) return;
     $("text").focus();
     $("text").select();
     say("Press Command-C or Ctrl-C to copy.");
@@ -197,7 +302,7 @@ new ResizeObserver(() => {
 send("ui/initialize", { appInfo: { name: "ibis-card", version: "1" }, appCapabilities: { availableDisplayModes: ["inline"] },
   protocolVersion: "2026-01-26" })
   .then((result) => { theme((result && result.hostContext) || {}); post({ method: "ui/notifications/initialized", params: {} }); })
-  .catch(() => say("This app could not open the Ibis card. The answer is in the chat."));
+  .catch(() => { if (!asked) say("This app could not open the Ibis card. The answer is in the chat."); });
 </script>
 </body>
 </html>
