@@ -311,7 +311,16 @@ fn only_skipping_practice_teaches_the_keys_for_three_summons() {
                     "Shift+Enter"
                 }));
                 assert!(state.screen.notice.is_none());
-                assert_eq!(picker.open(true).1.state.screen.empty_search_hint, Some(hint));
+                let resumed = picker.open_with(json!({"language":"en-US","resume":true,"summoned":false}));
+                assert_eq!(resumed.1.state.screen.empty_search_hint, Some(hint));
+                // An explicit reload takes the notice slot without counting as a new summon.
+                let reloaded = picker.open(true).1.state.screen;
+                assert!(
+                    reloaded
+                        .notice
+                        .is_some_and(|notice| notice.text.starts_with("Reloaded "))
+                );
+                assert!(reloaded.empty_search_hint.is_none());
                 assert!(type_in(&mut picker, "Vale").screen.empty_search_hint.is_none());
             }
         }
