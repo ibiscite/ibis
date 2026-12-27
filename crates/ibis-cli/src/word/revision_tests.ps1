@@ -497,7 +497,7 @@ function Test-LiveRevisions {
   $span = [pscustomobject]@{ Start = 0; End = 0 }
   $span | Add-Member ScriptMethod SetRange { param($a, $b) $this.Start = $a; $this.End = $b }
   $edit = @{ id = 'b1'; expect = 'A'; code = 'B'; oldText = 'Vale'; text = 'Fen' }
-  foreach ($risk in 'partial', 'deleted', 'afterCode', 'inserted') {
+  foreach ($risk in 'partial', 'deleted', 'afterCode', 'inserted', 'noCount', 'noType', 'noRange', 'noStart', 'incomplete') {
     $result = @{ Text = 'Vale'; Start = 4; End = 8; Font = @{}; Revisions = @() }
     $code = [pscustomobject]@{ Value = 'A'; Start = 2; Duplicate = $span }
     $code | Add-Member ScriptProperty Text { $this.Value } {
@@ -508,13 +508,24 @@ function Test-LiveRevisions {
     $index = @{ b1 = @{ field = @{ Code = $code; Result = $result }; item = $item } }
     if (!(Test-EditsCurrent $index @($edit))) { throw 'Unexpected preflight failure' }
     switch ($risk) {
+      noCount { $result.Revisions = [pscustomobject]@{ Count = $null } }
+      noType { $result.Revisions = @(@{ Type = $null; Range = @{ Start = 5; End = 7 } }) }
+      noRange { $result.Revisions = @(@{ Type = 1; Range = $null }) }
+      noStart { $result.Revisions = @(@{ Type = 1; Range = @{ Start = $null; End = 7 } }) }
+      incomplete { $result.Revisions = [pscustomobject]@{ Count = 2; Type = 1; Range = @{ Start = 1; End = 9 } } }
       partial  { $result.Revisions = @(@{ Type = 1; Range = @{ Start = 5; End = 7 } }) }
       deleted  { $result.Revisions = @(@{ Type = 2; Range = @{ Start = 1; End = 9 } }) }
       inserted { $result.Revisions = @(@{ Type = 1; Range = @{ Start = 1; End = 9 } }) }
     }
     $failed = $false
     try { Write-Edits $index @($edit) } catch {
-      if ($_.Exception.Message -cne 'A citation was revised during the write.') { throw }
+      $reason = switch ($risk) {
+        noCount { 'Cannot read revisions.' }
+        incomplete { 'Incomplete revision list.' }
+        { $_ -in 'noType', 'noRange', 'noStart' } { 'Missing revision position.' }
+        default { 'A citation was revised during the write.' }
+      }
+      if ($_.Exception.Message -cne $reason) { throw }
       $failed = $true
     }
     if ($risk -eq 'inserted') {

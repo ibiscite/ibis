@@ -65,6 +65,22 @@ function Write-Batch($word, $doc, [scriptblock]$work) {
 # place and inserted in another.
 $deletion = 2, 14
 $insertion = 1, 15
+# Use the same complete positions for a story scan and a final live check.
+function Read-RevisionPositions($items, $count) {
+  $list = @(foreach ($item in $items) {
+    $kind = $item.Type
+    $span = $item.Range
+    $lo = $span.Start
+    $hi = $span.End
+    if ($null -eq $kind -or $lo -isnot [int] -or $hi -isnot [int] -or $lo -lt 0 -or $hi -lt $lo) {
+      throw 'Missing revision position.'
+    }
+    @{ Type = $kind; Range = @{ Start = $lo; End = $hi } }
+  })
+  if ($list.Count -ne $count) { throw 'Incomplete revision list.' }
+  return ,$list
+}
+
 # A null list means ask Word at each range. An empty list needs no more
 # questions. Positions belong to one story, and only until the next write.
 $changes = $null
@@ -90,20 +106,9 @@ function Read-Revisions($doc, $story, $queries = $null, $survey = $null) {
       if ($null -eq $queries) { $queries = $body.Fields.Count }
       if ($count -gt $queries * $revisionsPerField) { return $null }
     }
-    $list = @(foreach ($item in $items) {
-      $kind = $item.Type
-      $span = $item.Range
-      $lo = $span.Start
-      $hi = $span.End
-      if ($null -eq $kind -or $lo -isnot [int] -or $hi -isnot [int] -or $lo -lt 0 -or $hi -lt $lo) {
-        throw 'Missing revision position.'
-      }
-      @{ Type = $kind; Range = @{ Start = $lo; End = $hi } }
-    })
-    if ($list.Count -eq $count) {
-      if ($null -ne $survey) { $survey[$story].items = $list }
-      return ,$list
-    }
+    $list = Read-RevisionPositions $items $count
+    if ($null -ne $survey) { $survey[$story].items = $list }
+    return ,$list
   } catch { return $null } finally {
     if ($timer) { $times.revisions += $timer.ElapsedMilliseconds - $beforeRevisions }
   }
@@ -444,9 +449,11 @@ function Set-Look($range, $flags) {
 function Assert-EditableResult($code, $result, $expected) {
   if (!$expected.Equals([string]$result.Text)) { throw 'A citation changed during the write.' }
   $items = $result.Revisions
-  if ($null -eq $items) { throw 'Cannot read revisions.' }
-  if (!$items.Count) { return }
-  if ((Test-Held $result $items) -or (Test-Tracked (Field-Range $code $result) $deletion $items)) {
+  $count = $items.Count
+  if ($null -eq $items -or $count -isnot [int] -or $count -lt 0) { throw 'Cannot read revisions.' }
+  if (!$count) { return }
+  $list = Read-RevisionPositions $items $count
+  if ((Test-Held $result $list) -or (Test-Tracked (Field-Range $code $result) $deletion $list)) {
     throw 'A citation was revised during the write.'
   }
 }
