@@ -37,7 +37,7 @@ mod prepared;
 mod receipt;
 mod search_content;
 pub use prepared::{CitationCommitError, PreparedCitation};
-pub(crate) use search_content::{observe_library, pdf_search_changed};
+pub(crate) use search_content::{PassageRequest, observe_library, pdf_search_changed};
 pub(crate) mod accounts;
 pub(crate) mod answers;
 pub use answers::MethodSchema;
@@ -188,6 +188,12 @@ pub struct ZoteroGroup {
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SearchHit {
+    /// Sources of attachment terms, for the final permission and freshness checks.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub attachments: Vec<Arc<str>>,
+    #[serde(rename = "ref", default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
     pub item: SnapshotObject,
     /// The title without formatting marks, for a list that shows plain text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -226,6 +232,31 @@ pub struct Shown {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
 }
+pub const REFERENCE_CHECK: usize = 8;
+
+/// A unique key, or an opaque identity, checked against the work originally shown.
+pub fn checked_reference(snapshot: &Snapshot, object: &SnapshotObject) -> String {
+    let id = object.object.id();
+    let base = object
+        .object
+        .as_record()
+        .and_then(|r| r.citation_key().ok().flatten())
+        .filter(|key| snapshot.unique_key_owner(key) == Some(id))
+        .filter(|key| {
+            !key.starts_with("id:")
+                && key.chars().count() <= 1000
+                && !key.chars().any(ibis_core::model::is_hidden)
+                && *key
+                    == ibis_core::model::strip_markup(key)
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+        })
+        .map_or_else(|| id.opaque_reference(), str::to_owned);
+    let check = object.fingerprints.cite.as_str();
+    format!("{base}#{}", &check[..REFERENCE_CHECK.min(check.len())])
+}
+
 pub(crate) fn plain_title(item: &SnapshotObject) -> Option<String> {
     item.object.as_record()?.summary().title
 }
@@ -252,8 +283,31 @@ pub struct PastedList {
     pub public_links: Vec<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct PassageSuggestion {
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub(crate) attachment: Option<ItemRef>,
+    #[serde(rename = "ref")]
+    pub reference: String,
+    pub key: String,
+    /// Physical PDF page to inspect, never a citation locator.
+    pub near_page: Option<u32>,
+    /// Always false for a suggested passage.
+    pub exact: bool,
+    pub sentence: String,
+    pub note: String,
+    pub title: String,
+    pub byline: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SearchResult {
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub text_generation: u64,
     pub snapshot: Fingerprints,
+    #[serde(default)]
+    pub closest_passages: Vec<PassageSuggestion>,
     pub hits: Vec<SearchHit>,
     /// True when every match is included; independent of library source health.
     pub complete: bool,
@@ -443,6 +497,8 @@ impl DispatchResult<health::Checked<CitationResult>> {
 struct State {
     /// Accepted data/diagnostic identity; read errors alone do not replace it.
     accepted: Arc<()>,
+    /// Reopening unchanged Zotero data keeps the background text reader.
+    text_revision: Arc<()>,
     zotero_generation: u64,
     zotero_ready: bool,
     /// A Zotero read failed since the last one that succeeded: the next is
@@ -484,6 +540,11 @@ pub(crate) struct SearchTurn<'a> {
     pub sort: ibis_core::contract::picker::PickerSort,
     pub context: crate::recents::learning::Context<'a>,
     pub access: TextAccess<'a>,
+    /// CLI and MCP wait for text and include checked references and passages.
+    pub deadline: Option<std::time::Instant>,
+    pub metadata_only: bool,
+    pub rejected: Option<(u64, &'a BTreeSet<ItemRef>)>,
+    pub excluded: Option<&'a std::cell::RefCell<BTreeSet<ItemRef>>>,
     /// Ask of this reference alone whether the words find it.
     pub only: Option<&'a ItemRef>,
     /// Find the sentence each result was found by.
@@ -507,6 +568,7 @@ pub struct Engine {
     #[cfg(test)]
     attachment_text_outside_library: bool,
     online_settings: Option<std::path::PathBuf>,
+    search_client: Option<(Option<String>, bool)>,
     zotero_better_bibtex: Option<bool>,
     /// Every path in a request is one an AI app named; see [`Engine::asked`].
     for_ai_app: bool,
@@ -723,6 +785,7 @@ impl Engine {
             formatting: Formatting::default(),
             shared: Arc::new(Shared::new(Arc::new(State {
                 accepted: Arc::new(()),
+                text_revision: Arc::new(()),
                 zotero_generation: 0,
                 zotero_ready: true,
                 zotero_reread: false,
@@ -741,6 +804,7 @@ impl Engine {
             #[cfg(test)]
             attachment_text_outside_library: false,
             online_settings: None,
+            search_client: None,
             zotero_better_bibtex: None,
             for_ai_app: false,
             #[cfg(test)]
@@ -844,8 +908,27 @@ impl Engine {
         self.search_with_total(request, &[], cancel).map(|(result, _)| result)
     }
 
+    /// The CLI may wait for PDF text. Public RPC never waits.
+    pub fn one_shot_search(
+        &self,
+        request: SearchRequest,
+        cancel: &Cancellation,
+    ) -> Result<DispatchResult<Reply>, EngineError> {
+        answers::search_result(self.command_search(&request, cancel)?)
+            .map(|answer| answer.map_data(|found| Reply::Search(Box::new(found))))
+    }
+
+    pub(super) fn command_search(
+        &self,
+        request: &SearchRequest,
+        cancel: &Cancellation,
+    ) -> Result<SearchResult, EngineError> {
+        self.command_answer(request, None, cancel)
+    }
+
     /// Use the same ranker for a connected agent, with its attachment grant.
-    pub fn search_for_agent(
+    #[cfg(test)]
+    pub(crate) fn search_for_agent(
         &self,
         request: &SearchRequest,
         attachments: &BTreeSet<LibraryId>,
@@ -898,6 +981,8 @@ impl Engine {
                 .into_iter()
                 .zip(said)
                 .map(|(hit, said)| SearchHit {
+                    attachments: hit.attachments,
+                    reference: None,
                     item: hit.item.clone(),
                     title: None,
                     score: hit.score,
@@ -917,6 +1002,22 @@ impl Engine {
             }
         }
         Ok(groups)
+    }
+
+    /// Keep the caller's identity with its background reader after the request ends.
+    pub fn with_search_client(mut self, path: &std::path::Path, app: Option<&str>, outside: bool) -> Self {
+        self.online_settings = Some(path.to_owned());
+        self.search_client = Some((app.map(str::to_owned), outside));
+        self
+    }
+
+    pub fn search_for_mcp(
+        &self,
+        request: &SearchRequest,
+        attachments: &BTreeSet<LibraryId>,
+        cancel: &Cancellation,
+    ) -> Result<SearchResult, EngineError> {
+        self.command_answer(request, Some(attachments), cancel)
     }
 
     pub(crate) fn search_with_total(
@@ -1004,7 +1105,20 @@ impl Engine {
         };
         parsed.apply_picker_sort(turn.sort);
         let jump = !jumped.is_empty();
-        let (content, unread) = self.search_content(&state, scope, turn.access);
+        let (mut content, unread) = if turn.metadata_only {
+            (None, search_content::unfinished(&state, scope, turn.access))
+        } else if let Some(deadline) = turn.deadline {
+            self.wait_for_content(&state, scope, turn.access, cancel, deadline)?
+        } else {
+            self.search_content(&state, scope, turn.access)
+        };
+        if let Some((generation, rejected)) = turn.rejected
+            && !rejected.is_empty()
+            && let Some(content) = &mut content
+            && content.generation == generation
+        {
+            Arc::make_mut(content).omit_attachments(rejected);
+        }
         let (mut hits, total, list) = match (pasted, media_hits) {
             _ if jump => {
                 let total = jumped.len();
@@ -1052,6 +1166,7 @@ impl Engine {
                     affinities: affinities.as_ref(),
                     content: content.as_deref(),
                     access: turn.access,
+                    excluded: turn.excluded,
                 };
                 let (hits, total) = state
                     .index
@@ -1118,8 +1233,17 @@ impl Engine {
         } else {
             std::mem::take(&mut parsed.issues)
         };
-        let complete = list.is_some() || total <= request.limit;
-        if list.is_none() {
+        let complete = (list.is_some() || total <= request.limit)
+            && !unread.iter().any(|u| {
+                u.reason == UnreadReason::Inventory
+                    || (turn.deadline.is_some() || matches!(turn.access, TextAccess::Agent(_)))
+                        && matches!(
+                            u.reason,
+                            UnreadReason::TimedOut | UnreadReason::CouldNotOpen | UnreadReason::StillReading
+                        )
+            });
+        // Check the extra hit as well before it can affect completeness.
+        if list.is_none() && turn.rejected.is_none() {
             hits.truncate(request.limit);
         }
         let status = self.online_status();
@@ -1162,7 +1286,9 @@ impl Engine {
         } else {
             Vec::new()
         };
-        let result = SearchResult {
+        let mut result = SearchResult {
+            text_generation: content.as_ref().map_or(0, |c| c.generation),
+            closest_passages: vec![],
             unread,
             complete,
             snapshot: state.index.snapshot().fingerprints().clone(),
@@ -1174,6 +1300,10 @@ impl Engine {
                 .map(|(hit, said)| {
                     let (updates, dead_link) = flags(hit.item);
                     SearchHit {
+                        reference: turn
+                            .deadline
+                            .is_some()
+                            .then(|| checked_reference(state.index.snapshot(), hit.item)),
                         updates,
                         dead_link,
                         title: plain_title(hit.item),
@@ -1187,6 +1317,7 @@ impl Engine {
                         partial: hit.partial,
                         highlight: hit.highlight,
                         said,
+                        attachments: hit.attachments,
                     }
                 })
                 .collect(),
@@ -1197,7 +1328,54 @@ impl Engine {
             hint,
             source_health,
         };
-        ensure_budget(&result)?;
+        if let Some(deadline) = turn.deadline
+            && std::time::Instant::now() < deadline
+            && request.tag.is_none()
+            && request.collection.is_none()
+            && !matches!(turn.access, TextAccess::Agent(libraries) if libraries.is_empty())
+            && let Some(content) = content
+            && let Some(query) = result.passage_query(&request.query)
+        {
+            let matches = query.prepare().and_then(|query| {
+                state.index.closest_passages(&query, &content, scope, turn.access, &|| {
+                    stop() || std::time::Instant::now() >= deadline
+                })
+            });
+            let snapshot = state.index.snapshot();
+            result.closest_passages = matches
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|passage| {
+                    let item = snapshot.get(&passage.item)?;
+                    let record = item.object.as_record()?;
+                    let key = record
+                        .citation_key()
+                        .ok()
+                        .flatten()
+                        .filter(|key| snapshot.unique_key_owner(key) == Some(&passage.item))
+                        .map_or_else(|| passage.item.opaque_reference(), str::to_owned);
+                    let row = crate::picker::row(item, Language::English, Default::default())?;
+                    Some(PassageSuggestion {
+                        attachment: Some(ItemRef {
+                            library: passage.item.library.clone(),
+                            key: passage.attachment.to_string(),
+                        }),
+                        reference: checked_reference(snapshot, item),
+                        key,
+                        near_page: passage.near_page,
+                        exact: false,
+                        sentence: passage.sentence,
+                        note: crate::catalogue::say(Language::English, "search-passages-note", &[]),
+                        title: row.title,
+                        byline: row.full_byline,
+                    })
+                })
+                .collect();
+        }
+        // MCP checks its budget after rejecting stale files and dropping the probe.
+        if turn.rejected.is_none() {
+            ensure_budget(&result)?;
+        }
         cancel.check()?;
         Ok((result, total))
     }
@@ -1610,6 +1788,7 @@ impl State {
         };
         let next = State {
             accepted: Arc::new(()),
+            text_revision: Arc::new(()),
             zotero_generation: old.zotero_generation,
             zotero_ready,
             zotero_reread: old.zotero_reread && !read_zotero,
@@ -1650,12 +1829,16 @@ impl Shared {
         let _publication = self.publication.recover_lock();
         let old = self.state_view()?;
         let mut next = State::replacement(&old, entries, replaced)?;
-        if let Some((reading, port)) = zotero_search
-            && !old.zotero_search.as_ref().is_some_and(|(previous, previous_port)| {
+        if let Some((reading, port)) = zotero_search {
+            if old.zotero_search.as_ref().is_some_and(|(previous, previous_port)| {
                 *previous_port == port && previous.same_search_content(&reading)
-            })
-        {
-            next.zotero_search = Some((Arc::new(reading), port));
+            }) {
+                if Arc::ptr_eq(&next.index, &old.index) {
+                    next.text_revision = old.text_revision.clone();
+                }
+            } else {
+                next.zotero_search = Some((Arc::new(reading), port));
+            }
         }
         let removed = old.libraries.keys().any(|id| !next.libraries.contains_key(id));
         *self.state.write().map_err(|_| error(ErrorCode::Internal))? = Arc::new(next);

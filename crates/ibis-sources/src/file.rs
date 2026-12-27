@@ -324,8 +324,11 @@ impl SourceRevision {
 
     /// Check a selected path against the bytes and canonical identity it supplied.
     pub fn is_current(&self, path: &Path) -> bool {
-        SourceSnapshot::read_with(path, || {}, &io::Scope::new(&|| false))
-            .is_ok_and(|current| current.revision() == *self)
+        self.check_current(path, &|| false).unwrap_or(false)
+    }
+
+    pub fn check_current(&self, path: &Path, cancelled: &dyn Fn() -> bool) -> Result<bool, SourceError> {
+        SourceSnapshot::read_with(path, || {}, &io::Scope::new(cancelled)).map(|current| current.revision() == *self)
     }
 }
 
@@ -830,6 +833,31 @@ pub fn attachment_files_named(
     cancelled: &dyn Fn() -> bool,
     named: impl FnMut(&ibis_core::contract::ItemRef, &str, &str),
 ) -> Result<Vec<AttachmentFiles>, SourceError> {
+    let (source, locations) = attachment_locations(path, parents, cancelled, named)?;
+    let resolve = attachment_resolver(&source.source, outside_library);
+    Ok(locations
+        .into_iter()
+        .map(|files| {
+            files
+                .into_iter()
+                .map(|(key, location)| (key, resolve(&location, cancelled)))
+                .collect()
+        })
+        .collect())
+}
+
+/// Read the file fields once. A search can keep their spelling and validate
+/// just the files in an answer while this library revision remains current.
+#[allow(
+    clippy::type_complexity,
+    reason = "One list of keys and locations per requested parent."
+)]
+pub fn attachment_locations(
+    path: &Path,
+    parents: &[(&ibis_core::contract::ItemRef, &Fingerprint)],
+    cancelled: &dyn Fn() -> bool,
+    named: impl FnMut(&ibis_core::contract::ItemRef, &str, &str),
+) -> Result<(SourceSnapshot, Vec<Vec<(String, String)>>), SourceError> {
     let (source, library, objects, located) = located(path, cancelled, named)?;
     if parents.iter().any(|(parent, _)| library != parent.library) {
         return Err(SourceError::Changing);
@@ -842,24 +870,36 @@ pub fn attachment_files_named(
     }) {
         return Err(SourceError::Changing);
     }
-    let base = source.parent().ok_or(SourceError::Unavailable)?;
+    Ok((
+        source,
+        parents
+            .iter()
+            .map(|(parent, _)| located.get(parent).cloned().unwrap_or_default())
+            .collect(),
+    ))
+}
+
+impl SourceRevision {
+    /// Resolve only the file fields needed by one search or permission check.
+    pub fn attachment_resolver(
+        &self,
+        outside: bool,
+    ) -> impl Fn(&str, &dyn Fn() -> bool) -> Result<Option<PathBuf>, SourceError> + '_ {
+        attachment_resolver(&self.source, outside)
+    }
+}
+
+fn attachment_resolver(
+    source: &Path,
+    outside: bool,
+) -> impl Fn(&str, &dyn Fn() -> bool) -> Result<Option<PathBuf>, SourceError> + '_ {
     let storage = std::cell::OnceCell::new();
-    Ok(parents
-        .iter()
-        .map(|(parent, _)| {
-            located
-                .get(parent)
-                .into_iter()
-                .flatten()
-                .map(|(key, location)| {
-                    let found = within(base, Path::new(location), outside_library, || {
-                        storage.get_or_init(crate::zotero_source::storage_folders)
-                    });
-                    (key.clone(), found)
-                })
-                .collect()
+    move |location, cancelled| {
+        let base = source.parent().ok_or(SourceError::Unavailable)?;
+        within(base, Path::new(location), outside, cancelled, || {
+            storage.get_or_init(crate::zotero_source::storage_folders)
         })
-        .collect())
+    }
 }
 
 /// The library file at `path` as it is now: its own path, its library, what it
@@ -871,7 +911,7 @@ fn located(
     named: impl FnMut(&ibis_core::contract::ItemRef, &str, &str),
 ) -> Result<
     (
-        PathBuf,
+        SourceSnapshot,
         ibis_core::contract::LibraryId,
         Vec<LibraryObject>,
         HashMap<ibis_core::contract::ItemRef, Vec<(String, String)>>,
@@ -879,17 +919,23 @@ fn located(
     SourceError,
 > {
     let observation = SourceSnapshot::read_with(path, || {}, &io::Scope::new(cancelled))?;
-    let (source, library, _, parsed) = parse_format(
+    let (_, library, _, parsed) = parse_format(
         &observation.source,
         &observation.text,
         bibtex::Budget::for_input(observation.text.len()),
         None,
     )?;
+    if cancelled() {
+        return Err(SourceError::Cancelled);
+    }
     let records = parsed.records.into_iter().chain(parsed.repeats);
     let mut objects: Vec<_> = records.map(LibraryObject::Record).collect();
     let mut located = HashMap::<_, Vec<_>>::new();
     let files = parsed.attachments.into_iter().chain(parsed.repeat_files).collect();
     for (index, location) in attachments::append_named(files, &mut objects, &mut Vec::new(), named) {
+        if cancelled() {
+            return Err(SourceError::Cancelled);
+        }
         if let LibraryObject::Attachment(attachment) = &objects[index]
             && let Some(parent) = &attachment.parent
         {
@@ -897,7 +943,7 @@ fn located(
             located.entry(parent.clone()).or_default().push(found);
         }
     }
-    Ok((source.to_path_buf(), library, objects, located))
+    Ok((observation, library, objects, located))
 }
 
 fn file_name(path: &Path) -> Option<String> {
@@ -915,7 +961,7 @@ pub fn attachment_parents(
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<(ibis_core::contract::ItemRef, Fingerprint)>, SourceError> {
     let (source, _, objects, located) = located(path, cancelled, |_, _, _| {})?;
-    let base = source.parent().ok_or(SourceError::Unavailable)?;
+    let base = source.source.parent().ok_or(SourceError::Unavailable)?;
     let real = |path: PathBuf| io::bounded(move || canonical_attachment_path(&path).map_err(file_io_error));
     let (wanted, wanted_name) = (real(file.to_path_buf())?, file_name(file));
     let storage = std::cell::OnceCell::new();
@@ -925,7 +971,7 @@ pub fn attachment_parents(
             files.iter().any(|(_, location)| {
                 let location = Path::new(location);
                 file_name(location) == wanted_name
-                    && within(base, location, outside_library, || {
+                    && within(base, location, outside_library, cancelled, || {
                         storage.get_or_init(crate::zotero_source::storage_folders)
                     })
                     .ok()
@@ -953,12 +999,13 @@ fn within<'a>(
     base: &Path,
     location: &Path,
     outside_library: bool,
+    cancelled: &dyn Fn() -> bool,
     storage: impl FnOnce() -> &'a Vec<PathBuf>,
 ) -> Result<Option<PathBuf>, SourceError> {
-    match attachment_path(base, location, outside_library) {
+    match attachment_path_until(base, location, outside_library, cancelled) {
         Err(SourceError::AttachmentOutsideLibrary) if location.is_absolute() => storage()
             .iter()
-            .find_map(|folder| attachment_path(folder, location, false).ok())
+            .find_map(|folder| attachment_path_until(folder, location, false, cancelled).ok())
             .ok_or(SourceError::AttachmentOutsideLibrary),
         found => found,
     }
@@ -971,6 +1018,15 @@ pub(crate) fn attachment_path(
     base: &Path,
     location: &Path,
     outside_library: bool,
+) -> Result<Option<PathBuf>, SourceError> {
+    attachment_path_until(base, location, outside_library, &|| false)
+}
+
+fn attachment_path_until(
+    base: &Path,
+    location: &Path,
+    outside_library: bool,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<Option<PathBuf>, SourceError> {
     let path = if location.is_absolute() {
         location.to_path_buf()
@@ -997,7 +1053,7 @@ pub(crate) fn attachment_path(
         return Ok(Some(path));
     }
     let base = base.to_path_buf();
-    io::bounded(move || {
+    io::Scope::new(cancelled).run(move || {
         // Darwin can materialize intermediate directories during realpath.
         // Keep the containment check under the same policy as the file read.
         #[cfg(target_os = "macos")]
@@ -1496,7 +1552,7 @@ mod tests {
             std::fs::write(file, b"%PDF-1.7\n").unwrap();
         }
         let folders = vec![storage.clone()];
-        let find = |location: &Path| super::within(&thesis, location, false, || &folders);
+        let find = |location: &Path| super::within(&thesis, location, false, &|| false, || &folders);
         assert_eq!(find(&stored), Ok(Some(stored.clone())));
         assert_eq!(find(&elsewhere), Err(SourceError::AttachmentOutsideLibrary));
         // A relative path out of the folder is never matched against storage.

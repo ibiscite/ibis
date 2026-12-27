@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 /// Characters kept of any one text value.
 pub const MAX_TEXT: usize = 1_000;
 const ID_MARK: &str = "id:";
-const CHECK_LENGTH: usize = 8;
+use ibis_engine::REFERENCE_CHECK as CHECK_LENGTH;
 
 /// Fields [`summary`] already gives; `show` leaves them out of the rest.
 const SUMMARIZED: [&str; 5] = ["type", "title", "author", "container-title", "DOI"];
@@ -101,6 +101,7 @@ pub fn reference(id: &ItemRef) -> String {
 }
 
 /// A ref as search returns it: the record, then a short check of what it said then.
+#[cfg(test)]
 pub(super) fn checked(base: String, fingerprint: &str) -> String {
     format!("{base}#{}", &fingerprint[..fingerprint.len().min(CHECK_LENGTH)])
 }

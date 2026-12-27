@@ -45,6 +45,72 @@ impl Write for Output {
 }
 
 #[test]
+fn finishing_search_does_not_discover_a_projects_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let bib = dir.path().join("project.bib");
+    let mut session = Session::default().with_formats(path.clone());
+    session
+        .search
+        .set(Box::new(SearchAccess {
+            before: settings::Settings::default(),
+            libraries: Default::default(),
+        }))
+        .unwrap();
+    std::fs::write(
+        &path,
+        json!({"schema_version":2,"writings":[{"name":"Atlas","format":"pandoc","bibliography":bib}]}).to_string(),
+    )
+    .unwrap();
+    assert!(session.finish_search(&Engine::new().unwrap(), &mut json!({})));
+    // A failed lookup would cache the missing path before the file arrives.
+    std::fs::write(&bib, "").unwrap();
+    assert!(settings::load(&path).cites().unwrap().device.writings[0].followed);
+}
+
+#[test]
+fn search_rechecks_all_grants_at_the_writer_even_on_a_miss() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("settings.json");
+    let engine = Engine::new().unwrap().without_file_watches();
+    let mut libraries = Vec::new();
+    for key in ["atlas", "birds"] {
+        let bib = dir.path().join(format!("{key}.bib"));
+        std::fs::write(&bib, format!("@book{{{key},title={{An atlas}}}}")).unwrap();
+        libraries.push(engine.open_file_id(&bib, &Cancellation::default()).unwrap());
+    }
+    let grant = |ids: &[ibis_core::contract::LibraryId]| {
+        std::fs::write(&path, json!({"schema_version":2,"attachment_text":ids}).to_string()).unwrap();
+    };
+    grant(&libraries);
+    let request = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+        "name":"search","arguments":{"query":"quartz"},
+        "_meta":{VERSION_KEY:PROTOCOL_VERSION, CAPABILITIES_KEY:{}}
+    }})
+    .to_string();
+    let (output, replies) = mpsc::channel();
+    serve_with(
+        &engine,
+        Session::default()
+            .with_formats(path.clone())
+            .with_settings_client(Some("codex")),
+        request.as_bytes(),
+        Output(output),
+        || Ok(None),
+        |engine, session, message, cancel| {
+            let ready = handle_with_cancellation(engine, session, message, cancel)?;
+            assert_eq!(ready["result"]["isError"], false, "{ready}");
+            grant(&libraries[1..]);
+            Some(ready)
+        },
+    )
+    .unwrap();
+    let reply = replies.recv().unwrap();
+    assert_eq!(reply["result"]["isError"], true, "{reply}");
+    assert!(reply["result"]["structuredContent"].get("complete").is_none());
+}
+
+#[test]
 fn search_and_cite_overflow_is_a_retryable_tool_error() {
     for (queued, tool) in [(20, "search"), (65, "search"), (65, "cite")] {
         let (send, input) = mpsc::channel();

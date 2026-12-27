@@ -46,6 +46,8 @@ impl PickerSession {
             .cloned()
             .ok_or(ErrorCode::BadInput)?;
         self.early = None;
+        self.passage_due = None;
+        self.passages = None;
         let lang = self.language;
         let w = |id| crate::catalogue::say(lang, id, &[]);
         let origin = engine.snapshot().ok().and_then(|snapshot| {
@@ -157,7 +159,7 @@ impl PickerSession {
     }
 
     fn peek_sentence(&self, item: &ItemRef) -> Option<&PickerSentence> {
-        if self.found.as_ref()?.evidence.pdf_sentences.contains(item) {
+        if self.passage_locations.contains_key(item) || self.found.as_ref()?.evidence.pdf_sentences.contains(item) {
             return None;
         }
         self.rows().find(|row| &row.id == item)?.sentence.as_ref()
@@ -194,6 +196,14 @@ impl PickerSession {
                 .then(|| self.words_for(item))
                 .flatten(),
         })
+    }
+
+    pub(crate) fn shown_passage(&self, item: &ItemRef, words: &str) -> Option<ibis_core::search::Passage> {
+        self.rows().find(|row| &row.id == item)?.sentence.as_ref()?;
+        if self.words_for(item).as_deref() != Some(words) {
+            return None;
+        }
+        self.passage_locations.get(item).cloned()
     }
 
     /// The words of the search that lists this row. None when it names a page:

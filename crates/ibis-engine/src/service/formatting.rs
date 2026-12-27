@@ -24,7 +24,7 @@ struct CancelState {
 #[derive(Default)]
 struct Handlers {
     next: u64,
-    tasks: BTreeMap<u64, CancellationToken>,
+    tasks: BTreeMap<u64, Arc<dyn Fn() + Send + Sync>>,
 }
 pub(super) struct Registration {
     parents: Vec<Registration>,
@@ -70,7 +70,7 @@ impl Cancellation {
         let tasks: Vec<_> = self.0.handlers.recover_lock().tasks.values().cloned().collect();
         // Never hold the registration lock while entering the formatter scheduler.
         for task in tasks {
-            task.cancel();
+            task();
         }
     }
     pub fn is_cancelled(&self) -> bool {
@@ -84,17 +84,21 @@ impl Cancellation {
         }
     }
     pub(super) fn track(&self, token: CancellationToken) -> Result<Registration, EngineError> {
+        self.on_cancel(Arc::new(move || token.cancel()))
+    }
+
+    pub(super) fn on_cancel(&self, wake: Arc<dyn Fn() + Send + Sync>) -> Result<Registration, EngineError> {
         let mut handlers = self.0.handlers.recover_lock();
         if handlers.tasks.len() >= 64 {
             return Err(error(ErrorCode::ResourceLimit));
         }
         let id = handlers.next;
         handlers.next = id.checked_add(1).ok_or_else(|| error(ErrorCode::ResourceLimit))?;
-        handlers.tasks.insert(id, token.clone());
+        handlers.tasks.insert(id, wake.clone());
         drop(handlers);
         // Covers cancellation before registration and races with cancel's snapshot.
         if self.is_cancelled() {
-            token.cancel();
+            wake();
         }
         let mut registration = Registration {
             cancel: self.clone(),
@@ -102,7 +106,7 @@ impl Cancellation {
             parents: vec![],
         };
         if let Some(parent) = &self.0.parent {
-            registration.parents.push(parent.track(token)?);
+            registration.parents.push(parent.on_cancel(wake)?);
         }
         Ok(registration)
     }
@@ -160,6 +164,21 @@ mod tests {
     fn case() -> GoldenCase {
         serde_json::from_str(include_str!("../../../../fixtures/cases/02-pandoc.json")).unwrap()
     }
+    #[test]
+    fn a_parent_cancel_wakes_a_waiting_search() {
+        let parent = Cancellation::default();
+        let child = parent.child();
+        let (send, ready) = std::sync::mpsc::channel();
+        let _registration = child
+            .on_cancel(Arc::new(move || {
+                let _ = send.send(());
+            }))
+            .unwrap();
+        parent.cancel();
+        ready.try_recv().unwrap();
+        assert!(child.is_cancelled());
+    }
+
     #[test]
     fn shared_formatter_produces_copy_content() {
         let formatting = Formatting::default();

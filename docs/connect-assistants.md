@@ -24,6 +24,9 @@ The ChatGPT desktop app uses the same setup.
 
 ## Afterwards
 
-Test search with a reference the person knows. Ask before changing their
-settings, adding a reference or sharing library or document
-content outside their computer. Read the [CLI details](cli.md#ai-agents-mcp).
+Test search with a reference the person knows. Treat `closest_passages` as
+reading suggestions only. Check the source and printed page before citing.
+Never pass `near_page` to the cite tool as a locator.
+
+Ask before changing settings, adding a reference or sharing library or
+document content outside the computer. Read the [CLI details](cli.md#ai-agents-mcp).
