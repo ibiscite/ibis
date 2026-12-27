@@ -62,6 +62,17 @@ class Selection(unittest.TestCase):
             for command in (command[2] for step, command in steps if "app" in step):
                 self.assertRegex(script, rf"(?m)^  (?:[\w:|]+\|)?{name}:{command}[|)]")
 
+    def test_script_checks_follow_their_imports_and_fall_back_to_the_full_suite(self):
+        def checks(*names):
+            _, steps, _ = verify.plan(["scripts/" + name for name in names], "macos")
+            return [command[-1] for _, command in steps]
+
+        self.assertEqual(checks("verify.py", "verify.test.py"), ["scripts/serial.test.py", "scripts/verify.test.py"])
+        self.assertEqual(checks("build_turn.py", "serial.sh"), ["scripts/serial.test.py", "scripts/verify.test.py"])
+        self.assertEqual(checks("why.py", "native_check.test.py"), ["scripts/native_check.test.py", "scripts/why.test.py"])
+        for other in ("package.sh", "new.py", "missing.test.py", "gen.mjs"):
+            self.assertEqual(checks("verify.py", other), ["--no-gen"])
+
     def test_broader_base_runs_its_checks(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
             def git(command, *args):
