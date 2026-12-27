@@ -132,6 +132,11 @@ class LibraryPage:
             return self.act(name)
         self.wait(lambda: self.read("HomeReviewControl", name=name, focus=True).get("focused"), name)
         self.keys(self.home, check.ENTER)
+        if name == check.native_check.say_one("bib-change-apply"):
+            # The file changes before WinUI finishes reloading the list and replacing Undo in More.
+            applied = say("home-applied")
+            self.wait(lambda: (self.read("HomeReviewControl", id="LibraryStatus").get("name") or "").startswith(applied),
+                      applied)
 
     def pick(self, file, _title=None):
         self.file_name(file)
