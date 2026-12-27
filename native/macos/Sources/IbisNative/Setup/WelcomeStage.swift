@@ -34,6 +34,8 @@ struct WelcomeStage: View {
     let hovered: OnboardingPlaceId?
     /// The page the dock points at comes to the middle.
     let focus: OnboardingPlaceId?
+    let firstSample: Bool
+    @State private var sampleLanded = false
     let choose: (OnboardingPlace) -> Void
     let hover: (OnboardingPlaceId?) -> Void
     /// Where each page holds its citation, from the middle of the page.
@@ -53,6 +55,12 @@ struct WelcomeStage: View {
                 if time < Self.press + 0.5 { keycap(size) }
             }
             .frame(width: size.width, height: size.height)
+            .onAppear {
+                // Only the ink changes. The sentence and choices are usable from the first frame.
+                withAnimation(firstSample && !reduceMotion ? .easeOut(duration: 0.36).delay(0.16) : nil) {
+                    sampleLanded = true
+                }
+            }
         }
     }
 
@@ -209,6 +217,9 @@ struct WelcomeStage: View {
     }
 
     private func landed(_ index: Int) -> Double {
+        if firstSample, !reduceMotion, Self.pages[index].id == .word {
+            return sampleLanded ? 1 : 0
+        }
         let stop = index - 1
         guard (0...3).contains(stop) else { return overview }
         return out(lands(stop) - 0.02, lands(stop) + 0.2)
