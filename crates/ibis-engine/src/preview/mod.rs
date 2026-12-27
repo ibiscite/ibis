@@ -168,6 +168,7 @@ impl From<EngineError> for PreviewError {
 pub enum PreviewWork {
     Open(PreviewTarget),
     /// Recheck a single-page quotation against the Reader's own snapshot.
+    /// It must identify one passage. Use a longer quotation if the words repeat.
     OpenQuote {
         attachment: String,
         pdf_page: u32,
@@ -355,9 +356,9 @@ impl Shared {
             let Reply::Text(text) = renderer.call(Request::Text(n), &stopped).ok()?.reply else {
                 return None;
             };
-            shell::quote_hit(n, &text, quote)
+            shell::quote_hit(n, &text, quote, pdf_page.is_some())
         });
-        if pdf_page.is_some() && hit.as_ref().map(|hit| hit.snippet.as_str()) != quote {
+        if pdf_page.is_some() && hit.is_none() {
             return Err(PreviewError::Stale);
         }
         let found = passage.map(|passage| {

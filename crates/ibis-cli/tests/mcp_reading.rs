@@ -35,7 +35,7 @@ fn settings(directory: &std::path::Path, chosen: Value) -> std::path::PathBuf {
 
 #[test]
 fn exact_evidence_reopens_the_quoted_attachment_and_physical_page() {
-    use ibis_engine::preview::{PreviewError, PreviewPool, PreviewResult, PreviewWork};
+    use ibis_engine::preview::{PreviewError, PreviewPool, PreviewResult, PreviewTarget, PreviewWork};
     use ibis_sources::pdf::invented::invented_pdf;
 
     let directory = tempfile::tempdir().unwrap();
@@ -45,7 +45,10 @@ fn exact_evidence_reopens_the_quoted_attachment_and_physical_page() {
     std::fs::write(root.join("south.pdf"), invented_pdf(&[contrary], None)).unwrap();
     std::fs::write(
         root.join("north.pdf"),
-        invented_pdf(&["A field trial", claim], Some(&[(0, Some("D"), "", 416)])),
+        invented_pdf(
+            &["East: flow rose. West: flow rose. Counts: ten ten ten.", claim],
+            Some(&[(0, Some("D"), "", 416)]),
+        ),
     )
     .unwrap();
     std::fs::write(root.join("sealed.pdf"), invented_pdf(&["Unshared observations"], None)).unwrap();
@@ -141,17 +144,18 @@ fn exact_evidence_reopens_the_quoted_attachment_and_physical_page() {
     let pool = PreviewPool::new(env!("CARGO_BIN_EXE_ibis").into()).unwrap();
     let mut reader = pool.session(&engine);
     let view = reader.view().unwrap();
-    let mut reopen = |generation, pdf_page| {
-        let work = PreviewWork::OpenQuote {
-            attachment: quoted["attachment"].as_str().unwrap().to_owned(),
-            pdf_page,
-            quote: quoted["quote"].as_str().unwrap().to_owned(),
-        };
+    let mut open = |generation, work| {
         let job = reader.start(view, generation, work).unwrap();
         reader.finish(job).unwrap().result
     };
+    let reopen = |pdf_page, quote: &str| PreviewWork::OpenQuote {
+        attachment: quoted["attachment"].as_str().unwrap().to_owned(),
+        pdf_page,
+        quote: quote.to_owned(),
+    };
     let physical = serde_json::from_value(quoted["pdf_page"].clone()).unwrap();
-    let PreviewResult::Opened(doc) = reopen(1, physical).unwrap() else {
+    let words = quoted["quote"].as_str().unwrap();
+    let PreviewResult::Opened(doc) = open(1, reopen(physical, words)).unwrap() else {
         panic!()
     };
     assert_eq!(doc.source.selected.as_ref(), Some(&doc.source.attachments[1].id));
@@ -159,9 +163,34 @@ fn exact_evidence_reopens_the_quoted_attachment_and_physical_page() {
     let marked = doc.hit.as_ref().unwrap();
     assert_eq!(marked.place.page, 2);
     assert_eq!(marked.snippet, claim);
-    assert_eq!(reopen(2, 1).err(), Some(PreviewError::Stale));
+    assert_eq!(open(2, reopen(1, words)).err(), Some(PreviewError::Stale));
+
+    // Both experiments contain the same words. Only the longer quote selects one.
+    let repeated = ask("quote", json!({"attachment":id, "pdf_page":1, "quote":"flow rose"}));
+    let short = repeated["quote"].as_str().unwrap();
+    assert_eq!(open(3, reopen(1, short)).err(), Some(PreviewError::Stale));
+    assert_eq!(open(4, reopen(1, "ten ten")).err(), Some(PreviewError::Stale));
+    let PreviewResult::Opened(west) = open(5, reopen(1, "West: flow rose")).unwrap() else {
+        panic!()
+    };
+    assert_eq!(west.hit.as_ref().unwrap().snippet, "West: flow rose");
+
+    // The existing printed-page jump still marks the first occurrence.
+    let jump = PreviewWork::OpenConfigured {
+        target: PreviewTarget::File(root.join("north.pdf")),
+        printed: Some("416".into()),
+        quote: Some(short.into()),
+        passage: None,
+        library: None,
+        profile: None,
+    };
+    let PreviewResult::Opened(first) = open(6, jump).unwrap() else {
+        panic!()
+    };
+    assert_eq!(first.hit.as_ref().unwrap().snippet, short);
+    assert!(first.hit.as_ref().unwrap().rects[0].left < west.hit.as_ref().unwrap().rects[0].left);
     std::fs::write(root.join("north.pdf"), invented_pdf(&["A changed trial", claim], None)).unwrap();
-    assert_eq!(reopen(3, physical).err(), Some(PreviewError::Stale));
+    assert_eq!(open(7, reopen(physical, words)).err(), Some(PreviewError::Stale));
 }
 
 #[test]
