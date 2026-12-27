@@ -349,7 +349,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `read` | `read` |
 | `find` | `find` |
 | `index` | `index_pdfs` |
-| `index-status` | `index_status` |
+| `index-status` | — |
 | `quote` | `quote` |
 | `highlights` | `highlights` |
 | `page-image` | `page_image` |
