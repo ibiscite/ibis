@@ -1026,10 +1026,13 @@ on insertField(d, code, inNote)
 end insertField"#;
 
     // A hidden _Ref bookmark can be the only thing targeting a note mark.
-    // Include hidden bookmarks on this range alone, even for the last check
-    // before deletion. Refuse the move if Word cannot confirm the setting.
+    // Include hidden bookmarks for the check, then restore the setting.
+    // Refuse the move if Word cannot confirm the setting.
     const BOOKMARKS: &str = r#"
 on noBookmarks(r)
+  -- A one-character note reference can have an enclosing bookmark ID
+  -- even when Word reports zero bookmarks on the range.
+  if (my enclosingBookmark(r)) is not 0 then return false
   set wasShowing to my includeHidden(r, missing value)
   if wasShowing is true then return (my bookmarkCount(r)) is 0
   if wasShowing is not false then return false
@@ -1091,6 +1094,10 @@ on includeHidden(r, wanted)
     return show hidden bookmarks of r
   end tell
 end includeHidden
+
+on enclosingBookmark(r)
+  tell application "Microsoft Word" to return bookmark id of r
+end enclosingBookmark
 
 on bookmarkCount(r)
   tell application "Microsoft Word" to return count of bookmarks of r
@@ -1980,6 +1987,11 @@ on includeHidden(r, wanted)
   return item 1 of r
 end includeHidden
 
+on enclosingBookmark(r)
+  if item 2 of r is "linked mark" then return 1
+  return 0
+end enclosingBookmark
+
 on bookmarkCount(r)
   if item 2 of r is "busy" then error number -1728
   if item 1 of r and item 2 of r is "_Ref123" then return 1
@@ -1990,6 +2002,8 @@ on run argv
   repeat with wasShowing in {false, true}
     set r to {contents of wasShowing, "_Ref123"}
     if my noBookmarks(r) or item 1 of r is not (contents of wasShowing) then error number -1
+    set item 2 of r to "linked mark"
+    if my noBookmarks(r) or item 1 of r is not (contents of wasShowing) then error number -7
     set item 2 of r to "none"
     if not my noBookmarks(r) or item 1 of r is not (contents of wasShowing) then error number -2
   end repeat
