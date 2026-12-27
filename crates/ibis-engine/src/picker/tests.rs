@@ -6956,7 +6956,7 @@ fn a_stale_press_cannot_confirm_the_other_kind_of_row_for_the_same_paper() {
             let old = act(
                 &mut picker,
                 &engine,
-                json!({"intent":"move","step":1,"shown":late.revision}),
+                json!({"intent":"move","step":-1,"shown":late.revision}),
             );
             (old, ordinary(&mut picker))
         } else {
@@ -6971,12 +6971,12 @@ fn a_stale_press_cannot_confirm_the_other_kind_of_row_for_the_same_paper() {
                 .flat_map(|s| &s.rows)
                 .any(|row| &row.id == item)
         );
-        let down = act(
+        let up = act(
             &mut picker,
             &engine,
-            json!({"intent":"move","step":1,"shown":old.revision}),
+            json!({"intent":"move","step":-1,"shown":old.revision}),
         );
-        assert!(!down.citation_decided);
+        assert!(!up.citation_decided);
         assert!(press_return(&mut picker, &engine, &old).deliver.is_none());
         assert!(
             picker
@@ -7001,14 +7001,19 @@ fn delayed_adds_do_not_take_an_unseen_passage_or_its_page() {
         let mut picker = bird_picker(&engine);
         let old = typed(&mut picker, &engine, "");
         let late = bird_passages(&mut picker, &engine);
-        assert!(late.highlight.is_none());
+        assert!(
+            !late
+                .screen
+                .references()
+                .any(|row| Some(&row.id) == late.highlight.as_ref())
+        );
         if arrow {
-            let down = act(
+            let up = act(
                 &mut picker,
                 &engine,
-                json!({"intent":"move","step":1,"shown":old.revision}),
+                json!({"intent":"move","step":-1,"shown":old.revision}),
             );
-            assert!(!down.citation_decided);
+            assert!(!up.citation_decided);
         }
         let add = act(&mut picker, &engine, json!({"intent":"add","shown":old.revision}));
         assert_eq!(add.query, BIRD_QUERY);
@@ -7023,7 +7028,7 @@ fn delayed_adds_do_not_take_an_unseen_passage_or_its_page() {
     act(
         &mut picker,
         &engine,
-        json!({"intent":"move","step":1,"shown":late.revision}),
+        json!({"intent":"move","step":-1,"shown":late.revision}),
     );
     let chosen = act(&mut picker, &engine, json!({"intent":"add","shown":late.revision}));
     assert_eq!(chosen.citation.len(), 1);
@@ -7039,7 +7044,7 @@ fn staging_a_passage_opens_the_ordinary_paper_from_the_shelf() {
         let chosen = act(
             &mut picker,
             &engine,
-            json!({"intent":"move","step":1,"shown":late.revision}),
+            json!({"intent":"move","step":-1,"shown":late.revision}),
         );
         let item = chosen.highlight.unwrap();
         let staged = if toggle {
@@ -7074,7 +7079,7 @@ fn late_passages_and_the_chosen_sentence_are_spoken() {
     let mut moved = act(
         &mut picker,
         &engine,
-        json!({"intent":"move","step":1,"shown":late.revision}),
+        json!({"intent":"move","step":-1,"shown":late.revision}),
     );
     picker
         .announcements
@@ -7101,7 +7106,7 @@ fn a_late_passage_waits_for_a_choice_and_never_supplies_a_citation_page() {
     }));
     let query = "The gull nests were sheltered during the winter gales";
     let first = typed(&mut picker, &engine, query);
-    assert!(first.screen.sections.iter().all(|section| section.rows.is_empty()));
+    assert!(first.screen.references().next().is_none());
     let due = picker.passage_deadline().unwrap();
     picker.start_passages(&engine, due - std::time::Duration::from_millis(1));
     assert_eq!(picker.passage_deadline(), Some(due));
@@ -7129,17 +7134,22 @@ fn a_late_passage_waits_for_a_choice_and_never_supplies_a_citation_page() {
             .any(|reason| reason.contains("Similar, not exact"))
     );
     assert!(row.match_reasons.iter().any(|reason| reason == "near page 1"));
-    assert!(late.highlight.is_none() && late.citation.is_empty());
+    assert_eq!(late.highlight, first.highlight);
+    assert!(late.citation.is_empty());
     assert!(late.screen.preview.is_none());
     assert!(!matches!(late.screen.enter_action, Some(PickerEnterAction::Deliver)));
-    let pressed = press_return(&mut picker, &engine, &late);
+    // Return can run the already marked lookup. Keep its consent prompt out of the arrow test.
+    let mut blind = bird_picker(&engine);
+    let offered = bird_passages(&mut blind, &engine);
+    let pressed = press_return(&mut blind, &engine, &offered);
     assert!(pressed.deliver.is_none() && pressed.citation.is_empty());
     let queued = act(&mut picker, &engine, json!({"intent":"add","shown":first.revision}));
     assert!(queued.citation.is_empty());
+    // The lookup command sits below the passage.
     let moved = act(
         &mut picker,
         &engine,
-        json!({"intent":"move","step":1,"shown":queued.revision}),
+        json!({"intent":"move","step":-1,"shown":queued.revision}),
     );
     assert_eq!(moved.highlight.as_ref(), Some(&row.id));
     assert!(moved.citation[0].details.locator.is_none());
