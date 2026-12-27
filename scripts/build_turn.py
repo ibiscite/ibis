@@ -14,6 +14,9 @@ TURN_WAIT = 60 * 60
 MEMORY_WAIT = 10 * 60
 GIB = 1 << 30
 
+# Local to this verification process. Never inherited by another checkout.
+_one_worker_until = 0
+
 
 def local():
     return "CI" not in os.environ
@@ -74,8 +77,17 @@ def wait(lock):
         sleep(min(.25, left))
         held = take(lock)
 
-    deadline = monotonic() + MEMORY_WAIT
+    # Generation, lint and tests each take a fresh turn. If this process
+    # already waited the full interval, let the next steps continue at one
+    # worker while memory is still adequate. Never extend the window on reuse.
+    global _one_worker_until
     free = available()
+    now = monotonic()
+    if (now < _one_worker_until and 2 * GIB <= free < 5 * GIB
+            and os.environ.get("CARGO_BUILD_JOBS", "1") == "1"):
+        return 1
+    _one_worker_until = 0
+    deadline = now + MEMORY_WAIT
     if free < 5 * GIB:
         print("Waiting for 5 GiB of available memory.", file=sys.stderr, flush=True)
     while free < 5 * GIB:
@@ -83,6 +95,7 @@ def wait(lock):
         if left <= 0:
             if free < 2 * GIB:
                 sys.exit("Build stopped. After 10 minutes, less than 2 GiB is available.")
+            _one_worker_until = monotonic() + MEMORY_WAIT
             jobs = "keeping CARGO_BUILD_JOBS" if "CARGO_BUILD_JOBS" in os.environ else "using one worker"
             print(f"Still below 5 GiB after 10 minutes, {jobs}.", file=sys.stderr, flush=True)
             return 1
