@@ -515,6 +515,11 @@ fn every_tool_answer_has_the_fields_its_output_schema_requires() {
             assert!(content.get(field.as_str().unwrap()).is_some(), "{name} lacks {field}");
         }
         if name == "search" {
+            let unread = &schema["properties"]["unread"]["items"];
+            assert_eq!(unread["required"], json!(["reason"]));
+            assert_eq!(unread["if"]["properties"]["reason"]["const"], "switched-off");
+            assert_eq!(unread["then"]["not"]["required"], json!(["count"]));
+            assert_eq!(unread["else"]["required"], json!(["count"]));
             for field in schema["properties"]["hits"]["items"]["required"].as_array().unwrap() {
                 assert!(
                     content["hits"][0].get(field.as_str().unwrap()).is_some(),

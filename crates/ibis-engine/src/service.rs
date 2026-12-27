@@ -311,7 +311,11 @@ pub struct SearchResult {
     pub hits: Vec<SearchHit>,
     /// True when every match is included; independent of library source health.
     pub complete: bool,
-    /// PDFs this search did not look in, by reason and count.
+    /// The extra match was checked. Incomplete PDF coverage alone cannot establish this.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub more_matches: bool,
+    /// PDFs this search did not look in, grouped by reason.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread: Vec<UnreadPdfs>,
 
@@ -1218,7 +1222,11 @@ impl Engine {
                     .join(" · ")
             })
         };
-        let coverage = if hits.is_empty() || unread.iter().any(|u| u.reason == UnreadReason::StillReading) {
+        let coverage = if hits.is_empty()
+            || unread
+                .iter()
+                .any(|u| u.reason == UnreadReason::StillReading || u.count.is_none())
+        {
             unread_summary(&unread, crate::catalogue::language())
         } else {
             None
@@ -1233,7 +1241,8 @@ impl Engine {
         } else {
             std::mem::take(&mut parsed.issues)
         };
-        let complete = (list.is_some() || total <= request.limit)
+        let more_matches = list.is_none() && total > request.limit;
+        let complete = !more_matches
             && !unread.iter().any(|u| {
                 u.reason == UnreadReason::Inventory
                     || (turn.deadline.is_some() || matches!(turn.access, TextAccess::Agent(_)))
@@ -1291,6 +1300,7 @@ impl Engine {
             closest_passages: vec![],
             unread,
             complete,
+            more_matches,
             snapshot: state.index.snapshot().fingerprints().clone(),
             list,
             collections,
