@@ -50,6 +50,7 @@ struct Paper {
     typed_into_new: Option<&'static str>,
     /// Word makes the first note and never puts the citation in it.
     stops_in_a_note: bool,
+    undo_move: bool,
     blank_notes: usize,
     /// What a note says beside its citation, by the citation's id.
     prose: std::collections::BTreeMap<String, String>,
@@ -246,6 +247,9 @@ impl Document for Paper {
         if self.switched_before_moves {
             self.switched = true;
             return Err(Problem::Switched);
+        }
+        if self.undo_move {
+            return Ok(());
         }
         if self.stops_in_a_note {
             self.blank_notes += 1;
@@ -590,7 +594,8 @@ fn a_restyle_moves_citations_between_the_text_and_footnotes() {
     .unwrap();
     assert_eq!(paper.noted.iter().filter(|noted| **noted).count(), 2);
     paper.prose.insert("n2.1".into(), " See , for contrast.".into());
-    run(&mut paper, Command::Refresh, Some("apa"), true, &mut ask(&engine)).unwrap();
+    let outcome = run(&mut paper, Command::Refresh, Some("apa"), true, &mut ask(&engine)).unwrap();
+    assert!(matches!(outcome, Outcome::Written { warning: Some(ref message), .. } if message.contains("1 stayed")));
     // The second note says something of its own, so its citation stays there.
     assert_eq!(paper.noted, [false, false, true]);
     assert!(
@@ -772,6 +777,12 @@ fn only_what_ibis_changed_is_taken_back() {
     let mut paper = cited(&engine);
     paper.stops_in_a_note = true;
     assert_eq!(restyle(&mut paper), Err(Problem::Halfway));
+    // The exact old words, restored by Undo, are in the wrong story.
+    let mut paper = cited(&engine);
+    paper.undo_move = true;
+    let before = paper.read().unwrap();
+    assert_eq!(restyle(&mut paper), Err(Problem::Halfway));
+    assert_eq!(paper.read().unwrap(), before);
     // Once the citations moved, the person's change stops the rest.
     let mut paper = cited(&engine);
     paper.meddle_after = Some(paper.reads + 2);

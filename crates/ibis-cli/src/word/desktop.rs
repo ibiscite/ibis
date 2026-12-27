@@ -188,10 +188,11 @@ mod moves {
                     notes_before: parts.next()?.parse().ok()?,
                     ..CitationPlace::default()
                 };
-                if ids[0].starts_with('b') {
-                    return Some((place, parts.next()?.to_owned()));
+                let first = parts.next()?;
+                if first.is_empty() || ids[0].starts_with('b') {
+                    return Some((place, first.to_owned()));
                 }
-                let fields = parts.next()?;
+                let fields = first;
                 let objects = parts.next()?;
                 let mut outside = parts.next()?.to_owned();
                 let state = parts.next()?.to_owned();
@@ -398,7 +399,11 @@ mod mac {
                     ScriptKind::Change
                 },
             )
-            .map(|on| on == "1")
+            .and_then(|on| match on.as_str() {
+                "1" => Ok(true),
+                "" => Ok(false),
+                _ => Err(Problem::ChangeUnconfirmed),
+            })
         }
 
         /// While Track Changes is on, Word keeps a field's old code and text
@@ -409,13 +414,13 @@ mod mac {
             let tracked = self.track(None)?;
             // Word can still carry out a script that Ibis stopped waiting for.
             let off = if tracked {
-                self.track(Some(false)).map(drop)
+                self.track(Some(false))
+                    .and_then(|on| if on { Err(Problem::Changed) } else { Ok(()) })
             } else {
                 Ok(())
             };
-            let went_off = tracked && matches!(off, Ok(()) | Err(Problem::ChangeUnconfirmed));
             let done = off.and_then(|()| work(self));
-            if (tracked || done.is_err()) && self.track(Some(tracked)).is_err() && went_off {
+            if (tracked || done.is_err()) && !(0..2).any(|_| self.track(Some(tracked)) == Ok(tracked)) {
                 return Err(Problem::TrackingOff);
             }
             done
@@ -1051,7 +1056,33 @@ on noteState(holder)
     end repeat
     return out
   end tell
-end noteState"#;
+end noteState
+
+on plainRange(r)
+  tell application "Microsoft Word"
+    return (count of revisions of r) is 0 and (count of bookmarks of r) is 0 and (count of comments of r) is 0
+  end tell
+end plainRange
+
+on freeNote(holder)
+  tell application "Microsoft Word"
+    set body to text object of holder
+    return my plainRange(note reference of holder) and my plainRange(body) and (count of inline shapes of body) is 0 and (count of tables of body) is 0
+  end tell
+end freeNote
+
+on fieldState(f)
+  tell application "Microsoft Word"
+    return (content of field code of f) & linefeed & (my shownText(content of result range of f))
+  end tell
+end fieldState
+
+on plainField(d, f)
+  tell application "Microsoft Word"
+    set r to create range d start ((start of content of field code of f) - 1) end ((end of content of result range of f) + 1)
+    return my plainRange(r) and (count of inline shapes of r) is 0
+  end tell
+end plainField"#;
 
     // Each place is a kind, a number and its fields: `b`, a field of the text
     // and nothing, or a note and the fields that would leave it.
@@ -1066,12 +1097,14 @@ on run argv
     set noteFacts to ""
     tell application "Microsoft Word"
       if noteKind is "b" then
-        set code to content of field code of field (n as integer) of d
-        set p to (start of content of field code of field (n as integer) of d) - 1
-        set noteFacts to unitSep & code
+        set f to field (n as integer) of d
+        set p to (start of content of field code of f) - 1
+        set canMove to my plainField(d, f)
+        set noteFacts to unitSep & (my fieldState(f))
       else
         set holder to my noteOf(d, noteKind, n)
         set p to start of content of note reference of holder
+        set canMove to my freeNote(holder)
         set body to text object of holder
         set noteFacts to unitSep & (count of fields of body) & unitSep & ((count of inline shapes of body) + (count of tables of body)) & unitSep & (my shownText(content of body)) & unitSep & (my noteState(holder))
         set AppleScript's text item delimiters to ","
@@ -1080,6 +1113,8 @@ on run argv
           set noteFacts to noteFacts & unitSep & (my shownText(content of result range of field (k as integer) of body))
         end repeat
       end if
+      if p > 0 then set canMove to canMove and my plainRange(create range d start (p - 1) end p)
+      if not canMove then set noteFacts to unitSep
       set here to start of content of text object of paragraph 1 of (create range d start p end p)
       set out to out & (my shownText(content of (create range d start here end p))) & unitSep & (count of footnotes of (create range d start 0 end p)) & noteFacts & recordSep
     end tell
@@ -1116,42 +1151,48 @@ end run
 
 on moveToNote(d, n, gapText, said)
   tell application "Microsoft Word"
-    set code to content of field code of field n of d
-    my checkUnchanged(code, said)
-    set shown to my shownText(content of result range of field n of d)
-    set p to (start of content of field code of field n of d) - 1
-    set q to (end of content of result range of field n of d) + 1
-    select (create range d start q end q)
-    -- One that is a tracked insertion stays one: with a new mark untracked,
-    -- rejecting the insertion would leave an empty note behind.
-    set inserted to my trackedAs(create range d start p end q, p, q, false)
-    if inserted then set track revisions of d to true
+    set f to field n of d
+    my checkUnchanged(my fieldState(f), said)
+    if not my plainField(d, f) then error number -128
+    set code to content of field code of f
+    set shown to my shownText(content of result range of f)
+    select (result range of f)
+    set selection end of selection to (selection end of selection) + 1
+    set selection start of selection to selection end of selection
     set placed to my insertField(d, code, "1")
     set AppleScript's text item delimiters to "."
     set j to (text 2 thru -1 of (text item 1 of placed)) as integer
-    my showAs(result range of field 1 of text object of footnote j of d, result range of field n of d, shown)
-    if inserted then set track revisions of d to false
-    -- Where it is now: words typed before it meanwhile have moved it.
-    set p to (start of content of field code of field n of d) - 1
-    delete field n of d
-    if gapText is not "" and p is not less than (length of gapText) then
-      -- Word has no content for a range kept in a variable once the note is made.
-      if content of (create range d start (p - (length of gapText)) end p) is gapText then
-        set content of (create range d start (p - (length of gapText)) end p) to ""
-      end if
+    set holder to footnote j of d
+    my showAs(field 1 of text object of holder, code, shown)
+    set f to field n of d
+    my checkCopy(my fieldState(f), said)
+    if not my plainField(d, f) then error number -2700
+    if (start of content of note reference of holder) is not ((end of content of result range of f) + 1) then error number -2700
+    if gapText is not "" then
+      set gapRange to create range d start ((start of content of field code of f) - 1 - (length of gapText)) end ((start of content of field code of f) - 1)
+      if not my plainRange(gapRange) then error number -2700
+      my checkCopy(content of gapRange, gapText)
+      set content of gapRange to ""
     end if
+    delete f
   end tell
 end moveToNote
 
--- A citation the person edited keeps its look where it moves.
-on showAs(target, source, shown)
+on showAs(f, code, shown)
   tell application "Microsoft Word"
-    try
-      set formatted text of target to formatted text of source
-    end try
-    if my shownText(content of target) is not shown then set content of target to shown
+    set content of result range of f to shown
+    my checkCopy(content of field code of f, code)
+    my checkCopy(my shownText(content of result range of f), shown)
   end tell
 end showAs
+
+on checkCopy(nowText, said)
+  try
+    my checkUnchanged(nowText, said)
+  on error
+    error number -2700
+  end try
+end checkCopy
 
 on checkUnchanged(nowText, said)
   considering case, diacriticals, hyphens, punctuation and white space
@@ -1163,32 +1204,26 @@ on moveToText(d, kind, j, said, citations)
   tell application "Microsoft Word"
     set holder to my noteOf(d, kind, j)
     my checkUnchanged(my noteState(holder), said)
-    set begun to start of content of note reference of holder
-    set inserted to my trackedAs(note reference of holder, begun, begun + 1, false)
-    if inserted then set track revisions of d to true
+    if not my freeNote(holder) then error number -128
     repeat with i from 1 to (count of citations) by 2
       set gapText to item i of citations
       set n to (item (i + 1) of citations) as integer
       set code to content of field code of field n of text object of holder
       set shown to my shownText(content of result range of field n of text object of holder)
       -- The mark moves on with each citation put in front of it.
-      set p to start of content of note reference of holder
-      select (create range d start p end p)
+      select (note reference of holder)
+      set selection end of selection to selection start of selection
       if gapText is not "" then type text selection text gapText
       set placed to my insertField(d, code, "0")
-      my showAs(result range of field ((text 2 thru -1 of placed) as integer) of d, result range of field n of text object of my noteOf(d, kind, j), shown)
+      set targetField to field ((text 2 thru -1 of placed) as integer) of d
+      my showAs(targetField, code, shown)
+      set superscript of font object of result range of targetField to false
       set holder to my noteOf(d, kind, j)
+      if ((end of content of result range of targetField) + 1) is not (start of content of note reference of holder) then error number -2700
     end repeat
-    if inserted then set track revisions of d to false
-    set p to start of content of note reference of holder
-    -- Text put beside a mark can take on its raised look.
-    set superscript of font object of (create range d start begun end p) to false
+    if not my freeNote(holder) then error number -2700
     -- Words added to the note meanwhile stay, and the person hears of it.
-    try
-      my checkUnchanged(my noteState(holder), said)
-    on error
-      error number -2700
-    end try
+    my checkCopy(my noteState(holder), said)
     delete holder
   end tell
 end moveToText"#;
@@ -1820,6 +1855,7 @@ end run"#,
                 self.moving
                     .extend(moves::measured(ids, &reply).ok_or(Problem::Changed)?);
             }
+            self.moving.retain(|(_, state)| !state.is_empty());
             Ok(self.moving.iter().map(|(place, _)| place.clone()).collect())
         }
 
@@ -1836,7 +1872,7 @@ end run"#,
                         });
                         word.on_document(
                             time_for(citations.sum()),
-                            &format!("{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{TRACKED_AS}{CONVERT}{INSERT_FIELD}"),
+                            &format!("{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{CONVERT}{INSERT_FIELD}"),
                             &args,
                             ScriptKind::Change,
                         )
@@ -2112,27 +2148,54 @@ mod windows {
             })
         }
 
-        fn ask(&mut self, action: &str, data: Value) -> Result<Value, Problem> {
+        fn ask(&mut self, action: &'static str, data: Value) -> Result<Value, Problem> {
+            let started = crate::mcp::operation_start();
+            let reply = self.request(action, data, started.is_some());
+            crate::mcp::operation_status(started, "word", action);
+            reply
+        }
+
+        fn request(&mut self, action: &str, data: Value, timing: bool) -> Result<Value, Problem> {
             let mut request = json!({
                 "action": action, "pref": PREF, "placeholderText": self.placeholder, "window": self.window,
             });
             if let (Some(request), Value::Object(data)) = (request.as_object_mut(), data) {
                 request.extend(data);
             }
+            // EOF, a broken pipe or a malformed reply can mean PowerShell
+            // died with tracking suspended, before its finally block ran.
+            let lost = || match action {
+                "convert" | "write" | "remove" => Problem::TrackingOff,
+                _ => Problem::Word(None),
+            };
             writeln!(self.input, "{request}")
                 .and_then(|()| self.input.flush())
-                .map_err(|_| Problem::Word(None))?;
+                .map_err(|_| lost())?;
             let mut line = String::new();
             self.output
                 .read_line(&mut line)
                 .ok()
                 .filter(|read| *read > 0)
-                .ok_or(Problem::Word(None))?;
-            let mut reply: Value =
-                serde_json::from_str(line.trim_start_matches('\u{feff}')).map_err(|_| Problem::Word(None))?;
-            // Every answer is an object; anything else is stray script output, not an answer.
-            if !reply.is_object() {
-                return Err(Problem::Word(None));
+                .ok_or_else(lost)?;
+            let mut reply: Value = serde_json::from_str(line.trim_start_matches('\u{feff}')).map_err(|_| lost())?;
+            if timing {
+                for phase in [
+                    "check",
+                    "scan",
+                    "revisions",
+                    "measure",
+                    "move",
+                    "notes",
+                    "copy",
+                    "format",
+                    "batch",
+                    "repaint",
+                    "preferences",
+                ] {
+                    if let Some(ms) = reply["times"][phase].as_u64() {
+                        let _ = writeln!(std::io::stderr(), "ibis operation=word status={phase} elapsed_ms={ms}");
+                    }
+                }
             }
             if reply["switched"] == true {
                 return Err(Problem::Switched);
@@ -2149,6 +2212,12 @@ mod windows {
             if reply["protected"] == true {
                 return Err(Problem::Protected);
             }
+            if reply["trackingOff"] == true {
+                return Err(Problem::TrackingOff);
+            }
+            if reply["unconfirmed"] == true {
+                return Err(Problem::ChangeUnconfirmed);
+            }
             if let Some(error) = reply.get("error") {
                 // Word is not running: MK_E_UNAVAILABLE.
                 return Err(match error.as_i64() {
@@ -2156,7 +2225,7 @@ mod windows {
                     code => Problem::Word(code),
                 });
             }
-            Ok(reply["data"].take())
+            reply.get_mut("data").map(Value::take).ok_or_else(lost)
         }
     }
 
@@ -2231,6 +2300,11 @@ mod windows {
                 .map(|_| ())
         }
 
+        fn checks_last_read(&self) -> bool {
+            // Both mutations build their field index while checking the snapshot.
+            true
+        }
+
         fn write(&mut self, prefs: Option<&[(String, String)]>, edits: &[Edit]) -> Result<(), Problem> {
             let edits: Vec<Value> = edits
                 .iter()
@@ -2270,10 +2344,22 @@ mod windows {
             self.ask("convert", json!({ "steps": steps })).map(drop)
         }
 
-        fn undo_step(&mut self, open: bool) {
-            // Word without UndoRecord still writes; only the grouping is lost.
-            let _ = self.ask(if open { "begin" } else { "end" }, json!({}));
+        fn undo_step(&mut self, open: bool) -> Result<(), Problem> {
+            self.ask(if open { "begin" } else { "end" }, json!({})).map(drop)
         }
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn losing_the_helper_during_a_write_names_tracking() {
+        // No request reaches Word. Close the helper before its first request.
+        let mut word = Word::front(None).unwrap();
+        word.child.kill().unwrap();
+        word.child.wait().unwrap();
+        for action in ["write", "convert", "remove"] {
+            assert_eq!(word.ask(action, json!({})), Err(Problem::TrackingOff));
+        }
+        assert_eq!(word.ask("read", json!({})), Err(Problem::Word(None)));
     }
 
     /// Windows refuses a command line over 32,767 characters, and the script
