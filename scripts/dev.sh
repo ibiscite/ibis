@@ -76,9 +76,15 @@ test_tools() {
 }
 
 if [[ $command == package ]]; then exec bash scripts/package.sh "$system" "$@"; fi
-# A push runs no tests, so it fetches nothing for them.
-if [[ " $* " != *" --push "* && ( $command == verify || $command == check ) ]]; then test_tools; fi
-if [[ $command == verify ]]; then exec "${PYTHON:-python3}" scripts/verify.py "$@"; fi
+if [[ $command == verify ]]; then
+  # Plans and pushes run no tests. A fresh checkout can do both offline.
+  case " $* " in
+    *" --push "*|*" --dry-run "*|*" --needs-macos "*) ;;
+    *) test_tools ;;
+  esac
+  exec "${PYTHON:-python3}" scripts/verify.py "$@"
+fi
+if [[ $command == check ]]; then test_tools; fi
 if [[ $command == library ]]; then exec "${PYTHON:-python3}" scripts/library.py "$@"; fi
 if [[ $command == try && ${1:-} == --built && ( $system != windows || $# != 1 ) ]]; then
   echo "Usage: scripts/dev.sh try --built (Windows only)" >&2
