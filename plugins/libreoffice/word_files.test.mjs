@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -24,6 +24,8 @@ for (const name of ["apa", "notes", "ibis-apa", "ibis-notes"]) test(`citations s
   const folder = await mkdtemp(join(tmpdir(), "ibis-word-files-"));
   t.after(() => rm(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }));
   const env = { ...process.env, IBIS_CONFIG_DIR: join(folder, "config"), IBIS_TEST_PROFILE: "1" };
+  await mkdir(env.IBIS_CONFIG_DIR);
+  await writeFile(join(env.IBIS_CONFIG_DIR, ".ibis-test-profile"), "", { flag: "wx" });
   // `setup` builds the add-on and hands it to LibreOffice, here to a program that ignores it.
   execFileSync(process.env.IBIS, ["libreoffice", "setup"], {
     env: { ...env, IBIS_LIBREOFFICE_PROGRAM: windows ? join(process.env.SystemRoot, "System32", "where.exe") : "/bin/true" },

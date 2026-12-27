@@ -91,16 +91,18 @@ def wait(lock):
     return min(4, free // (3 * GIB))
 
 
+def target_dir(cwd):
+    return (cwd / os.environ.get("CARGO_TARGET_DIR", os.environ.get("CARGO_BUILD_TARGET_DIR", "target"))).resolve()
+
+
 @contextmanager
-def turn(cwd=Path(".")):
-    if not local():
-        yield None
-        return
-    if os.environ.get("IBIS_BUILD_TURN"):
-        yield os.environ
+def keep_target(cwd=Path(".")):
+    """Sweep must spare the binaries until the last test has finished."""
+    if not local() or os.environ.get("IBIS_BUILD_TURN"):
+        yield
         return
     QUEUE.mkdir(parents=True, exist_ok=True)
-    target = (cwd / os.environ.get("CARGO_TARGET_DIR", "target")).resolve()
+    target = target_dir(cwd)
     with tempfile.NamedTemporaryFile("w", dir=QUEUE, prefix="target-", encoding="utf-8", newline="\n") as note:
         if "IBIS_HOST_TARGET" in os.environ:
             # The container runs as root. The host's sweep reads the note.
@@ -112,11 +114,23 @@ def turn(cwd=Path(".")):
             fcntl.flock(note, fcntl.LOCK_EX)
         note.write(target.as_posix() + "\n")
         note.flush()
-        with (QUEUE / "turn.lock").open("a") as lock:
-            jobs = wait(lock)
-            env = dict(os.environ, IBIS_BUILD_TURN="1")
-            env.setdefault("CARGO_BUILD_JOBS", str(jobs))
-            yield env
+        yield
+
+
+@contextmanager
+def turn():
+    if not local():
+        yield None
+        return
+    if os.environ.get("IBIS_BUILD_TURN"):
+        yield os.environ
+        return
+    QUEUE.mkdir(parents=True, exist_ok=True)
+    with (QUEUE / "turn.lock").open("a") as lock:
+        jobs = wait(lock)
+        env = dict(os.environ, IBIS_BUILD_TURN="1")
+        env.setdefault("CARGO_BUILD_JOBS", str(jobs))
+        yield env
 
 
 def test_build(args):
@@ -139,9 +153,74 @@ def test_build(args):
     return [*build, "--no-run"]
 
 
+def nextest_selection(command, cwd):
+    """Split the local check and verify commands. Leave custom invocations alone."""
+    if command[:3] != ["cargo", "nextest", "run"] or "--locked" not in command:
+        return None
+    # Another checkout can replace a shared target's executables between phases.
+    target = target_dir(cwd)
+    if target != cwd.resolve() / "target" or (cwd / "target").is_symlink():
+        return None
+    # Custom target triples and separate build directories need nextest's own discovery.
+    if "CARGO_BUILD_TARGET" in os.environ or "CARGO_BUILD_BUILD_DIR" in os.environ:
+        return None
+    build, run = [], []
+    args = iter(command[3:])
+    for arg in args:
+        if arg in ("--locked", "--workspace", "--lib", "--cargo-quiet"):
+            build.append(arg)
+        elif arg in ("--no-fail-fast", "--fail-fast"):
+            run.append(arg)
+        elif arg in ("-p", "--package", "--test", "-E", "--filterset", "--max-fail",
+                     "--test-threads", "--status-level", "--final-status-level", "--show-progress", "--no-tests"):
+            value = next(args, None)
+            if value is None:
+                return None
+            if arg in ("-p", "--package", "--test", "-E", "--filterset"):
+                build.extend((arg, value))
+            if arg not in ("-p", "--package", "--test"):
+                run.extend((arg, value))
+        else:
+            return None
+    return build, run
+
+
+def run_nextest(selection, finish, **options):
+    """Compile once under the lock. Nextest can then run the exact listed binaries."""
+    build, run = selection
+    with tempfile.TemporaryDirectory() as folder:
+        metadata = ["--cargo-metadata", str(Path(folder) / "cargo.json")]
+        binaries = ["--binaries-metadata", str(Path(folder) / "binaries.json")]
+        with turn() as env:
+            for command, path in (
+                (["cargo", "metadata", "--locked", "--format-version", "1", "--all-features",
+                  "--filter-platform", "host-tuple"], metadata[1]),
+                (["cargo", "nextest", "list", "--list-type", "binaries-only", "--message-format", "json",
+                  *metadata, *build], binaries[1]),
+            ):
+                # Verify normally combines stderr and stdout. Keep diagnostics out of JSON.
+                capture = dict(options)
+                if capture.get("stderr") == subprocess.STDOUT:
+                    capture["stderr"] = capture.get("stdout")
+                with open(path, "wb") as output:
+                    capture["stdout"] = output
+                    code = finish(command, env=env, **capture)
+                if code != 0:
+                    return code
+        return finish(["cargo", "nextest", "run", *metadata, *binaries, *run], **options)
+
+
 def run(command, finish, **options):
     """Only compilation holds the turn. Even a hung test leaves other builds free."""
-    with turn(options.get("cwd", Path("."))) as env:
+    cwd = Path(options.get("cwd", "."))
+    with keep_target(cwd):
+        if local() and not os.environ.get("IBIS_BUILD_TURN") and (selection := nextest_selection(command, cwd)):
+            return run_nextest(selection, finish, **options)
+        return run_protected(command, finish, **options)
+
+
+def run_protected(command, finish, **options):
+    with turn() as env:
         if env is None:
             return finish(command, **options)
         build = None
@@ -156,14 +235,14 @@ def run(command, finish, **options):
     return finish(command, **options) if code == 0 else code
 
 
-def execute(command, env=None):
+def execute(command, env=None, **options):
     flags = 0
     if env is not None:
         if os.name == "nt":
             flags = subprocess.BELOW_NORMAL_PRIORITY_CLASS
         else:
             command = ["nice", "-n", "10", *command]
-    code = subprocess.run(command, env=env, creationflags=flags).returncode
+    code = subprocess.run(command, env=env, creationflags=flags, **options).returncode
     return code if code >= 0 else 128 - code
 
 

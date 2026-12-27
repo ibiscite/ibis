@@ -55,7 +55,7 @@ priority = 10
 
 # The plugin tests run Writer or the engine. Start the longest first.
 [[profile.quick.overrides]]
-filter = 'test(=plugins::writer_leaves_what_a_person_wrote_alone)'
+filter = 'test(/^plugins::writer_leaves_what_a_person_wrote_alone/)'
 priority = 100
 
 [[profile.quick.overrides]]

@@ -35,12 +35,50 @@ pub(super) struct Sheet {
     open: gtk::Button,
     spinner: adw::Spinner,
     waiting: Rc<Cell<bool>>,
-    /// A file is on its way to the place that was picked.
+    /// Changes as soon as a new preview is requested.
+    revision: Cell<u64>,
+    /// A file is being checked or handed over.
     saving: Cell<bool>,
     bar: gtk::ActionBar,
     /// Why there is nothing to share at all.
     nothing: adw::StatusPage,
     words: HomeShareWords,
+}
+
+/// Only the sheet and choice that asked for a file can hand it over.
+struct Selection {
+    sheet: std::rc::Weak<Sheet>,
+    revision: u64,
+    generation: u64,
+}
+
+impl Selection {
+    fn current(&self, home: &Home) -> Option<Rc<Sheet>> {
+        home.sheet.borrow().clone().filter(|sheet| {
+            home.generation.get() == self.generation
+                && sheet.revision.get() == self.revision
+                && self.sheet.ptr_eq(&Rc::downgrade(sheet))
+        })
+    }
+
+    fn begin(&self, home: &Home) -> bool {
+        self.current(home).is_some_and(|sheet| !sheet.saving.replace(true))
+    }
+
+    async fn validate(&self, home: &Rc<Home>, library: Option<String>, path: &str) -> bool {
+        let path = path.to_owned();
+        let problem = home
+            .call(move |stream| stream.home_save_share(library, path, None, false))
+            .await
+            .unwrap_or_else(|_| Some(word("picker-native-request-failed")));
+        let Some(sheet) = self.current(home) else { return false };
+        if let Some(problem) = problem {
+            sheet.saving.set(false);
+            sheet.fail(&problem);
+            return false;
+        }
+        true
+    }
 }
 
 /// Four lines; more of them scroll.
@@ -316,17 +354,37 @@ impl Home {
         }
     }
 
+    fn share_file(&self, index: usize) -> Option<(HomeShareFile, Selection)> {
+        let sheet = self.sheet.borrow();
+        let sheet = sheet.as_ref()?;
+        if sheet.saving.get() || sheet.waiting.get() {
+            return None;
+        }
+        let share = sheet.share.borrow();
+        let file = share.as_ref()?.handoff.as_ref()?.files.get(index)?.clone();
+        let selection = Selection {
+            sheet: Rc::downgrade(sheet),
+            revision: sheet.revision.get(),
+            generation: self.generation.get(),
+        };
+        Some((file, selection))
+    }
+
     fn open_share(self: &Rc<Self>) {
-        let file = self.shared(|share| share.handoff.as_ref()?.files.first().cloned());
-        let Some(file) = file.flatten() else { return };
-        let Some(sheet) = self.sheet.borrow().as_ref().map(Rc::downgrade) else {
+        let Some((file, selection)) = self.share_file(0) else {
             return;
         };
-        let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(&file.path)));
-        launcher.set_always_ask(true);
-        launcher.launch(Some(&self.window), gio::Cancellable::NONE, move |result| {
-            // Another sheet may be open by now.
-            let Some(sheet) = sheet.upgrade() else { return };
+        let library = self.library_file.borrow().clone();
+        let home = self.clone();
+        glib::spawn_future_local(async move {
+            if !selection.begin(&home) || !selection.validate(&home, library, &file.path).await {
+                return;
+            }
+            let launcher = gtk::FileLauncher::new(Some(&gio::File::for_path(&file.path)));
+            launcher.set_always_ask(true);
+            let result = launcher.launch_future(Some(&home.window)).await;
+            let Some(sheet) = selection.current(&home) else { return };
+            sheet.saving.set(false);
             match result {
                 Ok(()) => {
                     sheet.dialog.close();
@@ -340,14 +398,9 @@ impl Home {
     }
 
     fn save_share(self: &Rc<Self>, index: usize) {
-        let file = self.shared(|share| share.handoff.as_ref()?.files.get(index).cloned());
-        let Some(HomeShareFile { filename, path, .. }) = file.flatten() else {
+        let Some((HomeShareFile { filename, path, .. }, selection)) = self.share_file(index) else {
             return;
         };
-        let Some(sheet) = self.sheet.borrow().clone().filter(|sheet| !sheet.saving.get()) else {
-            return;
-        };
-        let sheet = Rc::downgrade(&sheet);
         let folder = std::path::Path::new(&path).is_dir();
         // Kept from the sheet's own opening, so that a later change never saves over a library.
         let library = self.library_file.borrow().clone();
@@ -355,40 +408,40 @@ impl Home {
         let home = Rc::downgrade(self);
         let save = move |chosen: Result<gio::File, glib::Error>| {
             let Some(home) = home.upgrade() else { return };
+            let Some(sheet) = selection.current(&home) else { return };
             let destination = match chosen {
                 Ok(destination) if folder => destination.child(&filename),
                 Ok(destination) => destination,
                 Err(problem) => {
-                    if !crate::dismissed(&problem)
-                        && let Some(sheet) = sheet.upgrade()
-                    {
+                    if !crate::dismissed(&problem) {
                         sheet.fail(&word("picker-native-request-failed"));
                     }
                     return;
                 }
             };
-            if let Some(sheet) = sheet.upgrade()
-                && sheet.saving.replace(true)
-            {
-                return;
-            }
             glib::spawn_future_local(async move {
+                if !selection.begin(&home) {
+                    return;
+                }
                 let failed = || Some(word("picker-native-request-failed"));
                 let problem = if folder {
+                    if !selection.validate(&home, library, &path).await {
+                        return;
+                    }
                     let (source, to) = (gio::File::for_path(&path), destination.clone());
                     let copied = gio::spawn_blocking(move || copy_pack(&source, &to)).await;
                     if matches!(copied, Ok(Ok(()))) { None } else { failed() }
                 } else if let Some(to) = crate::local_path(destination.clone()) {
                     // The system asked before it gave the name of a file that is there.
                     let replace = std::path::Path::new(&to).exists();
-                    home.call(move |stream| stream.home_save_share(library, path, to, replace))
+                    home.call(move |stream| stream.home_save_share(library, path, Some(to), replace))
                         .await
                         .unwrap_or_else(|_| failed())
                 } else {
                     failed()
                 };
                 // The sheet this came from, which may be gone, and another open.
-                if let Some(sheet) = sheet.upgrade() {
+                if let Some(sheet) = selection.current(&home) {
                     sheet.saving.set(false);
                     match &problem {
                         None => {
@@ -532,6 +585,7 @@ impl Sheet {
             }),
             share: RefCell::default(),
             again: Cell::default(),
+            revision: Cell::default(),
             saving: Cell::default(),
             preparing: Cell::default(),
             filling: Cell::default(),
@@ -587,6 +641,10 @@ impl Sheet {
 
     /// Nothing goes out while the preview shows an earlier choice.
     fn wait(&self, waiting: bool) {
+        if waiting {
+            self.revision.set(self.revision.get() + 1);
+            self.saving.set(false);
+        }
         for part in [
             self.main.upcast_ref::<gtk::Widget>(),
             self.copy.upcast_ref(),

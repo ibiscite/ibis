@@ -9,7 +9,7 @@ use super::share::written;
 use super::*;
 use crate::request::ItemSelector;
 use ibis_core::syntax::BibDialect;
-use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
+use ibis_os::atomic_file::{AtomicFile, FileLock, open_private};
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
@@ -609,14 +609,13 @@ impl Destination {
 }
 
 /// Held by the one Ibis process that replaces a kept file.
-fn lock(settings: &Path) -> std::io::Result<Option<std::fs::File>> {
+fn lock(settings: &Path) -> std::io::Result<Option<FileLock>> {
     let lock = match open_private(&settings.with_file_name("kept-bib.lock")) {
         // No data folder yet, so no other Ibis keeps a file.
         Err(failure) if failure.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         lock => lock?,
     };
-    lock_within(&lock, std::time::Duration::from_secs(2))?;
-    Ok(Some(lock))
+    FileLock::acquire(lock, std::time::Duration::from_secs(2)).map(Some)
 }
 
 fn refused(reason: ErrorReason) -> EngineError {

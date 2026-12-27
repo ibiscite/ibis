@@ -5,19 +5,48 @@ use crate::preview::{PreviewAttachment, PreviewError, PreviewSource, PreviewTarg
 use ibis_sources::pdf::LocalPdf;
 use std::sync::Mutex;
 
+// A .bib names attachments by position. A Reader window identifies them by file.
+fn preview_id(item: &ItemRef, owner: &Owner, listed: &SourceAttachment, path: Option<&std::path::Path>) -> Fingerprint {
+    if let (Owner::File(_), Some(path)) = (owner, path) {
+        let file = Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes());
+        crate::picker::pdf_places::key(item, file.as_str())
+    } else {
+        crate::picker::pdf_places::key(item, &listed.key)
+    }
+}
+
 impl Engine {
+    /// Select the quote's PDF. Check its text revision once we have a file stamp.
+    pub(crate) fn preview_quote_target(
+        &self,
+        attachment: &str,
+        cancel: &Cancellation,
+    ) -> Result<PreviewTarget, PreviewError> {
+        cancel.check()?;
+        let state = self.state()?;
+        let (parent, owner, listed) = self.attachment_metadata(&state, attachment, true)?;
+        let locate = self.attachment_resolver(&owner, &parent, Reach::Read, cancel)?;
+        let path = locate(&listed)?.ok_or(PreviewError::NoPdf)?;
+        let item = parent.object.id();
+        Ok(PreviewTarget::Item {
+            item: ItemSelector::Id(item.clone()),
+            attachment: Some(preview_id(item, &owner, &listed, Some(&path))),
+        })
+    }
+
     pub(crate) fn preview_snapshot(
         &self,
         target: PreviewTarget,
         cancel: &Cancellation,
     ) -> Result<(PreviewSource, Fingerprint, Vec<u8>), PreviewError> {
-        self.preview_snapshot_noting(target, &Mutex::default(), cancel)
+        self.preview_snapshot_noting(target, None, &Mutex::default(), cancel)
     }
 
     /// [`Self::preview_snapshot`], noting what it finds as it goes.
     pub(crate) fn preview_snapshot_noting(
         &self,
         target: PreviewTarget,
+        quote_attachment: Option<&str>,
         tried: &Mutex<Tried>,
         cancel: &Cancellation,
     ) -> Result<(PreviewSource, Fingerprint, Vec<u8>), PreviewError> {
@@ -95,6 +124,17 @@ impl Engine {
             }
         };
         cancel.check()?;
+        // A Reader id survives replacement at the same path. Check the quote
+        // between the file stamps from located() and attachment_snapshot().
+        if let Some(attachment) = quote_attachment {
+            let found = self.attachment_state(attachment, true, cancel)?;
+            if !found.current
+                || !matches!(found.text, TextState::Text(_))
+                || self.found_file(&found, cancel)?.as_ref() != Some(&path)
+            {
+                return Err(PreviewError::Stale);
+            }
+        }
         let (stamp, bytes) =
             PdfReader::attachment_snapshot(&path, stopped).map_err(|e| PreviewError::File(e.into()))?;
         if expected.is_some_and(|s| s != stamp) {
@@ -191,16 +231,8 @@ impl Engine {
             }
             cancel.check()?;
             let location = locate(&listed);
-            // A .bib names its files by position, so an open window's own
-            // names for them stay right only when they come from the file.
-            let id = match (&owner, &location) {
-                (Owner::File(_), Ok(Some(path))) => {
-                    let file = Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes());
-                    crate::picker::pdf_places::key(item, file.as_str())
-                }
-                _ => crate::picker::pdf_places::key(item, &listed.key),
-            };
             let place = location.as_ref().ok().cloned().flatten();
+            let id = preview_id(item, &owner, &listed, place.as_deref());
             let file = match location {
                 Ok(Some(path)) => LocalPdf::open(&path, stopped.clone())
                     .map(|pdf| (path, pdf.stamp()))

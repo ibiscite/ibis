@@ -50,25 +50,47 @@ impl PageWords {
     /// Physical lines for the extractor and Read. PDFium can supply
     /// either a break marker alone or a marker followed by CRLF.
     pub fn lines(chars: impl Iterator<Item = char>) -> String {
+        Self::physical_lines(chars, |_| {})
+    }
+
+    fn physical_lines(chars: impl Iterator<Item = char>, mut origin: impl FnMut(usize)) -> String {
         let mut text = String::new();
-        let mut chars = chars.peekable();
-        while let Some(c) = chars.next() {
+        let mut chars = chars.enumerate().peekable();
+        while let Some((i, c)) = chars.next() {
+            let next = chars.peek().map(|&(_, c)| c);
+            let mut emit = |ch| {
+                origin(i);
+                text.push(ch);
+            };
             match c {
-                '\r' if chars.peek() == Some(&'\n') => (),
-                '\r' => text.push('\n'),
+                '\r' if next == Some('\n') => (),
+                '\r' => emit('\n'),
                 '\u{2}' | '\u{fffe}' => {
-                    text.push('-');
-                    if !matches!(chars.peek(), Some('\n' | '\r')) {
-                        text.push('\n');
+                    emit('-');
+                    if !matches!(next, Some('\n' | '\r')) {
+                        emit('\n');
                     }
                 }
-                '\u{c}' => text.push(' '),
-                '\u{fb00}'..='\u{fb06}' => text.extend([c].into_iter().nfkc()),
-                _ if !is_hidden(c) => text.push(c),
+                '\u{c}' => emit(' '),
+                '\u{fb00}'..='\u{fb06}' => [c].into_iter().nfkc().for_each(emit),
+                _ if !is_hidden(c) => emit(c),
                 _ => (),
             }
         }
         text
+    }
+
+    /// Compare the same physical lines as Read, then map the verified range
+    /// back to PDF characters. A highlight must never cut through a ligature.
+    pub fn quote_on_pdf(raw: &str, quote: &str) -> Option<Range<usize>> {
+        let mut origins = Vec::with_capacity(raw.len());
+        let lines = Self::physical_lines(raw.chars(), |i| origins.push(i));
+        let range = Self::new(&lines).unique_quote(quote)?.chars;
+        let splits = |at: usize| at > 0 && at < origins.len() && origins[at - 1] == origins[at];
+        if splits(range.start) || splits(range.end) {
+            return None;
+        }
+        Some(origins[range.start]..origins[range.end - 1] + 1)
     }
 
     pub fn selection(raw: &str, range: Range<usize>) -> String {
@@ -230,6 +252,22 @@ impl PageWords {
 
     pub fn query(text: &str) -> String {
         Self::new(text).folded
+    }
+
+    /// A verified quotation must keep its wording and identify one passage.
+    /// Restart one character after the first start: matches() skips overlaps.
+    pub fn unique_quote(&self, quote: &str) -> Option<PageMatch> {
+        let query = Self::query(quote);
+        let hit = self.matches(&query).next()?;
+        if hit.quote != quote
+            || self
+                .matches_starting_in(&query, hit.chars.start + 1..usize::MAX)
+                .next()
+                .is_some()
+        {
+            return None;
+        }
+        Some(hit)
     }
 
     pub(super) fn source(&self, bytes: Range<usize>) -> Range<usize> {

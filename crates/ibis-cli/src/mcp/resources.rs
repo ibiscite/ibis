@@ -1,6 +1,6 @@
 //! What the server serves besides tools, all built into the binary: the
 //! `ibis-cite` skill (MCP's Skills extension) and the card that shows search
-//! and cite answers in hosts with MCP Apps.
+//! results, citations and quotations in hosts with MCP Apps.
 //!
 //! The skill is the plugin's own `SKILL.md`, so an agent reads the same
 //! instructions whether it came through the plugin or only through this server.

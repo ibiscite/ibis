@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import XCTest
 @testable import IbisNative
 
@@ -49,6 +50,16 @@ final class HomeSharingTests: XCTestCase {
         XCTAssertEqual(try String(contentsOfFile: file.path, encoding: .utf8), home.sharing?.ready?.text)
         // The style chosen before is still there after a kind that has none.
         XCTAssertNotNil(home.sharing?.style)
+        let drag = home.shareFileDrag(file, sheet: try XCTUnwrap(home.sharing?.id))
+        try Data("Changed after preview".utf8).write(to: URL(fileURLWithPath: file.path))
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            drag.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, error in
+                XCTAssertNil(data)
+                XCTAssertNotNil(error)
+                continuation.resume()
+            }
+        }
+        XCTAssertNotNil(home.sharing?.problem)
     }
 
     @MainActor
@@ -101,7 +112,7 @@ final class HomeSharingTests: XCTestCase {
         let cloud = fixture.root.appendingPathComponent("Invented Cloud", isDirectory: true)
         let folder = HomeCloudFolder(name: "Invented Cloud", path: cloud.path, service: .other)
         var shared: [URL] = []
-        home.shareLink(in: folder) { shared.append($0) }
+        await home.shareLink(in: folder) { shared.append($0) }
         XCTAssertNotNil(home.sharing?.problem)
         XCTAssertFalse(FileManager.default.fileExists(atPath: cloud.path))
 
@@ -112,12 +123,58 @@ final class HomeSharingTests: XCTestCase {
         try originalContents.write(to: original)
         let name = (staged.filename as NSString).deletingPathExtension
         for suffix in [2, 3] {
-            home.shareLink(in: folder) { shared.append($0) }
+            await home.shareLink(in: folder) { shared.append($0) }
             let file = try XCTUnwrap(shared.last)
             XCTAssertEqual(file.lastPathComponent, "\(name) \(suffix).zip")
             XCTAssertEqual(try Data(contentsOf: file), try Data(contentsOf: URL(fileURLWithPath: staged.path)))
         }
         XCTAssertEqual(try Data(contentsOf: original), originalContents)
+    }
+
+    @MainActor
+    func testChangedDocumentStopsSharingCloudCopyAndAnAlreadyStartedDrag() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let home = HomeStore(engine: fixture.client(), libraryFile: fixture.library, openPicker: {},
+                             useLibrary: { _ in }, dropPDF: { _ in }, noteRecentDocument: { _ in })
+        await home.load()
+        let paper = fixture.root.appendingPathComponent("Field Notes.md")
+        try Data("Read [@vale2024lanterns].".utf8).write(to: paper)
+        XCTAssertTrue(home.open(paper))
+        try await eventually { !home.busy && home.bibliography != nil }
+        home.shareShown()
+        home.chooseShare { $0.way = .pack }
+        try await eventually { !home.busy }
+        let sheet = try XCTUnwrap(home.sharing)
+        let file = try XCTUnwrap(sheet.ready?.files.first, sheet.problem ?? "")
+        let before = await home.shareItems(sheet: sheet.id)
+        XCTAssertEqual(before as? [URL], [URL(fileURLWithPath: file.path)])
+        let drag = home.shareFileDrag(file, sheet: sheet.id)
+        XCTAssertTrue(drag.hasItemConformingToTypeIdentifier(UTType.zip.identifier))
+        XCTAssertTrue(drag.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier))
+        try Data("Edited [@fen2023bridges].".utf8).write(to: paper)
+
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            drag.loadFileRepresentation(forTypeIdentifier: UTType.zip.identifier) { url, error in
+                XCTAssertNil(url)
+                XCTAssertNotNil(error)
+                continuation.resume()
+            }
+        }
+        let problem = try XCTUnwrap(home.sharing?.problem)
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            drag.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, error in
+                XCTAssertNil(data)
+                XCTAssertNotNil(error)
+                continuation.resume()
+            }
+        }
+        let after = await home.shareItems(sheet: sheet.id)
+        XCTAssertTrue(after.isEmpty)
+        let cloud = HomeCloudFolder(name: "Invented Cloud", path: fixture.root.path, service: .other)
+        await home.shareLink(in: cloud) { _ in XCTFail("Shared a stale pack") }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.root.appendingPathComponent("Ibis Packs").path))
+        XCTAssertEqual(home.sharing?.problem, problem)
     }
 
     @MainActor

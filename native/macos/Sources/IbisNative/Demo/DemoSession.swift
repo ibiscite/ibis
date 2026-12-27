@@ -64,7 +64,18 @@ final class DemoSession: ObservableObject {
 
     private nonisolated static func makeProfile(binary: URL, source: URL?) -> URL? {
         // The manuscript reader opens every component without following links.
-        guard let resolved = realpath(FileManager.default.temporaryDirectory.path, nil) else { return nil }
+        // In a test build the demo stays inside the profile marked by the
+        // test tools. Neither the app nor the demo engine makes a mark.
+        let base: String
+        if ibis_native_may_touch_own() {
+            base = FileManager.default.temporaryDirectory.path
+        } else {
+            guard let root = ProcessInfo.processInfo.environment["IBIS_CONFIG_DIR"],
+                  root.hasPrefix("/"), FileManager.default.fileExists(atPath: root + "/.ibis-test-profile")
+            else { return nil }
+            base = root
+        }
+        guard let resolved = realpath(base, nil) else { return nil }
         defer { free(resolved) }
         let temporary = URL(fileURLWithPath: String(cString: resolved), isDirectory: true)
         // Also used by screenshot runs, which can overlap a separate live Demo.

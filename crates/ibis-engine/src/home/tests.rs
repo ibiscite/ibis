@@ -2540,21 +2540,27 @@ fn share_protects_the_document_and_its_bibliographies() {
     f.report(HomeWork::OpenDocument { path: paper.clone() });
     let engine = Fixture::engine().unwrap();
     let settings = f.settings.clone();
-    let save = |file: &HomeShareFile, to: &str| {
-        save_share(
-            HomeSaveShareRequest {
-                language: Language::English,
-                library_file: None,
-                path: file.path.clone(),
-                destination: to.to_owned(),
-                replace: true,
-            },
-            &engine,
-            &settings,
-        )
-        .problem
+    let save = |session: &Session, file: &HomeShareFile, to: Option<&str>| {
+        session
+            .save_share(
+                HomeSaveShareRequest {
+                    language: Language::English,
+                    library_file: None,
+                    path: file.path.clone(),
+                    destination: to.map(str::to_owned),
+                    replace: to.is_some(),
+                },
+                &engine,
+                Fixture::engine,
+                &settings,
+                Instant::now() + Duration::from_secs(10),
+            )
+            .problem
     };
-    let mut files = Vec::new();
+    let later = f.path("later.bib");
+    fs::write(&later, LIBRARY).unwrap();
+    let original = fs::read(&paper).unwrap();
+    let mut previous = None;
     for way in [HomeShareAs::ReferenceFile, HomeShareAs::Pack, HomeShareAs::Bibliography] {
         let share = prepare(
             &mut f,
@@ -2565,23 +2571,120 @@ fn share_protects_the_document_and_its_bibliographies() {
                 ..Default::default()
             },
         );
-        files.extend(share.handoff.unwrap().files);
+        if let Some(file) = previous.take() {
+            assert!(save(&f.jobs, &file, None).unwrap().contains("out of date"));
+        }
+        let files = share.handoff.unwrap().files;
+        assert!(!files.is_empty());
+        assert_eq!(save(&f.jobs, &files[0], None), None);
+        // The draft can change while the save dialog is open. Protect both sets of inputs.
+        fs::write(&paper, "---\n\"bibliography\": later.bib\n---\n[@lantern2026]").unwrap();
+        for file in files {
+            let fresh = f.path("stale-export.bib");
+            assert!(save(&f.jobs, &file, None).is_some());
+            assert!(save(&f.jobs, &file, Some(&fresh)).is_some());
+            assert!(!Path::new(&fresh).exists());
+            for kept in [&refs, &more, &paper, &later] {
+                let before = fs::read(kept).unwrap();
+                let problem = save(&f.jobs, &file, Some(kept)).unwrap();
+                assert!(problem.contains("Ibis reads this file itself"), "{problem}");
+                assert_eq!(fs::read(kept).unwrap(), before);
+            }
+            previous = Some(file);
+        }
+        fs::write(&paper, &original).unwrap();
+        f.report(HomeWork::OpenDocument { path: paper.clone() });
     }
     let items = vec![f.rows().rows[0].item.clone()];
     let share = prepare(&mut f, HomePackSource::Selection { items }, Default::default());
-    // The draft can change while the save dialog is open. Protect both sets of inputs.
-    let later = f.path("later.bib");
-    fs::write(&later, LIBRARY).unwrap();
-    fs::write(&paper, "---\n\"bibliography\": later.bib\n---\n[@lantern2026]").unwrap();
-    for file in files {
-        for kept in [&refs, &more, &paper, &later] {
-            let before = fs::read(kept).unwrap();
-            let problem = save(&file, kept).unwrap();
-            assert!(problem.contains("Ibis reads this file itself"), "{problem}");
-            assert_eq!(fs::read(kept).unwrap(), before);
-        }
+    let file = &share.handoff.unwrap().files[0];
+    assert_eq!(save(&f.jobs, file, None), None);
+    assert_eq!(save(&f.jobs, file, Some(&refs)), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn share_keeps_the_original_bibliography_when_its_folder_is_redirected() {
+    use std::os::unix::fs::symlink;
+    let f = Fixture::new();
+    let engine = Fixture::engine().unwrap();
+    let paper = f.path("paper.md");
+    let alias = f.path("references");
+    for dir in ["first", "second"] {
+        fs::create_dir(f.path(dir)).unwrap();
+        fs::write(f.path(&format!("{dir}/refs.bib")), LIBRARY).unwrap();
     }
-    assert_eq!(save(&share.handoff.unwrap().files[0], &refs), None);
+    symlink("first", &alias).unwrap();
+    fs::write(&paper, "---\nbibliography: references/refs.bib\n---\n[@lantern2026]").unwrap();
+    let original = saving::Origin::read(&engine, Path::new(&paper), &Cancellation::default()).unwrap();
+    fs::remove_file(&alias).unwrap();
+    symlink("second", &alias).unwrap();
+    let first = PathBuf::from(f.path("first/refs.bib"));
+    assert!(
+        original
+            .files
+            .iter()
+            .any(|path| crate::service::same_file(path, &first))
+    );
+}
+
+#[test]
+fn share_reference_file_keeps_explicit_citations_alongside_nocite_all() {
+    let mut f = Fixture::new();
+    let paper = f.path("paper.tex");
+    fs::write(&paper, r"\cite{lantern2026}\nocite{*}").unwrap();
+    f.report(HomeWork::OpenDocument { path: paper.clone() });
+    let share = prepare(
+        &mut f,
+        HomePackSource::CheckedDocument { path: paper },
+        HomeShareChoice {
+            way: Some(HomeShareAs::ReferenceFile),
+            format: Some(HomeExportFormat::Bibtex),
+            ..Default::default()
+        },
+    );
+    let file = &share.handoff.unwrap().files[0];
+    assert!(fs::read_to_string(&file.path).unwrap().contains("lantern2026"));
+    let result = f.jobs.save_share(
+        HomeSaveShareRequest {
+            language: Language::English,
+            library_file: None,
+            path: file.path.clone(),
+            destination: None,
+            replace: false,
+        },
+        &Fixture::engine().unwrap(),
+        Fixture::engine,
+        &f.settings,
+        Instant::now() + Duration::from_secs(10),
+    );
+    assert_eq!(result.problem, None);
+}
+
+#[cfg(unix)]
+#[test]
+fn share_resolves_the_folder_library_before_its_parent_moves() {
+    use std::os::unix::fs::symlink;
+    let f = Fixture::new();
+    let alias = f.path("current");
+    for dir in ["original", "other"] {
+        fs::create_dir(f.path(dir)).unwrap();
+        fs::write(
+            Path::new(&f.path(dir)).join(ibis_sources::folder::LIBRARY_FILE),
+            LIBRARY,
+        )
+        .unwrap();
+    }
+    symlink("original", &alias).unwrap();
+    let library = saving::resolved_library(Path::new(&alias)).unwrap();
+    fs::remove_file(&alias).unwrap();
+    symlink("other", &alias).unwrap();
+    let original = PathBuf::from(f.path("original")).join(ibis_sources::folder::LIBRARY_FILE);
+    assert!(crate::service::same_file(&library, &original));
+    assert!(!crate::service::same_file(
+        &library,
+        &saving::resolved_library(Path::new(&alias)).unwrap()
+    ));
 }
 
 #[test]

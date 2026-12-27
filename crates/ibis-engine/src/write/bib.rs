@@ -281,6 +281,105 @@ pub(crate) fn undo(
     })
 }
 
+/// Append cited entries under their chosen keys. The caller holds the writer
+/// lock, but may have read the library before taking it.
+pub(super) fn append_while(
+    store: &Proposals,
+    file: &Target,
+    before: &str,
+    after: &str,
+    keys: &[String],
+    check: impl FnOnce() -> Result<(), WriteError>,
+    cancel: &Cancellation,
+) -> Result<Fingerprint, WriteError> {
+    check_write(file, before, cancel)?;
+    let keys: Vec<_> = keys.iter().map(String::as_str).collect();
+    Adding::Batch(&keys).publish(store, file, before, after, || {
+        replace_while(store, file, before, after, check, cancel)
+    })
+}
+
+pub(super) enum Adding<'a> {
+    One(&'a super::Proposal),
+    Batch(&'a [&'a str]),
+}
+
+impl Adding<'_> {
+    /// The caller holds the writer lock and has checked that the keys are free.
+    /// Even if an earlier Undo never made it to disk, its receipt must not
+    /// become usable again when the very same entry goes back in.
+    pub(super) fn publish(
+        self,
+        store: &Proposals,
+        file: &Target,
+        before: &str,
+        after: &str,
+        write: impl FnOnce() -> Result<Fingerprint, WriteError>,
+    ) -> Result<Fingerprint, WriteError> {
+        use super::{Destination, Receipt, Status};
+        let mut older = Vec::new();
+        for mut old in store.for_addition()? {
+            let (Destination::Bibtex { file: target, .. }, Some(Receipt::Bibtex { key, .. })) =
+                (&old.target, &old.receipt)
+            else {
+                continue;
+            };
+            let reused = match self {
+                Self::One(new) => {
+                    new.id != old.id && new.receipt.as_ref().and_then(Receipt::bibtex_key) == Some(key.as_str())
+                }
+                Self::Batch(keys) => keys.contains(&key.as_str()),
+            };
+            if target.resolved != file.resolved || !reused {
+                continue;
+            }
+            // A batch can arrive before recovery. Replacing a completed Undo
+            // with a new guard would revive its receipt if this write stopped.
+            if old.undo_broke_off() {
+                store.recover_undo(&mut old)?;
+                if old.undoing.is_some() {
+                    return Err(WriteProblem::Changed.into());
+                }
+                if old.receipt.is_none() {
+                    continue;
+                }
+            }
+            match old.status {
+                // Recovery must not mistake the new entry for this unfinished write.
+                Status::Writing => {
+                    old.unwritten();
+                    store.save(&old)?;
+                }
+                Status::Kept | Status::Applied => older.push(old),
+                _ => {}
+            }
+        }
+        if older.is_empty() {
+            return write();
+        }
+        // Use the same two file states as a stopped Undo. A stop before the
+        // replacement leaves the old receipt ready, one after it retires it.
+        let guard = super::PendingUndo {
+            before: created(&file.path, &file.resolved, before).ok(),
+            after: Fingerprint::of_bytes(after.as_bytes()),
+        };
+        let guarded = older.iter().try_for_each(|old| {
+            let mut pending = old.clone();
+            pending.undoing = Some(guard.clone());
+            store.save(&pending)
+        });
+        let result = guarded.and_then(|()| write());
+        for old in older {
+            if result.is_ok() {
+                let _ = store.decide(&old.id, Status::Undone);
+            } else {
+                let _ = store.save(&old);
+            }
+        }
+        result
+    }
+}
+
 impl super::PendingUndo {
     pub(super) fn completed(&self, file: &Target, text: &str) -> Result<bool, WriteError> {
         if std::fs::canonicalize(&file.path).ok().as_ref() != Some(&file.resolved) {
@@ -329,7 +428,14 @@ pub(super) fn remove_appended(
     let current = match bibliography.entry(key) {
         // Its key still stands here, in an entry that changed since.
         Err(EditProblem::NotFound) if bibliography.key_taken(key) => return Err(WriteProblem::Changed.into()),
-        Err(EditProblem::NotFound) => return Ok(()),
+        // The library already has the result of Undo. Record it before returning
+        // so an interrupted Undo can never remove a later addition.
+        Err(EditProblem::NotFound) => {
+            return begin(super::PendingUndo {
+                before: None,
+                after: Fingerprint::of_bytes(before.as_bytes()),
+            });
+        }
         current => current.map_err(problem)?,
     };
     if Fingerprint::of_bytes(current.text().as_bytes()) != *entry {
