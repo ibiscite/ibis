@@ -1010,7 +1010,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                     menuState.appliedSettings(saved)
                     settingsWindow?.didSave(saved)
                     statusMenu.update()
-                    if !paused { PermissionHelper.shared.show(ifEnabled: true) }
+                    // Resuming paste keeps an existing choice of selected apps.
+                    if !paused && !ibis_native_paste_granted() { PermissionHelper.shared.show() }
                 } catch { NoticeHUD.shared.show(pickerError(error)) }
             }
         case let .pauseAi(paused):
