@@ -7860,6 +7860,17 @@ fn unavailable_style_stays_visible_and_cannot_be_copied() {
 }
 
 #[test]
+fn a_page_does_not_decide_a_tie_at_a_semicolon() {
+    let (_dir, engine) = ambiguous_books();
+    let mut picker = session(&engine, "apa");
+    let page = typed(&mut picker, &engine, "imaginary, p. 23");
+    assert!(!page.citation_decided);
+    let next = typed(&mut picker, &engine, "imaginary, p. 23;");
+    assert!(next.citation.is_empty());
+    assert!(press_return(&mut picker, &engine, &next).deliver.is_none());
+}
+
+#[test]
 fn a_stale_arrow_cannot_add_an_unseen_guess() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "pandoc");

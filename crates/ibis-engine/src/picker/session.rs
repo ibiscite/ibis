@@ -101,7 +101,16 @@ pub(super) struct Typed {
     details_owner: Option<ItemRef>,
     /// The paper these words and their page or prefix last described.
     /// A library refresh may reuse even the same citation key.
-    detailed_row: Option<(ItemRef, Fingerprint)>,
+    detailed_row: Option<DetailRow>,
+}
+
+#[derive(Clone)]
+struct DetailRow {
+    id: ItemRef,
+    cite: Fingerprint,
+    /// A tied or unseen highlight can veto a replacement. It cannot turn
+    /// a semicolon into a choice.
+    decided: bool,
 }
 
 /// Compare the words independently of the library: it may no longer hold
@@ -125,16 +134,16 @@ impl Typed {
     }
 
     pub(super) fn selected_item(&self) -> Option<&ItemRef> {
-        self.detailed_row
-            .as_ref()
-            .map(|(id, _)| id)
-            .or_else(|| self.picked.as_ref().map(|picked| &picked.item))
+        match &self.detailed_row {
+            Some(row) => row.decided.then_some(&row.id),
+            None => self.picked.as_ref().map(|picked| &picked.item),
+        }
     }
 
     pub(super) fn accepts_row(&self, row: &PickerRow) -> bool {
         self.detailed_row
             .as_ref()
-            .is_none_or(|(id, cite)| row.id == *id && row.cite == *cite)
+            .is_none_or(|original| row.id == original.id && row.cite == original.cite)
     }
 
     fn details_for(&self, item: &ItemRef) -> bool {
@@ -3012,6 +3021,10 @@ impl PickerSession {
         let Some(found) = self.found.as_ref().filter(|_| self.palette_input().is_none()) else {
             return;
         };
+        let decided = self
+            .highlight
+            .as_ref()
+            .is_some_and(|id| !self.unconfirmed(id) && (self.chosen.as_ref() == Some(id) || self.typed_best(id)));
         let pieces = self.typed.iter_mut().filter(|typing| !typing.text.trim().is_empty());
         for (typing, segment) in pieces.zip(&found.segments) {
             if typing.detailed_row.is_some()
@@ -3033,7 +3046,11 @@ impl PickerSession {
                 && !typing.removed.contains(&row.id)
                 && typing.details_for(&row.id)
             {
-                typing.detailed_row = Some((row.id.clone(), row.cite.clone()));
+                typing.detailed_row = Some(DetailRow {
+                    id: row.id.clone(),
+                    cite: row.cite.clone(),
+                    decided: segment.complete || decided,
+                });
             }
         }
     }
