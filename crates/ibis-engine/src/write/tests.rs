@@ -1078,6 +1078,20 @@ fn stopped_undo_after_an_edit_retires_the_receipt_and_tells_the_desktop_once() {
 }
 
 #[test]
+fn a_helper_holding_the_journal_descriptor_cannot_block_the_next_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Proposals::new(dir.path().join("proposals"));
+    let writer = store.lock().unwrap();
+    // A forked helper keeps the open file description alive until exec.
+    let inherited = writer.file().try_clone().unwrap();
+    drop(writer);
+    let next = store.lock().unwrap();
+    store.note("invented-", &"second write").unwrap();
+    drop(next);
+    drop(inherited);
+}
+
+#[test]
 fn a_batch_plans_before_taking_the_writer_lock() {
     let fixture = Fixture::new();
     let engine = &fixture.engine;

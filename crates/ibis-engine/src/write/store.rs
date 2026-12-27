@@ -4,7 +4,7 @@
 use super::{FORMAT, MAX_PENDING, MAX_PROPOSAL_BYTES, Proposal, Status, Target, WriteError, WriteProblem};
 use crate::service::now_ms;
 use ibis_core::contract::{Fingerprint, Language};
-use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
+use ibis_os::atomic_file::{AtomicFile, FileLock, open_private};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -94,11 +94,10 @@ impl Proposals {
 
     /// Exclusively hold the journal and library writer across Ibis processes.
     /// A stuck writer leaves other requests free to retry.
-    pub(crate) fn lock(&self) -> Result<fs::File, WriteError> {
+    pub(crate) fn lock(&self) -> Result<FileLock, WriteError> {
         self.folder()?;
         let file = open_private(&self.dir.join(".lock")).map_err(|_| WriteProblem::NotSaved)?;
-        lock_within(&file, std::time::Duration::from_secs(3)).map_err(|_| WriteProblem::NotSaved)?;
-        Ok(file)
+        FileLock::acquire(file, std::time::Duration::from_secs(3)).map_err(|_| WriteProblem::NotSaved.into())
     }
 
     /// A plan that must survive until both the attachments and the library
