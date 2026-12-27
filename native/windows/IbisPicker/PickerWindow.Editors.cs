@@ -34,6 +34,7 @@ public sealed partial class PickerWindow
             {
                 using var client = SettingsDeclaration.OpenEngine();
                 client.EditorChanged += EditorChanged;
+                if (notificationArea is { } menu) menu.Quotes = client.Quotes;
                 string? shown = null;
                 await foreach (var change in client.DesktopChanges(closing.Token))
                 {

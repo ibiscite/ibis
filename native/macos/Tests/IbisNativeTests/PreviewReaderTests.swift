@@ -436,7 +436,7 @@ final class PreviewReaderTests: XCTestCase {
         let request = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("Atlas.pdf")),
             printed: "v", libraryFile: "atlas.bib", peek: 2,
             handoff: .init(hit: nil, place: .init(page: 7, y: 0), quote: nil, revision: "spring"))
-        let recent = request.recent
+        let recent = try XCTUnwrap(request.recent)
         XCTAssertEqual(recent.target, request.target)
         XCTAssertEqual(recent.libraryFile, request.libraryFile)
         XCTAssertNil(recent.handoff)

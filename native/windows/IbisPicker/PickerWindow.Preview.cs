@@ -56,13 +56,16 @@ public sealed partial class PickerWindow
         try
         {
             var request = (target, libraryFile);
-            bool usesPicker = fromPicker || AppWindow.IsVisible && previewRequests.TryGetValue(request, out var current) &&
-                ReferenceEquals(current, pickerPreview);
+            // Quote claims use Reader's own subscribed channel on the shared daemon.
+            // They must never borrow the draft's channel or enter the recent PDF list.
+            bool reusable = target.Quote is null;
+            bool usesPicker = reusable && (fromPicker || AppWindow.IsVisible && previewRequests.TryGetValue(request, out var current) &&
+                ReferenceEquals(current, pickerPreview));
             var origin = usesPicker && EnsureEngine() ? engine : null;
             Func<Func<PickerEngine, Task>, Task>? turn = origin is null ? null : work => PreviewTurn(origin, work);
             Action? refresh = origin is null ? null : () => RefreshPreviewCitation(origin);
             var reader = new PreviewWindow(target, printed, find, libraryFile, turn, refresh,
-                doc => RememberPreview(target, doc.Title, libraryFile), origin,
+                reusable ? doc => RememberPreview(target, doc.Title, libraryFile) : null, origin,
                 (candidate, doc) =>
                 {
                     if (string.IsNullOrEmpty(doc.Identity))
@@ -71,7 +74,7 @@ public sealed partial class PickerWindow
                     if (previewDocuments.TryGetValue(documentKey, out var matching) &&
                         !ReferenceEquals(candidate, matching))
                     {
-                        previewRequests[request] = matching;
+                        if (reusable) previewRequests[request] = matching;
                         var activePicker = AppWindow.IsVisible && ReferenceEquals(matching, pickerPreview) ? engine : null;
                         FocusPreview(matching, matching.Reopen(candidate, doc, activePicker));
                         candidate.Close();
@@ -81,12 +84,12 @@ public sealed partial class PickerWindow
                         .Select(entry => entry.Key).ToArray())
                         previewDocuments.Remove(identity);
                     previewDocuments[documentKey] = candidate;
-                    if (doc.Reference is { } item)
+                    if (reusable && doc.Reference is { } item)
                         previewRequests.TryAdd((WinPreviewTarget.Reference(item), libraryFile), candidate);
                     return true;
                 }, handoff, peek, asksPage, words);
             previewWindows.Add(reader);
-            previewRequests[request] = reader;
+            if (reusable) previewRequests[request] = reader;
             reader.Closed += (_, _) =>
             {
                 previewWindows.Remove(reader);

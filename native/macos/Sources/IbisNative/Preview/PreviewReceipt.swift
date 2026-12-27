@@ -45,6 +45,11 @@ final class PreviewReceipt {
             Darwin.close(fd)
             return nil
         }
+        // Only a click on the live desktop action may claim a quote.
+        if case .quote = payload.target {
+            Darwin.close(fd)
+            return nil
+        }
         descriptor = fd
         self.payload = payload
     }

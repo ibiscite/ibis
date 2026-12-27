@@ -40,6 +40,21 @@ const read = (text, extra = {}) => ({ structuredContent: {
   attachment: quote.attachment, pages_known: true, pages: [{ pdf_page: 8, text }], ...extra,
 } });
 
+test("local Reader guidance uses the PDF page and never asks for more data", () => {
+  const { nodes, messages, show, notify } = host();
+  show({ ...quote, cite_page: "iv" });
+  assert.equal(nodes.reader.hidden, false);
+  assert.match(nodes.readerHelp.textContent, /PDF page 8/);
+  nodes.reader.open = true;
+  notify("cancelled", {});
+  assert.equal(nodes.reader.hidden, true);
+  assert.equal(nodes.reader.open, false);
+  assert.equal(nodes.readerHelp.textContent, "");
+  show({ ...quote, attachment: undefined });
+  assert.equal(nodes.reader.hidden, true);
+  assert.equal(messages.length, 1); // initialize only
+});
+
 test("the quote stands alone until the user requests its physical page", async () => {
   const { nodes, messages, notify, show, reply } = host();
   notify("input", { arguments: { attachment: "other", pdf_page: 3 } });

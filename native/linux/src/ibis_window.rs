@@ -81,6 +81,48 @@ fn icon(section: HomeSection) -> &'static str {
     }
 }
 
+/// The desktop may have an offer before the Library is first opened.
+#[derive(Default)]
+pub struct QuoteBar {
+    slot: adw::Bin,
+    offer: Rc<Cell<Option<String>>>,
+}
+
+impl QuoteBar {
+    pub fn clear(&self) {
+        self.offer.take();
+        self.slot.set_child(gtk::Widget::NONE);
+        self.slot.set_visible(false);
+    }
+
+    pub fn show(&self, offer: String, label: &str, open: impl Fn(String) + 'static) {
+        self.clear();
+        self.offer.set(Some(offer));
+        // Replace the button too. A delayed keyboard activation of the old one
+        // must never accept the new offer, even if the labels are identical.
+        let button = gtk::Button::with_label(label);
+        button.set_halign(gtk::Align::Center);
+        if let Some(text) = button.child().and_downcast::<gtk::Label>() {
+            text.set_wrap(true);
+        }
+        let pending = self.offer.clone();
+        button.connect_clicked(move |button| {
+            let Some(slot) = button.parent().and_downcast::<adw::Bin>() else {
+                return;
+            };
+            let Some(offer) = pending.take() else { return };
+            slot.set_child(gtk::Widget::NONE);
+            slot.set_visible(false);
+            open(offer);
+        });
+        self.slot.set_child(Some(&button));
+        self.slot.set_visible(true);
+        if button.is_mapped() {
+            button.announce(label, gtk::AccessibleAnnouncementPriority::Low);
+        }
+    }
+}
+
 pub struct IbisWindow(Rc<Home>);
 
 struct Home {
@@ -243,7 +285,7 @@ fn document_check(work: &HomeWork) -> bool {
 }
 
 impl IbisWindow {
-    pub fn new(app: &adw::Application, hooks: Hooks) -> Self {
+    pub fn new(app: &adw::Application, hooks: Hooks, quote: &QuoteBar) -> Self {
         let window = adw::ApplicationWindow::builder()
             .application(app)
             .title(word("picker-native-app"))
@@ -334,7 +376,7 @@ impl IbisWindow {
             generation: Cell::new(0),
             turn: tokio::sync::Semaphore::new(1),
         });
-        home.build();
+        home.build(quote);
         Self(home)
     }
 
@@ -411,7 +453,7 @@ impl IbisWindow {
 }
 
 impl Home {
-    fn build(self: &Rc<Self>) {
+    fn build(self: &Rc<Self>, quote: &QuoteBar) {
         let side = adw::ToolbarView::new();
         side.add_top_bar(&adw::HeaderBar::builder().show_end_title_buttons(false).build());
         side.set_content(Some(
@@ -431,6 +473,9 @@ impl Home {
         header.pack_end(&self.library_strip());
         let content = adw::ToolbarView::new();
         content.add_top_bar(&header);
+        quote.slot.add_css_class("toolbar");
+        quote.slot.set_visible(quote.slot.child().is_some());
+        content.add_top_bar(&quote.slot);
 
         let library = self.library_root();
         self.pages.add_child(&library);
@@ -1860,6 +1905,33 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
+    fn a_quote_needs_one_click_on_the_current_button() {
+        adw::init().unwrap();
+        let bar = QuoteBar::default();
+        let opened = Rc::new(RefCell::new(Vec::new()));
+        let show = |id: &str| {
+            let seen = opened.clone();
+            bar.show(id.to_owned(), "Read quotation", move |id| seen.borrow_mut().push(id));
+            bar.slot.child().and_downcast::<gtk::Button>().unwrap()
+        };
+        let replaced = show("first");
+        let current = show("second");
+        assert_eq!(current.label().as_deref(), Some("Read quotation"));
+        assert!(current.is_focusable() && current.action_name().is_none());
+        replaced.emit_clicked();
+        assert!(opened.borrow().is_empty());
+        current.emit_clicked();
+        current.emit_clicked();
+        assert!(bar.slot.child().is_none());
+        let withdrawn = show("third");
+        bar.clear();
+        withdrawn.emit_clicked();
+        assert!(!bar.slot.get_visible());
+        assert_eq!(opened.borrow().as_slice(), ["second"]);
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
     fn sheet_errors_keep_the_title_and_the_whole_message() {
         adw::init().unwrap();
         let dialog = adw::Dialog::builder().title("Add references").build();
@@ -1897,6 +1969,7 @@ mod tests {
                 use_library: Box::new(|_| unreachable!()),
                 choose_library: Box::new(|_| unreachable!()),
             },
+            &QuoteBar::default(),
         )
         .0;
         home.model.replace(Some(ibis_engine::home::model(
