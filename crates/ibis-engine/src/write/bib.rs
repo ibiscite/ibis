@@ -244,6 +244,76 @@ pub(crate) fn undo(
     })
 }
 
+pub(super) enum Adding<'a> {
+    One(&'a super::Proposal),
+    Batch(&'a [&'a str]),
+}
+
+impl Adding<'_> {
+    /// The caller holds the writer lock and has checked that the keys are free.
+    /// Even if an earlier Undo never made it to disk, its receipt must not
+    /// become usable again when the very same entry goes back in.
+    pub(super) fn publish(
+        self,
+        store: &Proposals,
+        file: &Target,
+        before: &str,
+        after: &str,
+        write: impl FnOnce() -> Result<Fingerprint, WriteError>,
+    ) -> Result<Fingerprint, WriteError> {
+        use super::{Destination, Receipt, Status};
+        let mut older = Vec::new();
+        for mut old in store.for_addition()? {
+            let (Destination::Bibtex { file: target, .. }, Some(Receipt::Bibtex { key, .. })) =
+                (&old.target, &old.receipt)
+            else {
+                continue;
+            };
+            let reused = match self {
+                Self::One(new) => {
+                    new.id != old.id && new.receipt.as_ref().and_then(Receipt::bibtex_key) == Some(key.as_str())
+                }
+                Self::Batch(keys) => keys.contains(&key.as_str()),
+            };
+            if target.resolved != file.resolved || !reused {
+                continue;
+            }
+            match old.status {
+                // Recovery must not mistake the new entry for this unfinished write.
+                Status::Writing => {
+                    old.unwritten();
+                    store.save(&old)?;
+                }
+                Status::Kept | Status::Applied => older.push(old),
+                _ => {}
+            }
+        }
+        if older.is_empty() {
+            return write();
+        }
+        // Use the same two file states as a stopped Undo. A stop before the
+        // replacement leaves the old receipt ready, one after it retires it.
+        let guard = super::PendingUndo {
+            before: created(&file.path, &file.resolved, before).ok(),
+            after: Fingerprint::of_bytes(after.as_bytes()),
+        };
+        let guarded = older.iter().try_for_each(|old| {
+            let mut pending = old.clone();
+            pending.undoing = Some(guard.clone());
+            store.save(&pending)
+        });
+        let result = guarded.and_then(|()| write());
+        for old in older {
+            if result.is_ok() {
+                let _ = store.decide(&old.id, Status::Undone);
+            } else {
+                let _ = store.save(&old);
+            }
+        }
+        result
+    }
+}
+
 impl super::PendingUndo {
     pub(super) fn completed(&self, file: &Target, text: &str) -> Result<bool, WriteError> {
         if std::fs::canonicalize(&file.path).ok().as_ref() != Some(&file.resolved) {

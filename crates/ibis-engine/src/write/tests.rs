@@ -587,6 +587,15 @@ fn an_undo_that_broke_off_never_takes_out_an_equal_entry_added_since() {
 
 #[test]
 fn a_stopped_undo_of_an_absent_entry_spares_the_next_addition() {
+    stopped_undo_of_an_absent_entry(true);
+}
+
+#[test]
+fn an_undo_that_could_not_be_recorded_spares_the_next_addition() {
+    stopped_undo_of_an_absent_entry(false);
+}
+
+fn stopped_undo_of_an_absent_entry(recorded: bool) {
     let fixture = Fixture::new();
     let store = Proposals::beside(&fixture.settings);
     let add = || match fixture.add_by_person(json!({"type":"book", "title":"Invented Headlands"})) {
@@ -605,11 +614,20 @@ fn a_stopped_undo_of_an_absent_entry_spares_the_next_addition() {
             panic!("a library")
         };
         let begin = |undo| {
+            if !recorded {
+                return Err(WriteProblem::NotSaved.into());
+            }
             let mut begun = first.clone();
             begun.undoing = Some(undo);
             store.save(&begun)
         };
-        bib::remove_appended(&store, file, first.receipt.as_ref().unwrap(), None, begin, &cancel).unwrap();
+        let result = bib::remove_appended(&store, file, first.receipt.as_ref().unwrap(), None, begin, &cancel);
+        if recorded {
+            result.unwrap();
+        } else {
+            assert_eq!(result.unwrap_err().kind(), WriteProblem::NotSaved);
+        }
+        assert_eq!(store.get(&first.id).unwrap().undoing.is_some(), recorded);
     }
     let second = add();
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), with);
@@ -618,6 +636,84 @@ fn a_stopped_undo_of_an_absent_entry_spares_the_next_addition() {
     assert_eq!(retried.unwrap_err().kind(), WriteProblem::Decided);
     assert_eq!(undo(&second.id).unwrap().status, Status::Undone);
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
+}
+
+#[test]
+fn reusing_a_key_retires_its_old_receipt_only_when_the_file_is_replaced() {
+    let fixture = Fixture::new();
+    let store = Proposals::beside(&fixture.settings);
+    let Ok(AddOutcome::Added { proposal, .. }) = fixture.add_by_person(json!({"type":"book","title":"Invented Cove"}))
+    else {
+        panic!("added")
+    };
+    let Destination::Bibtex { file, .. } = &proposal.target else {
+        panic!("a library")
+    };
+    let key = proposal.receipt.as_ref().unwrap().bibtex_key().unwrap();
+    let with = fs::read_to_string(&fixture.bib).unwrap();
+    fs::write(&fixture.bib, BIB).unwrap();
+    let get = || store.get(&proposal.id).unwrap();
+    // Capture what a stop on either side of the replacement would leave.
+    let mut pending = None;
+    {
+        let _lock = store.lock().unwrap();
+        let failed = bib::Adding::Batch(&[key]).publish(&store, file, BIB, &with, || {
+            pending = Some(get());
+            Err(WriteProblem::NotWritten.into())
+        });
+        assert_eq!(failed.unwrap_err().kind(), WriteProblem::NotWritten);
+        assert_eq!(get(), *proposal);
+    }
+    let pending = pending.unwrap();
+    assert!(pending.undoing.is_some());
+    store.save(&pending).unwrap();
+    fixture.state();
+    assert_eq!(get(), *proposal);
+    store.save(&pending).unwrap();
+    fs::write(&fixture.bib, &with).unwrap();
+    fixture.state();
+    assert_eq!(get().status, Status::Undone);
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), with);
+}
+
+#[test]
+fn a_batch_retires_only_the_reused_key_in_the_same_library() {
+    let fixture = Fixture::new();
+    let mut other = Fixture::new();
+    other.settings = fixture.settings.clone();
+    let add = |library: &Fixture, title: &str| {
+        let Ok(AddOutcome::Added { proposal, .. }) = library.add_by_person(json!({"type":"book","title":title})) else {
+            panic!("added")
+        };
+        proposal
+    };
+    let title = "Invented Lighthouse";
+    let elsewhere = add(&other, title);
+    let kept = add(&fixture, "Distant Bay");
+    let before = fs::read_to_string(&fixture.bib).unwrap();
+    let old = add(&fixture, title);
+    let key = old.receipt.as_ref().unwrap().bibtex_key().unwrap();
+    assert_eq!(elsewhere.receipt.as_ref().unwrap().bibtex_key(), Some(key));
+    fs::write(&fixture.bib, before).unwrap();
+    let work = NewWork {
+        fields: old.fields.clone(),
+        key: Some(key.into()),
+        apart: false,
+        pdfs: vec![],
+    };
+    fixture
+        .engine
+        .add_works(
+            &fixture.settings,
+            &old.target,
+            |_| Ok(vec![work]),
+            &Cancellation::default(),
+        )
+        .unwrap();
+    let store = Proposals::beside(&fixture.settings);
+    assert_eq!(store.get(&old.id).unwrap().status, Status::Undone);
+    assert_eq!(store.get(&kept.id).unwrap(), *kept);
+    assert_eq!(store.get(&elsewhere.id).unwrap(), *elsewhere);
 }
 
 #[test]
