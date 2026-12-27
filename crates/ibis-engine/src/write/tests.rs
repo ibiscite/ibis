@@ -1106,6 +1106,19 @@ fn review_online_ai_resolution_keeps_a_named_version() {
     )
     .unwrap();
     assert_eq!(resolved["number"], "arXiv:2601.00003v3");
+    let fields = json!({"type":"article-journal","title":"Invented beacon study","DOI":"10.5555/beacon","URL":"https://arxiv.org/abs/2601.00003v1"});
+    for explicit in [None, Some("10.5555/beacon")] {
+        let (resolved, reason) = resolve(
+            &engine,
+            fields.as_object().unwrap().clone(),
+            explicit,
+            &Cancellation::default(),
+        )
+        .unwrap();
+        assert!(reason.is_none());
+        assert_eq!(resolved["DOI"], "10.5555/beacon");
+        assert_eq!(resolved["page"], "1-9");
+    }
 }
 
 #[test]

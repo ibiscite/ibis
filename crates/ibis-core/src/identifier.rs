@@ -342,11 +342,17 @@ pub fn arxiv_version_asked(id: &Identifier) -> Option<String> {
     (arxiv_id(&asked)? != asked).then_some(asked)
 }
 
+/// A version identifies the requested draft only when the DOI names that work.
+/// A journal article can carry an arXiv link to its preprint as well.
+pub fn version_of_doi(version: &str, doi: &str) -> bool {
+    arxiv_from_doi(doi).is_some_and(|work| Some(work) == arxiv_id(version))
+}
+
 /// Explicit arXiv markings on a page. Bare numbers in running text are
 /// easily confused with dates, section numbers and other references.
 pub fn arxiv_ids_in(text: &str) -> impl Iterator<Item = String> + '_ {
     let words = words(text);
-    (0..words.len()).filter_map(move |at| marked_at(&words, at, ARXIV, 2).and_then(|id| arxiv_id(&id)))
+    (0..words.len()).filter_map(move |at| marked_at(&words, at, ARXIV, 2))
 }
 
 /// Every identifier written in running text and marked as one, each once: DOIs
@@ -422,6 +428,12 @@ pub fn dois_in(text: &str) -> Vec<String> {
             continue;
         }
         let link = word.trim_start_matches(['(', '[', '<', '{', '"', '\'', '“', '‘']);
+        let link = strip_prefix_ci(link, "url:").unwrap_or(link);
+        // Markdown links and HTML attributes can wrap an address without a scheme.
+        let link = match link.split_once("//") {
+            Some((before, _)) if before.ends_with(['(', '[', '<', '=', '"', '\'']) => &link[before.len()..],
+            _ => link,
+        };
         let relative = link.starts_with("//");
         let scheme = link.split_once("://").map(|(head, _)| head);
         let authority = link.split(['/', '?', '#']).next().unwrap_or_default();
@@ -453,6 +465,11 @@ pub fn dois_in(text: &str) -> Vec<String> {
             }) else {
                 continue;
             };
+            // Never interpret an unrecognised address as a bare DOI. A bare
+            // suffix can contain '?' and '#', but an address hides private data there.
+            if word[..at].ends_with('/') {
+                continue;
+            }
             let candidate = &word[at..];
             if candidate.len() > MAX_QUERY_LEN {
                 continue;
@@ -913,6 +930,9 @@ mod tests {
             "PRESS.example:8443/10.5555/lamp?token=quiet",
             "//press.example/10.5555/lamp?token=quiet#memo",
             "//doi.org/10.5555/lamp?next=https://press.example",
+            "[Paper](//press.example/10.5555/lamp?token=quiet)",
+            r#"href="//press.example/10.5555/lamp?token=quiet""#,
+            "URL:press.example/10.5555/lamp?token=quiet",
             "press.example./10.5555/lamp#quiet",
             "See:https://press.example/10.5555/lamp?token=quiet",
             "https://PRESS.example/?doi=10.5555%2Flamp&token=quiet",
@@ -924,6 +944,9 @@ mod tests {
             assert_eq!(dois_in(&format!("See [{doi}].")), [doi]);
         }
         assert_eq!(dois_in("See 10.5555/prime' here"), ["10.5555/prime'"]);
+        for host in ["localhost", "127.0.0.1", "192.0.2.1"] {
+            assert!(dois_in(&format!("{host}/10.5555/lamp?token=quiet")).is_empty());
+        }
     }
 
     #[test]

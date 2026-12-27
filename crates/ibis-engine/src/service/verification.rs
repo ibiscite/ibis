@@ -171,7 +171,7 @@ struct Evidence<'a> {
     line: usize,
     shown: &'a str,
     key: Option<&'a str>,
-    /// All that the text gives, as it gives them.
+    /// Identifiers that can answer for the work the text names.
     ids: Vec<Identifier>,
     /// The first of them that is a DOI.
     doi: Option<String>,
@@ -193,8 +193,21 @@ struct Evidence<'a> {
 }
 
 impl Evidence<'_> {
-    fn identified(ids: Vec<Identifier>) -> Self {
+    fn identified(mut ids: Vec<Identifier>) -> Self {
         let doi = ids.iter().find(|id| id.kind == "doi").map(|id| id.value.clone());
+        // Checking, lookup and the consent line must all ask for the same work.
+        // An article can also point to a preprint. Only its own work DOI
+        // gives way to an explicitly named arXiv version.
+        if let Some(version) = ids.iter().find_map(arxiv_version_asked) {
+            if let Some(article) = ids
+                .iter()
+                .find(|id| id.kind == "doi" && !ibis_core::identifier::version_of_doi(&version, &id.value))
+            {
+                ids = vec![article.clone()];
+            } else {
+                ids = vec![Identifier::new("arxiv", version)];
+            }
+        }
         Self {
             ids,
             doi,
@@ -677,6 +690,7 @@ impl Engine {
         let mut pending = Vec::new();
         for item in evidence {
             cancel.check()?;
+            let version = item.ids.iter().find_map(arxiv_version_asked);
             let mut result = VerifiedCitation::new(&item);
             let (mut unknown, mut untried) = (false, false);
             let mut best = (0, 0);
@@ -724,6 +738,18 @@ impl Engine {
                     .collect();
                 for (record, metadata, known) in &records {
                     cancel.check()?;
+                    let exact_version = if let Some(version) = &version {
+                        if !ids.iter().any(|id| known.contains(id)) {
+                            continue;
+                        }
+                        match crate::write::record_version(record) {
+                            Some(held) if held != *version => continue,
+                            Some(_) => true,
+                            None => false,
+                        }
+                    } else {
+                        false
+                    };
                     let author_matches = metadata.matches_author(&item);
                     let names_match =
                         author_matches && item.coauthors.iter().all(|name| metadata.coauthors.contains(name));
@@ -734,14 +760,17 @@ impl Engine {
                             .zip(metadata.year)
                             .is_some_and(|(given, actual)| given != actual);
                     }
-                    let rank = if item.reporter.is_some()
+                    let rank = if exact_version {
+                        5
+                    } else if item.reporter.is_some()
                         && record.csl["type"] == "legal_case"
                         && online::legal::matches_reporter(
                             item.reporter.as_deref(),
                             &record.csl["volume"],
                             &record.csl["container-title"],
                             &record.csl["page"],
-                        ) {
+                        )
+                    {
                         4
                     } else if ids.iter().any(|id| known.contains(id)) {
                         3
@@ -792,7 +821,9 @@ impl Engine {
                 result.doi.clone_from(&metadata.doi);
                 result.problems = metadata.problems(&item);
                 result.fix = metadata.corrections(&request.text, &item, &result.problems);
-                if let Ok(Some(key)) = record.citation_key()
+                if version.is_some() && best.0 != 5 {
+                    result.problems.push(VerificationProblem::VersionNotChecked);
+                } else if let Ok(Some(key)) = record.citation_key()
                     && snapshot.unique_key_owner(key).is_some()
                 {
                     result.key = Some(key.into());
@@ -901,6 +932,7 @@ impl Engine {
                 result.problems.extend(trouble);
             }
             if let Some(http) = searcher
+                && version.is_none()
                 && let Some(title) = item.title
                 && result.status == VerificationStatus::NotFound
                 && result.problems.is_empty()
@@ -1275,9 +1307,18 @@ fn publication(rest: &str, lookup: bool) -> Option<serde_json::Map<String, Value
     let rest = rest
         .split_whitespace()
         .filter(|word| {
-            *word != "doi:"
-                && ibis_core::identifier::parse_asked(word)
-                    .is_none_or(|id| id.kind != "doi" && !(lookup && id.kind == "arxiv"))
+            if *word == "doi:" {
+                return false;
+            }
+            match ibis_core::identifier::parse_asked(word)
+                .as_ref()
+                .map(|id| id.kind.as_str())
+            {
+                Some("doi") => false,
+                Some("arxiv") if lookup => false,
+                Some("pmid") if lookup && word.contains(':') => false,
+                _ => true,
+            }
         })
         .collect::<Vec<_>>()
         .join(" ");
@@ -1344,11 +1385,8 @@ fn search_words(title: &str, item: &Evidence<'_>) -> String {
     words.trim().to_owned()
 }
 
-/// Only arXiv can answer for a named version. The work DOI can name a different draft.
+/// Identifiers that the single-reference lookup can resolve.
 fn asked(item: &Evidence<'_>) -> Vec<Identifier> {
-    if let Some(version) = item.ids.iter().find_map(arxiv_version_asked) {
-        return vec![Identifier::new("arxiv", version)];
-    }
     item.ids
         .iter()
         .filter(|id| registry(id).is_some() && id.kind != "isbn")
@@ -1374,23 +1412,23 @@ pub(crate) fn sent_for_reference(text: &str) -> Option<(String, Vec<Identifier>)
 /// A registry may omit publication details. Keep checking after a gap, since
 /// a later field can still rule out the work.
 fn publication_complete(
-    item: &Evidence<'_>,
     found: &Metadata<'_>,
     record: &Value,
     fields: Option<&serde_json::Map<String, Value>>,
 ) -> Result<bool, EngineError> {
     // An empty tail parses as a document. An unreadable tail needs a choice.
+    let Some(fields) = fields else { return Ok(false) };
     let mut complete = true;
-    if let Some(journal) = &item.journal {
+    if let Some(title) = fields.get("container-title").and_then(Value::as_str) {
+        let journal = title_words(title);
         match &found.journal {
-            Some(other) if other == journal => {}
-            // In a chapter the words before the first comma may name its editor.
-            Some(_) if fields.is_none() && journal.starts_with("in ") => complete = false,
+            Some(other) if *other == journal => {}
+            Some(other) if ibis_core::same_paper::abbreviated_container(&journal, other) => complete = false,
+            // A second volume may have been parsed as part of the journal.
             Some(other)
-                if ibis_core::same_paper::same_container(
-                    &ibis_core::same_paper::words(journal),
-                    &ibis_core::same_paper::words(other),
-                ) =>
+                if title
+                    .split_once(',')
+                    .is_some_and(|(first, _)| title_words(first) == *other) =>
             {
                 complete = false
             }
@@ -1398,16 +1436,23 @@ fn publication_complete(
             _ => return Err(online::not_found()),
         }
     }
-    let Some(fields) = fields else { return Ok(false) };
     for field in ["volume", "issue", "page"] {
         let Some(value) = fields.get(field).and_then(Value::as_str) else {
             continue;
         };
         match &record[field] {
             Value::Null => complete = false,
-            Value::String(s)
-                if field == "page" && ibis_core::same_paper::pages(s) == ibis_core::same_paper::pages(value) => {}
             Value::String(s) if s == value => {}
+            Value::String(s) if field == "page" => {
+                let written = ibis_core::same_paper::pages(value);
+                let returned = ibis_core::same_paper::pages(s);
+                if written != returned {
+                    if written.first() != returned.first() || written.len().min(returned.len()) != 1 {
+                        return Err(online::not_found());
+                    }
+                    complete = false;
+                }
+            }
             Value::Number(n) if n.to_string() == value => {}
             _ => return Err(online::not_found()),
         }
@@ -1442,6 +1487,15 @@ pub(crate) fn pasted_reference(
         .and_then(|(_, rest)| publication(rest, true));
     let not_found = || EngineError::because(ErrorCode::NotFound, ErrorReason::OnlineNotFound);
     let fit = |record: Value| {
+        if let Some((written, returned)) = item.doi.as_ref().zip(record["DOI"].as_str().and_then(public_doi))
+            && *written != returned
+            && !item.ids.iter().filter_map(arxiv_version_asked).any(|v| {
+                ibis_core::identifier::version_of_doi(&v, written)
+                    && ibis_core::identifier::version_of_doi(&v, &returned)
+            })
+        {
+            return Err(not_found());
+        }
         // A work DOI alone does not establish which draft arXiv returned.
         if item.ids.iter().filter_map(arxiv_version_asked).any(|version| {
             record["number"].as_str().and_then(ibis_core::identifier::parse_asked)
@@ -1463,7 +1517,7 @@ pub(crate) fn pasted_reference(
         {
             return Err(not_found());
         }
-        let complete = publication_complete(&item, &found, &record, details.as_ref())?;
+        let complete = publication_complete(&found, &record, details.as_ref())?;
         if complete && exact_title && item.year == found.year && (item.given.is_none() || !given.is_empty()) {
             Ok(Found::Named(record, None))
         } else {

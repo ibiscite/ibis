@@ -514,11 +514,15 @@ fn from_pdf(engine: &Engine, path: &Path, cancel: &Cancellation) -> Result<Value
 }
 
 pub(crate) fn pdf_identifier(details: &ibis_sources::pdf::PdfDetails) -> Option<Identifier> {
-    details
-        .doi
-        .as_ref()
-        .map(|doi| Identifier::new("doi", doi.clone()))
-        .or_else(|| details.arxiv.as_ref().map(|id| Identifier::new("arxiv", id.clone())))
+    if let Some(number) = &details.arxiv
+        && details
+            .doi
+            .as_ref()
+            .is_none_or(|doi| ibis_core::identifier::version_of_doi(number, doi))
+    {
+        return Some(Identifier::new("arxiv", number.clone()));
+    }
+    details.doi.as_ref().map(|doi| Identifier::new("doi", doi.clone()))
 }
 
 pub(crate) struct PdfLookup {

@@ -3737,9 +3737,15 @@ fn chosen_verification_sends_the_doi_alone() {
 
 #[test]
 fn verification_sends_only_the_doi_in_a_protocol_relative_address() {
-    let (_, sent, _) =
-        checked_online("Fen, R. (2025). Invented beacon study. //press.example/10.5555/beacon?token=quiet#memo");
-    assert_eq!(sent, ["/10.5555/beacon", "/works/10.5555/beacon"]);
+    for link in [
+        "//press.example/10.5555/beacon?token=quiet#memo",
+        "[paper](//press.example/10.5555/beacon?token=quiet)",
+        r#"href="//press.example/10.5555/beacon?token=quiet""#,
+        "URL:press.example/10.5555/beacon?token=quiet",
+    ] {
+        let (_, sent, _) = checked_online(&format!("Fen, R. (2025). Invented beacon study. {link}"));
+        assert_eq!(sent, ["/10.5555/beacon", "/works/10.5555/beacon"], "{link}");
+    }
 }
 
 #[test]
@@ -3768,6 +3774,10 @@ fn a_pasted_publication_keeps_labels_and_abbreviations() {
     let short = "Fen, R. (2025). Invented range. Invented Signals, vol. 3, no. 2, pp. 345-58. doi:10.5555/range";
     let result = dispatch(&engine, Method::Lookup, json!({"identifier": short}));
     assert_eq!(result["record"]["DOI"], "10.5555/range");
+    let first = short.replace("pp. 345-58", "p. 345");
+    let result = dispatch(&engine, Method::Lookup, json!({"identifier": first}));
+    assert!(result["record"].is_null());
+    assert_eq!(result["choices"][0]["record"]["DOI"], "10.5555/range");
     let lookup = |details: &str| {
         let text = format!("Fen, R. (2025). Invented beacon study. {details}. doi:10.5555/beacon");
         engine.dispatch(Method::Lookup, &json!({"identifier":text}), &Cancellation::default())
@@ -3785,6 +3795,9 @@ fn a_pasted_publication_keeps_labels_and_abbreviations() {
     }
     for unclear in [
         "Inv. Signals, 3, 1-9",
+        "The Invented Signals, 3, 1-9",
+        "Invented Signals, vol. 4, 3, 1–9",
+        "Invented Signals 3 (2025) 1–9",
         "Invented Signals, 3(2–3), 14-19",
         "Invented Signals 3:14-19",
         "In A. Vale (Ed.), Invented Handbook (pp. 1-9)",
@@ -3793,6 +3806,59 @@ fn a_pasted_publication_keeps_labels_and_abbreviations() {
         assert!(data["record"].is_null(), "{unclear}");
         assert_eq!(data["choices"][0]["record"]["DOI"], "10.5555/beacon");
     }
+}
+
+#[test]
+fn verification_does_not_confirm_an_earlier_draft_by_its_work_doi() {
+    use crate::service::verification::VerificationStatus;
+    let text = "Fen, R. (2026). The invented beacon trial. doi:10.48550/arxiv.2601.00001 arXiv:2601.00001v3";
+    let (rows, sent, _) = checked_online(text);
+    assert_eq!(sent, ["/api/query?id_list=2601.00001v3"]);
+    assert_ne!(rows[0].status, VerificationStatus::FoundOnline);
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), false);
+    let path = folder.path().join("draft.bib");
+    std::fs::write(
+        &path,
+        "@article{first,title={The invented beacon trial},doi={10.48550/arxiv.2601.00001},number={arXiv:2601.00001v1}}",
+    )
+    .unwrap();
+    let cancel = Cancellation::default();
+    engine.open_file(&path, &cancel).unwrap();
+    let request = crate::VerifyRequest {
+        text: text.into(),
+        online: false,
+        search: false,
+        related: None,
+    };
+    let row = &engine.verify(&request, &cancel).unwrap().value.citations[0];
+    assert_ne!(row.status, VerificationStatus::FoundInLibrary);
+    assert!(row.key.is_none());
+    let path = folder.path().join("preprints.bib");
+    std::fs::write(
+        &path,
+        "@misc{third,title={The invented beacon trial},eprint={2601.00001v3},archivePrefix={arXiv}}",
+    )
+    .unwrap();
+    engine.open_file(&path, &cancel).unwrap();
+    let row = &engine.verify(&request, &cancel).unwrap().value.citations[0];
+    assert_eq!(row.status, VerificationStatus::FoundInLibrary);
+    assert_eq!(row.key.as_deref(), Some("third"));
+}
+
+#[test]
+fn a_pasted_journal_doi_is_not_replaced_by_a_versioned_preprint() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let text = "Fen, R. (2025). Invented beacon study. doi:10.5555/beacon arXiv:2601.00001v3";
+    assert_eq!(lookup_input::leaves(text).unwrap().0, "10.5555/beacon");
+    let result = dispatch(&engine, Method::Lookup, json!({"identifier":text}));
+    assert_eq!(result["record"]["DOI"], "10.5555/beacon");
+    let sent = server.requests.lock().unwrap();
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].line.starts_with("GET /10.5555/beacon "));
 }
 
 #[test]
@@ -3923,6 +3989,72 @@ fn chosen_pdf_must_have_the_title_of_a_printed_identifier() {
             .iter()
             .all(|r| !r.line.contains("quiet"))
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn pdf_versions_exclude_the_only_held_draft_even_when_printed() {
+    use ibis_sources::pdf;
+    use std::os::unix::fs::PermissionsExt;
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let home = folder.path().canonicalize().unwrap();
+    let program = home.join("invented-ibis");
+    let engine = server
+        .engine(&home, true)
+        .with_pdf_reader(pdf::PdfReader::new(program.clone()));
+    let path = home.join("invented.pdf");
+    std::fs::write(&path, b"%PDF-1.7\ninvented\n").unwrap();
+    let bib = home.join("draft.bib");
+    std::fs::write(
+        &bib,
+        "@article{first,title={Invented preprint},doi={10.48550/arxiv.9999.12345},number={arXiv:9999.12345v1}}",
+    )
+    .unwrap();
+    let cancel = Cancellation::default();
+    engine.open_file(&bib, &cancel).unwrap();
+    for (stated, title) in [
+        (true, "Invented preprint"),
+        (false, "Invented preprint"),
+        (false, "Other paper"),
+    ] {
+        let number = "arXiv:9999.12345v2";
+        let mut said = pdf::Said {
+            pages: 1,
+            info: pdf::Stated {
+                title: Some(title.into()),
+                ..Default::default()
+            },
+            xmp: Default::default(),
+            text: Vec::new(),
+        };
+        if stated {
+            said.info.identifiers.push(number.into());
+        } else {
+            said.text.push(number.into());
+        }
+        let details = pdf::checked_details(said.clone()).unwrap();
+        let paper = crate::service::reading::Said::new(Some(&details));
+        assert!(
+            engine
+                .pdf_owners(&path, || None, Some(&paper), &cancel)
+                .unwrap()
+                .all
+                .is_empty()
+        );
+        let answer = serde_json::to_string(&pdf::Answer::Details(Box::new(said))).unwrap();
+        std::fs::write(&program, format!("#!/bin/sh\ncat >/dev/null\necho '{answer}'\n")).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let result = dispatch(&engine, Method::Lookup, json!({"pdf":path}));
+        assert_eq!(result["record"]["title"], title);
+        assert_eq!(
+            result["record"]["number"].as_str(),
+            (title == "Invented preprint").then_some(number)
+        );
+        let sent = std::mem::take(&mut *server.requests.lock().unwrap());
+        assert_eq!(sent.len(), 1);
+        assert!(sent[0].line.starts_with("GET /api/query?id_list=9999.12345v2 "));
+    }
 }
 
 #[test]

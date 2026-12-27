@@ -63,10 +63,7 @@ impl Description {
             // A document is what a source calls anything it has no name for.
             kind: Some(text("type")).filter(|kind| kind != "document").unwrap_or_default(),
             language: language(&text("language")),
-            container: words(&text("container-title"))
-                .into_iter()
-                .filter(|word| !SMALL.contains(&word.as_str()))
-                .collect(),
+            container: container_words(&text("container-title")),
             pages: pages(&page),
             first_page: pages(page.split(['-', '–', '—', ',']).next().unwrap_or_default()).concat(),
             parts: PARTS.map(|field| words(&text(field)).iter().map(|word| unpadded(word)).collect()),
@@ -267,7 +264,19 @@ fn differ<T: PartialEq>(one: &[T], other: &[T]) -> bool {
 }
 
 /// Container titles can shorten words, as in `Natl` for `National`.
-pub fn same_container(one: &[String], other: &[String]) -> bool {
+pub fn abbreviated_container(one: &str, other: &str) -> bool {
+    let (one, other) = (container_words(one), container_words(other));
+    !one.is_empty() && same_container(&one, &other)
+}
+
+fn container_words(title: &str) -> Vec<String> {
+    words(title)
+        .into_iter()
+        .filter(|word| !SMALL.contains(&word.as_str()))
+        .collect()
+}
+
+fn same_container(one: &[String], other: &[String]) -> bool {
     one.len() == other.len() && one.iter().zip(other).all(|(a, b)| shortens(a, b))
 }
 
@@ -399,6 +408,21 @@ mod tests {
             }
         }
         Description::of(&csl.as_object().unwrap().clone().into())
+    }
+
+    #[test]
+    fn abbreviated_journals_can_omit_connecting_words() {
+        for (short, full) in [
+            ("J. Biol. Chem.", "Journal of Biological Chemistry"),
+            (
+                "Proc. Natl. Acad. Sci.",
+                "Proceedings of the National Academy of Sciences",
+            ),
+            ("Lancet", "The Lancet"),
+        ] {
+            assert!(abbreviated_container(short, full));
+        }
+        assert!(!abbreviated_container("Other Journal", "Invented Signals"));
     }
 
     #[test]

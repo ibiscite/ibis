@@ -831,7 +831,8 @@ impl Read<'_> {
         }
         let typed = details.container.is_some();
         let arxiv = |id| format!("arXiv:{id}");
-        let stated = details.doi.or(details.arxiv.map(arxiv));
+        let stated =
+            online::pdf_identifier(&details).map(|id| if id.kind == "arxiv" { arxiv(id.value) } else { id.value });
         let printed: Vec<_> = [details.page_doi, details.page_arxiv.map(arxiv)]
             .into_iter()
             .flatten()
@@ -863,7 +864,7 @@ impl Read<'_> {
                 let record = self.lookup(&id, send);
                 self.look_up |= record.is_none();
                 if let Some(Ok(record)) = record
-                    && this.matches(&Identity::of(&record))
+                    && this.possible_pdf_owner(&Identity::of(&record), None)
                 {
                     fields.insert(place(&id).into(), json!(id));
                     found = Some(record);

@@ -12,7 +12,7 @@
 
 use super::{MAX_PAGES, Refusal};
 use ibis_core::contract::Fingerprint;
-use ibis_core::identifier::{arxiv_ids_in, parse_query};
+use ibis_core::identifier::{arxiv_ids_in, parse_asked};
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
@@ -167,6 +167,13 @@ pub fn checked_details(said: Said) -> Result<PdfDetails, Refusal> {
         (Some(first), _) if short(&first) => Some(first),
         _ => None,
     };
+    let printed = page_arxiv(&said);
+    // The unversioned DOI is not a fallback for a specific draft on the same page.
+    let printed_doi = page_doi(&said).filter(|doi| {
+        printed
+            .as_ref()
+            .is_none_or(|number| !ibis_core::identifier::version_of_doi(number, doi))
+    });
     Ok(PdfDetails {
         revision,
         pages: said.pages,
@@ -179,9 +186,9 @@ pub fn checked_details(said: Said) -> Result<PdfDetails, Refusal> {
         page,
         issued: first(|b| &b.date).as_deref().and_then(date),
         doi: named_doi(&said),
-        page_doi: page_doi(&said),
+        page_doi: printed_doi,
         arxiv: named_arxiv(&said),
-        page_arxiv: page_arxiv(&said),
+        page_arxiv: printed,
     })
 }
 
@@ -351,7 +358,7 @@ fn named_arxiv(said: &Said) -> Option<String> {
         .identifiers
         .iter()
         .chain(&said.info.identifiers)
-        .filter_map(|value| parse_query(value))
+        .filter_map(|value| parse_asked(value))
         .find(|id| id.kind == "arxiv")
         .map(|id| id.value)
 }
