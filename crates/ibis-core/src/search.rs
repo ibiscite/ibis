@@ -25,7 +25,7 @@ mod readings;
 mod snapshot;
 pub use content::{ClosestPassage, HighlightPages, PassageQuery, SearchContent, TextAccess};
 use content::{Mark, Marks};
-pub use passage::{Passage, PassageFit, PassagePlace, PassageSearch, Said};
+pub use passage::{Passage, PassageFit, PassagePlace, PassageSearch, Said, pdf_key};
 pub use query::year_letter;
 use query::{ParsedQuery, Sort, TextTerm, Years};
 use snapshot::Entry;
@@ -2317,9 +2317,34 @@ mod tests {
         for (word, key) in [("tide", "first"), ("gannets", "last")] {
             let at = words.folded().find(word).unwrap();
             assert_eq!(doc.source(at).as_ref(), key);
-            let excerpt = words.around(at);
-            assert!(excerpt.contains("Écume") && excerpt.contains("Gannets"));
+            let (excerpt, source) = words.around(at);
+            assert_eq!(source.unwrap().0.as_ref(), key);
+            assert!(excerpt.to_lowercase().contains(word));
             assert!(!excerpt.to_lowercase().contains("hidden"));
+        }
+    }
+
+    #[test]
+    fn an_exact_passage_needs_one_pdf_page_and_keeps_its_source() {
+        let paper = reference("coast", "Invented coast", "Vale", 2026);
+        let id = paper.id.clone();
+        let index = build_index(vec![paper]);
+        for continuous in [false, true] {
+            let mut content = SearchContent::default();
+            let pages = ["Amber", "", "Nesting gulls shelter from winter storms."];
+            let text = pages.join("\u{c}");
+            content.add_other_attachment(id.clone(), "notes", "Nesting gulls shelter from winter storms.");
+            content.add_pdf(id.clone(), "first", &["Shale"], Some(1), None);
+            content.add_pdf(id.clone(), "second", &pages, Some(1), continuous.then_some(&text));
+            let find = |query| index.passage(query, &id, &content, &|| false);
+            let passage = find("nesting gulls shelter from winter storms").unwrap();
+            assert_eq!(passage.source, Some((pdf_key(&id, "second"), Some(3))));
+            for split in ["shale amber", "amber nesting"] {
+                assert!(find(split).is_none());
+                let parsed = ParsedQuery::parse(split, &|| false).unwrap();
+                let fields = [MatchField::Attachment];
+                assert!(index.said(&parsed, [(&id, &fields[..])], Some(&content), &|| false)[0].is_none());
+            }
         }
     }
 

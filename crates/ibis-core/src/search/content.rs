@@ -85,7 +85,12 @@ pub(super) struct Text {
     read: String,
     /// Where each piece begins in both.
     pieces: Vec<(usize, usize)>,
+    /// Ends in the readable text. Even unnumbered pages and non-PDF files
+    /// separate excerpts. Ordinary search still sees the continuous text.
+    sections: Vec<(usize, Option<PdfSource>)>,
 }
+
+pub(super) type PdfSource = (Arc<str>, Option<u32>);
 
 impl Text {
     /// Add one text, apart from those before it, as far as there is room for its folded words. The
@@ -97,10 +102,17 @@ impl Text {
         while !rest.is_empty() {
             let from = fit(rest, PIECE.min(rest.len())).len();
             let divides = |c: char| c.is_whitespace() || matches!(c, '。' | '、' | '，');
-            let end = rest[from..]
-                .char_indices()
-                .find(|(_, c)| divides(*c))
-                .map_or(rest.len(), |(at, c)| from + at + c.len_utf8());
+            // A Zotero page break starts a new excerpt piece but leaves the
+            // same single space between words in the ordinary search.
+            let end = rest[..from].find('\u{c}').map_or_else(
+                || {
+                    rest[from..]
+                        .char_indices()
+                        .find(|(_, c)| divides(*c))
+                        .map_or(rest.len(), |(at, c)| from + at + c.len_utf8())
+                },
+                |at| at + 1,
+            );
             let (piece, after) = rest.split_at(end);
             rest = after;
             let folded = normalize(piece);
@@ -129,7 +141,7 @@ impl Text {
     }
 
     /// The text around the piece that has the folded word at `at`, as it reads.
-    pub fn around(&self, at: usize) -> &str {
+    pub fn around(&self, at: usize) -> (&str, Option<&PdfSource>) {
         let piece = self
             .pieces
             .partition_point(|(folded, _)| *folded <= at)
@@ -137,7 +149,12 @@ impl Text {
         let start = |piece: usize| self.pieces.get(piece).map_or(self.read.len(), |(_, read)| *read);
         let from = fit(&self.read, start(piece).saturating_sub(AROUND)).len();
         let to = fit(&self.read, (start(piece + 1) + AROUND).min(self.read.len())).len();
-        &self.read[from..to]
+        let section = self.sections.partition_point(|(end, _)| *end <= start(piece));
+        let Some((end, source)) = self.sections.get(section) else {
+            return (&self.read[from..to], None);
+        };
+        let begin = if section == 0 { 0 } else { self.sections[section - 1].0 };
+        (&self.read[from.max(begin)..to.min(*end)], source.as_ref())
     }
 
     pub fn folded(&self) -> &str {
@@ -297,6 +314,7 @@ impl TextAccess<'_> {
 enum Input {
     Note,
     Attachment(Arc<str>),
+    Pdf(Arc<str>, Option<u32>),
 }
 
 impl SearchContent {
@@ -328,13 +346,14 @@ impl SearchContent {
     ) -> bool {
         let attachment: Arc<str> = attachment.into();
         let mut complete =
-            continuous.is_none_or(|text| self.add(parent.clone(), Input::Attachment(attachment.clone()), text));
+            continuous.is_none_or(|text| self.add(parent.clone(), Input::Pdf(attachment.clone(), first), text));
         let before = self.printed_bytes;
         let mut joined = Vec::with_capacity(pages.len());
         for (&page, body) in pages.iter().zip(passage_bodies(pages)) {
             let ordinary = continuous.is_none().then(|| super::PageWords::new(page).text);
             if let Some(text) = &ordinary {
-                complete &= self.add(parent.clone(), Input::Attachment(attachment.clone()), text);
+                let number = first.map(|n| n + joined.len() as u32);
+                complete &= self.add(parent.clone(), Input::Pdf(attachment.clone(), number), text);
             }
             if body.is_empty() || self.printed_bytes + body.len() > MAX_BYTES * 2 {
                 // Keep physical page numbers even when a page does not fit.
@@ -417,6 +436,14 @@ impl SearchContent {
                 }
                 true
             });
+            words.sections.retain_mut(|(end, _)| {
+                if *end > read.end {
+                    *end -= read.len();
+                    true
+                } else {
+                    *end <= read.start
+                }
+            });
             removed.0 += folded.len();
             removed.1 += read.len();
             words.folded.drain(folded);
@@ -471,9 +498,21 @@ impl SearchContent {
         } else {
             &mut document.attachments
         };
+        let before = words.read.len();
         let (bytes, complete) = words.add(fit(text, max), room + 2);
         self.bytes += bytes;
-        if let Input::Attachment(key) = input {
+        if let Input::Pdf(key, first) = &input {
+            let mut end = before;
+            for (n, page) in words.read[before..].split_inclusive('\u{c}').enumerate() {
+                end += page.len();
+                words
+                    .sections
+                    .push((end, Some((key.clone(), first.map(|p| p + n as u32)))));
+            }
+        } else if matches!(input, Input::Attachment(_)) && words.read.len() > before {
+            words.sections.push((words.read.len(), None));
+        }
+        if let Input::Attachment(key) | Input::Pdf(key, _) = input {
             let folded = words.folded.len();
             let read = words.read.len();
             match document.sources.last_mut() {

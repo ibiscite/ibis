@@ -160,6 +160,25 @@ struct IssuedAnchor {
     similar: bool,
 }
 
+impl PreviewTarget {
+    /// Both kinds of passage select a PDF. Only the picker's late suggestions
+    /// require the reader to confirm a page before citing it.
+    fn locate_passage(
+        &mut self,
+        suggested: Option<Passage>,
+        exact: impl FnOnce() -> Option<Passage>,
+    ) -> (Option<Passage>, bool) {
+        let similar = suggested.is_some();
+        let passage = suggested.or_else(exact);
+        if let Self::Item { attachment, .. } = self
+            && let Some((id, _)) = passage.as_ref().and_then(|p| p.source.as_ref())
+        {
+            *attachment = Some(id.clone());
+        }
+        (passage, similar)
+    }
+}
+
 impl IssuedAnchor {
     fn handoff(
         &self,
@@ -671,19 +690,13 @@ impl Shell {
             (None, Some(_)) => return Err(ErrorCode::BadInput.into()),
             (None, None) => (open.printed, None, open.words, None),
         };
-        let passage = match (&item, words) {
-            (Some(ItemSelector::Id(id)), Some(words)) => cx
-                .picker
-                .as_ref()
-                .and_then(|picker| picker.shown_passage(id, &words))
-                .or_else(|| cx.engine.passage(&words, id)),
-            _ => None,
+        let (passage, similar) = match (&item, words) {
+            (Some(ItemSelector::Id(id)), Some(words)) => {
+                let shown = cx.picker.as_ref().and_then(|picker| picker.shown_passage(id, &words));
+                target.locate_passage(shown, || cx.engine.passage(&words, id))
+            }
+            _ => (None, false),
         };
-        if let PreviewTarget::Item { attachment, .. } = &mut target
-            && let Some((id, _)) = passage.as_ref().and_then(|p| p.source.as_ref())
-        {
-            *attachment = Some(id.clone());
-        }
         let known = match &item {
             Some(ItemSelector::Id(id)) => Some(cx.engine.snapshot()?.get(id).is_some()),
             _ => None,
@@ -696,8 +709,7 @@ impl Shell {
         // A reference can have been added since that library was read.
         let added_since = cx.loaded && known == Some(false) && open.peek.is_none() && open.library_file.is_none();
         let mut view = View {
-            similar: passage.as_ref().is_some_and(|p| p.source.is_some())
-                || handoff.as_ref().is_some_and(|peek| peek.similar),
+            similar: similar || handoff.as_ref().is_some_and(|peek| peek.similar),
             ..View::default()
         };
         if item.is_none() {
@@ -3483,31 +3495,65 @@ mod tests {
             attachment,
         };
         let (main, _, _) = engine.preview_snapshot(target(None), &cancel).unwrap();
-        let (source, revision, _) = engine
-            .preview_snapshot(target(Some(main.attachments[1].id.clone())), &cancel)
-            .unwrap();
-        let item = source.reference.unwrap();
-        let issued = IssuedAnchor {
-            item: item.clone(),
-            picker: 8,
-            attachment: source.selected,
-            anchor: PreviewAnchor {
-                revision,
-                place: PreviewPlace { page: 1, y: 0 },
-                hit: None,
-                quote: None,
-            },
-            sought: None,
-            similar: true,
-        };
-        let mut reader = PreviewTarget::Item {
-            item: ItemSelector::Id(item),
-            attachment: None,
-        };
-        issued.handoff(&mut reader, 8, &issued.anchor).unwrap();
-        let (opened, revision, _) = engine.preview_snapshot(reader, &cancel).unwrap();
-        assert_eq!(opened.identity, source.identity);
-        assert_eq!(revision, issued.anchor.revision);
+        let item = main.reference.unwrap();
+        let index = ibis_core::search::SnapshotIndex::new(engine.snapshot().unwrap());
+        let mut content = ibis_core::search::SearchContent::default();
+        let sentence = "Nesting gulls shelter from winter storms.";
+        for (name, pages) in [
+            ("main.pdf", &["Gulls nest here."][..]),
+            ("other.pdf", &["Title", "Preface", sentence][..]),
+        ] {
+            let path = main.path.with_file_name(name);
+            let key = Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes());
+            content.add_pdf(item.clone(), key.as_str(), pages, Some(1), None);
+        }
+        for approximate in [false, true] {
+            let mut peek = PreviewTarget::Item {
+                item: ItemSelector::Id(item.clone()),
+                attachment: None,
+            };
+            let suggested = approximate.then(|| {
+                let mut passage = Passage::sentence(sentence).unwrap();
+                passage.source = Some((main.attachments[1].id.clone(), Some(3)));
+                passage
+            });
+            let (passage, similar) =
+                peek.locate_passage(suggested, || index.passage(sentence, &item, &content, &|| false));
+            assert_eq!(similar, approximate);
+            let passage = passage.unwrap();
+            assert_eq!(passage.source, Some((main.attachments[1].id.clone(), Some(3))));
+            let (source, revision, _) = engine.preview_snapshot(peek, &cancel).unwrap();
+            assert_eq!(source.identity, main.attachments[1].id);
+            let text = PageText {
+                text: sentence.into(),
+                chars: vec![],
+                runs: vec![],
+            };
+            let hit = passage_hit(passage.source.as_ref().unwrap().1.unwrap(), &text, &passage).unwrap();
+            let issued = IssuedAnchor {
+                item: item.clone(),
+                picker: 8,
+                attachment: source.selected,
+                anchor: PreviewAnchor {
+                    revision,
+                    place: hit.place,
+                    hit: Some(hit),
+                    quote: None,
+                },
+                sought: None,
+                similar,
+            };
+            let mut reader = PreviewTarget::Item {
+                item: ItemSelector::Id(item.clone()),
+                attachment: None,
+            };
+            let expanded = issued.handoff(&mut reader, 8, &issued.anchor).unwrap();
+            assert_eq!(expanded.similar, approximate);
+            assert_eq!(expanded.anchor.hit.unwrap().place.page, 3);
+            let (opened, revision, _) = engine.preview_snapshot(reader, &cancel).unwrap();
+            assert_eq!(opened.identity, source.identity);
+            assert_eq!(revision, issued.anchor.revision);
+        }
     }
 
     #[test]
