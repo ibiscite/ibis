@@ -360,7 +360,7 @@ impl Copies {
         file: &super::Target,
         before: &str,
         after: &str,
-        batch: bool,
+        adding: super::bib::Adding<'_>,
         cancel: &crate::Cancellation,
     ) -> Result<Fingerprint, WriteError> {
         let mut staged = Vec::new();
@@ -374,6 +374,7 @@ impl Copies {
         }
 
         // A single addition already holds the lock and has a proposal on disk.
+        let batch = matches!(adding, super::bib::Adding::Batch(_));
         let _lock = batch.then(|| store.lock()).transpose()?;
         super::bib::check_write(file, before, cancel)?;
         let note = if batch && !expected.is_empty() {
@@ -398,8 +399,10 @@ impl Copies {
             }
             Ok(())
         };
-        let result = save(&file.path, staged, || {
-            super::bib::replace_while(store, file, before, after, check, cancel)
+        let result = adding.publish(store, file, before, after, || {
+            save(&file.path, staged, || {
+                super::bib::replace_while(store, file, before, after, check, cancel)
+            })
         });
         if let Some(note) = note {
             let _ = std::fs::remove_file(note);

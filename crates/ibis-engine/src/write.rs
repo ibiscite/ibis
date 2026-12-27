@@ -1002,7 +1002,7 @@ impl Engine {
                         before, after, pdfs, ..
                     },
                 ) => {
-                    pdfs.save(store, file, &before, &after, false, cancel)?;
+                    pdfs.save(store, file, &before, &after, bib::Adding::One(proposal), cancel)?;
                     Ok(None)
                 }
                 (Destination::Zotero { route, zotero, .. }, Plan::Zotero { plan, .. }) => {

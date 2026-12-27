@@ -71,6 +71,7 @@ class Desk:
                             "IBIS_TEST_PROFILE": "1"}
         settings = self.home / "profile" / smoke.NATIVE_MAC_IDENTIFIER / "settings.json"
         settings.parent.mkdir(parents=True)
+        (self.home / "profile/.ibis-test-profile").touch(exist_ok=False)
         chosen = json.loads(smoke.journey_settings(SHORTCUT, self.bib))
         if source == "zotero":
             chosen["library"] = {"zotero": "user"}

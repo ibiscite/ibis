@@ -21,8 +21,9 @@ const fn is_name(value: Option<&str>) -> bool {
 }
 
 /// What a test build says instead of touching the person's own Ibis.
-pub const REFUSED: &str = "This is a test build of Ibis, so it does not open your own library. \
-    Name a test profile with IBIS_CONFIG_DIR=/full/path, or set IBIS_OWN_LIBRARY=1 to use your own.";
+pub const REFUSED: &str = "This test build cannot use that profile. \
+    Set IBIS_CONFIG_DIR to a new folder containing only an empty .ibis-test-profile file, \
+    or set IBIS_OWN_LIBRARY=1 to use your own library.";
 
 /// Whether this build may touch the person's own Ibis: an official one, or one
 /// whose builder asked for it with exactly `IBIS_OWN_LIBRARY=1`.

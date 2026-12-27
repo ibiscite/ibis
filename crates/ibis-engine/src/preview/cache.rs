@@ -1,6 +1,7 @@
 //! A cache entry owns its private file. A decoder's lease pins that entry
 //! through eviction, closing the view and even dropping the session.
 use super::*;
+use ibis_os::atomic_file::FileLock;
 use std::{
     collections::VecDeque,
     fs,
@@ -17,7 +18,7 @@ const PREFIX: &str = "ibis-tiles-";
 // Keep the lock alive through the last decoder lease, even after the pool
 // goes away. A process exit releases it without relying on Rust destructors.
 struct Directory {
-    _owner: fs::File,
+    _owner: FileLock,
     temp: TempDir,
 }
 
@@ -31,7 +32,7 @@ fn retire_abandoned(root: &Path) -> std::io::Result<()> {
         let marker = entry.path().join("owner");
         if fs::symlink_metadata(&marker).is_ok_and(|meta| meta.is_file())
             && let Ok(owner) = fs::File::open(marker)
-            && owner.try_lock().is_ok()
+            && let Ok(_owner) = FileLock::acquire(owner, std::time::Duration::ZERO)
         {
             let _ = fs::remove_dir_all(entry.path());
         }
@@ -111,9 +112,9 @@ impl Cache {
         };
         // Acquire the lock before publishing the marker. Other pools skip
         // a new directory until this succeeds.
-        let marker = tempfile::NamedTempFile::new_in(temp.path())?;
-        marker.as_file().try_lock().map_err(std::io::Error::from)?;
-        let owner = marker.persist_noclobber(temp.path().join("owner"))?;
+        let (file, marker) = tempfile::NamedTempFile::new_in(temp.path())?.into_parts();
+        let owner = FileLock::acquire(file, std::time::Duration::ZERO)?;
+        marker.persist_noclobber(temp.path().join("owner"))?;
         Ok(Self {
             dir: Arc::new(Directory { _owner: owner, temp }),
             entries: VecDeque::new(),

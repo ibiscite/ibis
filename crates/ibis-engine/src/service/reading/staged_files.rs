@@ -6,7 +6,7 @@ use crate::{
     preview::{PreviewSource, PreviewTarget},
 };
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint};
-use ibis_os::atomic_file::{create_private, lock_within, open_private};
+use ibis_os::atomic_file::{FileLock, create_private, open_private};
 use std::{
     fs,
     io::{self, Write},
@@ -71,7 +71,7 @@ fn stage(
 ) -> io::Result<(tempfile::TempDir, PathBuf)> {
     ibis_os::paths::private_folder(root)?;
     let lock = open_private(&root.join("shares.lock"))?;
-    lock_within(&lock, Duration::from_millis(100))?;
+    let _lock = FileLock::acquire(lock, Duration::from_millis(100))?;
     let mut count = 0;
     for entry in fs::read_dir(root)? {
         let entry = entry?;

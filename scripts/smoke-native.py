@@ -656,6 +656,7 @@ def journey_main(args):
         profile = folder / "profile"
         settings = profile / NATIVE_MAC_IDENTIFIER / "settings.json"
         settings.parent.mkdir(parents=True)
+        (profile / ".ibis-test-profile").touch(exist_ok=False)
         settings.write_bytes(journey_settings(args.shortcut, library))
         native = MacOS(folder)
         editor, terminal = native.name, native.terminal
