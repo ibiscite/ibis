@@ -619,6 +619,9 @@ fn a_reload_keeps_a_typed_page_off_other_papers() {
             assert!(state.screen.shown_preview.is_none(), "{title}");
         }
 
+        let reloaded = picker.open(true).1.state;
+        assert!(reloaded.screen.preview.is_none());
+        assert!(picker.act(press(&reloaded, None)).deliver.is_none());
         let partial = type_in(&mut picker, "lanterns, p.");
         assert!(partial.screen.preview.is_none());
         let changed = type_in(&mut picker, "lanterns, p. 24");
@@ -701,6 +704,12 @@ fn a_reload_checks_pages_before_a_semicolon_too() {
     assert!(ready.screen.preview.is_none());
     assert!(!ready.status.is_empty());
     assert!(picker.act(press(&ready, None)).deliver.is_none());
+    for query in ["lanterns, p.;", "lanterns, p. 24;"] {
+        let edited = type_in(&mut picker, query);
+        assert!(edited.citation.is_empty());
+        assert!(edited.screen.preview.is_none());
+        assert!(picker.act(press(&edited, None)).deliver.is_none());
+    }
 }
 
 #[test]

@@ -104,6 +104,19 @@ pub(super) struct Typed {
     detailed_row: Option<(ItemRef, Fingerprint)>,
 }
 
+/// Compare the words independently of the library: it may no longer hold
+/// the original paper. A partly typed page still belongs to that paper.
+fn detail_words(text: &str, labels: &[(String, LocatorTerm)]) -> String {
+    let text = text.trim();
+    let text = text
+        .rsplit_once(',')
+        .filter(|(_, tail)| ibis_core::locator::settled(tail) == Some(""))
+        .map_or(text, |(head, _)| head.trim_end());
+    ibis_core::shorthand::read_with_labels_from(text, labels, 0, true)
+        .or_else(|| ibis_core::shorthand::read_media(text))
+        .map_or_else(|| text.to_owned(), |read| read.search)
+}
+
 impl Typed {
     fn exclude(&mut self, item: &ItemRef) {
         self.detailed_row = None;
@@ -2142,15 +2155,7 @@ impl PickerSession {
         if self.palette_input().is_some() {
             return Ok(());
         }
-        let previous = self.typed.last().and_then(|typing| typing.detailed_row.clone());
-        let count = self.typed.len();
         self.follow_query();
-        // A page can be partway through an edit when the library reloads.
-        // Keep its paper until the search words themselves change.
-        let editing = previous.is_some() && count == self.typed.len();
-        if editing && let Some(last) = self.typed.last_mut() {
-            last.detailed_row = previous;
-        }
         if !self.opening.searchable() && !self.practice && !self.online.has_lookup() {
             self.clear_commands();
             self.found = None;
@@ -2159,12 +2164,6 @@ impl PickerSession {
             return Ok(());
         }
         let found = self.find(engine)?;
-        if editing
-            && self.searched.as_ref() != Some(&found.words)
-            && let Some(last) = self.typed.last_mut()
-        {
-            last.detailed_row = None;
-        }
         self.install_search(engine, found);
         Ok(())
     }
@@ -2406,16 +2405,46 @@ impl PickerSession {
         let end = before.iter().rev().zip(texts.iter().rev()).take(left);
         let end = end.take_while(|(typed, text)| typed.text == **text).count();
         let after = before.split_off(count - end);
-        let mut edited = before.split_off(start);
+        let edited = before.split_off(start);
         self.typed = before;
+        let labels = edited
+            .iter()
+            .any(|typing| typing.detailed_row.is_some())
+            .then(|| super::locator_labels(self.language));
+        // Match every edited piece, including a finished reference before
+        // a semicolon. A reload alone must never discard its binding.
+        let mut old = edited
+            .into_iter()
+            .map(|typing| {
+                let words = typing
+                    .detailed_row
+                    .as_ref()
+                    .and(labels.as_deref())
+                    .map(|labels| detail_words(&typing.text, labels));
+                (typing, words)
+            })
+            .collect::<Vec<_>>();
         for text in &texts[start..texts.len() - end] {
+            let words = labels.as_deref().map(|labels| detail_words(text, labels));
             let holds = |picked: &Picked| text.contains(&picked.words);
-            let from = edited.iter().position(|typed| typed.picked.as_ref().is_some_and(holds));
-            self.typed.push(Typed {
+            let from = old
+                .iter()
+                .position(|(_, previous)| previous.is_some() && *previous == words)
+                .or_else(|| {
+                    old.iter()
+                        .position(|(typing, _)| typing.picked.as_ref().is_some_and(holds))
+                });
+            let mut next = Typed {
                 text: (*text).to_owned(),
-                picked: from.and_then(|from| edited.drain(..=from).next_back()?.picked),
                 ..Typed::default()
-            });
+            };
+            if let Some((typing, previous)) = from.and_then(|from| old.drain(..=from).next_back()) {
+                if previous == words {
+                    next.detailed_row = typing.detailed_row;
+                }
+                next.picked = typing.picked.filter(holds);
+            }
+            self.typed.push(next);
         }
         self.typed.extend(after);
         if end == 0 && count > 0 && count != texts.len() {

@@ -1290,6 +1290,22 @@ fn held_twice(result: &crate::service::SearchResult, language: Language) -> Opti
     Some(crate::catalogue::say(language, "home-twice", &[("title", &title)]))
 }
 
+fn locator_labels(language: Language) -> Vec<(String, LocatorTerm)> {
+    if language == Language::English {
+        Vec::new()
+    } else {
+        LocatorTerm::ALL
+            .into_iter()
+            .map(|term| {
+                (
+                    crate::catalogue::say(language, &catalogue::id("locator", term), &[]),
+                    term,
+                )
+            })
+            .collect()
+    }
+}
+
 /// One search as typed: `;` separates references, and each reads its own
 /// signal and locator (`see vale 417; okafor`). Only the last is listed.
 pub(crate) fn search(
@@ -1317,19 +1333,7 @@ pub(crate) fn search(
     let query = pieces.pop().unwrap_or_default();
     let mut segments = Vec::new();
     let mut status = Vec::new();
-    let labels: Vec<_> = if language == Language::English {
-        Vec::new()
-    } else {
-        LocatorTerm::ALL
-            .into_iter()
-            .map(|term| {
-                (
-                    crate::catalogue::say(language, &catalogue::id("locator", term), &[]),
-                    term,
-                )
-            })
-            .collect()
-    };
+    let labels = locator_labels(language);
     let search = |query: &str, sort, only| {
         engine.search_with_sort(
             &crate::request::SearchRequest {
