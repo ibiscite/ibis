@@ -169,7 +169,12 @@ public partial class App : Application
         if (args is ["--check-picker-commands"])
         {
             WinRT.ComWrappersSupport.InitializeComWrappers();
-            Start(_ => new App(false) { checkPickerCommands = true });
+            Start(_ =>
+            {
+                var dispatcher = DispatcherQueue.GetForCurrentThread();
+                SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(dispatcher));
+                new App(false) { CheckingPickerCommands = true };
+            });
             return;
         }
         if (args is ["--check-tray-menu"] or ["--check-updates"])
@@ -276,13 +281,13 @@ public partial class App : Application
     private static extern int MessageBoxW(nint owner, string text, string caption, uint type);
 
 #if DEBUG
-    private bool checkPickerCommands;
+    internal bool CheckingPickerCommands { get; private init; }
 #endif
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
 #if DEBUG
-        if (checkPickerCommands)
+        if (CheckingPickerCommands)
         {
             try
             {
