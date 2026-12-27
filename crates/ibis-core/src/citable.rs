@@ -110,7 +110,10 @@ impl CitableFields {
         let mut export_names = BTreeMap::new();
         let scalar = |value: &mut Value| project(value, false).is_some();
         fields.retain(|name, value| {
-            if !is_variable(name) {
+            if name == "wikidata" {
+                // Check the original identifier before any markup or entity decoding.
+                value.as_str().and_then(crate::identifier::wikidata_qid).is_some()
+            } else if !is_variable(name) {
                 false
             } else if NAMES.contains(&name.as_str()) {
                 let Value::Array(names) = value else { return false };

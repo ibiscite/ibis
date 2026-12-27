@@ -79,9 +79,11 @@ fn wikidata_lookup_cites_the_resolved_item_with_dated_archive_evidence() {
     for identifier in identifiers {
         let preview = lookup(identifier).unwrap().data;
         assert_eq!(preview["record"]["id"], "Q999900001");
+        assert_eq!(preview["record"]["wikidata"], "Q999900001");
         let citation_engine = Engine::from_snapshot(lookup_snapshot(&preview["record"]).unwrap());
         for (name, expected) in [
             ("wikipedia", expected.to_owned()),
+            ("wikipedia-cite-q", "{{Cite Q|Q999900001}}".to_owned()),
             (
                 "wikipedia-ref",
                 format!("<ref name=\"Tide Survey2024\">{expected}</ref>"),

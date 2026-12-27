@@ -40,7 +40,15 @@ writes a CS1 template (`{{cite journal}}`, `{{cite book}}`, `{{cite news}}` and
 the rest) with each author as `|last1=` and `|first1=`; `wikipedia-ref` wraps
 it in a named `<ref>` to reuse with `<ref name="…" />`; and `wikipedia-sfn`
 writes a short footnote such as `{{sfn|García|2021|p=12}}`, with the cited
-page, for articles that keep their full citations in a bibliography. In search, paste a DOI, PMID,
+page, for articles that keep their full citations in a bibliography.
+
+Choose **Wikipedia Cite Q** in the picker or use `--format wikipedia-cite-q`
+to write `{{Cite Q|Q999900001}}` for a reference with a known Wikidata item.
+Wikidata lookups keep the resolved item ID even when the work has its own
+website. In CSL-JSON, supply it as `"wikidata": "Q999900001"`. Cite Q works
+offline and refuses a missing or malformed ID. Use `wikipedia` for those references.
+
+In search, paste a DOI, PMID,
 PMCID, arXiv ID, ISBN, RFC number, US/EP/WO patent number or public URL. Ibis
 finds matching records in the library and prints public links for unmatched
 identifiers without contacting the resolver. JSON includes these in
