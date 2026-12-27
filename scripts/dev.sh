@@ -7,7 +7,7 @@
 #   scripts/dev.sh try      build, open the picker, search, cite and use the Library, on every system
 #   scripts/dev.sh try --built    run the same checks on the app already built (Windows only)
 #   scripts/dev.sh verify [BASE] [--quick] [--dry-run]   check only what changed; --quick leaves out the apps
-#   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|main [COMMIT]|real [--record]|release]
+#   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|main [COMMIT]|real [--record]|release [zotero|quick-copy|lookups]]
 #     Default: Rust format, Clippy and tests. Real asks the real Zotero and the real
 #     lookup services what the tests take from stand-ins; --record writes down what Zotero answers.
 #     CI splits rust into replies and after-replies to upload the Mac replies early.
@@ -154,13 +154,26 @@ if [[ $command == check ]]; then
       exit "$status" ;;
     main) exec bash scripts/check-main.sh "$@" ;;
     real|release)
-      if [[ ${1:-} == --record ]]; then export IBIS_RECORD=1; fi
-      "${PYTHON:-python3}" scripts/tried.py
-      "${PYTHON:-python3}" scripts/zotero.py "${PYTHON:-python3}" scripts/build_turn.py \
-        cargo test --quiet --locked -p ibis-engine --lib what_the_zotero_app_answers
-      if [[ $suite == release ]]; then serial cargo test --quiet --locked -p ibis --test zotero_quick_copy -- --ignored; fi
-      serial cargo build --quiet --locked -p ibis
-      exec "${PYTHON:-python3}" scripts/lookups.py "${CARGO_TARGET_DIR:-target}/debug/ibis" ;;
+      part=all
+      if [[ ${1:-} == --record ]]; then export IBIS_RECORD=1
+      elif [[ $suite == release ]]; then part=${1:-all}; fi
+      case "$part" in
+        all) "${PYTHON:-python3}" scripts/tried.py ;;
+        zotero|quick-copy|lookups) ;;
+        *) echo "Unknown release check: $part" >&2; exit 2 ;;
+      esac
+      if [[ $part == all || $part == zotero ]]; then
+        "${PYTHON:-python3}" scripts/zotero.py "${PYTHON:-python3}" scripts/build_turn.py \
+          cargo test --quiet --locked -p ibis-engine --lib what_the_zotero_app_answers
+      fi
+      if [[ $suite == release && ( $part == all || $part == quick-copy ) ]]; then
+        serial cargo test --quiet --locked -p ibis --test zotero_quick_copy -- --ignored
+      fi
+      if [[ $part == all || $part == lookups ]]; then
+        serial cargo build --quiet --locked -p ibis
+        exec "${PYTHON:-python3}" scripts/lookups.py "${CARGO_TARGET_DIR:-target}/debug/ibis"
+      fi
+      exit 0 ;;
     native) ;;
     *) echo 'Expected rust, replies, after-replies, tests, scripts, native, main, real or release.' >&2; exit 2 ;;
   esac
