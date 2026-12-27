@@ -1007,7 +1007,16 @@ fn search_revocation_stops_the_queue_and_cache_but_not_personal_reading() {
         .with_pdf_reader(reader("agent", "cat >> attempts\nprintf '{}' > settings.json"));
     let personal = engine.clone().with_pdf_reader(reader(
         "person",
-        "cat >/dev/null\ntouch started\nwhile [ ! -f resume ]; do sleep 0.02; done\necho read >> personal",
+        // A failed test can remove its scratch directory without ever writing resume.
+        "cat >/dev/null
+touch started || exit 1
+left=1000
+while [ ! -f resume ]; do
+    [ -f started ] && [ \"$left\" -gt 0 ] || exit 1
+    left=$((left - 1))
+    sleep 0.02
+done
+echo read >> personal",
     ));
     let cancel = Cancellation::default();
     engine.open_file_id(&library, &cancel).unwrap();
