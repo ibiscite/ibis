@@ -20,14 +20,22 @@ own, and for someone without a manager it is the way into a bibliography file.
 
 ## The first release
 
-Eight parts, each good on all three systems and tried in the real app: citing (picker, Word,
-LibreOffice, keys for LaTeX, Markdown and Typst); a PDF beside the picker and in a window;
-searching highlights, collections and tags; adding from a DOI, a link or a PDF; Obsidian and
-code editors; checking a document's references; AI apps and the command line; handing over
-a paper's references. The Library window, pasting into Google Docs, Welcome, Settings and
-backup only need to be simple and right.
+The first cross-platform release includes every experiment the maintainer chose,
+including those once planned for later. The [release checklist](https://github.com/ibiscite/ibis/issues/3367)
+tracks the choices and their checks. Follow the latest [maintainer decisions](https://github.com/ibiscite/ibis/issues/3369)
+when sketches disagree. The [archive](https://github.com/ibiscite/ibis/issues/3378)
+also holds alternatives that were never chosen.
 
-What is built but rests is hidden in one place, `crates/ibis-core/src/contract/resting.rs`.
+Keep the integrations. Try citing in the picker, Word, LibreOffice and text editors
+with LaTeX, Markdown and Typst. Try reading PDFs, searching highlights, collections
+and tags, adding by DOI, link and PDF, working in Obsidian and code editors,
+checking a document, using AI apps and the command line, and sharing references.
+Include the Library window, pasting into Google Docs, Welcome, Settings and backup.
+Check the integrated app on Mac, Windows and GNOME wherever the platform supports
+the workflow.
+
+The engine controls what is available in `crates/ibis-core/src/contract/resting.rs`.
+A hidden feature still needs a decision and a real trial before it is offered.
 No app hides anything by itself.
 
 ## Citing
