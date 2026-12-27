@@ -273,6 +273,7 @@ test("a title's formatting marks never show, in the list, a card or a reference 
 test("citations use the desktop app format or the Flatpak's writing", { skip: !process.env.IBIS && "IBIS is not set" }, async (t) => {
   const config = await mkdtemp(join(tmpdir(), "ibis-obsidian-"));
   const previousConfig = process.env.IBIS_CONFIG_DIR;
+  await writeFile(join(config, ".ibis-test-profile"), "", { flag: "wx" });
   process.env.IBIS_CONFIG_DIR = config;
   t.after(async () => {
     if (previousConfig === undefined) delete process.env.IBIS_CONFIG_DIR;
@@ -1108,6 +1109,7 @@ test("a key two references have says so, never that it is missing or written out
 test("a vault follows the style, language and history chosen in Ibis, and a style of its own wins", needsIbis, async (t) => {
   const folder = await mkdtemp(join(tmpdir(), "ibis-obsidian-"));
   const before = process.env.IBIS_CONFIG_DIR;
+  await writeFile(join(folder, ".ibis-test-profile"), "", { flag: "wx" });
   process.env.IBIS_CONFIG_DIR = folder;
   t.after(async () => {
     if (before === undefined) delete process.env.IBIS_CONFIG_DIR;
@@ -1438,6 +1440,7 @@ test("a key is not changed in a note edited while Ibis reads it", { skip: !proce
 test("Ibis with no library chosen says what to do, not how it failed", { skip: !process.env.IBIS && "IBIS is not set" }, async (t) => {
   const empty = await mkdtemp(join(tmpdir(), "ibis-no-library-"));
   const before = process.env.IBIS_CONFIG_DIR;
+  await writeFile(join(empty, ".ibis-test-profile"), "", { flag: "wx" });
   process.env.IBIS_CONFIG_DIR = empty;
   t.after(async () => {
     if (before === undefined) delete process.env.IBIS_CONFIG_DIR;
@@ -1481,6 +1484,7 @@ for (const [from, named] of [["the Ibis app's library", false], ["the plugin's o
   await mkdir(profile, { recursive: true });
   await writeFile(join(profile, "settings.json"), JSON.stringify({ schema_version: 2, library: { bibtex: library } }));
   const was = process.env.IBIS_CONFIG_DIR;
+  await writeFile(join(config, ".ibis-test-profile"), "", { flag: "wx" });
   process.env.IBIS_CONFIG_DIR = config;
   t.after(async () => {
     if (was === undefined) delete process.env.IBIS_CONFIG_DIR;
@@ -1649,6 +1653,7 @@ test("a copied note lists the chapters its live list names", needsIbis, async ()
 test("a page the chosen format cannot hold is not dropped without a word", needsIbis, async (t) => {
   const config = await mkdtemp(join(tmpdir(), "ibis-obsidian-"));
   const before = process.env.IBIS_CONFIG_DIR;
+  await writeFile(join(config, ".ibis-test-profile"), "", { flag: "wx" });
   process.env.IBIS_CONFIG_DIR = config;
   t.after(async () => {
     if (before === undefined) delete process.env.IBIS_CONFIG_DIR;

@@ -28,6 +28,7 @@ class StdioProof(unittest.TestCase):
         # Passing input to run closes stdin, drains both output pipes, and
         # kills and reaps the server if it does not exit by the deadline.
         with tempfile.TemporaryDirectory() as config:
+            (Path(config) / ".ibis-test-profile").touch(exist_ok=False)
             process = subprocess.run(
                 command,
                 input=data,

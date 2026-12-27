@@ -211,6 +211,7 @@ def exercise(case, root, binary, engine, sparkle, keypair, other_key, url, reque
     if case == "valid":
         configuration = scenario / "profile"
         configuration.mkdir()
+        (configuration / ".ibis-test-profile").touch(exist_ok=False)
         draft = seed_draft(installed, configuration)
         files = [configuration / "com.ibiscite.ibis.native" / name
                  for name in ("settings.json", "picker-draft.json")]

@@ -403,6 +403,7 @@ fn pdf_word_cache_survives_restart_and_reports_failures() {
 
     let dir = tempfile::tempdir().unwrap();
     if std::env::var_os("IBIS_WORD_TEST").is_none() {
+        ibis_engine::test_support::mark_test_profile(dir.path()).unwrap();
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .env("IBIS_WORD_TEST", "1")
             .env("IBIS_CONFIG_DIR", dir.path())

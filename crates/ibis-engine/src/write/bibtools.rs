@@ -231,6 +231,7 @@ struct Plan {
     /// THEIRS followed by each checked manuscript, in request order.
     inputs: Vec<(PathBuf, Fingerprint)>,
     after: String,
+    added: Vec<String>,
     renamed: Vec<RenamedKey>,
     kept: Vec<String>,
     duplicates: Vec<Duplicate>,
@@ -1023,13 +1024,12 @@ impl Engine {
                 if entries.is_empty() || entries.len() > MAX_ADDED {
                     return Err(bad_input());
                 }
-                let mut added: Vec<String> = Vec::new();
+                let mut seen = BTreeSet::new();
                 let mut texts = Vec::new();
                 for cited in entries {
                     cancel.check()?;
                     let key = cited.key.trim();
-                    let lower = key.to_lowercase();
-                    if key.is_empty() || added.contains(&lower) {
+                    if key.is_empty() || !seen.insert(key.to_lowercase()) {
                         return Err(bad_input());
                     }
                     // Never a second entry under a key the file already has.
@@ -1041,7 +1041,7 @@ impl Engine {
                         Ok(text) => text,
                         Err(error) => return refuse(error),
                     });
-                    added.push(lower);
+                    plan.added.push(key.to_owned());
                 }
                 plan.after = file.append(&texts.join("\n\n"));
             }
@@ -1129,7 +1129,9 @@ impl Engine {
             return Ok(result.map_or_else(refused, |()| BibResult::Applied(change)));
         }
         let mut after = plan.after;
-        let alongside = if !change.free_pdfs.is_empty() {
+        let alongside = if !plan.added.is_empty() {
+            Alongside::Added(&plan.added)
+        } else if !change.free_pdfs.is_empty() {
             let downloaded = self.download_free_pdfs(path, &change.free_pdfs, cancel)?;
             change.not_saved = change
                 .free_pdfs
@@ -1191,8 +1193,9 @@ impl Engine {
     }
 }
 
-/// Files a change moves or adds with the `.bib` it writes.
+/// Keys a change adds or files it moves or saves with the library.
 enum Alongside<'a> {
+    Added(&'a [String]),
     Renamed(&'a [RenamedFile]),
     Saved(Vec<(FreePdf, tempfile::NamedTempFile)>),
 }
@@ -1225,7 +1228,7 @@ fn write(
     // Before the lock: reading many PDFs must not hold up another save.
     let renamed = match &alongside {
         Alongside::Renamed(renamed) => files::noted(path, renamed.to_vec(), cancel)?,
-        Alongside::Saved(_) => Vec::new(),
+        Alongside::Saved(_) | Alongside::Added(_) => Vec::new(),
     };
     let _lock = store.lock()?;
     cancel.check().map_err(|_| WriteProblem::Cancelled)?;
@@ -1246,6 +1249,7 @@ fn write(
     }
     let target = bib::target(Chosen::saved(path))?;
     match alongside {
+        Alongside::Added(keys) => bib::append_while(store, &target, before, after, keys, || Ok(()), cancel),
         Alongside::Renamed([]) => bib::replace(store, &target, before, after, cancel),
         Alongside::Renamed(_) => {
             bib::check_write(&target, before, cancel)?;
