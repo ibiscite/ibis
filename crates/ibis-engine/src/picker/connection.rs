@@ -450,13 +450,10 @@ impl<'a> Connection<'a> {
                 }
                 let wake = self.services.wake_changes.clone();
                 let history = self.history();
-                if let Ok(mut files) = watches::Files::new(
-                    move || {
-                        history.dirty.store(true, Ordering::Release);
-                        wake();
-                    },
-                    false,
-                ) {
+                if let Some(mut files) = watches::Files::libraries(move || {
+                    history.dirty.store(true, Ordering::Release);
+                    wake();
+                }) {
                     files.bind([crate::recents::file(&self.settings)], false);
                     self._history_files = Some(files);
                 }
