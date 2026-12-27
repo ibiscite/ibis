@@ -804,6 +804,9 @@ fn mcp_stdio_replay(local: bool) {
     let settings = home.config().join(PICKER_PROFILE).join("settings.json");
     let store = ibis_engine::write::Proposals::beside(&settings);
     std::fs::create_dir_all(store.dir()).unwrap();
+    // Replace an existing settings file. Creating it during a permission
+    // read can deliberately fail closed before the adding grant is checked.
+    std::fs::write(&settings, r#"{"schema_version":2}"#).unwrap();
     // Linux without a runtime directory serves in process. Elsewhere an
     // older client cannot replace the current daemon and falls back locally.
     let standalone = local && cfg!(target_os = "linux");

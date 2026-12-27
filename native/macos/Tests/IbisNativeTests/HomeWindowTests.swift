@@ -321,8 +321,11 @@ final class HomeWindowTests: XCTestCase {
         let controller = HomeWindow(store: store, additions: nil, closed: {})
         controller.showWindow(nil)
         defer { controller.close() }
-        try await eventually { store.model != nil && store.librarySearch != nil }
         let window = try XCTUnwrap(controller.window)
+        // SwiftUI registers Search before AppKit finishes assembling the Library toolbar.
+        try await eventually {
+            store.library != nil && !store.libraryLoading && store.librarySearch?.window === window
+        }
         let items = try XCTUnwrap(window.toolbar?.items.map(\.itemIdentifier))
 
         store.open(manuscript)
