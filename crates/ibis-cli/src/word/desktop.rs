@@ -1872,7 +1872,10 @@ end writeField{index}"#
             for (key, value) in pieces {
                 args.extend([key.clone(), value.clone()]);
             }
-            let mut source = format!("{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{REVISION_COUNT}{TRACKED_AS}{WRITE_PREFS}{}", font_handler()?);
+            let mut source = format!(
+                "{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{REVISION_COUNT}{TRACKED_AS}{WRITE_PREFS}{}",
+                font_handler()?
+            );
             let mut checks = String::new();
             let mut calls = String::new();
             for (index, edit) in edits.iter().enumerate() {
