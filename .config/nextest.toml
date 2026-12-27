@@ -2,6 +2,15 @@
 [profile.default]
 slow-timeout = { period = "60s", terminate-after = 4 }
 
+# A single interrupted save can run four copies of Ibis under strace.
+# Limit their overlap on shared Linux machines. Quick has its own work slots.
+[test-groups.stopped]
+max-threads = 2
+
+[[profile.default.overrides]]
+filter = 'binary(=daemon) & test(/^stopped::/)'
+test-group = "stopped"
+
 # Quick check has four processors. Keep them busy while one test waits.
 [profile.quick]
 test-threads = 5

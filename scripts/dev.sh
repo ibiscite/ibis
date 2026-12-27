@@ -10,6 +10,7 @@
 #   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|main [COMMIT]|real [--record]|release]
 #     Default: Rust format, Clippy and tests. Real asks the real Zotero and the real
 #     lookup services what the tests take from stand-ins; --record writes down what Zotero answers.
+#     CI splits rust into replies and after-replies to upload the Mac replies early.
 #     Release does that too, and compares Zotero Quick Copy.
 #     Main, on a Mac: test a commit of main, its last one if it has not passed yet.
 #   scripts/dev.sh library COUNT [OUT]        write a large invented .bib, messy like a real one
@@ -94,9 +95,29 @@ if [[ $command == check ]]; then
   suite=${1:-rust}
   shift || true
   case "$suite" in
-    rust|tests)
-      if [[ $suite == rust ]]; then
+    rust|replies|after-replies|tests)
+      replies='test(=shell_replies_are_captured_for_the_shells)'
+      if [[ $suite == rust || $suite == replies ]]; then
         cargo fmt --all --check
+      fi
+      if [[ $suite == after-replies ]]; then
+        # Partition all default members, including new crates and binaries.
+        # Quick check alone handles Clippy and the early reply capture.
+        part=${IBIS_TEST_PART:-all}
+        case "$part" in
+          all)         selection='' ;;
+          rust)        selection='not package(=ibis)' ;;
+          rust-cli)    selection='package(=ibis) and not binary(=daemon)' ;;
+          rust-daemon) selection='package(=ibis) and binary(=daemon)' ;;
+          *) echo "Unknown Rust test part: $part" >&2; exit 2 ;;
+        esac
+        if [[ $part == all || $part == rust ]]; then
+          serial cargo clippy --all-targets --locked -- -D warnings
+        fi
+        set -- -E "!$replies${selection:+ and ($selection)}" "$@"
+      elif [[ $suite == replies ]]; then
+        set -- --fail-fast -E "$replies"
+      elif [[ $suite == rust ]]; then
         serial cargo clippy --all-targets --locked -- -D warnings
       fi
       case " $* " in
@@ -130,7 +151,7 @@ if [[ $command == check ]]; then
       serial cargo build --quiet --locked -p ibis
       exec "${PYTHON:-python3}" scripts/lookups.py "${CARGO_TARGET_DIR:-target}/debug/ibis" ;;
     native) ;;
-    *) echo 'Expected rust, tests, scripts, native, main, real or release.' >&2; exit 2 ;;
+    *) echo 'Expected rust, replies, after-replies, tests, scripts, native, main, real or release.' >&2; exit 2 ;;
   esac
 fi
 
