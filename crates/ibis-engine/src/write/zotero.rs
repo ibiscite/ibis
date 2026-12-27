@@ -8,11 +8,10 @@ use ibis_core::citable::CitableFields;
 use ibis_core::contract::change::{ChangePresentation, ChangeSet, EntryChange, EntryChangeKind, FieldChange};
 use ibis_core::contract::{Fingerprint, ItemRef, LibraryId};
 use ibis_core::zotero::{Library, WebLibrary};
-use ibis_os::atomic_file::{lock_within, open_private};
+use ibis_os::atomic_file::{FileLock, open_private};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
-use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -988,7 +987,7 @@ pub(super) struct DirectWriter {
     /// The library's own address, or `None` for the personal library of a
     /// Zotero on this computer, which names no account.
     target: Option<WebLibrary>,
-    _lock: Option<File>,
+    _lock: Option<FileLock>,
 }
 
 impl DirectWriter {
@@ -1002,8 +1001,7 @@ impl DirectWriter {
             .map(|target| {
                 let name = format!("zotero-writer-{target}.lock").replace('/', "-");
                 let file = open_private(&settings.with_file_name(name)).map_err(storage)?;
-                lock_within(&file, Duration::from_secs(3)).map_err(storage)?;
-                Ok::<_, WriteError>(file)
+                FileLock::acquire(file, Duration::from_secs(3)).map_err(storage)
             })
             .transpose()?;
         Ok(Self {
@@ -1715,10 +1713,10 @@ pub(super) mod tests {
         let (client, done) = zotero(0, |_, _, _| unreachable!());
         let writer = DirectWriter::open(&settings, &client, Library::Group(42)).unwrap();
         let file = || open_private(&settings.with_file_name("zotero-writer-group-42.lock")).unwrap();
-        assert!(lock_within(&file(), Duration::ZERO).is_err());
+        assert!(FileLock::acquire(file(), Duration::ZERO).is_err());
         let again = file();
         drop(writer);
-        assert!(lock_within(&again, Duration::from_secs(1)).is_ok());
+        assert!(FileLock::acquire(again, Duration::from_secs(1)).is_ok());
         done();
     }
 

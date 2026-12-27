@@ -7,7 +7,7 @@
 
 use super::{LocalPdf, MAX_ANSWER_BYTES, MAX_TEXT_BYTES, PdfDocument, PdfReader, PdfStamp, Refusal};
 use ibis_core::contract::Fingerprint;
-use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
+use ibis_os::atomic_file::{AtomicFile, FileLock, open_private};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::fs::{self, File};
@@ -62,15 +62,6 @@ struct Queue {
     working: AtomicBool,
 }
 
-struct QueueLock(File);
-
-impl Drop for QueueLock {
-    fn drop(&mut self) {
-        // A forked extractor can keep the same open file description alive until exec.
-        while matches!(self.0.unlock(), Err(error) if error.kind() == io::ErrorKind::Interrupted) {}
-    }
-}
-
 impl PdfIndex {
     pub(super) fn new(root: PathBuf, reader: PdfReader) -> Self {
         let index = Self(Arc::new(Queue {
@@ -96,8 +87,7 @@ impl PdfIndex {
     }
 
     fn enqueue_revision(&self, path: &Path, stamp: PdfStamp, lock: File) -> Result<bool, Refusal> {
-        lock_within(&lock, Duration::from_millis(100)).map_err(|_| Refusal::Unavailable)?;
-        let lock = QueueLock(lock);
+        let lock = FileLock::acquire(lock, Duration::from_millis(100)).map_err(|_| Refusal::Unavailable)?;
         let entry = self.0.entry(path, stamp);
         let queued = match read::<Job>(&entry, MAX_JOB_BYTES) {
             Some(Job {
@@ -185,7 +175,7 @@ impl PdfIndex {
                 while let Some(owner) = queue.upgrade() {
                     if lease.is_none()
                         && let Ok(lock) = open_private(&owner.root.join("worker.lock"))
-                        && lock.try_lock().is_ok()
+                        && let Ok(lock) = FileLock::acquire(lock, Duration::ZERO)
                     {
                         lease = Some(lock);
                     }
