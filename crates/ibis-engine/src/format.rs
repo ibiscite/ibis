@@ -3,10 +3,11 @@
 //! then your format for this kind of app, then a suggestion for the kind.
 //!
 //! Your format is two values: a key syntax for LaTeX, Markdown, Obsidian and
-//! Typst apps, code editors and apps Ibis does not list, and a style for
-//! documents (word processors, mail, browsers). Key formats come first: the
-//! people Ibis serves first write in LaTeX, Markdown or Obsidian (maintainer,
-//! 2026-11-16). A value of the other kind never applies, so a style chosen in
+//! Typst apps and code editors, and a style for documents (word processors,
+//! mail, browsers). Unlisted desktop apps use keys unless the person chose
+//! Anywhere in Welcome. Key formats come first because the people Ibis serves
+//! first write in LaTeX, Markdown or Obsidian (maintainer, 2026-11-16).
+//! A value of the other kind never applies, so a style chosen in
 //! Word never reaches a LaTeX file. The answer says which
 //! level won, for the picker's header ("MLA · for Word", "Thesis").
 //!
@@ -22,9 +23,9 @@ use ibis_core::destination::{AppId, OutputClass, System, is_browser, lookup};
 pub use ibis_core::destination::{FormatChoice, FormatFrom, FormatKind, WritingName};
 
 /// The kind of `app`, what is suggested for it when nothing is chosen, and
-/// whether Ibis knows its kind. An app Ibis does not list takes keys (the
-/// key syntax Ibis falls back to). A listed app of unknown kind (Notepad, a
-/// terminal, an AI app) counts as documents, and so does no app at all: with
+/// whether Ibis knows its kind. Unlisted apps take keys by default.
+/// A listed app of unknown kind (Notepad, a terminal, an AI app) counts
+/// as documents, and so does no app at all: with
 /// nothing captured (a picker opened from Ibis) the text is copied for any app.
 fn kind(app: Option<&AppId>) -> (FormatKind, &'static str, bool) {
     let Some(app) = app else {
@@ -58,10 +59,11 @@ fn choice(entry: &outputs::OutputInfo, from: FormatFrom, kind: FormatKind) -> Fo
 
 /// The format for a citation into `app` (none when no app was captured).
 pub fn choose(settings: &Settings, app: Option<&AppId>) -> FormatChoice {
-    let (kind, _, _) = kind(app);
-    if let Some(chosen) = writing_choice(settings, app, app) {
+    let owner = kind_owner(settings, app, None);
+    if let Some(chosen) = writing_choice(settings, app, owner) {
         return chosen;
     }
+    let (kind, suggestion, _) = kind(owner);
     // This app's format was chosen in it, so it holds whatever its kind.
     if let Some(entry) = app
         .and_then(|app| settings.app_output(app))
@@ -69,7 +71,7 @@ pub fn choose(settings: &Settings, app: Option<&AppId>) -> FormatChoice {
     {
         return choice(&entry, FormatFrom::App, kind);
     }
-    usual(settings, app)
+    usual_of(settings, kind, suggestion)
 }
 
 /// The project chosen for `app`, with `kind_of`'s kind.
@@ -88,9 +90,13 @@ fn site_for<'a>(app: Option<&AppId>, site: Option<&'a AppId>) -> Option<&'a AppI
     site.filter(|site| site.system == System::Web && !site.normalized().is_empty() && app.is_some_and(is_browser))
 }
 
-/// Whose kind applies: a listed site's, or else the app's.
-fn kind_owner<'a>(app: Option<&'a AppId>, site: Option<&'a AppId>) -> Option<&'a AppId> {
-    site_for(app, site).filter(|site| lookup(site).is_some()).or(app)
+/// A listed site chooses the kind before the app does. With Anywhere, an
+/// unlisted app uses the document style just like a copy with no destination.
+/// Keep the actual app for its project and remembered format.
+fn kind_owner<'a>(settings: &Settings, app: Option<&'a AppId>, site: Option<&'a AppId>) -> Option<&'a AppId> {
+    site_for(app, site)
+        .filter(|site| lookup(site).is_some())
+        .or_else(|| app.filter(|app| !settings.device.documents_for_unlisted_apps || lookup(app).is_some()))
 }
 
 /// As [`choose`], for `app` with the website in front in it, if any: the
@@ -100,7 +106,7 @@ pub fn choose_at(settings: &Settings, app: Option<&AppId>, site: Option<&AppId>)
     let Some(at) = site_for(app, site) else {
         return choose(settings, app);
     };
-    let owner = kind_owner(app, site);
+    let owner = kind_owner(settings, app, site);
     let mut chosen = if let Some(chosen) = writing_choice(settings, app, owner) {
         chosen
     } else if let Some(entry) = settings.app_output(at).map(|id| outputs::or_default(Some(id))) {
@@ -116,7 +122,13 @@ pub fn choose_at(settings: &Settings, app: Option<&AppId>, site: Option<&AppId>)
 
 /// As [`usual`], for `app` with the website in front in it.
 pub fn usual_at(settings: &Settings, app: Option<&AppId>, site: Option<&AppId>) -> FormatChoice {
-    usual(settings, kind_owner(app, site))
+    let (kind, suggestion, _) = kind(kind_owner(settings, app, site));
+    usual_of(settings, kind, suggestion)
+}
+
+/// The suggestion before any particular format is chosen.
+pub(crate) fn suggestion_at(settings: &Settings, app: Option<&AppId>, site: Option<&AppId>) -> &'static str {
+    kind(kind_owner(settings, app, site)).1
 }
 
 /// The app or website whose remembered format [`choose_at`] uses, if one does.
@@ -145,8 +157,7 @@ pub fn forget_at(settings: &mut Settings, app: Option<&AppId>, site: Option<&App
 
 /// Your format for this kind, or its suggestion, without an app override.
 pub fn usual(settings: &Settings, app: Option<&AppId>) -> FormatChoice {
-    let (kind, suggestion, _) = kind(app);
-    usual_of(settings, kind, suggestion)
+    usual_at(settings, app, None)
 }
 
 /// Your style for documents, or its suggestion: what Settings shows for them.
