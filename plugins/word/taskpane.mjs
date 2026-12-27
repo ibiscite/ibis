@@ -1,12 +1,24 @@
 // SPDX-License-Identifier: MIT
-import { bibliographyEditor, engineCall, TimedOut, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
+import { bibliographyEditor, engineCall, TimedOut, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, matchesCitation, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
 import { zoomPage, excelSelection, sameItem, stageReference, NothingAdded, cardLead, citationValues, citesCard, copyText, showPickerActions, reviewCitations, watchQuery, paneRequest, resultKey, addsReference, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
 
 // The pane's words in the app's interface language, from the catalogue:
 // `ibis word serve` writes this module for the language the app passes it.
-import served, { direction, language as paneLanguage, picker as pickerWords, server, terms as servedTerms } from "./words.mjs";
+import served, { direction, language as paneLanguage, picker as pickerWords, server, terms as servedTerms, timings } from "./words.mjs";
+
+// The pane runs in Word's webview. Only fixed phase names and durations
+// belong in its console, just as in the desktop command's timing lines.
+async function timed(phase, work) {
+  if (!timings) return work();
+  const start = performance.now();
+  try {
+    return await work();
+  } finally {
+    console.info(`ibis operation=word-pane status=${phase} elapsed_ms=${Math.round(performance.now() - start)}`);
+  }
+}
 
 /**
  * One of the pane's words, with each `{name}` in it filled in. A counted word
@@ -360,16 +372,19 @@ export function mountPane(page, office, word, host, platform) {
     // Word may not be ready yet; the next list of citations reads it.
   }));
 
+  const corrections = new Map();
   function tell(message, tone = "info") {
     if (message) {
       status.setAttribute("intent", tone);
       status.querySelector("use").setAttribute("href", `#icon-${tone}`);
     }
     status.hidden = !message;
+    corrections.clear();
     get("status-text").textContent = message;
   }
 
   function errorMessage(error) {
+    if (error?.word === "actionTracking") return words.actionTracking;
     if (error?.unconfirmed) return words.picker.unconfirmed;
     if (error instanceof NothingAdded) return words.nothingAdded;
     if (!(error instanceof WordActionError)) return error?.message || words.wordError;
@@ -729,6 +744,7 @@ export function mountPane(page, office, word, host, platform) {
       const update = button("subtle", words.updateCitation, () => void perform(update,
         () => write("revise", { field: id, original, references: correction.correct.cites })));
       update.setAttribute("aria-label", `${words.updateCitation} ${original.text}`);
+      corrections.set(update, original);
       get("status-text").append(" ", update);
     }
     if (styleBack) get("status-text").append(" ", styleBack);
@@ -808,7 +824,16 @@ export function mountPane(page, office, word, host, platform) {
     if (!shownStyle || chosen === shownStyle || busy) return;
     void perform(style, async () => {
       try {
-        const result = await withWord((doc) => run("refresh", { style: chosen, defaultStyle: false }, doc, fields));
+        const result = await timed("restyle", () => withWord((doc) => {
+          if (timings) {
+            for (const phase of ["read", "places", "convert", "applyMoved", "apply"]) {
+              const work = doc[phase];
+              if (work) doc[phase] = (...args) => timed(phase, () => work(...args));
+            }
+          }
+          return run("refresh", { style: chosen, defaultStyle: false }, doc,
+            (params) => timed("fields", () => fields(params)));
+        }));
         shownStyle = chosen;
         formatIn(chosen);
         reportLook(result, (result.tracked ? words.restyledTracked : words.restyled)(style.control.value));
@@ -816,7 +841,7 @@ export function mountPane(page, office, word, host, platform) {
         showStyle(shownStyle);
         throw error;
       }
-      await relist();
+      await timed("relist", relist);
     });
   });
 
@@ -1484,6 +1509,13 @@ export function mountPane(page, office, word, host, platform) {
     const revision = ++listingRevision;
     const surveyed = await withWord(survey);
     const { caret, citations: listed, bibliography: shownBibliography, others } = surveyed;
+    if (revision !== listingRevision) return;
+    for (const [update, original] of corrections) {
+      if (!matchesCitation(listed, original)) {
+        update.remove();
+        corrections.delete(update);
+      }
+    }
     const lost = await citationsLost(surveyed, fields).catch(() => false);
     const settings = await reviewCitations("word", surveyed, rpc);
     if (revision !== listingRevision) return;
@@ -1503,7 +1535,7 @@ export function mountPane(page, office, word, host, platform) {
       cautionList.replaceChildren(statusNote(held ? words.held : words.listEdited), ...(held ? [] : [restore]));
     }
     // Long documents read best under their own headings.
-    const { headings, under } = listed.length ? await withWord((doc) => doc.sections()) : { headings: [] };
+    const { headings, under } = surveyed.sections ?? { headings: [] };
     showCited(listed);
     readStyle(settings);
     showLanguage(documentLanguage(settings) ?? "");

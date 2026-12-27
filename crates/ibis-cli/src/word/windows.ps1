@@ -12,14 +12,53 @@ function Property-Member($target, $name, [Reflection.BindingFlags]$flags, [objec
   ,$type.InvokeMember($name, $flags, $null, $target, $arguments)
 }
 
+# Word can briefly reject a call during cleanup. Retry only the setting,
+# never the document edit, and check that the change stuck.
+function Restore-Setting($target, $name, $value) {
+  for ($attempt = 0; $attempt -lt 2; $attempt++) {
+    try {
+      $target.$name = $value
+      if ($target.$name -eq $value) { return }
+    } catch { if ($attempt) { throw } }
+  }
+  throw 'Word did not restore a setting.'
+}
+
 # While Track Changes is on, Word keeps a field's old code and text beside the
 # new ones, and a citation that moved beside itself. So what Ibis rewrites is
 # not tracked, as in Zotero, and tracking goes on again whatever happens. Text
 # written inside a person's tracked insertion stays a part of that insertion.
 function Without-Tracking($doc, [scriptblock]$work) {
   $tracked = $doc.TrackRevisions
-  if ($tracked) { $doc.TrackRevisions = $false }
-  try { & $work } finally { if ($doc.TrackRevisions -ne $tracked) { $doc.TrackRevisions = $tracked } }
+  if ($null -eq $tracked) { throw 'Cannot read Track Changes.' }
+  try {
+    if ($tracked) {
+      $doc.TrackRevisions = $false
+      if ($doc.TrackRevisions -ne $false) { throw 'Cannot pause Track Changes.' }
+    }
+    & $work
+  } finally {
+    try {
+      Restore-Setting $doc TrackRevisions $tracked
+    } catch { $script:trackingOff = $true; throw }
+  }
+}
+
+# Never leave Word waiting for another request with painting turned off.
+function Write-Batch($word, $doc, [scriptblock]$work) {
+  if ($timer) { $beforeBatch = $timer.ElapsedMilliseconds }
+  $updating = $word.ScreenUpdating
+  try {
+    if ($updating) { $word.ScreenUpdating = $false }
+    Without-Tracking $doc $work
+  } finally {
+    if ($updating) {
+      if ($timer) { $beforePaint = $timer.ElapsedMilliseconds }
+      Restore-Setting $word ScreenUpdating $true
+      if ($timer) { $times.repaint = $timer.ElapsedMilliseconds - $beforePaint }
+    }
+    if ($timer) { $times.batch = $timer.ElapsedMilliseconds - $beforeBatch }
+  }
 }
 
 # Tracked changes by what they do to the text: moved text is deleted in one
@@ -32,15 +71,25 @@ $changes = $null
 # On 124 fields, 14 revisions cost 2.8 s to list vs 26.8 s by range.
 # Budget about 0.2 s per revision and 0.2 s per field until measured higher.
 $revisionsPerField = 1
-function Read-Revisions($doc, $story, $queries = $null) {
+function Read-Revisions($doc, $story, $queries = $null, $survey = $null) {
+  if ($timer) { $beforeRevisions = $timer.ElapsedMilliseconds }
+  if ($null -ne $survey) { $survey[$story] = @{ count = $null } }
   try {
     $body = $doc.StoryRanges.Item($story)
     $items = $body.Revisions
     $count = $items.Count
-    if ($null -eq $items -or $count -isnot [int]) { return $null }
-    if (!$count) { return ,@() }
-    if ($null -eq $queries) { $queries = $body.Fields.Count }
-    if ($count -gt $queries * $revisionsPerField) { return $null }
+    if ($null -eq $items -or $count -isnot [int] -or $count -lt 0) { return $null }
+    # A move checks several ranges per field. Share even a long list across
+    # the scan and measurement, keeping the count if a position is unreadable.
+    if ($null -ne $survey) { $survey[$story].count = $count }
+    if (!$count) {
+      if ($null -ne $survey) { $survey[$story].items = @() }
+      return ,@()
+    }
+    if ($null -eq $survey) {
+      if ($null -eq $queries) { $queries = $body.Fields.Count }
+      if ($count -gt $queries * $revisionsPerField) { return $null }
+    }
     $list = @(foreach ($item in $items) {
       $kind = $item.Type
       $span = $item.Range
@@ -51,8 +100,13 @@ function Read-Revisions($doc, $story, $queries = $null) {
       }
       @{ Type = $kind; Range = @{ Start = $lo; End = $hi } }
     })
-    if ($list.Count -eq $count) { return ,$list }
-  } catch { return $null }
+    if ($list.Count -eq $count) {
+      if ($null -ne $survey) { $survey[$story].items = $list }
+      return ,$list
+    }
+  } catch { return $null } finally {
+    if ($timer) { $times.revisions += $timer.ElapsedMilliseconds - $beforeRevisions }
+  }
 }
 
 # Whether one tracked change of these kinds holds the whole range.
@@ -119,31 +173,50 @@ function Skip-Deleted($doc, $end) {
   $end
 }
 
-function Read-Fields($fields, $prefix, $note, $at) {
+function Read-Fields($fields, $prefix, $note, $at, $entries, $owner) {
   $revised = $null -eq $changes -or $changes.Count
-  for ($i = 1; $i -le $fields.Count; $i++) {
+  $count = $fields.Count
+  for ($i = 1; $i -le $count; $i++) {
     $field = $fields.Item($i)
-    $code = [string]$field.Code.Text
+    $range = $field.Code
+    $code = [string]$range.Text
     # A citation the person deleted is gone, though Word still counts it.
-    if ($code.Contains('ZOTERO_') -and !($revised -and (Test-Tracked (Field-Range $field) $deletion))) {
-      $position = if ($note) { $at } else { $field.Code.Start }
-      @{ id = "$prefix$i"; at = $position; note = $note; code = $code; text = [string]$field.Result.Text; held = Test-Held $field.Result }
+    if ($null -ne $entries -and $code -match '^\s*(?:NOTEREF|REF|PAGEREF)\s+"?([\w]+)') {
+      $entries.links += @($Matches[1])
+    }
+    if ($code.Contains('ZOTERO_')) {
+      $result = $field.Result
+      if ($revised -and (Test-Tracked (Field-Range $range $result) $deletion)) { continue }
+      $position = if ($note) { $at } else { $range.Start }
+      $id = "$prefix$i"
+      $item = @{ id = $id; at = $position; note = $note; code = $code; text = [string]$result.Text; held = Test-Held $result }
+      if ($null -ne $entries) {
+        $entries[$id] = @{ field = $field; owner = $owner; count = $count; item = $item; code = $range; result = $result }
+      }
+      $item
     }
   }
 }
 
-function Read-Document($doc, $pref) {
+function Read-Document($doc, $pref, $entries, $survey = $null) {
+  if ($timer) { $beforeScan = $timer.ElapsedMilliseconds }
   $fields = @(
-    $changes = Read-Revisions $doc 1
-    Read-Fields $doc.Fields 'b' 0
+    $changes = Read-Revisions $doc 1 -survey $survey
+    Read-Fields $doc.Fields 'b' 0 $null $entries
     foreach ($kind in 'n', 'e') {
       if ($kind -eq 'n') { $notes = $doc.Footnotes } else { $notes = $doc.Endnotes }
-      if (!$notes.Count) { continue }
+      $count = $notes.Count
       $story = if ($kind -eq 'n') { 2 } else { 3 }
-      $changes = Read-Revisions $doc $story
-      for ($j = 1; $j -le $notes.Count; $j++) {
+      if (!$count) {
+        # Word has no footnote story until we add the first note.
+        if ($null -ne $survey -and $story -eq 2) { $survey[2] = @{ count = 0; items = @() } }
+        continue
+      }
+      $changes = Read-Revisions $doc $story -survey $survey
+      for ($j = 1; $j -le $count; $j++) {
         $note = $notes.Item($j)
-        Read-Fields $note.Range.Fields "$kind$j." $j $note.Reference.Start
+        $owner = @{ note = $note; reference = $note.Reference; range = $note.Range; story = $story }
+        Read-Fields $owner.range.Fields "$kind$j." $j $owner.reference.Start $entries $owner
       }
     }
   )
@@ -158,25 +231,17 @@ function Read-Document($doc, $pref) {
   })
   $notes = $doc.Footnotes.Count + $doc.Endnotes.Count
   @{ name = $doc.Name; identity = $doc.FullName; pieces = $pieces; fields = $fields; notes = $notes; tracked = [bool]$doc.TrackRevisions }
+  if ($timer) { $times.scan = $timer.ElapsedMilliseconds - $beforeScan }
 }
 
-function Find-Field($doc, $id) {
-  if ($id -cmatch '^b([0-9]+)$') {
-    $fields = $doc.Fields
-    $i = [int]$Matches[1]
-  } elseif ($id -cmatch '^([ne])([0-9]+)\.([0-9]+)$') {
-    if ($Matches[1] -eq 'n') { $notes = $doc.Footnotes } else { $notes = $doc.Endnotes }
-    $j = [int]$Matches[2]
-    $i = [int]$Matches[3]
-    if ($j -lt 1 -or $j -gt $notes.Count) { return }
-    $note = $notes.Item($j)
-    $fields = $note.Range.Fields
-  } else {
-    return
+function Test-EditsCurrent($index, $edits) {
+  foreach ($edit in $edits) {
+    $item = $index[$edit.id].item
+    if (!$item -or !$item.code.Equals($edit.expect) -or !$item.text.Equals($edit.oldText)) { return $false }
+    # A move can expose a new partial revision without changing the text.
+    if ($item.held -and !$edit.codeOnly) { return $false }
   }
-  if ($i -ge 1 -and $i -le $fields.Count) {
-    @{ field = $fields.Item($i); note = $note }
-  }
+  $true
 }
 
 function Paragraph-Snapshot($paragraph) {
@@ -192,7 +257,7 @@ function Read-Before($doc, $start, $end) {
   $fields = $doc.Range($start, $end).Fields
   if ($fields.Count) {
     $last = $fields.Item($fields.Count)
-    if ((Field-Range $last).End -eq $end -and $last.Result.End -gt $last.Result.Start -and
+    if ((Field-Range $last.Code $last.Result).End -eq $end -and $last.Result.End -gt $last.Result.Start -and
         ([string]$last.Code.Text).Contains('ZOTERO_ITEM') -and $last.Result.Characters.Last.Font.Superscript) {
       $text += [string][char]2
     }
@@ -363,24 +428,55 @@ function Write-Preferences($doc, $pref, $pieces) {
   }
 }
 
-function Write-Edits($fields, $edits) {
+# A mixed property (wdUndefined) needs setting too. Keep everything else,
+# including the person's typeface and size.
+$styles = @{ i = 'Italic'; b = 'Bold'; c = 'SmallCaps'; u = 'Underline'; p = 'Superscript'; s = 'Subscript' }
+function Set-Look($range, $flags) {
+  $font = $range.Font
+  foreach ($flag in $styles.Keys) {
+    $property = $styles[$flag]
+    $wanted = if (!$flags.Contains($flag)) { 0 } elseif ($flag -eq 'u') { 1 } else { -1 }
+    if ($font.$property -ne $wanted) { $font.$property = $wanted }
+  }
+}
+
+function Write-Edits($index, $edits) {
   foreach ($edit in $edits) {
-    $field = $fields[$edit.id]
-    $field.Code.Text = $edit.code
-    if ($edit.codeOnly) { continue }
-    $field.Result.Text = $edit.text
-    $result = $field.Result
-    $result.Font.Italic = 0
-    $result.Font.Bold = 0
-    # Word gives new text the look of the text it replaces.
-    $result.Font.SmallCaps = 0
-    $result.Font.Underline = 0
-    $result.Font.Superscript = 0
-    $result.Font.Subscript = 0
-    if ($null -ne $edit.indent) {
-      $result.ParagraphFormat.LeftIndent = $edit.indent.left_points
-      $result.ParagraphFormat.FirstLineIndent = $edit.indent.first_line_points
+    $field = $index[$edit.id].field
+    # Earlier writes may have taken time or moved this field since the scan.
+    $code = $field.Code
+    if (!$edit.expect.Equals([string]$code.Text)) { throw 'A citation changed during the write.' }
+    if (!$edit.codeOnly) {
+      $result = $field.Result
+      if (!$edit.oldText.Equals([string]$result.Text)) { throw 'A citation changed during the write.' }
     }
+    if (!$edit.code.Equals($edit.expect)) {
+      $code.Text = $edit.code
+      if (!$edit.codeOnly) {
+        $result = $field.Result
+        if (!$edit.oldText.Equals([string]$result.Text)) { throw 'The field result changed with its code.' }
+      }
+    }
+    if ($edit.codeOnly) { continue }
+    if (!$edit.text.Equals($edit.oldText)) {
+      $result.Text = $edit.text
+      $result = $field.Result
+      if (!$edit.text.Equals([string]$result.Text)) { throw 'Word did not keep the new result.' }
+    }
+    if (!$edit.text.Length) { continue }
+    if ($null -ne $edit.indent) {
+      $paragraph = $result.ParagraphFormat
+      if ($paragraph.LeftIndent -ne $edit.indent.left_points) { $paragraph.LeftIndent = $edit.indent.left_points }
+      if ($paragraph.FirstLineIndent -ne $edit.indent.first_line_points) { $paragraph.FirstLineIndent = $edit.indent.first_line_points }
+    }
+    # A plain or uniformly styled citation needs no subranges.
+    if (!$edit.spans.Count) { Set-Look $result ''; continue }
+    $first = $edit.spans[0]
+    if ($edit.spans.Count -eq 1 -and !$first[0] -and $first[1] -eq $edit.text.Length) {
+      Set-Look $result $first[2]
+      continue
+    }
+    Set-Look $result ''
     $base = $result.Start
     $spanRange = $result.Duplicate
     foreach ($span in $edit.spans) {
@@ -398,107 +494,311 @@ function Write-Edits($fields, $edits) {
 }
 
 # The whole field, from its begin mark to its end mark, in its own story.
-function Field-Range($field) {
-  $range = $field.Code.Duplicate
-  $range.SetRange($field.Code.Start - 1, $field.Result.End + 1)
+function Field-Range($code, $result) {
+  $range = $code.Duplicate
+  $range.SetRange($code.Start - 1, $result.End + 1)
   $range
 }
 
-# What stands around the citations a restyle would move, in document order:
-# each in the text, or those of one note together.
-function Read-Places($doc, $notes, $ids) {
+# Read between the fields. Word can display field codes, and prose can
+# repeat a citation's exact text. An unreadable gap must keep the note.
+function Read-Outside($rest, $group, $index) {
+  $start = $rest.Start
+  $end = $rest.End
+  if ($start -isnot [int] -or $end -isnot [int]) { return $null }
+  $outside = ''
+  foreach ($id in $group) {
+    $entry = $index[$id]
+    $left = $entry.code.Start
+    $right = $entry.result.End
+    if ($left -isnot [int] -or $right -isnot [int] -or $left -le $start -or
+        $right -lt $left -or $right -ge $end) { return $null }
+    if ($start -lt $left - 1) {
+      $rest.SetRange($start, $left - 1)
+      $part = $rest.Text
+      if (!$part) { return $null }
+      $outside += [string]$part
+    }
+    $start = $right + 1
+  }
+  if ($start -eq $end) { return $outside }
+  $rest.SetRange($start, $end)
+  $part = $rest.Text
+  if (!$part) { return $null }
+  $outside + [string]$part
+}
+
+# Word decides whether a revision touching a boundary belongs to the range.
+# Include collapsed revisions and formatting changes of every kind.
+function Test-Revised($range, $items) {
+  if ($null -ne $items) {
+    if (!$items.Count) { return $false }
+    $lo = $range.Start
+    $hi = $range.End
+    if ($lo -is [int] -and $hi -is [int] -and $lo -ge 0 -and $lo -le $hi) {
+      $near = $false
+      foreach ($item in $items) {
+        if ($item.Range.Start -gt $hi -or $item.Range.End -lt $lo) { continue }
+        if ($item.Range.Start -lt $hi -and $item.Range.End -gt $lo -and
+            $item.Range.Start -lt $item.Range.End -and $lo -lt $hi) { return $true }
+        $near = $true
+      }
+      if (!$near) { return $false }
+    }
+  }
+  $revisions = $range.Revisions
+  $null -eq $revisions -or $revisions.Count -ne 0
+}
+
+# A pending insertion stays with its author, even in a note containing
+# accepted citations too. Ask about the entire note, not just its first field.
+function Test-Plain($range, $items) {
+  !(Test-Revised $range $items) -and $range.Bookmarks.Count -eq 0 -and
+    $range.Comments.Count -eq 0 -and $range.InlineShapes.Count -eq 0 -and $range.Tables.Count -eq 0
+}
+
+function Test-FreeMark($reference, $links, $items) {
+  if ((Test-Revised $reference $items) -or $reference.Bookmarks.Count -ne 0 -or
+      $reference.Comments.Count -ne 0) { return $false }
+  # Range.Bookmarks can omit Word's hidden cross-reference targets.
+  foreach ($link in $links) {
+    if ($link.Start -le $reference.End -and $link.End -ge $reference.Start) { return $false }
+  }
+  $true
+}
+
+function Read-Places($doc, $notes, $ids, $index, $survey = @{}) {
+  if ($timer) { $beforePlaces = $timer.ElapsedMilliseconds }
+  if (!$survey.ContainsKey(1)) { $null = Read-Revisions $doc 1 -survey $survey }
+  $changes = $survey[1].items
+  # The engine sends places in document order. Bounds expire with this scan.
+  $paragraphStart = $paragraphEnd = $null
+  $footnotes = $notes -and $doc.Footnotes.Count
   $groups = [ordered]@{}
   foreach ($id in $ids) {
     $key = if ($notes) { $id } else { $id.Split('.')[0] }
     $groups[$key] += @($id)
   }
+  $links = @(foreach ($name in $index.links) {
+    if ($doc.Bookmarks.Exists($name)) { $doc.Bookmarks.Item($name).Range }
+  })
   foreach ($group in $groups.Values) {
-    $entries = @(foreach ($id in $group) { Find-Field $doc $id })
-    if ($entries.Count -ne $group.Count) { throw 'A citation is gone.' }
-    $note = $entries[0].note
-    $at = if ($note) { $note.Reference } else { Field-Range $entries[0].field }
+    $first = $index[$group[0]]
+    $owner = $first.owner
     $outside = $null
-    # A note with another field, such as a cross-reference, stays.
-    if ($note -and $note.Range.Fields.Count -eq $entries.Count) {
-      $outside = ''
-      # Read the ranges between the fields: Word can display field codes, and
-      # the prose can repeat a citation's exact text.
-      $rest = $note.Range.Duplicate
-      $end = $rest.End
-      foreach ($entry in $entries) {
-        $rest.End = $entry.field.Code.Start - 1
-        $outside += [string]$rest.Text
-        $rest.SetRange($entry.field.Result.End + 1, $end)
-      }
-      $outside += [string]$rest.Text
+    if ($owner) {
+      $at = $owner.reference
+      $owner.links = $links
+      $owner.mark = $at.Text
+      if (!$survey.ContainsKey($owner.story)) { $null = Read-Revisions $doc $owner.story -survey $survey }
+      if ($first.count -ne $group.Count -or !(Test-FreeMark $at $links $changes) -or
+          !(Test-Plain $owner.range $survey[$owner.story].items)) { continue }
+      $owner.text = $owner.range.Text
+      if ($null -eq $owner.text) { continue }
+      # Hidden deletions can change the extent without changing visible text.
+      $owner.length = $owner.range.End - $owner.range.Start
+      $outside = Read-Outside $owner.range.Duplicate $group $index
+    } else {
+      $at = Field-Range $first.code $first.result
+      if ($at.StoryType -ne 1 -or !(Test-Plain $at $changes)) { continue }
+    }
+    # Keep the adjacent character as a live range. A deletion must not make
+    # an earlier space eligible to go in its place.
+    $gap = $at.Duplicate
+    $gap.Collapse(1)
+    $null = $gap.MoveStart(1, -1)
+    $first.adjacent = $gap
+    $first.links = $links
+    if ($gap.Text -ceq ' ') {
+      if (!(Test-FreeMark $gap $links $changes)) { continue }
+      $first.gap = $gap
+    } elseif (Test-Revised $gap $changes) { continue }
+    $position = $at.Start
+    if (!$owner) { $first.length = $at.End - $position }
+    if ($position -lt $paragraphStart -or $position -ge $paragraphEnd) {
+      $paragraph = $at.Paragraphs.Item(1).Range
+      $paragraphStart = $paragraph.Start
+      $paragraphEnd = $paragraph.End
     }
     @{
       ids = @($group)
-      before = Read-Kept $doc $at.Paragraphs.Item(1).Range.Start $at.Start
-      notes_before = $doc.Range(0, $at.Start).Footnotes.Count
+      before = Read-Kept $doc $paragraphStart $position
+      notes_before = if ($footnotes) { $doc.Range(0, $position).Footnotes.Count } else { 0 }
       outside = $outside
     }
   }
+  if ($timer) { $times.measure = $timer.ElapsedMilliseconds - $beforePlaces }
 }
 
-# The places and the codes of their fields, to tell whether anything changed.
-function Seen-Places($doc, $places, $ids) {
-  $codes = @(foreach ($id in $ids) { [string](Find-Field $doc $id).field.Code.Text })
-  ConvertTo-Json -InputObject @($places, $codes) -Depth 5 -Compress
+# Removing the fields to measure the gaps loses which side of a citation
+# each character was on. Keep the complete note locally for the recheck.
+function Place-State($places, $index) {
+  $sources = @(foreach ($place in $places) {
+    $entry = $index[$place.ids[0]]
+    $owner = $entry.owner
+    if ($owner) { @($owner.mark, $owner.text, $owner.length) }
+    else { $entry.length }
+  })
+  ConvertTo-Json -InputObject @($places, $sources) -Depth 5 -Compress
 }
 
-# Carries out the engine's steps. A moved field keeps its code, text and
-# formatting, and stays a tracked insertion if it was one: with its new mark or
-# space untracked, rejecting the insertion would leave those behind.
-function Move-Citations($doc, $steps) {
-  # Tracking is off except when carrying an existing insertion. Empty
-  # stories stay empty. Only stored positions expire on a write.
-  $noteChanges = @{}
+# Include field positions so that a change in the order of notes and body
+# fields cannot pass unnoticed. This string never leaves the process.
+function Document-State($snapshot) {
+  ConvertTo-Json -InputObject @($snapshot.pieces, $snapshot.fields, $snapshot.notes) -Depth 5 -Compress
+}
+
+# A copy can take long enough for the person to edit the original. Never
+# delete a source whose code or displayed words changed in the meantime.
+function Assert-Source($entry) {
+  if (!$entry.item.code.Equals([string]$entry.code.Text) -or
+      !$entry.item.text.Equals([string]$entry.result.Text)) { throw 'The source changed during the move.' }
+}
+
+# Read the entire destination after the last insertion. While Word copies
+# a second citation, the first can disappear or acquire a revision.
+function Assert-Copies($target, $citations, $index, $doc) {
+  $fields = $target.Fields
+  if ($fields.Count -ne $citations.Count) { throw 'Word did not copy every field.' }
+  if ($doc) { $at = $target.Start }
+  for ($i = 0; $i -lt $citations.Count; $i++) {
+    $citation = $citations[$i]
+    $entry = $index[$citation.id]
+    $copy = $fields.Item($i + 1)
+    $code = $copy.Code
+    $result = $copy.Result
+    if (!$entry.item.code.Trim().Equals(([string]$code.Text).Trim()) -or
+        !$entry.item.text.Equals([string]$result.Text)) { throw 'Word changed the copy.' }
+    # In the main text only our spaces may separate the fields.
+    if ($doc) {
+      $start = $code.Start - 1
+      if ($start -ne $at + $citation.before.Length -or
+          ($citation.before -and $doc.Range($at, $start).Text -cne $citation.before)) { throw 'The copy moved.' }
+      $at = $result.End + 1
+    }
+  }
+  if ($doc -and $at -ne $target.End) { throw 'The copy moved.' }
+  if (Test-Revised $target) { throw 'The copy has revisions.' }
+}
+
+# With tracking paused we never create or remove a revision. The last
+# footnote or endnote can take its entire story away.
+function Assert-RevisionCounts($doc, $survey) {
+  foreach ($story in $survey.Keys) {
+    if (($story -eq 2 -and $doc.Footnotes.Count -eq 0) -or
+        ($story -eq 3 -and $doc.Endnotes.Count -eq 0)) {
+      $count = 0
+    } else {
+      $revisions = $doc.StoryRanges.Item($story).Revisions
+      if ($null -eq $revisions) { throw 'Cannot count revisions.' }
+      $count = $revisions.Count
+    }
+    if ($count -isnot [int] -or $count -ne $survey[$story].count) {
+      throw 'Revisions changed during the move.'
+    }
+  }
+}
+
+# Copy at a live boundary. Only remove the original after Word gives back
+# the right field, still at that boundary, and the original is still plain.
+function Move-Citations($doc, $steps, $index, $survey) {
+  $noteTimer = if ($timer) { [Diagnostics.Stopwatch]::new() }
+  $copyTimer = if ($timer) { [Diagnostics.Stopwatch]::new() }
+  # After a write even a previously empty story can have new revisions.
+  foreach ($part in $survey.Values) {
+    if ($null -eq $part.count) { throw 'Cannot count revisions.' }
+  }
+  $first = $true
   foreach ($step in $steps) {
     if ($step.step -ceq 'to-note') {
-      $whole = Field-Range (Find-Field $doc $step.id).field
-      $doc.TrackRevisions = Test-Tracked $whole $insertion
-      $end = Skip-Deleted $doc $whole.Start
-      if ($changes.Count) { $changes = $null }
-      $note = $doc.Footnotes.Add($doc.Range($whole.End, $whole.End))
-      $doc.TrackRevisions = $false
-      $note.Range.FormattedText = $whole.FormattedText
-      $null = $whole.Delete()
-      if ($step.remove -and $end -ge $step.remove.Length) {
-        $gap = $doc.Range($end - $step.remove.Length, $end)
-        if ($gap.Text -ceq $step.remove) { $null = $gap.Delete() }
+      $entry = $index[$step.id]
+      $target = (Field-Range $entry.code $entry.result).Duplicate
+      $target.Collapse(0)
+      if ($timer) { $noteTimer.Start() }
+      $note = $doc.Footnotes.Add($target)
+      if ($timer) { $noteTimer.Stop(); $copyTimer.Start() }
+      # Adding a mark can extend a range ending there. Read both ends anew.
+      $whole = Field-Range $entry.code $entry.result
+      $copy = $whole.FormattedText
+      if ($null -eq $copy) { throw 'Cannot read the source.' }
+      $note.Range.FormattedText = $copy
+      if ($timer) { $copyTimer.Stop() }
+      $gap = $entry.gap
+      if ($step.remove) {
+        if ($gap.End -ne $whole.Start -or !(Test-FreeMark $gap $entry.links)) { throw 'The space changed.' }
+        $whole.Start = $gap.Start
+      } elseif ($entry.adjacent -and (Test-Revised $entry.adjacent)) { throw 'The space changed.' }
+      # Count before the final comparisons. A revision added and removed
+      # between counts could otherwise take someone's words with it.
+      if ($first) { Assert-RevisionCounts $doc $survey; $first = $false }
+      # A formatting revision can arrive and disappear with the source
+      # between story counts. Always ask Word about the range we delete.
+      if (!(Test-Plain $whole)) { throw 'The source changed.' }
+      Assert-Copies $note.Range @($step) $index
+      if (Test-Revised $note.Reference) { throw 'The new note mark changed.' }
+      Assert-Source $entry
+      $start = $whole.Start + $step.remove.Length
+      $end = $whole.End
+      if ($end -ne $note.Reference.Start -or $start -ne $entry.code.Start - 1 -or
+          $end -ne $entry.result.End + 1 -or $end - $start -ne $entry.length) { throw 'The source moved.' }
+      if ($step.remove) {
+        if ($gap.End -ne $start -or $gap.Start -ne $start - 1 -or $gap.Text -cne $step.remove) {
+          throw 'The space changed.'
+        }
       }
+      if (!$whole.Delete()) { throw 'Word did not remove the source.' }
       continue
     }
     $citations = @($step.citations)
-    $note = (Find-Field $doc $citations[0].id).note
-    $start = $note.Reference.Start
-    $inserted = Test-Tracked $note.Reference $insertion
-    if ($changes.Count) { $changes = $null }
-    # Only an inserted reference needs a check inside the note.
-    if ($inserted) {
-      $story = $note.Range.StoryType
-      if (!$noteChanges.ContainsKey($story)) {
-        $noteChanges[$story] = Read-Revisions $doc $story
-      }
+    $owner = $index[$citations[0].id].owner
+    $note = $owner.note
+    $adjacent = $index[$citations[0].id].adjacent
+    $copies = $null
+    foreach ($citation in $citations) {
+      $entry = $index[$citation.id]
+      $target = $note.Reference.Duplicate
+      $target.Collapse(1)
+      if ($timer) { $copyTimer.Start() }
+      $copy = (Field-Range $entry.code $entry.result).FormattedText
+      if ($null -eq $copy) { throw 'Cannot read the source.' }
+      $target.FormattedText = $copy
+      if ($timer) { $copyTimer.Stop() }
+      if ($citation.before) { $target.InsertBefore($citation.before) }
+      if ($null -eq $copies) { $copies = $target } else { $copies.End = $target.End }
     }
-    # Last first, each at the place the note's mark had.
-    for ($i = $citations.Count - 1; $i -ge 0; $i--) {
-      $field = (Find-Field $doc $citations[$i].id).field
-      $target = $doc.Range($start, $start)
-      $whole = Field-Range $field
-      $doc.TrackRevisions = $inserted -and !(Test-Tracked $whole $insertion $noteChanges[$story])
-      $target.FormattedText = $whole.FormattedText
-      $doc.TrackRevisions = $false
-      if ($citations[$i].before) {
-        $doc.TrackRevisions = $inserted
-        $doc.Range($start, $start).InsertBefore($citations[$i].before)
-        $doc.TrackRevisions = $false
-      }
+    if ($first) { Assert-RevisionCounts $doc $survey; $first = $false }
+    foreach ($citation in $citations) { Assert-Source $index[$citation.id] }
+    Assert-Copies $copies $citations $index $doc
+    $body = $note.Range
+    if (($adjacent -and (Test-Revised $adjacent)) -or $body.Fields.Count -ne $citations.Count -or
+        !(Test-Plain $body) -or $body.End - $body.Start -ne $owner.length -or !$owner.text.Equals($body.Text)) {
+      throw 'The note changed during the move.'
     }
-    if ($inserted -and $noteChanges[$story].Count) { $noteChanges[$story] = $null }
+    $reference = $note.Reference
+    if ($copies.End -ne $reference.Start -or $owner.mark -cne $reference.Text -or
+        !(Test-FreeMark $reference $owner.links)) { throw 'The note mark changed.' }
+    if ($timer) { $noteTimer.Start() }
     $note.Delete()
+    if ($timer) { $noteTimer.Stop() }
   }
+  Assert-RevisionCounts $doc $survey
+  if ($timer) {
+    $times.notes = $noteTimer.ElapsedMilliseconds
+    $times.copy = $copyTimer.ElapsedMilliseconds
+  }
+}
+
+# UndoRecord belongs to the application. Another add-in can start or nest
+# its own record between requests on the very same object.
+function Assert-Undo($record) {
+  if (!$record.IsRecordingCustomRecord -or $record.CustomRecordLevel -ne 1 -or
+      $record.CustomRecordName -cne 'Ibis') { throw 'Word stopped recording the edit.' }
+}
+
+function Close-Undo($record) {
+  Assert-Undo $record
+  $record.EndCustomRecord()
+  if ($record.IsRecordingCustomRecord -ne $false) { throw 'Word did not finish the edit.' }
 }
 
 # One request per line on standard input, one JSON answer per line on
@@ -507,12 +807,15 @@ $identity = $null
 $placement = $null
 $undo = $null
 :requests while ($null -ne ($line = [Console]::In.ReadLine())) {
+  $trackingOff = $writing = $keepIndex = $false
+  $times = @{}
+  $timer = if ($env:IBIS_OPERATION_TIMINGS -ceq '1') { [Diagnostics.Stopwatch]::StartNew() }
   try {
     $request = ConvertFrom-Json -InputObject $line
     # End the record we opened even if the active document has since changed.
     if ($request.action -ceq 'end') {
       if ($undo) {
-        $undo.EndCustomRecord()
+        Close-Undo $undo
         $undo = $null
       }
       [Console]::Out.WriteLine('{"data":null}')
@@ -544,7 +847,7 @@ $undo = $null
       [Console]::Out.Flush()
       continue
     }
-    if ($request.action -in 'placement', 'placeholder', 'places', 'convert' -and
+    if ($request.action -in 'begin', 'placement', 'placeholder', 'places', 'convert', 'write' -and
         ($doc.ReadOnly -or $doc.ProtectionType -ne -1)) {
       [Console]::Out.WriteLine('{"protected":true}')
       [Console]::Out.Flush()
@@ -557,14 +860,16 @@ $undo = $null
       # field, its text and its formatting.
       'begin' {
         $record = $word.UndoRecord
-        if (!$record.IsRecordingCustomRecord) {
-          $record.StartCustomRecord('Ibis')
-          $undo = $record
-        }
+        if ($record.IsRecordingCustomRecord -ne $false) { throw 'Word is already recording an edit.' }
+        $record.StartCustomRecord('Ibis')
+        $undo = $record
       }
       'read' {
-        $data = Read-Document $doc $request.pref
+        $index = @{}
+        $data = Read-Document $doc $request.pref $index
+        $state = Document-State $data
         if (!$identity) { $identity = $doc.FullName }
+        $keepIndex = $true
       }
       'placement' {
         $changes = Read-Revisions $doc 1 1
@@ -579,52 +884,70 @@ $undo = $null
           [Console]::Out.Flush()
           continue requests # A plain one would only leave the switch.
         }
+        Assert-Undo $undo
         $data = Add-Placeholder $doc $range $request
       }
       # Only the answer below may reach standard output: a stray value, such as the count
       # Range.Delete returns, would be read as the answer to this request.
-      'remove' { $null = Without-Tracking $doc { Remove-Placeholder $doc $request } }
-      'places' {
-        $changes = Read-Revisions $doc 1 $request.ids.Count
-        $data = @(Read-Places $doc $request.notes $request.ids)
-        $measured = $request
-        $seen = Seen-Places $doc $data $request.ids
+      'remove' {
+        Assert-Undo $undo
+        $null = Without-Tracking $doc { Remove-Placeholder $doc $request }
       }
-      'convert' {
-        $changes = Read-Revisions $doc 1 $measured.ids.Count
-        $now = @(Read-Places $doc $measured.notes $measured.ids)
-        if ((Seen-Places $doc $now $measured.ids) -cne $seen) {
+      'places' {
+        # Use the engine's original read. Convert checks it and these places
+        # again before moving anything.
+        $data = @(Read-Places $doc $request.notes $request.ids $index)
+        $measured = $request
+        $seen = Place-State $data $index
+      }
+      { $_ -in 'convert', 'write' } {
+        # Check every field and preference before touching any, and use only
+        # the live fields from this scan. A move invalidates the whole index.
+        $index = @{}
+        $survey = if ($request.action -ceq 'convert') { @{} }
+        $current = Read-Document $doc $request.pref $index $survey
+        if (!$state.Equals((Document-State $current)) -or !(Test-EditsCurrent $index $request.edits)) {
           [Console]::Out.WriteLine('{"changed":true}')
           [Console]::Out.Flush()
           continue requests
         }
-        $null = Without-Tracking $doc { Move-Citations $doc $request.steps }
+      }
+      'convert' {
+        $now = @(Read-Places $doc $measured.notes $measured.ids $index $survey)
+        if (!$seen.Equals((Place-State $now $index))) {
+          [Console]::Out.WriteLine('{"changed":true}')
+          [Console]::Out.Flush()
+          continue requests
+        }
+        if ($timer) { $times.check = $timer.ElapsedMilliseconds; $timer.Restart() }
+        Assert-Undo $undo
+        $writing = $true
+        $null = Write-Batch $word $doc { Move-Citations $doc $request.steps $index $survey }
+        if ($timer) { $times.move = $timer.ElapsedMilliseconds }
       }
       'write' {
         # The preferences go last, because Undo does not bring them back.
-        $checked = @{}
-        foreach ($edit in $request.edits) {
-          $entry = Find-Field $doc $edit.id
-          if (!$entry -or [string]$entry.field.Code.Text -cne $edit.expect -or
-              [string]$entry.field.Result.Text -cne $edit.oldText) {
-            [Console]::Out.WriteLine('{"changed":true}')
-            [Console]::Out.Flush()
-            continue requests
-          }
-          $checked[$edit.id] = $entry.field
-        }
-        $null = Without-Tracking $doc { Write-Edits $checked $request.edits }
+        if ($timer) { $times.check = $timer.ElapsedMilliseconds; $timer.Restart() }
+        Assert-Undo $undo
+        $writing = $true
+        $null = Write-Batch $word $doc { Write-Edits $index $request.edits }
+        if ($timer) { $times.format = $timer.ElapsedMilliseconds; $timer.Restart() }
         if ($null -ne $request.pieces) {
           Write-Preferences $doc $request.pref $request.pieces
+          if ($timer) { $times.preferences = $timer.ElapsedMilliseconds }
         }
       }
     }
-    $json = ConvertTo-Json -InputObject @{ data = $data } -Depth 8 -Compress
+    $json = ConvertTo-Json -InputObject @{ data = $data; times = $times } -Depth 8 -Compress
     [Console]::Out.WriteLine($json)
   } catch {
     # COM messages may contain document data. Return only the HRESULT, and
     # whether the selection was outside the main text.
-    if ([string]$_.Exception.Message -ceq 'Place the selection in the main text.') {
+    if ($trackingOff) {
+      [Console]::Out.WriteLine('{"trackingOff":true}')
+    } elseif ($writing) {
+      [Console]::Out.WriteLine('{"unconfirmed":true}')
+    } elseif ([string]$_.Exception.Message -ceq 'Place the selection in the main text.') {
       [Console]::Out.WriteLine('{"selection":true}')
     } else {
       $failure = $_.Exception
@@ -634,6 +957,9 @@ $undo = $null
       $code = if ($failure) { [string]$failure.ErrorCode } else { 'null' }
       [Console]::Out.WriteLine('{"error":' + $code + '}')
     }
+  } finally {
+    # Only places can reuse a read. Even a failed move invalidates live ranges.
+    if (!$keepIndex) { $index = $null }
   }
   [Console]::Out.Flush()
 }

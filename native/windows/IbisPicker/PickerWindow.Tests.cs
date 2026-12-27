@@ -205,6 +205,7 @@ public sealed partial class PickerWindow
             if (presenter.IsAlwaysOnTop)
                 throw new InvalidOperationException("Keep Open did not unpin the picker.");
             picker.CheckDeliveryCancellation();
+            PreviewWindow.CheckPageAnswers();
 
             // The first citation can arrive before the preview gets its theme brush.
             picker.ShowMissingPage(new([], [], "Add page for Vale", "add page", new(0, new("vale", "papers"), 1)));

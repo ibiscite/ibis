@@ -382,7 +382,19 @@ public sealed partial class PreviewWindow : Window
                 if (request.Incoming is null)
                     ApplyFind(request.Find, request.Handoff);
                 if (request.AsksPage)
+                {
+                    if (passage.Reading is not null || selectionOrigin is not null)
+                    {
+                        CancelDrag();
+                        ForgetSelection();
+                        DrawMarks();
+                        int turn = passage.Turn;
+                        await engine.ActionReply(opened.Doc, "clear-selection", null, null, null, lifetime.Token);
+                        if (turn != passage.Turn || revision != openRequests.Revision || !opened.SameHandle(document))
+                            continue;
+                    }
                     AskPages(document?.Passage ?? Word("reader-printed-tip"));
+                }
             }
         }
         catch (OperationCanceledException) { }

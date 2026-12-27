@@ -1633,7 +1633,8 @@ fn citing_through_keeps_the_start_and_a_typed_number_is_the_pages() {
     assert!(refused(call(Action::CiteThrough, 2, None).unwrap()));
     assert!(refused(call(Action::Cite, 2, None).unwrap()));
     assert!(refused(call(Action::Cite, 2, Some("chap.")).unwrap()));
-    // An empty field cites the work alone.
+    assert!(refused(call(Action::Cite, 2, Some("")).unwrap()));
+    // Deliberately blanking the field cites the work alone.
     assert!(!copied(call(Action::Cite, 2, Some(" ")).unwrap()).contains("p."));
     // Nothing continues from there, so the next range starts at its own page.
     let text = copied(call(Action::CiteThrough, 3, Some("iii")).unwrap());
@@ -1646,7 +1647,7 @@ fn citing_through_keeps_the_start_and_a_typed_number_is_the_pages() {
     // A range typed for one page teaches nothing about it.
     assert!(copied(call(Action::CopyWithCitation, 8, Some("viii-ix")).unwrap()).contains("viii"));
     assert!(refused(call(Action::CiteThrough, 8, None).unwrap()));
-    let text = copied(call(Action::CiteThrough, 8, Some("viii")).unwrap());
+    let text = copied(call(Action::Resume, 8, Some("viii")).unwrap());
     assert!(text.contains("pp. ii–viii"), "{text}");
     // A quotation needs a page, and a number that was refused teaches nothing.
     assert!(refused(call(Action::CopyWithCitation, 9, Some("")).unwrap()));
@@ -1729,16 +1730,10 @@ fn an_untouched_page_field_is_the_number_the_page_has() {
         .typed()
         .map(str::to_owned)
     };
-    for (text, filled) in [("", None), ("12", Some("12"))] {
+    for (text, filled) in [("", None), ("", Some("")), ("12", Some("12"))] {
         assert_eq!(typed(text, filled), None);
     }
-    for (text, filled) in [
-        ("13", None),
-        ("13", Some("12")),
-        ("13", Some("")),
-        ("", Some("12")),
-        ("", Some("")),
-    ] {
+    for (text, filled) in [("13", None), ("13", Some("12")), ("13", Some("")), ("", Some("12"))] {
         assert_eq!(typed(text, filled).as_deref(), Some(text));
     }
 }
@@ -1889,6 +1884,143 @@ fn selection_action(id: u64, action: Action) -> Value {
     let mut act = Act::new(1, action);
     act.selection = Some(id);
     serde_json::to_value(act).unwrap()
+}
+
+fn quotation_shell() -> (Fixture, Shell) {
+    let f = Fixture::new("@book{a,title={Invented Tides},author={Vale, Ada},year={2020},file={loose.pdf}}");
+    let mut view = f.view();
+    let target = PreviewTarget::Item {
+        item: ItemSelector::Key("a".into()),
+        attachment: None,
+    };
+    let (source, revision, _) = f.engine.preview_snapshot(target, &Cancellation::default()).unwrap();
+    let info = Arc::make_mut(view.info.as_mut().unwrap());
+    info.source = source;
+    info.revision = revision;
+    view.labels = Some(vec![]);
+    view.offset = Some(10);
+    let shell = selection_shell(&f, view);
+    (f, shell)
+}
+
+#[test]
+fn answering_a_page_does_not_confirm_a_similar_passage() {
+    let (f, mut shell) = quotation_shell();
+    let view = &mut shell.views.get_mut(&1).unwrap().1;
+    view.similar = true;
+    view.selection = None;
+    for action in ["cite", "resume"] {
+        let params = serde_json::json!({"doc":1,"action":action,"page":2,"pages":{"text":"12"}});
+        let reply = shell.call(ShellMethod::PreviewAct, params, f.context()).unwrap();
+        assert!(matches!(reply, Reply::Effect { value: Effect::Page { problem }, .. }
+            if problem == word("preview-similar-passage", &[])));
+    }
+    assert!(shell.views[&1].1.confirmed.is_empty());
+}
+
+#[test]
+fn a_page_answer_resumes_only_the_requested_quotation() {
+    let (f, mut shell) = quotation_shell();
+    let call = |shell: &mut Shell, action: &str, page: u32, text: &str| {
+        let params = serde_json::json!({
+            "doc":1,"action":action,"page":page,"selection":9,"pages":{"text":text,"filled":""}
+        });
+        shell.call(ShellMethod::PreviewAct, params, f.context())
+    };
+    let asks = |reply| {
+        matches!(
+            reply,
+            Reply::Effect {
+                value: Effect::Page { .. },
+                ..
+            }
+        )
+    };
+    let preview = |shell: &mut Shell, text: &str| {
+        let params = serde_json::json!({
+            "doc":1,"action":"cite","page":2,"selection":9,"preview":true,"pages":{"text":text,"filled":""}
+        });
+        shell.call(ShellMethod::PreviewAct, params, f.context()).unwrap()
+    };
+    assert!(asks(preview(&mut shell, "")));
+    assert!(call(&mut shell, "resume", 2, "12").is_err());
+    assert!(asks(call(&mut shell, "cite", 2, "").unwrap()));
+    assert!(asks(call(&mut shell, "copy-with-citation", 2, "").unwrap()));
+    assert!(call(&mut shell, "resume", 1, "12").is_err());
+    assert!(call(&mut shell, "resume", 2, "12").is_err());
+    assert!(asks(call(&mut shell, "copy-with-citation", 2, "").unwrap()));
+    call(&mut shell, "clear-selection", 2, "").unwrap();
+    Fixture::select(&mut shell.views.get_mut(&1).unwrap().1);
+    assert!(call(&mut shell, "resume", 2, "12").is_err());
+    // An answer for a page we left, even after returning there, is no longer current.
+    assert!(asks(call(&mut shell, "copy-with-citation", 2, "").unwrap()));
+    for page in [1, 2] {
+        shell
+            .call(
+                ShellMethod::PreviewPlace,
+                serde_json::json!({"doc":1,"page":page}),
+                f.context(),
+            )
+            .unwrap();
+    }
+    assert!(call(&mut shell, "resume", 2, "12").is_err());
+    assert!(asks(call(&mut shell, "copy-with-citation", 2, "").unwrap()));
+    assert!(copied(call(&mut shell, "copy", 2, "").unwrap()).contains("East wind"));
+    assert!(call(&mut shell, "resume", 2, "12").is_err());
+    let prompt = call(&mut shell, "copy-with-citation", 1, "31").unwrap();
+    assert!(matches!(&prompt, Reply::Effect { selected: Some(pages), .. } if pages.is_empty()));
+    assert!(asks(prompt));
+    assert!(asks(call(&mut shell, "resume", 1, "").unwrap()));
+    assert!(asks(call(&mut shell, "resume", 1, "chap. 3").unwrap()));
+    // Neither an invalid preview nor a successful one replaces the pending quotation.
+    assert!(asks(preview(&mut shell, "")));
+    assert!(matches!(preview(&mut shell, "12"), Reply::Citation { text, .. } if text.contains("p. 12")));
+    assert!(shell.views[&1].1.confirmed.is_empty());
+    let text = copied(call(&mut shell, "resume", 1, "12").unwrap());
+    assert!(
+        text.starts_with("“East wind” ") && text.contains("Vale") && text.contains("p. 12"),
+        "{text}"
+    );
+    assert!(call(&mut shell, "resume", 1, "12").is_err());
+    assert!(copied(call(&mut shell, "cite", 1, "31").unwrap()).contains("p. 12"));
+    assert!(asks(call(&mut shell, "cite-page", 1, "").unwrap()));
+    let text = copied(call(&mut shell, "resume", 1, "11").unwrap());
+    assert!(text.contains("p. 11") && !text.contains("East wind"), "{text}");
+    assert!(copied(call(&mut shell, "cite", 1, "").unwrap()).contains("p. 12"));
+}
+
+#[test]
+fn late_page_labels_cannot_replace_a_newer_quotation_prompt() {
+    let f = Fixture::new("\n");
+    let (mut view, _) = f.create();
+    view.labels = None;
+    let mut shell = selection_shell(&f, view);
+    let request = |action| serde_json::json!({"doc":1, "page":2, "action":action, "selection":9});
+    let Reply::Started { job, .. } = shell
+        .call(ShellMethod::PreviewAct, request("cite"), f.context())
+        .unwrap()
+    else {
+        panic!("expected a label lookup");
+    };
+    shell.views.get_mut(&1).unwrap().1.labels = Some(vec![]);
+    assert!(matches!(
+        shell.call(ShellMethod::PreviewAct, request("copy-with-citation"), f.context()),
+        Ok(Reply::Effect {
+            value: Effect::Page { .. },
+            ..
+        })
+    ));
+    let pending = shell.pending[&job].job;
+    shell
+        .session
+        .as_mut()
+        .unwrap()
+        .complete_test_job(pending, PreviewResult::Labels(vec![]));
+    assert!(matches!(shell.finish(job, &mut f.context()), Ok(Reply::Cancelled {})));
+    assert_eq!(
+        shell.views[&1].1.after_page.as_ref().unwrap().action,
+        Action::CopyWithCitation
+    );
 }
 
 #[test]
