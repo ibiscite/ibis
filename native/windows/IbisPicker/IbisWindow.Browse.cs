@@ -95,6 +95,12 @@ public sealed partial class IbisWindow
         var page = await client.HomeBrowseAsync(new(client.InterfaceLanguage, query), closing.Token);
         closing.Token.ThrowIfCancellationRequested();
         if (source != libraryGeneration) return false;
+        if (page.Query.Revision != view.Query.Revision)
+        {
+            if (ReferenceEquals(view, libraryView))
+                _ = QueueFilesAsync(current => ReadLibraryBrowseAsync(current));
+            return false;
+        }
         // A reference added meanwhile moves the last row shown onto this page.
         var known = entries.Select(entry => entry.Row.Item).ToHashSet();
         var added = page.Rows.Where(row => !known.Contains(row.Item)).ToArray();

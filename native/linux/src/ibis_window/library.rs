@@ -102,9 +102,12 @@ impl Browser {
     }
 
     fn take_select_all(&self) -> bool {
-        self.select_after_read
-            .take()
-            .is_some_and(|query| query == *self.query.borrow())
+        self.select_after_read.take().is_some_and(|mut query| {
+            // Select All waits for the new reading. Switching libraries clears the queue.
+            let current = self.query.borrow();
+            query.revision = current.revision;
+            query == *current
+        })
     }
 
     fn still_at_bottom(&self) -> bool {
@@ -394,6 +397,9 @@ impl Home {
                         let mut next = view.query.clone();
                         next.offset = view.rows.len();
                         let page = stream.home_browse(next, false, None)?;
+                        if page.query.revision != view.query.revision {
+                            return Err(io::Error::other(word("home-report-changed")));
+                        }
                         if !add_rows(&mut view.rows, page.rows) {
                             break;
                         }
@@ -428,6 +434,9 @@ impl Home {
                 match result {
                     Ok((None, overview, _)) => {
                         home.overview.replace(overview);
+                    }
+                    Ok((Some(view), _, _)) if more && view.query.revision != query.revision => {
+                        home.library.stale.set(true);
                     }
                     Ok((Some(mut view), overview, additions)) => {
                         if more && let Some(old) = home.library.view.take() {
@@ -1866,7 +1875,11 @@ mod tests {
     fn select_all_only_follows_the_same_query() {
         let library = Browser::default();
         library.select_after_read.replace(Some(library.query.borrow().clone()));
+        library.query.borrow_mut().revision = Some(1);
         assert!(library.take_select_all());
+        library.select_after_read.replace(Some(library.query.borrow().clone()));
+        library.clear_requests();
+        assert!(!library.take_select_all());
         library.select_after_read.replace(Some(library.query.borrow().clone()));
         library.query.borrow_mut().query = "DNA".into();
         assert!(!library.take_select_all());

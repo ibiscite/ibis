@@ -532,12 +532,17 @@ final class HomeStore: ObservableObject {
             do {
                 let result = try await engine.requestHomeBrowse(.init(language: PickerWords.language, query: query, selectAll: all, selection: more ? nil : Array(wanted)))
                 try Task.checkCancellation()
+                if more, result.query.revision != self?.library?.query.revision {
+                    self?.readLibrary()
+                    return
+                }
                 var rows = more ? Self.appending(result.rows, to: self?.libraryRows ?? []) : result.rows
                 let end = result.positions.last.map { Int($0) + 1 } ?? 0
                 while !more && rows.count < min(Int(result.total), end) {
                     let next = filters.request(selected: selected, offset: UInt64(rows.count))
                     let page = try await engine.requestHomeBrowse(.init(language: PickerWords.language, query: next, selectAll: nil, selection: nil))
                     try Task.checkCancellation()
+                    guard page.query.revision == result.query.revision else { throw CocoaError(.fileReadUnknown) }
                     let longer = Self.appending(page.rows, to: rows)
                     guard longer.count > rows.count else { break }
                     rows = longer
