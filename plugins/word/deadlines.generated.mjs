@@ -102,6 +102,7 @@ export const deadlineMs = {
   "settings/licences": 10000,
   "settings/import": 20000,
   "settings/export": 20000,
+  "welcome/step": 10000,
   "welcome/lookup": 10000,
   "diagnostics/report": 10000,
   "app/feedback": 10000,

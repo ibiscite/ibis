@@ -127,6 +127,9 @@ impl Stream {
     pub fn request_settings_export(&mut self, params: &<SettingsExport as ShellRow>::Params) -> io::Result<<SettingsExport as ShellRow>::Result> {
         self.call::<SettingsExport>(params)
     }
+    pub fn request_welcome_step(&mut self, params: &<WelcomeStep as ShellRow>::Params) -> io::Result<<WelcomeStep as ShellRow>::Result> {
+        self.call::<WelcomeStep>(params)
+    }
     pub fn request_welcome_lookup(&mut self, params: &<WelcomeLookup as ShellRow>::Params) -> io::Result<<WelcomeLookup as ShellRow>::Result> {
         self.call::<WelcomeLookup>(params)
     }

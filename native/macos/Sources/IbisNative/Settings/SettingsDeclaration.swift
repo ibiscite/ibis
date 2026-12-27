@@ -145,7 +145,6 @@ struct Onboarding: Hashable, Sendable {
     let references: String
     let secondarySources: [SettingsLibrarySourceId]
     let shortcut: SettingsRow
-    let steps: [OnboardingStep]
     let title: String
     let tryAgain: String
     let tryDone: String
@@ -182,13 +181,6 @@ struct OnboardingMoment: Hashable, Sendable {
     let skip: String?
     let title: String
 }
-enum OnboardingMomentId: String, Hashable, Sendable {
-    case cite = "cite"
-    case page = "page"
-    case style = "style"
-    case library = "library"
-    case ready = "ready"
-}
 struct OnboardingOpening: Hashable, Sendable {
     let everywhere: String
     let found: String
@@ -218,27 +210,6 @@ struct OnboardingPlace: Hashable, Sendable {
     let title: String
     let writing: WritingPlace
 }
-enum OnboardingPlaceId: String, Hashable, Sendable {
-    case googleDocs = "google-docs"
-    case word = "word"
-    case latex = "latex"
-    case markdown = "markdown"
-    case anywhere = "anywhere"
-    case libreOffice = "libre-office"
-}
-struct OnboardingStep: Hashable, Sendable {
-    let id: OnboardingStepId
-    let line: String
-    let next: String
-    let other: String?
-    let title: String
-}
-enum OnboardingStepId: String, Hashable, Sendable {
-    case library = "library"
-    case practice = "practice"
-    case writing = "writing"
-    case settings = "settings"
-}
 struct OnboardingStyle: Hashable, Sendable {
     let output: String
     let title: String
@@ -259,11 +230,6 @@ struct OnboardingWriting: Hashable, Sendable {
     let line: String
     let setup: [SettingsRow]
     let title: String
-}
-enum PracticeProgress: String, Hashable, Sendable {
-    case opened = "opened"
-    case typed = "typed"
-    case submitted = "submitted"
 }
 enum SettingsAction: String, Hashable, Sendable {
     case showScreenAccess = "show-screen-access"
@@ -3347,36 +3313,6 @@ enum SettingsDeclaration {
             settingsKey: nil,
             target: nil
         ),
-        steps: [
-            OnboardingStep(
-                id: .library,
-                line: "settings-welcome-library-line",
-                next: "settings-welcome-try-citation",
-                other: nil,
-                title: "onboarding-title"
-            ),
-            OnboardingStep(
-                id: .practice,
-                line: "settings-welcome-try-line",
-                next: "onboarding-next",
-                other: "settings-welcome-skip-practice",
-                title: "settings-welcome-try-title"
-            ),
-            OnboardingStep(
-                id: .writing,
-                line: "settings-welcome-writing-line",
-                next: "onboarding-next",
-                other: nil,
-                title: "settings-welcome-writing-title"
-            ),
-            OnboardingStep(
-                id: .settings,
-                line: "settings-welcome-settings-line",
-                next: "settings-welcome-finish",
-                other: nil,
-                title: "settings-welcome-settings-title"
-            )
-        ],
         title: "onboarding-title",
         tryAgain: "settings-welcome-try-again",
         tryDone: "settings-welcome-try-done",
@@ -3726,7 +3662,6 @@ enum SettingsDeclaration {
         "onboarding-back": .onboardingBack,
         "onboarding-card-close": .onboardingCardClose,
         "onboarding-next": .onboardingNext,
-        "onboarding-progress": .onboardingProgress,
         "onboarding-title": .onboardingTitle,
         "palette-actions-title": .paletteActionsTitle,
         "palette-peek": .palettePeek,
@@ -4053,15 +3988,11 @@ enum SettingsDeclaration {
         "settings-welcome-finish": .settingsWelcomeFinish,
         "settings-welcome-home-mac": .settingsWelcomeHomeMac,
         "settings-welcome-library-later": .settingsWelcomeLibraryLater,
-        "settings-welcome-library-line": .settingsWelcomeLibraryLine,
         "settings-welcome-library-none": .settingsWelcomeLibraryNone,
         "settings-welcome-library-title": .settingsWelcomeLibraryTitle,
         "settings-welcome-moves-title": .settingsWelcomeMovesTitle,
         "settings-welcome-paste-sentence": .settingsWelcomePasteSentence,
         "settings-welcome-preview-title": .settingsWelcomePreviewTitle,
-        "settings-welcome-settings-line": .settingsWelcomeSettingsLine,
-        "settings-welcome-settings-title": .settingsWelcomeSettingsTitle,
-        "settings-welcome-skip-practice": .settingsWelcomeSkipPractice,
         "settings-welcome-tip-commands": .settingsWelcomeTipCommands,
         "settings-welcome-tip-commands-line": .settingsWelcomeTipCommandsLine,
         "settings-welcome-tip-format": .settingsWelcomeTipFormat,
@@ -4071,21 +4002,17 @@ enum SettingsDeclaration {
         "settings-welcome-tip-several": .settingsWelcomeTipSeveral,
         "settings-welcome-tip-several-line": .settingsWelcomeTipSeveralLine,
         "settings-welcome-try-again": .settingsWelcomeTryAgain,
-        "settings-welcome-try-citation": .settingsWelcomeTryCitation,
         "settings-welcome-try-done": .settingsWelcomeTryDone,
         "settings-welcome-try-done-title": .settingsWelcomeTryDoneTitle,
-        "settings-welcome-try-line": .settingsWelcomeTryLine,
         "settings-welcome-try-open": .settingsWelcomeTryOpen,
         "settings-welcome-try-step-cite": .settingsWelcomeTryStepCite,
         "settings-welcome-try-step-open": .settingsWelcomeTryStepOpen,
         "settings-welcome-try-step-type": .settingsWelcomeTryStepType,
-        "settings-welcome-try-title": .settingsWelcomeTryTitle,
         "settings-welcome-writing-anywhere": .settingsWelcomeWritingAnywhere,
         "settings-welcome-writing-anywhere-line": .settingsWelcomeWritingAnywhereLine,
         "settings-welcome-writing-google-docs": .settingsWelcomeWritingGoogleDocs,
         "settings-welcome-writing-latex": .settingsWelcomeWritingLatex,
         "settings-welcome-writing-latex-line": .settingsWelcomeWritingLatexLine,
-        "settings-welcome-writing-line": .settingsWelcomeWritingLine,
         "settings-welcome-writing-markdown": .settingsWelcomeWritingMarkdown,
         "settings-welcome-writing-markdown-line": .settingsWelcomeWritingMarkdownLine,
         "settings-welcome-writing-set-up": .settingsWelcomeWritingSetUp,

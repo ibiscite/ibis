@@ -666,6 +666,14 @@ enum SettingsExportMethod: PickerRPC {
     typealias Reply = SettingsBackupResult
 }
 
+/// Advance the introduction without changing any settings.
+enum WelcomeStepMethod: ReconnectableRPC {
+    static let name = "welcome/step"
+    static let deadlineMs = 10000
+    typealias Parameters = WelcomeRequest
+    typealias Reply = WelcomeResult
+}
+
 /// Cite a public DOI from Welcome using the person's online setting.
 enum WelcomeLookupMethod: ReconnectableRPC {
     static let action = ActionId.welcomeLookup
@@ -904,6 +912,9 @@ extension EngineClient {
     func requestSettingsExport(_ request: SettingsBackupRequest) async throws -> SettingsBackupResult {
         try await sendChange(SettingsExportMethod.self, request)
     }
+    func requestWelcomeStep(_ request: WelcomeRequest) async throws -> WelcomeResult {
+        try await sendRead(WelcomeStepMethod.self, request)
+    }
     func requestWelcomeLookup(_ request: WelcomeLookupRequest) async throws -> WelcomeLookupResult {
         try await sendRead(WelcomeLookupMethod.self, request)
     }
@@ -1051,6 +1062,7 @@ let pickerMethods: [any PickerRPC.Type] = [
     SettingsLicencesMethod.self,
     SettingsImportMethod.self,
     SettingsExportMethod.self,
+    WelcomeStepMethod.self,
     WelcomeLookupMethod.self,
     DiagnosticsReportMethod.self,
     AppFeedbackMethod.self,
@@ -3733,6 +3745,23 @@ enum NoticePrompt: String, Codable, Hashable, Sendable {
     case projectReference = "project-reference"
 }
 
+enum OnboardingMomentId: String, Codable, Hashable, Sendable {
+    case cite = "cite"
+    case page = "page"
+    case style = "style"
+    case library = "library"
+    case ready = "ready"
+}
+
+enum OnboardingPlaceId: String, Codable, Hashable, Sendable {
+    case googleDocs = "google-docs"
+    case word = "word"
+    case latex = "latex"
+    case markdown = "markdown"
+    case anywhere = "anywhere"
+    case libreOffice = "libre-office"
+}
+
 enum OnlineService: String, Codable, Hashable, Sendable {
     case clinicalTrials = "clinical-trials"
     case federalRegister = "federal-register"
@@ -5396,6 +5425,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let deliveryPlan: DeliveryPlan
     let disclosure: String?
     let empty: PickerEmpty?
+    let emptySearchHint: String?
     let enterAction: PickerEnterAction?
     let escapeSteps: [PickerEscapeStep]
     let filters: [PickerFilter]
@@ -5439,6 +5469,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case deliveryPlan = "delivery_plan"
         case disclosure = "disclosure"
         case empty = "empty"
+        case emptySearchHint = "empty_search_hint"
         case enterAction = "enter_action"
         case escapeSteps = "escape_steps"
         case filters = "filters"
@@ -5736,6 +5767,12 @@ struct Place: Codable, Hashable, Sendable {
     let aside: Bool?
     let column: UInt64
     let line: UInt64
+}
+
+enum PracticeProgress: String, Codable, Hashable, Sendable {
+    case opened = "opened"
+    case typed = "typed"
+    case submitted = "submitted"
 }
 
 enum PreferenceValue: Codable, Hashable, Sendable {
@@ -6960,7 +6997,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case installCli(directory: String?)
     case setDefaultFormat(format: String?)
     case setDefaultKeyFormat(format: String?)
-    case chooseWritingPlaces(places: [WritingPlace])
+    case finishWelcome(place: WritingPlace, practiced: Bool)
     case useRecommended(login: Bool, on: Bool)
     case setCitationLocale(locale: String?)
     case setAppFormat(app: AppId, format: String?)
@@ -7004,7 +7041,8 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case pinned = "pinned"
         case style = "style"
         case directory = "directory"
-        case places = "places"
+        case place = "place"
+        case practiced = "practiced"
         case login = "login"
         case locale = "locale"
         case profile = "profile"
@@ -7057,7 +7095,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "install-cli": self = .installCli(directory: try container.decodeIfPresent(String.self, forKey: .directory))
         case "set-default-format": self = .setDefaultFormat(format: try container.decodeIfPresent(String.self, forKey: .format))
         case "set-default-key-format": self = .setDefaultKeyFormat(format: try container.decodeIfPresent(String.self, forKey: .format))
-        case "choose-writing-places": self = .chooseWritingPlaces(places: try container.decode([WritingPlace].self, forKey: .places))
+        case "finish-welcome": self = .finishWelcome(place: try container.decode(WritingPlace.self, forKey: .place), practiced: try container.decode(Bool.self, forKey: .practiced))
         case "use-recommended": self = .useRecommended(login: try container.decode(Bool.self, forKey: .login), on: try container.decode(Bool.self, forKey: .on))
         case "set-citation-locale": self = .setCitationLocale(locale: try container.decodeIfPresent(String.self, forKey: .locale))
         case "set-app-format": self = .setAppFormat(app: try container.decode(AppId.self, forKey: .app), format: try container.decodeIfPresent(String.self, forKey: .format))
@@ -7202,9 +7240,10 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case let .setDefaultKeyFormat(format):
             try container.encode("set-default-key-format", forKey: .operation)
             try container.encodeIfPresent(format, forKey: .format)
-        case let .chooseWritingPlaces(places):
-            try container.encode("choose-writing-places", forKey: .operation)
-            try container.encode(places, forKey: .places)
+        case let .finishWelcome(place, practiced):
+            try container.encode("finish-welcome", forKey: .operation)
+            try container.encode(place, forKey: .place)
+            try container.encode(practiced, forKey: .practiced)
         case let .useRecommended(login, on):
             try container.encode("use-recommended", forKey: .operation)
             try container.encode(login, forKey: .login)
@@ -8772,12 +8811,148 @@ struct WatchRequest: Codable, Hashable, Sendable {
     let after: UInt64
 }
 
+enum WelcomeAction: Codable, Hashable, Sendable {
+    case start(firstRun: Bool, question: Bool)
+    case question
+    case choose(place: OnboardingPlaceId)
+    case next
+    case skip
+    case back
+    case opened
+    case typed
+    case cancelPractice
+    case land(items: [CitationItem], text: String)
+    case style(output: String)
+    case show(moment: OnboardingMomentId)
+
+    private enum CodingKeys: String, CodingKey {
+        case kind = "kind"
+        case firstRun = "first_run"
+        case question = "question"
+        case place = "place"
+        case items = "items"
+        case text = "text"
+        case output = "output"
+        case moment = "moment"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .kind) {
+        case "start": self = .start(firstRun: try container.decode(Bool.self, forKey: .firstRun), question: try container.decode(Bool.self, forKey: .question))
+        case "question": self = .question
+        case "choose": self = .choose(place: try container.decode(OnboardingPlaceId.self, forKey: .place))
+        case "next": self = .next
+        case "skip": self = .skip
+        case "back": self = .back
+        case "opened": self = .opened
+        case "typed": self = .typed
+        case "cancel-practice": self = .cancelPractice
+        case "land": self = .land(items: try container.decode([CitationItem].self, forKey: .items), text: try container.decode(String.self, forKey: .text))
+        case "style": self = .style(output: try container.decode(String.self, forKey: .output))
+        case "show": self = .show(moment: try container.decode(OnboardingMomentId.self, forKey: .moment))
+        default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown WelcomeAction")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .start(firstRun, question):
+            try container.encode("start", forKey: .kind)
+            try container.encode(firstRun, forKey: .firstRun)
+            try container.encode(question, forKey: .question)
+        case .question:
+            try container.encode("question", forKey: .kind)
+        case let .choose(place):
+            try container.encode("choose", forKey: .kind)
+            try container.encode(place, forKey: .place)
+        case .next:
+            try container.encode("next", forKey: .kind)
+        case .skip:
+            try container.encode("skip", forKey: .kind)
+        case .back:
+            try container.encode("back", forKey: .kind)
+        case .opened:
+            try container.encode("opened", forKey: .kind)
+        case .typed:
+            try container.encode("typed", forKey: .kind)
+        case .cancelPractice:
+            try container.encode("cancel-practice", forKey: .kind)
+        case let .land(items, text):
+            try container.encode("land", forKey: .kind)
+            try container.encode(items, forKey: .items)
+            try container.encode(text, forKey: .text)
+        case let .style(output):
+            try container.encode("style", forKey: .kind)
+            try container.encode(output, forKey: .output)
+        case let .show(moment):
+            try container.encode("show", forKey: .kind)
+            try container.encode(moment, forKey: .moment)
+        }
+    }
+}
+
+struct WelcomeCitation: Codable, Hashable, Sendable {
+    let items: [CitationItem]
+    let moment: OnboardingMomentId
+    let output: String
+    let text: String
+}
+
+enum WelcomeEffect: String, Codable, Hashable, Sendable {
+    case none = "none"
+    case practice = "practice"
+    case finish = "finish"
+    case close = "close"
+}
+
 struct WelcomeLookupRequest: Codable, Hashable, Sendable {
     let doi: String
 }
 
 struct WelcomeLookupResult: Codable, Hashable, Sendable {
     let citation: String
+}
+
+struct WelcomeRequest: Codable, Hashable, Sendable {
+    let action: WelcomeAction
+    let state: WelcomeState?
+}
+
+struct WelcomeResult: Codable, Hashable, Sendable {
+    let effect: WelcomeEffect
+    let state: WelcomeState
+}
+
+struct WelcomeState: Codable, Hashable, Sendable {
+    let cited: [WelcomeCitation]
+    let firstRun: Bool
+    let history: [OnboardingMomentId]
+    let instruction: PracticeProgress?
+    let landed: Bool
+    let moment: OnboardingMomentId
+    let opening: Bool
+    let output: String
+    let place: OnboardingPlaceId?
+    let practiced: Bool
+    let question: Bool
+    let style: String
+
+    enum CodingKeys: String, CodingKey {
+        case cited = "cited"
+        case firstRun = "first_run"
+        case history = "history"
+        case instruction = "instruction"
+        case landed = "landed"
+        case moment = "moment"
+        case opening = "opening"
+        case output = "output"
+        case place = "place"
+        case practiced = "practiced"
+        case question = "question"
+        case style = "style"
+    }
 }
 
 struct WordCopies: Codable, Hashable, Sendable {
