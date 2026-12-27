@@ -2,6 +2,10 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using IbisPicker;
 
+var menuQuery = new HomeLibraryQuery(0, "");
+if (menuQuery.IsCurrent(menuQuery with { }) || !menuQuery.IsCurrent(menuQuery))
+    throw new Exception("A refreshed list invalidates the open Library menu.");
+
 var cold = await CheckActivation();
 if (args is ["--activation"])
     return;
@@ -478,6 +482,14 @@ static async Task CheckReaderSelection()
         if ((await share).Ready || await passage.ForAction() != (true, clear ? (ulong?)null : 8UL))
             throw new Exception("A late selection displaced the current one.");
     }
+    var failed = new TaskCompletionSource<WinPreviewSelection?>();
+    passage.Start(point, end, PreviewWireSelectionMode.Text, () => failed.Task);
+    var stale = passage.ForAction();
+    passage.Clear();
+    failed.SetResult(null);
+    if ((await stale).Ready || await passage.ForAction() != (true, (ulong?)null))
+        throw new Exception("A late failure displaced the cleared selection.");
+
     var pending = new TaskCompletionSource<WinPreviewSelection?>();
     passage.Start(point with { Page = 3 }, end with { Page = 3 }, PreviewWireSelectionMode.Text, () => pending.Task);
     var waiting = passage.ForAction();

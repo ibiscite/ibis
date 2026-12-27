@@ -42,6 +42,9 @@ enum MacLayout {
     /// The list keeps a readable width beside the details; the sidebar folds first.
     static let homeListMinimum: CGFloat = 340
     static let homeDetailsMinimum: CGFloat = 280
+    static func needsBack(_ width: CGFloat, large: Bool) -> Bool {
+        width < (homeListMinimum + homeDetailsMinimum) * (large ? 1.25 : 1)
+    }
     static let homeSidebarWidth = CGFloat(196)...CGFloat(LayoutTokens.settingsMacSidebar)
 
     static func selection(_ emphasized: Bool) -> Color {

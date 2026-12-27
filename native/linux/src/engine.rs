@@ -385,8 +385,14 @@ impl Stream {
         })
     }
 
-    pub fn home_browse(&mut self, query: HomeLibraryQuery, select_all: bool) -> io::Result<HomeLibraryView> {
+    pub fn home_browse(
+        &mut self,
+        query: HomeLibraryQuery,
+        select_all: bool,
+        selection: Option<Vec<ibis_core::contract::ItemRef>>,
+    ) -> io::Result<HomeLibraryView> {
         self.request_home_browse(&HomeBrowseRequest {
+            selection,
             select_all: Some(select_all),
             language: catalogue::language(),
             query,

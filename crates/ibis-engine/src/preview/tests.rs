@@ -312,3 +312,118 @@ fn recovery_removes_abandoned_tiles_but_preserves_live_decoders() {
     drop(lease);
     assert!(!file.exists());
 }
+
+#[test]
+fn inferred_contents_keep_one_running_head_on_each_side_and_every_chapter() {
+    fn titles(pages: &[(&str, &str)]) -> Vec<String> {
+        let mut entries = Vec::new();
+        let mut first = Vec::new();
+        for (i, &(head, chapter)) in pages.iter().enumerate() {
+            let mut words = PageText {
+                text: String::new(),
+                chars: vec![],
+                runs: vec![],
+            };
+            for (line, top, font_size) in [
+                (head, 20_000, 20),
+                (chapter, 90_000, 16),
+                (
+                    "The tide reached the old stone steps as the sun rose above the harbour.",
+                    120_000,
+                    10,
+                ),
+            ] {
+                let start = words.chars.len() as u32;
+                words.text.push_str(line);
+                words
+                    .chars
+                    .extend(line.chars().map(|_| PreviewChar { rect: None, font_size }));
+                words.runs.push(PreviewRun {
+                    start,
+                    end: words.chars.len() as u32,
+                    rect: PreviewRect {
+                        left: 0,
+                        top,
+                        right: 200_000,
+                        bottom: top + 12_000,
+                    },
+                });
+            }
+            inferred_headings(i as u32 + 1, &words, &mut entries, &mut first);
+        }
+        trim_running_heads(&mut entries, &first, pages.len() as u32);
+        entries.into_iter().map(|entry| entry.title).collect()
+    }
+    assert_eq!(
+        titles(&[
+            ("Results", "One"),
+            ("Methods", "Two"),
+            ("Results", "Three"),
+            ("Conclusion", "Four")
+        ]),
+        [
+            "Results",
+            "One",
+            "Methods",
+            "Two",
+            "Results",
+            "Three",
+            "Conclusion",
+            "Four"
+        ]
+    );
+    assert_eq!(
+        titles(&[("Tides", "One"), ("Vale", "Two"), ("Tides", "Three")]),
+        ["Tides", "One", "Vale", "Two", "Three"]
+    );
+    assert_eq!(
+        titles(&[("Tides", "One"), ("Vale", "Two"), ("Tides", "Three"), ("Vale", "Four")]),
+        ["Tides", "One", "Vale", "Two", "Three", "Four"]
+    );
+    assert_eq!(
+        titles(&[
+            ("Tides", "One"),
+            ("Vale", "Two"),
+            ("Tides", "Three"),
+            ("Vale", "Four"),
+            ("Tides", "Five")
+        ]),
+        ["Tides", "One", "Vale", "Two", "Three", "Four", "Five"]
+    );
+    assert_eq!(
+        titles(&[("Tides", "One"), ("Tides", "Tides"), ("Tides", "Three")]),
+        ["Tides", "One", "Tides", "Three"]
+    );
+    assert_eq!(
+        titles(&[
+            ("The Tidal Notebook", "Measuring the shoreline"),
+            ("The Tidal Notebook", "The edge of the harbour"),
+            ("The Tidal Notebook", "The last marker"),
+        ]),
+        [
+            "The Tidal Notebook",
+            "Measuring the shoreline",
+            "The edge of the harbour",
+            "The last marker"
+        ]
+    );
+}
+
+#[test]
+fn a_chapter_replacing_the_running_head_survives_at_a_different_height_or_size() {
+    for (top, size) in [(90_000, 14_000), (20_000, 24_000)] {
+        let mut entries = Vec::new();
+        let mut first = Vec::new();
+        for page in 1..=5 {
+            let (y, font) = if page == 3 { (top, size) } else { (20_000, 14_000) };
+            first.push((entries.len(), font));
+            entries.push(Bookmark {
+                title: "The Tides".into(),
+                level: 1,
+                place: PreviewPlace { page, y },
+            });
+        }
+        trim_running_heads(&mut entries, &first, 5);
+        assert_eq!(entries.iter().map(|entry| entry.place.page).collect::<Vec<_>>(), [1, 3]);
+    }
+}

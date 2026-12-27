@@ -2,15 +2,24 @@
 use super::*;
 
 pub(super) struct Pages {
-    pub(super) row: gtk::Box,
+    pub(super) row: adw::WrapBox,
+    announced: RefCell<String>,
     entry: gtk::Entry,
+    citation: gtk::Label,
+    quotation: gtk::Button,
+    secondary: gtk::Stack,
+    turn: Cell<u64>,
+    revision: RefCell<Option<String>>,
+    submit: Cell<bool>,
+    edited: Cell<bool>,
+    filling: Cell<bool>,
     since: gtk::Button,
     /// What the field was filled with once the page loaded, and for which page and selection.
     filled: RefCell<(Option<String>, u32, Option<u64>)>,
 }
 
 impl Pages {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(cite: &gtk::Button) -> Self {
         let label = word("reader-printed-page");
         let entry = gtk::Entry::builder()
             .placeholder_text(&label)
@@ -22,13 +31,52 @@ impl Pages {
         let since = gtk::Button::builder()
             .css_classes(["flat"])
             .tooltip_text(word("preview-since-cited"))
+            .build();
+        let quotation = gtk::Button::with_label(&word("preview-copy-with-citation"));
+        quotation.add_css_class("flat");
+        let secondary = gtk::Stack::new();
+        secondary.add_named(&gtk::Box::new(gtk::Orientation::Horizontal, 0), Some("empty"));
+        secondary.add_named(&quotation, Some("quote"));
+        secondary.add_named(&since, Some("through"));
+        let citation = gtk::Label::builder()
+            .selectable(true)
+            .width_chars(26)
+            .max_width_chars(26)
+            .xalign(0.0)
+            .hexpand(true)
+            .ellipsize(gtk::pango::EllipsizeMode::Middle)
+            .build();
+        let row = adw::WrapBox::builder()
+            .child_spacing(8)
+            .line_spacing(4)
+            .wrap_policy(adw::WrapPolicy::Natural)
+            .margin_start(16)
+            .margin_end(16)
+            .height_request(52)
             .visible(false)
             .build();
-        let row = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_TIGHT);
-        row.append(&since);
-        row.append(&entry);
+        let controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        controls.set_valign(gtk::Align::Center);
+        controls.append(&secondary);
+        let label = gtk::Label::new(Some(&word("locator-page")));
+        label.set_hexpand(true);
+        label.set_xalign(1.0);
+        controls.append(&label);
+        controls.append(&entry);
+        controls.append(cite);
+        row.append(&citation);
+        row.append(&controls);
         Self {
             row,
+            citation,
+            announced: RefCell::default(),
+            secondary,
+            quotation,
+            turn: Cell::default(),
+            revision: RefCell::default(),
+            submit: Cell::default(),
+            edited: Cell::default(),
+            filling: Cell::default(),
             entry,
             since,
             filled: RefCell::default(),
@@ -38,10 +86,18 @@ impl Pages {
 
 impl Reader {
     pub(super) fn setup_pages(self: &Rc<Self>) {
-        self.cite
-            .bind_property("sensitive", &self.pages_field.row, "sensitive")
-            .sync_create()
-            .build();
+        let weak = Rc::downgrade(self);
+        self.pages_field.entry.connect_changed(move |_| {
+            if let Some(reader) = weak.upgrade()
+                && !reader.pages_field.filling.get()
+            {
+                reader.pages_field.edited.set(true);
+                reader.refresh_citation();
+            }
+        });
+        self.connect(self.pages_field.quotation.clone(), |reader| {
+            reader.act(Action::CopyWithCitation)
+        });
         self.connect(self.pages_field.since.clone(), |reader| {
             let Some(doc) = reader.doc.get() else { return };
             // The pages on the button, whatever the field says.
@@ -53,45 +109,68 @@ impl Reader {
         });
         let weak = Rc::downgrade(self);
         self.pages_field.entry.connect_activate(move |_| {
-            if let Some(reader) = weak.upgrade().filter(|reader| reader.cite.is_sensitive()) {
+            if let Some(reader) = weak.upgrade() {
                 reader.act(Action::Cite);
             }
         });
     }
 
-    fn page_meta(&self) -> Option<PageMeta> {
+    pub(super) fn page_meta(&self) -> Option<PageMeta> {
         let flow = self.flow.borrow();
         let meta = flow.loaded.get(&self.place.get().page)?.meta.borrow().clone();
         Some(meta)
     }
 
     /// What a person types stays until the page or the selection changes.
-    pub(super) fn fill_pages(&self) {
+    pub(super) fn fill_pages(self: &Rc<Self>) {
         let field = &self.pages_field;
-        self.cite
-            .set_sensitive(self.cite_enabled.get() && !self.selection.blocked());
+        field.entry.set_sensitive(!self.selection.blocked());
         if self.selection.blocked() {
+            self.change_selection.set_visible(false);
+            field.filling.set(true);
             field.entry.set_text("");
+            field.filling.set(false);
+            field.edited.set(false);
             field.filled.replace((None, self.place.get().page, None));
-            field.since.set_visible(false);
+            field.secondary.set_visible_child_name("empty");
+            self.refresh_citation();
             return;
         }
         let page = self.place.get().page;
         let meta = self.page_meta();
         let selection = self.selection.value.borrow();
         let id = selection.as_ref().map(|selection| selection.id);
+        self.change_selection.set_visible(id.is_some());
         let known = match (&*selection, &meta) {
             (Some(selection), _) => Some(selection.pages.clone()),
             (None, meta) => meta.as_ref().map(|meta| meta.label.clone().unwrap_or_default()),
         };
         let text = known.clone().unwrap_or_default();
         let before = field.filled.replace((known, page, id));
-        if (before.1, before.2) != (page, id) || field.entry.text() == before.0.unwrap_or_default() {
+        let changed = (before.1, before.2) != (page, id);
+        let refresh = changed || before.0 != field.filled.borrow().0;
+        if changed {
+            field.edited.set(false);
+        }
+        if !field.edited.get() && field.entry.text() != text {
+            field.filling.set(true);
             field.entry.set_text(&text);
+            field.filling.set(false);
+        }
+        if refresh {
+            self.refresh_citation();
         }
         // The pages from the last citation through this one.
         let through = meta.and_then(|meta| meta.through).filter(|_| id.is_none());
-        field.since.set_visible(through.is_some());
+        field
+            .secondary
+            .set_visible_child_name(if selection.as_ref().is_some_and(|s| !s.text.is_empty()) {
+                "quote"
+            } else if through.is_some() {
+                "through"
+            } else {
+                "empty"
+            });
         if let Some(through) = through {
             field.since.set_label(&through);
             field
@@ -100,10 +179,117 @@ impl Reader {
         }
     }
 
+    pub(super) fn refresh_citation(self: &Rc<Self>) {
+        let field = &self.pages_field;
+        let turn = field.turn.get() + 1;
+        field.turn.set(turn);
+        field.submit.set(false);
+        field.revision.take();
+        self.cite.set_sensitive(false);
+        field.citation.set_text("");
+        if self.selection.blocked() {
+            return;
+        }
+        if self.link.get_visible() {
+            self.cite.set_label(&word("preview-cite"));
+            self.cite.set_sensitive(self.can_cite.get());
+            field.citation.set_text(&word("preview-unlinked"));
+            return;
+        }
+        let Some(doc) = self.doc.get() else { return };
+        let pages = self.page_field();
+        if pages.filled.is_none() && pages.text.is_empty() {
+            return;
+        }
+        let params = PreviewActRequest {
+            page: Some(self.place.get().page),
+            pages: Some(pages),
+            selection: self.selection.value.borrow().as_ref().map(|s| s.id),
+            preview: Some(true),
+            ..PreviewActRequest::new(doc, Action::Cite)
+        };
+        let weak = Rc::downgrade(self);
+        glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
+            if let Some(reader) = weak.upgrade()
+                && reader.pages_field.turn.get() == turn
+                && reader.pages_field.citation.text().is_empty()
+            {
+                reader.pages_field.citation.set_text(&word("preview-loading"));
+            }
+        });
+        let reader = self.clone();
+        glib::spawn_future_local(async move {
+            glib::timeout_future(std::time::Duration::from_millis(80)).await;
+            let field = &reader.pages_field;
+            let current = || reader.open.get() && field.turn.get() == turn && reader.doc.get() == Some(doc);
+            let result = reader.client.request_preview_act(&params, current).await;
+            if !current() {
+                return;
+            }
+            match result {
+                Ok(Reply::Citation { text, label, revision }) => {
+                    field.citation.set_text(&text);
+                    if *field.announced.borrow() != text {
+                        field.citation.announce(&text, gtk::AccessibleAnnouncementPriority::Low);
+                        field.announced.replace(text);
+                    }
+                    field.revision.replace(Some(revision));
+                    reader.cite.set_label(&label);
+                    reader.cite.set_sensitive(reader.can_cite.get());
+                    if field.submit.take() {
+                        reader.act(Action::Cite);
+                    }
+                }
+                Ok(Reply::Effect {
+                    value: Effect::Page { problem },
+                    ..
+                }) => {
+                    field.citation.set_text(&problem);
+                    if field.submit.get() || params.pages.is_some_and(|p| Some(p.text) != p.filled) {
+                        field.entry.grab_focus();
+                    }
+                }
+                Ok(Reply::Failure { message, .. }) => field.citation.set_text(&message),
+                _ => field.citation.set_text(&word("picker-native-request-failed")),
+            }
+        });
+    }
+
+    pub(super) fn confirm_copy(&self) {
+        let copied = word("preview-copied");
+        let Some(label) = self.cite.label().filter(|label| label.as_str() != copied) else {
+            return;
+        };
+        self.cite.set_width_request(self.cite.width());
+        self.cite.set_label(&copied);
+        self.cite.announce(&copied, gtk::AccessibleAnnouncementPriority::Medium);
+        let button = self.cite.downgrade();
+        glib::timeout_add_local_once(std::time::Duration::from_millis(1500), move || {
+            if let Some(button) = button.upgrade() {
+                if button.label().as_deref() == Some(copied.as_str()) {
+                    button.set_label(&label);
+                }
+                button.set_width_request(-1);
+            }
+        });
+    }
+
+    pub(super) fn citation_revision(&self) -> Option<String> {
+        let revision = self.pages_field.revision.borrow().clone();
+        if revision.is_none() {
+            self.pages_field.submit.set(true);
+        }
+        revision
+    }
+
     pub(super) fn page_field(&self) -> PreviewPageField {
         PreviewPageField {
             text: self.pages_field.entry.text().into(),
-            filled: self.pages_field.filled.borrow().0.clone(),
+            filled: if self.pages_field.edited.get() {
+                Some(String::new())
+            } else {
+                self.pages_field.filled.borrow().0.clone()
+            },
         }
     }
 

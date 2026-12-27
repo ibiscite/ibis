@@ -170,7 +170,9 @@ def library(app, step):
     title, tide, cafe = "Invented lamp survey", "Invented tide tables", "Invented café ledger"
     add, titles, family, given = say("verify-add"), say("home-local-title"), say("record-family"), say("record-given")
     shelf = app.folder / "Invented empty shelf.bib"
-    save_here = say("intake-save-to", library=shelf.stem)
+
+    def save_count(n):
+        return say("intake-save-count", count=str(n))
 
     def switch_to(file):
         app.picker()
@@ -222,9 +224,9 @@ def library(app, step):
         app.reviewed(cafe)
         for twin in ("Invented first twin", "Invented second twin"):
             app.reviewed(twin)
-        app.noted(" · ".join((say("intake-new"), say("intake-key"), file.name)))
+        app.noted(say("intake-key"))
         app.noted(say("intake-unreadable"))
-        app.save(save_here)
+        app.save(save_count(4))
         app.row(tide, "Okoro", "2030")
         app.row(cafe, "Ångström", "2029")
         app.row("Invented first twin", "2028")
@@ -249,7 +251,7 @@ def library(app, step):
         app.leave_reader()
     with step("library-undo-import") as look:
         # Undo takes the whole import back out of the file, and only that.
-        app.undo(say("home-local-undo", action=say("home-local-import").rstrip("…")))
+        app.undo(say("home-local-undo", action=say("home-local-import").rstrip("…") + " · " + shelf.stem))
         app.gone(tide)
         app.gone(cafe)
         app.row(title, "Vale", "2031")
@@ -266,7 +268,7 @@ def library(app, step):
         app.search("has:pdf")
         app.row(title)
         look(app.picture)
-        app.undo(say("home-local-undo", action=attach.rstrip("…")))
+        app.undo(say("home-local-undo", action=attach.rstrip("…") + " · " + shelf.stem))
         app.gone(title)
         app.search("")
         app.row(title)
@@ -279,7 +281,7 @@ def library(app, step):
         app.menu(add, say("home-local-import"))
         app.pick(file)
         app.reviewed("A quartz census")
-        app.save(save_here)
+        app.save(save_count(4))
         app.row("A quartz census", "Vale", "2020")
         app.found("lamp survey", title)
         look(app.picture)
@@ -293,7 +295,7 @@ def library(app, step):
         app.menu(add, say("home-local-import"))
         app.pick(file)
         app.reviewed(parcels[0])
-        app.save(save_here)
+        app.save(save_count(len(parcels)))
         app.said(say("intake-saved", count=str(len(parcels))))
         app.sort(titles)
         app.search("parcel")
@@ -323,7 +325,7 @@ def library(app, step):
         app.pick(file)
         app.reviewed(ledgers[0])
         look(app.picture)
-        app.save(save_here)
+        app.save(save_count(len(ledgers)))
         app.said(say("intake-saved", count=str(len(ledgers))))
         app.search(ledgers[-1])
         app.row(ledgers[-1])

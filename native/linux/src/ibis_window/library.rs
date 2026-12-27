@@ -18,6 +18,7 @@ pub(super) enum Pane {
 #[derive(Default)]
 pub(super) struct Browser {
     pub query: RefCell<HomeLibraryQuery>,
+    pub form_destination: RefCell<Option<HomeLibraryOverview>>,
     view: RefCell<Option<HomeLibraryView>>,
     widgets: std::cell::OnceCell<Widgets>,
     pub chosen: RefCell<std::collections::BTreeSet<ItemRef>>,
@@ -29,7 +30,8 @@ pub(super) struct Browser {
     pub pane: Cell<Option<Pane>>,
     pub stale: Cell<bool>,
     /// What a change did, until the list that offers its Undo is read.
-    pub done: RefCell<Option<(String, Option<HomeLibraryUndo>)>>,
+    pub done: RefCell<Option<(String, Option<Fingerprint>, bool)>>,
+    problem: RefCell<Option<String>>,
     /// An AI app asks before it adds: the request, its title and what it wants.
     asked: RefCell<Option<(String, String, String)>>,
     /// The page asks again soon for what a read beside it finds.
@@ -42,6 +44,11 @@ pub(super) struct Browser {
 }
 
 pub(super) type Run = Box<dyn Fn(&Rc<Home>)>;
+
+fn undo_action(undo: &HomeLibraryUndo) -> Run {
+    let change = undo.change.clone();
+    Box::new(move |home| home.change_library(HomeLibraryChange::Undo { change: change.clone() }))
+}
 
 /// Add a page to the rows before it, and say whether it had any new ones. The library can
 /// change between two pages, which moves a row to the next page: it stays in the list once.
@@ -57,23 +64,20 @@ fn add_rows(rows: &mut Vec<HomeLibraryRow>, page: Vec<HomeLibraryRow>) -> bool {
 struct Line {
     title: String,
     detail: String,
+    show_key: bool,
     /// What Keep and Remove send, and which app added it.
     review: Option<(String, String)>,
     pdf: bool,
+    last: bool,
 }
 
 struct Widgets {
     root: adw::OverlaySplitView,
-    list: adw::ToolbarView,
-    banner: adw::Banner,
     strip: gtk::Box,
-    show: gtk::MenuButton,
-    showing: gtk::Label,
     search: gtk::SearchEntry,
     filter: gtk::MenuButton,
-    sort: gtk::MenuButton,
     add: gtk::MenuButton,
-    /// Above the rows: a done change, a question, a line about the list.
+    /// An AI addition waiting for an answer.
     notices: gtk::Box,
     pages: gtk::Stack,
     rows: gio::ListStore,
@@ -81,11 +85,6 @@ struct Widgets {
     selection: gtk::MultiSelection,
     rows_view: gtk::ListView,
     empty: adw::StatusPage,
-    /// For several references at once. One has its details and its menu.
-    count: gtk::Label,
-    cite: gtk::Button,
-    more: gtk::MenuButton,
-    cancel: gtk::Button,
     pane_title: adw::WindowTitle,
     pane_page: gtk::Box,
     /// The details now in the pane, so that reading them again changes nothing.
@@ -123,12 +122,25 @@ impl Browser {
 
     /// How many references the list has. An empty one says so in its place.
     pub(super) fn matches(&self) -> String {
-        self.view
-            .borrow()
-            .as_ref()
-            .filter(|view| !view.rows.is_empty())
-            .map(|view| view.matches.clone())
-            .unwrap_or_default()
+        let state = self.view.borrow();
+        let Some(view) = state.as_ref() else {
+            return String::new();
+        };
+        let count = self.chosen.borrow().len();
+        let mut title = if count == 0 {
+            view.matches.clone()
+        } else {
+            view.selection_label.replace("%n", &count.to_string())
+        };
+        for part in [Some(&view.scope), view.note.as_ref()]
+            .into_iter()
+            .flatten()
+            .filter(|s| !s.is_empty())
+        {
+            title.push_str(" · ");
+            title.push_str(part);
+        }
+        title
     }
 
     /// The app this list was cited into, so a copy takes the shape it takes there.
@@ -141,7 +153,7 @@ impl Browser {
     /// Whether words or a filter hide some of the list.
     fn filtered(&self) -> bool {
         let query = self.query.borrow();
-        !query.query.is_empty() || query.source.is_some() || query.year.is_some() || query.pdf.is_some()
+        !query.query.is_empty() || self.view.borrow().as_ref().is_some_and(|view| !view.scope.is_empty())
     }
 }
 
@@ -151,6 +163,14 @@ fn plain(label: &str) -> String {
 }
 
 impl Home {
+    pub(super) fn library_strip(self: &Rc<Self>) -> gtk::Box {
+        self.library
+            .widgets
+            .get_or_init(|| self.library_widgets())
+            .strip
+            .clone()
+    }
+
     pub(super) fn library_root(self: &Rc<Self>) -> adw::OverlaySplitView {
         self.library.widgets.get_or_init(|| self.library_widgets()).root.clone()
     }
@@ -164,6 +184,8 @@ impl Home {
         self.library.chosen.borrow_mut().clear();
         self.library.clear_requests();
         self.library.view.take();
+        self.library.done.take();
+        self.toast.dismiss_all();
         let mut query = self.library.query.borrow_mut();
         let list = query
             .list
@@ -299,22 +321,11 @@ impl Home {
         self.library.choosing_all.set(all);
         let query = self.library.query.borrow().clone();
         let mut sent = query.clone();
-        let loaded = self
-            .library
-            .view
-            .borrow()
-            .as_ref()
-            .filter(|v| {
-                v.query.query == query.query
-                    && v.query.year == query.year
-                    && v.query.source == query.source
-                    && v.query.list == query.list
-                    && v.query.pdf == query.pdf
-            })
-            .map_or(0, |v| v.rows.len());
         if more {
-            sent.offset = loaded
+            sent.offset = self.library.view.borrow().as_ref().map_or(0, |v| v.rows.len());
         }
+        let wanted = self.library.ids();
+        let chosen = wanted.clone();
         let additions = !more && query.list == Some(HomeLibraryListId::AddedByAi {});
         let home = self.clone();
         let source = self.library_file.borrow().clone();
@@ -335,14 +346,23 @@ impl Home {
                         return Ok((None, overview, None));
                     }
                     let additions = additions.then(|| stream.ai_additions(0)).transpose()?;
-                    let mut view = stream.home_browse(sent, all)?;
-                    while !more && view.rows.len() < view.total.min(loaded) {
+                    let mut view = stream.home_browse(sent, all, (!more).then_some(wanted))?;
+                    while !more && view.positions.last().is_some_and(|&at| at >= view.rows.len()) {
                         let mut next = view.query.clone();
                         next.offset = view.rows.len();
-                        let page = stream.home_browse(next, false)?;
+                        let page = stream.home_browse(next, false, None)?;
                         if !add_rows(&mut view.rows, page.rows) {
                             break;
                         }
+                    }
+                    if !more
+                        && view
+                            .positions
+                            .iter()
+                            .zip(&view.selection)
+                            .any(|(&i, id)| view.rows.get(i).is_none_or(|r| r.item != *id))
+                    {
+                        return Err(io::Error::other(word("home-report-changed")));
                     }
                     Ok((Some(view), overview, additions))
                 })
@@ -357,7 +377,10 @@ impl Home {
             {
                 home.read_library_again(wait);
             }
-            if query == *home.library.query.borrow() && asked == *home.library_file.borrow() {
+            if query == *home.library.query.borrow()
+                && asked == *home.library_file.borrow()
+                && (more || home.library.ids() == chosen)
+            {
                 match result {
                     Ok((None, overview, _)) => {
                         home.overview.replace(overview);
@@ -368,11 +391,9 @@ impl Home {
                             add_rows(&mut view.rows, page);
                             view.query.offset = 0;
                         }
-                        if home.library.choosing_all.take() {
-                            home.library.chosen.replace(view.selection.drain(..).collect());
-                            // One reference's details would hide that every other one is chosen too.
-                            home.library.query.borrow_mut().selected = None;
-                            view.query.selected = None;
+                        home.library.choosing_all.set(false);
+                        if !more {
+                            home.library.chosen.replace(view.selection.iter().cloned().collect());
                         }
                         home.library.asked.replace(
                             additions
@@ -385,19 +406,22 @@ impl Home {
                         home.library.query.replace(view.query.clone());
                         home.library.view.replace(Some(view));
                         home.update_rows();
-                        if home.library.done.borrow().is_some() {
-                            home.show_chosen();
-                        }
-                        if let Some((done, undo)) = home.library.done.take() {
-                            // The change's own: another window may have saved since.
-                            let offer = undo.as_ref().map(|HomeLibraryUndo { change, label }| {
-                                let change = change.clone();
-                                let run: Run = Box::new(move |home| {
-                                    home.change_library(HomeLibraryChange::Undo { change: change.clone() })
-                                });
-                                (label.as_str(), run)
-                            });
-                            home.say(&done, offer);
+                        if let Some((done, undo, problem)) = home.library.done.take() {
+                            home.scroll_to_chosen(gtk::ListScrollFlags::NONE);
+                            let state = home.library.view.borrow();
+                            let offer = state
+                                .as_ref()
+                                .and_then(|v| v.undo.as_ref())
+                                .filter(|u| Some(&u.change) == undo.as_ref())
+                                .map(|u| (u.label.as_str(), undo_action(u)));
+                            let seconds = if problem {
+                                0
+                            } else if offer.is_some() {
+                                6
+                            } else {
+                                3
+                            };
+                            home.toast_message(&done, offer, seconds);
                         }
                     }
                     Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
@@ -417,40 +441,25 @@ impl Home {
     }
 
     fn library_widgets(self: &Rc<Self>) -> Widgets {
-        let strip = gtk::Box::builder()
-            .spacing(design::GAP_RELATED)
-            .margin_top(design::GAP_RELATED)
-            .margin_bottom(design::GAP_RELATED)
-            .margin_start(design::GAP_GROUP)
-            .margin_end(design::GAP_GROUP)
-            .build();
-        // A document can have a long name.
-        let showing = gtk::Label::builder()
-            .ellipsize(gtk::pango::EllipsizeMode::End)
-            .max_width_chars(20)
-            .build();
-        let show = gtk::MenuButton::builder()
-            .child(&showing)
-            .always_show_arrow(true)
-            .build();
-        let search = gtk::SearchEntry::builder().hexpand(true).width_chars(5).build();
+        let strip = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
+        let search = gtk::SearchEntry::builder().width_chars(12).build();
         let weak = Rc::downgrade(self);
         // At once, not after GTK's pause: the list can be drawn again in between, with the words from before.
         search.connect_changed(move |entry| {
             if let Some(h) = weak.upgrade()
                 && !h.library.updating_search.get()
             {
-                h.filter_library(|q| q.query = entry.text().into());
+                if entry.text().is_empty() {
+                    h.clear_filters();
+                } else {
+                    h.filter_library(|q| q.query = entry.text().into());
+                }
             }
         });
-        let filter = gtk::MenuButton::new();
-        let sort = gtk::MenuButton::builder()
-            .icon_name("view-sort-descending-symbolic")
-            .build();
+        let filter = gtk::MenuButton::builder().icon_name("view-filter-symbolic").build();
         let add = gtk::MenuButton::builder().icon_name("list-add-symbolic").build();
-        strip.append(&show);
         strip.append(&search);
-        for button in [&filter, &sort, &add] {
+        for button in [&filter, &add] {
             strip.append(button);
         }
         let notices = gtk::Box::builder()
@@ -538,32 +547,12 @@ impl Home {
         pages.add_named(&empty, Some("empty"));
         pages.add_named(&gtk::Box::default(), Some("asked"));
 
-        let count = gtk::Label::builder().css_classes(["numeric", "heading"]).build();
-        let mark = gtk::Image::from_icon_name("object-select-symbolic");
-        mark.set_accessible_role(gtk::AccessibleRole::Presentation);
-        let cite = gtk::Button::new();
-        self.on_click(&cite, Self::cite_chosen);
-        let more = gtk::MenuButton::builder().icon_name("view-more-symbolic").build();
-        let cancel = gtk::Button::builder().css_classes(["flat"]).build();
-        self.on_click(&cancel, Self::choose_nothing);
-        let bar = gtk::ActionBar::new();
-        let several = buttons();
-        several.append(&mark);
-        several.append(&count);
-        several.set_margin_start(design::GAP_RELATED);
-        bar.pack_start(&several);
-        bar.pack_end(&cancel);
-        bar.pack_end(&more);
-        bar.pack_end(&cite);
-
-        let banner = adw::Banner::builder().use_markup(false).build();
-        let content = adw::ToolbarView::new();
-        content.add_top_bar(&strip);
-        content.add_top_bar(&banner);
-        content.add_top_bar(&notices);
-        content.set_content(Some(&pages));
-        content.add_bottom_bar(&bar);
-        content.set_reveal_bottom_bars(false);
+        let content = gtk::Overlay::new();
+        content.set_child(Some(&pages));
+        notices.set_valign(gtk::Align::End);
+        notices.add_css_class("background");
+        self.clearance.add_widget(&notices);
+        content.add_overlay(&notices);
 
         let pane_title = adw::WindowTitle::new("", "");
         let close = gtk::Button::from_icon_name("window-close-symbolic");
@@ -578,6 +567,9 @@ impl Home {
             .title_widget(&pane_title)
             .build();
         pane_bar.pack_end(&close);
+        let back = button(&word("home-local-back"), false);
+        self.on_click(&back, Self::close_pane);
+        pane_bar.pack_start(&back);
         let pane_page = gtk::Box::builder()
             .orientation(gtk::Orientation::Vertical)
             .spacing(design::GAP_GROUP)
@@ -620,6 +612,11 @@ impl Home {
             .max_sidebar_width(420.0)
             .sidebar_width_fraction(0.42)
             .build();
+        root.bind_property("collapsed", &back, "visible").sync_create().build();
+        root.bind_property("collapsed", &close, "visible")
+            .invert_boolean()
+            .sync_create()
+            .build();
         let weak = Rc::downgrade(self);
         root.connect_show_sidebar_notify(move |split| {
             // A narrow window lets a click beside the pane close it.
@@ -632,14 +629,9 @@ impl Home {
         });
         Widgets {
             root,
-            list: content,
-            banner,
             strip,
-            show,
-            showing,
             search,
             filter,
-            sort,
             add,
             notices,
             pages,
@@ -648,10 +640,6 @@ impl Home {
             selection,
             rows_view: list,
             empty,
-            count,
-            cite,
-            more,
-            cancel,
             pane_title,
             pane_page,
             drawn: RefCell::default(),
@@ -662,6 +650,7 @@ impl Home {
     fn library_lines(self: &Rc<Self>) -> gtk::SignalListItemFactory {
         let factory = gtk::SignalListItemFactory::new();
         let weak = Rc::downgrade(self);
+        let clearance = self.clearance.clone();
         factory.connect_setup(move |_, obj| {
             let Some(item) = obj.downcast_ref::<gtk::ListItem>() else {
                 return;
@@ -671,7 +660,11 @@ impl Home {
                 .hexpand(true)
                 .valign(gtk::Align::Center)
                 .build();
-            for (count, classes) in [(2, vec![]), (1, vec!["dim-label", "caption"]), (2, vec!["caption"])] {
+            for (count, classes) in [
+                (2, vec!["heading"]),
+                (1, vec!["dim-label", "caption"]),
+                (2, vec!["caption"]),
+            ] {
                 lines.append(
                     &gtk::Label::builder()
                         .xalign(0.0)
@@ -721,6 +714,9 @@ impl Home {
                 decisions.append(&button);
             }
             row.append(&decisions);
+            let spacer = gtk::Box::default();
+            clearance.add_widget(&spacer);
+            lines.append(&spacer);
             item.set_child(Some(&row));
         });
         factory.connect_bind(|_, obj| {
@@ -735,15 +731,21 @@ impl Home {
             let mut parts = std::iter::successors(item.child().and_then(|row| row.first_child()), |part| {
                 part.next_sibling()
             });
-            let labels = parts.next().and_then(|lines| lines.first_child());
-            for (label, text) in std::iter::successors(labels, |label| label.next_sibling()).zip([
-                Some(line.title.as_str()),
-                Some(line.detail.as_str()),
-                review,
-            ]) {
-                label.set_visible(text.is_some_and(|text| !text.is_empty()));
+            let Some(lines) = parts.next() else { return };
+            if let Some(spacer) = lines.last_child() {
+                spacer.set_visible(line.last);
+            }
+            let labels = std::iter::successors(lines.first_child(), |label| label.next_sibling());
+            let texts = [Some(line.title.as_str()), Some(line.detail.as_str()), review];
+            for (i, (label, text)) in labels.zip(texts).enumerate() {
                 if let Some(label) = label.downcast_ref::<gtk::Label>() {
-                    label.set_label(text.unwrap_or_default());
+                    let text = text.unwrap_or_default();
+                    label.set_visible(!text.is_empty());
+                    label.set_label(text);
+                    if i == 1 {
+                        label.set_wrap(line.show_key);
+                        label.set_lines(if line.show_key { -1 } else { 1 });
+                    }
                 }
             }
             if let Some(pdf) = parts.next() {
@@ -783,8 +785,8 @@ impl Home {
             home.show_row_menu(&list, x, y);
         });
         list.add_controller(click);
-        // GTK's Select All stops at loaded rows. Refresh keeps focus after a click.
-        for widget in [list.upcast_ref::<gtk::Widget>(), self.refresh.upcast_ref()] {
+        // GTK's Select All stops at loaded rows.
+        for widget in [list.upcast_ref::<gtk::Widget>(), self.cite.upcast_ref()] {
             let keys = gtk::ShortcutController::new();
             let weak = Rc::downgrade(self);
             keys.set_propagation_phase(gtk::PropagationPhase::Capture);
@@ -806,6 +808,14 @@ impl Home {
         let weak = Rc::downgrade(self);
         keys.connect_key_pressed(move |keys, key, _, modifiers| {
             let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
+            if key == gdk::Key::z
+                && modifiers == gdk::ModifierType::CONTROL_MASK
+                && let Some(home) = weak.upgrade()
+                && !home.busy.get()
+                && home.menu.activate_action("library.undo", None).is_ok()
+            {
+                return glib::Propagation::Stop;
+            }
             // Escape takes away what stands beside the list, then ends choosing.
             if key == gdk::Key::Escape
                 && modifiers.is_empty()
@@ -855,7 +865,7 @@ impl Home {
             self.library.updating.set(false);
         }
         self.chosen_changed();
-        self.focus_list();
+        self.scroll_to_chosen(gtk::ListScrollFlags::FOCUS);
     }
 
     /// The details follow the one reference that is chosen, and leave for none or several.
@@ -882,21 +892,22 @@ impl Home {
         }
         self.draw_pane();
         if !self.details.has_focus() {
-            self.focus_list();
+            self.scroll_to_chosen(gtk::ListScrollFlags::FOCUS);
         }
     }
 
     /// The keyboard goes on from the chosen reference.
-    fn focus_list(&self) {
+    fn scroll_to_chosen(&self, flags: gtk::ListScrollFlags) {
         let (Some(w), Some(view)) = (self.library.widgets.get(), &*self.library.view.borrow()) else {
             return;
         };
         let chosen = self.library.chosen.borrow();
         match view.rows.iter().position(|row| chosen.contains(&row.item)) {
-            Some(at) => w.rows_view.scroll_to(at as u32, gtk::ListScrollFlags::FOCUS, None),
-            None => {
+            Some(at) => w.rows_view.scroll_to(at as u32, flags, None),
+            None if flags.contains(gtk::ListScrollFlags::FOCUS) => {
                 w.rows_view.grab_focus();
             }
+            None => {}
         }
     }
 
@@ -927,7 +938,7 @@ impl Home {
         });
     }
 
-    fn cite_chosen(self: &Rc<Self>) {
+    pub(super) fn cite_chosen(self: &Rc<Self>) {
         self.run(HomeWork::CopyCitation {
             items: self.library.ids(),
             app: self.library.app(),
@@ -1001,35 +1012,20 @@ impl Home {
         let state = self.library.view.borrow();
         let Some(view) = state.as_ref() else { return };
         self.library.updating.set(true);
-        // Commands act on what is chosen: never on a reference that is not in the list.
-        let listed: std::collections::BTreeSet<_> = view.rows.iter().map(|row| &row.item).collect();
-        self.library.chosen.borrow_mut().retain(|item| listed.contains(item));
-        let several = view.sources.len() > 1;
         let lines = view
             .rows
             .iter()
-            .map(|r| {
-                let sources = view
-                    .sources
-                    .iter()
-                    .filter(|s| several && r.sources.contains(&s.id))
-                    .map(|s| s.name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                Line {
-                    title: r.title.clone(),
-                    detail: [&r.author, &r.year, &r.key, &sources]
-                        .into_iter()
-                        .filter(|s| !s.is_empty())
-                        .map(String::as_str)
-                        .collect::<Vec<_>>()
-                        .join(" · "),
-                    review: r
-                        .to_review
-                        .as_ref()
-                        .map(|review| (review.id.clone(), review.detail.clone())),
-                    pdf: r.has_pdf,
-                }
+            .enumerate()
+            .map(|(i, r)| Line {
+                title: r.title.clone(),
+                detail: r.metadata.clone(),
+                show_key: r.show_key,
+                review: r
+                    .to_review
+                    .as_ref()
+                    .map(|review| (review.id.clone(), review.detail.clone())),
+                pdf: r.has_pdf,
+                last: i + 1 == view.total,
             })
             .collect::<Vec<_>>();
         let before = w.lines.replace(lines);
@@ -1039,33 +1035,20 @@ impl Home {
             let new: Vec<_> = lines[same..].iter().cloned().map(glib::BoxedAnyObject::new).collect();
             w.rows.splice(same as u32, (before.len() - same) as u32, &new);
         }
-        for (i, r) in view.rows.iter().enumerate() {
-            let i = i as u32;
-            let selected = self.library.chosen.borrow().contains(&r.item);
-            if selected != w.selection.is_selected(i) {
-                if selected {
-                    w.selection.select_item(i, false);
-                } else {
-                    w.selection.unselect_item(i);
-                }
+        let selected = gtk::Bitset::new_empty();
+        let chosen = self.library.chosen.borrow();
+        for (i, row) in view.rows.iter().enumerate() {
+            if chosen.contains(&row.item) {
+                selected.add(i as u32);
             }
         }
+        w.selection
+            .set_selection(&selected, &gtk::Bitset::new_range(0, lines.len() as u32));
         // The keyboard cannot stay in a list that goes away: Tab would then skip everything above it.
         if view.rows.is_empty() && w.pages.focus_child().is_some() {
             w.search.grab_focus();
         }
         self.library.updating.set(false);
-    }
-
-    /// Scroll to the reference that a change left chosen.
-    fn show_chosen(&self) {
-        let (Some(w), Some(view)) = (self.library.widgets.get(), &*self.library.view.borrow()) else {
-            return;
-        };
-        let chosen = self.library.chosen.borrow();
-        if let Some(at) = view.rows.iter().position(|row| chosen.contains(&row.item)) {
-            w.rows_view.scroll_to(at as u32, gtk::ListScrollFlags::NONE, None);
-        }
     }
 
     /// Draw the Library from the window's state. Its widgets stay, so nothing jumps while it is read.
@@ -1080,22 +1063,22 @@ impl Home {
                 .is_some_and(|view| view.rows.is_empty() && view.matches == *text)
         };
         let shown = message.or_else(|| overview.as_ref()?.problem.clone().filter(|text| !said(text)));
-        if let Some(text) = &shown {
-            w.banner.set_title(text);
+        if self.library.problem.replace(shown.clone()) != shown {
+            if shown.is_none() {
+                self.toast.dismiss_all();
+            } else if let Some(text) = &shown {
+                self.toast_message(text, Some((&model.words.refresh, Box::new(Self::refresh))), 0);
+            }
         }
-        w.banner.set_revealed(shown.is_some());
         while let Some(child) = w.notices.first_child() {
             w.notices.remove(&child);
-        }
-        if let Some(receipt) = self.receipt.borrow().as_ref() {
-            w.notices.append(&self.receipt_row(&model.words, receipt));
         }
         let view = self.library.view.borrow();
         w.strip.set_sensitive(view.is_some());
         if let Some(view) = view.as_ref() {
             self.draw_strip(w, model, view);
-            self.draw_notes(w, view);
-            self.draw_empty(w, view);
+            self.draw_notes(w);
+            self.draw_empty(w, view, &model.words);
         }
         w.notices.set_visible(w.notices.first_child().is_some());
         w.pages.set_visible_child_name(match view.as_ref() {
@@ -1110,9 +1093,23 @@ impl Home {
         self.draw_pane();
         // The button that opened a form can be gone after its save. The keyboard continues in the list.
         if GtkWindowExt::focus(&self.window).is_none() {
-            self.focus_list();
+            self.scroll_to_chosen(gtk::ListScrollFlags::FOCUS);
         }
         w.root.clone().upcast()
+    }
+
+    fn commands<'a>(
+        self: &'a Rc<Self>,
+        actions: &'a gio::SimpleActionGroup,
+        prefix: &'static str,
+    ) -> impl Fn(&gio::Menu, &str, &str, bool, Run) + 'a {
+        move |menu, id, label, enabled, run| {
+            self.action(actions, id, run);
+            if let Some(action) = actions.lookup_action(id).and_downcast::<gio::SimpleAction>() {
+                action.set_enabled(enabled);
+            }
+            menu.append(Some(label), Some(&format!("{prefix}.{id}")));
+        }
     }
 
     /// Which list, the search in it, how it is filtered and sorted, and what can be added.
@@ -1128,13 +1125,7 @@ impl Home {
             self.library.updating_search.set(false);
         }
         let actions = gio::SimpleActionGroup::new();
-        let command = |menu: &gio::Menu, id: &str, label: &str, enabled: bool, run: Run| {
-            self.action(&actions, id, run);
-            if let Some(action) = actions.lookup_action(id).and_downcast::<gio::SimpleAction>() {
-                action.set_enabled(enabled);
-            }
-            menu.append(Some(label), Some(&format!("home.{id}")));
-        };
+        let command = self.commands(&actions, "home");
         let any = words.all.as_str();
 
         let lists = gio::Menu::new();
@@ -1150,19 +1141,8 @@ impl Home {
             &query.list,
             |home, id| home.filter_library(|query| query.list = id),
         );
-        let list = view.lists.iter().find(|list| Some(&list.id) == query.list.as_ref());
-        let list_known = list.is_some() || query.list.is_none();
-        let list = list.map_or(any, |list| &list.title);
-        // A document that left the history keeps its name over the empty list.
-        if list_known {
-            w.showing.set_label(list);
-            // Beside open details a short name stays whole, and a long one keeps its start.
-            w.showing.set_width_chars(list.chars().count().min(7) as i32);
-        }
-        name_button(&w.show, &format!("{}, {}", words.show, w.showing.label()));
-        w.show.set_tooltip_text(Some(&words.show));
-
         let filters = gio::Menu::new();
+        filters.append_section(None, &lists);
         if view.sources.len() > 1 {
             self.choices(
                 (&filters, &actions),
@@ -1193,21 +1173,18 @@ impl Home {
             );
         }
         let clear = gio::Menu::new();
+        let active = self.library.filtered();
         command(
             &clear,
             "clear",
             &words.clear_filters,
-            self.library.filtered(),
+            active,
             Box::new(Self::clear_filters),
         );
-        filters.append_section(None, &clear);
-        w.filter.set_label(&words.filter);
+        name_button(&w.filter, &words.filter);
+        w.filter.set_tooltip_text(Some(&words.filter));
         // A filter that hides references shows that it is on.
-        if query.source.is_some() || query.year.is_some() || query.pdf.is_some() {
-            w.filter.add_css_class("accent");
-        } else {
-            w.filter.remove_css_class("accent");
-        }
+        w.filter.set_css_classes(if active { &["accent"] } else { &[] });
 
         let order = gio::Menu::new();
         self.choices(
@@ -1220,54 +1197,28 @@ impl Home {
                 home.read_library();
             },
         );
-        w.sort.set_tooltip_text(Some(&words.sort));
-        name_button(&w.sort, &words.sort);
+        filters.append_submenu(Some(&words.sort), &order);
+        filters.append_section(None, &clear);
 
         let add = gio::Menu::new();
-        command(
-            &add,
-            "add",
-            &words.add,
-            view.can_add,
-            Box::new(|home| home.new_reference()),
-        );
-        command(
-            &add,
-            "start-references",
-            &model.words.start_references,
-            true,
-            Box::new(|home| home.start_references()),
-        );
-        command(
-            &add,
-            "paste",
-            &model.words.paste_to_add,
-            view.can_add,
-            Box::new(|home| home.intake_dialog(None)),
-        );
+        let can = view.can_add;
+        let common = &model.words;
+        command(&add, "add", &common.add_reference, can, Box::new(Self::new_reference));
+        let start: Run = Box::new(Self::start_references);
+        command(&add, "start-references", &common.start_references, true, start);
+        let paste = |home: &Rc<Self>| home.intake_dialog(None);
+        command(&add, "paste", &common.paste_to_add, can, Box::new(paste));
         let (prompt, extensions) = (words.import_files.clone(), model.library_import_extensions.clone());
-        command(
-            &add,
-            "import",
-            &words.import_files,
-            view.can_add,
-            Box::new(move |home| home.choose_import(&prompt, &extensions)),
-        );
+        let import = move |home: &Rc<Self>| home.choose_import(&prompt, &extensions);
+        command(&add, "import", &words.import_files, can, Box::new(import));
         w.add.set_tooltip_text(Some(&words.add_menu));
         name_button(&w.add, &words.add_menu);
         w.strip.insert_action_group("home", Some(&actions));
-        for (button, menu) in [
-            (&w.show, &lists),
-            (&w.filter, &filters),
-            (&w.sort, &order),
-            (&w.add, &add),
-        ] {
-            refill(button, menu);
-        }
+        refill(&w.filter, &filters);
+        refill(&w.add, &add);
     }
 
-    /// Above the rows, only while there is something to say or to answer.
-    fn draw_notes(self: &Rc<Self>, w: &Widgets, view: &HomeLibraryView) {
+    fn draw_notes(self: &Rc<Self>, w: &Widgets) {
         if let Some((id, title, text)) = self.library.asked.borrow().as_ref() {
             let line = adw::ActionRow::builder()
                 .title(title)
@@ -1292,27 +1243,14 @@ impl Home {
             group.add(&line);
             w.notices.append(&group);
         }
-        if view.note.is_some() || view.keep_all.is_some() {
-            let line = buttons();
-            let note = dim(view.note.as_deref().unwrap_or_default());
-            note.set_hexpand(true);
-            line.append(&note);
-            if let Some(batch) = view.keep_all.clone() {
-                let keep = button(&word("ai-add-keep-all"), false);
-                keep.set_valign(gtk::Align::Center);
-                self.on_click(&keep, move |home| home.review_addition(batch.clone()));
-                line.append(&keep);
-            }
-            w.notices.append(&line);
-        }
     }
 
-    fn draw_empty(self: &Rc<Self>, w: &Widgets, view: &HomeLibraryView) {
+    fn draw_empty(self: &Rc<Self>, w: &Widgets, view: &HomeLibraryView, words: &HomeWords) {
         w.empty.set_title(&glib::markup_escape_text(&view.matches));
         let (label, run): (&str, fn(&Rc<Self>)) = if self.library.filtered() {
             (&view.words.clear_filters, Self::clear_filters)
         } else if view.can_add && self.library.query.borrow().list.is_none() {
-            (&view.words.add, Self::new_reference)
+            (&words.add_reference, Self::new_reference)
         } else {
             return w.empty.set_child(gtk::Widget::NONE);
         };
@@ -1333,13 +1271,7 @@ impl Home {
     }
 
     fn clear_filters(self: &Rc<Self>) {
-        self.filter_library(|query| {
-            *query = HomeLibraryQuery {
-                list: query.list.take(),
-                sort: query.sort,
-                ..Default::default()
-            }
-        });
+        self.filter_library(|query| *query = HomeLibraryQuery::default());
     }
 
     /// What can be done with `items`, the same in every menu.
@@ -1347,94 +1279,93 @@ impl Home {
         self: &Rc<Self>,
         view: &HomeLibraryView,
         items: &[ItemRef],
-    ) -> (gio::Menu, gio::SimpleActionGroup) {
+    ) -> (gio::Menu, gio::Menu, gio::SimpleActionGroup) {
         let words = &view.words;
         let actions = gio::SimpleActionGroup::new();
-        let (all, main, rest) = (gio::Menu::new(), gio::Menu::new(), gio::Menu::new());
+        let (main, rest) = (gio::Menu::new(), gio::Menu::new());
+        let model = self.model.borrow();
+        let Some(model) = model.as_ref() else {
+            return (main, rest, actions);
+        };
         let command = |menu: &gio::Menu, id: &str, label: &str, run: Run| {
-            self.action(&actions, id, run);
+            if let Some(limit) = view.limit.clone().filter(|_| items.is_empty()) {
+                self.action(&actions, id, move |home| home.toast_message(&limit, None, 0));
+            } else {
+                self.action(&actions, id, run);
+            }
             menu.append(Some(label), Some(&format!("refs.{id}")));
         };
-        command(&main, "cite", &words.cite, Box::new(Self::cite_chosen));
+        if !items.is_empty() {
+            command(&main, "cite", &words.cite, Box::new(Self::cite_chosen));
+        }
         if let [item] = items
             && let Some(row) = view.rows.iter().find(|row| row.item == *item)
         {
             if row.can_open {
                 let item = item.clone();
-                command(
-                    &main,
-                    "open",
-                    &words.open,
-                    Box::new(move |home| home.run(HomeWork::OpenReference { item: item.clone() })),
-                );
+                let open = move |home: &Rc<Self>| home.run(HomeWork::OpenReference { item: item.clone() });
+                command(&main, "open", &model.words.open_reference, Box::new(open));
             }
             if row.can_attach {
                 let (row, prompt) = (row.clone(), words.attach_pdf.clone());
-                command(
-                    &main,
-                    "attach",
-                    &words.attach_pdf,
-                    Box::new(move |home| home.attach_pdf(&row, &prompt)),
-                );
+                let attach = move |home: &Rc<Self>| home.attach_pdf(&row, &prompt);
+                command(&main, "attach", &words.attach_pdf, Box::new(attach));
             }
         }
-        if let Some(model) = self.model.borrow().as_ref() {
-            let chosen = items.to_vec();
-            command(
-                &rest,
-                "bibliography",
-                &model.words.copy_bibliography,
-                Box::new(move |home| {
-                    home.run(HomeWork::ReviewBibliography {
-                        items: chosen.clone(),
-                        style: None,
-                    })
-                }),
-            );
-            let exports = gio::Menu::new();
-            for (index, export) in model.exports.iter().enumerate() {
-                let (items, choice) = (items.to_vec(), export.clone());
-                command(
-                    &exports,
-                    &format!("export{index}"),
-                    &export.label,
-                    Box::new(move |home| home.export_references(items.clone(), &choice)),
-                );
-            }
-            rest.append_submenu(Some(&words.export), &exports);
-        }
+        let section = HomeSection::Library;
         let chosen = items.to_vec();
-        command(
-            &rest,
-            "share",
-            &words.share,
-            Box::new(move |home| home.share_sheet(HomePackSource::Selection { items: chosen.clone() }, None)),
+        let query = items.is_empty().then(|| view.query.clone());
+        let source = match query.clone() {
+            Some(query) => HomePackSource::Shown { query },
+            None => HomePackSource::Selection { items: chosen.clone() },
+        };
+        let copy = move |home: &Rc<Self>| {
+            home.run(HomeWork::ReviewBibliography {
+                view: query.clone(),
+                items: chosen.clone(),
+                style: home.styles.borrow()[slot(section)].clone(),
+            })
+        };
+        command(&rest, "bibliography", &model.words.copy_bibliography, Box::new(copy));
+        let styles = gio::Menu::new();
+        let options = std::iter::once((None, model.words.default_style.as_str())).chain(
+            model
+                .styles
+                .iter()
+                .map(|style| (Some(style.id.clone()), style.label.as_str())),
         );
-        all.append_section(None, &main);
-        all.append_section(None, &rest);
-        (all, actions)
+        self.choices(
+            (&styles, &actions),
+            ("style", ""),
+            options,
+            &self.styles.borrow()[slot(HomeSection::Library)],
+            |home, style| {
+                home.styles.borrow_mut()[slot(HomeSection::Library)] = style;
+                home.draw_menu();
+            },
+        );
+        rest.append_submenu(Some(&model.words.citation_style), &styles);
+        let share = move |home: &Rc<Self>| home.share_sheet(source.clone(), Some(section));
+        command(&rest, "share", &model.words.share, Box::new(share));
+        let exports = gio::Menu::new();
+        for (index, export) in model.exports.iter().enumerate() {
+            let (items, choice) = (items.to_vec(), export.clone());
+            let save = move |home: &Rc<Self>| home.export_references(items.clone(), &choice);
+            command(&exports, &format!("export{index}"), &export.label, Box::new(save));
+        }
+        rest.append_submenu(Some(&model.words.export_references), &exports);
+        (main, rest, actions)
     }
 
-    /// The bar for several references, and the header's buttons that need a chosen one.
     fn draw_chosen(self: &Rc<Self>) {
-        self.share.set_sensitive(self.shown().is_some());
-        let Some(w) = self.library.widgets.get() else { return };
-        let state = self.library.view.borrow();
-        let Some(view) = state.as_ref() else { return };
-        let ids = self.library.ids();
-        w.list.set_reveal_bottom_bars(ids.len() > 1);
-        if ids.len() < 2 {
-            return;
+        self.title.set_subtitle(&self.library.matches());
+        self.cite.set_sensitive(!self.library.chosen.borrow().is_empty());
+        if let Some(view) = self.library.view.borrow().as_ref() {
+            self.cite.set_tooltip_text(Some(&view.words.cite));
+            self.cite
+                .update_property(&[gtk::accessible::Property::Label(&view.words.cite)]);
         }
-        w.count.set_label(&ids.len().to_string());
-        w.cite.set_label(&view.words.cite);
-        w.cancel.set_label(&view.words.cancel);
-        let name = word("picker-more");
-        w.more.set_tooltip_text(Some(&name));
-        name_button(&w.more, &name);
-        let (menu, actions) = self.reference_menu(view, &ids);
-        w.more.insert_action_group("refs", Some(&actions));
-        refill(&w.more, &menu);
+        self.draw_menu();
     }
 
     /// The reference's details, what a check found, or a change to read before it is made.
@@ -1496,7 +1427,7 @@ impl Home {
         match pane {
             Pane::Details => {
                 if let Some(row) = row {
-                    self.draw_details(w, view, row);
+                    self.draw_details(w, view, row, &model.words);
                 }
             }
             Pane::Check => {
@@ -1534,7 +1465,7 @@ impl Home {
             })
     }
 
-    fn draw_details(self: &Rc<Self>, w: &Widgets, view: &HomeLibraryView, row: &HomeLibraryRow) {
+    fn draw_details(self: &Rc<Self>, w: &Widgets, view: &HomeLibraryView, row: &HomeLibraryRow, common: &HomeWords) {
         let words = &view.words;
         // What a person does with a reference stays in sight above a long abstract.
         let tools = adw::WrapBox::builder()
@@ -1553,7 +1484,7 @@ impl Home {
         });
         tools.append(&cite);
         if row.can_open {
-            let open = button(&words.open, false);
+            let open = button(&common.open_reference, false);
             let item = row.item.clone();
             self.on_click(&open, move |home| {
                 home.run(HomeWork::OpenReference { item: item.clone() })
@@ -1570,9 +1501,13 @@ impl Home {
         if let Some(edit) = &row.edit {
             tools.append(&self.home_action(edit, None));
         }
+        let title = label(&row.title);
+        title.add_css_class("heading");
+        title.set_selectable(true);
+        w.pane_page.append(&title);
         w.pane_page.append(&tools);
         let details = adw::PreferencesGroup::new();
-        for property in &row.details {
+        for property in row.details.iter().filter(|p| p.label != words.title) {
             let line = adw::ActionRow::builder()
                 .use_markup(false)
                 .title(&property.label)
@@ -1602,58 +1537,42 @@ impl Home {
         let state = self.library.view.borrow();
         let Some(view) = state.as_ref() else { return };
         let actions = gio::SimpleActionGroup::new();
-        let command = |menu: &gio::Menu, id: &str, label: &str, enabled: bool, run: Run| {
-            self.action(&actions, id, run);
-            if let Some(action) = actions.lookup_action(id).and_downcast::<gio::SimpleAction>() {
-                action.set_enabled(enabled);
-            }
-            menu.append(Some(label), Some(&format!("library.{id}")));
-        };
+        let command = self.commands(&actions, "library");
         let list = gio::Menu::new();
-        command(
-            &list,
-            "all",
-            &view.words.select_all,
-            view.can_select_all,
-            Box::new(Self::select_all),
-        );
+        if let Some(batch) = view.keep_all.clone() {
+            let keep = move |home: &Rc<Self>| home.review_addition(batch.clone());
+            command(&list, "keep", &word("ai-add-keep-all"), true, Box::new(keep));
+        }
+        let (chosen, whole, refs) = self.reference_menu(view, &self.library.ids());
+        list.append_section(None, &chosen);
+        self.menu.insert_action_group("refs", Some(&refs));
+        let words = &view.words;
+        let select_all: Run = Box::new(Self::select_all);
+        command(&list, "all", &words.select_all, view.can_select_all, select_all);
         if let Some(undo) = &view.undo {
-            let change = undo.change.clone();
-            command(
-                &list,
-                "undo",
-                &undo.label,
-                true,
-                Box::new(move |home| home.change_library(HomeLibraryChange::Undo { change: change.clone() })),
-            );
+            command(&list, "undo", &undo.label, true, undo_action(undo));
         }
         menu.append_section(None, &list);
+        if !view.rows.is_empty() {
+            menu.append_section(None, &whole);
+        }
         if let Some(overview) = self.overview.borrow().as_ref().filter(|now| !now.actions.is_empty()) {
             let tools = gio::Menu::new();
             for (index, action) in overview.actions.iter().enumerate() {
                 let run = action.clone();
-                command(
-                    &tools,
-                    &format!("tool{index}"),
-                    &action.label,
-                    true,
-                    Box::new(move |home| {
-                        home.library.pane.set(None);
-                        home.activate_home_action(run.clone(), None)
-                    }),
-                );
+                let invoke = move |home: &Rc<Self>| {
+                    home.library.pane.set(None);
+                    home.activate_home_action(run.clone(), None)
+                };
+                command(&tools, &format!("tool{index}"), &action.label, true, Box::new(invoke));
             }
             if self.reports.borrow()[slot(HomeSection::Library)].is_some() {
-                command(
-                    &tools,
-                    "results",
-                    &view.words.check_results,
-                    true,
-                    Box::new(Self::show_check),
-                );
+                let results: Run = Box::new(Self::show_check);
+                command(&tools, "results", &words.check_results, true, results);
             }
             menu.append_section(Some(&plain(&overview.checked)), &tools);
         }
+        command(menu, "refresh", &word("home-refresh"), true, Box::new(Self::refresh));
         self.menu.insert_action_group("library", Some(&actions));
     }
 
@@ -1664,7 +1583,8 @@ impl Home {
         let Some(view) = state.as_ref().filter(|_| !ids.is_empty()) else {
             return;
         };
-        let (menu, actions) = self.reference_menu(view, &ids);
+        let (menu, rest, actions) = self.reference_menu(view, &ids);
+        menu.append_section(None, &rest);
         let popover = gtk::PopoverMenu::from_model(Some(&menu));
         popover.insert_action_group("refs", Some(&actions));
         popover.connect_map(|menu| crate::name_menu_items(menu.upcast_ref()));
@@ -1709,7 +1629,8 @@ impl Home {
         let items = gio::Menu::new();
         for (index, label) in labels.into_iter().enumerate() {
             let item = gio::MenuItem::new(Some(&plain(label)), None);
-            item.set_action_and_target_value(Some(&format!("home.{id}")), Some(&(index as i32).to_variant()));
+            let group = if id == "style" { "refs" } else { "home" };
+            item.set_action_and_target_value(Some(&format!("{group}.{id}")), Some(&(index as i32).to_variant()));
             items.append_item(&item);
         }
         if label.is_empty() {

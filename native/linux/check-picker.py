@@ -1220,7 +1220,7 @@ class LibraryPage:
         self.fill(say("picker-search-label"), words)
 
     def sort(self, by):
-        self.menu(say("home-local-sort"), by)
+        self.menu(say("home-local-filter"), say("home-local-sort"), by)
 
     def order(self, *titles):
         wait(lambda: [title for row in self.rows() for title in titles if row.startswith(f"{title}\n")] == [*titles],
@@ -1272,9 +1272,7 @@ class LibraryPage:
             os.kill(engine, signal.SIGCONT)
 
     def counted(self, number):
-        # Only several references have a count. One is the row that is chosen.
-        wait(lambda: self.shown(str(number)) if number > 1 else not self.shown(say("home-cancel")) and
-             len([row for row in self.rows().values() if row.getState().contains(pyatspi.STATE_SELECTED)]) == 1,
+        wait(lambda: any(plain(node.name).startswith(f"{number} of ") for node in walk(self.window) if node.name),
              f"the commands were not for {number} references")
 
     def undo(self, button):

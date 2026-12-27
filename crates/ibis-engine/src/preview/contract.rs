@@ -132,7 +132,7 @@ pub struct PreviewSelectRequest {
 #[schemars(rename = "PreviewWirePageField")]
 pub struct PreviewPageField {
     pub text: String,
-    /// Left out until the page has loaded.
+    /// Left out until loaded. An edit clears the autofill, even if it repeats the number.
     pub filled: Option<String>,
 }
 
@@ -156,6 +156,10 @@ pub struct PreviewActRequest {
     pub action: PreviewAction,
     pub page: Option<u32>,
     pub print_pages: Option<Vec<u32>>,
+    /// Format the citation without adding it, copying it or learning a page.
+    pub preview: Option<bool>,
+    /// The proposal visible when the person pressed Cite.
+    pub revision: Option<String>,
     /// The page field beside Cite, as it stands. A window without one leaves it out.
     pub pages: Option<PreviewPageField>,
     pub selection: Option<u64>,
@@ -191,6 +195,8 @@ impl PreviewActRequest {
             page: None,
             pages: None,
             print_pages: None,
+            preview: None,
+            revision: None,
             selection: None,
         }
     }

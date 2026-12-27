@@ -191,7 +191,9 @@ impl Picker {
             self.queue_format_read(Input::FormatMenu);
         }
         self.search_prompt.replace(state.screen.search_prompt.clone());
-        self.revision.set(state.revision);
+        if self.revision.replace(state.revision) != state.revision {
+            preview_window::picker_changed();
+        }
         self.show_scopes(state.screen.scope_suggestions.as_deref().unwrap_or_default());
         self.show_filters(&state.query, &state.screen.filters);
         self.show_citation_menu(&state.screen.actions);

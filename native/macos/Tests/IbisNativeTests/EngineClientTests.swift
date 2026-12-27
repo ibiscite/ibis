@@ -498,7 +498,7 @@ final class EngineClientTests: XCTestCase {
         let request = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("atlas.pdf")))
         var added = 0
         let reader = PreviewReader(client: client, request: request, connectedPicker: { true }, citeAdded: { added += 1 })
-        reader.setDocument(try await client.open(request), compact: true)
+        reader.setDocument(try await client.open(request), compact: false)
         XCTAssertEqual(reader.pages, "")
         reader.pages = "chap."
         reader.cite()

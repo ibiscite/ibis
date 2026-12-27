@@ -113,15 +113,17 @@ struct PreviewCanvas: NSViewRepresentable {
     var register: (PreviewDocumentView) -> Void = { _ in }
     var menu: () -> NSMenu? = { nil }
 
-    func makeNSView(context: Context) -> NSScrollView {
+    func makeNSView(context: Context) -> NSScrollView { makeScrollView() }
+
+    func makeScrollView() -> NSScrollView {
         let scroll = PreviewScrollView()
-        scroll.canvas.update(self)
+        scroll.update(self)
         register(scroll.canvas)
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        (scroll as? PreviewScrollView)?.canvas.update(self)
+        (scroll as? PreviewScrollView)?.update(self)
     }
 
     static func dismantleNSView(_ scroll: NSScrollView, coordinator: ()) {
@@ -139,7 +141,7 @@ private final class PreviewScrollView: NSScrollView {
         hasHorizontalScroller = true
         autohidesScrollers = true
         drawsBackground = true
-        backgroundColor = .underPageBackgroundColor
+        backgroundColor = .windowBackgroundColor
         documentView = canvas
         allowsMagnification = true
         // Keep the content view extensible when fitting unusually wide pages.
@@ -148,6 +150,12 @@ private final class PreviewScrollView: NSScrollView {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    func update(_ model: PreviewCanvas) {
+        layingOut = true
+        canvas.update(model)
+        layingOut = false
+    }
 
     override func layout() {
         super.layout()
@@ -160,6 +168,7 @@ private final class PreviewScrollView: NSScrollView {
 
     override func reflectScrolledClipView(_ clipView: NSClipView) {
         super.reflectScrolledClipView(clipView)
+        if !layingOut { canvas.updatePlace() }
         canvas.scheduleRefresh()
     }
 
@@ -435,11 +444,11 @@ final class PreviewDocumentView: NSView {
         guard let model else { return }
         let scale = enclosingScrollView?.magnification ?? 1
         let width = max(widestPage + 2 * margin / scale, viewportWidth / scale)
-        var y = margin
+        var y = margin / scale
         frames = (0..<max(0, model.pageCount)).map { index in
             let size = pages[index + 1]?.size ?? estimate
             let frame = CGRect(x: (width - size.width) / 2, y: y, width: size.width, height: size.height)
-            y = frame.maxY + margin
+            y = frame.maxY + margin / scale
             return frame
         }
         setFrameSize(NSSize(width: width, height: y))
@@ -452,7 +461,7 @@ final class PreviewDocumentView: NSView {
         var last = frames.count - 1
         while first < last {
             let mid = (first + last) / 2
-            if y > frames[mid].maxY + margin / 2 { first = mid + 1 }
+            if y > frames[mid].maxY + margin / (2 * (enclosingScrollView?.magnification ?? 1)) { first = mid + 1 }
             else { last = mid }
         }
         return first + 1
@@ -469,7 +478,7 @@ final class PreviewDocumentView: NSView {
         guard frames.indices.contains(place.page - 1), let scroll = enclosingScrollView else { return }
         let frame = frames[place.page - 1]
         var origin = scroll.contentView.bounds.origin
-        origin.y = frame.minY + min(frame.height, max(0, place.point.y)) - (inset ?? margin)
+        origin.y = frame.minY + min(frame.height, max(0, place.point.y)) - (inset ?? margin / scroll.magnification)
         self.scroll(to: origin, in: scroll)
     }
 
@@ -665,18 +674,15 @@ final class PreviewDocumentView: NSView {
         }
     }
 
-    private func updatePlace(immediately: Bool = false) {
-        guard let place = currentPlace, immediately || place != lastPlace else { return }
+    func updatePlace(immediately: Bool = false) {
+        guard let model, !visibleRect.isEmpty, let place = currentPlace, immediately || place != lastPlace else { return }
         lastPlace = place
+        model.onPlace(place)
         placeTask?.cancel()
-        if immediately {
-            model?.onPlace(place)
-            return
-        }
+        if immediately { return }
         placeTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(180))
             guard !Task.isCancelled, let self else { return }
-            self.model?.onPlace(place)
             if self.window?.firstResponder === self, self.announcedPage != place.page,
                let label = self.model?.pageLabels[place.page] ?? self.pages[place.page]?.accessibilityLabel {
                 self.announcedPage = place.page

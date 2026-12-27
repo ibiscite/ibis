@@ -4,7 +4,7 @@ use ibis_engine::preview::contract::{PreviewLinkCommand as Command, PreviewLinkR
 use tokio::sync::mpsc;
 
 impl Reader {
-    pub(super) fn apply_link(&self, reply: Reply) {
+    pub(super) fn apply_link(self: &Rc<Self>, reply: Reply) {
         if let Reply::Linked {
             doc,
             title,
@@ -17,6 +17,7 @@ impl Reader {
         {
             self.show_reference(&title, authors, year, true, zotero);
             self.link.set_visible(false);
+            self.refresh_citation();
         }
     }
 
@@ -28,15 +29,18 @@ impl Reader {
         cite: bool,
         zotero: bool,
     ) {
-        self.title.set_title(title);
+        self.title.set_label(title);
         if let Some(window) = self.window.upgrade() {
             window.set_title(Some(title));
         }
-        let subtitle = [authors, year].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-        self.title.set_subtitle(&subtitle);
+        self.authors.set_label(authors.as_deref().unwrap_or_default());
+        let year = match (authors, year) {
+            (Some(_), Some(year)) => format!("· {year}"),
+            (_, year) => year.unwrap_or_default(),
+        };
+        self.year.set_label(&year);
         self.scroll.update_property(&[gtk::accessible::Property::Label(title)]);
-        self.cite_enabled.set(cite);
-        self.cite.set_sensitive(cite && !self.selection.blocked());
+        self.can_cite.set(cite);
         self.zotero.set_visible(zotero);
     }
 }

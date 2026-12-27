@@ -82,8 +82,9 @@ public sealed partial class IbisWindow
         if (previous?.Path != overview.Path || previous?.Name != overview.Name || overview.Problem is not null)
             ClearLibraryReport();
 
-        LibraryProblem.Message = overview.Problem ?? "";
-        LibraryProblem.IsOpen = overview.Problem is not null;
+        LibraryTitle.Text = overview.Kind.Length == 0 ? model!.Words.Library : overview.Name;
+        if (overview.Problem is { } problem) ShowProblem(problem);
+        else if (previous?.Problem == Problem.Title) Problem.IsOpen = false;
         DrawSelection();
         if (overview.ReadAgainMs is { } wait)
             _ = ReadLibraryAgainAsync(client, wait);
