@@ -356,6 +356,7 @@ pub(crate) struct Picker {
     welcome: OnceCell<Rc<settings::Welcome>>,
     first_open: RefCell<Option<FirstOpen>>,
     shown_notice: Cell<Option<(u64, NoticePrompt)>>,
+    shown_search_hint: Cell<Option<u64>>,
     /// The backup copy this Ibis last said was waiting.
     told_newer_settings: Cell<Option<ibis_core::contract::Fingerprint>>,
     file: RefCell<Option<String>>,
@@ -667,6 +668,7 @@ impl Picker {
         self.action_keys.borrow_mut().clear();
         self.show_citation_menu(&[]);
         self.shown_notice.take();
+        self.shown_search_hint.take();
         self.copy.set_sensitive(false);
         if let Some(view) = self.settings.get() {
             view.unavailable();

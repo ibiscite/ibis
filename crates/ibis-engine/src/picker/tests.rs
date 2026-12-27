@@ -4026,9 +4026,7 @@ fn the_loss_is_spoken_once_and_stays_with_the_preview_through_receipts_and_tips(
     assert!(state.announcement.is_none());
 
     let mut picker = session(&engine, "ieee");
-    let mut memory = session::NoticeMemory::default();
-    memory.openings = 1;
-    picker.begin_notices(memory);
+    picker.begin_notices(session::NoticeMemory::default());
     act(&mut picker, &engine, json!({"intent":"type","query":"lanterns p. 42"}));
     let tip = act(
         &mut picker,

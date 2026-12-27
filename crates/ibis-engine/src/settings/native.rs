@@ -391,7 +391,6 @@ pub fn change_settings(
                     return;
                 }
                 memory.welcome_practiced = Some(practiced);
-                memory.openings = 0;
                 if let Some(format) = declaration::key_format(place) {
                     settings.portable.key_output = Some(format.into());
                     // Show the key unless the person chose otherwise.

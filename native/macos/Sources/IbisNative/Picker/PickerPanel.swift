@@ -523,6 +523,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         } else {
             orderFrontRegardless()
         }
+        // SwiftUI can draw the reminder while the panel is still being positioned.
+        store.searchHintShown()
         if !reduceMotion {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.12
