@@ -94,10 +94,11 @@ Set `0` to try real lookups. `scripts/dev.sh shots` uses the real defaults offli
 A failed check on GitHub says in a line each what broke, on the run's summary page and
 beside the code. Read that, not the log: `gh api repos/ibiscite/ibis/check-runs/JOB/annotations`.
 
-Quick check runs the Rust tests on Linux. A pull request also builds Windows and
-GNOME, and runs the Mac tests when it changes the Mac app or the core. A draft runs
-only Quick check, and its `Checks` stays red until it is marked ready and all has
-run. GitHub may have no free Mac: `Checks` then passes with a warning. A cancelled
+Quick check, Test CLI and Test daemon share the Rust tests on Linux. A pull
+request also builds Windows and GNOME, and runs the Mac tests when it changes
+the Mac app or the core. A draft runs the full Rust suite in Quick check alone.
+Its `Checks` stays red until it is marked ready and all has run.
+GitHub may have no free Mac: `Checks` then passes with a warning. A cancelled
 Mac fails it. The "Mac" status on main's last commit stays yellow until one has
 passed it; every merge asks GitHub for one again, or run `scripts/dev.sh check main`
 on a Mac. Main checks one merge at a time and then the newest, so a merge in between

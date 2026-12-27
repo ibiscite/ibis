@@ -106,13 +106,26 @@ if [[ $command == check ]]; then
       if [[ $suite == rust || $suite == replies ]]; then
         cargo fmt --all --check
       fi
-      if [[ $suite == rust || $suite == after-replies ]]; then
+      if [[ $suite == after-replies ]]; then
+        # Partition all default members, including new crates and binaries.
+        # Quick check alone handles Clippy and the early reply capture.
+        part=${IBIS_TEST_PART:-all}
+        case "$part" in
+          all)         selection='' ;;
+          rust)        selection='not package(=ibis)' ;;
+          rust-cli)    selection='package(=ibis) and not binary(=daemon)' ;;
+          rust-daemon) selection='package(=ibis) and binary(=daemon)' ;;
+          *) echo "Unknown Rust test part: $part" >&2; exit 2 ;;
+        esac
+        if [[ $part == all || $part == rust ]]; then
+          serial cargo clippy --all-targets --locked -- -D warnings
+        fi
+        set -- -E "!$replies${selection:+ and ($selection)}" "$@"
+      elif [[ $suite == replies ]]; then
+        set -- --fail-fast -E "$replies"
+      elif [[ $suite == rust ]]; then
         serial cargo clippy --all-targets --locked -- -D warnings
       fi
-      case "$suite" in
-        replies) set -- --fail-fast -E "$replies" ;;
-        after-replies) set -- -E "!$replies" "$@" ;;
-      esac
       case " $* " in
         *" --no-run "*|*" --no-fail-fast "*|*" --fail-fast "*|*" --max-fail "*|*" --max-fail="*) ;;
         *) set -- --no-fail-fast "$@" ;;

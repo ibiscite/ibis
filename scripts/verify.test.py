@@ -29,6 +29,8 @@ class Selection(unittest.TestCase):
         self.assertIn("run: python3 scripts/why.py scripts/dev.sh check after-replies --profile quick",
                       map(str.strip, after.splitlines()))
 
+        self.assertIn("IBIS_TEST_PART: ${{ github.event.pull_request.draft && 'all' || matrix.part }}", after)
+        self.assertIn('["rust", "rust-cli", "rust-daemon", "windows", "linux"]', before)
         with tempfile.TemporaryDirectory() as folder:
             cargo = Path(folder) / "cargo"
             cargo.write_text('#!/bin/sh\necho "$@"\n', encoding="utf-8")
@@ -46,6 +48,15 @@ class Selection(unittest.TestCase):
             self.assertEqual(check("replies"), [fmt, f"nextest run --locked --fail-fast -E {replies}"])
             self.assertEqual(check("after-replies", "--profile", "quick"),
                              [lint, f"{tests} -E !{replies} --profile quick"])
+            for part, selection in (
+                ("rust", "not package(=ibis)"),
+                ("rust-cli", "package(=ibis) and not binary(=daemon)"),
+                ("rust-daemon", "package(=ibis) and binary(=daemon)"),
+            ):
+                env["IBIS_TEST_PART"] = part
+                self.assertEqual(check("after-replies", "--profile", "quick"),
+                                 ([lint] if part == "rust" else []) +
+                                 [f"{tests} -E !{replies} and ({selection}) --profile quick"])
             self.assertEqual(check(), [fmt, lint, tests])
 
     def test_slow_tests_run_only_for_their_area(self):
