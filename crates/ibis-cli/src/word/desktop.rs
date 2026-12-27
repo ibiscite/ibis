@@ -1420,11 +1420,14 @@ on resetFont(r)
         let caret = caret_after(id, &field);
         Ok(format!(
             r#"
-on checkField{index}(d, expect, oldText)
+on checkField{index}(d, expect, oldText, codeOnly)
   tell application "Microsoft Word"
     try
       set nowCode to content of field code of {field}
       set nowText to my shownText(content of result range of {field})
+      -- Accepting part of an insertion can leave both strings unchanged.
+      set revisionState to my rangeState({field})
+      if revisionState is "deleted" or (codeOnly is not "1" and revisionState is not "") then error number -128
     on error number -1728
       error number -128
     end try
@@ -1436,6 +1439,8 @@ end checkField{index}
 
 on writeField{index}(d, args)
   set {{expect, oldText, code, txt, spans, leftIndent, firstLineIndent, codeOnly}} to args
+  -- Other fields may have changed while this batch was being written.
+  my checkField{index}(d, expect, oldText, codeOnly)
   tell application "Microsoft Word"
     if codeOnly is "1" then
       set content of field code of {field} to code
@@ -1850,7 +1855,7 @@ end writeField{index}"#
             for (key, value) in pieces {
                 args.extend([key.clone(), value.clone()]);
             }
-            let mut source = format!("{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{WRITE_PREFS}{}", font_handler()?);
+            let mut source = format!("{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{TRACKED_AS}{WRITE_PREFS}{}", font_handler()?);
             let mut checks = String::new();
             let mut calls = String::new();
             for (index, edit) in edits.iter().enumerate() {
@@ -1861,8 +1866,9 @@ end writeField{index}"#
                 // document's text and field code travel only as arguments.
                 writeln!(
                     checks,
-                    "  my checkField{index}(d, item {first} of argv, item {} of argv)",
-                    first + 1
+                    "  my checkField{index}(d, item {first} of argv, item {} of argv, item {} of argv)",
+                    first + 1,
+                    args.len()
                 )
                 .map_err(|_| Problem::Engine)?;
                 writeln!(
@@ -2076,6 +2082,15 @@ end run"#;
         ] {
             assert_eq!(osascript(script, &["", number], ScriptKind::Change), Err(expected));
         }
+    }
+
+    #[test]
+    fn a_revision_can_hold_a_field_after_the_batch_was_checked() {
+        let source = edit_handler(0, "b16").unwrap();
+        let (check, write) = source.split_once("on writeField0").unwrap();
+        assert!(check.contains("my rangeState(field 16 of d)"));
+        let (before, _) = write.split_once("set content of").unwrap();
+        assert!(before.contains("my checkField0(d, expect, oldText, codeOnly)"));
     }
 
     #[cfg(test)]
