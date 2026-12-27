@@ -300,6 +300,10 @@ final class HomeStore: ObservableObject {
     /// `busy` stays on from here, so no open dialog, file panel or late answer can change the library that was left.
     private func retire() {
         retired = true
+        // A drag provider or save panel can outlive the window. Retire
+        // its sheet identity before a late request can hand off a file.
+        sharing = nil
+        pendingShare = nil
         merge = nil
         receipt = nil
         window = nil
