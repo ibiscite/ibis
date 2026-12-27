@@ -8,7 +8,7 @@ pub(super) struct Shown {
     highlight: Option<ItemRef>,
     rows: Vec<ItemRef>,
     added: Vec<u64>,
-    pending: Vec<ItemRef>,
+    pending: Pending,
     /// Where a click or the arrows went from this screen, before the next one was drawn.
     moved_to: Option<ItemRef>,
     /// What the delivery button said it does, where there was one.
@@ -18,6 +18,37 @@ pub(super) struct Shown {
     /// What the reference list row said it does.
     list: Option<Plan>,
     offer: Option<Offer>,
+}
+
+#[derive(Clone)]
+pub(super) struct Pending {
+    items: Vec<ItemRef>,
+    fixed: usize,
+    loading: bool,
+}
+
+impl Pending {
+    pub(super) fn new(entries: &[PickerEntry], fixed: usize, loading: bool) -> Self {
+        Self {
+            items: entries
+                .iter()
+                .filter(|entry| !entry.added)
+                .map(|entry| entry.row.id.clone())
+                .collect(),
+            fixed,
+            loading,
+        }
+    }
+
+    fn agrees(&self, current: &Self, moved: bool) -> bool {
+        // An arrow or click can change only the selection. While loading,
+        // the highlighted row is visible but not yet part of the citation.
+        if moved || self.loading {
+            self.items[..self.fixed] == current.items[..current.fixed]
+        } else {
+            self.items == current.items
+        }
+    }
 }
 
 /// The pages visible on a screen when Return was pressed.
@@ -124,6 +155,7 @@ pub(super) struct Press {
     variant: DeliveryVariant,
     copy: bool,
     seen: Option<ItemRef>,
+    pending: Option<Pending>,
     /// The selected result before typing changed the query.
     before_typing: Option<ItemRef>,
     plan: Option<Plan>,
@@ -163,7 +195,7 @@ impl PickerSession {
         screen.scopes.get(index).cloned()
     }
 
-    pub(super) fn note_shown(&mut self, state: &PickerState) {
+    pub(super) fn note_shown(&mut self, state: &PickerState, pending: Pending) {
         if self.shown.len() == SHOWN {
             self.shown.pop_front();
         }
@@ -199,12 +231,7 @@ impl PickerSession {
                 .iter()
                 .filter_map(|entry| entry.edit_target.occurrence)
                 .collect(),
-            pending: state
-                .citation
-                .iter()
-                .filter(|entry| !entry.added)
-                .map(|entry| entry.row.id.clone())
-                .collect(),
+            pending,
             moved_to: None,
             plan: (delivers || matches!(offer, Some(Offer::Confirm(_, Some(_)))))
                 .then_some((state.screen.delivery_plan.action, state.screen.delivery_plan.reason)),
@@ -232,7 +259,7 @@ impl PickerSession {
         self.shown
             .iter()
             .rfind(|s| Some(s.revision) == shown)
-            .is_some_and(|s| s.pending.contains(item))
+            .is_some_and(|s| s.pending.items.contains(item))
             && self.pending().iter().any(|entry| !entry.added && entry.row.id == *item)
     }
 
@@ -307,6 +334,8 @@ impl PickerSession {
         let before_typing = screen
             .filter(|screen| screen.query != self.query)
             .and_then(|screen| screen.highlight.clone());
+        let unchanged = screen.filter(|screen| screen.query == self.query);
+        let pending = unchanged.map(|screen| screen.pending.clone());
         // A pane has no button of its own to hold to: only what it cites must have been on screen.
         if self.word_pane() {
             return Some(Press {
@@ -314,6 +343,7 @@ impl PickerSession {
                 variant,
                 copy,
                 seen,
+                pending,
                 before_typing,
                 plan: None,
                 editable: None,
@@ -329,19 +359,17 @@ impl PickerSession {
             variant,
             copy,
             before_typing,
+            pending,
             seen: match shown {
                 None => seen,
-                Some(_) => screen
-                    .filter(|screen| screen.query == self.query)
+                Some(_) => unchanged
                     .and_then(|screen| screen.highlight.clone())
                     .filter(|item| !self.unconfirmed(item)),
             },
             plan: screen.and_then(|screen| screen.plan).or(copies),
             editable: screen.map(|screen| screen.editable),
             list: screen.and_then(|screen| screen.list).or(copies),
-            offer: screen
-                .filter(|screen| screen.query == self.query)
-                .and_then(|screen| screen.offer.clone()),
+            offer: unchanged.and_then(|screen| screen.offer.clone()),
             pages: screen.map(|screen| screen.pages.clone()).unwrap_or_default(),
         })
     }
@@ -461,6 +489,8 @@ impl PickerSession {
                     {
                         let press = Press {
                             seen: Some(saved.clone()),
+                            // saved_as already checked the whole citation, including the new ID.
+                            pending: None,
                             ..press
                         };
                         self.delivery(&mut state, press, None);
@@ -567,6 +597,15 @@ impl PickerSession {
         } else {
             state.citation_decided
         };
+        if press.variant != DeliveryVariant::ReferenceList
+            && let Some(shown) = &press.pending
+            && !self.shown.back().is_some_and(|current| {
+                let moved = self.moved_to().is_some() && press.seen != state.highlight;
+                shown.agrees(&current.pending, moved)
+            })
+        {
+            return;
+        }
         if !chosen || !self.pages_seen(state, &press) {
             return;
         }
@@ -698,6 +737,48 @@ mod tests {
         );
         act(&mut picker, &engine, press(&shown, false, false));
         assert!(picker.awaiting_lookup_consent());
+    }
+
+    #[test]
+    fn return_waits_for_a_replaced_first_paper_even_when_the_highlight_stays() {
+        let book = |key: &str, title: &str| json!({"id":key,"citation-key":key,"type":"book","title":title});
+        for (pane, down) in [(false, false), (true, false), (false, true)] {
+            let mut books = vec![book("marsh", "Marsh Lanterns"), book("charts", "Tide Tables")];
+            if down {
+                books.push(book("bay", "Tide Studies"));
+            }
+            let (dir, engine) = library(books.clone());
+            let mut picker = session(&engine, "pandoc");
+            picker.presentation.word_pane = pane;
+            let shown = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns; tide"}));
+            assert_eq!(shown.citation.len(), 2);
+            assert_eq!(shown.highlight.as_ref(), Some(&shown.citation[1].row.id));
+            let selected = if down {
+                let step = json!({"intent":"move","step":1,"shown":shown.revision});
+                let moved = act(&mut picker, &engine, step);
+                assert_ne!(moved.highlight, shown.highlight);
+                assert!(act(&mut picker, &engine, press(&shown, pane, false)).deliver.is_some());
+                moved.highlight
+            } else {
+                shown.highlight.clone()
+            };
+
+            let path = dir.path().join("invented.csljson");
+            books[0] = book("lake", "Lake Lanterns");
+            std::fs::write(&path, serde_json::to_vec(&books).unwrap()).unwrap();
+            engine.open_file_id(&path, &Cancellation::default()).unwrap();
+            picker.refresh(&engine);
+
+            let changed = act(&mut picker, &engine, press(&shown, pane, false));
+            assert_eq!(changed.highlight, selected);
+            assert_ne!(changed.citation[0].row.id, shown.citation[0].row.id);
+            assert!(changed.deliver.is_none());
+            let sent = act(&mut picker, &engine, press(&changed, pane, false));
+            assert_eq!(
+                delivered(&engine, &sent).items(),
+                [changed.citation[0].row.id.clone(), selected.unwrap()]
+            );
+        }
     }
 
     #[test]

@@ -2384,7 +2384,9 @@ impl PickerSession {
     /// The pending citation, and whether it is decided: a highlighted row it
     /// cites is the person's choice or the engine's unambiguous best match for
     /// what is being typed.
-    fn pending_decided(&self) -> (Vec<PickerEntry>, bool) {
+    /// The count is how many pending references come from finished searches
+    /// and pasted lists, independent of the row the person moves to.
+    fn pending_decided(&self) -> (Vec<PickerEntry>, bool, usize) {
         let mut entries: Vec<_> = self
             .added
             .iter()
@@ -2453,6 +2455,7 @@ impl PickerSession {
             .as_ref()
             .and_then(|found| found.segments.last())
             .is_some_and(|segment| !segment.complete && segment.list.is_none());
+        let selection_start = entries.len();
         let mut decided = true;
         let chose_from_empty_search = self.reference_query().trim().is_empty() && self.chosen == self.highlight;
         if let Some(again) = self.marked_again().filter(|_| !self.blocked() && !self.marks_command()) {
@@ -2480,6 +2483,7 @@ impl PickerSession {
                 entries.push(proposed(entries.len(), row, self.cited_details(&row.id)));
             }
         }
+        let mut fixed = 0;
         let mut index = 0;
         entries.retain_mut(|entry| {
             if !entry.added && self.removed(&entry.row.id) {
@@ -2488,11 +2492,14 @@ impl PickerSession {
                 }
                 return false;
             }
+            if !entry.added && entry.edit_target.index < selection_start {
+                fixed += 1;
+            }
             entry.edit_target.index = index;
             index += 1;
             true
         });
-        (entries, decided)
+        (entries, decided, fixed)
     }
 
     /// Something typed names no reference: nothing is cited or added until it does.
@@ -2804,7 +2811,9 @@ impl PickerSession {
         self.peeks = peek::Peeks::default();
         self.keep_cited(engine);
         let language = self.language;
-        let (mut entries, citation_decided) = self.pending_decided();
+        let (mut entries, citation_decided, fixed) = self.pending_decided();
+        // Remember draft order before the style arranges the preview.
+        let proposed = enter::Pending::new(&entries, fixed, self.opening.loading());
         for entry in &mut entries {
             entry.note = entry.details.locator.as_ref().map(|locator| {
                 let short = crate::catalogue::say(language, &catalogue::id("locator-short", locator.term), &[]);
@@ -3630,7 +3639,7 @@ impl PickerSession {
             forms: if self.is_editor() { Vec::new() } else { self.forms() },
             status,
         };
-        self.note_shown(&state);
+        self.note_shown(&state, proposed);
         state
     }
 }
