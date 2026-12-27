@@ -31,6 +31,7 @@ impl Home {
                 gtk::UriLauncher::new(&url).launch(Some(&self.window), gio::Cancellable::NONE, self.launch_result());
             }
             HomeTarget::CheckDocument { path } => self.run(HomeWork::CheckDocument { path }),
+            HomeTarget::Merge { extensions } => self.choose_merge(&action.label, &extensions),
             HomeTarget::CheckLibrary {} => self.run(HomeWork::CheckLibrary {}),
         }
     }
