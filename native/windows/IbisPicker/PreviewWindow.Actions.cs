@@ -180,15 +180,7 @@ public sealed partial class PreviewWindow
                 HideFind();
         }
         else if (typing && args.Key == VirtualKey.Enter && !control && !alt && CanCite)
-        {
-            if (!args.KeyStatus.WasKeyDown && pageSubmission is not { IsCompleted: false })
-            {
-                if (pagePrompt is { } prompt && (prompt.Navigation != navigationTurn || prompt.Selection != passage.Turn))
-                    DismissPages();
-                else
-                    pageSubmission = RunAction(pagePrompt is null ? "cite" : "resume");
-            }
-        }
+            SubmitPages(args.KeyStatus.WasKeyDown);
         else if (typing)
             return;
         else if (args.Key == VirtualKey.Enter && FindField.FocusState != FocusState.Unfocused)
@@ -207,6 +199,15 @@ public sealed partial class PreviewWindow
         else
             return;
         args.Handled = true;
+    }
+
+    private void SubmitPages(bool repeated)
+    {
+        if (repeated || pageSubmission is { IsCompleted: false }) return;
+        if (pagePrompt is { } prompt && (prompt.Navigation != navigationTurn || prompt.Selection != passage.Turn))
+            DismissPages();
+        else
+            pageSubmission = RunAction(pagePrompt is null ? "cite" : "resume");
     }
 
     private bool RunShortcut(string id, bool repeated)
@@ -922,6 +923,7 @@ public sealed partial class PreviewWindow
     }
 
     private CancellationTokenSource? reading;
+    private Func<string, string?, string?, bool> writeCopy = Copying.Put;
 
     private void StopReading()
     {
@@ -1029,7 +1031,7 @@ public sealed partial class PreviewWindow
                     await ShareText(shared.Text, token);
                     break;
                 case PreviewWireEffectCopy { Text: { Length: > 0 } text } copy:
-                    if (!Copying.Put(text, copy.Html, copy.Rtf)) ShowProblem(Word("requestFailed"));
+                    if (!writeCopy(text, copy.Html, copy.Rtf)) ShowProblem(Word("requestFailed"));
                     else if (copy.Notice is { } message) SetNotice(message);
                     else _ = ConfirmCopy();
                     break;
