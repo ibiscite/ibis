@@ -340,6 +340,10 @@ pub struct SearchResult {
     #[serde(skip)]
     #[schemars(skip)]
     pub hint: Option<String>,
+    /// A completion already explains the final filter's missing value.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub(crate) has_completions: bool,
     /// The libraries searched, as they were when these hits were found.
     pub source_health: health::SourceHealth,
 }
@@ -1233,6 +1237,7 @@ impl Engine {
         } else {
             None
         };
+        let has_completions = hint.is_some();
         let hint = match (hint, coverage) {
             (Some(hint), Some(line)) => Some(format!("{hint} · {line}")),
             (hint, line) => hint.or(line),
@@ -1338,6 +1343,7 @@ impl Engine {
             parsed_query,
             ignored,
             hint,
+            has_completions,
             source_health,
         };
         if let Some(deadline) = turn.deadline

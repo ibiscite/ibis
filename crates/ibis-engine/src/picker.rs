@@ -1295,6 +1295,12 @@ fn held_twice(result: &crate::service::SearchResult, language: Language) -> Opti
 fn search_hint(result: &mut crate::service::SearchResult, language: Language) -> Option<String> {
     let warning = held_twice(result, language).or_else(|| {
         let issue = result.ignored.first()?;
+        if result.has_completions
+            && result.ignored.len() == 1
+            && matches!(issue.reason, ibis_core::search::query::QueryIssueKind::MissingValue)
+        {
+            return None;
+        }
         Some(format!(
             "{} “{}”",
             issue.message(),

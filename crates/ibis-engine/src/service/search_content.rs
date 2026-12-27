@@ -570,6 +570,7 @@ impl Engine {
             parsed_query: Default::default(),
             ignored: vec![],
             hint: None,
+            has_completions: false,
         })
     }
 

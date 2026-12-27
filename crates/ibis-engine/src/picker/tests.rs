@@ -4647,7 +4647,17 @@ fn power_search_agrees_with_the_picker_and_discovers_fields_and_actions() {
         ("y:2021 a:", "Ari Åström (1)"),
     ] {
         let found = find(&engine, query, &[], Language::English);
-        assert!(found.hint.unwrap_or_default().contains(expected), "{query}");
+        let hint = found.hint.unwrap_or_default();
+        assert!(hint.contains(expected), "{query}");
+        assert!(!hint.contains("Filter needs a value"), "{query}: {hint}");
+        let mut with_scan = search(query, 50);
+        let completion = with_scan.hint.take().unwrap();
+        with_scan.hint = Some(format!("{completion} · 1 PDF (only partly read)"));
+        let combined = search_hint(&mut with_scan, Language::English).unwrap();
+        assert!(
+            combined.starts_with(&completion) && combined.ends_with("(only partly read)"),
+            "{combined}"
+        );
     }
 
     let mut picker = session(&engine, "pandoc");
