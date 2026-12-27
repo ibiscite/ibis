@@ -2,7 +2,7 @@
 // The real Apps Script source, shared client and Rust fields command.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -16,6 +16,8 @@ import { pickerSession } from "../word/session.mjs";
 assert.ok(process.env.IBIS, "Run cargo test --locked -p ibis --test all -- --exact plugins::google_docs");
 const folder = mkdtempSync(join(tmpdir(), "ibis-google-docs-"));
 process.env.IBIS_CONFIG_DIR = join(folder, "config");
+mkdirSync(process.env.IBIS_CONFIG_DIR);
+writeFileSync(join(process.env.IBIS_CONFIG_DIR, ".ibis-test-profile"), "", { flag: "wx" });
 process.env.IBIS_TEST_PROFILE = "1";
 const bib = join(folder, "invented.bib");
 const binary = process.env.IBIS;

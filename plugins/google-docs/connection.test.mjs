@@ -14,6 +14,7 @@ import { FakeDoc, mountSidebar } from "./fake.mjs";
 test("a paired sidebar searches an isolated library and delivers a real field through loopback", { timeout: 60000 }, async t => {
   const root = mkdtempSync(join(tmpdir(), "ibis-docs-session-"));
   const profile = join(root, process.platform === "darwin" ? "com.ibiscite.ibis.native" : "com.ibiscite.ibis.nightly");
+  writeFileSync(join(root, ".ibis-test-profile"), "", { flag: "wx" });
   mkdirSync(profile);
   const bib = join(root, "invented.bib");
   writeFileSync(bib, "@book{vale2024, author={Vale, Avery}, title={Lanterns of the North}, year={2024}}");

@@ -68,7 +68,11 @@ Copy-Item target/debug/ibis.exe, target/debug/ibis_native_ffi.dll, target/debug/
 
 $previousProfile = $env:IBIS_CONFIG_DIR
 try {
-    $env:IBIS_CONFIG_DIR = Join-Path $bundle 'profile'
+    $env:IBIS_CONFIG_DIR = Join-Path $bundle 'test-profile'
+    if (-not (Test-Path -LiteralPath $env:IBIS_CONFIG_DIR)) {
+        $profileDir = New-Item -ItemType Directory -Path $env:IBIS_CONFIG_DIR -ErrorAction Stop
+        New-Item -ItemType File -Path (Join-Path $profileDir.FullName '.ibis-test-profile') -ErrorAction Stop
+    }
     Start-Process (Join-Path $bundle 'IbisPicker.exe')
 } finally {
     $env:IBIS_CONFIG_DIR = $previousProfile
