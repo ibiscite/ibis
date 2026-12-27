@@ -17,7 +17,7 @@ const MAX_NAME: usize = 214;
 
 pub(super) struct Package {
     pub name: String,
-    pub host: &'static str,
+    pub hosts: &'static [&'static str],
     pub read: fn(&Http, &str) -> Result<Value, EngineError>,
 }
 
@@ -31,8 +31,11 @@ pub(super) fn parse(text: &str) -> Option<Package> {
         if let Access::Software { parse, read } = source.access
             && let Some(name) = parse(text)
         {
-            let host = source.hosts[0];
-            return Some(Package { name, host, read });
+            return Some(Package {
+                name,
+                hosts: source.hosts,
+                read,
+            });
         }
     }
     None

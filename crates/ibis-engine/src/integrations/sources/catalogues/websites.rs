@@ -125,6 +125,21 @@ fn youtube_video(url: &Url) -> bool {
             .any(|prefix| url.path().strip_prefix(prefix).is_some_and(|path| !path.is_empty()))
 }
 
+pub(super) fn hosts(page: &str) -> Vec<String> {
+    let Ok(url) = http::link(page) else {
+        return Vec::new();
+    };
+    let mut hosts = vec![url.host_str().unwrap_or_default().to_owned()];
+    if let Some(provider) = Provider::of(&url)
+        && let Ok(endpoint) = Url::parse(provider.endpoint)
+        && let Some(host) = endpoint.host_str()
+        && host != hosts[0]
+    {
+        hosts.push(host.to_owned());
+    }
+    hosts
+}
+
 pub(super) fn record(engine: &Engine, text: &str, cancel: &Cancellation) -> Result<Value, EngineError> {
     let http = &engine.online_http(cancel)?;
     let page = http.link(text)?;

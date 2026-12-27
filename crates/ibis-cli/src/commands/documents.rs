@@ -416,5 +416,9 @@ pub(super) fn retraction_check<R: BufRead>(run: Run<'_, R>) -> Result<Step, Fail
     } else {
         json!({"scope":"library"})
     };
-    Ok(Step::Ask(json!({"target":target})))
+    let mut params = json!({"target":target});
+    if run.method == Method::CheckIdentifiers {
+        params["search_titles"] = json!(true);
+    }
+    Ok(Step::Ask(params))
 }
