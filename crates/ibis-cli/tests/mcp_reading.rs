@@ -313,7 +313,7 @@ fn switched_off_pdfs_give_the_same_notice_for_one_or_many_on_hits_and_misses() {
         let library = home.path().join("refs.bib");
         std::fs::write(
             &library,
-            format!("@book{{atlas,title={{Northern coast}},file={{{files}}}}}"),
+            format!("@book{{atlas,title={{Northern coast}},file={{{files}}}}}\n@book{{sea,title={{Northern sea}}}}"),
         )
         .unwrap();
         let engine = Engine::new().unwrap().without_file_watches();
@@ -331,10 +331,17 @@ fn switched_off_pdfs_give_the_same_notice_for_one_or_many_on_hits_and_misses() {
             assert_eq!(data["complete"], true);
             assert_eq!(data["unread"], json!([{"reason":"switched-off"}]));
             let notice = data[field].as_str().unwrap();
-            assert!(notice.contains("skipped some PDFs") && notice.contains("Settings › AI Apps › Read files"));
+            assert!(notice.contains("skips PDFs") && notice.contains("Settings › AI Apps › Read files"));
             assert!(result["content"][0]["text"].as_str().unwrap().contains(notice));
             notices.push(notice.to_owned());
         }
+        let limited = call(&engine, &mut session, "search", json!({"query":"Northern","limit":1}));
+        let data = &limited["result"]["structuredContent"];
+        assert_eq!(data["complete"], false);
+        assert_eq!(data["more_matches"], true);
+        assert_eq!(data["unread"], json!([{"reason":"switched-off"}]));
+        let text = limited["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("more match") && text.contains("skips PDFs"), "{text}");
         let shown = call(&engine, &mut session, "show", json!({"ref":"atlas"}));
         let data = &shown["result"]["structuredContent"];
         assert_eq!(data["files_readable"], false);

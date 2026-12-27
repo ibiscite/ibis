@@ -176,7 +176,7 @@ fn search(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
             .and_then(|unread| ibis_engine::unread_summary(&unread, ibis_core::contract::Language::English))
     {
         // Incomplete coverage alone doesn’t mean there are more matches.
-        if !complete {
+        if !complete && data.get("more_matches") != Some(&Value::Bool(true)) {
             lines.clear();
         }
         lines.push(guidance.keep(line));
@@ -763,7 +763,7 @@ mod tests {
             "unread":[{"reason":"switched-off"},{"reason":"timed-out","count":2}]});
         let summary = text("search", &mut result);
         let guidance = result["guidance"].as_str().unwrap();
-        assert!(guidance.contains("2 PDFs (reading timed out)") && guidance.contains("skipped some PDFs"));
+        assert!(guidance.contains("2 PDFs (reading timed out)") && guidance.contains("skips PDFs"));
         assert!(
             summary.contains(guidance) && !summary.contains("more match"),
             "{summary}"

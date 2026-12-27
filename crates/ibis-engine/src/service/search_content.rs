@@ -229,8 +229,43 @@ fn tally(
     }
 }
 
-fn counts(pdfs: &Coverage, scope: SearchScope<'_>, access: TextAccess<'_>) -> Vec<UnreadPdfs> {
-    let mut counts = BTreeMap::new();
+fn pending_libraries<'a>(state: &'a State, libraries: Option<&'a [LibraryId]>) -> impl Iterator<Item = &'a LibraryId> {
+    state.zotero_search.iter().flat_map(move |(reading, _)| {
+        state.libraries.keys().filter(move |id| {
+            libraries.is_none_or(|ids| ids.contains(id)) && reading.reads(id) && reading.missing_inventory(id)
+        })
+    })
+}
+
+fn missing_inventory(state: &State, access: TextAccess<'_>, libraries: Option<&[LibraryId]>) -> usize {
+    pending_libraries(state, libraries)
+        .filter(|id| !matches!(access, TextAccess::Agent(ids) if !ids.contains(*id)))
+        .count()
+}
+
+// An excluded library never holds up a search. Until its inventory arrives,
+// report the permission setting without assuming it contains any PDFs.
+fn initial_counts(
+    state: &State,
+    scope: SearchScope<'_>,
+    access: TextAccess<'_>,
+) -> BTreeMap<UnreadReason, Option<usize>> {
+    let mut totals = BTreeMap::new();
+    if let TextAccess::Agent(allowed) = access
+        && pending_libraries(state, scope.libraries).any(|id| {
+            !allowed.contains(id)
+                && scope
+                    .items
+                    .is_none_or(|items| items.iter().any(|item| &item.library == id))
+        })
+    {
+        totals.insert(UnreadReason::SwitchedOff, None);
+    }
+    totals
+}
+
+fn counts(state: &State, pdfs: &Coverage, scope: SearchScope<'_>, access: TextAccess<'_>) -> Vec<UnreadPdfs> {
+    let mut counts = initial_counts(state, scope, access);
     for (parent, reason) in pdfs.values() {
         if scope.libraries.is_some_and(|ids| !ids.contains(&parent.library))
             || scope.items.is_some_and(|items| !items.contains(parent))
@@ -245,24 +280,8 @@ fn counts(pdfs: &Coverage, scope: SearchScope<'_>, access: TextAccess<'_>) -> Ve
         .collect()
 }
 
-fn missing_inventory(state: &State, access: TextAccess<'_>, libraries: Option<&[LibraryId]>) -> usize {
-    let Some((reading, _)) = &state.zotero_search else {
-        return 0;
-    };
-    state
-        .libraries
-        .keys()
-        .filter(|id| {
-            libraries.is_none_or(|ids| ids.contains(id))
-                && !matches!(access, TextAccess::Agent(ids) if !ids.contains(*id))
-                && reading.reads(id)
-                && reading.missing_inventory(id)
-        })
-        .count()
-}
-
 pub(super) fn unfinished(state: &State, scope: SearchScope<'_>, access: TextAccess<'_>) -> Vec<UnreadPdfs> {
-    let mut totals = BTreeMap::new();
+    let mut totals = initial_counts(state, scope, access);
     let mut count = |library: &LibraryId, key: &str| {
         if scope.libraries.is_some_and(|ids| !ids.contains(library))
             || scope.items.is_some_and(|items| {
@@ -527,6 +546,7 @@ impl Engine {
         Ok(SearchResult {
             snapshot: state.index.snapshot().fingerprints().clone(),
             complete: false,
+            more_matches: false,
             unread: unfinished(&state, scope, allowed.map_or(TextAccess::Local, TextAccess::Agent)),
             source_health: health::SourceHealth::of(
                 state
@@ -896,7 +916,7 @@ impl Engine {
             }) else {
                 return Ok(first);
             };
-            let unread = counts(&current.pdfs, scope, access);
+            let unread = counts(state, &current.pdfs, scope, access);
             if current.whole
                 || Instant::now() >= deadline
                 || (!current.refreshing && !unread.iter().any(|p| p.reason == UnreadReason::StillReading))
@@ -1129,7 +1149,7 @@ impl Engine {
                     previous.check_at = Some(Instant::now() + RECHECK);
                 }
             }
-            return (previous.ready.clone(), counts(&previous.pdfs, scope, access));
+            return (previous.ready.clone(), counts(state, &previous.pdfs, scope, access));
         }
         let mut wake = Vec::new();
         if let Some(previous) = cache.as_mut() {
@@ -1187,7 +1207,7 @@ impl Engine {
         if !whole {
             self.start_read(state, pending, enabled);
         }
-        let unread = counts(&pending.pdfs, scope, access);
+        let unread = counts(state, &pending.pdfs, scope, access);
         if pending.whole {
             drop(cache);
             self.wake_searches(slot);
@@ -1764,7 +1784,7 @@ mod tests {
             json!([{"reason":"switched-off"}, {"reason":"timed-out","count":2}])
         );
         let line = no_matches_unread(&unread, Language::English).unwrap();
-        assert!(line.contains("2 PDFs") && line.contains("skipped some PDFs"), "{line}");
+        assert!(line.contains("2 PDFs") && line.contains("Read files"), "{line}");
         let scope = SearchScope {
             libraries: Some(&allowed),
             items: None,
@@ -1852,21 +1872,12 @@ mod tests {
         let granted = BTreeSet::from([engine.libraries().unwrap().libraries[0].id.clone()]);
         let request = serde_json::from_value(json!({"query":"brass lantern","limit": count})).unwrap();
         let deadline = Instant::now() + Duration::from_secs(30);
-        loop {
-            let denied = engine.search_for_agent(&request, &BTreeSet::new(), &cancel).unwrap();
-            if !denied.unread.is_empty() {
-                assert_eq!(
-                    denied.unread,
-                    [UnreadPdfs {
-                        reason: UnreadReason::SwitchedOff,
-                        count: None
-                    }]
-                );
-                break;
-            }
+        while missing_inventory(&engine.state().unwrap(), TextAccess::Local, None) != 0 {
             assert!(Instant::now() < deadline, "attachment inventory did not arrive");
             std::thread::sleep(Duration::from_millis(10));
         }
+        let denied = engine.search_for_agent(&request, &BTreeSet::new(), &cancel).unwrap();
+        assert_eq!(json!(denied.unread), json!([{"reason":"switched-off"}]));
         loop {
             let result = engine.search_for_agent(&request, &granted, &cancel).unwrap();
             if !result
@@ -2420,6 +2431,34 @@ printf '{"read":{"pages":1,"labels":null,"text":["%s lantern"]}}' "$word"
         let first = engine.command_search(&request, &cancel).unwrap();
         release.join().unwrap();
         assert_eq!(first.hits.len(), 1);
+    }
+
+    #[test]
+    fn live_disabled_search_gives_guidance_before_inventory_arrives() {
+        let server = sources::zotero_fixture::Server::new();
+        server.pause_children.store(true, Ordering::SeqCst);
+        let engine = open_live(&server);
+        server.wait_for_payload();
+        let home = crate::test_support::scratch().unwrap();
+        let bib = home.path().join("other.bib");
+        fs::write(&bib, "@book{atlas,title={Atlas}}").unwrap();
+        let cancel = Cancellation::default();
+        let other = engine.open_file_id(&bib, &cancel).unwrap();
+        let mut request: SearchRequest = serde_json::from_value(json!({"query":"brass lantern"})).unwrap();
+        let granted = BTreeSet::from([other.clone()]);
+        for allowed in [&BTreeSet::new(), &granted] {
+            let state = engine.state().unwrap();
+            assert_eq!(missing_inventory(&state, TextAccess::Local, None), 1);
+            assert_eq!(missing_inventory(&state, TextAccess::Agent(allowed), None), 0);
+            let answer = engine.search_for_mcp(&request, allowed, &cancel).unwrap();
+            assert!(answer.hits.is_empty() && answer.complete);
+            assert_eq!(json!(answer.unread), json!([{"reason":"switched-off"}]));
+            let line = no_matches_unread(&answer.unread, Language::English).unwrap();
+            assert!(line.contains("Remember") && line.contains("Read files"), "{line}");
+        }
+        request.libraries = Some(vec![other]);
+        let scoped = engine.search_for_mcp(&request, &granted, &cancel).unwrap();
+        assert!(scoped.unread.is_empty());
     }
 
     #[test]

@@ -4501,7 +4501,7 @@ search-unread-switched-off = { $count ->
     [one] 1 PDF (reading switched off)
    *[other] { $count } PDFs (reading switched off)
 }
-search-pdfs-skipped = Ibis skipped some PDFs. To include them, choose Remember for this app and library in Ibis Settings › AI Apps › Read files.
+search-pdfs-skipped = This search skips PDFs in libraries where file reading is off. To include them, choose Remember for this app and library in Ibis Settings › AI Apps › Read files.
 search-unread-line = Ibis hasn’t searched { $reasons }.
 search-no-matches-reading = No matches yet. { $coverage }
 search-no-matches-partial = No matches in what was searched. { $coverage }

@@ -1643,6 +1643,7 @@ fn test_search(hits: Vec<ibis_engine::SearchHit>) -> Response {
         text_generation: 0,
         closest_passages: vec![],
         complete: true,
+        more_matches: false,
         unread: Vec::new(),
         list: None,
         collections: vec![],

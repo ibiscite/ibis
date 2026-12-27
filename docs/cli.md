@@ -6,10 +6,12 @@
 keeps reading after it answers, so a later search can find more. Without the
 daemon, reading stops when the process exits. MCP searches PDF text only in
 libraries and locations you have allowed. When file reading is off for an
-AI app, search reports that it skipped some PDFs. The `switched-off` entry
+AI app, search explains which PDFs it skips. The `switched-off` entry
 in `unread` omits `count`. Other reasons and personal searches keep their
 counts. To include those PDFs, choose **Remember** for the app and library
-in **Settings › AI Apps › Read files**.
+in **Settings › AI Apps › Read files**. In MCP search, `more_matches` tells
+you whether more references matched than the answer shows. A search can be
+incomplete because a PDF is still being read even if all known matches fit.
 
 When you remember the gist of a passage, try `ibis search` with a sentence.
 **Closest passages** shows suggestions from indexed PDFs after the search results.
