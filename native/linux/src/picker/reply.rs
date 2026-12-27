@@ -363,11 +363,12 @@ impl Picker {
             .notice
             .take()
             .filter(|notice| empty.is_none_or(|empty| empty.title != notice.text));
+        let visible = self.search.is_mapped()
+            && self.welcome.get().is_none_or(|view| !view.is_visible())
+            && self.settings.get().is_none_or(|view| !view.is_visible());
         if let Some(notice) = &notice
             && let Some(prompt) = notice.prompt
-            && self.search.is_mapped()
-            && self.welcome.get().is_none_or(|view| !view.is_visible())
-            && self.settings.get().is_none_or(|view| !view.is_visible())
+            && visible
             && self.shown_notice.get() != Some((notice.opening, prompt))
         {
             self.shown_notice.set(Some((notice.opening, prompt)));
@@ -441,10 +442,20 @@ impl Picker {
             .reads_as
             .as_deref()
             .filter(|text| Some(*text) != notice.as_deref())
-            .or(state.screen.empty_search_hint.as_deref());
+            .or_else(|| state.screen.empty_search_hint.as_ref().map(|hint| hint.text.as_str()));
         if self.hint.text() != hint.unwrap_or_default() {
             self.hint.set_text(hint.unwrap_or_default());
             self.hint.set_visible(hint.is_some());
+        }
+        if let Some(keys) = &state.screen.empty_search_hint
+            && visible
+            && self.hint.is_mapped()
+            && self.shown_search_hint.get() != Some(keys.opening)
+        {
+            self.shown_search_hint.set(Some(keys.opening));
+            self.pending
+                .borrow_mut()
+                .push_back(Input::Ask(Turn::NoticeShown(keys.opening, NoticePrompt::FirstKeysTip)));
         }
         self.set_status(notice.as_deref().unwrap_or_default());
         let empty_title = empty.map(|empty| empty.title.as_str());

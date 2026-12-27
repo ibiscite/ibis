@@ -100,6 +100,7 @@ struct PickerView: View {
                 if !store.citationDetailsOpen, focusedControl == nil { store.restoreSearchFocus() }
             }
         }
+        .onChange(of: store.searchHint?.opening, initial: true) { _, _ in store.searchHintShown() }
         .onAppear { store.panel?.keyboardFocus = $focusedControl }
         .onDisappear { store.panel?.keyboardFocus = nil }
         .onChange(of: focusedControl) { previous, next in
@@ -128,7 +129,7 @@ struct PickerView: View {
             if store.showsSearchOptions {
                 PickerSearchOptions(store: store, focus: $focusedControl)
             }
-            if !store.showsList, let readsAs = store.listNote {
+            if let readsAs = store.headerNote {
                 Text(readsAs).macTextStyle(.subheadline).foregroundStyle(supportingInk).lineLimit(1)
                     .measured("readsAs")
                     .pickerTextColumn()
