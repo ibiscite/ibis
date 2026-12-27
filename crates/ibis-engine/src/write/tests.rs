@@ -878,6 +878,20 @@ fn an_unconfirmed_zotero_addition_has_no_undo_or_replay() {
 }
 
 #[test]
+fn an_article_doi_still_matches_when_only_one_copy_has_a_versioned_arxiv_link() {
+    let of = |version: Option<&str>| {
+        let mut fields = json!({"type":"article-journal","title":"Invented tides","DOI":"10.5555/tides"});
+        if let Some(version) = version {
+            fields["URL"] = json!(format!("https://arxiv.org/abs/2601.00003{version}"));
+        }
+        Identity::new(fields.as_object().unwrap())
+    };
+    let (article, first, second) = (of(None), of(Some("v1")), of(Some("v2")));
+    assert!(article.matches(&first) && first.matches(&article));
+    assert!(!first.matches(&second));
+}
+
+#[test]
 fn an_article_and_its_preprint_are_two_works() {
     let of = |doi: Option<&str>| {
         let mut fields = json!({"type": "article-journal", "title": "Invented Lanterns",
@@ -1070,6 +1084,41 @@ fn an_entry_that_is_never_closed_stops_an_addition_and_is_named() {
     let there = json!({"type":"article-journal", "title":"Folded ladder", "DOI":"10.0000/ladder"});
     assert!(matches!(fixture.add_by_person(there), Ok(AddOutcome::Existing(_))));
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), text);
+}
+
+#[test]
+fn review_online_ai_resolution_keeps_a_named_version() {
+    let mut fixture = Fixture::new();
+    let server = crate::online::tests::Server::new();
+    fs::write(
+        &fixture.settings,
+        r#"{"online_actions":true,"online_services":["arxiv","crossref"]}"#,
+    )
+    .unwrap();
+    fixture.engine.online_test_http = Some(std::sync::Arc::new(server.http()));
+    let engine = fixture.engine.with_online_settings(fixture.settings);
+    let fields = json!({"type":"article","title":"Invented tides","number":"arXiv:2601.00003v3"});
+    let (resolved, _) = resolve(
+        &engine,
+        fields.as_object().unwrap().clone(),
+        None,
+        &Cancellation::default(),
+    )
+    .unwrap();
+    assert_eq!(resolved["number"], "arXiv:2601.00003v3");
+    let fields = json!({"type":"article-journal","title":"Invented beacon study","DOI":"10.5555/beacon","URL":"https://arxiv.org/abs/2601.00003v1"});
+    for explicit in [None, Some("10.5555/beacon")] {
+        let (resolved, reason) = resolve(
+            &engine,
+            fields.as_object().unwrap().clone(),
+            explicit,
+            &Cancellation::default(),
+        )
+        .unwrap();
+        assert!(reason.is_none());
+        assert_eq!(resolved["DOI"], "10.5555/beacon");
+        assert_eq!(resolved["page"], "1-9");
+    }
 }
 
 #[test]

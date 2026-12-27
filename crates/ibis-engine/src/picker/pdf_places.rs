@@ -7,9 +7,10 @@
 //! Never a path, title, query or text. It is kept only while Recent citations
 //! is on and removed when it is turned off. The last process to write wins.
 
+use ibis_core::contract::Fingerprint;
 use ibis_core::contract::picker::{PickerPdfPlace, PickerPdfPlaceRequest};
 use ibis_core::contract::preview::PreviewPlace;
-use ibis_core::contract::{Fingerprint, ItemRef};
+pub(crate) use ibis_core::search::pdf_key as key;
 use ibis_os::atomic_file::AtomicFile;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -49,11 +50,6 @@ struct ReaderPosition {
 struct File {
     version: u32,
     places: Vec<Place>,
-}
-
-/// One attachment of one reference, the same across openings and library edits.
-pub(crate) fn key(item: &ItemRef, attachment: &str) -> Fingerprint {
-    Fingerprint::of_bytes(format!("ibis pdf place\0{}\0{}\0{attachment}", item.library.as_str(), item.key).as_bytes())
 }
 
 /// The offset a printed page typed on PDF page `page` (from 1) teaches: only a

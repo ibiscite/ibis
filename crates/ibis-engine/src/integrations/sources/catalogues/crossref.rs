@@ -34,8 +34,11 @@ fn isbn_record_from(result: &Value, isbn: &str) -> Result<Value, EngineError> {
     normalize_record(record, &format!("isbn:{isbn}"))
 }
 
+pub(super) const DOI_SOURCES: [&Catalogue; 2] = [&SOURCE, &lookup_openalex::SOURCE];
+
 pub(super) fn doi_record(http: &Http, doi: &str) -> Result<Value, EngineError> {
-    let mut endpoint = http.endpoint("https://doi.org/")?;
+    let [registry, fallback] = DOI_SOURCES;
+    let mut endpoint = http.endpoint(&format!("https://{}/", registry.hosts[0]))?;
     doi_path(&mut endpoint, doi)?;
     let response = http.get(&endpoint, CSL)?;
     let mut record = if response.status().is_redirection() {
@@ -43,12 +46,12 @@ pub(super) fn doi_record(http: &Http, doi: &str) -> Result<Value, EngineError> {
         // Only one hop, to a registry other than the resolver itself.
         // Http checks the scheme, port, credentials and service again.
         let host = next.host_str().ok_or_else(service)?;
-        if host == "doi.org" {
+        if host == registry.hosts[0] {
             return Err(service());
         }
-        if !SOURCE.hosts.contains(&host) {
+        if !registry.hosts.contains(&host) {
             // Never follow the redirect. Ask only about the original DOI.
-            if http.allows(OnlineService::Openalex) {
+            if fallback.switch().is_some_and(|service| http.allows(service)) {
                 match lookup_openalex::by_doi(http, doi) {
                     Err(error) if error.code == ErrorCode::NotFound => {}
                     result => return result,

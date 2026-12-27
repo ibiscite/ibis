@@ -249,6 +249,24 @@ fn a_read_during_saves_sees_whole_saves_only() {
 }
 
 #[test]
+fn search_detects_wal_bytes_replaced_with_the_same_stamp() {
+    let dir = fixture();
+    let log = dir.path().join(LOG);
+    std::fs::write(&log, b"first").unwrap();
+    let stamp = Stamp::of(dir.path(), &control()).unwrap();
+    let modified = log.metadata().unwrap().modified().unwrap();
+    std::fs::write(&log, b"other").unwrap();
+    File::options()
+        .write(true)
+        .open(log)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    assert!(stamp.current(dir.path(), &control(), false).unwrap());
+    assert!(!stamp.current(dir.path(), &control(), true).unwrap());
+}
+
+#[test]
 fn a_stamp_changes_with_every_save_and_only_then() {
     let dir = fixture();
     let stamp = || Stamp::of(dir.path(), &control()).unwrap();

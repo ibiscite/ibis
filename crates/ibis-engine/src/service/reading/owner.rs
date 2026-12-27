@@ -47,14 +47,30 @@ impl Owners {
 }
 
 /// What a PDF says about its work, compared by the one duplicate rule.
-pub(crate) struct Said(Identity);
+pub(crate) struct Said(pub(crate) Identity, Option<String>);
 
 impl Said {
     /// Only what the PDF states: its file name is no title to go by.
     pub(crate) fn new(details: Option<&ibis_sources::pdf::PdfDetails>) -> Self {
         let fields = details.map(crate::write::pdf_fields).unwrap_or_default();
         let id = details.and_then(crate::online::pdf_identifier);
-        Self(Identity::read(|field| fields.get(field), id.into_iter().collect()))
+        // A printed version can exclude another draft. It is never evidence
+        // for ownership by itself: the number could belong to a citation.
+        let version = id
+            .as_ref()
+            .and_then(ibis_core::identifier::arxiv_version_asked)
+            .or_else(|| {
+                if id.is_some() {
+                    return None;
+                }
+                let number = details?.page_arxiv.as_ref()?;
+                ibis_core::identifier::arxiv_version_asked(&ibis_core::identifier::Identifier::new(
+                    "arxiv",
+                    number.clone(),
+                ))
+            });
+        let ids = id.iter().map(ibis_core::identifier::Identifier::of_work).collect();
+        Self(Identity::read(|field| fields.get(field), ids), version)
     }
 }
 
@@ -88,9 +104,9 @@ impl Engine {
         }
         for object in snapshot.objects().iter().filter(|_| said.is_some()) {
             cancel.check()?;
-            if let (Some(Said(said)), Some(record)) = (said, object.object.as_record()) {
+            if let (Some(Said(said, version)), Some(record)) = (said, object.object.as_record()) {
                 let held = Identity::of(record);
-                if said.matches(&held) {
+                if said.possible_pdf_owner(&held, version.as_deref()) {
                     let because = if said.shares_identifier(&held) {
                         Because::Identifier
                     } else {

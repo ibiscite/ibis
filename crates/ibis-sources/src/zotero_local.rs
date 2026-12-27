@@ -288,6 +288,7 @@ impl ItemAnnotation {
 pub struct LocalZotero {
     port: u16,
     deadline: Duration,
+    until: Option<std::time::Instant>,
     bytes_left: Option<u64>,
 }
 
@@ -303,8 +304,14 @@ impl LocalZotero {
         LocalZotero {
             port,
             deadline: DEADLINE,
+            until: None,
             bytes_left: None,
         }
+    }
+
+    pub(crate) fn until(mut self, end: std::time::Instant) -> Self {
+        self.until = Some(end);
+        self
     }
 
     /// Shorten the response deadline for an optional read.
@@ -333,11 +340,18 @@ impl Transport for LocalZotero {
         if !path.bytes().all(|b| b.is_ascii_graphic()) || path.starts_with('/') {
             return Err(TransportError::Malformed);
         }
+        let remaining = self.until.map_or(self.deadline, |end| {
+            end.saturating_duration_since(std::time::Instant::now())
+                .min(self.deadline)
+        });
+        if remaining.is_zero() {
+            return Err(TransportError::TimedOut);
+        }
         let request = AGENT
             .get(format!("http://127.0.0.1:{}/api/{path}", self.port))
             .header("Zotero-API-Version", "3")
             .config()
-            .timeout_global(Some(self.deadline))
+            .timeout_global(Some(remaining))
             .build();
         read_response(request.call()?, self.bytes_left.as_mut())
     }

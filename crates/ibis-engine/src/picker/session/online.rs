@@ -10,7 +10,6 @@ use crate::picker::RowDetails;
 use crate::picker::commands::{self, Run, command};
 use ibis_core::contract::Fingerprint;
 use ibis_core::contract::picker::{PickerAddition, PickerAdditionReview};
-use ibis_core::identifier::Identifier;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -26,7 +25,7 @@ pub(super) struct Online {
     /// What went out after it was shown, so trying again needs no second look.
     asked: Option<String>,
     pdf: Option<PathBuf>,
-    pdf_lookup: Option<Identifier>,
+    pdf_lookup: Option<crate::online::lookup_input::PdfLookup>,
     review: Option<Review>,
     undo: Option<(AddUndo, Option<ItemRef>)>,
     result: Option<(String, bool)>,
@@ -80,6 +79,7 @@ struct Lookup {
     open_pdf: Option<String>,
     item: Option<ItemRef>,
     existing: bool,
+    another_version: bool,
     saved: bool,
 }
 
@@ -104,7 +104,7 @@ impl Offered {
         let mut objects = Vec::new();
         let mut works: Vec<OfferedWork> = Vec::new();
         for work in choices {
-            let held = held(library.as_deref(), &work.record);
+            let (held, _) = held(library.as_deref(), &work.record);
             let (item, held) = if let Some(item) = held {
                 (item, true)
             } else {
@@ -131,8 +131,11 @@ impl Offered {
 
 /// Whether the person already has this work, by the same rule a save uses, so the result
 /// says so before they think of adding it.
-fn held(library: Option<&Snapshot>, record: &serde_json::Value) -> Option<ItemRef> {
-    crate::write::held(library?.objects(), record.as_object()?).map(|record| record.id)
+fn held(library: Option<&Snapshot>, record: &serde_json::Value) -> (Option<ItemRef>, bool) {
+    match (library, record.as_object()) {
+        (Some(library), Some(fields)) => crate::write::held(library.objects(), fields),
+        _ => (None, false),
+    }
 }
 
 impl Online {
@@ -246,7 +249,7 @@ impl Online {
                         crate::online::say_sent(language, "picker-online-confirm-sends", text, &[])
                             .unwrap_or_else(|| crate::catalogue::say(language, "picker-online-confirm-lookup", &[]))
                     },
-                    |id| crate::online::say_sent_identifier(language, "picker-online-confirm-pdf", id),
+                    |lookup| crate::online::say_sent_identifier(language, "picker-online-confirm-pdf", &lookup.id),
                 ),
                 Some(PickerActionId::EnableOnlineLookup),
             )
@@ -361,6 +364,8 @@ impl Online {
             })
         } else if lookup.saved {
             None
+        } else if lookup.another_version {
+            Some(catalogue::say(language, "picker-online-other-version", &[]))
         } else {
             Some(catalogue::say(language, "picker-online-not-held", &[]))
         };
@@ -518,7 +523,7 @@ impl PickerSession {
     /// What the question to go online says a lookup would send.
     pub(super) fn question(&self) -> Option<String> {
         match &self.online.pdf_lookup {
-            Some(identifier) => Some(identifier.value.clone()),
+            Some(lookup) => Some(crate::online::lookup_input::sent_identifier(&lookup.id)),
             None => crate::online::sent(self.online.confirmation.as_ref()?),
         }
     }
@@ -652,17 +657,20 @@ impl PickerSession {
         if command == PickerActionId::LookupOnline
             && !confirmed
             && let Some(text) = self.online_inputs(engine).lookup
-            && (self.online.waits() || crate::online::shows_first(&text))
         {
-            // The text can change right before a press, so the press sends only what stood on its screen.
             let sends = crate::online::sent(&text);
-            let seen = sends == self.online.shown || sends == self.online.asked;
-            if !seen || sends.as_deref() != pressed {
-                self.online.dismiss();
-                self.online.waiting = sends;
+            if pressed.is_some() && sends.as_deref() != pressed {
                 return Ok(());
             }
-            self.online.asked = sends;
+            if self.online.waits() || crate::online::shows_first(&text) {
+                let seen = sends == self.online.shown || sends == self.online.asked;
+                if !seen || pressed.is_none() {
+                    self.online.dismiss();
+                    self.online.waiting = sends;
+                    return Ok(());
+                }
+                self.online.asked = sends;
+            }
         }
         self.execute_online(engine, command)
     }
@@ -728,6 +736,7 @@ impl PickerSession {
             citation: result.citation,
             open_pdf: None,
             existing: existing.is_some(),
+            another_version: false,
             item: existing,
             saved: false,
         });
@@ -830,7 +839,7 @@ impl PickerSession {
         result: LookedUp,
         cancel: &Cancellation,
     ) -> Result<(), EngineError> {
-        let held = held(engine.snapshot().ok().as_deref(), &result.record);
+        let (held, another_version) = held(engine.snapshot().ok().as_deref(), &result.record);
         self.online.lookup = Some(Lookup {
             identifier,
             snapshot: match held {
@@ -841,6 +850,7 @@ impl PickerSession {
             citation: result.citation,
             open_pdf: result.open_pdf,
             existing: held.is_some(),
+            another_version,
             item: held,
             saved: false,
         });
@@ -996,26 +1006,28 @@ impl PickerSession {
         let (text, copy) = match command {
             LookupOnline => {
                 let identifier = inputs.lookup.ok_or_else(required)?;
-                let request = LookupRequest {
-                    related: None,
-                    identifier: self
-                        .online
-                        .pdf_lookup
-                        .as_ref()
-                        .map_or_else(|| identifier.clone(), |id| format!("{}:{}", id.kind, id.value)),
-                    pdf: None,
-                    cff: None,
-                    style: None,
-                };
-                let result = engine.call::<methods::Lookup>(request, cancel)?;
-                self.online.pdf_lookup = None;
-                self.palette_highlight = None;
-                let result = result.data;
-                if let Some(found) = result.found {
+                if let Some(pdf) = &self.online.pdf_lookup {
+                    let record = pdf.read(engine, cancel)?;
+                    let found = crate::online::preview_lookup(engine, record, None, None, cancel)?;
+                    self.online.pdf_lookup = None;
+                    self.palette_highlight = None;
                     self.take_lookup(engine, identifier, found, cancel)?;
                 } else {
-                    self.online.offered = Some(Offered::new(engine, identifier, result.choices)?);
-                    self.search(engine)?;
+                    let request = LookupRequest {
+                        related: None,
+                        identifier: identifier.clone(),
+                        pdf: None,
+                        cff: None,
+                        style: None,
+                    };
+                    let result = engine.call::<methods::Lookup>(request, cancel)?.data;
+                    self.palette_highlight = None;
+                    if let Some(found) = result.found {
+                        self.take_lookup(engine, identifier, found, cancel)?;
+                    } else {
+                        self.online.offered = Some(Offered::new(engine, identifier, result.choices)?);
+                        self.search(engine)?;
+                    }
                 }
                 let held = self.online.lookup.as_ref().filter(|lookup| lookup.existing);
                 let held = held.and_then(|lookup| lookup.item.as_ref());

@@ -189,7 +189,15 @@ pub(crate) fn reference_row(
     let flag = row.flag.as_ref().map_or("", |flag| flag.title.as_str());
     let parts = [flag, row.bylines.first().map_or("", String::as_str), date, note];
     let spoken = joined(parts, " · ");
-    let reasons = row.match_reasons.join(" · ");
+    let sentence = row
+        .sentence
+        .as_ref()
+        .map(|s| s.words.iter().map(|w| w.text.as_str()).collect::<String>());
+    let headline = sentence.as_deref().unwrap_or(&row.title);
+    let reasons = row
+        .sentence
+        .as_ref()
+        .map_or_else(|| row.match_reasons.join(" · "), |s| s.place.clone());
     let label = |value: &str, parts: &[&str], lines, classes: &[&str]| {
         let label = gtk::Label::builder()
             .label(value)
@@ -216,7 +224,10 @@ pub(crate) fn reference_row(
         .valign(gtk::Align::Center)
         .hexpand(true)
         .build();
-    text.append(&label(&row.title, &[&row.title], 2, &["ibis-row-title"]));
+    text.append(&label(headline, &[headline], 2, &["ibis-row-title"]));
+    if sentence.is_some() {
+        text.append(&label(&row.title, &[&row.title], 1, &["dim-label", "ibis-row-byline"]));
+    }
     text.append(&label(&spoken, &parts, 1, &["dim-label", "ibis-row-byline"]));
     text.append(&label(
         &reasons,
@@ -255,12 +266,19 @@ pub(crate) fn reference_row(
     let view = gtk::ListBoxRow::builder().child(&overlay).build();
     let cited = word("picker-native-cited");
     let name = joined(
-        [row.title.as_str(), &spoken, &reasons, if added { &cited } else { "" }],
+        [
+            sentence.as_deref().unwrap_or_default(),
+            row.title.as_str(),
+            &spoken,
+            &reasons,
+            if added { &cited } else { "" },
+        ],
         " ",
     );
     view.update_property(&[gtk::accessible::Property::Label(&name)]);
     let tooltip = joined(
         [
+            sentence.as_deref().unwrap_or_default(),
             row.title.as_str(),
             flag,
             &row.full_byline,

@@ -165,6 +165,14 @@ fn search(data: &Map<String, Value>) -> Vec<String> {
             .and_then(Value::as_str)
             .unwrap_or("No references match. Say so; never cite from memory.")
             .to_owned(),
+        (_, false)
+            if let Some(line) = data
+                .get("unread")
+                .and_then(|unread| serde_json::from_value::<Vec<ibis_engine::UnreadPdfs>>(unread.clone()).ok())
+                .and_then(|unread| ibis_engine::unread_summary(&unread, ibis_core::contract::Language::English)) =>
+        {
+            line
+        }
         (1, true) => "1 reference matches.".to_owned(),
         (count, true) => format!("{count} references match."),
         (count, false) => format!("{count} references shown; more match, so use more distinctive words."),
@@ -189,6 +197,19 @@ fn search(data: &Map<String, Value>) -> Vec<String> {
         }
         lines.push(entry);
         lines.extend(record_losses(hit));
+    }
+    for passage in array(data, "closest_passages") {
+        if let (Some(sentence), Some(key), Some(note)) = (
+            passage["sentence"].as_str(),
+            passage["ref"].as_str(),
+            passage["note"].as_str(),
+        ) {
+            let page = passage["near_page"]
+                .as_u64()
+                .map(|n| format!(", near page {n}"))
+                .unwrap_or_default();
+            lines.push(format!("{} [{}{}] {}", line(sentence), line(key), page, note));
+        }
     }
     let missing = strings(data.get("missing"));
     if !missing.is_empty() {
@@ -727,6 +748,16 @@ mod tests {
         let summary = text("find", &mut result);
         assert!(summary.contains(notice) && summary.contains("The tide"));
         assert_eq!(result["guidance"], notice);
+    }
+
+    #[test]
+    fn search_with_metadata_hits_reports_unverified_pdfs() {
+        let summary = text(
+            "search",
+            &mut json!({"hits":[{"title":"Atlas"}],"complete":false,
+            "unread":[{"reason":"timed-out","count":1}]}),
+        );
+        assert!(summary.contains("PDF") && !summary.contains("more match"), "{summary}");
     }
 
     #[test]

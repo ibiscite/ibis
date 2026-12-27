@@ -29,12 +29,27 @@ enum TakeBack {
     },
 }
 
+// A chosen Windows file has a drive path, but the library reader identifies
+// it by its verbatim path. Never bind the receipt to a redirected file.
+fn changed_library(path: &Path) -> LibraryId {
+    #[cfg(windows)]
+    {
+        let chosen = path.to_owned();
+        if let Some(Some(real)) = ibis_sources::inspect_io(move || std::fs::canonicalize(chosen).ok())
+            && ibis_sources::plain_disk(&real).as_os_str() == path.as_os_str()
+        {
+            return ibis_sources::library_id(&real);
+        }
+    }
+    ibis_sources::library_id(path)
+}
+
 /// Keep the change `token` names to the file at `path`: a document's keys, or a
 /// bibliography.
 pub(in crate::home) fn changed_file(last: &Last, words: Words, path: &Path, token: &Fingerprint, document: bool) {
     let file = path.file_name().unwrap_or_default().to_string_lossy();
     *last.recover_lock() = Some(Added {
-        library: (!document).then(|| ibis_sources::library_id(path)),
+        library: (!document).then(|| changed_library(path)),
         offer: HomeLibraryUndo {
             change: token.clone(),
             label: words.with("home-local-undo-file", &[("file", &file)]),

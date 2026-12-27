@@ -895,7 +895,8 @@ impl Read<'_> {
         }
         let typed = details.container.is_some();
         let arxiv = |id| format!("arXiv:{id}");
-        let stated = details.doi.or(details.arxiv.map(arxiv));
+        let stated =
+            online::pdf_identifier(&details).map(|id| if id.kind == "arxiv" { arxiv(id.value) } else { id.value });
         let printed: Vec<_> = [details.page_doi, details.page_arxiv.map(arxiv)]
             .into_iter()
             .flatten()
@@ -922,12 +923,14 @@ impl Read<'_> {
         } else {
             // An identifier printed on the page can belong to a work the paper
             // cites. It counts only when that work has this paper's own title.
-            let this = Identity::of(&local_record(fields.clone().into()));
+            // Ignore an unversioned work DOI here. The printed version must
+            // independently match the title, just as in a picker lookup.
+            let this = Identity::read(|field| fields.get(field), vec![]);
             for id in printed {
                 let record = self.lookup(&id, send);
                 self.look_up |= record.is_none();
                 if let Some(Ok(record)) = record
-                    && this.matches(&Identity::of(&record))
+                    && this.possible_pdf_owner(&Identity::of(&record), None)
                 {
                     fields.insert(place(&id).into(), json!(id));
                     found = Some(record);
@@ -968,9 +971,13 @@ impl Read<'_> {
         let found = if self.proposal.inputs.online {
             online::lookup_input::look_up(engine, &request, cancel).map(|found| match found {
                 online::lookup_input::Found::Named(value, _) => Some(value),
-                online::lookup_input::Found::Offered(works) => {
+                online::lookup_input::Found::Offered(mut works) => {
+                    let sent = online::outgoing(input);
+                    if online::find::asked(&sent).len() < 3 || works.len() != 1 {
+                        return None;
+                    }
                     guess = true;
-                    works.into_iter().next().map(|work| work.record)
+                    works.pop().map(|work| work.record)
                 }
             })
         } else {
@@ -1006,7 +1013,7 @@ impl Read<'_> {
                     if self.work.engine.online_actions_enabled() {
                         self.look_up = true;
                         self.retry |= other.is_some();
-                        String::new()
+                        online::say_sent(self.work.words.0, "picker-online-sends", line, &[]).unwrap_or_default()
                     } else {
                         self.work.words.get("reason-online-actions-off")
                     }

@@ -606,6 +606,18 @@ fn undo_leaves_what_was_edited_since() {
 }
 
 #[test]
+fn a_tidy_receipt_follows_the_chosen_file_only() {
+    let mut page = Page::new("");
+    let mut other = Page::new("");
+    let chosen = Chosen::file(&page.path("library.bib")).unwrap();
+    let token = ibis_core::contract::Fingerprint::of_bytes(b"invented change");
+    adding::changed_file(&page.work.last, page.work.words, &chosen, &token, false);
+    other.session.browse.last = page.work.last.clone();
+    assert!(other.all().undo.is_none());
+    assert_eq!(page.all().undo.unwrap().change, token);
+}
+
+#[test]
 fn undo_takes_back_the_change_it_names_and_no_newer_one() {
     let mut page = Page::new("");
     page.save(draft(&[("title", "Invented tide")]));
@@ -2223,4 +2235,27 @@ fn a_bib_folder_or_another_destination_still_gets_import() {
             HomeResult::Intake { .. }
         ));
     }
+}
+
+#[test]
+fn chosen_short_words_never_turn_into_the_first_work() {
+    let mut page = Page::new("");
+    let server = crate::online::tests::Server::new();
+    page.work.engine.online_test_http = Some(Arc::new(server.http()));
+    page.settings(json!({"online_actions":true,"online_services":["openalex"]}));
+    let first = page.pasted("lanterns");
+    let again = page.look_up(&first, vec![0]);
+    assert_eq!(titles(&again), ["lanterns"]);
+}
+
+#[test]
+fn chosen_link_waits_in_its_intake_row() {
+    let mut page = Page::new("");
+    let server = crate::online::tests::Server::new();
+    page.work.engine.online_test_http = Some(Arc::new(server.http()));
+    page.settings(json!({"online_actions":true,"online_services":["crossref"]}));
+    let link = "https://press.example/10.5555/lamp/privatepass?token=quiet#memo";
+    let first = page.pasted(link);
+    assert!(first.rows[0].reason.contains("privatepass?token=quiet"));
+    assert!(!first.rows[0].reason.contains("#memo"));
 }

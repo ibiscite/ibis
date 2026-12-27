@@ -155,7 +155,8 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
         string? bylineKind = Row.ItemType is "dataset" or "software" ? Row.KindLabel : null;
         string?[] parts = IsCommand
             ? [Row.Title, Refusal, Shortcut]
-            : [Row.Title, FlagTitle, .. Row.Authors, Row.Journal, bylineKind, Row.DateText, Note, .. Row.MatchReasons,
+            : [Row.Sentence is { } sentence ? string.Concat(sentence.Words.Select(word => word.Text)) : null,
+                Row.Title, FlagTitle, .. Row.Authors, Row.Journal, bylineKind, Row.DateText, Note, .. Row.MatchReasons,
                 AddedVisibility == Visibility.Visible ? AddedLabel : null, bylineKind is null ? Row.KindLabel : null, Row.CitationKey];
         return string.Join(", ", parts.Where(part => !string.IsNullOrWhiteSpace(part)).Select(part => $"\u2068{part}\u2069"));
     }

@@ -265,6 +265,40 @@ fn search_cli(home: &Home, path: &Path) -> Child {
 }
 
 #[test]
+fn daemon_search_reads_a_fresh_pdf() {
+    if !ibis_engine::test_support::has_pdfium() {
+        return;
+    }
+    let home = Home::new();
+    let library = home.library();
+    std::fs::write(&library, "@book{vale,title={Imaginary coast},file={:birds.pdf:PDF}}").unwrap();
+    let pdf = ibis_sources::pdf::invented::invented_pdf(&["A cobalt lantern."], None);
+    std::fs::write(home.0.path().join("birds.pdf"), pdf).unwrap();
+    let _process = Process(home.command().arg("daemon").spawn().unwrap());
+    let connection = home.connect(Path::new(IBIS));
+    let answer = search(search_cli(&home, &library));
+    assert_eq!(answer["hits"].as_array().unwrap().len(), 1, "{answer}");
+    // The publication is still warm when the next CLI command reaches
+    // the daemon. The old passage must not survive a file replacement.
+    let birds = home.0.path().join("birds.pdf");
+    let original = birds.metadata().unwrap();
+    let replacement = ibis_sources::pdf::invented::invented_pdf(&["A winter glacier."], None);
+    assert_eq!(original.len(), replacement.len() as u64);
+    std::fs::write(&birds, replacement).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&birds)
+        .unwrap()
+        .set_modified(original.modified().unwrap())
+        .unwrap();
+    let changed = search(search_cli(&home, &library));
+    assert!(changed["hits"].as_array().unwrap().is_empty(), "{changed}");
+    assert!(!changed.to_string().contains("cobalt"), "{changed}");
+    assert_eq!(home.connect(Path::new(IBIS)).status().pid, connection.status().pid);
+    assert_eq!(home.connect(Path::new(IBIS)).status().library_loads, 1);
+}
+
+#[test]
 fn simultaneous_cli_and_mcp_clients_share_a_warm_library() {
     let home = Home::new();
     let path = home.library();
@@ -1798,8 +1832,12 @@ fn a_dropped_pdf_is_reviewed_saved_citable_and_undone_in_one_picker_connection()
         let action = actions.find(|action| action["id"] == "enable-online-lookup").unwrap();
         action["intent"].clone()
     };
+    let package = enable(&engine.call("picker/act", ask("pypi:lamp")));
+    let other = engine.call("picker/act", ask("npm:lamp"));
+    let held = engine.call("picker/act", package);
+    assert_eq!(held["screen"]["notice"], other["screen"]["notice"]);
     let older = enable(&engine.call("picker/act", ask("invented marsh lanterns")));
-    assert_eq!(older["sends"], "invented marsh lanterns");
+    assert!(older["sends"].as_str().unwrap().contains("invented marsh lanterns"));
     let private = engine.call("picker/act", ask("a private diary"));
     let kept = engine.call("picker/act", older);
     assert_eq!(kept["screen"]["notice"], private["screen"]["notice"]);

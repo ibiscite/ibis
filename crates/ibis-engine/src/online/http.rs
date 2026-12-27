@@ -73,8 +73,8 @@ pub(crate) struct Http {
     deadline: Option<Instant>,
     /// The services switched on for this request; [`Http::endpoint`] refuses the rest.
     services: BTreeSet<OnlineService>,
-    /// The email Unpaywall asks for, when one is set.
-    email: Option<String>,
+    /// A batch cannot keep a permission after the person withdraws it.
+    settings: Option<std::path::PathBuf>,
     #[cfg(test)]
     local: Option<Url>,
 }
@@ -111,7 +111,7 @@ impl Http {
             ),
             deadline: None,
             services: BTreeSet::new(),
-            email: None,
+            settings: None,
             #[cfg(test)]
             local,
         }
@@ -123,7 +123,7 @@ impl Http {
         &self,
         cancel: &crate::Cancellation,
         services: BTreeSet<OnlineService>,
-        email: Option<String>,
+        settings: Option<&std::path::Path>,
     ) -> Self {
         Self {
             #[cfg(not(test))]
@@ -133,7 +133,7 @@ impl Http {
             },
             cancel: cancel.clone(),
             services,
-            email,
+            settings: settings.map(std::path::Path::to_owned),
             ..self.clone()
         }
     }
@@ -159,8 +159,29 @@ impl Http {
         self.services.contains(&service)
     }
 
-    pub(super) fn email(&self) -> Option<&str> {
-        self.email.as_deref()
+    fn permission(&self, service: Option<OnlineService>) -> Result<Option<String>, EngineError> {
+        self.cancel.check()?;
+        let Some(path) = &self.settings else {
+            return Ok(None);
+        };
+        let saved = crate::settings::load(path);
+        let settings = &saved.cites().map_err(|_| super::off())?.portable;
+        if !settings.online_actions() {
+            return Err(super::off());
+        }
+        if let Some(service) = service
+            && !settings.online_service(service)
+        {
+            return Err(EngineError::because(
+                ErrorCode::SourceUnavailable,
+                ErrorReason::OnlineServiceOff,
+            ));
+        }
+        Ok(if service == Some(OnlineService::Unpaywall) {
+            settings.unpaywall_email.clone()
+        } else {
+            None
+        })
     }
 
     #[cfg(test)]
@@ -181,7 +202,7 @@ impl Http {
         Ok(url)
     }
 
-    fn check_catalogue(&self, url: &Url) -> Result<(), EngineError> {
+    fn check_catalogue(&self, url: &Url) -> Result<Option<OnlineService>, EngineError> {
         if url.scheme() != "https" || url.port().is_some() || !url.username().is_empty() || url.password().is_some() {
             return Err(service());
         }
@@ -193,13 +214,13 @@ impl Http {
         if let Some(service) = catalogue.switch() {
             self.require(service)?;
         }
-        Ok(())
+        Ok(catalogue.switch())
     }
 
     // Only substitute a fixture after validating the real destination. Apply
     // the offline gate to every method, including probes and PDF downloads.
-    fn target(&self, url: &Url) -> Result<Url, EngineError> {
-        self.cancel.check()?;
+    fn target(&self, url: &Url, service: Option<OnlineService>) -> Result<Url, EngineError> {
+        let email = self.permission(service)?;
         #[cfg(test)]
         let target = if let Some(local) = &self.local {
             let mut target = local.clone();
@@ -212,6 +233,13 @@ impl Http {
         #[cfg(not(test))]
         let target = url.clone();
         offline_in_tests(&target)?;
+        let mut target = target;
+        if service == Some(OnlineService::Unpaywall) {
+            let email = email.ok_or_else(|| {
+                EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::UnpaywallEmailMissing)
+            })?;
+            target.query_pairs_mut().append_pair("email", &email);
+        }
         Ok(target)
     }
 
@@ -229,6 +257,7 @@ impl Http {
         if self.agent.config().proxy().is_none_or(|proxy| proxy.is_no_proxy(&uri)) {
             return Ok(url);
         }
+        self.permission(None)?;
         offline_in_tests(&url)?;
         let timeout = NextTimeout {
             after: CONNECT.into(),
@@ -254,7 +283,7 @@ impl Http {
         content_type: &str,
         body: impl ureq::AsSendBody,
     ) -> Result<Response<Body>, EngineError> {
-        let url = self.target(url)?;
+        let url = self.target(url, None)?;
         let authorization = format!("Bearer {token}");
         let request = match method {
             "POST" => self.agent.post(url.as_str()),
@@ -295,7 +324,6 @@ impl Http {
     }
 
     pub(super) fn get(&self, url: &Url, accept: &str) -> Result<Response<Body>, EngineError> {
-        self.check_catalogue(url)?;
         // Whatever is asked of a catalogue passes here, a title from a library too.
         for (_, asked) in url.query_pairs() {
             super::place::may_leave(&asked)?;
@@ -317,7 +345,7 @@ impl Http {
         url: &Url,
         send: impl FnOnce(&Url, Duration) -> Result<Response<Body>, ureq::Error>,
     ) -> Result<Response<Body>, EngineError> {
-        let target = self.target(url)?;
+        let destination = self.check_catalogue(url)?;
         let host = url.host_str().ok_or_else(service)?;
         let limit = match host {
             "archive.org" | "web.archive.org" => Duration::from_secs(25),
@@ -351,6 +379,7 @@ impl Http {
             }
             std::thread::sleep(wait);
         };
+        let target = self.target(url, destination)?;
         let started = Instant::now();
         let remaining = end.checked_duration_since(started).ok_or(ErrorCode::TimedOut)?;
         if !cfg!(test) {
@@ -385,7 +414,10 @@ impl Http {
     /// The page the person pasted or its provider's fixed oEmbed URL. This
     /// is separate from permission to probe all links in a bibliography.
     pub(super) fn page(&self, url: &Url, accept: &str) -> Result<Response<Body>, EngineError> {
-        let target = self.target(url)?;
+        let wayback = url.host_str() == Some("web.archive.org")
+            && url.path().starts_with("/web/")
+            && crate::resting::service_offered(OnlineService::Wayback);
+        let target = self.target(url, wayback.then_some(OnlineService::Wayback))?;
         self.agent
             .get(target.as_str())
             .header("Accept", accept)
@@ -395,7 +427,7 @@ impl Http {
 
     /// Fetch a file the person asked to save: [`Http::get`] with time for a large one.
     pub(super) fn download(&self, url: &Url) -> Result<Response<Body>, EngineError> {
-        let url = self.target(url)?;
+        let url = self.target(url, None)?;
         self.agent
             .get(url.as_str())
             .header("Accept", "application/pdf")
@@ -419,7 +451,7 @@ impl Http {
         let url = Url::parse("https://api.zotero.org/")
             .and_then(|base| base.join(path))
             .map_err(|_| TransportError::Malformed)?;
-        let url = self.target(&url).map_err(|_| TransportError::Unreachable)?;
+        let url = self.target(&url, None).map_err(|_| TransportError::Unreachable)?;
         let mut request = self
             .agent
             .get(url.as_str())
@@ -464,7 +496,7 @@ impl Http {
 
     pub(super) fn probe(&self, url: &Url, get: bool, remaining: Duration) -> Result<Response<Body>, EngineError> {
         self.require(OnlineService::Websites)?;
-        let url = self.target(url)?;
+        let url = self.target(url, Some(OnlineService::Websites))?;
         let request = if get {
             self.agent.get(url.as_str())
         } else {
