@@ -276,8 +276,16 @@ fn turning_tips_off_keeps_the_empty_picker_quiet() {
     assert!(opened.screen.empty_search_hint.is_none());
 }
 
+fn keys_shown(opening: u64) -> PickerIntent {
+    PickerIntent::NoticeFeedback {
+        opening,
+        prompt: NoticePrompt::FirstKeysTip,
+        feedback: NoticeFeedback::Shown,
+    }
+}
+
 #[test]
-fn only_skipping_practice_teaches_the_keys_for_three_summons() {
+fn only_skipping_practice_teaches_the_keys_for_three_visible_openings() {
     for (practiced, tips) in [
         (Some(false), true),
         (Some(true), true),
@@ -305,14 +313,18 @@ fn only_skipping_practice_teaches_the_keys_for_three_summons() {
                 "practice {practiced:?}, tips {tips}, opening {opening}"
             );
             if let Some(hint) = hint {
-                assert!(hint.contains(if cfg!(target_os = "macos") {
+                assert!(hint.text.contains(if cfg!(target_os = "macos") {
                     "Shift+Return"
                 } else {
                     "Shift+Enter"
                 }));
                 assert!(state.screen.notice.is_none());
+                let shown = picker.act(keys_shown(hint.opening));
+                assert_eq!(shown.screen.empty_search_hint.unwrap().text, hint.text);
+                assert!(picker.reply(ShellMethod::Act, json!(keys_shown(hint.opening))).is_err());
                 let resumed = picker.open_with(json!({"language":"en-US","resume":true,"summoned":false}));
-                assert_eq!(resumed.1.state.screen.empty_search_hint, Some(hint));
+                let again = resumed.1.state.screen.empty_search_hint.unwrap();
+                assert_eq!((again.opening, again.text), (hint.opening, hint.text));
                 // An explicit reload takes the notice slot without counting as a new summon.
                 let reloaded = picker.open(true).1.state.screen;
                 assert!(
@@ -325,6 +337,53 @@ fn only_skipping_practice_teaches_the_keys_for_three_summons() {
             }
         }
     }
+}
+
+#[test]
+fn rapid_reopens_under_a_copy_receipt_do_not_spend_the_key_reminder() {
+    let rig = Switching::new();
+    coast(&rig, json!({"show_copy_receipt":true}));
+    let mut picker = rig.picker();
+    picker.call(
+        ShellMethod::SettingsChange,
+        json!({"operation":"finish-welcome","place":"word","practiced":false}),
+    );
+    let first = picker.open(false).1.state.screen.empty_search_hint.unwrap();
+    let typed = type_in(&mut picker, "Vale");
+    assert!(typed.screen.empty_search_hint.is_none());
+    let request = delivery_request(&typed);
+    deliver_request(&mut picker, &typed, &request);
+    picker.call(
+        ShellMethod::DeliveryReceipt,
+        json!({"delivery":request["delivery"],"effect":{"outcome":"copied","reason":null}}),
+    );
+    // The Mac acknowledges the visible reminder after the write, even though typing hid it.
+    picker.act(keys_shown(first.opening));
+    for _ in 0..3 {
+        let screen = picker.open(false).1.state.screen;
+        assert!(matches!(screen.notice.unwrap().kind, PickerNoticeKind::Copy));
+        assert!(screen.empty_search_hint.is_none());
+    }
+    assert!(
+        picker
+            .reply(ShellMethod::Act, json!(keys_shown(first.opening)))
+            .is_err()
+    );
+
+    // A new shell has no pending receipt. A reply overtaken by typing never reached the screen.
+    let mut picker = rig.picker();
+    for _ in 0..3 {
+        assert!(picker.open(false).1.state.screen.empty_search_hint.is_some());
+        type_in(&mut picker, "Vale");
+        type_in(&mut picker, "");
+    }
+    for _ in 0..2 {
+        let hint = picker.open(false).1.state.screen.empty_search_hint.unwrap();
+        picker.act(keys_shown(hint.opening));
+    }
+    let after = picker.open(false).1.state.screen;
+    assert!(after.empty_search_hint.is_none());
+    assert!(matches!(after.notice.unwrap().kind, PickerNoticeKind::Tip));
 }
 
 #[test]

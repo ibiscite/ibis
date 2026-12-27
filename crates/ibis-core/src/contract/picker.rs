@@ -1051,6 +1051,14 @@ pub struct PickerReferenceList {
     pub plan: DeliveryPlan,
 }
 
+/// A reminder beside the first heading or above the empty state. Report
+/// FirstKeysTip as shown for this opening only when the reminder is visible.
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct PickerSearchHint {
+    pub opening: u64,
+    pub text: String,
+}
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerScreen {
     pub actions: Vec<PickerAction>,
@@ -1071,7 +1079,7 @@ pub struct PickerScreen {
     pub empty: Option<PickerEmpty>,
     pub sections: Vec<PickerSection>,
     pub search_prompt: Option<String>,
-    pub empty_search_hint: Option<String>,
+    pub empty_search_hint: Option<PickerSearchHint>,
     pub chosen_label: Option<String>,
     /// Label for the Repeat action on an added citation occurrence, when offered.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2091,6 +2099,7 @@ pub enum NoticePrompt {
     CrashReport,
     /// Cited references are not in their project's `.bib`: the engine answers.
     ProjectReference,
+    FirstKeysTip,
     ShorthandTip,
     PageTip,
     AddTip,

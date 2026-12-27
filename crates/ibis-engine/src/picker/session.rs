@@ -810,7 +810,7 @@ impl PickerSession {
 
     fn teach(&mut self, action: PickerActionId) {
         use NoticePrompt::*;
-        if !self.choices.show_tips || !self.opening.ready() || !self.notice_opening.can_teach(&self.notice_memory) {
+        if !self.choices.show_tips || !self.opening.ready() || !self.notice_opening.can_teach() {
             return;
         }
         let Some(prompt) = notice::shortcut_tip(action) else {
@@ -3566,8 +3566,7 @@ impl PickerSession {
         let teach_keys = quiet
             && self.opening.ready()
             && self.choices.show_tips
-            && self.notice_memory.welcome_practiced == Some(false)
-            && (1..=3).contains(&self.notice_memory.openings);
+            && self.notice_opening.teach_keys(&self.notice_memory);
         let tip = self
             .notice_tip
             .as_ref()
@@ -3860,19 +3859,6 @@ impl PickerSession {
             if !self.word_pane() && self.opening.ready() && !self.practice && !self.online.waits() {
                 screen.scope_suggestions = engine.picker_scopes(&self.query);
             }
-            screen.empty_search_hint =
-                (teach_keys && notice.is_none() && screen.empty.as_ref().is_none_or(|empty| empty.primary.is_none()))
-                    .then(|| {
-                        catalogue::say(
-                            language,
-                            if crate::SYSTEM == ibis_core::destination::System::Macos {
-                                "picker-first-return"
-                            } else {
-                                "picker-first-enter"
-                            },
-                            &[],
-                        )
-                    });
             screen.chosen_label = (!self.added.is_empty())
                 .then(|| catalogue::count_in(language, "picker-chosen-count", self.added.len()).unwrap_or_default());
             screen.repeat_reference = (!self.added.is_empty() && self.can_repeat(format.as_deref()))
@@ -4011,6 +3997,24 @@ impl PickerSession {
             keyed
         };
         screen.notice = if palette.is_some() { None } else { notice };
+        if teach_keys
+            && palette.is_none()
+            && screen.search_prompt.is_some()
+            && screen.notice.is_none()
+            && reads_as.is_none()
+            && screen.empty.as_ref().is_none_or(|empty| empty.primary.is_none())
+        {
+            self.notice_opening.offer_keys();
+            let id = if crate::SYSTEM == ibis_core::destination::System::Macos {
+                "picker-first-return"
+            } else {
+                "picker-first-enter"
+            };
+            screen.empty_search_hint = Some(PickerSearchHint {
+                opening: self.notice_generation,
+                text: catalogue::say(language, id, &[]),
+            });
+        }
         // Read off the finished screen: a command or a suggestion can take the card's place.
         let on_card = screen.empty.as_ref().is_some_and(|empty| {
             let actions = [&empty.primary, &empty.secondary];

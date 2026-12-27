@@ -1,5 +1,6 @@
 import AppKit
 import CIbisNative
+import CoreGraphics
 import XCTest
 @testable import IbisNative
 
@@ -139,6 +140,35 @@ final class PickerNoticeTests: XCTestCase {
         XCTAssertEqual(grants, [false])
         store.dismiss()
         try await store.waitForDismissal()
+    }
+
+    @MainActor
+    func testTheVisibleKeysAndAnOfferThatReplacesThemAreEachReportedOnce() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let client = fixture.client()
+        _ = try await client.changeSettings(.finishWelcome(place: .word, practiced: false))
+        var shown: [PickerIntent] = []
+        let store = PickerStore(engine: client, file: fixture.library, acknowledgeNoticeShown: { shown.append($0) })
+        store.pinnedDestination = ("Invented Writer", IbisCopyOnly)
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
+        panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
+        panel.summon()
+        defer { panel.dismiss() }
+        try await eventually { panel.isVisible && store.settled && store.searchHint != nil && !store.measurements.rows.isEmpty }
+        let hint = try XCTUnwrap(store.searchHint)
+        XCTAssertEqual(store.listNote, hint.text)
+        store.offerUpdate(true)
+        try await eventually { store.settled && store.engineNotice?.prompt == .restartToUpdate && store.anchors[.status] != nil }
+        XCTAssertNil(store.searchHint)
+        panel.dismiss()
+        try await store.waitForDismissal()
+        XCTAssertEqual(shown, [
+            .noticeFeedback(feedback: .shown, opening: hint.opening, prompt: .firstKeysTip),
+            .noticeFeedback(feedback: .shown, opening: hint.opening, prompt: .restartToUpdate),
+        ])
     }
 
     @MainActor

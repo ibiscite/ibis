@@ -3857,6 +3857,7 @@ enum NoticeFeedback: String, Codable, Hashable, Sendable {
 enum NoticePrompt: String, Codable, Hashable, Sendable {
     case openAtLogin = "open-at-login"
     case restartToUpdate = "restart-to-update"
+    case firstKeysTip = "first-keys-tip"
     case shorthandTip = "shorthand-tip"
     case pageTip = "page-tip"
     case addTip = "add-tip"
@@ -5553,7 +5554,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let deliveryPlan: DeliveryPlan
     let disclosure: String?
     let empty: PickerEmpty?
-    let emptySearchHint: String?
+    let emptySearchHint: PickerSearchHint?
     let enterAction: PickerEnterAction?
     let escapeSteps: [PickerEscapeStep]
     let filters: [PickerFilter]
@@ -5631,6 +5632,11 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case stayRules = "stay_rules"
         case tokens = "tokens"
     }
+}
+
+struct PickerSearchHint: Codable, Hashable, Sendable {
+    let opening: UInt64
+    let text: String
 }
 
 struct PickerSection: Codable, Hashable, Sendable {

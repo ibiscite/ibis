@@ -1264,7 +1264,6 @@ impl<'a> Connection<'a> {
                 let show_tips = saved.portable.show_tips();
                 let commands = saved.portable.commands_in_search();
                 let memory = &mut saved.device.picker_notices;
-                memory.openings = memory.openings.saturating_add(1).min(4);
                 if show_tips {
                     memory.choose_daily_tip(super::session::today(SystemTime::now()), |tip| match tip {
                         NoticePrompt::CommandsTip => commands,
