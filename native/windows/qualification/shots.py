@@ -182,7 +182,14 @@ def welcome_tour(driver, process, read, welcome, library, capture, *, shortcut=N
     wait(process, lambda: find("Reference1").get("name"), "two references")
     capture("welcome-style")
     wait(process, lambda: find("Styles", focus=True).get("focused"), "style selector")
+    # The APA references can arrive before the engine finishes formatting IEEE.
+    # Open the list so UI Automation can see when that choice becomes enabled.
+    press(welcome, 0x20)  # Space
+    ieee = say("welcome-style-ieee")
+    wait(process, lambda: read(welcome, action="HomeReviewControl", reviewQuery={
+        "name": ieee}).get("name") == ieee, "IEEE available")
     press(welcome, 0x28)  # Down to IEEE
+    press(welcome, check.ENTER)
     sentence("Cite", "[1]")
     sentence("Page", "[2, p. 433]")
     capture("welcome-ieee")
