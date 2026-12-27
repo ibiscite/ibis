@@ -86,7 +86,7 @@ That claim requires two signed builds in the same installed channel: grant
 permission on N, update through Ibis to N+1, relaunch and paste into an invented
 blank document without another grant. Record OS, versions/source SHAs and
 outcomes. Equal requirements or a fresh install cannot replace this check.
-What is still to try is in [TODO.md](../TODO.md).
+What is still to try is in [the list before the first release](https://github.com/ibiscite/ibis/issues/3367).
 
 ## Native Mac Nightly updates
 
