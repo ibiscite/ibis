@@ -1,6 +1,6 @@
 //! Raw live acquisition and immutable publication through the shared mapper.
-use crate::pdf::{LocalPdf, PdfReader, Refusal};
-use crate::reading::{DocumentText, SourceAttachment, TextState};
+use crate::pdf::{LocalPdf, PdfRevision, Refusal};
+use crate::reading::{DocumentText, PdfRead, SourceAttachment, TextState};
 use crate::zotero_local::api::{Presence, Transport, TransportError, presence};
 use crate::zotero_local::bbt::{BbtError, BbtLibrary, KeyBudget, KeyScan, LiveBbt};
 use crate::zotero_local::closed;
@@ -1620,20 +1620,20 @@ impl ZoteroReading {
         transport: &mut impl Transport,
         parent: &ItemRef,
         attachment: &SourceAttachment,
-        pdf: Option<&PdfReader>,
+        pdf: Option<PdfRead<'_>>,
         outside_library: bool,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
-    ) -> Result<TextState, ZoteroError> {
+    ) -> Result<(TextState, Option<PdfRevision>), ZoteroError> {
         if cancelled() {
             return Err(ZoteroError::Closed(closed::ClosedError::Cancelled));
         }
         if attachment.link_only {
-            return Ok(TextState::NoFile);
+            return Ok((TextState::NoFile, None));
         }
         let CheckedFile::Allowed(file) =
             self.checked_file(transport, parent, attachment.into(), outside_library, &mut None)?
         else {
-            return Ok(TextState::Refused(Refusal::Missing));
+            return Ok((TextState::Refused(Refusal::Missing), None));
         };
         let library = self.library(&parent.library)?;
         let indexed = match self.mode {
@@ -3113,7 +3113,7 @@ mod tests {
             );
             assert!(matches!(
                 reading.text(unused, &parent, &elsewhere, None, true, Arc::new(|| false)),
-                Ok(TextState::Refused(Refusal::Missing))
+                Ok((TextState::Refused(Refusal::Missing), None))
             ));
         }
         // While Zotero is closed, its profile's base folder holds
@@ -3130,7 +3130,7 @@ mod tests {
         );
         assert!(matches!(
             with_base.text(unused, &parent, &elsewhere, None, false, Arc::new(|| false)),
-            Ok(TextState::Text(_))
+            Ok((TextState::Text(_), None))
         ));
         for location in ["attachments:../x.pdf", "attachments:", "attachments:papers/missing.pdf"] {
             elsewhere.location = location.into();
@@ -3152,7 +3152,7 @@ mod tests {
         );
         assert!(matches!(
             reading.text(unused, &parent, &elsewhere, None, true, Arc::new(|| false)),
-            Ok(TextState::Text(_))
+            Ok((TextState::Text(_), None))
         ));
         // Absolute files inside storage are allowed without that permission.
         elsewhere.location = data
@@ -3162,7 +3162,7 @@ mod tests {
             .into_owned();
         assert!(matches!(
             reading.text(unused, &parent, &elsewhere, None, false, Arc::new(|| false)),
-            Ok(TextState::Text(_))
+            Ok((TextState::Text(_), None))
         ));
         #[cfg(unix)]
         {
@@ -3176,7 +3176,7 @@ mod tests {
                 Some(ZoteroError::AttachmentOutsideLibrary)
             );
         }
-        let TextState::Text(text) = reading
+        let (TextState::Text(text), None) = reading
             .text(unused, &parent, &found[0], None, false, Arc::new(|| false))
             .unwrap()
         else {
@@ -3186,7 +3186,7 @@ mod tests {
         assert!(text.body == crate::reading::Body::Whole("Invented first page.\n\n\u{c}Invented second page.".into()));
         assert_eq!((text.indexed_pages, text.total_pages), (Some(2), Some(40)));
         // Zotero counted three pages: the breaks do not match, so pages are unknown.
-        let TextState::Text(text) = reading
+        let (TextState::Text(text), None) = reading
             .text(unused, &parent, &found[1], None, false, Arc::new(|| false))
             .unwrap()
         else {
@@ -3197,7 +3197,7 @@ mod tests {
             reading
                 .text(unused, &parent, &found[2], None, false, Arc::new(|| false))
                 .unwrap()
-                == TextState::NotIndexed
+                == (TextState::NotIndexed, None)
         );
         let elsewhere = ItemRef {
             library: LibraryId::digest(b"invented other library"),

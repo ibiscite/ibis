@@ -181,6 +181,7 @@ mod tests {
         let directory = scratch();
         let path = directory.path().join("invented.pdf");
         std::fs::write(&path, b"%PDF-1.7\n").unwrap();
+        let revision = crate::pdf::PdfRevision::read(&path, Arc::new(|| false)).unwrap();
         let name = wide(&path).unwrap();
         // SAFETY: the path points to our own fixture and is NUL-terminated.
         assert_ne!(unsafe { SetFileAttributesW(name.as_ptr(), FILE_ATTRIBUTE_OFFLINE) }, 0);
@@ -214,7 +215,7 @@ mod tests {
         let reader = reader.with_index(cache, Some(helper));
         assert_eq!(reader.read(&path, false, Arc::new(|| false)), Err(Refusal::CloudOnly));
         assert_eq!(
-            reader.page_image(&path, 1, 640, Arc::new(|| false)).err(),
+            reader.page_image(&path, &revision, 1, 640, Arc::new(|| false)).err(),
             Some(Refusal::CloudOnly)
         );
         assert_eq!(
