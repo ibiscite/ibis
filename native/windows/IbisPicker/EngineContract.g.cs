@@ -3692,7 +3692,7 @@ internal sealed class NoticeFeedbackConverter : JsonConverter<NoticeFeedback>
 }
 
 [JsonConverter(typeof(NoticePromptConverter))]
-public enum NoticePrompt { OpenAtLogin, RestartToUpdate, ShorthandTip, PageTip, AddTip, ActionsTip, CommandsTip, PeekTip, LookupTip, DragTip, DetailsTip, BibliographyTip, VerifyTip, FieldTip, CrashReport, ProjectReference }
+public enum NoticePrompt { OpenAtLogin, RestartToUpdate, FirstKeysTip, ShorthandTip, PageTip, AddTip, ActionsTip, CommandsTip, PeekTip, LookupTip, DragTip, DetailsTip, BibliographyTip, VerifyTip, FieldTip, CrashReport, ProjectReference }
 
 internal sealed class NoticePromptConverter : JsonConverter<NoticePrompt>
 {
@@ -3700,6 +3700,7 @@ internal sealed class NoticePromptConverter : JsonConverter<NoticePrompt>
     {
         "open-at-login" => NoticePrompt.OpenAtLogin,
         "restart-to-update" => NoticePrompt.RestartToUpdate,
+        "first-keys-tip" => NoticePrompt.FirstKeysTip,
         "shorthand-tip" => NoticePrompt.ShorthandTip,
         "page-tip" => NoticePrompt.PageTip,
         "add-tip" => NoticePrompt.AddTip,
@@ -3721,6 +3722,7 @@ internal sealed class NoticePromptConverter : JsonConverter<NoticePrompt>
     {
         NoticePrompt.OpenAtLogin => "open-at-login",
         NoticePrompt.RestartToUpdate => "restart-to-update",
+        NoticePrompt.FirstKeysTip => "first-keys-tip",
         NoticePrompt.ShorthandTip => "shorthand-tip",
         NoticePrompt.PageTip => "page-tip",
         NoticePrompt.AddTip => "add-tip",
@@ -5442,7 +5444,7 @@ public sealed partial record PickerScreen(
     [property: JsonPropertyName("chosen_label")] string? ChosenLabel = null,
     [property: JsonPropertyName("disclosure")] string? Disclosure = null,
     [property: JsonPropertyName("empty")] PickerEmpty? Empty = null,
-    [property: JsonPropertyName("empty_search_hint")] string? EmptySearchHint = null,
+    [property: JsonPropertyName("empty_search_hint")] PickerSearchHint? EmptySearchHint = null,
     [property: JsonPropertyName("enter_action")] PickerEnterAction? EnterAction = null,
     [property: JsonPropertyName("format_context")] string? FormatContext = null,
     [property: JsonPropertyName("format_owner")] string? FormatOwner = null,
@@ -5461,6 +5463,10 @@ public sealed partial record PickerScreen(
     [property: JsonPropertyName("search_prompt")] string? SearchPrompt = null,
     [property: JsonPropertyName("shelf")] PickerShelf? Shelf = null,
     [property: JsonPropertyName("shown_preview")] PickerShownPreview? ShownPreview = null);
+
+public sealed partial record PickerSearchHint(
+    [property: JsonPropertyName("opening"), JsonRequired] ulong Opening,
+    [property: JsonPropertyName("text"), JsonRequired] string Text);
 
 public sealed partial record PickerSection(
     [property: JsonPropertyName("kind"), JsonRequired] PickerSectionKind Kind,
