@@ -1290,6 +1290,23 @@ fn held_twice(result: &crate::service::SearchResult, language: Language) -> Opti
     Some(crate::catalogue::say(language, "home-twice", &[("title", &title)]))
 }
 
+/// A coverage note can last as long as a scanned page is in the library.
+/// Keep the warning about this particular query in front of it.
+fn search_hint(result: &mut crate::service::SearchResult, language: Language) -> Option<String> {
+    let warning = held_twice(result, language).or_else(|| {
+        let issue = result.ignored.first()?;
+        Some(format!(
+            "{} “{}”",
+            issue.message(),
+            issue.token.chars().take(80).collect::<String>()
+        ))
+    });
+    match (warning, result.hint.take()) {
+        (Some(warning), Some(line)) => Some(format!("{warning} · {line}")),
+        (warning, line) => warning.or(line),
+    }
+}
+
 /// One search as typed: `;` separates references, and each reads its own
 /// signal and locator (`see vale 417; okafor`). Only the last is listed.
 pub(crate) fn search(
@@ -1526,18 +1543,7 @@ pub(crate) fn search(
         if result.hits.is_empty() {
             empty_search = crate::no_matches_unread(&result.unread, language);
         }
-        hint = result
-            .hint
-            .clone()
-            .or_else(|| held_twice(&result, language))
-            .or_else(|| {
-                let issue = result.ignored.first()?;
-                Some(format!(
-                    "{} “{}”",
-                    issue.message(),
-                    issue.token.chars().take(80).collect::<String>()
-                ))
-            });
+        hint = search_hint(&mut result, language);
         // Sorting changes the list order, not the evidence used to decide
         // whether Return can cite a result the person has yet to choose.
         let current = if sort == PickerSort::Relevance || result.list.is_some() {

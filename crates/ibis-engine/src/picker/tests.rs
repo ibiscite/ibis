@@ -2774,6 +2774,24 @@ fn a_pasted_list_cites_every_key_in_order() {
 }
 
 #[test]
+fn partial_pdf_coverage_keeps_the_duplicate_and_ignored_filter_warnings() {
+    let fog = |id: &str| json!({"id":id,"type":"article-journal","title":"Study of fog","DOI":"10.5555/fog.1"});
+    let (_dir, engine) = library(vec![fog("one"), fog("two")]);
+    for (query, warning) in [
+        ("10.5555/fog.1", "in this library more than once"),
+        ("fog sort:sideways", "sort:sideways"),
+    ] {
+        let request = serde_json::from_value(json!({"query":query})).unwrap();
+        let mut result = engine.command_search(&request, &Cancellation::default()).unwrap();
+        assert!(!result.hits.is_empty());
+        let coverage = "1 PDF (only partly read)";
+        result.hint = Some(coverage.into());
+        let hint = search_hint(&mut result, Language::English).unwrap();
+        assert!(hint.contains(warning) && hint.ends_with(coverage), "{query}: {hint}");
+    }
+}
+
+#[test]
 fn one_identifier_gives_one_citation_when_a_library_has_the_paper_twice() {
     let fog = |id: &str, given: &str, title: &str| {
         json!({"id":id, "citation-key":id, "type":"article-journal", "title":title,
