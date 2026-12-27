@@ -271,7 +271,8 @@ fn folder_after(renamed: io::Result<()>, from: &Path, to: &Path) -> io::Result<(
 /// name refuses. A copy that fails gives the name back.
 fn copy_new(from: &Path, to: &Path) -> io::Result<()> {
     let mut source = File::open(from)?;
-    let mut copy = fs::OpenOptions::new().write(true).create_new(true).open(to)?;
+    // Keep private stages private even while filling the fallback copy.
+    let mut copy = create_private(to)?;
     let filled = io::copy(&mut source, &mut copy)
         .and_then(|_| ordinary_mode(copy.set_permissions(source.metadata()?.permissions())))
         .and_then(|()| copy.sync_all());

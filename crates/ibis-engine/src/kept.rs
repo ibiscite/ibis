@@ -24,6 +24,7 @@ use crate::service::bibfile::{Destination, ExportBibRequest, Owner, keep_path, o
 use crate::{Cancellation, Engine};
 use ibis_core::contract::change::ChangeSet;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint};
+use ibis_os::atomic_file::AtomicFile;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -378,8 +379,15 @@ pub(crate) fn replace(settings: &Path, file: &Path, confirm: &Fingerprint) -> Re
         return Err(changed_since());
     };
     let copy = copy_beside(file, theirs).map_err(|_| unwritable())?;
-    if let Err(error) = destination.place(changed.ours.as_bytes(), Some(settings), || true) {
-        let _ = std::fs::remove_file(&copy);
+    // Once published, the copy may already have been edited or replaced.
+    // Never remove it by name, even when the original changed too.
+    if let Err(error) = place_with_copy(
+        &mut destination,
+        settings,
+        changed.ours.as_bytes(),
+        &copy,
+        &changed.theirs,
+    ) {
         lock().done = None;
         return Err(error);
     }
@@ -396,9 +404,33 @@ pub(crate) fn replace(settings: &Path, file: &Path, confirm: &Fingerprint) -> Re
     Ok(copy)
 }
 
-/// A copy next to `file` under the first free name; never over another file.
+/// Recheck the saved edits under the same lock as the original, after staging.
+fn place_with_copy(
+    destination: &mut Destination,
+    settings: &Path,
+    bytes: &[u8],
+    copy: &Path,
+    expected: &Fingerprint,
+) -> Result<(), EngineError> {
+    let intact = || {
+        Destination::read(copy).is_ok_and(|saved| {
+            saved
+                .changed()
+                .is_some_and(|text| &Fingerprint::of_bytes(text) == expected)
+        })
+    };
+    destination.place(bytes, Some(settings), intact).map_err(|error| {
+        if error.code == ErrorCode::Cancelled {
+            changed_since()
+        } else {
+            error
+        }
+    })
+}
+
+/// A private copy next to `file` under the first free name, never over another file.
 fn copy_beside(file: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
-    use std::io::{Error, ErrorKind, Write};
+    use std::io::{Error, ErrorKind};
     let stem = file
         .file_stem()
         .ok_or(ErrorKind::InvalidInput)?
@@ -406,16 +438,16 @@ fn copy_beside(file: &Path, bytes: &[u8]) -> std::io::Result<PathBuf> {
         .into_owned();
     for number in 1..1000 {
         let copy = file.with_file_name(format!("{stem} (changed {number}).bib"));
-        let mut new = match std::fs::File::create_new(&copy) {
-            Err(failure) if failure.kind() == ErrorKind::AlreadyExists => continue,
-            new => new?,
-        };
-        if let Err(failure) = new.write_all(bytes).and_then(|()| new.sync_all()) {
-            drop(new);
-            let _ = std::fs::remove_file(&copy);
-            return Err(failure);
+        // Skip occupied names, including read-only files and dangling links.
+        // create still has to win the name if another writer arrives now.
+        if copy.symlink_metadata().is_ok() {
+            continue;
         }
-        return Ok(copy);
+        match AtomicFile::new(&copy, bytes).and_then(AtomicFile::create) {
+            Ok(()) => return Ok(copy),
+            Err(failure) if failure.kind() == ErrorKind::AlreadyExists => continue,
+            Err(failure) => return Err(failure),
+        }
     }
     Err(Error::from(ErrorKind::AlreadyExists))
 }
@@ -593,6 +625,36 @@ mod tests {
         assert_eq!(copy, theirs);
         let done = outcome(&file).unwrap();
         assert_eq!((done.references, done.error), (2, None));
+    }
+
+    #[test]
+    fn a_changed_or_missing_copy_stops_replacement_and_keeps_both_edits() {
+        let folder = crate::test_support::scratch().unwrap();
+        let settings = folder.path().join("settings.json");
+        let file = folder.path().join("kept.bib");
+        let theirs = format!("{}% my edit\n", crate::service::bibfile::BIB_MARKER);
+        let expected = Fingerprint::of_bytes(theirs.as_bytes());
+        std::fs::write(&file, &theirs).unwrap();
+        let mut destination = Destination::read(&file).unwrap();
+        std::fs::create_dir(folder.path().join("kept (changed 1).bib")).unwrap();
+        let copy = copy_beside(&file, theirs.as_bytes()).unwrap();
+        assert_eq!(copy, folder.path().join("kept (changed 2).bib"));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(copy.metadata().unwrap().permissions().mode() & 0o077, 0);
+        }
+        let mut attempt = || {
+            let error = place_with_copy(&mut destination, &settings, b"new", &copy, &expected).unwrap_err();
+            assert_eq!(error.reason, Some(ErrorReason::DestinationChanged));
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), theirs);
+        };
+        std::fs::write(&copy, "a later edit").unwrap();
+        attempt();
+        assert_eq!(std::fs::read_to_string(&copy).unwrap(), "a later edit");
+        std::fs::remove_file(&copy).unwrap();
+        attempt();
+        assert!(!copy.exists());
     }
 
     /// Someone moved the file and left a link. Its look offers no Replace, which
