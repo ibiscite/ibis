@@ -344,8 +344,7 @@ impl<'a> Connection<'a> {
                         if let Some(grant) = &self.last_delivery
                             && matches!(grant.expected, delivery::Expected::Clipboard(..))
                         {
-                            let draft = self.session.delivery_draft(self.session.pending());
-                            self.confirming_copy = Some((grant.id.clone(), draft));
+                            self.confirming_copy = Some((grant.id.clone(), self.session.copy_resume()));
                         }
                         self.record_delivery(delivered);
                         self.session.delivery_closed();

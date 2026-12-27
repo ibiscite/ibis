@@ -5,7 +5,7 @@ use super::*;
 use crate::recents::{Cited, CitedItem};
 use ibis_core::contract::LibraryId;
 
-fn work(record: &Record) -> Option<Fingerprint> {
+pub(super) fn work(record: &Record) -> Option<Fingerprint> {
     let doi = ibis_core::identifier::record_doi(record);
     let authors = record.csl.get("author");
     let year = ibis_core::summary::issued_year(record.csl.get("issued"));
@@ -19,18 +19,37 @@ fn work(record: &Record) -> Option<Fingerprint> {
     ))
 }
 
+/// A saved repeat keeps the same requirements on the shelf as in the list.
+pub(in crate::picker) fn can_repeat(record: &Record, expected: &Fingerprint, details: &PickerDetails) -> bool {
+    if work(record).as_ref() != Some(expected) {
+        return false;
+    }
+    if let Some(page) = &details.locator
+        && page.term == LocatorTerm::Page
+        && let Some(pages) = record.csl.get("page")
+    {
+        return !crate::service::verification::outside(&page.value, pages);
+    }
+    true
+}
+
 /// A citation of this document, as the format in use writes it now.
 pub(super) struct Again {
-    pub(super) entries: Vec<(PickerRow, PickerDetails)>,
+    pub(super) entries: Vec<(PickerRow, PickerDetails, Fingerprint)>,
     pub(super) keep_order: bool,
     row: PickerRow,
 }
 
 impl PickerSession {
-    pub(super) fn mark_repeated(&mut self) {
-        for entry in &mut self.added {
-            entry.origin.repeat = Some(*self.opening.history_epoch);
-        }
+    pub(super) fn marked_origins(&self) -> impl Iterator<Item = Origin> {
+        self.marked_again()
+            .into_iter()
+            .flat_map(|again| &again.entries)
+            .map(|(_, _, work)| Origin {
+                repeat: Some(*self.opening.history_epoch),
+                work: Some(work.clone()),
+                read: self.read_query,
+            })
     }
 
     pub(in crate::picker) fn repeating(&self) -> bool {
@@ -63,7 +82,6 @@ impl PickerSession {
     }
 
     pub(in crate::picker) fn repeat(&self, engine: &Engine, entries: &[PickerEntry]) -> Option<Cited> {
-        self.opening.history_document.as_ref()?;
         let snapshot = engine.snapshot().ok()?;
         let mut items = Vec::new();
         for entry in entries {
@@ -109,26 +127,19 @@ impl PickerSession {
             let entries = cited.items.iter().map(|kept| {
                 let object = snapshot.get(&kept.item)?;
                 let record = object.object.as_record()?;
-                if work(record)? != kept.work {
-                    return None;
-                }
-                if let Some(page) = &kept.details.locator
-                    && page.term == LocatorTerm::Page
-                    && let Some(pages) = record.csl.get("page")
-                    && crate::service::verification::outside(&page.value, pages)
-                {
+                if !can_repeat(record, &kept.work, &kept.details) {
                     return None;
                 }
                 let row = crate::picker::row(object, self.language, self.choices.details)?;
                 let mut details = kept.details.clone();
                 details.form = details.form.filter(|form| forms.contains(form));
-                Some((row, details))
+                Some((row, details, kept.work.clone()))
             });
             let Some(entries) = entries.collect::<Option<Vec<_>>>() else {
                 continue;
             };
             let mut draft = crate::picker::citation_draft(
-                entries.iter().map(|(row, details)| (row, details)),
+                entries.iter().map(|(row, details, _)| (row, details)),
                 &format,
                 cited.keep_order,
             );
@@ -244,8 +255,8 @@ fn row(written: CitationResult, about: String, cited: &crate::recents::Cited) ->
 }
 
 /// Which works it cites and how long ago, such as "Lamps along the shore · 2 minutes ago".
-fn about(entries: &[(PickerRow, PickerDetails)], age_ms: u64, language: Language) -> String {
-    let title = entries.first().map_or("", |(row, _)| row.title.as_str());
+fn about(entries: &[(PickerRow, PickerDetails, Fingerprint)], age_ms: u64, language: Language) -> String {
+    let title = entries.first().map_or("", |(row, ..)| row.title.as_str());
     let works = match entries.len() {
         0 | 1 => title.to_owned(),
         more => {

@@ -20,7 +20,7 @@ impl PickerSession {
         }
 
         if let Some(again) = request.item.as_ref().and_then(|item| self.again_row(item)) {
-            let entries = again.entries.iter().map(|(row, details)| (row, details));
+            let entries = again.entries.iter().map(|(row, details, _)| (row, details));
             return self.copy(engine, entries.collect(), again.keep_order);
         }
         if let Some(item) = request.item {
