@@ -1141,7 +1141,7 @@ mod tests {
         let (_dir, engine) = two_books();
         let unread = [crate::service::UnreadPdfs {
             reason: crate::service::UnreadReason::StillReading,
-            count: 3,
+            count: Some(3),
         }];
         for query in ["zirconium", "lanterns"] {
             let mut picker = session(&engine, "apa");

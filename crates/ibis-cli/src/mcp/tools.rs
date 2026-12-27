@@ -264,7 +264,7 @@ fn outline(schema: Value) -> Value {
 /// Clients can validate either a successful answer or the required recovery data.
 fn output_schema(tool: &Tool) -> Value {
     let mut success = (tool.output)();
-    if !matches!(tool.name, "search" | "cite") {
+    if tool.name != "cite" {
         success["properties"]["guidance"] = json!({"type":"string"});
     }
     // The shared contract describes the closed recovery vocabulary. Keep the
@@ -959,9 +959,14 @@ fn search_output() -> Value {
                 "ref":{"type":"string"}, "key":{"type":"string"}, "near_page":{"type":["integer","null"]}, "exact":{"type":"boolean","const":false},
                 "sentence":{"type":"string"}, "note":{"type":"string"}
             }, "required":["ref","key","near_page","exact","sentence","note"]}},
-            "complete": {"type": "boolean", "description": "False: more match; use more distinctive words."},
+            "complete": {"type": "boolean", "description": "False for truncated results or incomplete search coverage."},
+            "more_matches": {"type":"boolean", "description":"Additional matching references were omitted. Narrow the search."},
             "empty_message":{"type":"string"},
-            "unread":{"type":"array","items":{"type":"object","properties":{"reason":{"type":"string"},"count":{"type":"integer"}},"required":["reason","count"]}},
+            "unread":{"type":"array","items":{
+                "type":"object","properties":{"reason":{"type":"string"},"count":{"type":"integer"}},"required":["reason"],
+                "if":{"properties":{"reason":{"const":"switched-off"}}},
+                "then":{"not":{"required":["count"]}},"else":{"required":["count"]}
+            }},
             "missing": {"type": "array", "items": {"type": "string"}, "description": "Pasted keys or identifiers the library lacks."},
             "public_links": {"type": "array", "items": {"type": "string"}, "description": "Public resolver links for unmatched identifiers."},
             "collections": {"type": "array", "items": {"type": "object", "properties": {
@@ -1075,7 +1080,7 @@ fn search(
             _ => None,
         })
         .collect();
-    let mut complete = result.complete && records.len() <= limit;
+    let mut more_matches = result.more_matches || records.len() > limit;
     let snapshot = engine.snapshot()?;
     let mut hits = Vec::new();
     let mut size = 0;
@@ -1089,13 +1094,15 @@ fn search(
         size += 2 * Value::Object(data.clone()).to_string().len();
         // Leave room for the envelope; a shorter list is still a true answer.
         if size > MAX_ANSWER - 8192 {
-            complete = false;
+            more_matches = true;
             break;
         }
         hits.push(Value::Object(data));
     }
     let hits_shown = hits.len();
-    let mut answer = json!({"hits": hits, "complete": complete, "provenance": PROVENANCE});
+    let mut answer = json!({
+        "hits": hits, "complete": result.complete && !more_matches, "more_matches": more_matches, "provenance": PROVENANCE
+    });
     answer["closest_passages"] = Value::Array(
         result
             .closest_passages
@@ -1215,14 +1222,14 @@ fn show(
             {
                 data.insert("citation_keys".into(), json!(record.citation_keys));
             }
-            // An app that may not read files still says that there is one.
+            // Show that files exist without disclosing how many unless the app may read them.
             let item = shown.object.id();
             if let Ok(files @ 1..) = engine.attached(item) {
-                data.insert("files".into(), json!(files));
-                data.insert(
-                    "files_readable".into(),
-                    json!(reading::allowed(engine, session, &item.library)),
-                );
+                let readable = reading::allowed(engine, session, &item.library);
+                data.insert("files_readable".into(), json!(readable));
+                if readable {
+                    data.insert("files".into(), json!(files));
+                }
             }
             data.insert("provenance".into(), json!(PROVENANCE));
             noted(

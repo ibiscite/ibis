@@ -10,7 +10,11 @@ pub(super) struct Pages {
     secondary: gtk::Stack,
     turn: Cell<u64>,
     revision: RefCell<Option<String>>,
-    submit: Cell<bool>,
+    /// Return while the live citation is formatting.
+    pub(super) submit: Cell<bool>,
+    pub(super) submitting: Cell<Option<(u64, u64)>>,
+    /// Navigation and passage at the question, and whether the passage is off screen.
+    prompt: Cell<Option<(u64, u64, bool)>>,
     edited: Cell<bool>,
     filling: Cell<bool>,
     since: gtk::Button,
@@ -75,6 +79,8 @@ impl Pages {
             turn: Cell::default(),
             revision: RefCell::default(),
             submit: Cell::default(),
+            submitting: Cell::default(),
+            prompt: Cell::default(),
             edited: Cell::default(),
             filling: Cell::default(),
             entry,
@@ -102,17 +108,43 @@ impl Reader {
             let Some(doc) = reader.doc.get() else { return };
             // The pages on the button, whatever the field says.
             let page = Some(reader.place.get().page);
-            reader.send_action(PreviewActRequest {
+            let params = PreviewActRequest {
                 page,
                 ..PreviewActRequest::new(doc, Action::CiteThrough)
-            });
+            };
+            let outcome = reader.selection.borrow_mut().press(params, Origin::Bar);
+            reader.dispatch(outcome);
         });
+        let focus = gtk::EventControllerFocus::new();
         let weak = Rc::downgrade(self);
-        self.pages_field.entry.connect_activate(move |_| {
+        focus.connect_leave(move |_| {
             if let Some(reader) = weak.upgrade() {
-                reader.act(Action::Cite);
+                reader.dismiss_pages();
             }
         });
+        self.pages_field.entry.add_controller(focus);
+        let weak = Rc::downgrade(self);
+        self.pages_field.entry.connect_activate(move |_| {
+            if let Some(reader) = weak.upgrade()
+                && reader.can_cite.get()
+                && reader.pages_field.submitting.get() != Some(reader.page_context())
+            {
+                match reader.pages_field.prompt.get() {
+                    Some((page, turn, _)) if (page, turn) == reader.page_context() => reader.act(Action::Resume),
+                    None => reader.act(Action::Cite),
+                    _ => {
+                        reader.dismiss_pages();
+                    }
+                }
+            }
+        });
+    }
+
+    pub(super) fn editing_page(&self) -> bool {
+        self.pages_field
+            .entry
+            .state_flags()
+            .contains(gtk::StateFlags::FOCUS_WITHIN)
     }
 
     pub(super) fn page_meta(&self) -> Option<PageMeta> {
@@ -124,9 +156,9 @@ impl Reader {
     /// What a person types stays until the page or the selection changes.
     pub(super) fn fill_pages(self: &Rc<Self>) {
         let field = &self.pages_field;
-        field.entry.set_sensitive(!self.selection.blocked());
-        if self.selection.blocked() {
-            self.change_selection.set_visible(false);
+        let passage = self.selection.borrow();
+        field.entry.set_editable(!passage.blocked());
+        if passage.blocked() {
             field.filling.set(true);
             field.entry.set_text("");
             field.filling.set(false);
@@ -138,10 +170,11 @@ impl Reader {
         }
         let page = self.place.get().page;
         let meta = self.page_meta();
-        let selection = self.selection.value.borrow();
-        let id = selection.as_ref().map(|selection| selection.id);
-        self.change_selection.set_visible(id.is_some());
-        let known = match (&*selection, &meta) {
+        let selection = passage
+            .value()
+            .filter(|_| passage.on_page(page) || self.asking_passage());
+        let id = selection.map(|selection| selection.id);
+        let known = match (selection, &meta) {
             (Some(selection), _) => Some(selection.pages.clone()),
             (None, meta) => meta.as_ref().map(|meta| meta.label.clone().unwrap_or_default()),
         };
@@ -164,7 +197,7 @@ impl Reader {
         let through = meta.and_then(|meta| meta.through).filter(|_| id.is_none());
         field
             .secondary
-            .set_visible_child_name(if selection.as_ref().is_some_and(|s| !s.text.is_empty()) {
+            .set_visible_child_name(if passage.value().is_some_and(|s| !s.text.is_empty()) {
                 "quote"
             } else if through.is_some() {
                 "through"
@@ -187,7 +220,7 @@ impl Reader {
         field.revision.take();
         self.cite.set_sensitive(false);
         field.citation.set_text("");
-        if self.selection.blocked() {
+        if self.selection.borrow().blocked() || self.asking_passage() {
             return;
         }
         if self.link.get_visible() {
@@ -204,9 +237,9 @@ impl Reader {
         let params = PreviewActRequest {
             page: Some(self.place.get().page),
             pages: Some(pages),
-            selection: self.selection.value.borrow().as_ref().map(|s| s.id),
+            selection: self.selection.borrow().value().map(|s| s.id),
             preview: Some(true),
-            ..PreviewActRequest::new(doc, Action::Cite)
+            ..PreviewActRequest::new(doc, self.citation_action())
         };
         let weak = Rc::downgrade(self);
         glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
@@ -245,7 +278,7 @@ impl Reader {
                     ..
                 }) => {
                     field.citation.set_text(&problem);
-                    if field.submit.get() || params.pages.is_some_and(|p| Some(p.text) != p.filled) {
+                    if field.submit.take() || params.pages.is_some_and(|p| Some(p.text) != p.filled) {
                         field.entry.grab_focus();
                     }
                 }
@@ -278,6 +311,9 @@ impl Reader {
         let revision = self.pages_field.revision.borrow().clone();
         if revision.is_none() {
             self.pages_field.submit.set(true);
+            if !self.pages_field.citation.text().is_empty() {
+                self.pages_field.entry.grab_focus();
+            }
         }
         revision
     }
@@ -285,7 +321,7 @@ impl Reader {
     pub(super) fn page_field(&self) -> PreviewPageField {
         PreviewPageField {
             text: self.pages_field.entry.text().into(),
-            filled: if self.pages_field.edited.get() {
+            filled: if self.pages_field.edited.get() && !self.pages_field.entry.text().is_empty() {
                 Some(String::new())
             } else {
                 self.pages_field.filled.borrow().0.clone()
@@ -293,7 +329,42 @@ impl Reader {
         }
     }
 
-    pub(super) fn ask_pages(&self, problem: &str) {
+    pub(super) fn citation_action(&self) -> Action {
+        let passage = self.selection.borrow();
+        if passage.value().is_some() && !passage.on_page(self.place.get().page) {
+            Action::CitePage
+        } else {
+            Action::Cite
+        }
+    }
+
+    pub(super) fn page_context(&self) -> (u64, u64) {
+        (self.page_revision.get(), self.selection.borrow().turn)
+    }
+
+    fn asking_passage(&self) -> bool {
+        self.pages_field
+            .prompt
+            .get()
+            .is_some_and(|(page, turn, passage)| passage && (page, turn) == self.page_context())
+    }
+
+    pub(super) fn dismiss_pages(self: &Rc<Self>) -> bool {
+        let prompt = self.pages_field.prompt.take();
+        if matches!(prompt, Some((_, _, true))) {
+            self.fill_pages();
+        }
+        prompt.is_some()
+    }
+
+    pub(super) fn ask_pages(self: &Rc<Self>, problem: &str, resume: bool, passage: bool) {
+        let (page, turn) = self.page_context();
+        let elsewhere = passage && !self.selection.borrow().on_page(self.place.get().page);
+        self.pages_field.prompt.set(resume.then_some((page, turn, elsewhere)));
+        if elsewhere || !resume {
+            self.pages_field.edited.set(false);
+            self.fill_pages();
+        }
         self.say(problem);
         self.pages_field.entry.grab_focus();
     }

@@ -6,24 +6,33 @@ impl Picker {
     pub(crate) fn preview_client(self: &Rc<Self>) -> preview_client::Client {
         let id = self.process.borrow().as_ref().map(Process::id);
         let picker = Rc::downgrade(self);
-        preview_client::Client::new(id, move |method, params| {
-            let picker = picker.clone();
-            Box::pin(async move {
-                let picker = picker
-                    .upgrade()
-                    .filter(|picker| !picker.closed.get())
-                    .ok_or(io::ErrorKind::BrokenPipe)?;
-                let (answer, reply) = tokio::sync::oneshot::channel();
-                picker.enqueue(Input::PreviewTurn(
-                    id.ok_or(io::ErrorKind::BrokenPipe)?,
-                    method,
-                    params,
-                    answer,
-                ));
-                drop(picker);
-                reply.await.map_err(|_| io::ErrorKind::BrokenPipe)?
-            })
-        })
+        let owner = picker.clone();
+        preview_client::Client::new(
+            id,
+            move || {
+                owner.upgrade().is_some_and(|picker| {
+                    !picker.closed.get() && id.is_some() && picker.process.borrow().as_ref().map(Process::id) == id
+                })
+            },
+            move |method, params| {
+                let picker = picker.clone();
+                Box::pin(async move {
+                    let picker = picker
+                        .upgrade()
+                        .filter(|picker| !picker.closed.get())
+                        .ok_or(io::ErrorKind::BrokenPipe)?;
+                    let (answer, reply) = tokio::sync::oneshot::channel();
+                    picker.enqueue(Input::PreviewTurn(
+                        id.ok_or(io::ErrorKind::BrokenPipe)?,
+                        method,
+                        params,
+                        answer,
+                    ));
+                    drop(picker);
+                    reply.await.map_err(|_| io::ErrorKind::BrokenPipe)?
+                })
+            },
+        )
     }
 
     pub(super) fn preview_added(self: &Rc<Self>) {

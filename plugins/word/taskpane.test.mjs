@@ -1,9 +1,19 @@
 // SPDX-License-Identifier: MIT
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { zoomPage, excelSelection, stageReference } from "./session.mjs";
+import { afterRepair, zoomPage, excelSelection, stageReference } from "./session.mjs";
 import { read } from "./mac.mjs";
 import { textDocument } from "./office.mjs";
+
+test("repair success survives a failed rescan", async () => {
+  const report = await afterRepair("2 repaired.", async () => { throw new Error("offline"); }, "Scan again.");
+  assert.equal(report, "2 repaired. Scan again.");
+});
+
+test("the rescan never hides a Track Changes warning", async () => {
+  const warning = Object.assign(new Error("Check Track Changes"), { word: "actionTracking" });
+  await assert.rejects(afterRepair("2 repaired.", async () => { throw warning; }, "Scan again."), warning);
+});
 
 function spreadsheet() {
   let ledger;

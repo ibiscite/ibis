@@ -253,6 +253,7 @@ fn summary_reply(
         | Reply::Fields(_)
         | Reply::Placement(_)
         | Reply::Clues(_)
+        | Reply::Typed(_)
         | Reply::Lookup(_)
         | Reply::Added(_)
         | Reply::Undone(_)
@@ -1643,6 +1644,7 @@ fn test_search(hits: Vec<ibis_engine::SearchHit>) -> Response {
         text_generation: 0,
         closest_passages: vec![],
         complete: true,
+        more_matches: false,
         unread: Vec::new(),
         list: None,
         collections: vec![],
@@ -1851,7 +1853,7 @@ mod terminal_tests {
         if let Response::Engine(Reply::Search(ref mut data)) = unfinished {
             data.unread = vec![ibis_engine::UnreadPdfs {
                 reason: ibis_engine::UnreadReason::StillReading,
-                count: 3,
+                count: Some(3),
             }];
         }
         assert_eq!(

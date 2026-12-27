@@ -106,6 +106,35 @@ pub(super) fn int(d: &Desc) -> Result<i32> {
         .ok_or(Problem::Word(Some(-1700)))
 }
 
+// Like revisionCount in the write scripts. Word's count event can return
+// zero for a nonempty range. Asking for every item of an empty one raises
+// -1728, so test for the first item before requesting the list.
+fn enumerated_count(key: Code, obj: &Desc, send: impl Fn(Code, &Desc) -> Result<Desc>) -> Result<i32> {
+    let first = send(b"doex", &item(key, 1, obj)?)?;
+    let invalid = Problem::Word(Some(-1700));
+    let exists = match &first.descriptorType().to_be_bytes() {
+        b"bool" => first.booleanValue() != 0,
+        b"true" => true,
+        b"fals" => false,
+        _ => return Err(invalid),
+    };
+    if !exists {
+        return Ok(0);
+    }
+    let all =
+        D::descriptorWithDescriptorType_data(code(b"abso"), Some(&NSData::with_bytes(&code(b"all ").to_ne_bytes())))
+            .ok_or(Problem::Engine)?;
+    let list = send(b"getd", &spec(key, b"indx", &all, obj)?)?;
+    // A missing or contradictory reply must never clear a held citation.
+    if list.descriptorType() != code(b"list") {
+        return Err(invalid);
+    }
+    i32::try_from(list.numberOfItems())
+        .ok()
+        .filter(|&n| n > 0)
+        .ok_or(invalid)
+}
+
 #[derive(Clone, Copy)]
 struct Target {
     pid: i32,
@@ -234,6 +263,9 @@ impl Sender {
     pub(super) fn get(&self, obj: &Desc) -> Result<Desc> {
         self.event(b"core", b"getd", &[(b"----", obj)])
     }
+    pub(super) fn enumerated_count(&self, key: Code, obj: &Desc) -> Result<i32> {
+        enumerated_count(key, obj, |id, target| self.event(b"core", id, &[(b"----", target)]))
+    }
     pub(super) fn count(&self, key: Code, obj: &Desc) -> Result<i32> {
         let d = self.event(b"core", b"cnte", &[(b"----", obj), (b"kocl", &class(key))])?;
         let count = int(&d)?;
@@ -294,4 +326,29 @@ fn word_restart_skips_dead_processes_and_refuses_ambiguous_targets() {
         only_live([(42, false), (43, false)].into_iter()),
         Err(Problem::Switched)
     );
+}
+
+#[test]
+fn revisions_are_enumerated_even_when_word_would_count_none() {
+    autoreleasepool(|_| {
+        let count = |present, list: Result<Desc>| {
+            enumerated_count(b"w219", &app(), |id, _| match id {
+                b"doex" => Ok(D::descriptorWithBoolean(present)),
+                b"getd" if present != 0 => list.clone(),
+                _ => panic!("unexpected revision query {id:?}"),
+            })
+        };
+        let changes = D::listDescriptor();
+        changes.insertDescriptor_atIndex(&number(1), 1);
+        changes.insertDescriptor_atIndex(&number(2), 2);
+        assert_eq!(count(1, Ok(changes)), Ok(2));
+        assert_eq!(count(0, Err(Problem::Word(Some(-1728)))), Ok(0));
+        assert_eq!(
+            count(1, Err(Problem::Word(Some(-1728)))),
+            Err(Problem::Word(Some(-1728)))
+        );
+        for bad in [D::listDescriptor(), number(0)] {
+            assert_eq!(count(1, Ok(bad)), Err(Problem::Word(Some(-1700))));
+        }
+    });
 }

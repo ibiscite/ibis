@@ -5,7 +5,13 @@
 `ibis search` and MCP search wait up to five seconds for PDF text. The daemon
 keeps reading after it answers, so a later search can find more. Without the
 daemon, reading stops when the process exits. MCP searches PDF text only in
-libraries and locations you have allowed.
+libraries and locations you have allowed. When file reading is off for an
+AI app, search explains which PDFs it skips. The `switched-off` entry
+in `unread` omits `count`. Other reasons and personal searches keep their
+counts. To include those PDFs, choose **Remember** for the app and library
+in **Settings › AI Apps › Read files**. In MCP search, `more_matches` tells
+you whether more references matched than the answer shows. A search can be
+incomplete because a PDF is still being read even if all known matches fit.
 
 When you remember the gist of a passage, try `ibis search` with a sentence.
 **Closest passages** shows suggestions from indexed PDFs after the search results.
@@ -352,6 +358,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `fields` | — |
 | `placement` | — |
 | `clues` | — |
+| `typed-citations` | — |
 | `styles` | `styles` |
 | `outputs` | — |
 
@@ -1136,6 +1143,31 @@ exact origin printed by the test deployment. It listens only on
 `http://127.0.0.1:37478`. The app answers pairing notices on standard input.
 Closing the pipe ends the server. The connection stays until it is
 disconnected in the sidebar or in Settings.
+
+### Finding citations that are only text
+
+Run `ibis call typed-citations --stdin` or use RPC with a document's
+paragraphs, its reference list included. Pass Word's `prefs` to compare entries
+in the document's style and language. Without preferences, `style` defaults to APA.
+
+```json
+{"paragraphs":["Marshes move (Rivera, 2021, p. 4).","Rivera, A. (2021). Marsh maps. Journal of Invented Places."]}
+```
+
+The reply's `citations` follow the document's order. Each has `paragraph`
+(counted from 0), `text`, `cite` (the part a citation takes the place of, only
+the brackets in `Rivera (2021)`), `nth` (how many times the paragraph has
+`cite` before it) and `references`. Each year has its own reference, even when
+several share the same authors. Each reference has `candidates` like a clue's,
+and `prefix`, `locator` and `suppress_author` where the text gives them.
+When the works must differ, the citation's `distinct` array suggests a candidate
+index for each reference, counted from zero. A null entry leaves the choice open.
+
+Only the document's own reference list can settle a match, including a letter
+after the year. Ibis checks the names and initials in order, or the whole
+title for an anonymous work. A reference that needs review has a `doubt` of
+`unread`, `several`, `no-list`, `not-listed`, `spelling`, `letter`, `page-or-year`,
+`differs`, `ambiguous`, `quoted` or `not-in-library`.
 
 ### Resolving typed citation clues
 
@@ -2050,10 +2082,11 @@ library ids from `ibis libraries --json`, including the Zotero profile;
 it stays on this computer and is not part of a settings backup. The modern
 `tools/list` result is private and expires immediately so a fresh listing
 reflects the current choice. A call to a disabled attachment tool points to
-the permission in Ibis settings, and `show` says how many files are attached
-and which setting opens them. While the person has paused Ibis for AI apps, the
-tools stay listed and each one answers that it is paused, as do the start
-instructions, so an app never takes Ibis for gone and cites from memory.
+the permission in Ibis settings. When files are attached, `show` reports
+`files_readable` and includes the `files` count only with permission.
+While the person has paused Ibis for AI apps, the tools stay listed and
+each one answers that it is paused, as do the start instructions, so an app
+never takes Ibis for gone and cites from memory.
 The `ibis attachments`,
 `ibis read`, `ibis find` and `ibis quote` commands do not need this choice.
 

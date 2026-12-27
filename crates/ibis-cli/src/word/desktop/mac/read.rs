@@ -100,6 +100,18 @@ struct Survey {
     properties: Vec<(String, String)>,
 }
 impl Survey {
+    // Accepting part of an insertion while the picker is open can leave
+    // both its text and the number of revisions unchanged. Read the ranges
+    // again unless every relevant story was known to have no revisions.
+    fn can_reuse(&self) -> bool {
+        (self.fields == 0 || self.revisions[0] == Some(0))
+            && self
+                .notes
+                .iter()
+                .zip(&self.revisions[1..])
+                .all(|(notes, n)| notes.is_empty() || *n == Some(0))
+    }
+
     fn snapshot(self, name: String, fields: Vec<DocField>) -> Snapshot {
         Snapshot {
             notes: self.notes.iter().map(Vec::len).sum(),
@@ -128,7 +140,7 @@ fn revision(s: &Sender, r: &Desc, i: i32) -> Result<Revision> {
 }
 
 fn revisions(s: &Sender, r: &Desc) -> Result<Vec<Revision>> {
-    let n = s.count(REVISION, r)?;
+    let n = s.enumerated_count(REVISION, r)?;
     (1..=n).map(|i| revision(s, r, i)).collect()
 }
 
@@ -158,7 +170,7 @@ fn survey(s: &Sender, b: &Bound) -> Result<Survey> {
         .enumerate()
     {
         if total > 0 {
-            let n = s.story(&d, i).and_then(|r| s.count(REVISION, &r));
+            let n = s.story(&d, i).and_then(|r| s.enumerated_count(REVISION, &r));
             facts.revisions[i] = optional(n.map(Some), None)?;
         }
     }
@@ -354,7 +366,7 @@ impl Word {
         let reading = if let Some(ahead) = self.ahead.take() {
             self.bound = Some(ahead.bound.clone());
             self.capture(false)?;
-            if self.read_bound(16, survey)?.1 == ahead.facts {
+            if ahead.facts.can_reuse() && self.read_bound(16, survey)?.1 == ahead.facts {
                 ahead
             } else {
                 // The cursor context was captured against a stale reading.
@@ -408,6 +420,27 @@ mod tests {
             before.finish(Survey::default(), Err(Problem::Automation)),
             Err(Problem::Automation)
         ));
+    }
+
+    #[test]
+    fn unchanged_text_and_counts_cannot_rule_out_a_newly_held_note() {
+        let mut facts = Survey {
+            fields: 1,
+            notes: [vec![(42, 1)], vec![(88, 1)]],
+            revisions: [Some(0); 3],
+            ..Survey::default()
+        };
+        assert!(facts.can_reuse());
+        for story in 0..3 {
+            facts.revisions[story] = Some(1);
+            assert!(!facts.can_reuse());
+            facts.revisions[story] = None;
+            assert!(!facts.can_reuse());
+            facts.revisions[story] = Some(0);
+        }
+        // The same single tracked insertion can cover all or part of the result.
+        assert_eq!(revision_state(&[(1, 16, 22)], 9, 16, 22), (false, false));
+        assert_eq!(revision_state(&[(1, 17, 22)], 9, 16, 22), (false, true));
     }
 
     #[test]

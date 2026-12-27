@@ -234,10 +234,10 @@ fn quote_returns_the_match_and_cites_a_confirmed_printed_page_with_permission() 
             &Cancellation::default(),
         )
         .unwrap();
-    // Without permission the file is still named, with the switch that opens it.
+    // Without permission only the presence of attachments and the switch are shared.
     let mut closed = mcp::Session::default().with_formats(settings(root, json!([])));
     let shown = call(&engine, &mut closed, "show", json!({"ref":"atlas2026"}))["result"].take();
-    assert_eq!(shown["structuredContent"]["files"], 1, "{shown}");
+    assert!(shown["structuredContent"].get("files").is_none(), "{shown}");
     assert_eq!(shown["structuredContent"]["files_readable"], false);
     assert!(shown["content"].to_string().contains("AI Apps › Read files"), "{shown}");
     assert!(!shown.to_string().contains("atlas.pdf"));
@@ -246,6 +246,7 @@ fn quote_returns_the_match_and_cites_a_confirmed_printed_page_with_permission() 
     let mut session = mcp::Session::default().with_formats(path);
     let shown = call(&engine, &mut session, "show", json!({"ref":"atlas2026"}));
     assert_eq!(shown["result"]["structuredContent"]["files_readable"], true, "{shown}");
+    assert_eq!(shown["result"]["structuredContent"]["files"], 1);
     let outlined = call(&engine, &mut session, "attachments", json!({"ref":"atlas2026"}));
     let attachment = &outlined["result"]["structuredContent"]["attachments"][0]["id"];
     assert!(attachment.is_string(), "{outlined}");
@@ -303,6 +304,52 @@ fn quote_returns_the_match_and_cites_a_confirmed_printed_page_with_permission() 
     assert!(!log[0].succeeded && log[1].succeeded);
     assert!(log.iter().all(|event| event.query.is_none()));
     assert!(!serde_json::to_string(&log).unwrap().contains("brass lantern"));
+}
+
+#[test]
+fn switched_off_pdfs_give_the_same_notice_for_one_or_many_on_hits_and_misses() {
+    let notices = |files: &str, count: usize| {
+        let home = ibis_engine::test_support::scratch().unwrap();
+        let library = home.path().join("refs.bib");
+        std::fs::write(
+            &library,
+            format!("@book{{atlas,title={{Northern coast}},file={{{files}}}}}\n@book{{sea,title={{Northern sea}}}}"),
+        )
+        .unwrap();
+        let engine = Engine::new().unwrap().without_file_watches();
+        let cancel = Cancellation::default();
+        engine.open_file_id(&library, &cancel).unwrap();
+        let request = serde_json::from_value(json!({"query":"coast"})).unwrap();
+        assert_eq!(engine.search(&request, &cancel).unwrap().unread[0].count, Some(count));
+        let mut session = mcp::Session::default().with_formats(settings(home.path(), json!([])));
+        let mut notices = Vec::new();
+        for (query, field, hits) in [("coast", "guidance", 1), ("unmatchedword", "empty_message", 0)] {
+            let reply = call(&engine, &mut session, "search", json!({"query":query}));
+            let result = &reply["result"];
+            let data = &result["structuredContent"];
+            assert_eq!(data["hits"].as_array().unwrap().len(), hits);
+            assert_eq!(data["complete"], true);
+            assert_eq!(data["unread"], json!([{"reason":"switched-off"}]));
+            let notice = data[field].as_str().unwrap();
+            assert!(notice.contains("skips PDFs") && notice.contains("Settings › AI Apps › Read files"));
+            assert!(result["content"][0]["text"].as_str().unwrap().contains(notice));
+            notices.push(notice.to_owned());
+        }
+        let limited = call(&engine, &mut session, "search", json!({"query":"Northern","limit":1}));
+        let data = &limited["result"]["structuredContent"];
+        assert_eq!(data["complete"], false);
+        assert_eq!(data["more_matches"], true);
+        assert_eq!(data["unread"], json!([{"reason":"switched-off"}]));
+        let text = limited["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("more match") && text.contains("skips PDFs"), "{text}");
+        let shown = call(&engine, &mut session, "show", json!({"ref":"atlas"}));
+        let data = &shown["result"]["structuredContent"];
+        assert_eq!(data["files_readable"], false);
+        assert!(data.get("files").is_none());
+        notices.push(data["guidance"].as_str().unwrap().to_owned());
+        notices
+    };
+    assert_eq!(notices(":a.pdf:PDF", 1), notices(":a.pdf:PDF;:b.pdf:PDF;:c.pdf:PDF", 3));
 }
 
 #[test]

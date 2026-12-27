@@ -518,6 +518,7 @@ end run
             // The scripts' own numbers, below.
             9001 => Problem::Selection,
             9002 => Problem::Protected,
+            9003 => Problem::Halfway,
             -1712 => kind.timeout(),
             -1743 => Problem::Automation,
             code => Problem::Word(Some(code)),
@@ -572,6 +573,94 @@ end run"#;
 
     // Whether one tracked change holds a whole range: a deletion, or an
     // insertion. Moved text is deleted in one place and inserted in another.
+    const REVISION_COUNT: &str = r#"
+-- Word can report zero for a range's revision count even when it returns
+-- revisions for that range. An empty collection raises -1728 on enumeration.
+on revisionCount(r)
+  tell application "Microsoft Word"
+    if not (exists revision 1 of r) then return 0
+    return length of (get every revision of r)
+  end tell
+end revisionCount"#;
+
+    const TRACKED_AS: &str = r#"
+on trackedAs(r, lo, hi, asDeleted)
+  try
+    tell application "Microsoft Word"
+      repeat with k from 1 to (my revisionCount(r))
+        set v to revision k of r
+        -- `sort` is one of Word's own commands: it can't be set here.
+        set changeType to revision type of v
+        if asDeleted then
+          set fits to (changeType is revision delete or changeType is revision move from)
+        else
+          set fits to (changeType is revision insert or changeType is revision move to)
+        end if
+        if fits then
+          set span to text object of v
+          if (start of content of span) is less than or equal to lo and (end of content of span) is greater than or equal to hi then return true
+        end if
+      end repeat
+    end tell
+  on error number failureNumber
+    -- If even the range query fails, stop the read.
+    if asDeleted then error number failureNumber
+  end try
+  return false
+end trackedAs
+
+on rangeState(f)
+  try
+    if my isDeleted(f) then return "deleted"
+    return my heldText(f)
+  on error
+    -- A range Word cannot inspect must not be overwritten.
+    return "held"
+  end try
+end rangeState
+
+-- A citation the person deleted is gone, though Word still counts it.
+on isDeleted(f)
+  tell application "Microsoft Word"
+    set r to field code of f
+    set lo to (start of content of r) - 1
+    set hi to (end of content of result range of f) + 1
+  end tell
+  return my trackedAs(r, lo, hi, true)
+end isDeleted
+
+-- Whether a part of a citation's text waits to be accepted or rejected. Ibis
+-- would write over that part. One only inserted whole is not held.
+on heldText(f)
+  set takenOut to 0
+  set putIn to 0
+  set wholeLength to 0
+  tell application "Microsoft Word"
+    set r to result range of f
+    set lo to start of content of r
+    set hi to end of content of r
+    set wholeLength to hi - lo
+    repeat with k from 1 to (my revisionCount(r))
+      set v to revision k of r
+      set changeType to revision type of v
+      set span to text object of v
+      set partStart to start of content of span
+      set partEnd to end of content of span
+      if partStart < lo then set partStart to lo
+      if partEnd > hi then set partEnd to hi
+      if partEnd > partStart then
+        if changeType is revision delete or changeType is revision move from then
+          set takenOut to takenOut + partEnd - partStart
+        else if changeType is revision insert or changeType is revision move to then
+          set putIn to putIn + partEnd - partStart
+        end if
+      end if
+    end repeat
+  end tell
+  if (takenOut > 0 and takenOut < wholeLength) or (putIn > 0 and putIn < wholeLength) then return "held"
+  return ""
+end heldText"#;
+
     // Word for Mac will not delete a document property (error -1708), so each
     // piece is overwritten or made, and a piece the new preferences no longer
     // need is left empty: the pieces still join to the same preferences.
@@ -845,8 +934,9 @@ on editableDocument(argv)
     if read only of d or protection type of d is not no document protection then error number 9002
     return d
   end tell
-end editableDocument
+end editableDocument"#;
 
+    const MOVE_HELPERS: &str = r#"
 on noteOf(d, kind, j)
   tell application "Microsoft Word"
     if kind is "n" then return footnote (j as integer) of d
@@ -883,7 +973,7 @@ end bookmarkCount
 
 on plainRange(r)
   tell application "Microsoft Word"
-    return my noBookmarks(r) and (count of revisions of r) is 0 and (count of comments of r) is 0
+    return my noBookmarks(r) and (my revisionCount(r)) is 0 and (count of comments of r) is 0
   end tell
 end plainRange
 
@@ -1197,11 +1287,14 @@ on resetFont(r)
         let caret = caret_after(id, &field);
         Ok(format!(
             r#"
-on checkField{index}(d, expect, oldText)
+on checkField{index}(d, expect, oldText, codeOnly)
   tell application "Microsoft Word"
     try
       set nowCode to content of field code of {field}
       set nowText to my shownText(content of result range of {field})
+      -- Accepting part of an insertion can leave both strings unchanged.
+      set revisionState to my rangeState({field})
+      if revisionState is "deleted" or (codeOnly is not "1" and revisionState is not "") then error number -128
     on error number -1728
       error number -128
     end try
@@ -1213,6 +1306,14 @@ end checkField{index}
 
 on writeField{index}(d, args)
   set {{expect, oldText, code, txt, spans, leftIndent, firstLineIndent, codeOnly}} to args
+  -- Other fields may have changed while this batch was being written.
+  try
+    my checkField{index}(d, expect, oldText, codeOnly)
+  on error number -128
+    -- Only a refusal at the first field leaves the whole batch untouched.
+    if {index} > 0 then error number 9003
+    error number -128
+  end try
   tell application "Microsoft Word"
     if codeOnly is "1" then
       set content of field code of {field} to code
@@ -1448,7 +1549,10 @@ end writeField{index}"#
             for (key, value) in pieces {
                 args.extend([key.clone(), value.clone()]);
             }
-            let mut source = format!("{PLAIN}{BOUND_DOCUMENT}{WRITE_PREFS}{}", font_handler()?);
+            let mut source = format!(
+                "{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{REVISION_COUNT}{TRACKED_AS}{WRITE_PREFS}{}",
+                font_handler()?
+            );
             let mut checks = String::new();
             let mut calls = String::new();
             for (index, edit) in edits.iter().enumerate() {
@@ -1459,8 +1563,9 @@ end writeField{index}"#
                 // document's text and field code travel only as arguments.
                 writeln!(
                     checks,
-                    "  my checkField{index}(d, item {first} of argv, item {} of argv)",
-                    first + 1
+                    "  my checkField{index}(d, item {first} of argv, item {} of argv, item {} of argv)",
+                    first + 1,
+                    args.len()
                 )
                 .map_err(|_| Problem::Engine)?;
                 writeln!(
@@ -1487,12 +1592,8 @@ on run argv
   set body to read argsFile as «class utf8»
   set AppleScript's text item delimiters to ASCII character 0
   set argv to text items of body
-  set {docName, expectedPath, expectedWindow, prefCount} to items 1 thru 4 of argv
-  tell application "Microsoft Word"
-    set d to active document
-    if name of d is not docName or (id of active window as text) is not expectedWindow then error number -128
-    my checkBoundDocument(d, expectedPath)
-  end tell
+  set d to my editableDocument(argv)
+  set prefCount to item 4 of argv
   my applyFields(d, argv)
   -- Last, because Undo does not bring the preferences back.
   if (prefCount as integer) > 0 then my writePreferences(d, items 5 thru ((prefCount as integer) + 4) of argv)
@@ -1522,7 +1623,7 @@ end run"#,
                 args.extend(ids.iter().flat_map(|ids| moves::asked(ids)));
                 let reply = self.on_document(
                     SCRIPT_TIMEOUT,
-                    &format!("{PLAIN}{BOUND_DOCUMENT}{BOOKMARKS}{EDITABLE}{PLACES}"),
+                    &format!("{PLAIN}{BOUND_DOCUMENT}{BOOKMARKS}{EDITABLE}{REVISION_COUNT}{MOVE_HELPERS}{PLACES}"),
                     &args,
                     ScriptKind::Read,
                 )?;
@@ -1547,7 +1648,8 @@ end run"#,
                         word.on_document(
                             time_for(citations.sum()),
                             &format!(
-                                "{PLAIN}{BOUND_DOCUMENT}{BOOKMARKS}{EDITABLE}{CONVERT}{CHECK_COPIES}{INSERT_FIELD}"
+                                "{PLAIN}{BOUND_DOCUMENT}{BOOKMARKS}{EDITABLE}{REVISION_COUNT}{MOVE_HELPERS}\
+                                 {CONVERT}{CHECK_COPIES}{INSERT_FIELD}"
                             ),
                             &args,
                             ScriptKind::Change,
@@ -1679,6 +1781,31 @@ end run"#;
         }
     }
 
+    #[test]
+    fn a_revision_can_hold_a_field_after_the_batch_was_checked() {
+        for (index, expected) in [(0, Problem::Changed), (1, Problem::Halfway)] {
+            let source = edit_handler(index, "b16").unwrap();
+            let name = format!("on writeField{index}");
+            let (check, write) = source.split_once(&name).unwrap();
+            assert!(check.contains("my rangeState(field 16 of d)"));
+            // Run the actual recheck with a refusal in place of Word. Stop before
+            // any writes. A second field must trigger the partial-change warning.
+            let (before, _) = write.split_once("tell application").unwrap();
+            let script = format!(
+                r#"
+on checkField{index}(d, expect, oldText, codeOnly)
+  error number -128
+end checkField{index}
+{name}{before}
+end writeField{index}
+on run argv
+  my writeField{index}("", {{"", "", "", "", "", "", "", "0"}})
+end run"#
+            );
+            assert_eq!(osascript(&script, &[], ScriptKind::Change), Err(expected));
+        }
+    }
+
     #[cfg(test)]
     #[test]
     fn a_field_reads_the_font_once_and_only_spans_need_the_range_start() {
@@ -1732,6 +1859,42 @@ end run"#;
         );
         assert_eq!(caret(&[bibliography(false), new]), "");
         assert_eq!(caret(&[bibliography(true)]), "");
+    }
+
+    #[cfg(test)]
+    fn fallback_with_failure(check: &str) -> String {
+        // Exercise the real fallback without opening Word. The other
+        // citation must still be read after one range query fails.
+        let (_, handler) = TRACKED_AS.split_once("on rangeState(f)").unwrap();
+        let (fallback, _) = handler.split_once("end rangeState").unwrap();
+        let script = format!(
+            r#"
+on rangeState(f){fallback}
+end rangeState
+on isDeleted(f)
+  if f is "bad" and "{check}" is "deleted" then error number -1700
+  return false
+end isDeleted
+on heldText(f)
+  if f is "bad" and "{check}" is "held" then error number -1700
+  return ""
+end heldText
+on run argv
+  return my rangeState("bad") & "/" & my rangeState("good")
+end run
+"#
+        );
+        osascript(&script, &[], ScriptKind::Read).unwrap()
+    }
+
+    #[test]
+    fn an_unreadable_deletion_holds_only_its_citation() {
+        assert_eq!(fallback_with_failure("deleted"), "held/");
+    }
+
+    #[test]
+    fn an_unreadable_result_holds_only_its_citation() {
+        assert_eq!(fallback_with_failure("held"), "held/");
     }
 
     #[cfg(test)]
