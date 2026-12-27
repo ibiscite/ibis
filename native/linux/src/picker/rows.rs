@@ -2,15 +2,28 @@
 
 use super::*;
 
-pub(super) type SectionHead = (usize, PickerSectionKind, Option<String>);
+#[derive(PartialEq)]
+pub(super) struct SectionHead {
+    pub index: usize,
+    pub kind: PickerSectionKind,
+    pub title: Option<String>,
+    pub word: Option<(String, String)>,
+    pub more: Option<String>,
+}
 
-pub(super) fn section_rows(sections: Vec<PickerSection>) -> (Vec<Row>, Vec<SectionHead>) {
+pub(super) fn section_rows(sections: Vec<PickerSection>, query: &str) -> (Vec<Row>, Vec<SectionHead>) {
     let mut rows = Vec::new();
     let mut heads = Vec::new();
     for section in sections.into_iter().filter(|section| !section.rows.is_empty()) {
         // The engine says which sections stand under a heading.
         if section.heading {
-            heads.push((rows.len(), section.kind, section.title));
+            heads.push(SectionHead {
+                index: rows.len(),
+                kind: section.kind,
+                title: section.title,
+                word: section.word.map(|word| (query.to_owned(), word)),
+                more: section.more,
+            });
         }
         rows.extend(section.rows);
     }
@@ -65,6 +78,8 @@ pub(super) fn command_row(row: &Row, actions: &[PickerAction]) -> gtk::ListBoxRo
             .hexpand(true)
             .wrap(true)
             .wrap_mode(pango::WrapMode::WordChar)
+            .lines(2)
+            .ellipsize(pango::EllipsizeMode::End)
             .build(),
     );
     // Refusals come back as both row metadata and the palette's reads_as.
@@ -102,10 +117,12 @@ pub(crate) fn apply_result_style(
     density: Density,
     size: TextSize,
 ) {
-    if density == Density::Comfortable {
-        results.add_css_class("ibis-comfortable");
-    } else {
-        results.remove_css_class("ibis-comfortable");
+    for (class, shown) in [("ibis-medium", Density::Medium), ("ibis-large", Density::Large)] {
+        if density == shown {
+            results.add_css_class(class);
+        } else {
+            results.remove_css_class(class);
+        }
     }
     let class = match size {
         TextSize::Smaller => Some("ibis-text-smaller"),
@@ -124,6 +141,43 @@ pub(crate) fn apply_result_style(
     }
 }
 
+fn marked(text: &str, marks: &[ibis_core::contract::picker::PickerMark]) -> String {
+    let Some(mark) = marks.iter().find(|mark| mark.line == text) else {
+        return glib::markup_escape_text(text).to_string();
+    };
+    let mut line = String::new();
+    let mut chars = text.chars();
+    let mut from = 0;
+    for range in &mark.ranges {
+        let before: String = chars.by_ref().take(range.start - from).collect();
+        let found: String = chars.by_ref().take(range.end - range.start).collect();
+        line.push_str(&glib::markup_escape_text(&before));
+        line.push_str(&format!("<b><u>{}</u></b>", glib::markup_escape_text(&found)));
+        from = range.end;
+    }
+    line.push_str(&glib::markup_escape_text(chars.as_str()));
+    line
+}
+
+#[test]
+fn marks_keep_a_title_literal_and_make_the_match_heavier() {
+    use ibis_core::contract::picker::{PickerMark, PickerRange};
+    let mark = PickerMark {
+        line: "Vale & <Hérons>".into(),
+        ranges: vec![PickerRange { start: 8, end: 14 }],
+    };
+    assert_eq!(
+        marked("Vale & <Hérons>", &[mark]),
+        "Vale &amp; &lt;<b><u>Hérons</u></b>&gt;"
+    );
+    let text = "𠀀 & <中国历史>";
+    let mark = PickerMark {
+        line: text.into(),
+        ranges: vec![PickerRange { start: 5, end: 7 }],
+    };
+    assert_eq!(marked(text, &[mark]), "𠀀 &amp; &lt;<b><u>中国</u></b>历史&gt;");
+}
+
 pub(crate) fn reference_row(
     row: &Row,
     note: Option<&str>,
@@ -133,13 +187,11 @@ pub(crate) fn reference_row(
     let date = row_date(row).unwrap_or_default();
     let note = note.unwrap_or_default();
     let flag = row.flag.as_ref().map_or("", |flag| flag.title.as_str());
-    let spoken = joined(
-        [flag, row.bylines.first().map_or("", String::as_str), date, note],
-        " · ",
-    );
+    let parts = [flag, row.bylines.first().map_or("", String::as_str), date, note];
+    let spoken = joined(parts, " · ");
     let reasons = row.match_reasons.join(" · ");
-    let label = |value: &str, lines, classes: &[&str]| {
-        gtk::Label::builder()
+    let label = |value: &str, parts: &[&str], lines, classes: &[&str]| {
+        let label = gtk::Label::builder()
             .label(value)
             .wrap(lines > 1)
             .lines(lines)
@@ -148,17 +200,27 @@ pub(crate) fn reference_row(
             .visible(!value.is_empty())
             .xalign(0.0)
             .css_classes(classes.to_vec())
-            .build()
+            .build();
+        if !row.marks.is_empty() {
+            let marked = parts
+                .iter()
+                .filter(|part| !part.is_empty())
+                .map(|part| marked(part, &row.marks))
+                .collect::<Vec<_>>();
+            label.set_markup(&marked.join(" · "));
+        }
+        label
     };
     let text = gtk::Box::builder()
         .orientation(gtk::Orientation::Vertical)
         .valign(gtk::Align::Center)
         .hexpand(true)
         .build();
-    text.append(&label(&row.title, 2, &["ibis-row-title"]));
-    text.append(&label(&spoken, 1, &["dim-label", "ibis-row-byline"]));
+    text.append(&label(&row.title, &[&row.title], 2, &["ibis-row-title"]));
+    text.append(&label(&spoken, &parts, 1, &["dim-label", "ibis-row-byline"]));
     text.append(&label(
         &reasons,
+        &[&reasons],
         1,
         &["dim-label", "ibis-row-byline", "ibis-match-reason"],
     ));

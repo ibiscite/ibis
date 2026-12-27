@@ -82,6 +82,8 @@ bool ibis_native_copy_text(IbisUtf8 text);
 // what the clipboard held, where macOS would not ask, to put back once it lands.
 uint32_t ibis_native_write(uint32_t request, IbisUtf8 text, IbisUtf8 html, IbisUtf8 rtf, bool paste,
                            bool give_back);
+// Main thread: the clipboard still holds this citation.
+bool ibis_native_copy_current(uint32_t receipt);
 // IbisPasted means a paste can be offered. Other values explain Copy.
 // This passive decision does not grant permission to post a key event.
 IbisDelivery ibis_native_paste_decision(int32_t expected_pid, bool enabled);

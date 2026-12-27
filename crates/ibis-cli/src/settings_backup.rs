@@ -104,7 +104,9 @@ fn setting_value(args: &ArgMatches) -> Result<DispatchResult, Failure> {
         let value = serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.clone()));
         // A grant key is set but never read back by key, so it is known by its shape.
         set_key(&owner, key, value).map_err(|error| {
-            if key.starts_with("ai_grants.") || get_key(&owner, key).is_ok() {
+            if key == "recent_citations" && text == "false" && get_key(&owner, key).is_ok_and(|value| value == false) {
+                Failure::explained(error, ibis_engine::recents::clear_failure(true))
+            } else if key.starts_with("ai_grants.") || get_key(&owner, key).is_ok() {
                 Failure::explained(
                     error,
                     cli("cli-settings-value-invalid", &[("key", key), ("value", text)]),
@@ -154,7 +156,15 @@ fn import(args: &ArgMatches, backend: &crate::headless::Backend<'_>) -> Result<D
     let backed_up = restored
         && match backend.restore(path.clone(), &plan) {
             // Ibis can stop after the settings are back and before it says so.
-            Err(_) if backup::prepare(path, chosen).is_ok_and(|(_, left)| left.is_empty()) => true,
+            Err(_) if backup::prepare(path.clone(), chosen).is_ok_and(|(_, left)| left.is_empty()) => {
+                ibis_engine::recents::clear_disabled(&path).map_err(|_| {
+                    Failure::explained(
+                        ErrorCode::SourceUnavailable.into(),
+                        ibis_engine::recents::clear_failure(!plan.restored.portable.recent_citations()),
+                    )
+                })?;
+                true
+            }
             answer => answer?,
         };
     let changes: Vec<_> = plan.changes.iter().map(backup::shown).collect();

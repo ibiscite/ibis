@@ -235,15 +235,11 @@ public sealed partial class SettingsWindow : Window
                         if (Rows.Saved is not { } saved)
                             return;
                         var look = saved.Preferences;
-                        var result = new PickerResult(saved.AppearanceSample, showType: look.ShowItemType);
+                        var result = new PickerResult(saved.AppearanceSample) { ShowItemType = look.ShowItemType };
                         double scale = PickerWindow.ScaleFor(look.TextSize);
                         sample.Header = new TextBlock { Text = result.Row.Title, FontSize = DesignTokens.RowTitleText * scale, TextWrapping = TextWrapping.Wrap };
                         sample.Description = new TextBlock { Text = result.Byline, FontSize = DesignTokens.BylineText * scale, TextWrapping = TextWrapping.Wrap };
-                        if (look.ShowItemType)
-                            sample.HeaderIcon = new FontIcon { Glyph = result.Glyph };
-                        else
-                            sample.ClearValue(CommunityToolkit.WinUI.Controls.SettingsCard.HeaderIconProperty);
-                        sample.MinHeight = look.Density == Density.Compact ? LayoutTokens.PickerCompactRow : LayoutTokens.PickerRow;
+                        sample.MinHeight = PickerWindow.RowHeight(look.Density, scale);
                         AutomationProperties.SetName(sample, $"{result.Row.Title} {result.Byline}");
                     };
                 }
@@ -429,7 +425,7 @@ public sealed partial class SettingsWindow : Window
             Navigation.IsPaneOpen = false;
         hit.Card.StartBringIntoView();
         var control = hit.Focus is { IsEnabled: true } enabled ? enabled : FocusManager.FindFirstFocusableElement(hit.Card) as Control;
-        if (control?.Focus(FocusState.Programmatic) != true && !hit.Card.Focus(FocusState.Programmatic))
+        if (control?.Focus(FocusState.Programmatic) is not true && !hit.Card.Focus(FocusState.Programmatic))
             FocusPage();
     }
 

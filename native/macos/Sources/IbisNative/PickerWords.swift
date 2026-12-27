@@ -37,6 +37,7 @@ enum PickerWord {
     case checkForUpdates
     case choose
     case chosenReferences
+    case citationBack
     case cite
     case cited
     case citedHere
@@ -76,6 +77,7 @@ enum PickerWord {
     case dismissSuggestion
     case done
     case dragFile
+    case editCitationLabel
     case editCopy
     case editCut
     case editMenu
@@ -106,6 +108,7 @@ enum PickerWord {
     case missingShortcut
     case moveEarlier
     case moveLater
+    case nameTaken
     case noEngine
     case noFormats
     case noLibrarySelected
@@ -138,6 +141,7 @@ enum PickerWord {
     case readerPrintedPage
     case readerPrintedTip
     case readerRecentlyCited
+    case readerSelectionRequired
     case readingScreenText
     case recentPickerCitations
     case recentlyAdded
@@ -230,6 +234,7 @@ enum PickerWord {
     case aiAppsWords
     case appTrayHelp
     case appTrayIdea
+    case appTrayOpen
     case appTrayProblem
     case appTraySettings
     case appTrayShortcuts
@@ -354,8 +359,9 @@ enum PickerWord {
     case demoTourProgress
     case demoTourTitle
     case demoWordUnavailable
-    case generalDensityComfortable
-    case generalDensityCompact
+    case generalDensityLarge
+    case generalDensityMedium
+    case generalDensitySmall
     case generalLoginDescription
     case generalLoginLabel
     case generalPasteDescription
@@ -368,6 +374,8 @@ enum PickerWord {
     case generalPlacementBottomRight
     case generalPlacementCentre
     case generalPlacementDescription
+    case generalPlacementSentence
+    case generalPlacementSide
     case generalPlacementTopLeft
     case generalPlacementTopRight
     case generalPlacementWords
@@ -437,6 +445,7 @@ enum PickerWord {
     case pickerNativeSettingsPasteAccessNeeded
     case pickerNativeSettingsPasteReady
     case pickerNativeStartOver
+    case pickerNativeSuggestClipboard
     case pickerNativeTextLarger
     case pickerNativeTextReset
     case pickerNativeTextSmaller
@@ -481,6 +490,9 @@ enum PickerWord {
     case settingsAccentLine
     case settingsAiAccess
     case settingsAiApps
+    case settingsAlwaysAddPage
+    case settingsAlwaysAddPageLine
+    case settingsAlwaysAddPageWords
     case settingsAppDeliveryLine
     case settingsAppFormatsLine
     case settingsAppearanceWords
@@ -788,6 +800,19 @@ enum PickerWord {
     case shortcutsDescription
     case shortcutsUseDefault
     case verifyCommand
+    case welcomeBeforeWriting
+    case welcomeCommands
+    case welcomeEditors
+    case welcomeLanded
+    case welcomeLook
+    case welcomeMoreSources
+    case welcomeNotNow
+    case welcomePracticeLine
+    case welcomePracticeTitle
+    case welcomePress
+    case welcomeRealMac
+    case welcomeSkip
+    case welcomeType
     case previewActualSize
     case previewBack
     case previewChooseFile
@@ -810,6 +835,7 @@ enum PickerWord {
     case previewErrorPassword
     case previewErrorPrint
     case previewErrorScan
+    case previewErrorShareSpace
     case previewErrorSlow
     case previewErrorUnavailable
     case previewFind
@@ -974,6 +1000,7 @@ enum PickerWords {
             .checkForUpdates: "ابحث عن تحديثات…",
             .choose: "اختر مكتبة…",
             .chosenReferences: "المراجع المختارة",
+            .citationBack: "رجوع",
             .cite: "استشهد…",
             .cited: "في الاستشهاد",
             .citedHere: "استُشهد به هنا مؤخرًا",
@@ -1013,6 +1040,7 @@ enum PickerWords {
             .dismissSuggestion: "تجاهل",
             .done: "تم.",
             .dragFile: "اسحب الملف",
+            .editCitationLabel: "Edit citation",
             .editCopy: "نسخ",
             .editCut: "قص",
             .editMenu: "تحرير",
@@ -1043,6 +1071,7 @@ enum PickerWords {
             .missingShortcut: "اختصار Ibis غير متاح.",
             .moveEarlier: "انقل إلى الأمام",
             .moveLater: "انقل إلى الخلف",
+            .nameTaken: "يوجد شيء بهذا الاسم هناك بالفعل. اختر اسمًا أو مكانًا آخر؛ لا يستبدله Ibis أبدًا.",
             .noEngine: "تعذّر على Ibis تشغيل محركه المحلي.",
             .noFormats: "لا تنسيقات مطابقة",
             .noLibrarySelected: "لم تُختر مكتبة",
@@ -1075,6 +1104,7 @@ enum PickerWords {
             .readerPrintedPage: "الصفحة المطبوعة",
             .readerPrintedTip: "أدخل الرقم المطبوع على الصفحة",
             .readerRecentlyCited: "استُشهد به مؤخرًا في",
+            .readerSelectionRequired: "Ibis needs the selected passage. Select it again or clear the selection.",
             .readingScreenText: "تجري القراءة…",
             .recentPickerCitations: "الاستشهادات الأخيرة",
             .recentlyAdded: "أُضيف مؤخرًا",
@@ -1167,6 +1197,7 @@ enum PickerWords {
             .aiAppsWords: "وكلاء ذكاء اصطناعي ربط فصل إزالة إعداد يدوي agents MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT AI apps connect disconnect remove manual setup",
             .appTrayHelp: "المساعدة",
             .appTrayIdea: "اقترح فكرة…",
+            .appTrayOpen: "افتح Ibis",
             .appTrayProblem: "أبلغ عن مشكلة…",
             .appTraySettings: "الإعدادات…",
             .appTrayShortcuts: "اختصارات لوحة المفاتيح",
@@ -1291,8 +1322,9 @@ enum PickerWords {
             .demoTourProgress: "اكتمل \u{2068}{IBIS_VALUE}\u{2069} من \u{2068}{IBIS_COUNT}\u{2069}",
             .demoTourTitle: "جولة",
             .demoWordUnavailable: "ثبّت Microsoft Word لفتح المستند التجريبي القابل للتحرير.",
-            .generalDensityComfortable: "مريحة",
-            .generalDensityCompact: "مضغوطة",
+            .generalDensityLarge: "كبيرة",
+            .generalDensityMedium: "متوسطة",
+            .generalDensitySmall: "صغيرة",
             .generalLoginDescription: "يُبقي الاختصار جاهزًا بعد إعادة التشغيل.",
             .generalLoginLabel: "افتح عند تسجيل الدخول",
             .generalPasteDescription: "وإلا فإن Ibis ينسخ وتضغط أنت ⌘V.",
@@ -1304,11 +1336,13 @@ enum PickerWords {
             .generalPlacementBottomLeft: "أسفل اليسار",
             .generalPlacementBottomRight: "أسفل اليمين",
             .generalPlacementCentre: "الوسط",
-            .generalPlacementDescription: "على الشاشة التي تعمل عليها، ما لم تنقل Ibis إلى هناك.",
+            .generalPlacementDescription: "في الوسط عندما لا يُظهر التطبيق لـ Ibis الجملة التي تكتبها.",
+            .generalPlacementSentence: "تحت جملتك",
+            .generalPlacementSide: "الجانب",
             .generalPlacementTopLeft: "أعلى اليسار",
             .generalPlacementTopRight: "أعلى اليمين",
-            .generalPlacementWords: "موضع شاشة عرض زاوية وسط يُفتح position screen display corner center",
-            .generalRowsDescription: "تعرض الصفوف المريحة سطرين لكل مرجع؛ وتعرض الصفوف المضغوطة سطرًا واحدًا، فيتسع المزيد.",
+            .generalPlacementWords: "موضع شاشة عرض زاوية وسط يُفتح position screen display corner center جملة جانب",
+            .generalRowsDescription: "تعرض الصفوف الصغيرة سطرًا واحدًا، والمتوسطة سطرين، وتضيف الكبيرة جملة من البحث.",
             .generalShowCopiedTextDescription: "يعرض إيصال النسخ الاستشهاد الذي نسخه.",
             .generalShowCopiedTextLabel: "اعرض النص المنسوخ",
             .generalShowCopyReceiptDescription: "يؤكد إيصال قصير كل استشهاد ينسخه Ibis.",
@@ -1355,7 +1389,7 @@ enum PickerWords {
             .pickerLibraryRegion: "المكتبة",
             .pickerNativeCopyCitation: "انسخ الاستشهاد",
             .pickerNativeCopyDiagnostics: "انسخ التشخيصات",
-            .pickerNativeDensity: "كثافة الصفوف",
+            .pickerNativeDensity: "حجم الصفوف",
             .pickerNativeEditPage: "عدّل الصفحة أو المحدِّد",
             .pickerNativeLocateFile: "اعثر على الملف…",
             .pickerNativeNoticeDismiss: "تجاهل الإشعار",
@@ -1374,6 +1408,7 @@ enum PickerWords {
             .pickerNativeSettingsPasteAccessNeeded: "غير مسموح · ينسخ Ibis بدلًا من ذلك",
             .pickerNativeSettingsPasteReady: "مسموح",
             .pickerNativeStartOver: "ابدأ من جديد",
+            .pickerNativeSuggestClipboard: "البحث عن مرجع من الحافظة",
             .pickerNativeTextLarger: "نص أكبر",
             .pickerNativeTextReset: "حجم النص الافتراضي",
             .pickerNativeTextSmaller: "نص أصغر",
@@ -1418,6 +1453,9 @@ enum PickerWords {
             .settingsAccentLine: "اختر لون التمييز في المنتقي.",
             .settingsAiAccess: "وصول الذكاء الاصطناعي",
             .settingsAiApps: "تطبيقات الذكاء الاصطناعي",
+            .settingsAlwaysAddPage: "عرض «إضافة صفحة» دائمًا",
+            .settingsAlwaysAddPageLine: "عند إيقافه، يظهر فقط حين يُرجَّح أن تلزم الصفحة، كما في النص المقتبس.",
+            .settingsAlwaysAddPageWords: "رقم الصفحة موضع اقتباس page number",
             .settingsAppDeliveryLine: "اختر ما يفعله Enter في كل تطبيق.",
             .settingsAppFormatsLine: "أدِر التنسيقات التي تذكّرتها لتطبيقات ومواقع بعينها.",
             .settingsAppearanceWords: "الوضع الداكن الفاتح السمة النظام dark light theme system",
@@ -1455,7 +1493,7 @@ enum PickerWords {
             .settingsDefaultFormatLine: "اضبط النمط المعتاد للاستشهادات وقوائم المراجع في المستندات.",
             .settingsDefaultKeyFormat: "تنسيق مفتاح الاستشهاد الافتراضي",
             .settingsDefaultKeyFormatLine: "حدّد الطريقة المعتادة لإدراج مفاتيح الاستشهاد في LaTeX وMarkdown ومحررات النصوص الأخرى.",
-            .settingsDensityWords: "الصفوف التباعد مضغوط مريح القائمة الحجم rows spacing compact density",
+            .settingsDensityWords: "الصفوف صغيرة متوسطة كبيرة الحجم التباعد القائمة rows size spacing compact",
             .settingsDetailRefresh: "حدّث",
             .settingsDiagnostics: "التشخيص",
             .settingsDiagnosticsLine: "انسخ تقريرًا دون اتصال عن مشكلة تريد مشاركتها.",
@@ -1479,7 +1517,7 @@ enum PickerWords {
             .settingsInstallCliButton: "ثبّت…",
             .settingsInstallCliLine: "اختر مجلدًا في PATH للأمر ibis.",
             .settingsItemType: "اعرض نوع العنصر",
-            .settingsItemTypeLine: "اعرض أيقونة لنوع كل مرجع بجانب عنوانه.",
+            .settingsItemTypeLine: "اعرض في كل صف ما إذا كان المرجع مقالة أو كتابًا أو شيئًا آخر.",
             .settingsItemTypeWords: "أيقونة كتاب مقال نوع حقول الصف icon book article type",
             .settingsKeptBib: "الاحتفاظ بملف \u{200e}.bib لمكتباتك",
             .settingsKeptBibLine: "ملف \u{200e}.bib واحد تقرؤه محررات Zettlr وTypst وLaTeX، ويُعاد إنشاؤه عند تغيّر مكتباتك.",
@@ -1568,7 +1606,7 @@ enum PickerWords {
             .settingsProjects: "المشاريع",
             .settingsProjectsLine: "اختر تنسيق استشهاد وقائمة مراجع اختيارية لكل مشروع.",
             .settingsRecentCitations: "سجل الاستشهادات",
-            .settingsRecentCitationsLine: "تذكّر المراجع المستشهد بها مؤخرًا على هذا الحاسوب.",
+            .settingsRecentCitationsLine: "تذكّر ما استشهدت به مؤخرًا، مع أرقام صفحاته، على هذا الحاسوب.",
             .settingsReload: "أعد التحميل",
             .settingsRememberSearch: "تذكّر آخر بحث",
             .settingsRememberSearchLine: "أعد استخدام آخر بحث أثناء تشغيل Ibis.",
@@ -1725,6 +1763,19 @@ enum PickerWords {
             .shortcutsDescription: "انقر الاختصار، ثم اكتب اختصارًا جديدًا. يلغي Esc.",
             .shortcutsUseDefault: "استخدم الافتراضي",
             .verifyCommand: "تحقّق من الاستشهادات",
+            .welcomeBeforeWriting: "Before you write",
+            .welcomeCommands: "Find any command",
+            .welcomeEditors: "Word, LibreOffice and Obsidian",
+            .welcomeLanded: "That's all it takes",
+            .welcomeLook: "Look at the paper first",
+            .welcomeMoreSources: "More Sources",
+            .welcomeNotNow: "Not Now",
+            .welcomePracticeLine: "Practice here with a few famous papers. Your documents stay untouched.",
+            .welcomePracticeTitle: "Make your first citation",
+            .welcomePress: "Press",
+            .welcomeRealMac: "In your document, press your shortcut or open Ibis from the menu bar.",
+            .welcomeSkip: "Skip",
+            .welcomeType: "Type",
             .previewActualSize: "الحجم الفعلي",
             .previewBack: "رجوع",
             .previewChooseFile: "اختر ملف PDF…",
@@ -1747,6 +1798,7 @@ enum PickerWords {
             .previewErrorPassword: "ملف PDF هذا محمي بكلمة سر",
             .previewErrorPrint: "تعذّرت طباعة ملف PDF هذا",
             .previewErrorScan: "تعذّر التعرّف على النص في هذه الصفحة",
+            .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "استغرق فتح ملف PDF هذا وقتًا طويلًا جدًا",
             .previewErrorUnavailable: "تعذّر على Ibis فتح ملف PDF هذا",
             .previewFind: "بحث",
@@ -1847,6 +1899,7 @@ enum PickerWords {
             .checkForUpdates: "Check for Updates…",
             .choose: "Choose Library…",
             .chosenReferences: "Chosen references",
+            .citationBack: "Back",
             .cite: "Cite…",
             .cited: "In citation",
             .citedHere: "Cited here recently",
@@ -1886,6 +1939,7 @@ enum PickerWords {
             .dismissSuggestion: "Dismiss",
             .done: "Done.",
             .dragFile: "Drag File",
+            .editCitationLabel: "Edit citation",
             .editCopy: "Copy",
             .editCut: "Cut",
             .editMenu: "Edit",
@@ -1916,6 +1970,7 @@ enum PickerWords {
             .missingShortcut: "The Ibis shortcut is unavailable.",
             .moveEarlier: "Move Earlier",
             .moveLater: "Move Later",
+            .nameTaken: "Something is already there with that name. Choose another name or place; Ibis never replaces it.",
             .noEngine: "Ibis couldn’t start its local engine.",
             .noFormats: "No matching formats",
             .noLibrarySelected: "No library chosen",
@@ -1948,6 +2003,7 @@ enum PickerWords {
             .readerPrintedPage: "Printed page",
             .readerPrintedTip: "Enter the number printed on the page",
             .readerRecentlyCited: "Recently cited in",
+            .readerSelectionRequired: "Ibis needs the selected passage. Select it again or clear the selection.",
             .readingScreenText: "Reading…",
             .recentPickerCitations: "Recent Citations",
             .recentlyAdded: "Recently added",
@@ -2004,7 +2060,7 @@ enum PickerWords {
             .startupDisabledByUser: "Ibis is turned off in Windows. Turn it on in Settings › Apps › Startup.",
             .startupEnabledByPolicy: "Windows policy keeps Ibis on at sign-in.",
             .startupReadFailed: "Ibis couldn’t read the Windows startup setting.",
-            .suggestClipboard: "Find a reference from the clipboard",
+            .suggestClipboard: "Find Reference from Clipboard",
             .timedOut: "Ibis didn’t answer in time.",
             .token: "Citation: \u{2068}{IBIS_VALUE}\u{2069}",
             .tryAgain: "Try Again",
@@ -2040,6 +2096,7 @@ enum PickerWords {
             .aiAppsWords: "agents MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT AI apps connect disconnect remove manual setup",
             .appTrayHelp: "Help",
             .appTrayIdea: "Suggest an Idea…",
+            .appTrayOpen: "Open Ibis",
             .appTrayProblem: "Report a Problem…",
             .appTraySettings: "Settings…",
             .appTrayShortcuts: "Keyboard Shortcuts",
@@ -2164,8 +2221,9 @@ enum PickerWords {
             .demoTourProgress: "\u{2068}{IBIS_VALUE}\u{2069} of \u{2068}{IBIS_COUNT}\u{2069} done",
             .demoTourTitle: "Tour",
             .demoWordUnavailable: "Install Microsoft Word to open the editable demo document.",
-            .generalDensityComfortable: "Comfortable",
-            .generalDensityCompact: "Compact",
+            .generalDensityLarge: "Large",
+            .generalDensityMedium: "Medium",
+            .generalDensitySmall: "Small",
             .generalLoginDescription: "Keeps the shortcut ready after a restart.",
             .generalLoginLabel: "Open at login",
             .generalPasteDescription: "Otherwise Ibis copies and you press ⌘V.",
@@ -2176,12 +2234,14 @@ enum PickerWords {
             .generalPlacement: "Where Ibis opens",
             .generalPlacementBottomLeft: "Bottom Left",
             .generalPlacementBottomRight: "Bottom Right",
-            .generalPlacementCentre: "Center",
-            .generalPlacementDescription: "On the display you’re working on, unless you’ve moved Ibis there.",
+            .generalPlacementCentre: "Middle",
+            .generalPlacementDescription: "In the middle where an app doesn’t show Ibis which sentence you’re writing.",
+            .generalPlacementSentence: "Under Your Sentence",
+            .generalPlacementSide: "Side",
             .generalPlacementTopLeft: "Top Left",
             .generalPlacementTopRight: "Top Right",
-            .generalPlacementWords: "position screen display corner centre center opens",
-            .generalRowsDescription: "Comfortable rows show two lines for each reference; compact rows show one, so more fit.",
+            .generalPlacementWords: "position screen display corner side sentence cursor centre center middle opens",
+            .generalRowsDescription: "Small rows show one line, medium rows two, and large rows add a sentence from the paper.",
             .generalShowCopiedTextDescription: "The copy receipt shows the citation it copied.",
             .generalShowCopiedTextLabel: "Show copied text",
             .generalShowCopyReceiptDescription: "A short receipt confirms each citation Ibis copies.",
@@ -2228,7 +2288,7 @@ enum PickerWords {
             .pickerLibraryRegion: "Library",
             .pickerNativeCopyCitation: "Copy Citation",
             .pickerNativeCopyDiagnostics: "Copy Diagnostics",
-            .pickerNativeDensity: "Row density",
+            .pickerNativeDensity: "Row size",
             .pickerNativeEditPage: "Edit Page or Locator",
             .pickerNativeLocateFile: "Find File…",
             .pickerNativeNoticeDismiss: "Dismiss Notice",
@@ -2247,6 +2307,7 @@ enum PickerWords {
             .pickerNativeSettingsPasteAccessNeeded: "Not allowed · Ibis copies instead",
             .pickerNativeSettingsPasteReady: "Allowed",
             .pickerNativeStartOver: "Start Over",
+            .pickerNativeSuggestClipboard: "Find Reference from Clipboard",
             .pickerNativeTextLarger: "Larger Text",
             .pickerNativeTextReset: "Default Text Size",
             .pickerNativeTextSmaller: "Smaller Text",
@@ -2291,6 +2352,9 @@ enum PickerWords {
             .settingsAccentLine: "Choose the picker’s accent color.",
             .settingsAiAccess: "AI access",
             .settingsAiApps: "AI Apps",
+            .settingsAlwaysAddPage: "Always offer “add page”",
+            .settingsAlwaysAddPageLine: "When off, it shows only where a page is likely wanted, such as a quotation.",
+            .settingsAlwaysAddPageWords: "page number locator quotation missing",
             .settingsAppDeliveryLine: "Choose what Enter does in each app.",
             .settingsAppFormatsLine: "Manage formats you remembered for individual apps and sites.",
             .settingsAppearanceWords: "dark mode light theme system",
@@ -2328,7 +2392,7 @@ enum PickerWords {
             .settingsDefaultFormatLine: "Set the usual style for citations and bibliographies in documents.",
             .settingsDefaultKeyFormat: "Default citation key format",
             .settingsDefaultKeyFormatLine: "Set the usual way to insert citation keys in LaTeX, Markdown, and other text editors.",
-            .settingsDensityWords: "rows spacing compact comfortable list size",
+            .settingsDensityWords: "rows small medium large size spacing compact list",
             .settingsDetailRefresh: "Refresh",
             .settingsDiagnostics: "Diagnostics",
             .settingsDiagnosticsLine: "Copy an offline report for a problem you want to share.",
@@ -2352,7 +2416,7 @@ enum PickerWords {
             .settingsInstallCliButton: "Install…",
             .settingsInstallCliLine: "Choose a folder on your PATH for the ibis command.",
             .settingsItemType: "Show item type",
-            .settingsItemTypeLine: "Show an icon for each reference’s type beside its title.",
+            .settingsItemTypeLine: "Show in each row whether a reference is an article, a book or something else.",
             .settingsItemTypeWords: "icon book article kind type row fields",
             .settingsKeptBib: "Keep a .bib of Your Libraries",
             .settingsKeptBibLine: "One .bib that Zettlr, Typst and LaTeX editors read, rewritten as your libraries change.",
@@ -2441,7 +2505,7 @@ enum PickerWords {
             .settingsProjects: "Projects",
             .settingsProjectsLine: "Choose a citation format and an optional bibliography for each project.",
             .settingsRecentCitations: "Citation history",
-            .settingsRecentCitationsLine: "Remember recently cited references on this computer.",
+            .settingsRecentCitationsLine: "Remember what you cited recently, with its pages, on this computer.",
             .settingsReload: "Reload",
             .settingsRememberSearch: "Remember last search",
             .settingsRememberSearchLine: "Reuse the last search while Ibis is running.",
@@ -2598,6 +2662,19 @@ enum PickerWords {
             .shortcutsDescription: "Click the shortcut, then type a new one. Esc cancels.",
             .shortcutsUseDefault: "Use Default",
             .verifyCommand: "Check Citations",
+            .welcomeBeforeWriting: "Before you write",
+            .welcomeCommands: "Find any command",
+            .welcomeEditors: "Word, LibreOffice and Obsidian",
+            .welcomeLanded: "That's all it takes",
+            .welcomeLook: "Look at the paper first",
+            .welcomeMoreSources: "More Sources",
+            .welcomeNotNow: "Not Now",
+            .welcomePracticeLine: "Practice here with a few famous papers. Your documents stay untouched.",
+            .welcomePracticeTitle: "Make your first citation",
+            .welcomePress: "Press",
+            .welcomeRealMac: "In your document, press your shortcut or open Ibis from the menu bar.",
+            .welcomeSkip: "Skip",
+            .welcomeType: "Type",
             .previewActualSize: "Actual Size",
             .previewBack: "Back",
             .previewChooseFile: "Choose PDF…",
@@ -2620,6 +2697,7 @@ enum PickerWords {
             .previewErrorPassword: "This PDF is password-protected",
             .previewErrorPrint: "Couldn’t print this PDF",
             .previewErrorScan: "Couldn’t recognize text on this page",
+            .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "This PDF took too long to open",
             .previewErrorUnavailable: "Ibis couldn’t open this PDF",
             .previewFind: "Find",
@@ -2720,6 +2798,7 @@ enum PickerWords {
             .checkForUpdates: "Buscar actualizaciones…",
             .choose: "Elegir biblioteca…",
             .chosenReferences: "Referencias elegidas",
+            .citationBack: "Atrás",
             .cite: "Citar…",
             .cited: "En la cita",
             .citedHere: "Citadas aquí recientemente",
@@ -2759,6 +2838,7 @@ enum PickerWords {
             .dismissSuggestion: "Cerrar",
             .done: "Listo.",
             .dragFile: "Arrastrar archivo",
+            .editCitationLabel: "Edit citation",
             .editCopy: "Copiar",
             .editCut: "Cortar",
             .editMenu: "Edición",
@@ -2789,6 +2869,7 @@ enum PickerWords {
             .missingShortcut: "El atajo de Ibis no está disponible.",
             .moveEarlier: "Mover a una posición anterior",
             .moveLater: "Mover a una posición posterior",
+            .nameTaken: "Ya hay algo con ese nombre. Elige otro nombre o lugar. Ibis nunca lo reemplaza.",
             .noEngine: "Ibis no pudo arrancar su motor local.",
             .noFormats: "No hay formatos coincidentes",
             .noLibrarySelected: "Ninguna biblioteca elegida",
@@ -2821,6 +2902,7 @@ enum PickerWords {
             .readerPrintedPage: "Número de página impreso",
             .readerPrintedTip: "Introduce el número impreso en la página",
             .readerRecentlyCited: "Citado recientemente en",
+            .readerSelectionRequired: "Ibis needs the selected passage. Select it again or clear the selection.",
             .readingScreenText: "Leyendo el texto de la pantalla…",
             .recentPickerCitations: "Citas recientes",
             .recentlyAdded: "Añadidas recientemente",
@@ -2913,6 +2995,7 @@ enum PickerWords {
             .aiAppsWords: "agentes MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT apps IA conectar desconectar quitar configuración manual",
             .appTrayHelp: "Ayuda",
             .appTrayIdea: "Sugerir una idea…",
+            .appTrayOpen: "Abrir Ibis",
             .appTrayProblem: "Informar de un problema…",
             .appTraySettings: "Ajustes…",
             .appTrayShortcuts: "Atajos de teclado",
@@ -3037,8 +3120,9 @@ enum PickerWords {
             .demoTourProgress: "\u{2068}{IBIS_VALUE}\u{2069} de \u{2068}{IBIS_COUNT}\u{2069} completados",
             .demoTourTitle: "Recorrido",
             .demoWordUnavailable: "Instala Microsoft Word para abrir el documento de demostración editable.",
-            .generalDensityComfortable: "Cómodo",
-            .generalDensityCompact: "Compacto",
+            .generalDensityLarge: "Grande",
+            .generalDensityMedium: "Mediano",
+            .generalDensitySmall: "Pequeño",
             .generalLoginDescription: "Mantiene el atajo listo después de reiniciar.",
             .generalLoginLabel: "Abrir al iniciar sesión",
             .generalPasteDescription: "Si está desactivado, Ibis copia la cita y tú pulsas ⌘V.",
@@ -3049,12 +3133,14 @@ enum PickerWords {
             .generalPlacement: "Dónde se abre Ibis",
             .generalPlacementBottomLeft: "Abajo a la izquierda",
             .generalPlacementBottomRight: "Abajo a la derecha",
-            .generalPlacementCentre: "Centro",
-            .generalPlacementDescription: "En la pantalla que uses, salvo que hayas movido Ibis a otra.",
+            .generalPlacementCentre: "En el centro",
+            .generalPlacementDescription: "En el centro si la app no muestra a Ibis qué frase estás escribiendo.",
+            .generalPlacementSentence: "Debajo de tu frase",
+            .generalPlacementSide: "Al lado",
             .generalPlacementTopLeft: "Arriba a la izquierda",
             .generalPlacementTopRight: "Arriba a la derecha",
-            .generalPlacementWords: "posición pantalla ventana esquina centro abrir",
-            .generalRowsDescription: "La vista cómoda muestra dos líneas por referencia. La vista compacta muestra una sola línea para que quepan más referencias.",
+            .generalPlacementWords: "posición pantalla ventana esquina centro abrir frase lado",
+            .generalRowsDescription: "Las filas pequeñas muestran una línea, las medianas dos y las grandes añaden una frase.",
             .generalShowCopiedTextDescription: "El aviso de copia muestra la cita copiada.",
             .generalShowCopiedTextLabel: "Mostrar texto copiado",
             .generalShowCopyReceiptDescription: "Un aviso breve confirma que Ibis ha copiado la cita.",
@@ -3101,7 +3187,7 @@ enum PickerWords {
             .pickerLibraryRegion: "Biblioteca",
             .pickerNativeCopyCitation: "Copiar cita",
             .pickerNativeCopyDiagnostics: "Copiar diagnóstico",
-            .pickerNativeDensity: "Densidad de las filas",
+            .pickerNativeDensity: "Tamaño de las filas",
             .pickerNativeEditPage: "Editar página o localizador",
             .pickerNativeLocateFile: "Buscar archivo…",
             .pickerNativeNoticeDismiss: "Descartar aviso",
@@ -3120,6 +3206,7 @@ enum PickerWords {
             .pickerNativeSettingsPasteAccessNeeded: "Sin permiso · Ibis copia la cita",
             .pickerNativeSettingsPasteReady: "Permitido",
             .pickerNativeStartOver: "Empezar de nuevo",
+            .pickerNativeSuggestClipboard: "Buscar una referencia en el portapapeles",
             .pickerNativeTextLarger: "Texto más grande",
             .pickerNativeTextReset: "Tamaño de texto por omisión",
             .pickerNativeTextSmaller: "Texto más pequeño",
@@ -3164,6 +3251,9 @@ enum PickerWords {
             .settingsAccentLine: "Elige el color de resaltado del selector.",
             .settingsAiAccess: "Acceso de la IA",
             .settingsAiApps: "Apps de IA",
+            .settingsAlwaysAddPage: "Ofrecer siempre «añadir página»",
+            .settingsAlwaysAddPageLine: "Si está desactivado, aparece solo cuando probablemente haga falta, como en una cita textual.",
+            .settingsAlwaysAddPageWords: "número de página localizador cita textual falta",
             .settingsAppDeliveryLine: "Elige qué hace la tecla Intro en cada app.",
             .settingsAppFormatsLine: "Gestiona los formatos que has guardado para cada app o sitio web.",
             .settingsAppearanceWords: "aspecto tema sistema claro oscuro modo",
@@ -3201,7 +3291,7 @@ enum PickerWords {
             .settingsDefaultFormatLine: "Establece el estilo habitual para citas y bibliografías en documentos.",
             .settingsDefaultKeyFormat: "Formato predeterminado de clave de cita",
             .settingsDefaultKeyFormatLine: "Elige cómo insertar las claves de cita en LaTeX, Markdown y otros editores de texto.",
-            .settingsDensityWords: "espacio entre filas tamaño de lista compacto y cómodo",
+            .settingsDensityWords: "filas pequeño mediano grande tamaño espacio compacto lista",
             .settingsDetailRefresh: "Actualizar",
             .settingsDiagnostics: "Diagnóstico",
             .settingsDiagnosticsLine: "Copia un informe generado sin conexión para compartir los detalles de un problema.",
@@ -3225,7 +3315,7 @@ enum PickerWords {
             .settingsInstallCliButton: "Instalar…",
             .settingsInstallCliLine: "Elige una carpeta de tu PATH para el comando ibis.",
             .settingsItemType: "Mostrar tipo de elemento",
-            .settingsItemTypeLine: "Muestra un icono junto al título para identificar el tipo de referencia.",
+            .settingsItemTypeLine: "Muestra en cada fila si la referencia es un artículo, un libro u otra cosa.",
             .settingsItemTypeWords: "icono libro artículo tipo fila campos",
             .settingsKeptBib: "Mantener un .bib de tus bibliotecas",
             .settingsKeptBibLine: "Un único .bib para Zettlr, Typst y editores de LaTeX que se actualiza al cambiar tus bibliotecas.",
@@ -3314,7 +3404,7 @@ enum PickerWords {
             .settingsProjects: "Proyectos",
             .settingsProjectsLine: "Elige un formato de cita y una bibliografía opcional para cada proyecto.",
             .settingsRecentCitations: "Historial de citas",
-            .settingsRecentCitationsLine: "Guarda un historial de las referencias citadas recientemente en este equipo.",
+            .settingsRecentCitationsLine: "Recuerda en este equipo lo que citaste hace poco, con sus páginas.",
             .settingsReload: "Volver a cargar",
             .settingsRememberSearch: "Recordar la última búsqueda",
             .settingsRememberSearchLine: "Recupera la última búsqueda mientras Ibis siga abierto.",
@@ -3471,6 +3561,19 @@ enum PickerWords {
             .shortcutsDescription: "Haz clic en el atajo y pulsa la nueva combinación. Pulsa Esc para cancelar.",
             .shortcutsUseDefault: "Usar valor por omisión",
             .verifyCommand: "Comprobar citas",
+            .welcomeBeforeWriting: "Before you write",
+            .welcomeCommands: "Find any command",
+            .welcomeEditors: "Word, LibreOffice and Obsidian",
+            .welcomeLanded: "That's all it takes",
+            .welcomeLook: "Look at the paper first",
+            .welcomeMoreSources: "More Sources",
+            .welcomeNotNow: "Not Now",
+            .welcomePracticeLine: "Practice here with a few famous papers. Your documents stay untouched.",
+            .welcomePracticeTitle: "Make your first citation",
+            .welcomePress: "Press",
+            .welcomeRealMac: "In your document, press your shortcut or open Ibis from the menu bar.",
+            .welcomeSkip: "Skip",
+            .welcomeType: "Type",
             .previewActualSize: "Tamaño real",
             .previewBack: "Atrás",
             .previewChooseFile: "Elegir PDF…",
@@ -3493,6 +3596,7 @@ enum PickerWords {
             .previewErrorPassword: "Este PDF está protegido con contraseña",
             .previewErrorPrint: "No se pudo imprimir este PDF",
             .previewErrorScan: "No se pudo reconocer el texto de esta página",
+            .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "Este PDF tardó demasiado en abrirse",
             .previewErrorUnavailable: "Ibis no pudo abrir este PDF",
             .previewFind: "Buscar",
@@ -3593,6 +3697,7 @@ enum PickerWords {
             .checkForUpdates: "アップデートを確認…",
             .choose: "ライブラリを選択…",
             .chosenReferences: "選択した参考文献",
+            .citationBack: "戻る",
             .cite: "引用…",
             .cited: "引用に追加済み",
             .citedHere: "最近引用した参考文献",
@@ -3632,6 +3737,7 @@ enum PickerWords {
             .dismissSuggestion: "閉じる",
             .done: "完了しました。",
             .dragFile: "ファイルをドラッグ",
+            .editCitationLabel: "Edit citation",
             .editCopy: "コピー",
             .editCut: "カット",
             .editMenu: "編集",
@@ -3662,6 +3768,7 @@ enum PickerWords {
             .missingShortcut: "Ibisのショートカットを利用できません。",
             .moveEarlier: "前に移動",
             .moveLater: "後ろに移動",
+            .nameTaken: "同じ名前の項目がすでにあります。Ibisは既存の項目を置き換えません。別の名前または場所を選択してください。",
             .noEngine: "このコンピュータのIbisエンジンを起動できませんでした。",
             .noFormats: "該当する形式はありません。",
             .noLibrarySelected: "ライブラリが選択されていません",
@@ -3694,6 +3801,7 @@ enum PickerWords {
             .readerPrintedPage: "印刷ページ番号",
             .readerPrintedTip: "ページに印刷されている番号を入力",
             .readerRecentlyCited: "最近の引用先",
+            .readerSelectionRequired: "Ibis needs the selected passage. Select it again or clear the selection.",
             .readingScreenText: "読み取り中…",
             .recentPickerCitations: "最近の引用",
             .recentlyAdded: "最近追加した参考文献",
@@ -3786,6 +3894,7 @@ enum PickerWords {
             .aiAppsWords: "エージェント MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT AIアプリ 接続 切断 削除 手動設定",
             .appTrayHelp: "ヘルプ",
             .appTrayIdea: "アイデアを提案…",
+            .appTrayOpen: "Ibisを開く",
             .appTrayProblem: "問題を報告…",
             .appTraySettings: "設定…",
             .appTrayShortcuts: "キーボードショートカット",
@@ -3910,8 +4019,9 @@ enum PickerWords {
             .demoTourProgress: "\u{2068}{IBIS_COUNT}\u{2069} 件中 \u{2068}{IBIS_VALUE}\u{2069} 件完了",
             .demoTourTitle: "ツアー",
             .demoWordUnavailable: "編集可能なデモ文書を開くにはMicrosoft Wordをインストールしてください。",
-            .generalDensityComfortable: "ゆったり",
-            .generalDensityCompact: "コンパクト",
+            .generalDensityLarge: "大",
+            .generalDensityMedium: "中",
+            .generalDensitySmall: "小",
             .generalLoginDescription: "再起動後もショートカットですぐにIbisを開けます。",
             .generalLoginLabel: "ログイン時に開く",
             .generalPasteDescription: "オフの場合はIbisがコピーします。⌘V でペーストしてください。",
@@ -3923,11 +4033,13 @@ enum PickerWords {
             .generalPlacementBottomLeft: "左下",
             .generalPlacementBottomRight: "右下",
             .generalPlacementCentre: "中央",
-            .generalPlacementDescription: "作業中のディスプレイにIbisが開きます。そのディスプレイでIbisを移動したことがある場合は、前回の位置に開きます。",
+            .generalPlacementDescription: "書いている文をアプリがIbisに示さない場合は、中央に開きます。",
+            .generalPlacementSentence: "書いている文の下",
+            .generalPlacementSide: "横",
             .generalPlacementTopLeft: "左上",
             .generalPlacementTopRight: "右上",
-            .generalPlacementWords: "位置 画面 ディスプレイ 角 中央 起動",
-            .generalRowsDescription: "「ゆったり」では参考文献1件を2行で表示します。「コンパクト」では1行で表示するため、一度に多くの結果が表示されます。",
+            .generalPlacementWords: "位置 画面 ディスプレイ 角 中央 起動 文 横",
+            .generalRowsDescription: "「小」は1行、「中」は2行で表示し、「大」は論文の一文を加えます。",
             .generalShowCopiedTextDescription: "コピーの確認メッセージに、コピーした引用を表示します。",
             .generalShowCopiedTextLabel: "コピーしたテキストを表示",
             .generalShowCopyReceiptDescription: "引用をコピーするたびに、短い確認メッセージを表示します。",
@@ -3974,7 +4086,7 @@ enum PickerWords {
             .pickerLibraryRegion: "ライブラリ",
             .pickerNativeCopyCitation: "引用をコピー",
             .pickerNativeCopyDiagnostics: "診断情報をコピー",
-            .pickerNativeDensity: "行の間隔",
+            .pickerNativeDensity: "行の大きさ",
             .pickerNativeEditPage: "ページや引用箇所を編集",
             .pickerNativeLocateFile: "ファイルを探す…",
             .pickerNativeNoticeDismiss: "通知を閉じる",
@@ -3993,6 +4105,7 @@ enum PickerWords {
             .pickerNativeSettingsPasteAccessNeeded: "未許可 · Ibisはコピーします",
             .pickerNativeSettingsPasteReady: "許可済み",
             .pickerNativeStartOver: "最初からやり直す",
+            .pickerNativeSuggestClipboard: "クリップボードから文献を探す",
             .pickerNativeTextLarger: "文字を大きくする",
             .pickerNativeTextReset: "デフォルトの文字サイズ",
             .pickerNativeTextSmaller: "文字を小さくする",
@@ -4037,6 +4150,9 @@ enum PickerWords {
             .settingsAccentLine: "ピッカーのアクセントカラーを選択します。",
             .settingsAiAccess: "AI のアクセス",
             .settingsAiApps: "AIアプリ",
+            .settingsAlwaysAddPage: "「ページを追加」を常に表示",
+            .settingsAlwaysAddPageLine: "オフのときは、原文の引用など、ページが必要そうなときだけ表示します。",
+            .settingsAlwaysAddPageWords: "ページ番号 引用箇所 原文 page",
             .settingsAppDeliveryLine: "Enterキーを押したときの動作をアプリごとに設定します。",
             .settingsAppFormatsLine: "アプリやサイトごとに記憶した形式を管理します。",
             .settingsAppearanceWords: "ダークモード ライト テーマ システム",
@@ -4074,7 +4190,7 @@ enum PickerWords {
             .settingsDefaultFormatLine: "書類の引用と文献リストに使う通常のスタイルを設定します。",
             .settingsDefaultKeyFormat: "デフォルトの引用キー形式",
             .settingsDefaultKeyFormatLine: "LaTeX、Markdownなどのテキストエディタで引用キーを挿入する標準の方法を設定します。",
-            .settingsDensityWords: "行 間隔 コンパクト ゆったり リスト サイズ",
+            .settingsDensityWords: "行 小 中 大 大きさ サイズ 間隔 コンパクト リスト",
             .settingsDetailRefresh: "更新",
             .settingsDiagnostics: "診断情報",
             .settingsDiagnosticsLine: "問題を報告する際に共有できる診断レポートをオフラインで作成し、コピーします。",
@@ -4098,7 +4214,7 @@ enum PickerWords {
             .settingsInstallCliButton: "インストール…",
             .settingsInstallCliLine: "ibis コマンドのインストール先として、PATHに含まれるフォルダを選択してください。",
             .settingsItemType: "文献の種類を表示",
-            .settingsItemTypeLine: "タイトルの横に参考文献の種類を示すアイコンを表示します。",
+            .settingsItemTypeLine: "各行に、参考文献が論文、書籍、その他のどれであるかを表示します。",
             .settingsItemTypeWords: "アイコン 書籍 論文 種類 行 フィールド",
             .settingsKeptBib: "ライブラリの.bibを維持",
             .settingsKeptBibLine: "ライブラリの変更に合わせて、Zettlr、Typst、LaTeXエディタで読める1つの.bibファイルを更新します。",
@@ -4187,7 +4303,7 @@ enum PickerWords {
             .settingsProjects: "プロジェクト",
             .settingsProjectsLine: "プロジェクトごとに引用形式を選び、必要に応じて文献リストも指定します。",
             .settingsRecentCitations: "引用履歴",
-            .settingsRecentCitationsLine: "このコンピュータで最近引用した参考文献を記録します。",
+            .settingsRecentCitationsLine: "最近の引用をページ番号とともにこのコンピュータに記録します。",
             .settingsReload: "再読み込み",
             .settingsRememberSearch: "前回の検索を記憶",
             .settingsRememberSearchLine: "Ibisを終了するまで、最後に使った検索語を再利用します。",
@@ -4344,6 +4460,19 @@ enum PickerWords {
             .shortcutsDescription: "ショートカットをクリックして、新しいキーを入力します。Escキーでキャンセルできます。",
             .shortcutsUseDefault: "デフォルトを使用",
             .verifyCommand: "引用を確認",
+            .welcomeBeforeWriting: "Before you write",
+            .welcomeCommands: "Find any command",
+            .welcomeEditors: "Word, LibreOffice and Obsidian",
+            .welcomeLanded: "That's all it takes",
+            .welcomeLook: "Look at the paper first",
+            .welcomeMoreSources: "More Sources",
+            .welcomeNotNow: "Not Now",
+            .welcomePracticeLine: "Practice here with a few famous papers. Your documents stay untouched.",
+            .welcomePracticeTitle: "Make your first citation",
+            .welcomePress: "Press",
+            .welcomeRealMac: "In your document, press your shortcut or open Ibis from the menu bar.",
+            .welcomeSkip: "Skip",
+            .welcomeType: "Type",
             .previewActualSize: "実際のサイズ",
             .previewBack: "戻る",
             .previewChooseFile: "PDFを選択…",
@@ -4366,6 +4495,7 @@ enum PickerWords {
             .previewErrorPassword: "このPDFはパスワードで保護されています",
             .previewErrorPrint: "このPDFをプリントできませんでした",
             .previewErrorScan: "このページのテキストを認識できませんでした",
+            .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "このPDFを開くのに時間がかかりすぎました",
             .previewErrorUnavailable: "IbisでこのPDFを開けませんでした",
             .previewFind: "検索",
@@ -4466,6 +4596,7 @@ enum PickerWords {
             .checkForUpdates: "检查更新…",
             .choose: "选择文献库…",
             .chosenReferences: "已选参考文献",
+            .citationBack: "返回",
             .cite: "引用…",
             .cited: "在引用中",
             .citedHere: "最近在此引用",
@@ -4505,6 +4636,7 @@ enum PickerWords {
             .dismissSuggestion: "关闭",
             .done: "完成。",
             .dragFile: "拖移文件",
+            .editCitationLabel: "Edit citation",
             .editCopy: "拷贝",
             .editCut: "剪切",
             .editMenu: "编辑",
@@ -4535,6 +4667,7 @@ enum PickerWords {
             .missingShortcut: "Ibis 快捷键不可用。",
             .moveEarlier: "前移",
             .moveLater: "后移",
+            .nameTaken: "该位置已有同名项目。请选择其他名称或位置；Ibis 绝不会替换它。",
             .noEngine: "Ibis 无法启动其本地引擎。",
             .noFormats: "没有匹配的格式",
             .noLibrarySelected: "尚未选择文献库",
@@ -4567,6 +4700,7 @@ enum PickerWords {
             .readerPrintedPage: "印刷页码",
             .readerPrintedTip: "输入页面上印的页码",
             .readerRecentlyCited: "最近引用于",
+            .readerSelectionRequired: "Ibis needs the selected passage. Select it again or clear the selection.",
             .readingScreenText: "正在读取…",
             .recentPickerCitations: "最近的引用",
             .recentlyAdded: "最近添加",
@@ -4659,6 +4793,7 @@ enum PickerWords {
             .aiAppsWords: "代理 连接 断开 移除 手动设置 agents MCP Claude Codex Cursor VS Code Copilot Gemini Antigravity Devin Windsurf LM Studio Zed Cline ChatGPT AI apps connect disconnect remove manual setup",
             .appTrayHelp: "帮助",
             .appTrayIdea: "提出建议…",
+            .appTrayOpen: "打开 Ibis",
             .appTrayProblem: "报告问题…",
             .appTraySettings: "设置…",
             .appTrayShortcuts: "键盘快捷键",
@@ -4783,8 +4918,9 @@ enum PickerWords {
             .demoTourProgress: "已完成 \u{2068}{IBIS_VALUE}\u{2069}/\u{2068}{IBIS_COUNT}\u{2069}",
             .demoTourTitle: "导览",
             .demoWordUnavailable: "请安装 Microsoft Word 以打开可编辑的演示文档。",
-            .generalDensityComfortable: "舒适",
-            .generalDensityCompact: "紧凑",
+            .generalDensityLarge: "大",
+            .generalDensityMedium: "中",
+            .generalDensitySmall: "小",
             .generalLoginDescription: "重新启动后，快捷键仍可随时使用。",
             .generalLoginLabel: "登录时打开",
             .generalPasteDescription: "否则 Ibis 会拷贝，由你按 ⌘V。",
@@ -4795,12 +4931,14 @@ enum PickerWords {
             .generalPlacement: "Ibis 的打开位置",
             .generalPlacementBottomLeft: "左下角",
             .generalPlacementBottomRight: "右下角",
-            .generalPlacementCentre: "中央",
-            .generalPlacementDescription: "在你正在使用的显示器上，除非你已将 Ibis 移到那里。",
+            .generalPlacementCentre: "中间",
+            .generalPlacementDescription: "如果应用不向 Ibis 显示你正在写的句子，则在中间打开。",
+            .generalPlacementSentence: "在你的句子下方",
+            .generalPlacementSide: "侧边",
             .generalPlacementTopLeft: "左上角",
             .generalPlacementTopRight: "右上角",
-            .generalPlacementWords: "位置 屏幕 显示器 角落 中央 打开 position screen display corner centre center opens",
-            .generalRowsDescription: "舒适行为每条参考文献显示两行；紧凑行只显示一行，可容纳更多。",
+            .generalPlacementWords: "位置 屏幕 显示器 角落 中央 打开 position screen display corner centre center opens 句子 侧边",
+            .generalRowsDescription: "小行显示一行，中行显示两行，大行再加上论文中的一句话。",
             .generalShowCopiedTextDescription: "拷贝确认会显示所拷贝的引用。",
             .generalShowCopiedTextLabel: "显示拷贝的文本",
             .generalShowCopyReceiptDescription: "每次 Ibis 拷贝引用时显示简短的确认。",
@@ -4847,7 +4985,7 @@ enum PickerWords {
             .pickerLibraryRegion: "文献库",
             .pickerNativeCopyCitation: "拷贝引用",
             .pickerNativeCopyDiagnostics: "拷贝诊断信息",
-            .pickerNativeDensity: "行密度",
+            .pickerNativeDensity: "行大小",
             .pickerNativeEditPage: "编辑页码或定位",
             .pickerNativeLocateFile: "查找文件…",
             .pickerNativeNoticeDismiss: "关闭通知",
@@ -4866,6 +5004,7 @@ enum PickerWords {
             .pickerNativeSettingsPasteAccessNeeded: "未允许 · Ibis 改为拷贝",
             .pickerNativeSettingsPasteReady: "已允许",
             .pickerNativeStartOver: "重新开始",
+            .pickerNativeSuggestClipboard: "从剪贴板查找文献",
             .pickerNativeTextLarger: "放大文字",
             .pickerNativeTextReset: "默认文字大小",
             .pickerNativeTextSmaller: "缩小文字",
@@ -4910,6 +5049,9 @@ enum PickerWords {
             .settingsAccentLine: "选择选取器的强调色。",
             .settingsAiAccess: "AI 访问权限",
             .settingsAiApps: "AI 应用",
+            .settingsAlwaysAddPage: "始终显示“添加页码”",
+            .settingsAlwaysAddPageLine: "关闭后，仅在可能需要页码时显示，例如引用原文。",
+            .settingsAlwaysAddPageWords: "页码 定位 原文 引用 page number",
             .settingsAppDeliveryLine: "选择在每个应用中按 Enter 时的操作。",
             .settingsAppFormatsLine: "管理你为各个应用和网站记住的格式。",
             .settingsAppearanceWords: "深色模式 浅色 主题 系统 dark mode light theme system",
@@ -4947,7 +5089,7 @@ enum PickerWords {
             .settingsDefaultFormatLine: "设置文稿中引用和参考文献的常用样式。",
             .settingsDefaultKeyFormat: "默认引用键格式",
             .settingsDefaultKeyFormatLine: "设置在 LaTeX、Markdown 和其他文本编辑器中插入引用键的常用方式。",
-            .settingsDensityWords: "行 间距 紧凑 舒适 列表 大小 rows spacing compact comfortable list size",
+            .settingsDensityWords: "行 小 中 大 大小 间距 紧凑 列表 rows size spacing compact",
             .settingsDetailRefresh: "刷新",
             .settingsDiagnostics: "诊断",
             .settingsDiagnosticsLine: "拷贝一份离线报告，用于分享你遇到的问题。",
@@ -4971,7 +5113,7 @@ enum PickerWords {
             .settingsInstallCliButton: "安装…",
             .settingsInstallCliLine: "为 ibis 命令选择 PATH 中的一个文件夹。",
             .settingsItemType: "显示条目类型",
-            .settingsItemTypeLine: "在每条参考文献的标题旁显示其类型图标。",
+            .settingsItemTypeLine: "在每一行中显示参考文献是文章、图书还是其他类型。",
             .settingsItemTypeWords: "图标 书籍 文章 类型 行 字段 icon book article kind type row fields",
             .settingsKeptBib: "为文献库维护 .bib 文件",
             .settingsKeptBibLine: "供 Zettlr、Typst 和 LaTeX 编辑器读取的单个 .bib 文件，随文献库更改而更新。",
@@ -5060,7 +5202,7 @@ enum PickerWords {
             .settingsProjects: "项目",
             .settingsProjectsLine: "为每个项目选择引用格式，并可选择参考文献文件。",
             .settingsRecentCitations: "引用历史",
-            .settingsRecentCitationsLine: "在这台电脑上记住最近引用的参考文献。",
+            .settingsRecentCitationsLine: "在这台电脑上记住最近的引文及其页码。",
             .settingsReload: "重新载入",
             .settingsRememberSearch: "记住上次搜索",
             .settingsRememberSearchLine: "在 Ibis 运行期间重复使用上次搜索。",
@@ -5217,6 +5359,19 @@ enum PickerWords {
             .shortcutsDescription: "点按快捷键，然后输入新的快捷键。按 Esc 取消。",
             .shortcutsUseDefault: "使用默认",
             .verifyCommand: "检查引用",
+            .welcomeBeforeWriting: "Before you write",
+            .welcomeCommands: "Find any command",
+            .welcomeEditors: "Word, LibreOffice and Obsidian",
+            .welcomeLanded: "That's all it takes",
+            .welcomeLook: "Look at the paper first",
+            .welcomeMoreSources: "More Sources",
+            .welcomeNotNow: "Not Now",
+            .welcomePracticeLine: "Practice here with a few famous papers. Your documents stay untouched.",
+            .welcomePracticeTitle: "Make your first citation",
+            .welcomePress: "Press",
+            .welcomeRealMac: "In your document, press your shortcut or open Ibis from the menu bar.",
+            .welcomeSkip: "Skip",
+            .welcomeType: "Type",
             .previewActualSize: "实际大小",
             .previewBack: "后退",
             .previewChooseFile: "选择 PDF…",
@@ -5239,6 +5394,7 @@ enum PickerWords {
             .previewErrorPassword: "此 PDF 受密码保护",
             .previewErrorPrint: "无法打印此 PDF",
             .previewErrorScan: "无法识别此页的文本",
+            .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "打开此 PDF 超时",
             .previewErrorUnavailable: "Ibis 无法打开此 PDF",
             .previewFind: "查找",

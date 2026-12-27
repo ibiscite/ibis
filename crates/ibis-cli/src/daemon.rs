@@ -914,6 +914,18 @@ fn relay_picker(mut relay: picker::Relay, endpoint: Endpoint) -> io::Result<()> 
                 return Err(error);
             }
         };
+        let reply = if held && reply["result"]["authorize_send"] == true {
+            relay.send(&reply, until)?;
+            let ack_until = until.min(Instant::now() + Deadline::Ack.duration());
+            let ack = relay.acknowledgement(ack_until)?;
+            relay.forward(&serde_json::to_value(ack)?, ack_until)?;
+            if ack != DeliveryAck::Held {
+                continue;
+            }
+            response(&mut relay, until)?
+        } else {
+            reply
+        };
         relay.send(&reply, until)?;
         if receipt && reply.get("result").is_some() {
             lease.finish();

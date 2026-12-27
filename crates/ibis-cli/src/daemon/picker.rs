@@ -397,9 +397,12 @@ fn serve(
         let receipt = lease.matches(request.method, request.params);
         let turned = picker.answer(request.method, request.params, until, |grant| {
             send(&rpc::success(&id, serde_json::to_value(grant)?), until)?;
-            until = Instant::now() + Deadline::Ack.duration();
+            let ack_until = Instant::now() + Deadline::Ack.duration();
+            if !grant.authorize_send {
+                until = ack_until;
+            }
             let ack = loop {
-                match next(&events, Some(until))? {
+                match next(&events, Some(ack_until.min(until)))? {
                     Event::Changes | Event::Start(_) => continue,
                     Event::Shell(frame) => break decode_ack(frame?)?,
                     // Applying a completion would change the session during the grant.
@@ -407,7 +410,7 @@ fn serve(
                     Event::Engine(_) => unreachable!(),
                 }
             };
-            if ack == DeliveryAck::Held {
+            if ack == DeliveryAck::Held && !grant.authorize_send {
                 lease.hold(request.params["delivery"].clone(), grant.word.is_some(), fence.take());
             }
             Ok(ack)

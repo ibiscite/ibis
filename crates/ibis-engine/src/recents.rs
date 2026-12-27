@@ -1,10 +1,11 @@
 //! Bounded recent identities on disk.
-use ibis_core::contract::picker::PickerHistoryDocument;
-use ibis_core::contract::{ItemRef, LibraryObject, Snapshot, SnapshotObject};
+use ibis_core::contract::picker::{PickerDetails, PickerHistoryDocument};
+use ibis_core::contract::{Fingerprint, ItemRef, LibraryObject, Snapshot, SnapshotObject};
 use ibis_os::sync::MutexExt;
 use serde::{Deserialize, Serialize};
 use std::{
-    io,
+    fs,
+    io::{self, Read},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, mpsc},
 };
@@ -13,6 +14,7 @@ pub(crate) mod learning;
 
 const MAX_GROUPS: usize = 20;
 const MAX_RECENT: usize = 30;
+const MAX_CITED: usize = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -20,11 +22,39 @@ pub(crate) struct RecentGroup {
     pub app: String,
     pub document: Option<PickerHistoryDocument>,
     pub items: Vec<ItemRef>,
+    /// The last citations made there, the newest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cited: Vec<Cited>,
+}
+
+/// A citation with its pages, to offer again where it was made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Cited {
+    pub items: Vec<CitedItem>,
+    pub keep_order: bool,
+    pub at_ms: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CitedItem {
+    pub item: ItemRef,
+    pub work: Fingerprint,
+    pub details: PickerDetails,
+}
+
+impl Cited {
+    fn valid(&self) -> bool {
+        !self.items.is_empty() && self.items.len() <= MAX_RECENT && self.items.iter().all(|kept| valid(&kept.item.key))
+    }
 }
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SavedHistory {
+    #[serde(default)]
+    generation: u64,
     groups: Vec<RecentGroup>,
     search: Vec<learning::Citation>,
 }
@@ -35,7 +65,12 @@ impl SavedHistory {
     }
 
     fn read(path: &Path) -> Option<Self> {
-        let bytes = crate::settings::read_regular_bytes(path).ok()?;
+        let mut bytes = Vec::new();
+        let file = match ibis_os::paths::open_history(path) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Some(Self::default()),
+            result => result.ok()?,
+        };
+        file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes).ok()?;
         if bytes.len() > MAX_BYTES {
             return None;
         }
@@ -53,6 +88,8 @@ impl SavedHistory {
                     .iter()
                     .enumerate()
                     .all(|(i, item)| valid(&item.key) && !group.items[..i].contains(item))
+                && group.cited.len() <= MAX_CITED
+                && group.cited.iter().all(Cited::valid)
         });
         (valid_groups && saved.search.iter().all(learning::Citation::valid)).then_some(saved)
     }
@@ -60,12 +97,65 @@ impl SavedHistory {
     fn save(&mut self, path: &Path) -> io::Result<()> {
         let mut text = serde_json::to_string(self)?;
         while text.len() > MAX_BYTES {
-            if self.search.pop().is_none() {
+            let cited = self.groups.iter_mut().rev().find(|group| !group.cited.is_empty());
+            if let Some(group) = cited {
+                group.cited.pop();
+            } else if self.search.pop().is_none() {
                 self.groups.pop();
             }
             text = serde_json::to_string(self)?;
         }
-        crate::settings::backup::save(path, &text, true)
+        prepare(path)?;
+        crate::settings::backup::save(path, &text, true)?;
+        #[cfg(windows)]
+        if let Some(settings) = ibis_os::paths::settings_file()
+            && file(&settings) == path
+        {
+            remove_roaming(path, &settings.with_file_name("recents.json"))?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(any(windows, test))]
+fn remove_roaming(local: &Path, roaming: &Path) -> io::Result<()> {
+    if local != roaming
+        && roaming.symlink_metadata().is_ok_and(|file| file.is_file())
+        && local.canonicalize()? != roaming.canonicalize()?
+    {
+        fs::remove_file(roaming)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn file(settings: &Path) -> PathBuf {
+    #[cfg(windows)]
+    if std::env::var_os("IBIS_CONFIG_DIR").is_none()
+        && ibis_os::paths::settings_file().as_deref() == Some(settings)
+        && let Some(profile) = ibis_os::paths::local_profile()
+    {
+        return profile.join("recents.json");
+    }
+    settings.with_file_name("recents.json")
+}
+
+// Only while holding the settings writer lock. AtomicFile numbers its staging files from 1.
+fn prepare(path: &Path) -> io::Result<()> {
+    let folder = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
+    fs::create_dir_all(folder)?;
+    for entry in fs::read_dir(folder)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if let Some(number) = name.to_str().and_then(|name| name.strip_prefix("recents.json.tmp-"))
+            && let Ok(index @ 1..=1000) = number.parse::<u16>()
+            && index.to_string() == number
+        {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    match ibis_os::paths::open_history(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
     }
 }
 
@@ -80,12 +170,19 @@ impl RecentGroup {
 
 fn merge_group(groups: &mut Vec<RecentGroup>, mut update: RecentGroup) {
     if let Some(at) = groups.iter().position(|group| group.scope() == update.scope()) {
-        for item in groups.remove(at).items {
+        let before = groups.remove(at);
+        for item in before.items {
             if update.items.len() == MAX_RECENT {
                 break;
             }
             if !update.items.contains(&item) {
                 update.items.push(item);
+            }
+        }
+        for cited in before.cited {
+            let again = |kept: &Cited| (&kept.items, kept.keep_order) == (&cited.items, cited.keep_order);
+            if update.cited.len() < MAX_CITED && !update.cited.iter().any(again) {
+                update.cited.push(cited);
             }
         }
     }
@@ -107,7 +204,8 @@ pub struct List {
     entries: Arc<Vec<RecentGroup>>,
     enabled: bool,
     pub forget_failed: bool,
-    epoch: Arc<()>,
+    epoch: Arc<u64>,
+    settings: Option<PathBuf>,
     /// Grouped deliveries from this run, without the groups read from disk.
     opening: Vec<RecentGroup>,
     /// Only the deliveries that have yet to be merged into the on-disk history.
@@ -116,12 +214,11 @@ pub struct List {
 
 impl List {
     pub fn open(path: PathBuf, enabled: bool) -> Self {
-        let entries = if enabled {
-            SavedHistory::open(&path).groups
-        } else {
-            Vec::new()
-        };
+        let saved = SavedHistory::open(&path);
+        let entries = if enabled { saved.groups } else { Vec::new() };
         Self {
+            epoch: Arc::new(saved.generation),
+            settings: Some(path.with_file_name("settings.json")),
             path: Some(path),
             entries: Arc::new(entries),
             enabled,
@@ -129,7 +226,39 @@ impl List {
             ..Self::default()
         }
     }
-    pub fn epoch(&self) -> Arc<()> {
+    pub(crate) fn beside(settings: &Path, enabled: bool) -> Self {
+        let mut list = Self::open(file(settings), enabled);
+        list.settings = Some(settings.to_owned());
+        list
+    }
+
+    pub(crate) fn current(&self, epoch: &Arc<u64>) -> bool {
+        let saved = self.path.as_deref().and_then(SavedHistory::read);
+        Arc::ptr_eq(epoch, &self.epoch) && saved.is_some_and(|history| history.generation == **epoch)
+    }
+
+    pub(crate) fn refresh(&mut self) -> bool {
+        let Some(saved) = self.path.as_deref().and_then(SavedHistory::read) else {
+            return false;
+        };
+        let changed = *self.epoch != saved.generation;
+        if changed || self.pending.is_empty() && !self.forget_failed {
+            self.adopt(saved);
+        }
+        changed
+    }
+
+    fn adopt(&mut self, saved: SavedHistory) {
+        if *self.epoch != saved.generation {
+            self.epoch = Arc::new(saved.generation);
+            self.opening.clear();
+        }
+        self.entries = Arc::new(if self.enabled { saved.groups } else { Vec::new() });
+        self.pending.clear();
+        self.forget_failed = false;
+    }
+
+    pub fn epoch(&self) -> Arc<u64> {
         Arc::clone(&self.epoch)
     }
     #[cfg(test)]
@@ -159,6 +288,16 @@ impl List {
         &self.entries
     }
 
+    /// Whole citations belong to a known document.
+    pub(crate) fn cited(&self, app: Option<&str>, document: Option<&PickerHistoryDocument>) -> Vec<Cited> {
+        let Some(document) = document.filter(|doc| valid_document(doc)) else {
+            return Vec::new();
+        };
+        let scope = app.map(|app| (app, Some(document.identity.as_str())));
+        let group = self.entries.iter().find(|group| Some(group.scope()) == scope);
+        group.map(|group| group.cited.clone()).unwrap_or_default()
+    }
+
     pub(crate) fn opening_groups(&self) -> Vec<RecentGroup> {
         self.opening.clone()
     }
@@ -167,19 +306,26 @@ impl List {
     pub(crate) fn apps(&self) -> impl Iterator<Item = &str> {
         self.entries.iter().map(|group| group.app.as_str())
     }
+    pub(crate) fn consent(&mut self, enabled: bool) {
+        self.enabled = enabled;
+        self.forget();
+        self.forget_failed = !enabled;
+    }
+
     fn forget(&mut self) {
-        self.epoch = Arc::new(());
+        self.epoch = Arc::new(*self.epoch);
         self.entries = Arc::default();
         self.opening.clear();
         self.pending.clear();
         self.forget_failed = true;
     }
-    fn record(
+    pub(crate) fn record(
         &mut self,
-        epoch: &Arc<()>,
+        epoch: &Arc<u64>,
         app: Option<&str>,
         document: Option<&PickerHistoryDocument>,
         items: &[ItemRef],
+        cited: Option<Cited>,
     ) {
         let Some(app) = app.filter(|app| valid(app) && self.enabled && Arc::ptr_eq(epoch, &self.epoch)) else {
             return;
@@ -196,9 +342,14 @@ impl List {
         if recent.is_empty() {
             return;
         }
+        let document = document.filter(|document| valid_document(document));
         let update = RecentGroup {
             app: app.into(),
-            document: document.filter(|document| valid_document(document)).cloned(),
+            document: document.cloned(),
+            cited: cited
+                .filter(|citation| document.is_some() && citation.valid())
+                .into_iter()
+                .collect(),
             items: recent,
         };
         merge_group(Arc::make_mut(&mut self.entries), update.clone());
@@ -219,22 +370,20 @@ impl Default for SessionReferences {
         let state = Arc::clone(&list);
         std::thread::spawn(move || {
             while let Ok(reply) = work.recv() {
-                let (path, observed, merge) = {
+                let (paths, observed, generation, merge) = {
                     let current = state.recover_lock();
                     // A forgotten or disabled history replaces the file. Otherwise
                     // the writer adds only deliveries that are still waiting.
                     let merge = (!current.forget_failed).then(|| current.pending.clone());
-                    (current.path.clone(), Arc::clone(&current.entries), merge)
+                    let paths = current.path.clone().zip(current.settings.clone());
+                    (paths, Arc::clone(&current.entries), *current.epoch, merge)
                 };
-                let mut entries = (*observed).clone();
-                let saved = save(path, &mut entries, merge);
-                let mut current = state.recover_lock();
-                if Arc::ptr_eq(&observed, &current.entries) && saved.is_ok() {
-                    current.forget_failed = false;
-                    current.pending.clear();
-                    current.entries = Arc::new(entries);
-                }
-                drop(current);
+                let saved = save(paths, generation, merge).map(|history| {
+                    let mut current = state.recover_lock();
+                    if let Some(history) = history.filter(|_| Arc::ptr_eq(&observed, &current.entries)) {
+                        current.adopt(history);
+                    }
+                });
                 if let Some(reply) = reply {
                     let _ = reply.send(saved);
                 }
@@ -247,14 +396,15 @@ impl SessionReferences {
     pub fn lock(&self) -> std::sync::MutexGuard<'_, List> {
         self.list.recover_lock()
     }
-    pub fn record(
+    pub(crate) fn record(
         &self,
-        epoch: &Arc<()>,
+        epoch: &Arc<u64>,
         app: Option<&str>,
         document: Option<&PickerHistoryDocument>,
         items: &[ItemRef],
+        cited: Option<Cited>,
     ) {
-        self.lock().record(epoch, app, document, items);
+        self.lock().record(epoch, app, document, items, cited);
         let _ = self.writer.try_send(None);
     }
     /// Wait for the serialized writer without holding the memory/clipboard lock.
@@ -280,38 +430,42 @@ fn valid(value: &str) -> bool {
 
 /// Merge deliveries under the settings writer lock. Each process sees the
 /// others' deliveries even when they cited into the same app and document.
-fn save(path: Option<PathBuf>, entries: &mut Vec<RecentGroup>, merge: Option<Vec<RecentGroup>>) -> io::Result<()> {
+fn save(
+    paths: Option<(PathBuf, PathBuf)>,
+    generation: u64,
+    merge: Option<Vec<RecentGroup>>,
+) -> io::Result<Option<SavedHistory>> {
+    let Some((path, settings)) = paths else { return Ok(None) };
     #[cfg(test)]
-    tests::before_save(path.as_deref());
-    let Some(path) = path else { return Ok(()) };
-    let settings =
-        (path.file_name().is_some_and(|name| name == "recents.json")).then(|| path.with_file_name("settings.json"));
-    // During the desktop transition, share the settings lease so a pending
-    // desktop save cannot put history back after consent was turned off.
-    let _writer = settings
-        .as_deref()
-        .map(crate::settings::writer_lock)
-        .transpose()
-        .map_err(io::Error::other)?;
-    let mut saved = SavedHistory::open(&path);
-    if settings.as_deref().is_some_and(disabled) {
-        entries.clear();
-    } else if let Some(updates) = merge {
-        *entries = std::mem::take(&mut saved.groups);
+    tests::before_save(Some(&path));
+    if merge.is_none() {
+        crate::picker::Drafts::beside(&settings).forget_repeats(generation)?;
+    }
+    let _writer = crate::settings::writer_lock(&settings).map_err(io::Error::other)?;
+    let mut saved = SavedHistory::read(&path).unwrap_or(SavedHistory {
+        generation,
+        ..Default::default()
+    });
+    // A newer generation satisfies a pending clear too.
+    if saved.generation != generation {
+        return Ok(Some(saved));
+    }
+    if let Some(updates) = merge.filter(|_| !disabled(&settings)) {
         if updates.is_empty() {
-            return Ok(());
+            return Ok(Some(saved));
         }
         for update in updates.into_iter().rev() {
-            merge_group(entries, update);
+            merge_group(&mut saved.groups, update);
         }
+    } else {
+        saved.groups.clear();
+        saved.generation = generation.wrapping_add(1);
     }
-    saved.groups.clone_from(entries);
-    if settings.as_deref().is_some_and(|path| !learning::enabled(path)) {
+    if !learning::enabled(&settings) {
         saved.search.clear();
     }
     saved.save(&path)?;
-    *entries = saved.groups;
-    Ok(())
+    Ok(Some(saved))
 }
 
 fn disabled(settings: &std::path::Path) -> bool {
@@ -320,22 +474,41 @@ fn disabled(settings: &std::path::Path) -> bool {
         .is_ok_and(|settings| !settings.portable.recent_citations())
 }
 
+/// The setting was saved even though removing the history failed.
+pub fn clear_failure(off: bool) -> String {
+    use crate::catalogue::say;
+    let step = say(None, "settings-clear-history", &[]);
+    let detail = if off {
+        say(None, "home-history-off", &[])
+    } else {
+        String::new()
+    };
+    say(None, "maintenance-step-failed", &[("step", &step), ("detail", &detail)])
+}
+
 /// Apply a saved privacy choice even when the app is closed. A later settings
 /// save may have already turned history back on, so check again under its lease.
 pub fn clear_disabled(settings: &std::path::Path) -> io::Result<()> {
+    let mut cleanup = Ok(());
     if disabled(settings) {
-        // The citation being built is kept under the same switch.
-        crate::picker::Drafts::beside(settings).clear()?;
-        crate::picker::PdfPlaces::beside(settings).forget()?;
-    }
-    let path = settings.with_file_name("recents.json");
-    if !path.is_file() {
-        return Ok(());
+        cleanup = crate::picker::Drafts::beside(settings)
+            .clear()
+            .and(crate::picker::PdfPlaces::beside(settings).forget());
     }
     let _writer = crate::settings::writer_lock(settings).map_err(io::Error::other)?;
-    let clear_groups = disabled(settings);
-    let clear_search = !learning::enabled(settings);
+    let loaded = crate::settings::load(settings);
+    let saved = &loaded.cites().map_err(|_| io::ErrorKind::InvalidData)?.portable;
+    clear_locked(settings, !saved.recent_citations(), !saved.learn_search()).and(cleanup)
+}
+
+/// The caller owns the settings writer lock.
+pub(crate) fn clear_locked(settings: &Path, clear_groups: bool, clear_search: bool) -> io::Result<()> {
     if !clear_groups && !clear_search {
+        return Ok(());
+    }
+    let path = file(settings);
+    prepare(&path)?;
+    if !path.try_exists()? {
         return Ok(());
     }
     let parsed = SavedHistory::read(&path);
@@ -343,6 +516,7 @@ pub fn clear_disabled(settings: &std::path::Path) -> io::Result<()> {
     let mut history = parsed.unwrap_or_default();
     if clear_groups && !history.groups.is_empty() {
         history.groups.clear();
+        history.generation = history.generation.wrapping_add(1);
         changed = true;
     }
     if clear_search && !history.search.is_empty() {

@@ -639,6 +639,104 @@ impl SnapshotIndex {
         self.search_matching(query, limit, scope, |entry| scope.allows(entry), options, stop)
     }
 
+    /// Count the picker's alternatives in one pass. Keep only the few rows it can draw.
+    pub fn sample_words(
+        &self,
+        filters: &ParsedQuery<'_>,
+        words: &[&str],
+        scope: SearchScope<'_>,
+        content: Option<&super::SearchContent>,
+        sort: picker::PickerSort,
+        stop: &dyn Fn() -> bool,
+    ) -> Option<Vec<(usize, Vec<RecordHit<'_>>)>> {
+        use super::{Query, best_in, highlight_pages, in_text, unpack};
+        let compile = |parsed: &ParsedQuery<'_>| Query::compile(parsed, TextAccess::Local, stop);
+        let filters = compile(filters)?;
+        let mut samples = Vec::new();
+        for word in words {
+            let query = compile(&ParsedQuery::parse(word, stop)?)?;
+            samples.push((query, 0, Vec::new()));
+        }
+        'paper: for (n, entry) in self.entries.iter().enumerate() {
+            if stop() {
+                return None;
+            }
+            if !scope.allows(entry)
+                || filters
+                    .years
+                    .iter()
+                    .any(|(years, neg)| years.admit(entry.year(), self.texts.title_proper(n)) == *neg)
+            {
+                continue;
+            }
+            for term in &filters.terms {
+                if best_in(term, &self.texts, n, false, stop)? == 0 {
+                    continue 'paper;
+                }
+            }
+            for term in &filters.excluded {
+                if best_in(term, &self.texts, n, false, stop)? != 0 {
+                    continue 'paper;
+                }
+            }
+            let id = entry.identity();
+            let document = content.and_then(|content| content.document(id));
+            let marks = content.and_then(|content| content.marks_of(id));
+            for (query, count, rows) in &mut samples {
+                let [term] = query.terms.as_slice() else { continue };
+                let best = best_in(term, &self.texts, n, true, stop)?;
+                let (score, field, highlight) = if best != 0 {
+                    let (weight, bit) = unpack(best);
+                    (weight, MatchField::ALL[bit], None)
+                } else if !super::tells_texts_apart(query) {
+                    continue;
+                } else if let Some(marks) = marks
+                    && let Some(pages) = highlight_pages(marks, query, &[term], |_| true, stop)?
+                {
+                    (0, MatchField::Highlight, Some(pages))
+                } else if let Some(doc) = document
+                    && let Some(field) = [MatchField::Note, MatchField::Attachment]
+                        .into_iter()
+                        .find(|&field| in_text(term, doc.text(field)))
+                {
+                    (0, field, None)
+                } else {
+                    continue;
+                };
+                *count += 1;
+                let key = match sort {
+                    picker::PickerSort::Year => (entry.year(), None, score),
+                    picker::PickerSort::DateAdded => (None, entry.sort_text(Sort::Added), score),
+                    picker::PickerSort::Relevance => (None, None, score),
+                };
+                let at = rows.partition_point(|(rank, _)| *rank >= key);
+                if at < 4 {
+                    rows.insert(
+                        at,
+                        (
+                            key,
+                            RecordHit {
+                                item: &self.snapshot.objects()[entry.position],
+                                score,
+                                matched: vec![field],
+                                typo: false,
+                                partial: false,
+                                highlight,
+                            },
+                        ),
+                    );
+                    rows.truncate(4);
+                }
+            }
+        }
+        Some(
+            samples
+                .into_iter()
+                .map(|(_, count, rows)| (count, rows.into_iter().map(|(_, hit)| hit).collect()))
+                .collect(),
+        )
+    }
+
     /// An opaque reference or exact citation key takes precedence over a paste.
     pub fn exact_reference_hits(
         &self,

@@ -23,6 +23,7 @@ pub(super) struct History {
     pub(super) picked: crate::home::Shown,
     pub(super) refs: SessionReferences,
     citations: Mutex<CitationHistory>,
+    pub(super) dirty: AtomicBool,
     pub(super) formats: Mutex<Vec<String>>,
     pub(super) app_runs: Arc<crate::picker::reference_list::AppRuns>,
     pub(super) checked_documents: crate::home::CheckedDocuments,
@@ -47,14 +48,12 @@ impl History {
         let loaded = settings::load(path);
         let enabled = loaded.cites().is_ok_and(|saved| saved.portable.recent_citations());
         let refs = SessionReferences::default();
-        *refs.lock() = List::open(path.with_file_name("recents.json"), enabled);
-        if !enabled {
-            let _ = crate::recents::clear_disabled(path);
-        }
+        *refs.lock() = List::beside(path, enabled);
         let history = Self {
             shown: Default::default(),
             picked: Default::default(),
             refs,
+            dirty: AtomicBool::default(),
             citations: Mutex::new(CitationHistory {
                 enabled,
                 recent: Vec::new(),
@@ -95,14 +94,23 @@ impl History {
     fn citation_history(&self, path: &Path) -> std::sync::MutexGuard<'_, CitationHistory> {
         let mut history = self.citations.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let enabled = Self::wanted(path);
-        if history.enabled != enabled {
-            let _ = self.refs.set_enabled(enabled);
+        let changed = history.enabled != enabled;
+        if changed {
             history.enabled = enabled;
-            if !enabled {
-                history.recent.clear();
-                self.app_runs.forget();
-                self.checked_documents.clear();
-            }
+            self.refs.lock().consent(enabled);
+        }
+        if self.refs.lock().forget_failed {
+            let retry = if enabled {
+                self.refs.flush()
+            } else {
+                crate::recents::clear_disabled(path)
+            };
+            self.refs.lock().forget_failed = retry.is_err();
+        }
+        let dirty = self.dirty.swap(false, Ordering::AcqRel);
+        let cleared = enabled && (dirty || changed) && self.refs.lock().refresh();
+        if changed || cleared {
+            self.clear(&mut history);
         }
         history
     }
@@ -113,10 +121,14 @@ impl History {
 
     pub(super) fn forget(&self) -> io::Result<()> {
         let mut history = self.citations.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.clear(&mut history);
+        self.refs.forget()
+    }
+
+    fn clear(&self, history: &mut CitationHistory) {
         history.recent.clear();
         self.app_runs.forget();
         self.checked_documents.clear();
-        self.refs.forget()
     }
 
     pub(super) fn last(&self, path: &Path) -> Option<PickerDraft> {
@@ -172,37 +184,37 @@ impl History {
             })
     }
 
-    pub(super) fn recent(&self, path: &Path, app: Option<&AppId>) -> Vec<ItemRef> {
-        if self.enabled(path) {
-            self.refs.lock().ids(app.map(AppId::normalized).as_deref())
-        } else {
-            Vec::new()
-        }
-    }
-
     /// Saved before the delivery turn ends, so an engine that exits next,
     /// drained or closed, keeps what was copied.
-    pub(super) fn record(
-        &self,
-        path: &Path,
-        app: Option<&AppId>,
-        document: Option<&PickerHistoryDocument>,
-        items: &[ItemRef],
-        citation: Option<(PickerDraft, SystemCitation, Option<SystemCitation>)>,
-        reference_list: Option<(crate::picker::reference_list::AppReferenceList, Arc<()>)>,
-    ) -> bool {
+    pub(super) fn record(&self, path: &Path, delivered: &mut Delivered) -> bool {
         let mut history = self.citation_history(path);
-        if !history.enabled {
+        let epoch = &delivered.epoch;
+        if !history.enabled || !Arc::ptr_eq(epoch, &self.refs.lock().epoch()) {
             return false;
         }
-        if let Some(((list, epoch), (draft, ..))) = reference_list.zip(citation.as_ref()) {
+        let mut citation = delivered.citation.take();
+        if let Some(((list, epoch), (draft, ..))) = delivered.reference_list.take().zip(citation.as_ref()) {
             list.record(&epoch, &draft.items);
         }
-        let epoch = self.refs.lock().epoch();
-        self.refs
-            .record(&epoch, app.map(AppId::normalized).as_deref(), document, items);
+        // Reopen Last needs the same work checks even without a named document.
+        if let Some(((draft, ..), cited)) = citation.as_mut().zip(delivered.repeat.as_ref()) {
+            for (kept, item) in draft.items.iter_mut().zip(&cited.items) {
+                kept.origin.work = Some(item.work.clone());
+            }
+        }
+        self.refs.lock().record(
+            epoch,
+            delivered.target.as_ref().map(AppId::normalized).as_deref(),
+            delivered.document.as_ref(),
+            &delivered.items,
+            delivered.repeat.take(),
+        );
         let _ = self.refs.flush();
-        if let Some((draft, mut citation, mut bibliography)) = citation
+        if !Arc::ptr_eq(epoch, &self.refs.lock().epoch()) {
+            self.clear(&mut history);
+            return false;
+        }
+        if let Some((draft, Some(mut citation), mut bibliography)) = citation
             && !draft.is_empty()
             && !citation.text.is_empty()
             && citation.text.len() <= 64 * 1024
@@ -236,6 +248,20 @@ impl History {
 }
 
 impl<'a> Connection<'a> {
+    /// Retire every copy of the old rows, including a queued preview.
+    pub(super) fn check_history(&mut self) -> bool {
+        let history = self.history();
+        let enabled = history.enabled(&self.settings);
+        let epoch = history.refs.lock().epoch();
+        if !Arc::ptr_eq(&self.session.opening.history_epoch, &epoch) {
+            self.session.opening.history_epoch = epoch;
+            if let Some(state) = self.session.forget_cited(&self.engine) {
+                self.pushed = self.changes.is_some().then_some(state);
+            }
+        }
+        enabled
+    }
+
     pub(super) fn copy_recent(
         &self,
         file: Option<String>,

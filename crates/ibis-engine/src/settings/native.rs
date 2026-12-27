@@ -775,7 +775,7 @@ fn change(
     let saved = save(owner, |settings| {
         change(&mut settings.portable);
     })?;
-    if !saved.portable.learn_search() {
+    if !saved.portable.recent_citations() || !saved.portable.learn_search() {
         crate::recents::clear_disabled(owner.path()).map_err(|_| ErrorCode::SourceUnavailable)?;
     }
     result(&saved, owner.path(), opened)
@@ -1593,9 +1593,6 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
     if saved.key_refusal.is_some() {
         return Err(ErrorCode::BadInput.into());
     }
-    if key == "recent_citations" {
-        crate::recents::clear_disabled(owner.path()).map_err(|_| ErrorCode::SourceUnavailable)?;
-    }
     Ok(())
 }
 
@@ -1809,6 +1806,23 @@ mod tests {
             offered[0].found_in,
             catalogue::say(None, "settings-manager-jabref", &[])
         );
+    }
+
+    #[test]
+    fn turning_history_off_retries_failed_removal_before_it_can_be_enabled_again() {
+        for enable in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            let owner = Owner::open(directory.path().join("settings.json"));
+            let path = directory.path().join("recents.json");
+            std::fs::create_dir(&path).unwrap();
+            assert!(set_key(&owner, "recent_citations", false.into()).is_err());
+            assert!(!crate::settings::load(owner.path()).settings.portable.recent_citations());
+            std::fs::remove_dir(&path).unwrap();
+            let old = r#"{"groups":[{"app":"writer","document":null,"items":[]}],"search":[]}"#;
+            std::fs::write(&path, old).unwrap();
+            set_key(&owner, "recent_citations", enable.into()).unwrap();
+            assert!(!crate::recents::List::open(path, true).has_history());
+        }
     }
 
     #[test]
@@ -2601,7 +2615,7 @@ mod tests {
     }
 
     #[test]
-    fn where_ibis_opens_is_a_mac_choice_and_centre_stays_unwritten() {
+    fn where_ibis_opens_is_a_mac_choice_and_its_default_stays_unwritten() {
         use crate::settings::declaration::{Binding, Control, PageId, Platform, compile};
         use ibis_core::contract::Language;
         use ibis_core::contract::settings::OpeningPlacement;
@@ -2627,10 +2641,18 @@ mod tests {
         let Control::Choice { options, default, .. } = row.control else {
             panic!("Where Ibis opens is a choice");
         };
-        assert_eq!(default, "centre");
+        assert_eq!(default, "sentence");
         assert_eq!(
             options.iter().map(|option| option.id).collect::<Vec<_>>(),
-            ["centre", "top-left", "top-right", "bottom-left", "bottom-right"]
+            [
+                "sentence",
+                "centre",
+                "side",
+                "top-left",
+                "top-right",
+                "bottom-left",
+                "bottom-right"
+            ]
         );
         // Only the Mac picker places itself by this choice so far.
         assert!(offered(Platform::Windows).is_none());
@@ -2657,19 +2679,19 @@ mod tests {
             )
         };
         let saved = || -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap() };
-        assert_eq!(read(), OpeningPlacement::Centre);
+        assert_eq!(read(), OpeningPlacement::Sentence);
         assert!(!path.exists());
 
         set("top-left").unwrap();
         assert_eq!(saved()["picker_placement"], "top-left");
 
-        // Centre is the default, so choosing it again leaves the file without the key.
+        // Choosing the default again leaves the file without the key.
         assert_eq!(
-            set("centre").unwrap().preferences.picker_placement,
-            OpeningPlacement::Centre
+            set("sentence").unwrap().preferences.picker_placement,
+            OpeningPlacement::Sentence
         );
         assert!(saved().get("picker_placement").is_none());
-        assert_eq!(read(), OpeningPlacement::Centre);
+        assert_eq!(read(), OpeningPlacement::Sentence);
         assert_eq!(set("middle").err().map(|error| error.code), Some(ErrorCode::BadInput));
         assert!(saved().get("picker_placement").is_none());
     }

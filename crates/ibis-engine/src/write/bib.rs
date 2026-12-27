@@ -1,4 +1,5 @@
 //! Bounded reads and byte-preserving writes for bibliography files.
+use super::folder::FileIdentity;
 use super::{Proposals, Target, WriteError, WriteProblem};
 use crate::Cancellation;
 use crate::chosen::Chosen;
@@ -23,9 +24,13 @@ fn read_sync(path: &Path) -> Result<String, WriteError> {
     if !metadata.is_file() || metadata.len() > ibis_sources::MAX_LIBRARY_BYTES {
         return Err(WriteProblem::Unreadable.into());
     }
+    read_file(&std::fs::File::open(path).map_err(|_| WriteProblem::Unreadable)?)
+}
+
+fn read_file(file: &std::fs::File) -> Result<String, WriteError> {
     let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|file| file.take(ibis_sources::MAX_LIBRARY_BYTES + 1).read_to_end(&mut bytes))
+    file.take(ibis_sources::MAX_LIBRARY_BYTES + 1)
+        .read_to_end(&mut bytes)
         .map_err(|_| WriteProblem::Unreadable)?;
     if bytes.len() as u64 > ibis_sources::MAX_LIBRARY_BYTES {
         return Err(WriteProblem::Unreadable.into());
@@ -152,9 +157,12 @@ pub(super) fn backup_of(store: &Proposals, target: &Target, after: &str, named: 
 
 /// Names the file at `path`, not only its text `after`: every save makes another one.
 pub(super) fn created(path: &Path, object: &Path, after: &str) -> Result<Fingerprint, WriteError> {
-    use super::folder::FileIdentity;
-    let FileIdentity(volume, index, birth) = FileIdentity::of(object, false).ok_or(WriteProblem::Changed)?;
-    Ok(token(path, &format!("\0created:{volume}:{index}:{birth}"), after))
+    let identity = FileIdentity::of(object, false).ok_or(WriteProblem::Changed)?;
+    Ok(creation(path, identity, after))
+}
+
+fn creation(path: &Path, FileIdentity(volume, index, detail): FileIdentity, after: &str) -> Fingerprint {
+    token(path, &format!("\0created:{volume}:{index}:{detail}"), after)
 }
 
 /// Replace `before` with `after` in `target`, keeping a backup, while the
@@ -235,7 +243,36 @@ pub(crate) fn undo_while(
     stands: &dyn Fn() -> Result<(), WriteProblem>,
 ) -> Result<Vec<String>, WriteError> {
     let _lock = store.lock()?;
+    #[cfg(windows)]
+    let current = {
+        let name = path.to_owned();
+        let (file, text) = ibis_sources::inspect_io(move || {
+            // The same opaque token can also name a backup. Restoring one
+            // only needs the ordinary read when a writer prevents deletion.
+            let Ok(file) = ibis_os::checked_file::windows_file(&name, true) else {
+                let text = read_sync(&name).map_err(|_| WriteProblem::Changed)?;
+                return Ok((None, text));
+            };
+            let text = read_file(&file)?;
+            Ok::<_, WriteError>((Some(file), text))
+        })
+        .ok_or(WriteProblem::Unreadable)??;
+        let named = match &file {
+            Some(file) => FileIdentity::opened(file).map(|identity| creation(path, identity, &text)),
+            None => created(path, path, &text).ok(),
+        };
+        if named.as_ref() == Some(expected) {
+            let file = file.ok_or(WriteProblem::Changed)?;
+            target(Chosen::saved(path))?;
+            cancel.check().map_err(|_| WriteProblem::Cancelled)?;
+            ibis_os::checked_file::remove_opened(file).map_err(|_| WriteProblem::NotWritten)?;
+            return Ok(Vec::new());
+        }
+        text
+    };
+    #[cfg(not(windows))]
     let current = read(path)?;
+    #[cfg(not(windows))]
     if created(path, path, &current).as_ref() == Ok(expected) {
         check_write(&target(Chosen::saved(path))?, &current, cancel)?;
         if created(path, path, &current)? != *expected {

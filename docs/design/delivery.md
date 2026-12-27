@@ -2,14 +2,14 @@
 
 ## Copying and pasting
 
-- **Return does what the main button says**: "Paste into Word", "Copy Citation", "Copy References", "Send to Editor" or "Insert Editable Citation". The engine supplies that plan and checks it again at Return. Pressed while results or the citation load, it waits and runs once. A changed search, reference, page or format, Escape or hiding Ibis cancels a waiting Return.
+- **Return does what the main button says**: "Paste into Word", "Copy Citation", "Copy References" or "Send to Editor". It says where the citation goes, also when the citation can be updated there later. The engine supplies that plan and checks it again at Return. Pressed while results or the citation load, it waits and runs once. A changed search, reference, page or format, Escape or hiding Ibis cancels a waiting Return.
 - **A stale reply never wins.** A cancelled copy never writes later, and a newer clipboard write is never replaced. Cancelled work is not a failure and says nothing.
 - **Slow is not failed.** The engine has ten seconds to answer. Only pressing the paste keys, or sending straight into Writer or LyX, must happen within 1.5 seconds of the delivery's start, because the person may be typing elsewhere by then. A later citation is copied, and the notice says why.
 - **Writer or Ibis has a citation, never both.** Both compete for one file that only one can create. If Writer doesn't take it in time, Ibis takes it back. If the answer is lost after Writer or LyX may have it, Ibis says that it can't say whether the citation went in, closes the picker and doesn't offer the same citation again.
 - **A changed file blocks delivery.** If a library file changed since it was read, the clipboard and document stay as they are until the library is reloaded.
 - **Ibis replaces only text the person saw.** With a long selection the main button offers Copy. A selection that changed, or was never read, stays as it is, with the reason.
 - **Every press of the opening shortcut takes the window in front.** A picker left open behind another window, also of the same app, opens anew for that one with its citation, and the button and Return follow. A request from Word or another editor ends there, and what was collected for it comes along; a citation that was waiting before is an Undo away. Pressed in Ibis itself, the target stays.
-- **A promise is kept or refused.** When the button says **Insert Editable Citation**, plain text never goes in instead. Writer gets five seconds, and the picker says what it waits for. If another document came to the front since Return, Writer leaves the citation alone. If Writer never takes the citation, Ibis takes it back, nothing goes in anywhere, and the picker keeps it with **Try Again**. If nobody can know, Ibis says so and sends nothing again.
+- **A promise is kept or refused.** When Word or Writer is to get an editable citation, plain text never goes in instead. Writer gets five seconds, and the picker says what it waits for. If another document came to the front since Return, Writer leaves the citation alone. If Writer never takes the citation, Ibis takes it back, nothing goes in anywhere, and the picker keeps it with **Try Again**. If nobody can know, Ibis says so and sends nothing again.
 - **Selected text as the search** (Mac): short text on one line, selected in the target app, opens as the search, and Return pastes over it. It lasts one opening. Long selections, password fields, apps Ibis only copies into, and failed reads open an empty search and change nothing.
 - **Reuse Last Citation** (⌘E, Ctrl+E) opens the last citation again as a new draft, with its pages and options. It changes nothing in the document: Return cites it like any other. **Forget Recent Citations** clears it.
 - **Zotero in front.** The same picker opens, and Return copies, because there is nowhere in Zotero to paste. ⌘/Ctrl+Return opens the paper, as everywhere.
@@ -46,7 +46,7 @@ references and makes the citation again. A failed save keeps the old one.
 ## Editable citations in Word (planned)
 
 Built: with Word's editable citations on, or the Writer add-on ready, the main
-button reads **Insert Editable Citation**, so the citation can be updated later. A
+button puts in a citation that can be updated later. A
 format chosen for this citation takes precedence.
 
 Planned: the handoff between Word and Google Docs. Qualify it by changing a page

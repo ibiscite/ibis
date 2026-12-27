@@ -614,10 +614,16 @@ pub(super) fn restore(path: &Path, plan: &Plan) -> Result<bool, BackupError> {
     if plan.restored == loaded.settings && !repair {
         return Ok(false);
     }
-    super::write_settings_checked(path, &plan.restored, damaged, &before, false).map_err(|error| match error {
-        SettingsError::Changed => BackupError::Changed,
-        other => BackupError::Settings(other),
-    })
+    let backed_up =
+        super::write_settings_checked(path, &plan.restored, damaged, &before, false).map_err(|error| match error {
+            SettingsError::Changed => BackupError::Changed,
+            other => BackupError::Settings(other),
+        })?;
+    drop(_writer);
+    if !plan.restored.portable.recent_citations() || !plan.restored.portable.learn_search() {
+        crate::recents::clear_disabled(path).map_err(SettingsError::from)?;
+    }
+    Ok(backed_up)
 }
 
 #[test]

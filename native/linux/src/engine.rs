@@ -7,7 +7,8 @@ use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
 use ibis_core::contract::events::{ChangeSnapshot, Subscribe};
 use ibis_core::contract::home::{
     HomeBrowseRequest, HomeChange, HomeChangeResult, HomeJobRequest, HomeJobState, HomeLibraryOverview,
-    HomeLibraryQuery, HomeLibraryView, HomeModel, HomeOverviewRequest, HomeReadRequest, HomeStartRequest, HomeWork,
+    HomeLibraryQuery, HomeLibraryView, HomeModel, HomeOverviewRequest, HomeReadRequest, HomeSaveShareRequest,
+    HomeStartRequest, HomeWork,
 };
 use ibis_core::contract::picker::{
     DeliveryAck, DeliveryId, DeliveryReceipt, NoticeFeedback, NoticePrompt, PickerAction, PickerActionId,
@@ -466,6 +467,24 @@ impl Stream {
         })
     }
 
+    /// Check a staged handoff and, when given a destination, save it there.
+    pub fn home_save_share(
+        &mut self,
+        library_file: Option<String>,
+        path: String,
+        destination: Option<String>,
+        replace: bool,
+    ) -> io::Result<Option<String>> {
+        let saved = self.request_home_save_share(&HomeSaveShareRequest {
+            language: catalogue::language(),
+            library_file,
+            path,
+            destination,
+            replace,
+        })?;
+        Ok(saved.problem)
+    }
+
     pub fn home_cancel(&mut self, id: u64) -> io::Result<HomeJobState> {
         self.request_home_cancel(&HomeJobRequest { id })
     }
@@ -535,6 +554,11 @@ impl Stream {
             session,
         })
         .map(|reply| reply.receipt)
+    }
+
+    pub fn authorize_send(&mut self) -> io::Result<ibis_core::contract::picker::PickerDeliverResult> {
+        let until = self.grant_until.ok_or(io::ErrorKind::InvalidData)?;
+        self.exchange(json!(DeliveryAck::Held), until)
     }
 
     pub fn acknowledge(
@@ -632,7 +656,7 @@ mod tests {
     }
 
     #[test]
-    fn library_warning_stays_visible_with_a_copyable_match() {
+    fn an_entry_to_check_leaves_the_picker_calm_and_its_matches_copyable() {
         use ibis_core::contract::picker::PickerLibrary;
         use ibis_core::contract::{Language, LibraryKind};
         use ibis_engine::picker::{PickerOpening, PickerSession, read_format};
@@ -680,15 +704,11 @@ mod tests {
                 },
             )
             .unwrap();
-        let reply = serde_json::to_value(reply).unwrap();
-        assert_eq!(reply["screen"]["notice"]["kind"], "problem");
-        let state: PickerState = serde_json::from_value(reply).unwrap();
+        let state: PickerState = serde_json::from_value(serde_json::to_value(reply).unwrap()).unwrap();
 
-        assert_eq!(
-            state.screen.sections.iter().flat_map(|section| &section.rows).count(),
-            1
-        );
-        assert_eq!(state.screen.notice.as_ref().unwrap().text, "1 entry to check");
+        assert_eq!(state.screen.references().count(), 1);
+        // The Library and Choose Library count what to check.
+        assert!(state.screen.notice.is_none());
         assert!(action(&state.screen, PickerActionId::Copy).unwrap().enabled);
         assert_eq!(state.screen.preview.unwrap().text, "[@lantern]");
     }

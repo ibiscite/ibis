@@ -15,6 +15,7 @@ struct SpokenState {
     hint: Option<String>,
     citation: Vec<Reference>,
     preview: Option<String>,
+    left_out: Option<String>,
     can_undo: bool,
     can_redo: bool,
 }
@@ -54,10 +55,16 @@ impl Announcements {
     pub(super) fn update(&mut self, state: &mut PickerState, change: Change, language: Language) {
         let previous = self.previous.as_ref();
         let notice = state.screen.notice.as_ref().filter(|n| self.notices.insert(n.id));
-        let citation = previous.map_or_else(Vec::new, |before| {
+        let mut citation = previous.map_or_else(Vec::new, |before| {
             before.citation_changes(state, &change, notice, language)
         });
-        let mut hint = state.reads_as.as_ref().filter(|text| {
+        if let Some(line) = &state.screen.left_out
+            && previous.and_then(|p| p.left_out.as_ref()) != Some(line)
+        {
+            citation.push(line.clone());
+        }
+        let spoken_hint = action_hint(state).or_else(|| state.reads_as.clone());
+        let mut hint = spoken_hint.as_ref().filter(|text| {
             previous.and_then(|p| p.hint.as_ref()) != Some(text)
                 && state.screen.notice.as_ref().is_none_or(|n| n.text != **text)
         });
@@ -89,7 +96,7 @@ impl Announcements {
             query: state.query.clone(),
             count: state.count_label.clone(),
             highlight: state.highlight.clone(),
-            hint: state.reads_as.clone(),
+            hint: spoken_hint,
             citation: state
                 .citation
                 .iter()
@@ -100,11 +107,39 @@ impl Announcements {
                     added: entry.added,
                 })
                 .collect(),
+            left_out: state.screen.left_out.clone(),
             preview: state.screen.preview.as_ref().map(|p| p.text.clone()),
             can_undo: state.can_undo,
             can_redo: state.can_redo,
         });
     }
+}
+
+fn highlighted(state: &PickerState) -> Option<&PickerRow> {
+    let id = state.highlight.as_ref()?;
+    state
+        .screen
+        .sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .find(|row| &row.id == id)
+}
+
+/// An action among search results says what Return will do.
+fn action_hint(state: &PickerState) -> Option<String> {
+    if state.palette.is_some() || !matches!(state.screen.enter_action, Some(PickerEnterAction::RunPalette)) {
+        return None;
+    }
+    let row = highlighted(state)?;
+    let command = row.command?;
+    let mut parts: Vec<_> = state.reads_as.iter().map(String::as_str).collect();
+    if let Some(line) = &state.screen.lookup_line {
+        let action = state.screen.actions.iter().find(|action| action.id == command)?;
+        parts.extend([action.short_label.as_str(), line.as_str()]);
+    } else {
+        parts.push(&row.title);
+    }
+    Some(parts.join("\n"))
 }
 
 fn spoken_parts(row: &PickerRow) -> [&str; 3] {
@@ -125,18 +160,20 @@ fn results(previous: Option<&SpokenState>, state: &PickerState, added: bool) -> 
     // An add confirms the citation. Drop the pending search and, for Tab,
     // the new list that replaced it in the same turn.
     let count = state.count_label.clone().filter(|_| search && !added);
-    let selection = state.highlight.as_ref().filter(|_| !added).and_then(|id| {
-        let rows = || state.screen.sections.iter().flat_map(|s| &s.rows);
-        let row = rows().find(|r| r.id == *id)?;
+    let selection = highlighted(state).filter(|row| !added && (row.command.is_none() || state.palette.is_some()));
+    let selection = selection.map(|row| {
         let mut spoken: Vec<_> = spoken_parts(row).into_iter().filter(|s| !s.is_empty()).collect();
         if let Some(key) = &row.citation_key
             && !key.is_empty()
             && key != &row.title
-            && rows().any(|other| other.id != row.id && spoken_parts(other) == spoken_parts(row))
+            && state
+                .screen
+                .references()
+                .any(|other| other.id != row.id && spoken_parts(other) == spoken_parts(row))
         {
             spoken.push(key);
         }
-        Some(spoken.join(", "))
+        spoken.join(", ")
     });
     if previous.is_none() && count.is_none() && selection.is_none() {
         return None;

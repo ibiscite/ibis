@@ -80,8 +80,16 @@ impl<'a> Connection<'a> {
         let history = self.history();
         history.picked.library(source);
         self.session.shown_works = history.picked.clone();
-        let recent = history.recent(&self.settings, self.target.as_ref());
+        if self._history_files.is_none() {
+            history.dirty.store(true, Ordering::Release);
+        }
         self.session.has_last_citation = history.last(&self.settings).is_some();
+        let app = self.target.as_ref().map(AppId::normalized);
+        let list = history.refs.lock();
+        let recent = list.ids(app.as_deref());
+        let cited = list.cited(app.as_deref(), self.history_document.as_ref());
+        let epoch = list.epoch();
+        drop(list);
         let editor = self.editor.clone();
         let reference_list = opening
             .app_run
@@ -133,6 +141,8 @@ impl<'a> Connection<'a> {
                 pending.writer_ready = writer_ready;
                 pending.corrects = corrects;
                 pending.history_document = history_document;
+                pending.cited = cited;
+                pending.history_epoch = epoch;
                 pending.presentation = presentation;
                 if let Some(failure) = degraded {
                     pending.problem = Some(crate::picker::refresh_failed(language, failure.reason));
