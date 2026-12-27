@@ -75,7 +75,7 @@ struct HomeLibraryBrowser: View {
             if let action = store.quoteAction {
                 Button(action.label, systemImage: "quote.opening") { store.openQuote?(action.id) }
                     .id(action.id)
-                    .padding(8)
+                    .padding(DesignTokens.gapRelated)
                     .background(.regularMaterial, in: .capsule)
             }
             if store.libraryPane != .check, let review = store.inlineReview() {
