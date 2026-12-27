@@ -14,8 +14,15 @@ impl Welcome {
                 })
     }
 
-    pub(super) fn build_dock(self: &Rc<Self>) {
-        for place in &self.declaration.onboarding.places {
+    pub(super) fn build_dock(self: &Rc<Self>, medium: &adw::Breakpoint, narrow: &adw::Breakpoint) {
+        let layout = self.dock.layout_manager().unwrap();
+        let grids = [(medium, 3), (narrow, 2)];
+        for (point, _) in grids {
+            point.add_setter(&self.dock, "column-homogeneous", Some(&true.to_value()));
+        }
+        // In three rows the native button height provides the vertical spacing.
+        narrow.add_setter(&self.dock, "row-spacing", Some(&0u32.to_value()));
+        for (index, place) in self.declaration.onboarding.places.iter().enumerate() {
             let id = place.id;
             let name = self.text(place.title);
             let content = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
@@ -23,6 +30,9 @@ impl Welcome {
             self.wide_only(&icon);
             content.append(&icon);
             let caption = label(name);
+            // Allow a space in an app name to break, but never measure the
+            // fixed toolbar as a column of single characters.
+            caption.set_wrap_mode(gtk::pango::WrapMode::Word);
             caption.set_xalign(0.5);
             caption.set_justify(gtk::Justification::Center);
             content.append(&caption);
@@ -50,8 +60,34 @@ impl Welcome {
                     }
                 }
             ));
-            self.dock.append(&button);
+            // Keep the same buttons in reading order as the columns change.
+            let index = index as i32;
+            self.dock.attach(&button, index, 0, 1, 1);
+            let cell = layout.layout_child(&button);
+            for (point, columns) in grids {
+                point.add_setter(&cell, "column", Some(&(index % columns).to_value()));
+                point.add_setter(&cell, "row", Some(&(index / columns).to_value()));
+            }
         }
+        // Adwaita unmaps the content at a breakpoint, then tabs into the first
+        // button on remap. Keep the app the person was previewing instead.
+        let pending = Rc::new(Cell::new(None));
+        self.window.connect_current_breakpoint_notify(glib::clone!(
+            #[weak(rename_to = view)]
+            self,
+            #[strong]
+            pending,
+            move |_| pending.set(view.dock.focus_child())
+        ));
+        self.dock.connect_map(move |_| {
+            if let Some(button) = pending.take() {
+                glib::idle_add_local_once(move || {
+                    if button.is_mapped() {
+                        button.grab_focus();
+                    }
+                });
+            }
+        });
         let arrows = gtk::EventControllerKey::new();
         arrows.set_propagation_phase(gtk::PropagationPhase::Capture);
         arrows.connect_key_pressed(glib::clone!(
@@ -63,19 +99,21 @@ impl Welcome {
                 if !(modifiers & gtk::accelerator_get_default_mod_mask()).is_empty() {
                     return glib::Propagation::Proceed;
                 }
-                let rtl = view.dock.direction() == gtk::TextDirection::Rtl;
-                let forward = match key {
-                    gdk::Key::Left => rtl,
-                    gdk::Key::Right => !rtl,
+                let right = if view.dock.direction() == gtk::TextDirection::Rtl {
+                    -1
+                } else {
+                    1
+                };
+                let (dx, dy) = match key {
+                    gdk::Key::Left => (-right, 0),
+                    gdk::Key::Right => (right, 0),
+                    gdk::Key::Up => (0, -1),
+                    gdk::Key::Down => (0, 1),
                     _ => return glib::Propagation::Proceed,
                 };
                 if let Some(current) = view.dock.focus_child() {
-                    let next = if forward {
-                        current.next_sibling()
-                    } else {
-                        current.prev_sibling()
-                    };
-                    if let Some(next) = next {
+                    let (column, row, _, _) = view.dock.query_child(&current);
+                    if let Some(next) = view.dock.child_at(column + dx, row + dy) {
                         next.grab_focus();
                     }
                 }

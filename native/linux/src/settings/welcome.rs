@@ -24,7 +24,7 @@ pub struct Welcome {
     sheet: adw::Clamp,
     error: gtk::Label,
     bar: adw::WrapBox,
-    dock: adw::WrapBox,
+    dock: gtk::Grid,
     back: gtk::Button,
     skip: gtk::Button,
     instruction: gtk::Label,
@@ -160,8 +160,10 @@ impl Welcome {
         instruction.set_xalign(0.5);
         instruction.set_justify(gtk::Justification::Center);
         let bar = wrap();
-        let dock = wrap();
-        dock.set_hexpand(true);
+        let dock = gtk::Grid::builder()
+            .column_spacing(design::GAP_RELATED)
+            .row_spacing(design::GAP_RELATED)
+            .build();
         bar.append(&dock);
         bar.append(&back);
         bar.append(&styles);
@@ -179,13 +181,17 @@ impl Welcome {
         // Keep the bar, type and keyboard focus in place. The short page
         // drops decorative lines and the dock keeps the names of the apps.
         use adw::BreakpointConditionLengthType::{MaxHeight, MaxWidth};
-        let compact = adw::Breakpoint::new(adw::BreakpointCondition::new_or(
-            adw::BreakpointCondition::new_length(MaxWidth, 560.0, adw::LengthUnit::Sp),
-            adw::BreakpointCondition::new_length(MaxHeight, 440.0, adw::LengthUnit::Sp),
-        ));
-        compact.add_setter(&body, "spacing", Some(&design::GAP_RELATED.to_value()));
-        compact.add_setter(&body, "margin-top", Some(&design::GAP_RELATED.to_value()));
-        compact.add_setter(&body, "margin-bottom", Some(&design::GAP_RELATED.to_value()));
+        let compact = |dimension, length| {
+            let condition = adw::BreakpointCondition::new_length(dimension, length, adw::LengthUnit::Sp);
+            let point = adw::Breakpoint::new(condition);
+            for property in ["spacing", "margin-top", "margin-bottom"] {
+                point.add_setter(&body, property, Some(&design::GAP_RELATED.to_value()));
+            }
+            point
+        };
+        let short = compact(MaxHeight, 440.0);
+        let medium = compact(MaxWidth, 560.0);
+        let narrow = compact(MaxWidth, 340.0);
         window.connect_current_breakpoint_notify(glib::clone!(
             #[weak]
             title,
@@ -199,7 +205,6 @@ impl Welcome {
                 }
             }
         ));
-        window.add_breakpoint(compact);
 
         let view = Rc::new(Self {
             window,
@@ -232,7 +237,11 @@ impl Welcome {
             practice: Box::new(practice),
             save: Box::new(save),
         });
-        view.build_dock();
+        view.build_dock(&medium, &narrow);
+        // The last matching breakpoint wins. A short window can still fit a single row.
+        view.window.add_breakpoint(short);
+        view.window.add_breakpoint(medium);
+        view.window.add_breakpoint(narrow);
         view.window.connect_hide(glib::clone!(
             #[weak]
             view,

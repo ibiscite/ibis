@@ -83,3 +83,7 @@ row.ibis-receipt { background-color: color-mix(in srgb, var(--success-bg-color) 
 .ibis-welcome-compact .ibis-document { padding: var(--ibis-gap-group); }
 .ibis-welcome-compact .ibis-welcome-sentence { font-size: 1.1em; }
 .ibis-welcome-compact .ibis-welcome-bar { padding: var(--ibis-gap-related); }
+.ibis-welcome-compact .ibis-writing-place {
+  min-height: var(--ibis-target);
+  padding: 0 var(--ibis-gap-related);
+}

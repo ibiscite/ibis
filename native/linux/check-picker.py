@@ -1392,6 +1392,34 @@ def welcome_question(welcome, *, replay=False):
     wait(lambda: named(welcome, question), "Welcome did not ask where to write")
 
 
+def welcome_grid(welcome, word):
+    """Resizing keeps focus on the same app. Down moves within its column."""
+    window = output("xdotool", "getactivewindow")
+    geometry = dict(line.split("=") for line in output("xdotool", "getwindowgeometry", "--shell", window).splitlines())
+    choices = [named(welcome, say(label), pyatspi.ROLE_PUSH_BUTTON) for label in (
+        "settings-welcome-writing-google-docs", "settings-welcome-writing-word", "welcome-place-latex",
+        "welcome-place-markdown", "welcome-place-anywhere", "settings-libreoffice")]
+
+    def positions():
+        return [button.queryComponent().getExtents(pyatspi.WINDOW_COORDS) for button in choices]
+
+    def balanced():
+        boxes = positions()
+        return (boxes[0].y < boxes[3].y and all(a.y == boxes[0].y and b.y == boxes[3].y and a.x == b.x
+                                               for a, b in zip(boxes[:3], boxes[3:])))
+
+    output("xdotool", "windowsize", "--sync", window, "420", geometry["HEIGHT"])
+    wait(balanced, "the six writing choices did not form two rows of three")
+    wait(lambda: word.getState().contains(pyatspi.STATE_FOCUSED), "resize moved keyboard focus")
+    key("Down")
+    wait(lambda: choices[4].getState().contains(pyatspi.STATE_FOCUSED), "Down missed the app below Word")
+    key("Up")
+    wait(lambda: word.getState().contains(pyatspi.STATE_FOCUSED), "Up did not return to Word")
+    output("xdotool", "windowsize", "--sync", window, geometry["WIDTH"], geometry["HEIGHT"])
+    wait(lambda: len({box.y for box in positions()}) == 1, "the writing choices did not return to one row")
+    wait(lambda: word.getState().contains(pyatspi.STATE_FOCUSED), "restoring the window moved keyboard focus")
+
+
 def welcome_library(welcome, place="settings-welcome-writing-word", *, replay=False):
     welcome_question(welcome, replay=replay)
     click(welcome, say(place))
@@ -1455,7 +1483,9 @@ def first_run(binary, look):
                 look()
                 # Word is between the shared draft and LaTeX. Arrow keys change the
                 # sample, and Return chooses exactly the page on display.
-                tab_to(named(welcome, say("settings-welcome-writing-word"), pyatspi.ROLE_PUSH_BUTTON), "Word")
+                word = named(welcome, say("settings-welcome-writing-word"), pyatspi.ROLE_PUSH_BUTTON)
+                tab_to(word, "Word")
+                welcome_grid(welcome, word)
                 key("Right")
                 wait(lambda: showing(welcome, r"\cite{shannon1948}"), "the LaTeX page did not appear")
                 latex = named(welcome, say("welcome-place-latex"), pyatspi.ROLE_PUSH_BUTTON)
