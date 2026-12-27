@@ -767,10 +767,10 @@ pub enum SettingsChangeRequest {
     SetDefaultKeyFormat {
         format: Option<String>,
     },
-    /// Where the person writes, in the order chosen in Welcome. The first
-    /// place that takes keys sets the key format; nothing else changes.
-    ChooseWritingPlaces {
-        places: Vec<WritingPlace>,
+    /// Done records both choices together, only on the first introduction.
+    FinishWelcome {
+        place: WritingPlace,
+        practiced: bool,
     },
     /// Turn on the settings Welcome recommends, or put back the ones that
     /// turned on. `login` is Open at Login now, which the shell holds.
@@ -1171,6 +1171,114 @@ pub enum PreviousNightlyZotero {
     Unreadable,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum OnboardingPlaceId {
+    GoogleDocs,
+    Word,
+    Latex,
+    Markdown,
+    Anywhere,
+    LibreOffice,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum OnboardingMomentId {
+    Cite,
+    Page,
+    Style,
+    Library,
+    Ready,
+}
+
+/// The picker reports these events independently. Citing never implies typing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum PracticeProgress {
+    Opened,
+    Typed,
+    Submitted,
+}
+
+/// One native interaction. The window holds the state across close and reopen.
+/// No settings, library or delivery operation runs through this method.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WelcomeRequest {
+    pub action: WelcomeAction,
+    pub state: Option<WelcomeState>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum WelcomeAction {
+    Start {
+        first_run: bool,
+        question: bool,
+    },
+    Question,
+    Choose {
+        place: OnboardingPlaceId,
+    },
+    Next,
+    Skip,
+    Back,
+    Opened,
+    Typed,
+    CancelPractice,
+    Land {
+        items: Vec<super::CitationItem>,
+        text: String,
+    },
+    Style {
+        output: String,
+    },
+    /// Jump directly to a review picture.
+    Show {
+        moment: OnboardingMomentId,
+    },
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct WelcomeResult {
+    pub state: WelcomeState,
+    pub effect: WelcomeEffect,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum WelcomeEffect {
+    None,
+    Practice,
+    Finish,
+    Close,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct WelcomeState {
+    pub first_run: bool,
+    pub opening: bool,
+    pub question: bool,
+    pub place: Option<OnboardingPlaceId>,
+    pub moment: OnboardingMomentId,
+    pub history: Vec<OnboardingMomentId>,
+    pub instruction: Option<PracticeProgress>,
+    pub landed: bool,
+    pub practiced: bool,
+    pub cited: Vec<WelcomeCitation>,
+    pub output: String,
+    pub style: String,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct WelcomeCitation {
+    pub moment: OnboardingMomentId,
+    pub items: Vec<super::CitationItem>,
+    pub text: String,
+    pub output: String,
+}
+
 /// Where someone writes, as Welcome asks it on every system.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -1178,6 +1286,7 @@ pub enum WritingPlace {
     Latex,
     Markdown,
     Word,
+    LibreOffice,
     GoogleDocs,
     Anywhere,
 }
@@ -1278,7 +1387,7 @@ pub struct SettingsResult {
     /// link: it shows the word, dimmed, with a chevron, and opens its detail.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub row_states: Vec<SettingsRowState>,
-    /// No library is chosen yet.
+    /// No library is chosen and Welcome has not been finished.
     pub first_run: bool,
     /// The email sent to Unpaywall, if one is set.
     pub unpaywall_email: Option<String>,

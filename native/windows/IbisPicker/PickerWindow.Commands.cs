@@ -278,6 +278,13 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.Library:
             case PickerActionId.ChooseLibrary:
+                if (practiceOwner is { } welcome)
+                {
+                    HidePopup();
+                    welcome.Progress(new WelcomeActionSkip());
+                    welcome.Activate();
+                    break;
+                }
                 if (Practicing)
                     EndPractice(reopen: true);
                 ChooseLibrary(origin);

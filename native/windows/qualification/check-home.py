@@ -7,46 +7,9 @@ from pathlib import Path
 import subprocess
 import sys
 
-from shots import DOCUMENT_TITLE, capture_window, check, review_document, show_window, wait
+from shots import DOCUMENT_TITLE, capture_window, check, controls, review_document, show_window, wait, welcome_tour
 
 say = check.native_check.say
-
-
-def controls(driver, process, read):
-    def owns_foreground(window):
-        front = driver.foreground()
-        # An open menu can have a window of its own; the file dialog is one the window waits for.
-        menu = front != window and driver.kind(front) != "#32770" and driver.user32.GetAncestor(front, 3) == window
-        return window and (front == window or menu) and driver.owner(window) == process.pid
-
-    def require_foreground(window):
-        if not owns_foreground(window):
-            front = driver.foreground()
-            whose = f"Ibis's {driver.title(front)!r} ({driver.kind(front)}), not {driver.title(window)!r}," if driver.owner(front) == process.pid else driver.kind(front) or "no window"
-            raise check.Refused(f"The check stopped before acting on a window outside Ibis: {whose} was in front")
-
-    def press(window, *keys, runs=False):
-        require_foreground(window)
-        driver.send([(key, False) for key in keys] + [(key, True) for key in reversed(keys)], runs=runs)
-
-    def act(window, action, **options):
-        require_foreground(window)
-        return read(window, action=action, **options).get("ready")
-
-    def file_dialog():
-        candidate = driver.foreground()
-        return candidate if owns_foreground(candidate) and driver.kind(candidate) == "#32770" else None
-
-    def file_name(path):
-        dialog = wait(process, file_dialog, "the native document picker")
-        press(dialog, 0x12, 0x4E)  # Alt+N focuses File name in the English Windows dialog.
-        wait(process, lambda: act(dialog, "HomeDocumentDialog"), "the file-name field")
-        press(dialog, check.CTRL, 0x41)
-        require_foreground(dialog)
-        driver.text(str(path))
-        press(dialog, check.ENTER)
-
-    return require_foreground, press, act, file_name
 
 
 def library_controls(driver, process, read):
@@ -91,10 +54,13 @@ class LibraryPage:
     def field(self, name, nth=0, **options):
         return self.read("HomeReviewControl", name=name, field=nth, **options)
 
-    def bar(self, control, *entries):
+    def bar(self, control, *entries, expected=None):
         """Open a button in the Library's command bar, which keeps the ones that do not fit in More."""
         def ready():
-            return self.read("HomeReviewControl", id=control, focus=True).get("focused")
+            item = self.read("HomeReviewControl", id=control, focus=True)
+            if item.get("focused") and expected is not None and item.get("name") != expected:
+                raise AssertionError(f"{control} in More names a different file")
+            return item.get("focused")
 
         for _ in range(3):
             self.wait(lambda: self.read("HomeLibraryFocus", id="MoreButton").get("ready"), "the command bar")
@@ -127,11 +93,20 @@ class LibraryPage:
 
     def press(self, name):
         if name == say("picker-undo"):
-            return self.bar("LibraryUndo")  # Available in More even after the first Undo was refused.
+            # More keeps Undo available after a refusal. Check its target before either press.
+            return self.bar("LibraryUndo", expected=say("home-local-undo-file", file=self.library_file))
         if name == say("home-attach-pdf"):  # Every command of the Library is in the bar or in More, always.
             return self.act(name)
+        applying = name == check.native_check.say_one("bib-change-apply")
+        if applying:
+            self.wait(lambda: not self.read("HomeReviewControl", id="LibraryStatus"), "the previous receipt to close")
         self.wait(lambda: self.read("HomeReviewControl", name=name, focus=True).get("focused"), name)
         self.keys(self.home, check.ENTER)
+        if applying:
+            # The file changes before WinUI finishes reloading the list and replacing Undo in More.
+            applied = say("home-applied")
+            self.wait(lambda: (self.read("HomeReviewControl", id="LibraryStatus").get("name") or "").startswith(applied),
+                      applied)
 
     def pick(self, file, _title=None):
         self.file_name(file)
@@ -167,7 +142,15 @@ class LibraryPage:
         self.wait(lambda: self.read("HomeReviewControl", name=title, scrolled=True).get("checked") == "On", f"{title} in the review")
 
     def noted(self, message):
-        self.wait(lambda: self.read("HomeReviewControl", name=message, scrolled=True).get("name"), f"{message} in the review")
+        try:
+            self.wait(lambda: self.read("HomeReviewControl", name=message, scrolled=True).get("name"), f"{message} in the review")
+        except AssertionError:
+            if message == say("reason-addition-changed") and self.process.poll() is None:
+                for control in ("Problem", "LibraryStatus", "LibraryUndo", "MoreButton"):
+                    state = self.read("HomeReviewControl", id=control)
+                    print(control, "absent" if not state else "disabled" if state.get("disabled")
+                          else "focused" if state.get("focused") else "visible")
+            raise
 
     def search(self, words):
         self.fill(say("picker-search-label"), words)
@@ -398,7 +381,7 @@ def journey(app, env, step):
         before = sequence()
         with check.open_picker(app, env, module, driver) as (process, automation):
             read = check.picker_snapshot(process, automation)
-            require, press, act, file_name = controls(driver, process, read)
+            _, press, _, _ = controls(driver, process, read)
             welcome = show_window(driver, process, "Welcome to Ibis")
             # Ctrl+Shift+Y is still available to the OS on the first page.
             def shortcut_taken():
@@ -409,46 +392,10 @@ def journey(app, env, step):
             if shortcut_taken():
                 raise AssertionError("The opening shortcut was registered before Welcome explained it")
 
-            def page(number, *, practiced=False):
-                def ready():
-                    state = read(welcome, action="ReadWelcome")
-                    return (state.get("step") == number and state.get("fills")
-                            and (not practiced or state.get("practiced")))
-                wait(process, ready, f"visible Welcome page {number}")
-                if not practiced and number == 2:
-                    wait(process, shortcut_taken, "the opening shortcut")
-                    press(welcome, *shortcut)
-                else:
-                    wait(process, lambda: act(welcome, "WelcomeNext"), "Continue")
-                    press(welcome, check.ENTER)
-
-            page(1)
-            look(picture(welcome))
-            page(2)
-            picker = search()
-            require(picker)
-            driver.text("shannon")
-            wait(process, lambda: read(picker).get("preview") == "(Shannon, 1948)", "practice preview")
-            press(picker, check.ENTER, runs=True)
-            window("Welcome to Ibis")
-            wait(process, lambda: picker not in driver.windows(), "practice to close")
-            page(2, practiced=True)
-            page(3)
-            page(4)
+            welcome_tour(driver, process, read, welcome, library, shortcut=shortcut,
+                         capture=lambda name: look(picture(welcome)) if name == "welcome-landed" else None)
             if sequence() != before:
                 raise AssertionError("Practice changed the clipboard")
-            # Nothing is chosen yet, so the last page leads back to the first, where a new file is one of the ways.
-            wait(process, lambda: read(welcome, action="HomeReviewControl", reviewQuery={
-                "name": say("home-start-references"), "focus": True}).get("focused"), "Start a References File in Welcome")
-            press(welcome, check.ENTER)
-            file_name(library)
-            wait(process, library.is_file, "new references file")
-            wait(process, lambda: read(welcome, action="HomeReviewControl", reviewQuery={"name": library.stem}).get("name"),
-                 "the new file as the library")
-            page(1)
-            page(2, practiced=True)
-            page(3)
-            page(4)
             press(window("Ibis"), *shortcut)
             picker = search()
             driver.text("lamp")
@@ -628,6 +575,7 @@ def journey(app, env, step):
                 def choose_library(self, file):
                     self.pick(file)
                     self.open = search()
+                    self.library_file = file.name
 
                 def offered(self, *names):
                     return any(self.look(self.open, name=name).get("name") for name in names)

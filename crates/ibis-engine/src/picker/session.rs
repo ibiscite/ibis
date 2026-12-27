@@ -191,6 +191,8 @@ pub struct PickerSession {
     /// The citation that was waiting when an editor asked, for as long as Undo brings it back.
     waiting: Option<PickerDraft>,
     practice: bool,
+    /// What the practice asks for, when the introduction chose it.
+    practice_words: Option<String>,
     presentation: PickerPresentation,
     prepared_reference_list: Option<std::sync::Arc<()>>,
     recent: Vec<ItemRef>,
@@ -440,11 +442,17 @@ impl PickerSession {
         self.entries.clear();
     }
 
-    pub(super) fn open_practice(engine: &Engine, language: Language, choices: PickerChoices) -> (Self, PickerState) {
+    pub(super) fn open_practice(
+        engine: &Engine,
+        language: Language,
+        words: Option<String>,
+        choices: PickerChoices,
+    ) -> (Self, PickerState) {
         // Practice has no format scope, so the normal preview cannot publish a ticket.
         let mut session = Self {
             language,
             practice: true,
+            practice_words: words,
             choices,
             ..Self::default()
         };
@@ -3555,13 +3563,18 @@ impl PickerSession {
         let warnings = quiet
             .then(|| library_notice(PickerProblemKind::LibraryWarnings))
             .flatten();
+        let teach_keys = quiet
+            && self.opening.ready()
+            && self.choices.show_tips
+            && self.notice_memory.welcome_practiced == Some(false)
+            && (1..=3).contains(&self.notice_memory.openings);
         let tip = self
             .notice_tip
             .as_ref()
             .filter(|_| self.choices.show_tips)
             .map(|(prompt, text)| (*prompt, notice::prompt(text.clone(), *prompt)))
             .or_else(|| {
-                if !quiet || warnings.is_some() || !self.choices.show_tips {
+                if !quiet || teach_keys || warnings.is_some() || !self.choices.show_tips {
                     return None;
                 }
                 let prompt = self.notice_memory.daily_tip(notice::today(SystemTime::now()))?;
@@ -3698,6 +3711,7 @@ impl PickerSession {
             library_problem: self.opening.problem.as_ref().or(self.problem.as_ref()),
             library_problem_detail: self.opening.problem_detail.as_deref(),
             practice: self.practice,
+            practice_words: self.practice_words.as_deref().unwrap_or("shannon"),
             presentation: &self.presentation,
             delivery_plan,
             reference_list_bibtex: self.reference_list_kind() == Some(ReferenceListKind::Bibtex),
@@ -3846,23 +3860,19 @@ impl PickerSession {
             if !self.word_pane() && self.opening.ready() && !self.practice && !self.online.waits() {
                 screen.scope_suggestions = engine.picker_scopes(&self.query);
             }
-            screen.empty_search_hint = (calm
-                && !self.word_pane()
-                && !sections.is_empty()
-                && notice.is_none()
-                && self.choices.show_tips
-                && (1..=3).contains(&self.notice_memory.openings))
-            .then(|| {
-                crate::catalogue::say(
-                    language,
-                    if crate::SYSTEM == ibis_core::destination::System::Macos {
-                        "picker-first-return"
-                    } else {
-                        "picker-first-enter"
-                    },
-                    &[],
-                )
-            });
+            screen.empty_search_hint =
+                (teach_keys && notice.is_none() && screen.empty.as_ref().is_none_or(|empty| empty.primary.is_none()))
+                    .then(|| {
+                        catalogue::say(
+                            language,
+                            if crate::SYSTEM == ibis_core::destination::System::Macos {
+                                "picker-first-return"
+                            } else {
+                                "picker-first-enter"
+                            },
+                            &[],
+                        )
+                    });
             screen.chosen_label = (!self.added.is_empty())
                 .then(|| catalogue::count_in(language, "picker-chosen-count", self.added.len()).unwrap_or_default());
             screen.repeat_reference = (!self.added.is_empty() && self.can_repeat(format.as_deref()))

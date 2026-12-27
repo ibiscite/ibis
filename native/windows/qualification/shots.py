@@ -85,6 +85,137 @@ def review_document():
                 document.wait(timeout=5)
 
 
+def controls(driver, process, read):
+    def owns_foreground(window):
+        front = driver.foreground()
+        # An open menu can have a window of its own; the file dialog is one the window waits for.
+        menu = front != window and driver.kind(front) != "#32770" and driver.user32.GetAncestor(front, 3) == window
+        return window and (front == window or menu) and driver.owner(window) == process.pid
+
+    def require_foreground(window):
+        if not owns_foreground(window):
+            front = driver.foreground()
+            whose = f"Ibis's {driver.title(front)!r} ({driver.kind(front)}), not {driver.title(window)!r}," if driver.owner(front) == process.pid else driver.kind(front) or "no window"
+            raise check.Refused(f"The check stopped before acting on a window outside Ibis: {whose} was in front")
+
+    def press(window, *keys, runs=False):
+        require_foreground(window)
+        driver.send([(key, False) for key in keys] + [(key, True) for key in reversed(keys)], runs=runs)
+
+    def act(window, action, **options):
+        require_foreground(window)
+        return read(window, action=action, **options).get("ready")
+
+    def file_dialog():
+        candidate = driver.foreground()
+        return candidate if owns_foreground(candidate) and driver.kind(candidate) == "#32770" else None
+
+    def file_name(path):
+        dialog = wait(process, file_dialog, "the native document picker")
+        press(dialog, 0x12, 0x4E)  # Alt+N focuses File name in the English Windows dialog.
+        wait(process, lambda: act(dialog, "HomeDocumentDialog"), "the file-name field")
+        press(dialog, check.CTRL, 0x41)
+        require_foreground(dialog)
+        driver.text(str(path))
+        press(dialog, check.ENTER)
+
+    return require_foreground, press, act, file_name
+
+
+def welcome_tour(driver, process, read, welcome, library, capture, *, shortcut=None):
+    """Walk the real introduction with an empty profile. Only the new file leaves practice."""
+    require, press, _, file_name = controls(driver, process, read)
+    say = check.native_check.say
+    before = driver.user32.GetClipboardSequenceNumber()
+
+    def find(identifier, *, focus=False):
+        return read(welcome, action="HomeReviewControl", reviewQuery={"id": identifier, "focus": focus})
+
+    def button(identifier, message, *, invoke=True):
+        def matches():
+            item = find(identifier, focus=invoke)
+            return item.get("name") == say(message) and (not invoke or item.get("focused"))
+        wait(process, matches, message)
+        if invoke:
+            press(welcome, check.ENTER)
+
+    def sentence(moment, part):
+        wait(process, lambda: part in find("Sentence" + moment).get("name", ""), f"{part} on the page")
+
+    button("PlaceWord", "settings-welcome-writing-word", invoke=False)
+    wait(process, lambda: find("PlaceWord").get("focused"), "initial Word focus")
+    wait(process, lambda: "(Shannon, 1948)" in find("SampleSentence").get("name", ""), "one sample page")
+    capture("welcome")
+    button("PlaceWord", "settings-welcome-writing-word")
+    button("Next", "app-tray-open", invoke=False)
+    capture("welcome-practice")
+    button("Alternative", "welcome-skip")
+    button("Next", "welcome-not-now", invoke=False)
+    button("Back", "onboarding-back")
+
+    for moment, query, preview, next_message in (
+            ("Cite", "Shannon", "(Shannon, 1948)", "welcome-cite-next"),
+            ("Page", "Turing 433", "(Turing, 1950, p. 433)", "onboarding-next")):
+        if shortcut:
+            # The previous Next returns before the engine has opened the new
+            # practice step. Only then does Welcome accept the shortcut.
+            button("Next", "app-tray-open", invoke=False)
+            press(welcome, *shortcut)
+        else:
+            button("Next", "app-tray-open")
+        picker = show_window(driver, process, "Ibis Picker")
+        wait(process, lambda: read(picker).get("focus") == "Search", "practice search")
+        require(picker)
+        driver.text(query)
+        wait(process, lambda: read(picker).get("preview") == preview, "sample preview")
+        if shortcut:
+            press(picker, check.ENTER, runs=True)
+        else:
+            wait(process, lambda: read(picker, action="PracticeOnPage", reviewQuery={
+                "button": say("picker-native-practice-confirm"), "preview": preview}).get("ready"), "Practice Citation")
+        wait(process, lambda: picker not in driver.windows() and driver.foreground() == welcome, "return to Welcome")
+        sentence(moment, preview)
+        capture("welcome-landed" if moment == "Cite" else "welcome-page")
+        button("Next", next_message)
+
+    button("Next", "welcome-set-up", invoke=False)
+    wait(process, lambda: find("Reference1").get("name"), "two references")
+    capture("welcome-style")
+    wait(process, lambda: find("Styles", focus=True).get("focused"), "style selector")
+    # The APA references can arrive before the engine finishes formatting IEEE.
+    # Open the list so UI Automation can see when that choice becomes enabled.
+    press(welcome, 0x20)  # Space
+    ieee = say("welcome-style-ieee")
+    wait(process, lambda: read(welcome, action="HomeReviewControl", reviewQuery={
+        "name": ieee}).get("name") == ieee, "IEEE available")
+    press(welcome, 0x28)  # Down to IEEE
+    press(welcome, check.ENTER)
+    sentence("Cite", "[1]")
+    sentence("Page", "[2, p. 433]")
+    capture("welcome-ieee")
+    if driver.user32.GetClipboardSequenceNumber() != before:
+        raise AssertionError("Practice changed the clipboard")
+    button("Next", "welcome-set-up")
+    button("Next", "welcome-not-now", invoke=False)
+    wait(process, lambda: read(welcome, action="HomeReviewControl", reviewQuery={
+        "name": say("home-start-references")}).get("name"), "library choices")
+    capture("welcome-library")
+    wait(process, lambda: read(welcome, action="HomeReviewControl", reviewQuery={
+        "name": say("home-start-references"), "focus": True}).get("focused"), "Start a References File in Welcome")
+    press(welcome, check.ENTER)
+    file_name(library)
+    wait(process, library.is_file, "new references file")
+    wait(process, lambda: read(welcome, action="HomeReviewControl", reviewQuery={"name": library.stem}).get("name"),
+         "the new file as the library")
+    button("Next", "onboarding-next", invoke=False)
+    capture("welcome-chosen")
+    button("Next", "onboarding-next")
+    button("Next", "settings-welcome-finish", invoke=False)
+    capture("welcome-ready")
+    button("Next", "settings-welcome-finish")
+    wait(process, lambda: welcome not in driver.windows(), "Done")
+
+
 def capture(executable, scenario, theme, output, module, driver, document):
     identifier = scenario["id"]
     cli = executable.with_name("ibis.exe")
@@ -147,15 +278,28 @@ def capture(executable, scenario, theme, output, module, driver, document):
 
             if identifier == "welcome":
                 window = show_window(driver, process, "Welcome to Ibis")
-                for step, action in enumerate(("WelcomeNext", "WelcomeSkip", "WelcomeNext", None), 1):
-                    wait(process, lambda: read(window, action="ReadWelcome").get("step") == step,
-                         f"Welcome step {step}")
-                    name = "welcome" if step == 1 else f"welcome-{step}"
+
+                def picture(name):
+                    if driver.owner(window) != process.pid:
+                        raise check.Refused("Welcome closed before capture")
                     capture_window(window, process.pid, output / theme / f"{name}.png")
-                    print(f"{theme}/{name}.png", flush=True)
-                    if action:
-                        wait(process, lambda: read(window, action=action).get("focused"), action)
-                        press(check.ENTER)
+                    original = driver.resize(window, 560, 460)
+                    capture_window(window, process.pid, output / theme / f"{name}-small.png")
+                    if name == "welcome":
+                        press(0x25)
+                        wait(process, lambda: read(window, action="HomeReviewControl", reviewQuery={
+                            "id": "PlaceGoogleDocs"}).get("focused"), "Google Docs to the left of Word")
+                        press(0x28)  # Down moves to the first button on the second row.
+                        wait(process, lambda: read(window, action="HomeReviewControl", reviewQuery={
+                            "id": "PlaceMarkdown"}).get("focused"), "Markdown below Google Docs")
+                        wait(process, lambda: "[@shannon1948]" in read(window, action="HomeReviewControl",
+                            reviewQuery={"id": "SampleSentence"}).get("name", ""), "Markdown sample")
+                    if name in ("welcome-style", "welcome-ieee"):
+                        wait(process, lambda: read(window, action="WelcomeReferences").get("ready"), "reference list")
+                        capture_window(window, process.pid, output / theme / f"{name}-scrolled.png")
+                    driver.resize(window, *original)
+
+                welcome_tour(driver, process, read, window, Path(environment["HOME"]) / "Lanterns.bib", picture)
                 return
             elif identifier == "missing-library":
                 window = show_window(driver, process, "Ibis Picker")
@@ -233,7 +377,7 @@ def main():
     check.require_picker_closed()
     module = check.load_driver()
     driver = module.Windows()
-    with review_document() as document:
+    with check.native_check.desktop_lock(), review_document() as document:
         for scenario in [*REVIEW["scenarios"], {"id": "preview-link"}]:
             if scenario["id"] in SUPPORTED and (not args.only or scenario["id"] in args.only):
                 for theme in ("light", "dark"):

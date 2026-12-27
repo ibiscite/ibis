@@ -2,7 +2,7 @@ use super::*;
 use crate::zotero_local::closed::tests::{control, edit, fixture, read_fixture};
 use rusqlite::Connection;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
 const TITLE: &str = "SELECT value FROM itemDataValues WHERE valueID=1";
@@ -218,14 +218,22 @@ fn a_read_during_saves_sees_whole_saves_only() {
     pair(dir.path());
     let zotero = running(dir.path());
     zotero.execute_batch("PRAGMA wal_autocheckpoint=8").unwrap();
-    let stop = &AtomicBool::new(false);
     std::thread::scope(|scope| {
+        // Dropping the sender stops the writer even if a read panics.
+        let (slow_down, requests) = mpsc::channel();
         scope.spawn(move || {
-            let mut n = 0;
-            while !stop.load(Ordering::SeqCst) {
-                n += 1;
-                save_pair(&zotero, n);
-                std::thread::sleep(Duration::from_millis(3));
+            let mut n = 1;
+            save_pair(&zotero, n);
+            let mut gap = Duration::from_millis(3);
+            loop {
+                match requests.recv_timeout(gap) {
+                    Ok(()) => gap += Duration::from_millis(3),
+                    Err(mpsc::RecvTimeoutError::Timeout) => {
+                        n += 1;
+                        save_pair(&zotero, n);
+                    }
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                }
             }
             assert!(n > 1);
         });
@@ -239,11 +247,14 @@ fn a_read_during_saves_sees_whole_saves_only() {
                     assert!(n >= last, "a read went back in time");
                     (last, whole) = (n, whole + 1);
                 }
-                // Three saves in a row overtook the copy.
-                Err(error) => assert_eq!(error, ClosedError::Changing),
+                // On a slow disk all three copies can be overtaken. Keep saving,
+                // but give the next copy a longer gap to catch a whole state.
+                Err(error) => {
+                    assert_eq!(error, ClosedError::Changing);
+                    slow_down.send(()).unwrap();
+                }
             }
         }
-        stop.store(true, Ordering::SeqCst);
         assert!(whole > 0, "no read succeeded beside the saves");
     });
 }

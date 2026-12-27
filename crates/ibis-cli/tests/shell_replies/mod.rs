@@ -6,7 +6,7 @@
 use ibis_core::contract::ErrorCode;
 use ibis_core::contract::diagnostics::{AnsweringEngine, DiagnosticsReport};
 use ibis_core::contract::picker::*;
-use ibis_core::contract::settings::SettingsResult;
+use ibis_core::contract::settings::{SettingsResult, WelcomeResult};
 use ibis_engine::{ShellMethod, ShellRow, ShellVisitor, protocol::MAX_RESPONSE_BYTES, wire::encode};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -218,6 +218,11 @@ fn decode_to_the_invented_library(fixtures: &[(&str, Vec<Turn>)]) {
     assert_eq!(after.citation.len(), 1);
     let practice: PickerPracticeResult = serde_json::from_value(reply("picker-practice.complete")).unwrap();
     assert_eq!(practice.completed.as_deref(), Some("(Shannon, 1948)"));
+    let paper: PickerPracticePaper = serde_json::from_value(reply("picker-practice-paper")).unwrap();
+    assert_eq!(paper.citations, ["[1]"]);
+    assert_eq!(paper.references.len(), 1);
+    let welcome: WelcomeResult = serde_json::from_value(reply("welcome-step")).unwrap();
+    assert!(welcome.state.opening && welcome.state.question && welcome.state.first_run);
 
     assert_eq!(refusal("settings-change.refused").code, ErrorCode::SourceUnavailable);
     assert_eq!(refusal("picker-practice.refused").code, ErrorCode::BadInput);

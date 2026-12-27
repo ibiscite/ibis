@@ -364,17 +364,28 @@ impl Picker {
                     if self.practice.get() || (!welcome && !self.sample_button.is_visible()) {
                         continue;
                     }
+                    let request = if welcome {
+                        let Some(request) = self.welcome.get().and_then(|view| view.practice_request()) else {
+                            continue;
+                        };
+                        request
+                    } else {
+                        ibis_core::contract::picker::PickerPracticeOpenRequest {
+                            language: catalogue::language(),
+                            words: None,
+                            output: None,
+                        }
+                    };
                     self.close_peek();
                     self.cancel_speech();
                     self.practice.set(true);
-                    if welcome && let Some(view) = self.welcome.get() {
-                        view.practice_opened();
-                    }
+                    self.practice_can_complete.set(false);
+                    self.welcome_practice.set(welcome);
                     self.sample_button.set_visible(false);
                     self.applying_query.set(true);
                     self.search.set_text("");
                     self.applying_query.set(false);
-                    Turn::PracticeOpen
+                    Turn::PracticeOpen(request)
                 }
                 Input::EditReference(target) => {
                     let index = target.index;
@@ -646,7 +657,7 @@ impl Picker {
             turn,
             Turn::ChooseLibrary(_) | Turn::ChooseZotero | Turn::StartLibrary(_) | Turn::RestoreNightly
         );
-        let opening_practice = matches!(turn, Turn::PracticeOpen);
+        let opening_practice = matches!(turn, Turn::PracticeOpen(_));
         let resolving_enter = matches!(turn, Turn::Edit(PickerIntent::Enter { .. }));
         let picking = matches!(&turn, Turn::Search(_) | Turn::Move(..) | Turn::Highlight(_))
             || matches!(&turn, Turn::Edit(intent) if !intent.is_passive());
@@ -663,10 +674,7 @@ impl Picker {
             Turn::Forms(request) => Some(request.item),
             _ => None,
         };
-        let writing = match &turn {
-            Turn::ChangeSettings(Change::ChooseWritingPlaces { places }) => Some(places.clone()),
-            _ => None,
-        };
+        let finishing = matches!(&turn, Turn::ChangeSettings(Change::FinishWelcome { .. }));
         let delivering = match &turn {
             Turn::Deliver(_, id, _) => Some((id.clone(), stream.session.clone())),
             _ => None,
@@ -755,10 +763,12 @@ impl Picker {
                 picker.connection_lost(false);
                 return;
             }
-            if let Some(places) = writing
-                && let Some(view) = picker.welcome.get()
-            {
-                view.writing_finished(matches!(reply, Ok(Reply::Settings(_))).then_some(places));
+            if finishing && let Some(view) = picker.welcome.get() {
+                match &reply {
+                    Ok(Reply::Settings(_)) => view.finish_reply(Ok(())),
+                    Err(error) => view.finish_reply(Err(&error.to_string())),
+                    _ => view.finish_reply(Err(&word("picker-native-request-failed"))),
+                }
             }
             match reply {
                 Ok(Reply::Copy(grant, delivery)) => {
@@ -1085,6 +1095,13 @@ impl Picker {
                         picker.resume_turns(stream);
                         return;
                     }
+                    let welcome = picker.welcome.get().filter(|_| picker.welcome_practice.get());
+                    if let (Some(view), Some(text)) = (welcome, result.completed.as_ref()) {
+                        view.practice_landed(text.clone(), result.cited);
+                        picker.end_welcome_practice();
+                        picker.resume_turns(stream);
+                        return;
+                    }
                     if result.state.query_set && picker.search_revision.get() == submitted_revision {
                         picker.apply_reply_query(&result.state.query, false);
                     }
@@ -1093,11 +1110,20 @@ impl Picker {
                             .completed
                             .as_deref()
                             .or_else(|| result.preview.as_ref().map(|preview| preview.text.as_str()));
-                        let label = word(if result.completed.is_some() {
-                            "picker-native-practice-result"
-                        } else {
-                            "setup-sample-title"
-                        });
+                        let label = welcome
+                            .and_then(|view| {
+                                view.practice_hint(
+                                    opening_practice,
+                                    !result.state.query.is_empty() && result.preview.is_some(),
+                                )
+                            })
+                            .unwrap_or_else(|| {
+                                word(if result.completed.is_some() {
+                                    "picker-native-practice-result"
+                                } else {
+                                    "setup-sample-title"
+                                })
+                            });
                         let line = show.map_or(label.clone(), |text| format!("{label}\n{text}"));
                         picker.practice_status.set_text(&line);
                         picker.practice_status.set_visible(true);
@@ -1114,23 +1140,18 @@ impl Picker {
                         picker.choose_library.set_label(&word("setup-own-library"));
                         picker.choose_library.set_visible(true);
                     }
-                    // On Welcome's Try it page the citation lands in the page; the picker steps back once it shows there.
-                    if let Some(citation) = result.completed.as_deref()
-                        && picker.welcome.get().is_some_and(|view| view.practice_landed(citation))
-                    {
-                        let landed = Rc::clone(&picker);
-                        glib::timeout_add_local_once(Duration::from_millis(450), move || {
-                            if !landed.practice.get() {
-                                return;
-                            }
-                            landed.hide();
-                            if let Some(window) = landed.search.root().and_downcast::<gtk::Window>() {
-                                window.set_visible(false);
-                            }
-                            landed.leave_practice();
-                        });
-                    }
                     picker.present_reply(result.state, stream, None);
+                    // Only map after replacing the previous library and draft with the
+                    // engine's isolated sample state. The picker is now the child.
+                    if opening_practice
+                        && let Some(view) = welcome
+                        && let Some(window) = picker.search.root().and_downcast::<gtk::Window>()
+                    {
+                        view.window().set_transient_for(None::<&gtk::Window>);
+                        window.set_transient_for(Some(view.window()));
+                        window.set_modal(true);
+                        window.present();
+                    }
                     if opening_practice && picker.search.is_mapped() {
                         picker.search.grab_focus_without_selecting();
                     }
@@ -1227,6 +1248,14 @@ impl Picker {
                 }
                 Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
                     picker.stream.set(Some(stream));
+                    if opening_practice && picker.welcome_practice.get() {
+                        picker.end_welcome_practice();
+                        if let Some(view) = picker.welcome.get() {
+                            view.reject_library(&error.to_string());
+                        }
+                        picker.next();
+                        return;
+                    }
                     if opening_editor.is_some()
                         && opening_editor.as_ref() == picker.editor.borrow().as_ref()
                         && picker.presentation.get() == presentation
@@ -1288,9 +1317,6 @@ impl Picker {
                         }
                     } else if changing_preference {
                         if let Some(view) = picker.settings.get() {
-                            view.rejected_preference();
-                        }
-                        if let Some(view) = picker.welcome.get() {
                             view.rejected_preference();
                         }
                     } else if choosing_library {

@@ -864,7 +864,9 @@ impl PickerApplication {
                 if let Some(welcome) = window.picker.welcome.get().filter(|welcome| welcome.is_visible()) {
                     if from_shortcut && welcome.waiting_for_shortcut() {
                         // Welcome's practice pages: the real shortcut opens the practice picker over sample papers.
-                        window.present(token);
+                        if let Some(token) = token {
+                            window.window.set_startup_id(token);
+                        }
                         window.picker.enqueue(Input::WelcomePractice);
                         return;
                     } else {
@@ -916,6 +918,10 @@ impl PickerApplication {
                 let picker = Rc::clone(&window.picker);
                 let state = Rc::downgrade(self);
                 window.window.connect_close_request(move |window| {
+                    if picker.welcome_practice.get() {
+                        picker.end_welcome_practice();
+                        return glib::Propagation::Stop;
+                    }
                     if let Some(state) = state.upgrade() {
                         if state.hold.borrow().is_some() || picker.keep_open.get() {
                             picker.step_aside(window);

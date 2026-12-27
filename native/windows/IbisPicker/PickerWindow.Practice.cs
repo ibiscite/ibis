@@ -12,12 +12,17 @@ public sealed partial class PickerWindow
 {
     private PickerEngine? practiceEngine;
     private PickerPracticeResult? practiceResult;
+    private WelcomeWindow? practiceOwner;
+    private bool? practiceTyped;
     private bool Practicing => practiceEngine is not null;
 
-    private void StartPractice()
+    private void StartPractice(WelcomeWindow? owner = null)
     {
-        if (Practicing || opening || closing.IsCancellationRequested)
+        if (Practicing || opening || closing.IsCancellationRequested || !EnsureEngine())
+        {
+            owner?.Rows.ShowProblem(SettingsDeclaration.Text("requestFailed"));
             return;
+        }
         PickerEngine practice;
         try
         {
@@ -25,11 +30,16 @@ public sealed partial class PickerWindow
         }
         catch (Exception error) when (IsEngineError(error))
         {
+            owner?.Rows.ShowProblem(SettingsDeclaration.Text("disconnected"));
             SetStatus(SettingsDeclaration.Text("disconnected"));
             return;
         }
 
+        practiceOwner = owner;
+        practiceTyped = null;
         practiceEngine = practice;
+        ShowScreen(null);
+        SetStatus("");
         libraryRevision++;
         long source = libraryRevision;
         long input = BeginInput();
@@ -69,6 +79,7 @@ public sealed partial class PickerWindow
         }
         if (practiceEngine is not { } practice || composing)
             return;
+        QueryChanged(Search, null);
         long source = libraryRevision;
         long input = inputRevision;
         Enqueue(_ => IsCurrent(source, input) && !composing && practiceResult is { Preview: not null, Completed: null }
@@ -79,11 +90,13 @@ public sealed partial class PickerWindow
     /// <summary>One practice turn; with no request, the practice opens.</summary>
     private async Task RunPractice(PickerEngine practice, PickerPracticeRequest? request, long source, long input)
     {
+        if (practice != practiceEngine)
+            return;
         PickerPracticeResult result;
         try
         {
             result = request is null
-                ? await practice.PickerPracticeOpenAsync(new(SettingsDeclaration.Language), closing.Token)
+                ? await practice.PickerPracticeOpenAsync(practiceOwner?.Practice ?? new(SettingsDeclaration.Language), closing.Token)
                 : await practice.PickerPracticeAsync(request, closing.Token);
         }
         catch (PickerRequestException refusal)
@@ -96,8 +109,17 @@ public sealed partial class PickerWindow
         {
             if (practiceEngine == practice)
             {
-                EndPractice();
-                SetStatus(SettingsDeclaration.Text("disconnected"));
+                if (practiceOwner is { } owner)
+                {
+                    HidePopup();
+                    owner.Rows.ShowProblem(SettingsDeclaration.Text("disconnected"));
+                    owner.Activate();
+                }
+                else
+                {
+                    EndPractice();
+                    SetStatus(SettingsDeclaration.Text("disconnected"));
+                }
             }
             return;
         }
@@ -106,10 +128,22 @@ public sealed partial class PickerWindow
 
         practiceResult = result;
         ApplyReply(result.State, source, input);
-        if (result.Completed is { } citation && welcomeWindow?.PracticeLanded(citation) == true)
-            StepBackToWelcome(practice);
-        if (IsCurrent(source, input))
-            ShowPracticeLine(result);
+        if (practiceOwner is { } welcome && request is null)
+            ShowPracticeProgress(welcome, result);
+        if (!IsCurrent(source, input))
+            return;
+        if (practiceOwner is { } ownerWindow)
+        {
+            if (result.Completed is { } citation)
+            {
+                HidePopup();
+                ownerWindow.Activate();
+                ownerWindow.Progress(new WelcomeActionLand(result.Cited, citation));
+                return;
+            }
+            ShowPracticeProgress(ownerWindow, result);
+        }
+        ShowPracticeLine(result);
     }
 
     /// <summary>The footer shows the sample citation, then the finished one; its button makes it.</summary>
@@ -135,25 +169,34 @@ public sealed partial class PickerWindow
                 : SettingsDeclaration.Text("sampleReferences"));
     }
 
-    /// <summary>Welcome's Try it page: the picker opens in practice over sample papers.</summary>
     private void WelcomePractice()
     {
-        welcomeWindow?.PracticeOpened();
-        // The practice has its own engine; opening the library first would keep it from starting.
-        ShowPopup(forceForeground: true, openLibrary: false);
-        if (!Practicing)
-            StartPractice();
+        if (welcomeWindow is not { } window || Practicing)
+            return;
+        // Clear any earlier results before showing the window. Do not capture a
+        // selection, open a library or give this showing a paste target.
+        StartPractice(window);
+        if (practiceOwner != window)
+            return;
+        capture = null;
+        editorRequest = null;
+        PresentPopup(WinRT.Interop.WindowNative.GetWindowHandle(window), openLibrary: false);
+        SetForegroundWindow(Handle);
+        Search.Focus(FocusState.Programmatic);
     }
 
-    /// <summary>The practice citation landed in Welcome: the picker steps back once it shows there.</summary>
-    private async void StepBackToWelcome(PickerEngine practice)
+    private void ShowPracticeProgress(WelcomeWindow owner, PickerPracticeResult result)
     {
-        await Task.Delay(450);
-        if (practiceEngine != practice || closing.IsCancellationRequested)
+        // A preview for "Turing" already matches. Keep prompting for the page until
+        // the complete example (or a different valid search) has actually been typed.
+        string query = result.State.Query;
+        string? words = owner.Practice.Words;
+        bool prefix = words is not null && query.Length < words.Length && words.StartsWith(query, StringComparison.OrdinalIgnoreCase);
+        bool typed = result.Preview is not null && !prefix && !string.IsNullOrWhiteSpace(query);
+        if (practiceTyped == typed)
             return;
-        HidePopup();
-        EndPractice();
-        welcomeWindow?.Activate();
+        practiceTyped = typed;
+        owner.Progress(typed ? new WelcomeActionTyped() : new WelcomeActionOpened());
     }
 
     /// <summary>Leave the practice; the next showing opens the picker as usual.</summary>
@@ -161,6 +204,9 @@ public sealed partial class PickerWindow
     {
         if (practiceEngine is not { } practice)
             return;
+        if (practiceResult?.Completed is null)
+            practiceOwner?.Progress(new WelcomeActionCancelPractice());
+        practiceOwner = null;
         practiceEngine = null;
         practiceResult = null;
         practice.Dispose();

@@ -25,6 +25,9 @@ impl Stream {
     pub fn request_picker_practice(&mut self, params: &<Practice as ShellRow>::Params) -> io::Result<<Practice as ShellRow>::Result> {
         self.call::<Practice>(params)
     }
+    pub fn request_picker_practice_paper(&mut self, params: &<PracticePaper as ShellRow>::Params) -> io::Result<<PracticePaper as ShellRow>::Result> {
+        self.call::<PracticePaper>(params)
+    }
     pub fn request_picker_act(&mut self, params: &<Act as ShellRow>::Params) -> io::Result<<Act as ShellRow>::Result> {
         self.call::<Act>(params)
     }
@@ -123,6 +126,9 @@ impl Stream {
     }
     pub fn request_settings_export(&mut self, params: &<SettingsExport as ShellRow>::Params) -> io::Result<<SettingsExport as ShellRow>::Result> {
         self.call::<SettingsExport>(params)
+    }
+    pub fn request_welcome_step(&mut self, params: &<WelcomeStep as ShellRow>::Params) -> io::Result<<WelcomeStep as ShellRow>::Result> {
+        self.call::<WelcomeStep>(params)
     }
     pub fn request_welcome_lookup(&mut self, params: &<WelcomeLookup as ShellRow>::Params) -> io::Result<<WelcomeLookup as ShellRow>::Result> {
         self.call::<WelcomeLookup>(params)

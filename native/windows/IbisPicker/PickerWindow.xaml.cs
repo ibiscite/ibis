@@ -1067,6 +1067,12 @@ public sealed partial class PickerWindow : Window
         if (engine is null || closing.IsCancellationRequested)
             return;
 
+        // Never send a queued practice search to the person's library after Escape.
+        if (intent is not null && practiceEngine is { } practice)
+        {
+            var send = turn;
+            turn = client => practiceEngine == practice ? send(client) : Task.CompletedTask;
+        }
         if (next)
             turns.AddFirst((turn, intent));
         else if (turns.Last is { } tail && tail.Value.Intent is { } previous && intent?.ReplacesAdjacent(previous) is true)
