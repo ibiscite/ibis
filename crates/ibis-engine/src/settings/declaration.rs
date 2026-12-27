@@ -2166,10 +2166,10 @@ fn writing(platform: Platform) -> Vec<OnboardingWriting> {
         place(
             WritingPlace::Word,
             "settings-welcome-writing-word",
-            if platform.supports(Capability::WordPane) {
-                "settings-welcome-writing-word-line"
-            } else {
-                "settings-welcome-writing-anywhere-line"
+            match platform {
+                Platform::MacOS => "settings-welcome-writing-word-line",
+                Platform::Windows => "settings-word-fields-line",
+                Platform::Linux => "settings-welcome-writing-anywhere-line",
             },
             &[WritingApp::Word],
         ),
@@ -3031,6 +3031,13 @@ mod tests {
                 );
             }
             let word = welcome.places.iter().find(|p| p.id == OnboardingPlaceId::Word).unwrap();
+            // Only macOS needs permission to control Word. Windows can paste
+            // editable fields directly, while Linux uses finished text.
+            match platform {
+                Platform::MacOS => assert_eq!(word.line, "settings-welcome-writing-word-line"),
+                Platform::Windows => assert_eq!(word.line, "settings-word-fields-line"),
+                Platform::Linux => assert_eq!(word.line, "settings-welcome-writing-anywhere-line"),
+            }
             let writer = welcome
                 .places
                 .iter()
