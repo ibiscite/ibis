@@ -794,6 +794,29 @@ impl PickerSession {
         }
     }
 
+    /// A replaced clipboard puts the pending citation back on the shelf. Keep
+    /// each occurrence's origin just as Add would, including a page filled in
+    /// by the current search on a previously added paper.
+    pub(super) fn copy_draft(&self) -> PickerDraft {
+        let mut draft = self.delivery_draft(self.pending());
+        let filled = self.typed_for_added();
+        let repeat = self.marked_again().map(|_| *self.opening.history_epoch);
+        // pending() starts with the shelf in occurrence order, before formatting.
+        for (index, item) in draft.items.iter_mut().enumerate() {
+            item.origin = if let Some(added) = self.added.get(index) {
+                let mut origin = added.origin;
+                origin.read |= self.read_query && filled.iter().any(|(id, _)| id == &item.item);
+                origin
+            } else {
+                Origin {
+                    read: self.read_query,
+                    repeat,
+                }
+            };
+        }
+        draft
+    }
+
     pub(super) fn read_search(&self) -> bool {
         self.read_query || self.added.iter().any(|entry| entry.origin.read)
     }

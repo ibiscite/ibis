@@ -1693,6 +1693,65 @@ fn coast_library() -> Switching {
     rig
 }
 
+fn replace_copy(picker: &mut Switcher<'_>, state: &PickerState) {
+    let request = delivery_request(state);
+    deliver_request(picker, state, &request);
+    let id = &request["delivery"];
+    picker.call(
+        ShellMethod::DeliveryReceipt,
+        json!({"delivery":id,"effect":{"outcome":"copied"}}),
+    );
+    let retry = picker.call(
+        ShellMethod::DeliveryReceipt,
+        json!({"delivery":id,"effect":delivery::CLIPBOARD_CHANGED}),
+    );
+    assert_eq!(retry["effect"]["outcome"], "write-failed");
+}
+
+#[test]
+fn a_replaced_copy_keeps_a_screen_page_only_in_memory() {
+    for staged in [false, true] {
+        let rig = coast_library();
+        let mut picker = rig.picker();
+        in_apa(&mut picker);
+        in_document(&mut picker);
+        let mut state = picker.act(PickerIntent::ScreenText {
+            lines: vec!["vale 71".into()],
+        });
+        if staged {
+            picker.act(add());
+            type_in(&mut picker, "moss 12");
+            state = picker.act(add());
+        }
+        replace_copy(&mut picker, &state);
+        let draft = picker.picker.session.draft();
+        assert_eq!(draft.items[0].details.locator.as_ref().unwrap().value, "71");
+        let saved = std::fs::read_to_string(rig.settings.with_file_name("picker-draft.json")).unwrap_or_default();
+        assert!(!saved.contains("Island Atlas"), "{saved}");
+        assert_eq!(saved.contains("Tide Tables"), staged);
+    }
+}
+
+#[test]
+fn a_replaced_copy_forgets_only_its_repeated_entries_on_clear() {
+    for staged in [false, true] {
+        let rig = coast_library();
+        let (mut picker, mut state) = remembered(&rig);
+        if staged {
+            picker.act(add());
+            type_in(&mut picker, "moss");
+            state = picker.act(add());
+        }
+        replace_copy(&mut picker, &state);
+        assert_eq!(picker.picker.session.draft().items.len(), state.citation.len());
+        rig.picker().picker.history().forget().unwrap();
+        let expected = if staged { vec!["Tide Tables"] } else { vec![] };
+        assert_eq!(titles(&picker.act(PickerIntent::Preview)), expected);
+        let saved = std::fs::read_to_string(rig.settings.with_file_name("picker-draft.json")).unwrap_or_default();
+        assert!(!saved.contains("Island Atlas"), "{saved}");
+    }
+}
+
 #[test]
 fn a_clear_retires_the_marked_row_and_prepared_delivery() {
     for change in [Some(SettingsChangeRequest::ClearHistory {}), Some(history_off()), None] {
