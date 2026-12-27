@@ -17,6 +17,20 @@ impl AtomicFile {
     pub fn new(path: &Path, bytes: &[u8]) -> io::Result<Self> {
         permissions(path)?;
         let (temporary, file) = create_numbered(path, ".tmp")?;
+        Self::write(path, bytes, temporary, file)
+    }
+
+    /// Stage at a unique name a caller can check after an interrupted rename.
+    pub fn new_at(path: &Path, bytes: &[u8], temporary: PathBuf) -> io::Result<Self> {
+        if temporary.parent() != path.parent() || temporary == path {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        permissions(path)?;
+        let file = create_private(&temporary)?;
+        Self::write(path, bytes, temporary, file)
+    }
+
+    fn write(path: &Path, bytes: &[u8], temporary: PathBuf, file: File) -> io::Result<Self> {
         let mut staged = Self {
             file,
             ordinary: None,
