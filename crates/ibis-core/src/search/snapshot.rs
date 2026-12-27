@@ -640,6 +640,7 @@ impl SnapshotIndex {
     }
 
     /// Count the picker's alternatives in one pass. Keep only the few rows it can draw.
+    #[allow(clippy::too_many_arguments)]
     pub fn sample_words(
         &self,
         filters: &ParsedQuery<'_>,
@@ -647,6 +648,7 @@ impl SnapshotIndex {
         scope: SearchScope<'_>,
         content: Option<&super::SearchContent>,
         sort: picker::PickerSort,
+        chosen: Option<&ItemRef>,
         stop: &dyn Fn() -> bool,
     ) -> Option<Vec<(usize, Vec<RecordHit<'_>>)>> {
         use super::{Query, best_in, highlight_pages, in_text, unpack};
@@ -710,7 +712,7 @@ impl SnapshotIndex {
                     picker::PickerSort::Relevance => (None, None, score),
                 };
                 let at = rows.partition_point(|(rank, _)| *rank >= key);
-                if at < 4 {
+                if at < 4 || chosen == Some(id) {
                     rows.insert(
                         at,
                         (
@@ -725,7 +727,11 @@ impl SnapshotIndex {
                             },
                         ),
                     );
-                    rows.truncate(4);
+                    // Keep a matching choice even below the four best hits.
+                    if rows.len() > 4 {
+                        let keep_last = chosen == Some(rows[4].1.item.object.id());
+                        rows.remove(if keep_last { 3 } else { 4 });
+                    }
                 }
             }
         }

@@ -1206,6 +1206,12 @@ impl<'a> Connection<'a> {
             self.stop_loading();
         }
         if fresh
+            && let Some(resumed) = &mut resume
+            && resumed.highlight != resumed.chosen
+        {
+            resumed.highlight = None;
+        }
+        if fresh
             && !corrects
             && !continuing_pending
             && saved.cites().is_ok_and(|saved| saved.portable.remember_search())

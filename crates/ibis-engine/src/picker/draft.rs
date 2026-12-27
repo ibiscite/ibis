@@ -296,6 +296,8 @@ impl PickerResume {
             not_taken: self.not_taken.clone(),
             query: self.query.clone(),
             read_query: self.read_query,
+            highlight: self.highlight.clone(),
+            chosen: self.chosen.clone(),
             typed: self.typed.clone(),
             ..Self::default()
         }

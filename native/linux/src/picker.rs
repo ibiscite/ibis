@@ -737,10 +737,16 @@ mod tests {
             Some(PickerIntent::Online { sends, .. }) => sends,
             _ => panic!("no lookup"),
         };
-        assert_eq!(sends(commands::pressed_lookup(&screen("tidal maps"))).as_deref(), Some("tidal maps"));
+        assert_eq!(
+            sends(commands::pressed_lookup(&screen("tidal maps"))).as_deref(),
+            Some("tidal maps")
+        );
         // Pressed before this screen came, so nobody saw its text yet.
         assert_eq!(sends(commands::late_intent(&screen("a pasted paragraph"))), None);
-        let off = PickerAction { enabled: false, ..screen("tidal maps") };
+        let off = PickerAction {
+            enabled: false,
+            ..screen("tidal maps")
+        };
         assert!(commands::pressed_lookup(&off).is_none() && commands::late_intent(&off).is_none());
     }
 
@@ -941,16 +947,20 @@ mod tests {
             picker.pending.borrow().back(),
             Some(Input::Edit(PickerIntent::RemoveFilter { start: 5, .. }))
         ));
-        // A corrected copy already restored the chosen paper. Never add the first match to it.
+        // A failed Copy must not retype the query and revive a removed paper.
+        // A corrected Copy already restored the chosen paper. Never add the first match to it.
         picker.search.set_text("island");
         let submitted = picker.search_revision.get();
         picker.pending.borrow_mut().clear();
-        picker.search_after_delivery(submitted, false, true);
-        assert!(matches!(
-            picker.pending.borrow_mut().pop_front(),
-            Some(Input::Ask(Turn::Recover(_)))
-        ));
-        assert!(picker.pending.borrow().is_empty());
+        for restored in [false, true] {
+            picker.search_after_delivery(submitted, false, restored);
+            assert!(matches!(
+                picker.pending.borrow_mut().pop_front(),
+                Some(Input::Ask(Turn::Recover(_)))
+            ));
+            assert!(picker.pending.borrow().is_empty());
+            assert_eq!(picker.search_revision.get(), submitted);
+        }
 
         picker.search.set_text("lantern gardens");
         picker.search_after_delivery(submitted, false, true);

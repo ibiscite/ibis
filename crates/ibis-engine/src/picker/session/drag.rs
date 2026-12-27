@@ -44,7 +44,7 @@ impl PickerSession {
         if self.online.awaits_choice(&row.id) {
             return Err(ErrorCode::BadInput.into());
         }
-        let (entries, _) = self.pending_decided();
+        let entries = self.pending();
         let mut matches = entries.iter().filter(|entry| entry.row.id == row.id);
         let details = match (matches.next(), matches.next()) {
             (None, _) => self.cited_details(&row.id),

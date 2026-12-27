@@ -872,6 +872,7 @@ impl Engine {
         filters: &str,
         words: &[&str],
         sort: picker::PickerSort,
+        chosen: Option<&ItemRef>,
         cancel: &Cancellation,
     ) -> Result<Vec<(usize, Vec<SearchHit>)>, EngineError> {
         let state = self.state()?;
@@ -884,7 +885,7 @@ impl Engine {
         let (content, _) = self.search_content(&state, scope, TextAccess::Local);
         let samples = state
             .index
-            .sample_words(&reading.parsed, words, scope, content.as_deref(), sort, &stop)
+            .sample_words(&reading.parsed, words, scope, content.as_deref(), sort, chosen, &stop)
             .ok_or(ErrorCode::Cancelled)?;
         let mut groups = Vec::new();
         for (word, (count, hits)) in words.iter().zip(samples) {
@@ -913,7 +914,7 @@ impl Engine {
                 })
                 .collect();
             groups.push((count, hits));
-            if groups.iter().filter(|(count, _)| *count != 0).count() == 2 {
+            if chosen.is_none() && groups.iter().filter(|(count, _)| *count != 0).count() == 2 {
                 break;
             }
         }

@@ -5,7 +5,7 @@ use ibis_core::contract::{EngineError, Language};
 use ibis_core::search::query::{FilterMeaning, FilterToken, Holding, filter_tokens, without_filters};
 
 /// References that the filters hide: the same words find them without these filters.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct Hidden {
     /// The whole search without them.
     pub query: String,
