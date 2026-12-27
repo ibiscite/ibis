@@ -511,6 +511,27 @@ fn quoting(labels: &str, pages: &[&str]) -> (Engine, tempfile::TempDir, String) 
 
 #[cfg(unix)]
 #[test]
+fn a_quote_refuses_a_pdf_replaced_between_selection_and_snapshot() {
+    use crate::preview::PreviewError;
+    let (engine, directory, attachment) = quoting(r#"["7"]"#, &["Invented lantern."]);
+    let cancel = Cancellation::default();
+    let select = || engine.preview_quote_target(&attachment, &cancel).unwrap();
+    let snapshot = |target| engine.preview_snapshot_noting(target, Some(&attachment), &Default::default(), &cancel);
+    snapshot(select()).unwrap();
+
+    // Same path, physical page and words, but a different printed page.
+    let selected = select();
+    std::fs::write(directory.path().join("atlas.pdf"), "%PDF-1.7\nreplacement\n").unwrap();
+    std::fs::write(
+        directory.path().join("invented-ibis"),
+        "#!/bin/sh\ncat >/dev/null\nprintf '{\"read\":{\"pages\":1,\"labels\":[\"8\"],\"text\":[\"Invented lantern.\"]}}'\n",
+    )
+    .unwrap();
+    assert_eq!(snapshot(selected).unwrap_err(), PreviewError::Stale);
+}
+
+#[cfg(unix)]
+#[test]
 fn a_passage_checks_the_citation_fingerprint_and_rejects_a_replaced_pdf() {
     let pages = [
         "Invented preface.",

@@ -731,6 +731,28 @@ impl Engine {
         }
     }
 
+    /// Select the listed attachment without yet checking its text revision.
+    fn attachment_metadata(
+        &self,
+        state: &State,
+        attachment: &str,
+        pdf_only: bool,
+    ) -> Result<(SnapshotObject, Owner, SourceAttachment), EngineError> {
+        let (parent, check) = parse_id(state, attachment)?;
+        let revision = library_revision(state, &parent.object.id().library)?;
+        let (slot, _) = check.split_once('.').ok_or_else(|| error(ErrorCode::NotFound))?;
+        let owner = self.owner(state, &parent)?;
+        let listed = self
+            .listed(state, &owner, &parent)?
+            .into_iter()
+            .find(|listed| attachment_slot(&parent, listed, &revision) == slot)
+            .ok_or_else(|| error(ErrorCode::NotFound))?;
+        if pdf_only && !listed.is_pdf() {
+            return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::QuoteNeedsPdf));
+        }
+        Ok((parent, owner, listed))
+    }
+
     /// The attachment an id names and its text as read now.
     fn attachment_state(
         &self,
@@ -740,19 +762,9 @@ impl Engine {
     ) -> Result<FoundAttachment, EngineError> {
         cancel.check()?;
         let state = self.state()?;
-        let (parent, check) = parse_id(&state, attachment)?;
+        let (parent, owner, listed) = self.attachment_metadata(&state, attachment, pdf_only)?;
         let library = &parent.object.id().library;
         let revision = library_revision(&state, library)?;
-        let (slot, _) = check.split_once('.').ok_or_else(|| error(ErrorCode::NotFound))?;
-        let owner = self.owner(&state, &parent)?;
-        let listed = self
-            .listed(&state, &owner, &parent)?
-            .into_iter()
-            .find(|listed| attachment_slot(&parent, listed, &revision) == slot)
-            .ok_or_else(|| error(ErrorCode::NotFound))?;
-        if pdf_only && !listed.is_pdf() {
-            return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::QuoteNeedsPdf));
-        }
         cancel.check()?;
         let text = self.text(&owner, &parent, &listed, cancel)?;
         // The library changed while this read ran: the id is stale.

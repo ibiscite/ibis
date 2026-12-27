@@ -284,6 +284,7 @@ impl PreviewPool {
 struct OpenAt<'a> {
     printed: Option<&'a str>,
     quote: Option<&'a str>,
+    quote_attachment: Option<&'a str>,
     passage: Option<&'a Passage>,
     /// Only a quote requires a match on this specific physical page.
     pdf_page: Option<u32>,
@@ -297,6 +298,7 @@ impl Shared {
         OpenAt {
             printed,
             quote,
+            quote_attachment,
             passage,
             pdf_page,
         }: OpenAt<'_>,
@@ -305,7 +307,7 @@ impl Shared {
         deadline: Instant,
     ) -> Result<(Arc<Document>, PreviewDocument), PreviewError> {
         let stopped = || cancel.is_cancelled() || Instant::now() >= deadline;
-        let (source, revision, bytes) = engine.preview_snapshot_noting(target, tried, cancel)?;
+        let (source, revision, bytes) = engine.preview_snapshot_noting(target, quote_attachment, tried, cancel)?;
         let bytes = Arc::new(bytes);
         if stopped() {
             cancel.check()?;

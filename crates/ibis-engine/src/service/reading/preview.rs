@@ -16,21 +16,21 @@ fn preview_id(item: &ItemRef, owner: &Owner, listed: &SourceAttachment, path: Op
 }
 
 impl Engine {
-    /// Resolve the checked id from a quote, never the first PDF under the same key.
+    /// Select the quote's PDF. Check its text revision once we have a file stamp.
     pub(crate) fn preview_quote_target(
         &self,
         attachment: &str,
         cancel: &Cancellation,
     ) -> Result<PreviewTarget, PreviewError> {
-        let found = self.attachment_state(attachment, true, cancel)?;
-        if !found.current || !matches!(found.text, TextState::Text(_)) {
-            return Err(PreviewError::Stale);
-        }
-        let path = self.found_file(&found, cancel)?.ok_or(PreviewError::NoPdf)?;
-        let item = found.parent.object.id();
+        cancel.check()?;
+        let state = self.state()?;
+        let (parent, owner, listed) = self.attachment_metadata(&state, attachment, true)?;
+        let locate = self.attachment_resolver(&owner, &parent, Reach::Read, cancel)?;
+        let path = locate(&listed)?.ok_or(PreviewError::NoPdf)?;
+        let item = parent.object.id();
         Ok(PreviewTarget::Item {
             item: ItemSelector::Id(item.clone()),
-            attachment: Some(preview_id(item, &found.owner, &found.listed, Some(&path))),
+            attachment: Some(preview_id(item, &owner, &listed, Some(&path))),
         })
     }
 
@@ -39,13 +39,14 @@ impl Engine {
         target: PreviewTarget,
         cancel: &Cancellation,
     ) -> Result<(PreviewSource, Fingerprint, Vec<u8>), PreviewError> {
-        self.preview_snapshot_noting(target, &Mutex::default(), cancel)
+        self.preview_snapshot_noting(target, None, &Mutex::default(), cancel)
     }
 
     /// [`Self::preview_snapshot`], noting what it finds as it goes.
     pub(crate) fn preview_snapshot_noting(
         &self,
         target: PreviewTarget,
+        quote_attachment: Option<&str>,
         tried: &Mutex<Tried>,
         cancel: &Cancellation,
     ) -> Result<(PreviewSource, Fingerprint, Vec<u8>), PreviewError> {
@@ -123,6 +124,17 @@ impl Engine {
             }
         };
         cancel.check()?;
+        // A Reader id survives replacement at the same path. Check the quote
+        // between the file stamps from located() and attachment_snapshot().
+        if let Some(attachment) = quote_attachment {
+            let found = self.attachment_state(attachment, true, cancel)?;
+            if !found.current
+                || !matches!(found.text, TextState::Text(_))
+                || self.found_file(&found, cancel)?.as_ref() != Some(&path)
+            {
+                return Err(PreviewError::Stale);
+            }
+        }
         let (stamp, bytes) =
             PdfReader::attachment_snapshot(&path, stopped).map_err(|e| PreviewError::File(e.into()))?;
         if expected.is_some_and(|s| s != stamp) {
