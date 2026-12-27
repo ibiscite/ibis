@@ -2438,6 +2438,7 @@ struct HomeLibraryQuery: Codable, Hashable, Sendable {
     let offset: UInt64
     let pdf: HomeLibraryPdf?
     let query: String
+    let revision: UInt64?
     let selected: ItemRef?
     let sort: HomeLibrarySort?
     let source: String?

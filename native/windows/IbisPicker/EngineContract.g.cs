@@ -2520,6 +2520,7 @@ public sealed partial record HomeLibraryQuery(
     [property: JsonPropertyName("query"), JsonRequired] string Query,
     [property: JsonPropertyName("list")] HomeLibraryListId? List = null,
     [property: JsonPropertyName("pdf")] HomeLibraryPdf? Pdf = null,
+    [property: JsonPropertyName("revision")] ulong? Revision = null,
     [property: JsonPropertyName("selected")] ItemRef? Selected = null,
     [property: JsonPropertyName("sort")] HomeLibrarySort? Sort = null,
     [property: JsonPropertyName("source")] string? Source = null,
