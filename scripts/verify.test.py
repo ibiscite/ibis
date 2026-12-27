@@ -19,6 +19,33 @@ def ran(filter, test):
 
 
 class Selection(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "Quick check uses a POSIX cargo stand-in")
+    def test_quick_check_runs_each_rust_test_once(self):
+        workflow = (verify.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        before, after = workflow.split("path: target/shell-replies/*.json")
+        self.assertIn("run: python3 scripts/why.py scripts/dev.sh check replies", map(str.strip, before.splitlines()))
+        self.assertIn("run: python3 scripts/why.py scripts/dev.sh check after-replies --profile quick",
+                      map(str.strip, after.splitlines()))
+
+        with tempfile.TemporaryDirectory() as folder:
+            cargo = Path(folder) / "cargo"
+            cargo.write_text('#!/bin/sh\necho "$@"\n', encoding="utf-8")
+            cargo.chmod(0o755)
+            env = dict(os.environ, CI="1", IBIS_PDFIUM="unused", PATH=folder + os.pathsep + os.environ["PATH"])
+
+            def check(*args):
+                return subprocess.check_output(["bash", "scripts/dev.sh", "check", *args], cwd=verify.ROOT,
+                                               env=env, text=True).splitlines()
+
+            fmt = "fmt --all --check"
+            lint = "clippy --all-targets --locked -- -D warnings"
+            tests = "nextest run --locked --no-fail-fast"
+            replies = "test(=shell_replies_are_captured_for_the_shells)"
+            self.assertEqual(check("replies"), [fmt, f"nextest run --locked --fail-fast -E {replies}"])
+            self.assertEqual(check("after-replies", "--profile", "quick"),
+                             [lint, f"{tests} -E !{replies} --profile quick"])
+            self.assertEqual(check(), [fmt, lint, tests])
+
     def test_slow_tests_run_only_for_their_area(self):
         writer = verify.tests(["crates/ibis-engine/src/write/bib.rs"], quick=False)
         self.assertIn("rdeps(=ibis-engine)", writer)
