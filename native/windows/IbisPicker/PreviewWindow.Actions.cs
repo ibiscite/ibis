@@ -990,8 +990,16 @@ public sealed partial class PreviewWindow
                 field = PageInput;
             }
             if (attempt != actionTurn || navigation != navigationTurn) return;
+            var originatingPicker = refreshPicker;
             var reply = await engine.ActionReply(opened.Doc, request, physical, field, selectionId, token,
                 revision: primary ? citationRevision : null);
+            // The engine has already staged this citation. Refresh the picker
+            // it belongs to even if the reader has moved on since the request.
+            if (reply is PreviewWireReplyEffect { Value: PreviewWireEffectAdded })
+            {
+                originatingPicker?.Invoke();
+                if (attempt != actionTurn || navigation != navigationTurn || turn != passage.Turn) return;
+            }
             if (token.IsCancellationRequested || !opened.SameHandle(document) || (ofSelection && turn != passage.Turn))
                 return;
             if (reply is PreviewWireReplyCitation)
@@ -1030,7 +1038,6 @@ public sealed partial class PreviewWindow
                         AskPages(wanted, failed: true, forSelection: request != "cite-page" && first.Selected is not null);
                     break;
                 case PreviewWireEffectAdded added:
-                    refreshPicker?.Invoke();
                     RefreshCitation();
                     if (added.Notice is { } notice) SetNotice(notice);
                     break;
