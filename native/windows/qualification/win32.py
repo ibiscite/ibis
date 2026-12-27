@@ -142,7 +142,7 @@ class Windows:
     def foreground(self):
         return self.user32.GetForegroundWindow()
 
-    def resize(self, window, width):
+    def resize(self, window, width, height=None):
         previous = self.user32.SetThreadDpiAwarenessContext(wintypes.HANDLE(-4))  # PER_MONITOR_AWARE_V2
         if not previous:
             raise ctypes.WinError(ctypes.get_last_error())
@@ -152,7 +152,8 @@ class Windows:
             if not dpi or not self.user32.GetWindowRect(window, ctypes.byref(rect)):
                 raise ctypes.WinError(ctypes.get_last_error())
             flags = 0x0016  # SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOZORDER
-            if not self.user32.SetWindowPos(window, None, 0, 0, round(width * dpi / 96), rect.bottom - rect.top, flags):
+            pixels = round(height * dpi / 96) if height is not None else rect.bottom - rect.top
+            if not self.user32.SetWindowPos(window, None, 0, 0, round(width * dpi / 96), pixels, flags):
                 raise ctypes.WinError(ctypes.get_last_error())
         finally:
             self.user32.SetThreadDpiAwarenessContext(previous)

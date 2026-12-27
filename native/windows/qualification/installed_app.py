@@ -92,15 +92,15 @@ def welcome(pid, shots):
         return control(guide, auto_id="Next", title=say(message), control_type="Button")
 
     capture(guide, shots / "01-welcome.png")
-    next_button("settings-welcome-try-citation").iface_invoke.Invoke()
-    next_button("settings-welcome-try-open").iface_invoke.Invoke()
+    control(guide, auto_id="PlaceWord").iface_invoke.Invoke()
+    next_button("app-tray-open").iface_invoke.Invoke()
     practice = search(pid, "shannon", "(Shannon, 1948)")
     control(practice, auto_id="CopyCitation", title=say("picker-native-practice-confirm")).iface_invoke.Invoke()
-    proceed = next_button("onboarding-next")
+    proceed = next_button("welcome-cite-next")
     capture(guide, shots / "02-practice.png")
     proceed.iface_invoke.Invoke()
-    control(guide, title=say("settings-welcome-writing-google-docs"), control_type="CheckBox")
-    next_button("onboarding-next").iface_invoke.Invoke()
+    control(guide, auto_id="Alternative", title=say("welcome-skip")).iface_invoke.Invoke()
+    next_button("welcome-not-now").iface_invoke.Invoke()
     login = guide.child_window(title=say_variant("general-login-label", "windows"),
                                class_name="ToggleSwitch", visible_only=False)
     login.wait("enabled", timeout=30)
@@ -108,9 +108,7 @@ def welcome(pid, shots):
     # The switch stays enabled while Windows saves the login command.
     wait_until(30, .1, lambda: bool(registration()["Run"]))
     login.wait("enabled", timeout=30)
-    # Practice used samples. Until we choose a file, Next returns to the library page.
-    next_button("settings-welcome-choose")
-    control(guide, auto_id="Alternative", title=say("settings-welcome-finish")).iface_invoke.Invoke()
+    next_button("settings-welcome-finish").iface_invoke.Invoke()
     guide.wait_not("visible", timeout=20)
     print("Completed Welcome, made a practice citation and enabled login", flush=True)
 

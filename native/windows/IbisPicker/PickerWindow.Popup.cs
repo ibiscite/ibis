@@ -607,8 +607,9 @@ public sealed partial class PickerWindow
         openFlyout?.Hide();
         HidePeek();
         ClearSheet();
+        bool practice = Practicing;
         EndPractice();
-        if (shown && !forDelivery && !keepCapture)
+        if (!practice && shown && !forDelivery && !keepCapture)
         {
             long source = libraryRevision;
             Enqueue(async engine =>
@@ -623,7 +624,7 @@ public sealed partial class PickerWindow
         }
         // Before hiding, while the picker still has the keyboard, so the paste
         // never has to take it back from the background.
-        if (returnFocus && shown && !captureSuperseded)
+        if (returnFocus && shown && !practice && !captureSuperseded)
             NativePaste.ReturnFocus();
         AppWindow.IsShownInSwitchers = false;
         earlyKey = null;
