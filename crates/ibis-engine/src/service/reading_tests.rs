@@ -628,7 +628,7 @@ fn a_quote_rechecks_the_rendered_bytes_even_if_the_file_stamp_survives() {
     let (engine, directory, _) = quoting(r#"["7"]"#, &["Invented lantern."]);
     let cancel = Cancellation::default();
     let program = directory.path().join("invented-ibis");
-    let path = directory.path().join("atlas.pdf");
+    let path = directory.path().canonicalize().unwrap().join("atlas.pdf");
     // Some versions of touch -r copy only whole seconds.
     fs::File::options()
         .write(true)
