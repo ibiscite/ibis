@@ -407,6 +407,9 @@ impl Client {
         if known.is_empty() {
             return Err(WriteProblem::ZoteroWrite.into());
         }
+        if fields.contains_key("wikidata") && !takes("extra") {
+            return Err(WriteError::about("wikidata"));
+        }
         if let Some(creators) = item["creators"].as_array_mut() {
             let creator_types: Vec<Value> =
                 read_json(self.get(&format!("itemTypeCreatorTypes?itemType={item_type}"))?)?;
@@ -1879,6 +1882,22 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn zotero_without_extra_cannot_accept_a_wikidata_item() {
+        let (client, done) = zotero(1, |_, _, _| {
+            (
+                "GET /api/itemTypeFields?itemType=book".into(),
+                "200 OK",
+                7,
+                json!([{"field":"title"}]),
+            )
+        });
+        let fields = json!({"type":"book","title":"Invented atlas","wikidata":"Q999900001"});
+        let result = client.prepare(Library::Group(42), 7, fields.as_object().unwrap(), None, true, None);
+        assert_eq!(result.err(), Some(WriteError::about("wikidata")));
+        done();
+    }
+
+    #[test]
     fn zotero_puts_an_addition_in_the_tag_and_collection_and_trashes_only_its_version() {
         let mut item_key = String::new();
         let (client, worker) = zotero(10, move |step, request, _| {
@@ -1933,8 +1952,7 @@ pub(super) mod tests {
                     assert_eq!(payload[0]["version"], 0);
                     assert_eq!(payload[0]["title"], "Invented atlas");
                     // What Zotero has no field for keeps its line, each once.
-                    let extra =
-                        "PMID: 123\njurisdiction: us\nDOI: 10.1234/atlas\nISBN: 9780000000002\noriginal-date: 1887";
+                    let extra = "PMID: 123\njurisdiction: us\nWikidata: Q999900001\nDOI: 10.1234/atlas\nISBN: 9780000000002\noriginal-date: 1887";
                     assert_eq!(payload[0]["extra"], extra);
                     assert_eq!(payload[0]["tags"], json!([{"tag":MARKER}]));
                     assert_eq!(payload[0]["collections"], json!(["ABCD2345"]));
@@ -1974,6 +1992,7 @@ pub(super) mod tests {
         let fields = json!({
             "type":"book","title":"Invented atlas","author":[{"family":"Vale"}],"DOI":"10.1234/atlas",
             "PMID":"123","ISBN":"9780000000002","jurisdiction":"us","original-date":{"date-parts":[[1887]]},
+            "wikidata":"Q999900001",
         });
         let plan = client
             .prepare(library, version, fields.as_object().unwrap(), None, true, None)

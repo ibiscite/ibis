@@ -150,6 +150,7 @@ fn diagnostic_field(name: &str) -> Option<&'static str> {
         "urlyear",
         "version",
         "volume",
+        "wikidata",
         "xdata",
         "xref",
         "year",
@@ -522,6 +523,22 @@ mod tests {
             take_caught_parser_panics();
             let _ = load_str(&LibraryId::digest(b"synthetic-property"), &text);
             prop_assert_eq!(take_caught_parser_panics(), 0);
+        }
+    }
+
+    #[test]
+    fn wikidata_is_never_inherited_or_chosen_from_conflicting_fields() {
+        let parsed = load_str(
+            &LibraryId::digest(b"invented atlas"),
+            "@book{atlas,title={Invented atlas},wikidata={Q999900001}}
+             @incollection{chapter,title={A chapter},crossref={atlas}}
+             @book{both,title={Ambiguous},wikidata={Q999900001},wikidata={Q999900002}}
+             @book{bad,title={Malformed},wikidata={Q01}}",
+        );
+        assert_eq!(parsed.records.len(), 4);
+        for record in parsed.records {
+            let expected = (record.csl["id"] == "atlas").then_some("Q999900001");
+            assert_eq!(record.csl.get("wikidata").and_then(serde_json::Value::as_str), expected);
         }
     }
 

@@ -7,6 +7,35 @@ use serde_json::Value;
 
 const STANDARD: &str = "abstract accessed annote archive archive-place author authority call-number chapter-number citation-label citation-number collection-editor collection-number collection-title composer container container-author container-title container-title-short dimensions director edition editor editorial-director event event-date event-place first-reference-note-number genre illustrator interviewer issue issued jurisdiction keyword language locator medium note number number-of-pages number-of-volumes original-author original-date original-publisher original-publisher-place original-title page page-first publisher publisher-place recipient references reviewed-author reviewed-title scale section source status submitted title title-short translator type version volume year-suffix";
 
+/// Only a single, explicitly labelled line in the item's own Extra field.
+/// Read before normalization so prose and inline note overrides never supply an ID.
+pub(super) fn wikidata(extra: &str) -> Option<&str> {
+    let mut values = extra.lines().filter_map(|line| {
+        let (label, value) = line.split_once(':')?;
+        label.eq_ignore_ascii_case("wikidata").then_some(value)
+    });
+    let id = ibis_core::identifier::wikidata_qid(values.next()?.trim_matches([' ', '\t']))?;
+    values.next().is_none().then_some(id)
+}
+
+#[test]
+fn wikidata_requires_a_single_structured_extra_line() {
+    assert_eq!(
+        wikidata("PMID: 123\r\nWikidata: Q999900001\r\nCitation Key: tide"),
+        Some("Q999900001")
+    );
+    for extra in [
+        "See Wikidata: Q999900001",
+        "{:wikidata: Q999900001}",
+        "Wikidata: Q999900001 (author)",
+        "Wikidata: Q01",
+        "Wikidata: Q999900001\nwikidata: Q999900002",
+        "Wikidata: Q999900001\nWikidata: invalid",
+    ] {
+        assert_eq!(wikidata(extra), None, "{extra}");
+    }
+}
+
 pub(super) fn normalize(extra: &str, schema: &Schema) -> String {
     let lines: Vec<_> = extra.split_inclusive(['\n', '\r', '\u{2028}', '\u{2029}']).collect();
     let mut consumed_through = None;
@@ -44,7 +73,7 @@ pub(super) fn normalize(extra: &str, schema: &Schema) -> String {
                 }
             }
             let lower = label.to_ascii_lowercase().replace(' ', "-");
-            let field = if STANDARD.split_ascii_whitespace().any(|field| field == lower) {
+            let field = if lower == "wikidata" || STANDARD.split_ascii_whitespace().any(|field| field == lower) {
                 lower
             } else if matches!(lower.as_str(), "doi" | "isbn" | "issn" | "pmcid" | "pmid" | "url") {
                 lower.to_ascii_uppercase()
