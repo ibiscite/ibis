@@ -398,7 +398,7 @@ Test-MoveSurvey $false
 function Test-Edits {
   $font = [pscustomobject]@{ Italic = 9999999; SmallCaps = -1; Underline = 9999999; Subscript = -1; Superscript = 0 }
   $font | Add-Member ScriptProperty Bold { 0 } { throw 'Unnecessary font write' }
-  $result = [pscustomobject]@{ Font = $font }
+  $result = [pscustomobject]@{ Font = $font; Revisions = @() }
   $result | Add-Member ScriptProperty Text { 'abc' } { throw 'Unnecessary text write' }
   $code = [pscustomobject]@{}
   $code | Add-Member ScriptProperty Text { 'a' } { throw 'Unnecessary code write' }
@@ -413,7 +413,7 @@ function Test-Edits {
 
   $span = [pscustomobject]@{ Font = @{} }
   $span | Add-Member ScriptMethod SetRange { param($a, $b) $this.Font.Start = $a; $this.Font.End = $b }
-  $field = @{ Code = @{ Text = 'a' }; Result = @{ Text = ''; Start = 17; Font = $font; Duplicate = $span } }
+  $field = @{ Code = @{ Text = 'a' }; Result = @{ Text = ''; Start = 17; Revisions = @(); Font = $font; Duplicate = $span } }
   $edit.oldText = ''
   $edit.spans = ,@(1, 3, 'bs')
   $edit.code = 'A'
@@ -469,8 +469,8 @@ foreach ($initial in $true, $false) {
 }
 
 function Test-ChangedDuringWrite {
-  $second = @{ Code = @{ Text = 'B' }; Result = @{ Text = '2'; Font = @{} } }
-  $first = [pscustomobject]@{ Value = '1'; Font = @{} }
+  $second = @{ Code = @{ Text = 'B' }; Result = @{ Text = '2'; Revisions = @(); Font = @{} } }
+  $first = [pscustomobject]@{ Value = '1'; Revisions = @(); Font = @{} }
   $first | Add-Member ScriptProperty Text { $this.Value } {
     $this.Value = $args[0]
     $second.Result.Text = 'typed while updating A'
@@ -490,8 +490,63 @@ function Test-ChangedDuringWrite {
 }
 Test-ChangedDuringWrite
 
+# A revision can arrive after preflight or as Word replaces the code.
+# The stored story is empty and neither the code nor the words give it away.
+function Test-LiveRevisions {
+  $changes = @()
+  $span = [pscustomobject]@{ Start = 0; End = 0 }
+  $span | Add-Member ScriptMethod SetRange { param($a, $b) $this.Start = $a; $this.End = $b }
+  $edit = @{ id = 'b1'; expect = 'A'; code = 'B'; oldText = 'Vale'; text = 'Fen' }
+  foreach ($risk in 'partial', 'deleted', 'afterCode', 'inserted', 'noCount', 'noType', 'noRange', 'noStart', 'incomplete', 'noEnd') {
+    $result = @{ Text = 'Vale'; Start = 4; End = 8; Font = @{}; Revisions = @() }
+    $code = [pscustomobject]@{ Value = 'A'; Start = 2; Duplicate = $span }
+    $code | Add-Member ScriptProperty Text { $this.Value } {
+      $this.Value = $args[0]
+      if ($risk -eq 'afterCode') { $result.Revisions = @(@{ Type = 2; Range = @{ Start = 5; End = 7 } }) }
+    }
+    $item = @{ code = 'A'; text = 'Vale'; held = Test-Held $result }
+    $index = @{ b1 = @{ field = @{ Code = $code; Result = $result }; item = $item } }
+    if (!(Test-EditsCurrent $index @($edit))) { throw 'Unexpected preflight failure' }
+    switch ($risk) {
+      noEnd {
+        $result.End = $null
+        $result.Revisions = @(@{ Type = 1; Range = @{ Start = 5; End = 7 } })
+      }
+      noCount { $result.Revisions = [pscustomobject]@{ Count = $null } }
+      noType { $result.Revisions = @(@{ Type = $null; Range = @{ Start = 5; End = 7 } }) }
+      noRange { $result.Revisions = @(@{ Type = 1; Range = $null }) }
+      noStart { $result.Revisions = @(@{ Type = 1; Range = @{ Start = $null; End = 7 } }) }
+      incomplete { $result.Revisions = [pscustomobject]@{ Count = 2; Type = 1; Range = @{ Start = 1; End = 9 } } }
+      partial  { $result.Revisions = @(@{ Type = 1; Range = @{ Start = 5; End = 7 } }) }
+      deleted  { $result.Revisions = @(@{ Type = 2; Range = @{ Start = 1; End = 9 } }) }
+      inserted { $result.Revisions = @(@{ Type = 1; Range = @{ Start = 1; End = 9 } }) }
+    }
+    $failed = $false
+    try { Write-Edits $index @($edit) } catch {
+      $reason = switch ($risk) {
+        noEnd { 'Missing field position.' }
+        noCount { 'Cannot read revisions.' }
+        incomplete { 'Incomplete revision list.' }
+        { $_ -in 'noType', 'noRange', 'noStart' } { 'Missing revision position.' }
+        default { 'A citation was revised during the write.' }
+      }
+      if ($_.Exception.Message -cne $reason) { throw }
+      $failed = $true
+    }
+    if ($risk -eq 'inserted') {
+      if ($failed -or $result.Text -cne 'Fen') { throw 'Blocked a whole insertion' }
+    } else {
+      $expected = if ($risk -eq 'afterCode') { 'B' } else { 'A' }
+      if (!$failed -or $code.Text -cne $expected -or $result.Text -cne 'Vale' -or $result.Font.Count) {
+        throw "Overwrote a live revision: $risk"
+      }
+    }
+  }
+}
+Test-LiveRevisions
+
 function Test-EmptyResult {
-  $result = [pscustomobject]@{ Font = @{}; Start = 20; End = 20 }
+  $result = [pscustomobject]@{ Font = @{}; Start = 20; End = 20; Revisions = @() }
   $result | Add-Member ScriptProperty Text { '' } { }
   $field = @{ Code = @{ Text = 'A' }; Result = $result }
   $edit = @{ id = 'b1'; expect = 'A'; code = 'A'; oldText = ''; text = 'abc'; spans = ,@(0, 3, 'i') }
