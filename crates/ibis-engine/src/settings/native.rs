@@ -392,12 +392,12 @@ pub fn change_settings(
                 }
                 memory.welcome_practiced = Some(practiced);
                 memory.openings = 0;
-                settings.device.documents_for_unlisted_apps = place == WritingPlace::Anywhere;
                 if let Some(format) = declaration::key_format(place) {
                     settings.portable.key_output = Some(format.into());
                     // Show the key unless the person chose otherwise.
                     settings.portable.row_citekey.get_or_insert(true);
                 }
+                settings.device.documents_for_unlisted_apps = place == WritingPlace::Anywhere;
             })?;
             return result(&saved, owner.path(), opened);
         }
