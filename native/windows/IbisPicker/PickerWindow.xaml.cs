@@ -205,6 +205,11 @@ public sealed partial class PickerWindow : Window
 
     private bool EnsureEngine()
     {
+#if DEBUG
+        // Even placement can open a live engine during the offline command checks.
+        if (Application.Current is App { CheckingPickerCommands: true })
+            return false;
+#endif
         if (closing.IsCancellationRequested)
             return false;
         if (engine is not null)
