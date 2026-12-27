@@ -44,6 +44,13 @@ class Builds(unittest.TestCase):
             self.assertIn("5 GiB", said.getvalue())
         self.assertNotIn("CARGO_BUILD_JOBS", os.environ)
 
+    def test_next_build_notices_a_free_turn_within_a_quarter_second(self):
+        with mock.patch.object(build_turn, "take", side_effect=[False, True]), \
+                mock.patch.object(build_turn, "sleep") as pause, contextlib.redirect_stderr(io.StringIO()):
+            build_turn.wait(None)
+        pause.assert_called_once()
+        self.assertLessEqual(pause.call_args.args[0], .25)
+
     def test_a_long_queue_still_leaves_ten_minutes_for_memory(self):
         now = 0
 
