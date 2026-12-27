@@ -4,9 +4,13 @@ use super::*;
 pub(super) struct Shown {
     revision: u64,
     query: String,
+    words: Option<String>,
+    shelf_changed: bool,
     scopes: Vec<String>,
     highlight: Option<ItemRef>,
     rows: Vec<ItemRef>,
+    /// In the same order as rows, up to the commands.
+    row_cites: Vec<Fingerprint>,
     added: Vec<u64>,
     pending: Pending,
     /// Where a click or the arrows went from this screen, before the next one was drawn.
@@ -22,9 +26,11 @@ pub(super) struct Shown {
 
 #[derive(Clone)]
 pub(super) struct Pending {
-    items: Vec<ItemRef>,
+    // The citation fingerprint covers the record's fields, even for a title-only
+    // book. A file can give the same key to an entirely different work.
+    items: Vec<(ItemRef, Fingerprint)>,
     fixed: usize,
-    loading: bool,
+    compare_selection: bool,
 }
 
 impl Pending {
@@ -33,21 +39,47 @@ impl Pending {
             items: entries
                 .iter()
                 .filter(|entry| !entry.added)
-                .map(|entry| entry.row.id.clone())
+                .map(|entry| (entry.row.id.clone(), entry.row.cite.clone()))
                 .collect(),
             fixed,
-            loading,
+            compare_selection: !loading,
         }
     }
 
     fn agrees(&self, current: &Self, moved: bool) -> bool {
         // An arrow or click can change only the selection. While loading,
         // the highlighted row is visible but not yet part of the citation.
-        if moved || self.loading {
+        if moved || !self.compare_selection {
             self.items[..self.fixed] == current.items[..current.fixed]
         } else {
             self.items == current.items
         }
+    }
+}
+
+impl Shown {
+    fn pending_for(&self, session: &PickerSession) -> Option<Pending> {
+        if self.query == session.query {
+            return Some(self.pending.clone());
+        }
+        // Typing in the last search doesn't choose different papers for
+        // earlier ones. A page or a prefix doesn't change its words either.
+        let before = crate::picker::pieces(&self.query);
+        let after = crate::picker::pieces(&session.query);
+        if before.split_last()?.1 != after.split_last()?.1 {
+            return None;
+        }
+        let same_words = self
+            .words
+            .as_deref()
+            .zip(session.searched.as_deref())
+            .is_some_and(|(was, now)| was.trim() == now.trim());
+        if !same_words && before.len() == 1 {
+            return None;
+        }
+        let mut pending = self.pending.clone();
+        pending.compare_selection &= same_words;
+        Some(pending)
     }
 }
 
@@ -155,6 +187,7 @@ pub(super) struct Press {
     variant: DeliveryVariant,
     copy: bool,
     seen: Option<ItemRef>,
+    selected: Option<(ItemRef, Fingerprint)>,
     pending: Option<Pending>,
     /// The selected result before typing changed the query.
     before_typing: Option<ItemRef>,
@@ -196,6 +229,17 @@ impl PickerSession {
     }
 
     pub(super) fn note_shown(&mut self, state: &PickerState, pending: Pending) {
+        // Only a reload can withdraw a shelf entry without an edit. A press
+        // made before or during that read must wait for the changed shelf.
+        if self.opening.ready()
+            && let Some(before) = self.reloading_shelf.take()
+            && before.iter().ne(self.added.iter().map(|entry| &entry.row.cite))
+        {
+            self.held_return = None;
+            for screen in &mut self.shown {
+                screen.shelf_changed = true;
+            }
+        }
         if self.shown.len() == SHOWN {
             self.shown.pop_front();
         }
@@ -217,6 +261,8 @@ impl PickerSession {
             },
             revision: state.revision,
             query: state.query.clone(),
+            words: self.searched.clone(),
+            shelf_changed: false,
             scopes: state
                 .screen
                 .scope_suggestions
@@ -226,6 +272,11 @@ impl PickerSession {
                 .collect(),
             highlight: state.highlight.clone(),
             rows: self.listed(state.palette.is_some()),
+            row_cites: self
+                .rows()
+                .filter(|_| state.palette.is_none())
+                .map(|row| row.cite.clone())
+                .collect(),
             added: state
                 .citation
                 .iter()
@@ -259,7 +310,7 @@ impl PickerSession {
         self.shown
             .iter()
             .rfind(|s| Some(s.revision) == shown)
-            .is_some_and(|s| s.pending.items.contains(item))
+            .is_some_and(|s| s.pending.items.iter().any(|(id, _)| id == item))
             && self.pending().iter().any(|entry| !entry.added && entry.row.id == *item)
     }
 
@@ -300,6 +351,7 @@ impl PickerSession {
     /// an app can still name the last one it drew.
     pub(super) fn forget_shown(&mut self) {
         self.shown.clear();
+        self.reloading_shelf = None;
         self.closed_at = self.revision;
     }
 
@@ -320,11 +372,15 @@ impl PickerSession {
         variant: DeliveryVariant,
         copy: bool,
         seen: Option<ItemRef>,
+        clicked: Option<&ItemRef>,
     ) -> Option<Press> {
         if shown.is_some_and(|revision| revision < self.presses_from) {
             return None;
         }
         let screen = shown.and_then(|revision| self.shown.iter().rfind(|screen| screen.revision == revision));
+        if screen.is_some_and(|screen| screen.shelf_changed) {
+            return None;
+        }
         // A page typed after seeing the fallback keeps that choice too.
         self.unconfirmed = self.unconfirmed.take().filter(|(item, moved)| {
             !screen.is_some_and(|screen| screen.revision > *moved && screen.highlight.as_ref() == Some(item))
@@ -335,7 +391,14 @@ impl PickerSession {
             .filter(|screen| screen.query != self.query)
             .and_then(|screen| screen.highlight.clone());
         let unchanged = screen.filter(|screen| screen.query == self.query);
-        let pending = unchanged.map(|screen| screen.pending.clone());
+        let pending = screen.and_then(|screen| screen.pending_for(self));
+        // An arrow or click can choose a row that wasn't in the preview.
+        // While loading even the highlighted row is still only in the list.
+        let selected = screen.and_then(|screen| {
+            let item = clicked.or(self.highlight.as_ref())?;
+            let index = screen.rows.iter().position(|row| row == item)?;
+            Some((item.clone(), screen.row_cites.get(index)?.clone()))
+        });
         // A pane has no button of its own to hold to: only what it cites must have been on screen.
         if self.word_pane() {
             return Some(Press {
@@ -343,6 +406,7 @@ impl PickerSession {
                 variant,
                 copy,
                 seen,
+                selected,
                 pending,
                 before_typing,
                 plan: None,
@@ -359,6 +423,7 @@ impl PickerSession {
             variant,
             copy,
             before_typing,
+            selected,
             pending,
             seen: match shown {
                 None => seen,
@@ -490,6 +555,7 @@ impl PickerSession {
                         let press = Press {
                             seen: Some(saved.clone()),
                             // saved_as already checked the whole citation, including the new ID.
+                            selected: None,
                             pending: None,
                             ..press
                         };
@@ -597,10 +663,19 @@ impl PickerSession {
         } else {
             state.citation_decided
         };
+        if let Some((id, cite)) = &press.selected
+            && state
+                .citation
+                .iter()
+                .any(|entry| entry.row.id == *id && entry.row.cite != *cite)
+        {
+            return;
+        }
         if press.variant != DeliveryVariant::ReferenceList
             && let Some(shown) = &press.pending
             && !self.shown.back().is_some_and(|current| {
-                let moved = self.moved_to().is_some() && press.seen != state.highlight;
+                let previous = press.seen.as_ref().or(press.before_typing.as_ref());
+                let moved = self.moved_to().is_some() && previous != state.highlight.as_ref();
                 shown.agrees(&current.pending, moved)
             })
         {
@@ -686,7 +761,7 @@ impl PickerSession {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::picker::tests::{act, delivered, library, session, two_books};
+    use crate::picker::tests::{act, delivered, library, ready_library, scope, session, two_books};
     use serde_json::json;
 
     fn locator(value: &str) -> Locator {
@@ -737,6 +812,117 @@ mod tests {
         );
         act(&mut picker, &engine, press(&shown, false, false));
         assert!(picker.awaiting_lookup_consent());
+    }
+
+    #[test]
+    fn return_waits_for_a_shelf_shortened_by_reload_but_not_by_removal() {
+        for reload in [false, true] {
+            let (dir, engine) = two_books();
+            let mut picker = session(&engine, "pandoc");
+            act(
+                &mut picker,
+                &engine,
+                json!({"intent":"type","query":"lanterns; bridges"}),
+            );
+            let shown = act(&mut picker, &engine, json!({"intent":"add"}));
+            assert_eq!(shown.citation.len(), 2);
+            let first = &shown.citation[0].row.id;
+            if reload {
+                let resume = picker.take_resume(true).unwrap();
+                let mut loading = ready_library();
+                loading.library.as_mut().unwrap().condition = PickerLibraryCondition::Loading;
+                picker.open(
+                    &engine,
+                    loading,
+                    scope("pandoc"),
+                    vec![],
+                    Language::English,
+                    Some(resume.while_loading()),
+                );
+                assert!(act(&mut picker, &engine, press(&shown, false, false)).deliver.is_none());
+                let path = dir.path().join("invented.csljson");
+                let mut books: Vec<serde_json::Value> = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+                books.remove(0);
+                std::fs::write(&path, serde_json::to_vec(&books).unwrap()).unwrap();
+                engine.open_file_id(&path, &Cancellation::default()).unwrap();
+                let ready = picker.complete_library(&engine, ready_library(), Some(resume));
+                assert!(ready.deliver.is_none());
+                assert_eq!(picker.missing().len(), 1);
+            } else {
+                act(&mut picker, &engine, json!({"intent":"remove","item":first}));
+            }
+            let changed = act(&mut picker, &engine, press(&shown, false, false));
+            assert_eq!(changed.deliver.is_none(), reload);
+            let sent = act(&mut picker, &engine, press(&changed, false, false));
+            assert_eq!(delivered(&engine, &sent).items(), [shown.citation[1].row.id.clone()]);
+        }
+    }
+
+    #[test]
+    fn down_and_return_wait_for_a_different_work_under_the_same_key() {
+        let mut books = vec![
+            json!({"id":"marsh","type":"book","title":"Marsh Lanterns","DOI":"10.5555/marsh"}),
+            json!({"id":"lake","type":"book","title":"Lake Lanterns","DOI":"10.5555/lake"}),
+        ];
+        let (dir, engine) = library(books.clone());
+        let mut picker = session(&engine, "apa");
+        let shown = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+        let second = &shown.screen.sections[0].rows[1];
+        let book = books.iter_mut().find(|book| book["title"] == second.title).unwrap();
+        book["author"] = json!([{"family":"Reed"}]);
+        book["DOI"] = json!("10.5555/other");
+        let path = dir.path().join("invented.csljson");
+        std::fs::write(&path, serde_json::to_vec(&books).unwrap()).unwrap();
+        engine.open_file_id(&path, &Cancellation::default()).unwrap();
+        picker.refresh(&engine);
+        let step = json!({"intent":"move","step":1,"shown":shown.revision});
+        act(&mut picker, &engine, step);
+        let changed = act(&mut picker, &engine, press(&shown, false, false));
+        assert_eq!(changed.highlight.as_ref(), Some(&second.id));
+        assert_ne!(changed.citation[0].row.cite, second.cite);
+        assert!(changed.deliver.is_none());
+        assert!(
+            act(&mut picker, &engine, press(&changed, false, false))
+                .deliver
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn a_typed_page_keeps_the_earlier_work_and_the_paper_behind_each_key() {
+        let book = |key: &str, title: &str| json!({"id":key,"citation-key":key,"type":"book","title":title});
+        for (index, replacement) in [
+            (0, book("lake", "Lake Lanterns")),
+            (0, book("marsh", "Lake Lanterns")),
+            (1, book("coast", "Tide Studies")),
+            (1, book("charts", "Tide Studies")),
+        ] {
+            let mut books = vec![book("marsh", "Marsh Lanterns"), book("charts", "Tide Tables")];
+            let (dir, engine) = library(books.clone());
+            let mut picker = session(&engine, "pandoc");
+            let shown = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns; tide"}));
+            let typed = json!({"intent":"type","query":"lanterns; tide 12"});
+            act(&mut picker, &engine, typed.clone());
+            let fast = act(&mut picker, &engine, press(&shown, false, false));
+            assert!(fast.deliver.is_some());
+            assert_eq!(fast.citation[1].details.locator, Some(locator("12")));
+
+            let shown = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns; tide"}));
+            let path = dir.path().join("invented.csljson");
+            books[index] = replacement;
+            std::fs::write(&path, serde_json::to_vec(&books).unwrap()).unwrap();
+            engine.open_file_id(&path, &Cancellation::default()).unwrap();
+            picker.refresh(&engine);
+            assert!(act(&mut picker, &engine, press(&shown, false, false)).deliver.is_none());
+            act(&mut picker, &engine, typed);
+            let changed = act(&mut picker, &engine, press(&shown, false, false));
+            assert!(changed.deliver.is_none());
+            assert!(
+                act(&mut picker, &engine, press(&changed, false, false))
+                    .deliver
+                    .is_some()
+            );
+        }
     }
 
     #[test]

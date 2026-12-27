@@ -152,6 +152,8 @@ pub struct PickerSession {
     pub(super) refused: Option<EngineError>,
     /// The screens a press may still name, newest last.
     shown: VecDeque<enter::Shown>,
+    /// What was on the shelf before a reload temporarily hid it.
+    reloading_shelf: Option<Vec<Fingerprint>>,
     query: String,
     /// Nobody typed this search in this opening.
     query_offered: bool,
@@ -343,6 +345,9 @@ impl PickerSession {
         let ready = opening.ready();
         let last_search = std::mem::take(&mut self.last_search);
         *self = Self {
+            reloading_shelf: self.reloading_shelf.take().or_else(|| {
+                (!self.shown.is_empty()).then(|| self.added.iter().map(|entry| entry.row.cite.clone()).collect())
+            }),
             shown_works: self.shown_works.clone(),
             wake: self.wake.take(),
             additions: self.additions.take(),
@@ -1480,7 +1485,7 @@ impl PickerSession {
                 page,
                 run_action,
             } => {
-                let Some(press) = self.press(press, shown, variant, copy, seen) else {
+                let Some(press) = self.press(press, shown, variant, copy, seen, clicked.as_ref()) else {
                     return Ok(self.state(engine));
                 };
                 if clicked.is_none() && self.palette_highlight.as_ref().is_some_and(|id| self.unconfirmed(id)) {
