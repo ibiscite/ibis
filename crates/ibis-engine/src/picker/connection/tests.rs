@@ -545,7 +545,7 @@ fn return_while_loading(picker: &mut Switcher<'_>, paper: &ItemRef) -> PickerSta
 
 #[test]
 fn return_during_a_reload_cites_the_row_on_screen_once() {
-    for chosen in [false, true] {
+    for (chosen, page) in [(false, false), (true, false), (true, true)] {
         let rig = Switching::new();
         let books = "@book{marsh,title={Marsh Lanterns}}\n@book{lake,title={Lake Lanterns}}";
         let file = rig.file("lanterns.bib", books);
@@ -561,18 +561,67 @@ fn return_during_a_reload_cites_the_row_on_screen_once() {
         if chosen {
             picker.act(PickerIntent::Highlight { item: row.id.clone() });
         }
+        if page {
+            type_in(&mut picker, "lanterns, p. 23");
+        }
         rig.file("lanterns.bib", &format!("{books}\n@book{{new,title={{Lanterns}}}}"));
         let ready = return_while_loading(&mut picker, &row.id);
         assert_eq!(listed(&ready)[0], "Lanterns");
         assert_eq!(ready.highlight.as_ref(), Some(&row.id));
         assert_eq!(ready.citation_decided, chosen);
         assert_eq!(ready.citation[0].row.id, row.id);
+        if page {
+            assert_eq!(ready.citation[0].details.locator.as_ref().unwrap().value, "23");
+        }
         assert!(ready.deliver.is_some());
         assert!(picker.act(PickerIntent::Preview).deliver.is_none());
         if !chosen {
             let fresh = picker.open(false).1.state;
             assert_eq!(fresh.highlight.as_ref(), Some(&fresh.screen.sections[0].rows[0].id));
         }
+    }
+}
+
+#[test]
+fn a_reload_keeps_a_typed_page_off_other_papers() {
+    let vale = "@book{marsh,title={Marsh Lanterns},author={Vale, Ann},year={2022}}";
+    let fen = "@book{lake,title={Lake Lanterns},author={Fen, Bo},year={2024}}";
+    let reed = "@book{marsh,title={River Lanterns},author={Reed, Cy},year={2025}}";
+    for (replacement, title, expected) in [
+        ("", "Lake Lanterns", "(Fen, 2024, p. 23)"),
+        (reed, "River Lanterns", "(Reed, 2025, p. 23)"),
+    ] {
+        let rig = Switching::new();
+        let file = rig.file("lanterns.bib", &format!("{fen}\n{vale}"));
+        std::fs::write(
+            &rig.settings,
+            json!({"library":{"bibtex":file},"output":"apa"}).to_string(),
+        )
+        .unwrap();
+        let mut picker = rig.picker();
+        picker.open(false);
+        let shown = type_in(&mut picker, "lanterns");
+        let rows = &shown.screen.sections[0].rows;
+        let paper = &rows.iter().find(|row| row.title == "Marsh Lanterns").unwrap().id;
+        picker.act(PickerIntent::Highlight { item: paper.clone() });
+        let typed = type_in(&mut picker, "lanterns, p. 23");
+        assert_eq!(typed.screen.preview.unwrap().text, "(Vale, 2022, p. 23)");
+
+        rig.file("lanterns.bib", &format!("{fen}\n{replacement}"));
+        let ready = return_while_loading(&mut picker, paper);
+        let again = picker.act(press(&ready, None));
+        for state in [&ready, &again] {
+            assert!(state.deliver.is_none(), "{title}");
+            assert!(state.screen.preview.is_none(), "{title}");
+            assert!(state.screen.shown_preview.is_none(), "{title}");
+        }
+
+        let rows = &again.screen.sections[0].rows;
+        let item = rows.iter().find(|row| row.title == title).unwrap().id.clone();
+        let chosen = picker.act(PickerIntent::Highlight { item });
+        let sent = picker.act(press(&chosen, None));
+        assert!(sent.deliver.is_some());
+        assert_eq!(deliver(&mut picker, &sent), expected);
     }
 }
 
