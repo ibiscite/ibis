@@ -26,6 +26,7 @@ pub(crate) enum Target {
         url: String,
     },
     CheckLibrary,
+    Merge,
     /// Without `confirm`, only show what the collection would hold.
     ZoteroCollection {
         path: String,
@@ -80,6 +81,9 @@ impl Target {
             Self::OpenDocument { path } => HomeTarget::OpenDocument { path: path.clone() },
             Self::Reveal { path } => HomeTarget::Reveal { path: path.clone() },
             Self::OpenLink { url } => HomeTarget::OpenLink { url: url.clone() },
+            Self::Merge => HomeTarget::Merge {
+                extensions: vec!["bib".into()],
+            },
             Self::CheckLibrary => HomeTarget::CheckLibrary {},
             Self::ZoteroCollection { .. } | Self::Archive { .. } | Self::Rename(_) => HomeTarget::Run {
                 offer,

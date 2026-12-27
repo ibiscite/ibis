@@ -62,6 +62,12 @@ public sealed partial class IbisWindow
             case HomeTargetChange change:
                 await PreviewLibraryAsync(client, action, change.Offer);
                 break;
+            case HomeTargetMerge merge:
+                if (PickMergeFile(merge.Extensions, action.Label) is { } file
+                    && await JobAsync(client, new HomeWorkLibraryChange(new HomeLibraryChangeReadMerge(file)))
+                        is HomeResultMerge opened)
+                    await MergeReviewAsync(client, opened.Review);
+                break;
             case HomeTargetCheckLibrary:
                 await CheckLibraryAsync(client, action.Label);
                 break;

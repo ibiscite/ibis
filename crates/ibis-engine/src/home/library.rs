@@ -138,6 +138,9 @@ impl Work {
         // A change is written to the real file, so a link to it stays a link.
         let real = |path: &String| Chosen::file(Path::new(path)).ok().map(PathBuf::from);
         if let Some(path) = overview.bibliography.as_ref().and_then(real) {
+            if self.merge_library().is_ok() {
+                tools.push(Target::Merge);
+            }
             tools.push(Target::TidyFile { path: path.clone() });
             tools.push(Target::RenameFiles { path: path.clone() });
             if self.engine.online_actions_enabled() {
@@ -727,7 +730,7 @@ impl Browse {
                 .collect(),
             selection,
             total: count,
-            undo: adding::offered(last),
+            undo: adding::offered(last, engine.as_ref()),
             keep_all: (list.is_some_and(|list| !list.is_cited()) && !verified.is_empty())
                 .then_some(AiAdditionDecision::KeepAll { ids: verified }),
             note: list
@@ -856,6 +859,7 @@ fn text(value: &str, limit: usize) -> Result<&str, EngineError> {
 
 mod adding;
 mod lists;
+pub(super) mod merge;
 pub(crate) use adding::Last;
 pub(super) use adding::{changed_file, taken_back};
 pub(crate) use lists::Beside;

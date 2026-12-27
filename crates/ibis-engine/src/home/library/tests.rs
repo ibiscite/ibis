@@ -1928,6 +1928,142 @@ fn unread_pdf_explains_an_empty_library_search() {
 }
 
 #[test]
+fn a_merge_shows_all_five_thousand_changes_without_saving() {
+    let page = Page::new("");
+    let path = page.path("long.bib");
+    let source = (0..5000)
+        .map(|i| format!("@book{{book{i},title={{Invented volume {i}}},doi={{10.5555/volume{i}}}}}\n"))
+        .collect::<String>();
+    std::fs::write(&path, source).unwrap();
+    let HomeResult::Merge { review } = page.change(ReadMerge {
+        path: path.display().to_string(),
+    }) else {
+        panic!("expected the whole review");
+    };
+    assert_eq!(review.lines.len(), 5000);
+    assert_eq!(
+        review.lines.iter().map(|line| line.id).collect::<BTreeSet<_>>().len(),
+        5000
+    );
+    assert!(review.lines.iter().all(|line| line.enabled && line.taken));
+    let target = crate::chosen::file(&page.path("library.bib")).unwrap();
+    let mut revision = review.revision;
+    for line in review.lines.iter().take(10) {
+        let Some(HomeResult::Merge { review: changed }) = page.work.tick_held(&target, revision, line.id) else {
+            panic!("an independent tick should use the held lines");
+        };
+        revision = changed.revision;
+        assert!(!changed.lines.iter().find(|row| row.id == line.id).unwrap().taken);
+    }
+    assert_eq!(page.text(), "");
+}
+
+#[test]
+fn a_merge_rechecks_only_interdependent_additions() {
+    let page = Page::new("");
+    let path = page.path("other.bib");
+    std::fs::write(
+        &path,
+        "@string{shorepress = {Shore Press}}\n\
+         @book{whole,title={Invented Shore}}\n\
+         @inbook{part,title={A sail},crossref={whole}}\n\
+         @book{sea,title={Seagulls},publisher=shorepress}\n\
+         @book{solo,title={Hills}}",
+    )
+    .unwrap();
+    let HomeResult::Merge { review } = page.change(ReadMerge {
+        path: path.display().to_string(),
+    }) else {
+        panic!()
+    };
+    let target = crate::chosen::file(&page.path("library.bib")).unwrap();
+    let tick = |name: &str| {
+        let id = review.lines.iter().find(|l| l.label.contains(name)).unwrap().id;
+        page.work.tick_held(&target, review.revision, id)
+    };
+    assert!(tick("Shore").is_none());
+    assert!(tick("sail").is_none());
+    assert!(tick("Seagulls").is_none());
+    assert!(tick("Hills").is_some());
+}
+
+#[test]
+fn an_ordinary_field_on_a_shared_paper_uses_the_held_review() {
+    let page = Page::new("@article{fen,doi={10.5555/sea},pages={401-420}}");
+    let path = page.path("other.bib");
+    std::fs::write(&path, "@article{fen,doi={10.5555/sea},pages={401-422}}").unwrap();
+    let HomeResult::Merge { review } = page.change(ReadMerge {
+        path: path.display().to_string(),
+    }) else {
+        panic!()
+    };
+    let target = crate::chosen::file(&page.path("library.bib")).unwrap();
+    assert!(!review.can_apply);
+    let Some(HomeResult::Merge { review }) = page.work.tick_held(&target, review.revision, review.lines[0].id) else {
+        panic!("a page range is independent");
+    };
+    assert!(review.lines[0].taken && review.can_apply);
+    page.change(ApplyMerge {
+        revision: review.revision,
+    });
+    assert!(page.text().contains("401-422"));
+}
+
+#[test]
+fn a_list_cannot_be_merged_with_itself_under_another_name() {
+    let page = Page::new("@book{a,title={Fens}}");
+    let original = page.path("library.bib");
+    let check = |file: PathBuf| {
+        let result = page.work.change_library(DropFiles {
+            paths: vec![file.display().to_string()],
+        });
+        assert_eq!(result.err().unwrap(), page.work.words.get("home-merge-same"));
+    };
+    let alias = page.path("other.bib");
+    std::fs::hard_link(&original, &alias).unwrap();
+    check(alias);
+    let upper = page.path("LIBRARY.BIB");
+    if upper.exists() {
+        check(upper);
+    }
+    #[cfg(unix)]
+    {
+        let link = page.path("linked.bib");
+        std::os::unix::fs::symlink(&original, &link).unwrap();
+        check(link);
+    }
+}
+
+#[test]
+fn a_bib_folder_or_another_destination_still_gets_import() {
+    for name in ["library.bib", "library.biblatex", "library.bibtex"] {
+        let mut page = Page::named(name, "@book{hill,title={Hill}}");
+        let list = page.path("other.bib");
+        let eligible = name == "library.bib";
+        assert_eq!(
+            page.overview()
+                .actions
+                .iter()
+                .any(|a| matches!(a.target, ibis_core::contract::home::HomeTarget::Merge { .. })),
+            eligible
+        );
+        let file = if eligible {
+            std::fs::create_dir(&list).unwrap();
+            list.join("inside.bib")
+        } else {
+            list.clone()
+        };
+        std::fs::write(file, "@book{mist,title={Invented Mist}}").unwrap();
+        assert!(matches!(
+            page.change(DropFiles {
+                paths: vec![list.display().to_string()]
+            }),
+            HomeResult::Intake { .. }
+        ));
+    }
+}
+
+#[test]
 fn chosen_short_words_never_turn_into_the_first_work() {
     let mut page = Page::new("");
     let server = crate::online::tests::Server::new();

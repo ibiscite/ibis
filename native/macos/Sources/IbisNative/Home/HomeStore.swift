@@ -21,7 +21,7 @@ final class HomeStore: ObservableObject {
     @Published var libraryPane: LibraryPane?
     private var libraryTask: Task<Void, Never>?
     private var selectingAll = false
-    private var pendingLibraryFiles: [String] = []
+    private var pendingLibraryFiles: [HomeLibraryChange] = []
 
     /// The library shown, and what can be done with its file.
     @Published private(set) var overview: HomeLibraryOverview?
@@ -37,6 +37,11 @@ final class HomeStore: ObservableObject {
     @Published var addingReference = false
     @Published var referenceInput = ""
     @Published private(set) var intake: IntakeReview?
+    @Published private(set) var merge: HomeMergeView?
+    var showingMerge: Bool {
+        get { merge != nil }
+        set { if !newValue, !busy { merge = nil } }
+    }
     @Published private(set) var bibliographies: [HomeSection: Bibliography] = [:]
     @Published private var styles: [HomeSection: SettingsCatalogueOption] = [:]
     var style: SettingsCatalogueOption? {
@@ -110,13 +115,20 @@ final class HomeStore: ObservableObject {
     struct ChangeReceipt {
         let text: String
         enum Undo {
+            case library(HomeLibraryUndo)
             case manuscript(HomeUndo)
             case bibliography(HomeChange, recheck: String?)
         }
         let undo: Undo
 
+        var undoLabel: String? {
+            if case let .library(change) = undo { return change.label }
+            return nil
+        }
+
         var document: String? {
             switch undo {
+            case .library: nil
             case let .manuscript(change): change.path
             case let .bibliography(_, recheck): recheck
             }
@@ -314,6 +326,8 @@ final class HomeStore: ObservableObject {
     /// `busy` stays on from here, so no open dialog, file panel or late answer can change the library that was left.
     private func retire() {
         retired = true
+        merge = nil
+        receipt = nil
         window = nil
         openPreview = nil
         useLibrary = { _ in }
@@ -365,7 +379,7 @@ final class HomeStore: ObservableObject {
                 let dropped = try await engine.dropped(urls, on: page == .library ? .library : .window)
                 guard !Task.isCancelled else { return }
                 switch dropped {
-                case let .`import`(paths): importLibraryFiles(paths.map { URL(fileURLWithPath: $0) })
+                case let .`import`(paths): queueFiles(.dropFiles(paths: paths))
                 case let .openDocument(path): open(URL(fileURLWithPath: path))
                 case let .lookUpPdf(path): dropPDF(path)
                 case let .refused(text): messages[page] = text
@@ -395,8 +409,41 @@ final class HomeStore: ObservableObject {
     private func importLibraryFiles(_ urls: [URL]) {
         let paths = urls.filter(\.isFileURL).map(\.path)
         guard !paths.isEmpty else { return }
-        if busy { pendingLibraryFiles.append(contentsOf: paths) }
-        else { changeLibrary(.readIntake(paths: paths, text: "")) }
+        queueFiles(.readIntake(paths: paths, text: ""))
+    }
+
+    private func queueFiles(_ change: HomeLibraryChange) {
+        pendingLibraryFiles.append(change)
+        resumeFiles()
+    }
+
+    func resumeFiles() {
+        guard !busy, merge == nil, !addingReference, !pendingLibraryFiles.isEmpty else { return }
+        changeLibrary(pendingLibraryFiles.removeFirst())
+    }
+
+    func chooseMergeFile(extensions: [String], revision: UInt64? = nil) {
+        guard let window, !busy, merge?.revision == revision else { return }
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = extensions.compactMap { UTType(filenameExtension: $0, conformingTo: .data) }
+        panel.beginSheetModal(for: window.attachedSheet ?? window) { [weak self] result in
+            guard let self, result == .OK, let file = panel.url, self.merge?.revision == revision else { return }
+            if let revision {
+                self.changeLibrary(.previewMergeText(path: file.path, revision: revision))
+            } else {
+                self.changeLibrary(.readMerge(path: file.path))
+            }
+        }
+    }
+
+    func toggleMerge(_ line: HomeMergeLine, revision: UInt64) {
+        guard merge?.revision == revision, line.enabled else { return }
+        changeLibrary(.toggleMerge(id: line.id, revision: revision))
+    }
+
+    func applyMerge(_ review: HomeMergeView) {
+        guard merge?.revision == review.revision, review.canApply else { return }
+        changeLibrary(.applyMerge(revision: review.revision))
     }
 
     private var recordReply: ((RecordForm?) -> Void)?
@@ -707,6 +754,8 @@ final class HomeStore: ObservableObject {
             }
         case let .checkDocument(path):
             run(.checkDocument(path: path))
+        case let .merge(extensions):
+            chooseMergeFile(extensions: extensions)
         case .checkLibrary:
             run(.checkLibrary)
         }
@@ -761,6 +810,8 @@ final class HomeStore: ObservableObject {
         guard let receipt, !busy else { return }
         reviewing = nil
         switch receipt.undo {
+        case let .library(undo):
+            changeLibrary(.undo(change: undo.change))
         case let .manuscript(change):
             run(.undoRename(path: change.path, token: change.token), in: .thisDocument)
         case let .bibliography(change, document):
@@ -998,6 +1049,7 @@ final class HomeStore: ObservableObject {
 
     private func complete(_ answer: HomeJobState, work: HomeWork, section destination: HomeSection,
                           checkOnlineAfterChoosing: Bool) {
+        guard !retired else { return close() }
         guard let result = answer.result else {
             if case .upload = work { uploadMessage = answer.status.isEmpty ? model?.words.uploadUnknown : answer.status }
             else if work.isPackWork { packMessage = answer.status }
@@ -1050,19 +1102,27 @@ final class HomeStore: ObservableObject {
         case let .open(uri):
             if let url = URL(string: uri), NSWorkspace.shared.open(url) {}
             else { messages[destination] = PickerWords.text(.requestFailed) }
+        case let .merge(review):
+            merge = review
         case let .intake(review):
             intake = review
             addingReference = true
         case let .read(item): openPreview?(item)
         case let .recordProblems(form):
             recordReply?(form)
-        case let .libraryChanged(item, message, _):
+        case let .libraryChanged(item, message, undo):
+            if case .library? = receipt?.undo { receipt = nil }
+            if case .libraryChange(change: .applyMerge) = work {
+                merge = nil
+                receipt = undo.map { ChangeReceipt(text: message, undo: .library($0)) }
+            }
             addingReference = false
             intake = nil
             recordReply?(nil)
             chosen = []
             librarySelection = item
-            messages[destination] = message
+            if case .library? = receipt?.undo { messages[destination] = nil }
+            else { messages[destination] = message }
             readOverview()
         }
         if case .checkLibrary = work, case let .report(report) = result {
@@ -1105,9 +1165,7 @@ final class HomeStore: ObservableObject {
             self.pendingDocument = nil
             open(pendingDocument.url, checkOnline: pendingDocument.checkOnline)
         } else if !pendingLibraryFiles.isEmpty {
-            let paths = pendingLibraryFiles
-            pendingLibraryFiles.removeAll()
-            changeLibrary(.readIntake(paths: paths, text: ""))
+            resumeFiles()
         } else if section != destination {
             refresh()
         }

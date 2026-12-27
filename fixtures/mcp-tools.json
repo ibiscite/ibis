@@ -1315,6 +1315,12 @@
           "description": "Where to start within the first page, or within the text when pages are not known: a byte offset a `next` gave.",
           "minimum": 0,
           "type": "integer"
+        },
+        "quote": {
+          "description": "To locate a verified quotation, pass its quote and set first_page and last_page to its pdf_page.",
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
         }
       },
       "required": [
@@ -1358,6 +1364,21 @@
             },
             "provenance": {
               "type": "string"
+            },
+            "quote_range": {
+              "properties": {
+                "end": {
+                  "type": "integer"
+                },
+                "start": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "start",
+                "end"
+              ],
+              "type": "object"
             },
             "source_health": {
               "type": "object"
@@ -1607,7 +1628,10 @@
   },
   {
     "_meta": {
-      "anthropic/maxResultSizeChars": 262144
+      "anthropic/maxResultSizeChars": 262144,
+      "ui": {
+        "resourceUri": "ui://ibis/card.html"
+      }
     },
     "annotations": {
       "destructiveHint": false,
