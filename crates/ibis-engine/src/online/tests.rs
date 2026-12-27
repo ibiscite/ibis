@@ -3764,6 +3764,9 @@ fn chosen_verification_sends_the_doi_alone() {
 fn verification_sends_only_the_doi_in_a_protocol_relative_address() {
     for link in [
         "localhost/?doi=10.5555/beacon&token=quiet",
+        "localhost/view?doi=10.5555/beacon&token=quiet",
+        "localhost/#10.5555/beacon?token=quiet",
+        "10.0.0.1/10.5555/beacon?token=quiet",
         "127.0.0.1/#ref=10.5555/beacon?token=quiet",
     ] {
         let (_, sent, _) = checked_online(&format!("Fen, R. (2025). Invented beacon study. {link}"));

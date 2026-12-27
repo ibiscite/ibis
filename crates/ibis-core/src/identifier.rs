@@ -742,8 +742,10 @@ fn valid_doi(body: &str) -> bool {
     let Some(decoded) = crate::citable::text::decode_for_privacy(suffix) else {
         return false;
     };
+    // The registrant itself needs four digits. Subdivisions cannot turn
+    // an IPv4 address such as 10.0.0.1 into a DOI prefix.
     body.len() <= 64 * 1024
-        && registrant.len() >= 4
+        && registrant.split('.').next().is_some_and(|first| first.len() >= 4)
         && registrant
             .split('.')
             .all(|part| !part.is_empty() && part.bytes().all(|c| c.is_ascii_digit()))
@@ -909,6 +911,23 @@ mod tests {
             assert_eq!(parse_asked(link), parse_asked("10.5555/lamp"), "{link}");
         }
         assert_eq!(parse_asked(&wrapped), parse_asked(bare));
+    }
+
+    #[test]
+    fn a_private_ipv4_address_is_not_a_dotted_doi_registrant() {
+        for address in [
+            "10.0.0.1/10.5555/beacon?token=quiet",
+            "10.123.45.67/view?doi=10.5555/beacon&token=quiet",
+        ] {
+            assert_eq!(public_doi(address), None);
+            assert_eq!(parse_asked(address), None);
+            assert!(dois_in(address).is_empty());
+        }
+        for doi in ["10.5555.1/beacon", "10.5555.12.3/beacon?part#two"] {
+            assert_eq!(public_doi(doi).as_deref(), Some(doi));
+            assert_eq!(parse_asked(doi), Some(Identifier::new("doi", doi.into())));
+            assert_eq!(dois_in(doi), [doi]);
+        }
     }
 
     #[test]
