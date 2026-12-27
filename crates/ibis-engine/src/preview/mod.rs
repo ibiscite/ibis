@@ -189,6 +189,8 @@ pub enum PreviewWork {
         start: u32,
         end: u32,
         text: bool,
+        /// Only for whole pages inside a text selection. Recognition has no geometry.
+        recognize_inside: bool,
     },
     Page(u32),
     Outline,
@@ -485,16 +487,7 @@ impl Document {
                 let Reply::Text(words) = renderer.call(Request::Text(n), &stopped)?.reply else {
                     return Err(RenderError::Page.into());
                 };
-                if !words.text.trim().is_empty() {
-                    return Ok(PreviewResult::Reading(info, Some(words), String::new()));
-                }
-                let scan = engine
-                    .pdf_reader()
-                    .and_then(|reader| reader.recognize_snapshot(self.snapshot.clone(), n, &stopped).ok())
-                    .filter(|s| !s.trim().is_empty() && s.len() <= 256 * 1024)
-                    .ok_or(PreviewError::Scan)?;
-                cancel.check()?;
-                return Ok(PreviewResult::Reading(info, None, scan));
+                return Ok(PreviewResult::Reading(info, Some(words), String::new()));
             }
             PreviewWork::Contents => {
                 let Reply::Outline(entries) = renderer.call(Request::Outline, &stopped)?.reply else {
@@ -526,7 +519,7 @@ impl Document {
                     inferred: true,
                 });
             }
-            PreviewWork::Inspect { start, end, text } => {
+            PreviewWork::Inspect { start, end, text, .. } => {
                 let mut pages = Vec::new();
                 for n in start..=end {
                     cancel.check()?;

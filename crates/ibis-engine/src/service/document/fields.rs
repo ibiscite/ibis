@@ -584,6 +584,57 @@ pub enum FieldsRefusal {
 }
 
 impl FieldsRequest {
+    fn damaged_citation(&self, safe: bool) -> Option<(&Field, String)> {
+        let mut damaged = self
+            .fields
+            .iter()
+            .filter(|field| {
+                (field.set.is_none() || !field.text.is_empty())
+                    && field
+                        .code
+                        .trim_start()
+                        .trim_start_matches("ADDIN ")
+                        .starts_with("ZOTERO_ITEM ")
+            })
+            .enumerate()
+            .filter(|(_, field)| field.set.is_none() && field.review().issues.contains(&"missing"));
+        let first = damaged.next()?;
+        let id = match (self.app, safe) {
+            (FieldsApp::Libreoffice, _) => "picker-writer-damaged",
+            (_, true) => "picker-damaged-kept",
+            _ => "picker-damaged-citation",
+        };
+        let describe = |(position, field): (usize, &Field)| {
+            let text: String = field.text.trim().chars().take(80).collect();
+            let position = (position + 1).to_string();
+            let mut line = crate::catalogue::say(None, id, &[("position", &position), ("text", &text)]);
+            if self.app == FieldsApp::Libreoffice && field.note != 0 {
+                let note = if field.endnote {
+                    "picker-writer-endnote"
+                } else {
+                    "picker-writer-footnote"
+                };
+                line.push(' ');
+                line.push_str(&crate::catalogue::say(
+                    None,
+                    note,
+                    &[("number", &field.note.to_string())],
+                ));
+            }
+            line
+        };
+        let mut message = describe(first);
+        if self.app == FieldsApp::Libreoffice {
+            for line in damaged.map(describe) {
+                message.push('\n');
+                message.push_str(&line);
+            }
+            message.push_str("\n\n");
+            message.push_str(&crate::catalogue::say(None, "picker-writer-repair", &[]));
+        }
+        Some((first.1, message))
+    }
+
     /// The other damaged citations of a document whose damaged citation is
     /// being repaired. They would refuse the repair, and each the other's.
     fn damaged_beside_a_repair(&self) -> Vec<String> {
@@ -628,11 +679,13 @@ impl Engine {
         }
         let damaged = request.damaged_beside_a_repair();
         let mut request = Cow::Borrowed(request);
-        if !damaged.is_empty() || request.fields.iter().any(Field::never_written) {
+        let writer = request.app == FieldsApp::Libreoffice;
+        let abandoned = |field: &Field| (!writer || field.text.is_empty()) && field.never_written();
+        if !damaged.is_empty() || request.fields.iter().any(abandoned) {
             request
                 .to_mut()
                 .fields
-                .retain(|field| !damaged.contains(&field.id) && !field.never_written());
+                .retain(|field| !damaged.contains(&field.id) && !abandoned(field));
         }
         match refresh(self, &request, options, !damaged.is_empty(), cancel, moved)? {
             Ok(mut answer) => {
@@ -705,9 +758,16 @@ fn refresh(
             }));
         }
         Err(ibis_csl::FormatError::UnsupportedStyle | ibis_csl::FormatError::InvalidLocale) => {
-            return Ok(Err(FieldsRefusal::UnknownStyle(
-                prefs.title.unwrap_or(prefs.written.style),
-            )));
+            let title = prefs.title.unwrap_or(prefs.written.style);
+            if request.app == FieldsApp::Libreoffice
+                && let Some((field, message)) = request.damaged_citation(false)
+            {
+                return Ok(Err(FieldsRefusal::Damaged {
+                    field: field.id.clone(),
+                    message: format!("{message}\n\n{}", crate::libreoffice::missing_style(&title)),
+                }));
+            }
+            return Ok(Err(FieldsRefusal::UnknownStyle(title)));
         }
         Err(failure) => return Err(formatter_error(failure)),
     };
@@ -724,30 +784,10 @@ fn refresh(
                 && (field.code.trim().is_empty()
                     || matches!(Read::parse(&field.code), Some(Read::Citation { json, .. }) if json.is_empty()))
         });
-    let request = if inserting
-        && matches!(request.app, FieldsApp::Word | FieldsApp::Libreoffice)
-        && let Some((position, field)) = request
-            .fields
-            .iter()
-            .filter(|field| {
-                field.set.is_none()
-                    && field
-                        .code
-                        .trim_start()
-                        .trim_start_matches("ADDIN ")
-                        .starts_with("ZOTERO_ITEM ")
-            })
-            .enumerate()
-            .find(|(_, field)| field.damaged() || Read::parse(&field.code).is_none())
+    let safe = inserting && resolved.independent_citations();
+    let request = if (request.app == FieldsApp::Libreoffice || inserting && request.app == FieldsApp::Word)
+        && let Some((field, message)) = request.damaged_citation(safe)
     {
-        let safe = resolved.independent_citations();
-        let id = match (safe, request.app) {
-            (true, _) => "picker-damaged-kept",
-            (false, FieldsApp::Libreoffice) => "picker-writer-damaged",
-            _ => "picker-damaged-citation",
-        };
-        let text: String = field.text.trim().chars().take(80).collect();
-        let message = crate::catalogue::say(None, id, &[("position", &(position + 1).to_string()), ("text", &text)]);
         if !safe {
             return Ok(Err(FieldsRefusal::Damaged {
                 field: field.id.clone(),
@@ -759,7 +799,7 @@ fn refresh(
         // Still validate readable fields, including ownership and library conflicts.
         filtered
             .fields
-            .retain(|f| f.set.is_some() || (!f.damaged() && Read::parse(&f.code).is_some()));
+            .retain(|f| f.set.is_some() || !f.review().issues.contains(&"missing"));
         &filtered
     } else {
         request

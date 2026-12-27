@@ -183,3 +183,50 @@ fn locate(
     }
     found.ok_or_else(|| EngineError::because(ErrorCode::NotFound, ErrorReason::QuoteNotFound))
 }
+
+/// Keep a changed initial, drop an added ending or [sic], and compare the
+/// phrases on either side of each replacement across a short gap.
+pub(super) fn without_insertions(mut query: &str) -> Option<Vec<String>> {
+    if !query.contains('[') {
+        return None;
+    }
+    let mut out = String::new();
+    let mut phrases = Vec::new();
+    while let Some((before, rest)) = query.split_once('[') {
+        let (insert, after) = rest.split_once(']')?;
+        if insert.is_empty() || insert.contains('[') || before.contains(']') {
+            return None;
+        }
+        out.push_str(before);
+        let letter = insert.chars().count() == 1 && insert.starts_with(char::is_alphabetic);
+        if letter && after.starts_with(char::is_alphabetic) {
+            out.push_str(insert);
+        } else if insert == "sic" || (letter && before.ends_with(char::is_alphabetic)) {
+            if after.starts_with(['.', ',', ':', ';', '!', '?']) {
+                out.truncate(out.trim_end().len());
+            }
+        } else {
+            phrases.push(std::mem::take(&mut out));
+        }
+        query = after;
+    }
+    out.push_str(query);
+    phrases.push(out);
+    for phrase in &mut phrases {
+        *phrase = phrase.split_whitespace().collect::<Vec<_>>().join(" ");
+    }
+    // A free omission needs more evidence than a corrected initial or suffix.
+    if query.contains(']')
+        || (phrases.len() > 1
+            && phrases
+                .iter()
+                .flat_map(|phrase| phrase.split("..."))
+                .flat_map(str::split_whitespace)
+                .filter(|word| word.chars().any(char::is_alphanumeric))
+                .count()
+                < 3)
+    {
+        return None;
+    }
+    Some(phrases)
+}

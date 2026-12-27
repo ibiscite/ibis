@@ -68,28 +68,21 @@ jobs:
   test:
     name: >-
       ${{ fromJSON('{"rust":"Quick check","rust-cli":"Test CLI","rust-daemon":"Test daemon",
-        "windows":"Build Windows","windows-core":"Test Windows core","linux":"Build and test Linux",
-        "scripts":"Check scripts and Clippy"}')[matrix.part] }}
-    runs-on: ${{ startsWith(matrix.part, 'windows') && 'windows-2025' || 'ubuntu-26.04' }}
+        "windows":"Build Windows","linux":"Build and test Linux"}')[matrix.part] }}
+    runs-on: ${{ matrix.part == 'windows' && 'windows-2025' || 'ubuntu-26.04' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        # Keep the three cache writers on main. Split only ready PRs, where
-        # time to feedback matters more than repeated setup and compilation.
-        part: >-
-          ${{ fromJSON(github.event.pull_request.draft && '["rust"]' ||
-            github.event_name == 'push' && '["rust", "windows", "linux"]' ||
-            '["rust", "rust-cli", "rust-daemon", "windows", "windows-core", "linux", "scripts"]') }}
+        part: ${{ fromJSON(github.event.pull_request.draft && '["rust"]' || '["rust", "rust-cli", "rust-daemon", "windows", "linux"]') }}
     env:
       CARGO_PROFILE_DEV_DEBUG: '0'
-      SPLIT: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2
-      - if: "!startsWith(matrix.part, 'windows')"
+      - if: matrix.part != 'windows'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
@@ -106,19 +99,21 @@ jobs:
             xclip x11-utils at-spi2-core python3-pyatspi poppler-utils"
           for _ in 1 2 3; do sudo timeout 3m apt-get install -y --download-only $packages && break; done
           sudo apt-get install -y $packages
-          echo "CARGO_TARGET_DIR=$GITHUB_WORKSPACE/target" >> "$GITHUB_ENV"
+          # rust-cache cleans each workspace separately. Keep their dependencies apart
+          # while .cargo/config.toml puts both executables in target/debug.
+          echo 'CARGO_BUILD_BUILD_DIR={workspace-root}/target' >> "$GITHUB_ENV"
       - if: matrix.part != 'linux'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: ${{ startsWith(matrix.part, 'windows') && 'windows' || 'quick' }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          shared-key: ${{ startsWith(matrix.part, 'rust') && 'quick' || 'windows' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && (matrix.part == 'rust' || matrix.part == 'windows') }}
       - if: matrix.part == 'linux'
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: linux
+          shared-key: linux-workspaces
           workspaces: |
             . -> target
-            native/linux -> ../../target
+            native/linux -> target
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo fetch --locked
 
@@ -159,27 +154,47 @@ jobs:
           path: target/shell-replies/*.json
           if-no-files-found: error
           retention-days: 3
-      - if: matrix.part == 'rust' && env.SPLIT != 'true'
-        run: python3 scripts/why.py scripts/dev.sh check rust
-
-      # Partition the same default members by package, then by test binary.
-      # A new crate or binary is covered without adding it to a list.
+      - name: Check Rust with Clippy
+        if: matrix.part == 'rust'
+        run: python3 scripts/why.py cargo clippy --all-targets --locked -- -D warnings
+      # Drafts still run all the tests in one job. Otherwise split the same
+      # default members by package and binary, including any added later.
       - name: Run this part of the Rust suite
-        if: startsWith(matrix.part, 'rust') && env.SPLIT == 'true'
+        if: startsWith(matrix.part, 'rust')
+        env:
+          PART: ${{ matrix.part }}
+          DRAFT: ${{ github.event.pull_request.draft }}
         run: |
-          case "${{ matrix.part }}" in
-            rust)        tests='not package(=ibis)' ;;
-            rust-cli)    tests='package(=ibis) and not binary(=daemon)' ;;
-            rust-daemon) tests='package(=ibis) and binary(=daemon)' ;;
+          case "$PART:$DRAFT" in
+            rust:true)     tests='all()' ;;
+            rust:*)        tests='not package(=ibis)' ;;
+            rust-cli:*)    tests='package(=ibis) and not binary(=daemon)' ;;
+            rust-daemon:*) tests='package(=ibis) and binary(=daemon)' ;;
             *) exit 1 ;;
           esac
-          python3 scripts/why.py scripts/dev.sh check tests --profile ci -E "$tests"
+          python3 scripts/why.py scripts/dev.sh check tests --profile quick -E "$tests"
       # The suite has no licence, so it is fetched and never kept in the repository.
       - name: Test citations against the CSL project's own suite
         if: matrix.part == 'rust'
         run: |
           node scripts/csl-suite.mjs
           python3 scripts/why.py cargo nextest run --locked --workspace --lib --run-ignored only -E 'package(ibis-csl) & test(conformance)'
+      # Reuse the test programs nextest built, even if a test failed.
+      - name: Check the generated files
+        id: generated
+        if: "!cancelled() && matrix.part == 'rust'"
+        run: python3 scripts/why.py node scripts/gen.mjs --check
+      # What a stale branch should commit, so nobody has to build the workspace for it.
+      - name: Upload the generated files that were stale
+        if: "!cancelled() && steps.generated.outcome == 'failure'"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: generated-files
+          path: target/generated/
+          if-no-files-found: ignore
+          include-hidden-files: true
+          overwrite: true
+          retention-days: 3
 
       - name: Build Windows and check its contract, tray menus and picker commands
         if: matrix.part == 'windows'
@@ -199,7 +214,7 @@ jobs:
       - name: Go through the built app as a person does
         if: matrix.part == 'windows'
         shell: bash
-        run: python scripts/why.py scripts/dev.sh try
+        run: python scripts/why.py scripts/dev.sh try --built
       - name: Upload what the app showed
         if: "failure() && matrix.part == 'windows'"
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -211,27 +226,12 @@ jobs:
           overwrite: true
           retention-days: 3
       - name: Test the core's Windows code
-        if: matrix.part == 'windows-core' || (matrix.part == 'windows' && env.SPLIT != 'true')
+        if: matrix.part == 'windows'
         run: python scripts/why.py cargo test --locked -p ibis-native -p ibis-native-ffi -p ibis-os -p ibis-sources
 
-      - name: Check the generated files and the scripts
-        id: scripts
-        if: matrix.part == 'scripts' || (matrix.part == 'linux' && env.SPLIT != 'true')
-        run: python3 scripts/why.py scripts/dev.sh check scripts
-      # What a stale branch should commit, so nobody has to build the workspace for it.
-      - name: Upload the generated files that were stale
-        if: failure() && steps.scripts.outcome == 'failure'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: generated-files
-          path: target/generated/
-          if-no-files-found: ignore
-          include-hidden-files: true
-          overwrite: true
-          retention-days: 3
-      - name: Check Rust with Clippy
-        if: "!cancelled() && matrix.part == 'scripts'"
-        run: python3 scripts/why.py cargo clippy --all-targets --locked -- -D warnings
+      - name: Check the scripts
+        if: matrix.part == 'linux'
+        run: python3 scripts/why.py scripts/dev.sh check scripts --no-gen
       - name: Check GTK on a disposable desktop
         if: "!cancelled() && matrix.part == 'linux'"
         env:

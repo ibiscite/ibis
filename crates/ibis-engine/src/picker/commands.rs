@@ -129,7 +129,10 @@ impl Command {
             Run::Native | Run::Link(_) | Run::Deliver(_) => return None,
             Run::Connection(bind) | Run::Session(bind) => bind(),
             Run::Item(bind) => bind(selected?.clone(), edit.filter(|t| Some(&t.item) == selected).cloned()),
-            Run::Online => I::Online { command: self.id },
+            Run::Online => I::Online {
+                command: self.id,
+                sends: None,
+            },
             Run::Sort(sort, _) => I::Sort { sort },
         })
     }

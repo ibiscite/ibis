@@ -393,12 +393,12 @@ impl Picker {
                         let actions = self.row_actions.borrow();
                         let Some(intent) = actions
                             .iter()
-                            .find(|action| action.id == command && action.enabled)
-                            .and_then(|action| action.intent.as_deref())
+                            .find(|action| action.id == command)
+                            .and_then(commands::late_intent)
                         else {
                             continue;
                         };
-                        Turn::Edit(intent.clone())
+                        Turn::Edit(intent)
                     }
                 },
                 Input::ShowRowMenu(expected) => {
@@ -722,6 +722,8 @@ impl Picker {
             }
             match reply {
                 Ok(Reply::Copy(grant, delivery)) => {
+                    use ibis_core::contract::picker::DeliveryAck;
+
                     timing_end("return-to-grant", return_started);
                     let to_editor = grant.editor.is_some();
                     let reopen = grant.reopen;
@@ -764,6 +766,8 @@ impl Picker {
                                 None
                             },
                         }
+                    } else if !current {
+                        DeliveryEffect::Stopped {}
                     } else {
                         DeliveryEffect::WriteFailed {}
                     };
@@ -825,7 +829,14 @@ impl Picker {
                             effect,
                             word: None,
                         });
-                        let receipt = stream.acknowledge(accepted, request);
+                        let ack = if accepted {
+                            DeliveryAck::Written
+                        } else if matches!(effect, DeliveryEffect::Stopped {}) {
+                            DeliveryAck::Stopped
+                        } else {
+                            DeliveryAck::Declined
+                        };
+                        let receipt = stream.acknowledge(ack, request);
                         (stream, receipt)
                     })
                     .await;

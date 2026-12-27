@@ -9,7 +9,9 @@ use crate::{
 };
 use ibis_core::contract::change::ChangePresentation;
 use ibis_core::contract::home::*;
-use ibis_core::contract::{CitationResult, ErrorCode, Fingerprint, ItemOutcome, LibraryObject, OutputSpec, Place};
+use ibis_core::contract::{
+    CitationResult, ErrorCode, Fingerprint, ItemOutcome, LibraryObject, OutputSpec, Place, Snapshot,
+};
 use ibis_core::identifier::public_doi;
 use ibis_sources::document::{Kind, Refusal};
 use std::path::{Path, PathBuf};
@@ -55,6 +57,20 @@ pub(super) fn exports(words: Words, document: Option<&Path>) -> Vec<HomeExport> 
         }
     })
     .collect()
+}
+
+/// The names of `files`, as seen from the folder of `document`.
+fn beside(document: &Path, files: &[crate::BibliographyName]) -> String {
+    let folder = document.parent().unwrap_or(document);
+    let name = |file: &PathBuf| {
+        let shown = file.strip_prefix(folder).unwrap_or(file).to_string_lossy();
+        ibis_core::syntax::manuscript::bibliography_label(&shown)
+    };
+    files
+        .iter()
+        .map(|file| file.as_ref().map(name).unwrap_or_else(Clone::clone))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 impl Work {
@@ -120,7 +136,6 @@ impl Work {
             online: links,
             citations: cited,
             additions_file,
-            failed,
         } = self
             .engine
             .check_with_links(Path::new(&document.path), &self.cancel)
@@ -137,7 +152,7 @@ impl Work {
         let read = checked.read;
         // Only a complete Office scan whose markers resolve can be formatted.
         // Notes are left as they are, so nothing in them stands in the way.
-        // A DOI or link warning added below does not block a static copy.
+        // Checking the source text, DOIs or links does not change whether the markers resolve.
         let path = Path::new(&document.path);
         let finish = match read.kind {
             crate::service::ManuscriptKind::Docx => Some("docx"),
@@ -147,7 +162,11 @@ impl Work {
         .filter(|_| {
             read.live == 0
                 && cited.iter().any(|citation| !citation.place.aside)
-                && (read.findings.iter()).all(|finding| finding.place.is_some_and(|place| place.aside))
+                && read.findings.iter().all(|finding| {
+                    finding.place.is_some_and(|place| place.aside)
+                        || (finding.problem != DocumentProblem::QuoteWithoutLocator
+                            && matches!(finding_kind(finding.problem), HomeFindingKind::Quote))
+                })
         })
         .map(|extension| HomeSave {
             basename: format!(
@@ -172,7 +191,11 @@ impl Work {
             self.words.counted("home-library-references", &[("count", references)])
         };
         let additions = additions(additions_file.as_deref(), &read.findings);
-        let mut findings = self.findings(&document, read.findings, additions.as_ref(), true);
+        let snapshot = links
+            .as_ref()
+            .filter(|_| read.unread_bibliography.is_empty())
+            .map(|links| links.snapshot.as_ref());
+        let mut findings = self.findings(&document, read.findings, additions.as_ref(), snapshot);
         if let Some(links) = &links {
             for object in links.snapshot.objects() {
                 self.cancel.check().map_err(|error| self.words.error(error))?;
@@ -252,21 +275,18 @@ impl Work {
             }
         }
         let mut notes = Vec::new();
-        if !failed.is_empty() {
-            let path_parent = path.parent().unwrap_or(path);
-            let files = failed
-                .iter()
-                .map(|path| path.strip_prefix(path_parent).unwrap_or(path).display().to_string())
-                .collect::<Vec<_>>()
-                .join(", ");
-            notes.push(self.words.with("home-check-bib-failed", &[("files", &files)]));
+        if !read.unread_bibliography.is_empty() {
+            notes.push(self.words.with(
+                "check-unread-bibliography",
+                &[("files", &read.unread_bibliography.join(", "))],
+            ));
         }
         if !read.bibliography.is_empty() {
             notes.push(
                 self.words
                     .with("home-check-bibliography", &[("files", &read.bibliography.join(", "))]),
             );
-        } else if failed.is_empty() {
+        } else if read.unread_bibliography.is_empty() {
             notes.push(self.words.get("home-check-open-library"));
         }
         if !read.unread_files.is_empty() {
@@ -337,7 +357,7 @@ impl Work {
         let HomeResult::Report { mut report } = report(summary, findings, None) else {
             unreachable!()
         };
-        if read.complete && !read.cites_everything && read.citations > 0 {
+        if read.complete && !read.cites_everything && read.citations > 0 && read.unread_bibliography.is_empty() {
             use ibis_core::contract::diagnostics::ZoteroRead;
             let libraries = self.engine.libraries().map_err(|error| self.words.error(error))?;
             for info in libraries.libraries {
@@ -408,6 +428,24 @@ impl Work {
     /// A finding's rename fix, written with its undo, then the document checked again.
     pub(super) fn rename_key(&self, rename: Rename) -> Result<HomeResult, String> {
         let document = self.known(Chosen::saved(Path::new(&rename.path)))?;
+        let check = self
+            .engine
+            .check_with_links(Path::new(&document.path), &self.cancel)
+            .map_err(|error| self.words.error(error))?;
+        let changed = || self.words.get("home-report-changed");
+        let (CheckResult::Checked(checked), Some(online)) = (check.result, check.online) else {
+            return Err(changed());
+        };
+        if !checked.read.unread_bibliography.is_empty()
+            || !checked.read.findings.iter().any(|finding| {
+                finding.problem == rename.problem
+                    && finding.place.is_some_and(|place| place.line == rename.line)
+                    && finding.key.as_ref() == Some(&rename.from)
+                    && Self::correction(finding, &online.snapshot) == Some((&rename.to, &rename.work))
+            })
+        {
+            return Err(changed());
+        }
         let token = self
             .engine
             .project_store()
@@ -459,6 +497,20 @@ impl Work {
             .unwrap_or_else(|message| report(message, Vec::new(), None)))
     }
 
+    /// The references of the `.bib` files the document names, or `None` where it names none.
+    /// Without one of them, another paper with the same key could go out in its place.
+    pub(super) fn named_bibliography(&self, document: &Path) -> Result<Option<crate::Engine>, String> {
+        let own = self
+            .engine
+            .own_bibliography_engine(document, &self.cancel)
+            .map_err(|error| self.words.error(error))?;
+        if own.failed.is_empty() {
+            return Ok(own.engine);
+        }
+        let files = beside(document, &own.failed);
+        Err(self.words.with("home-bib-unopened", &[("files", &files)]))
+    }
+
     pub(super) fn export_document(
         &self,
         path: String,
@@ -471,11 +523,8 @@ impl Work {
         self.phase("home-exporting")?;
         let output = export_output(format, selected, saved);
         let list = matches!(output, OutputSpec::Csl { .. });
-        let own = self
-            .engine
-            .own_bibliography_engine(Path::new(&document.path), &self.cancel)
-            .map_err(|error| self.words.error(error))?;
-        let engine = own.engine.as_ref().unwrap_or(&self.engine);
+        let own = self.named_bibliography(Path::new(&document.path))?;
+        let engine = own.as_ref().unwrap_or(&self.engine);
         let result = engine
             .export_document(
                 &ExportRequest {
@@ -524,7 +573,7 @@ impl Work {
                 };
                 Ok(report(
                     summary,
-                    self.findings(&document, read.findings, None, false),
+                    self.findings(&document, read.findings, None, None),
                     written.then_some(destination),
                 ))
             }
@@ -663,17 +712,22 @@ impl Work {
         document: &HomeDocument,
         findings: Vec<Finding>,
         additions: Option<&(std::path::PathBuf, Vec<CitedAs>)>,
-        allow_rename: bool,
+        snapshot: Option<&Snapshot>,
     ) -> Vec<HomeFinding> {
+        let mut previews = std::collections::HashMap::new();
         findings
             .into_iter()
             .map(|finding| {
-                let mut text = self.words.finding(
-                    finding.problem,
-                    finding.key.as_deref().unwrap_or_default(),
-                    finding.current.as_deref(),
-                    finding.line,
-                );
+                let mut text = finding
+                    .quote_message(str::to_owned, |id, args| self.words.with(id, args))
+                    .unwrap_or_else(|| {
+                        self.words.finding(
+                            finding.problem,
+                            finding.key.as_deref().unwrap_or_default(),
+                            finding.current.as_deref(),
+                            finding.line,
+                        )
+                    });
                 if let Some(help) = &finding.help {
                     text = self.words.missing_help(text, help);
                 }
@@ -690,11 +744,16 @@ impl Work {
                     })
                 });
                 let fix = fix.or_else(|| {
-                    if allow_rename {
-                        self.rename_fix(document, &finding).map(Target::Rename)
-                    } else {
-                        None
+                    if !matches!(finding.problem, DocumentProblem::Missing | DocumentProblem::Renamed) {
+                        return None;
                     }
+                    let snapshot = snapshot?;
+                    let at = (finding.place?.line, finding.key.clone()?);
+                    previews
+                        .entry(at)
+                        .or_insert_with(|| self.rename_fix(document, &finding, snapshot))
+                        .clone()
+                        .map(Target::Rename)
                 });
                 let mut shown = self.finding(document, text, finding.place, finding_kind(finding.problem));
                 if let Some(target) = fix {
@@ -707,13 +766,9 @@ impl Work {
 }
 
 impl Work {
-    /// A plain-text manuscript's one clear key change: the key the library
-    /// renamed it to, or the one library key a missing key is a typo of,
-    /// when its words name no other reference.
-    fn rename_fix(&self, document: &HomeDocument, finding: &Finding) -> Option<Rename> {
-        let from = finding.key.as_deref()?;
+    fn correction<'a>(finding: &'a Finding, snapshot: &'a Snapshot) -> Option<(&'a str, &'a Fingerprint)> {
         let to = match finding.problem {
-            DocumentProblem::Renamed => finding.current.clone()?,
+            DocumentProblem::Renamed => finding.current.as_deref()?,
             DocumentProblem::Missing => {
                 let help = finding.help.as_ref()?;
                 let [near] = help.near_keys.as_slice() else {
@@ -723,10 +778,20 @@ impl Work {
                 if help.candidates.iter().any(|work| work.key.as_ref() != Some(near)) {
                     return None;
                 }
-                near.clone()
+                near.as_str()
             }
             _ => return None,
         };
+        let work = snapshot.get(snapshot.unique_key_owner(to)?)?;
+        Some((to, &work.fingerprints.full))
+    }
+
+    /// A plain-text manuscript's one clear key change: the key the library
+    /// renamed it to, or the one library key a missing key is a typo of,
+    /// when its words name no other reference.
+    fn rename_fix(&self, document: &HomeDocument, finding: &Finding, snapshot: &Snapshot) -> Option<Rename> {
+        let from = finding.key.as_deref()?;
+        let (to, work) = Self::correction(finding, snapshot)?;
         let line = finding.place.as_ref()?.line;
         if crate::write::manuscript::target(Path::new(&document.path)).is_err() {
             return None;
@@ -736,20 +801,22 @@ impl Work {
             .get_or_init(|| {
                 let text = std::fs::read_to_string(&document.path).ok()?;
                 let original = Fingerprint::of_bytes(text.as_bytes());
-                let keys = crate::write::manuscript::keys(Path::new(&document.path), &text, &self.cancel);
+                let keys = crate::write::manuscript::keys(Path::new(&document.path), &text, &self.cancel)?;
                 Some((text, original, keys))
             })
             .as_ref()?;
-        let change = crate::write::manuscript::renamed(text, keys, line, from, &to)?;
+        let change = crate::write::manuscript::renamed(text, keys, line, |key| (key == from).then_some(to))?;
         Some(Rename {
+            problem: finding.problem,
+            work: work.clone(),
             path: document.path.clone(),
             line,
             from: from.to_owned(),
             shown: HomeLineChange {
-                before: excerpt(&text[change.line], change.at, from.len()),
-                after: excerpt(&change.after, change.at, to.len()),
+                before: excerpt(&text[change.line], change.at, change.replaced),
+                after: excerpt(&change.after, change.at, change.written),
             },
-            to,
+            to: to.to_owned(),
             original: original.clone(),
         })
     }
@@ -916,8 +983,8 @@ fn finding_kind(problem: DocumentProblem) -> HomeFindingKind {
         | CitesEverything
         | BibliographyCaseDuplicate
         | BibliographyNotClosed => HomeFindingKind::Document,
-        QuoteNotFound | QuoteOnOtherPage | QuotePageDiffers | QuotePageUnknown | QuoteUnchecked
-        | QuoteWithoutLocator => HomeFindingKind::Quote,
+        QuoteNotFound | QuoteOnOtherPage | QuotePageDiffers | QuotePageRange | QuoteBeginning | QuotePageUnknown
+        | QuoteUnchecked | QuoteWithoutLocator => HomeFindingKind::Quote,
         _ => HomeFindingKind::Citation,
     }
 }
@@ -951,6 +1018,7 @@ impl Words {
             Renamed => "home-check-renamed",
             CitesEverything => "home-check-everything",
             QuoteWithoutLocator => "home-check-quote-page",
+            QuoteUnchecked => "home-check-quote-unchecked",
             BibliographyCaseDuplicate => "home-check-bib-case-duplicate",
             BibliographyNotClosed => "home-check-bib-not-closed",
             _ => "home-check-review",
@@ -968,7 +1036,7 @@ impl Words {
         if !help.near_keys.is_empty() {
             hints.push(self.with("home-check-near", &[("keys", &help.near_keys.join(", "))]));
         }
-        if let Some(candidate) = help.candidates.first() {
+        for candidate in &help.candidates {
             hints.push(self.with("home-check-candidate", &[("work", &crate::missing_work(candidate))]));
         }
         if hints.is_empty() {

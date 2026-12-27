@@ -3,7 +3,7 @@
 //! Normalization, query interpretation and ranking are shared by every client.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     sync::Arc,
 };
 
@@ -134,7 +134,7 @@ struct Hit<'a> {
     /// Some terms did not match at all: one of the closest matches, given
     /// only when nothing matches every term.
     pub partial: bool,
-    /// Where the highlights that matched are, when it took them to match.
+    /// Pages of matching highlights, even when the title matched too.
     pub highlight: Option<HighlightPages>,
 }
 
@@ -488,6 +488,8 @@ struct Term {
     /// A `#tag` names a whole tag word once it is typed out.
     whole_only: bool,
     typo: Typo,
+    /// How it sounds, with every ph an f, where a typo is forgiven.
+    sound: Option<String>,
     /// A kana or Hangul reading, matched in author names in both directions.
     reading: Option<Box<Term>>,
     /// The numbers it was typed in, such as `3 4` for `3.4`. In the words of a
@@ -504,6 +506,8 @@ impl Term {
             .flatten()
             .map(|reading| Box::new(Term::new(reading, names, false, false, Typo::Never)));
         Term {
+            sound: (typo != Typo::Never && (text.contains('f') || text.contains("ph")))
+                .then(|| text.replace("ph", "f")),
             finder: Finder::new(text.as_bytes()).into_owned(),
             // Tags are matched from their start, like short words.
             starts_only: tag || chars.len() < 3 && !chars.iter().copied().any(is_cjk_char),
@@ -846,7 +850,7 @@ fn rank<'r>(
     texts: &Texts,
     parsed: &ParsedQuery<'_>,
     limit: usize,
-    scoped: bool,
+    scope: SearchScope<'_>,
     ranking: Ranking<'_>,
     allowed: &impl Fn(&Entry) -> bool,
     stop: &dyn Fn() -> bool,
@@ -932,7 +936,7 @@ fn rank<'r>(
         || !query.excluded.is_empty()
         || !parsed.filters.is_empty()
         || sorted
-        || scoped;
+        || (scope.items.is_some() && raw.trim().is_empty());
 
     let exact = if searches {
         matching(&query, docs, texts, &all, false, allowed, &found, &mut packed, stop)?
@@ -943,7 +947,7 @@ fn rank<'r>(
         found[n] = true;
         candidates.push(build_candidate(n, Pass::Exact, score, matched));
     }
-    // An exact key is always found, even one a hint would misread.
+    // Without a filter, an exact key wins even when a hint would misread it.
     for &n in ranking.exact_keys {
         if !found[n] && allowed(&docs[n]) {
             found[n] = true;
@@ -1121,7 +1125,17 @@ fn rank<'r>(
         .len();
     // A word longer than any a person types also marks pasted text.
     let typed = raw.len() <= 512 && query.terms.iter().all(|term| term.chars.len() <= MAX_TYPO_TERM);
-    if candidates.is_empty() && short_query && typed && distinct >= 2 && identifier::parse_query(raw).is_none() {
+    // A name with a year nothing has is still that name.
+    let dated = query
+        .terms
+        .iter()
+        .any(|term| term.text.len() == 4 && term.text.bytes().all(|byte| byte.is_ascii_digit()));
+    if candidates.is_empty()
+        && short_query
+        && typed
+        && distinct + usize::from(distinct == 1 && dated) >= 2
+        && identifier::parse_query(raw).is_none()
+    {
         // Each record's words matched, score and fields; `None` when the hints leave it out.
         let mut partial: Vec<Option<(usize, u32, Fields)>> = vec![hinted.is_empty().then_some((0, 0, 0)); docs.len()];
         if !hinted.is_empty() {
@@ -1201,21 +1215,34 @@ fn rank<'r>(
             .then_with(|| a.reference.identity().cmp(b.reference.identity()))
     };
     let total = candidates.len();
+    // Count before truncating. Looking up a chosen row alone cannot rule
+    // out another edition or an exact key outside that scope.
+    let unique_exact = scope.items.is_none()
+        && scope.libraries.is_none()
+        && ranking.options.access.notes()
+        && ranking.options.content.is_some()
+        && !parsed.has_filters()
+        && query.plain.contains(' ')
+        && candidates.iter().filter(|hit| hit.exact != 0).take(2).count() == 1;
     if total > limit {
         candidates.select_nth_unstable_by(limit - 1, order);
         candidates.truncate(limit);
     }
     candidates.sort_unstable_by(order);
     if ranking.options.access.notes()
-        && !query.terms.is_empty()
+        && (unique_exact || tells_texts_apart(&query))
         && let Some(content) = ranking.options.content
     {
         for candidate in &mut candidates {
+            if stop() {
+                return None;
+            }
             if candidate.highlight.is_none()
                 && !matches!(candidate.pass, Pass::Typo | Pass::Typos | Pass::Closest)
                 && let Some(marks) = content.marks_of(candidate.reference.identity())
             {
-                candidate.highlight = also_marked(&query, texts, candidate.number, marks, stop)?;
+                let title = unique_exact && candidate.exact == 1 && candidate.matched == MatchField::Title.bit();
+                candidate.highlight = also_marked(&query, texts, candidate.number, marks, title, stop)?;
             }
         }
     }
@@ -1352,7 +1379,7 @@ fn matching(
             && query
                 .years
                 .iter()
-                .all(|(years, negated)| years.contains(docs[n].year()) != *negated)
+                .all(|(years, negated)| years.admit(docs[n].year(), texts.title_proper(n)) != *negated)
     };
     let mut records: Vec<Partial> = Vec::new();
     // On a fallback pass, start from the rarest scan we already have rather
@@ -1425,6 +1452,10 @@ fn matching(
     Some(records)
 }
 
+fn needs_whole_word(word: &str) -> bool {
+    word.chars().nth(1).is_none() && !word.starts_with(is_cjk_char)
+}
+
 /// Whether the words of a note, a highlight or a PDF hold `term`: at the start
 /// of a word, or for one letter or digit as a whole word, so a sentence copied
 /// from a PDF is found with its "a" and its "3.4". Chinese, Japanese and Korean
@@ -1439,10 +1470,11 @@ fn in_text(term: &Term, text: &str) -> bool {
         });
     }
     let cjk = term.chars.first().copied().is_some_and(is_cjk_char);
+    let whole = needs_whole_word(&term.text);
     occurrences(&term.finder, bytes).any(|at| {
         let starts = at == 0 || bytes[at - 1] == b' ';
         let ends = || bytes.get(at + term.text.len()).is_none_or(|&next| next == b' ');
-        cjk || starts && (term.chars.len() > 1 || ends())
+        cjk || starts && (!whole || ends())
     })
 }
 
@@ -1493,7 +1525,7 @@ fn matching_content(
             || query
                 .years
                 .iter()
-                .any(|(years, negated)| years.contains(docs[n].year()) == *negated)
+                .any(|(years, negated)| years.admit(docs[n].year(), texts.title_proper(n)) == *negated)
         {
             continue;
         }
@@ -1529,52 +1561,34 @@ fn mark_has(mark: &Mark, term: &Term) -> bool {
     term.fields & MatchField::Highlight.bit() != 0 && in_text(term, &mark.text)
 }
 
-fn mark_excluded(query: &Query, mark: &Mark) -> bool {
-    query
-        .excluded
-        .iter()
-        .any(|term| term.fields & MatchField::Highlight.bit() != 0 && term.finder.find(mark.text.as_bytes()).is_some())
-}
-
-/// The pages of highlights that have the words record `n` was found by, though
-/// its own fields have them too. Names, years and keys may stand outside the
-/// highlight; a single word says too little.
+/// Metadata hits keep their rank. An author, year or key can identify the
+/// work outside the passage, but only the full title can propose a page.
 fn also_marked(
     query: &Query,
     texts: &Texts,
     n: usize,
     marks: &Marks,
+    exact_title: bool,
     stop: &dyn Fn() -> bool,
 ) -> Option<Option<HighlightPages>> {
     const OUTSIDE: Fields = MatchField::Author.bit() | MatchField::Year.bit() | MatchField::Citekey.bit();
-    let mut near: Vec<&Mark> = marks
-        .list
-        .iter()
-        .filter(|mark| mark.page.is_some() && !mark_excluded(query, mark))
-        .collect();
+    let mut needed = Vec::new();
     let mut words = BTreeSet::new();
-    let mut letters = 0;
     for term in &query.terms {
-        if near.is_empty() {
-            return Some(None);
-        }
-        if near.iter().any(|mark| mark_has(mark, term)) {
-            near.retain(|mark| mark_has(mark, term));
-            if term.chars.len() > 3 && words.insert(&term.text) {
-                letters += if term.chars.iter().copied().any(is_cjk_char) {
-                    2
-                } else {
-                    1
-                };
-            }
+        let own = best_in(term, texts, n, true, stop)?;
+        if own != 0 && 1 << unpack(own).1 & OUTSIDE != 0 {
             continue;
         }
-        let own = best_in(term, texts, n, true, stop)?;
-        if own == 0 || 1 << unpack(own).1 & OUTSIDE == 0 {
-            return Some(None);
-        }
+        needed.push(term);
+        words.extend(term.text.split_whitespace().filter(|word| word.chars().count() > 3));
     }
-    Some((letters > 1 && !near.is_empty()).then(|| HighlightPages::of(near)))
+    let show_hints = words.len() >= 2 || words.iter().any(|word| word.contains(is_cjk_char));
+    if !show_hints && !exact_title {
+        return Some(None);
+    }
+    let quotes_title = |mark: &Mark| exact_title && mark.quotes(&query.plain);
+    let pages = highlight_pages(marks, query, &needed, quotes_title, stop)?;
+    Some(pages.filter(|found| !found.known.is_empty() && (show_hints || found.certain.is_some())))
 }
 
 /// Papers one of whose highlights, alone or with the paper's own fields, has
@@ -1592,30 +1606,23 @@ fn matching_highlights(
 ) -> Option<Vec<(Partial, HighlightPages)>> {
     const FIELD: MatchField = MatchField::Highlight;
     let mut matches = Vec::new();
-    if !tells_texts_apart(query) {
+    if !tells_texts_apart(query) || !query.terms.iter().any(|term| term.fields & FIELD.bit() != 0) {
         return Some(matches);
     }
     for (id, marks) in content.marks() {
         if stop() {
             return None;
         }
-        // Most papers have none of the words, and are done here.
-        let mut near: Vec<&Mark> = marks
-            .list
-            .iter()
-            .filter(|mark| query.terms.iter().any(|term| mark_has(mark, term)))
-            .filter(|mark| !mark_excluded(query, mark))
-            .collect();
-        if near.is_empty() {
-            continue;
-        }
         let Ok(n) = docs.binary_search_by(|doc| doc.identity().cmp(id)) else {
             continue;
         };
-        let years = |(years, negated): &(Years, bool)| years.contains(docs[n].year()) == *negated;
+        let years = |(years, negated): &(Years, bool)| years.admit(docs[n].year(), texts.title_proper(n)) == *negated;
         if found[n] || !allowed(&docs[n]) || query.years.iter().any(years) {
             continue;
         }
+        // Check only the terms the paper itself doesn't supply. All of
+        // them must be together in one highlight.
+        let mut needed = Vec::new();
         let mut score = 0;
         let mut fields = 0;
         for (t, term) in query.terms.iter().enumerate() {
@@ -1623,21 +1630,57 @@ fn matching_highlights(
             let (weight, bit) = if own != 0 {
                 unpack(own)
             } else {
-                near.retain(|mark| mark_has(mark, term));
+                needed.push(term);
                 (FIELD.weight() * WORD_START, FIELD as usize)
             };
             fields |= 1 << bit;
             score = weighted_score(score, weight * scans.rarity(t, docs.len()) / 16, term.count);
         }
-        if near.is_empty() || fields & FIELD.bit() == 0 {
-            continue;
+        if !needed.is_empty()
+            && let Some(pages) = highlight_pages(marks, query, &needed, |_| true, stop)?
+        {
+            matches.push(((n, score, fields), pages));
         }
-        let mut pages = HighlightPages::of(near.iter().copied());
-        let certain = !marks.incomplete && pages.known.len() == 1 && near.iter().all(|mark| mark.page.is_some());
-        pages.certain = certain.then(|| pages.known[0].clone());
-        matches.push(((n, score, fields), pages));
     }
     Some(matches)
+}
+
+/// None means cancelled. A completed search may have no matching mark.
+fn highlight_pages(
+    marks: &Marks,
+    query: &Query,
+    needed: &[&Term],
+    can_propose: impl Fn(&Mark) -> bool,
+    stop: &dyn Fn() -> bool,
+) -> Option<Option<HighlightPages>> {
+    let mut pages = HighlightPages::default();
+    let mut seen = HashSet::new();
+    let mut unnumbered = false;
+    let mut proposed = false;
+    for (i, mark) in marks.list.iter().enumerate() {
+        if i % 128 == 0 && stop() {
+            return None;
+        }
+        if !needed.iter().all(|term| mark_has(mark, term)) || query.excluded.iter().any(|term| mark_has(mark, term)) {
+            continue;
+        }
+        if let Some(page) = &mark.page {
+            // All matching marks still count against certainty, including comments.
+            proposed = proposed || can_propose(mark);
+            if seen.insert(page) {
+                pages.known.push(page.clone());
+            }
+        } else {
+            unnumbered = true;
+        }
+    }
+    if !unnumbered && pages.known.is_empty() {
+        return Some(None);
+    }
+    if proposed && !marks.incomplete && !unnumbered && pages.known.len() == 1 {
+        pages.certain = Some(pages.known[0].clone());
+    }
+    Some(Some(pages))
 }
 
 /// A match's weight and field bit in one number that orders like the pair:
@@ -1813,7 +1856,17 @@ fn typo_in(text: &str, term: &Term, word: &mut Vec<char>, stop: &dyn Fn() -> boo
         match distance {
             Some(1) => return Some(Some(1)),
             Some(2) => best = Some(2),
-            _ => {}
+            // "alfafold" for "alphafold" is one slip, though it changes two letters.
+            _ => {
+                if let Some(sound) = &term.sound
+                    && (sound.len() < term.text.len() || text[at..end].contains("ph"))
+                {
+                    let word = text[at..end].replace("ph", "f");
+                    if word == *sound || prefix && word.starts_with(sound) {
+                        return Some(Some(1));
+                    }
+                }
+            }
         }
     }
     Some(best)
@@ -1990,6 +2043,190 @@ mod tests {
     }
 
     #[test]
+    fn only_a_full_title_in_the_marked_words_can_propose_its_page() {
+        let paper = reference("vale", "Copper Estuary", "Vale", 2024);
+        let item = paper.id.clone();
+        let index = build_index(vec![paper]);
+        let find = |words: &str, content: &SearchContent| {
+            let query = ParsedQuery::parse(words, &|| false).unwrap();
+            let options = SearchOptions {
+                content: Some(content),
+                ..Default::default()
+            };
+            let (hits, _) = index
+                .search_parsed(&query, 1, SearchScope::default(), options, &|| false)
+                .unwrap();
+            hits[0].highlight.clone().unwrap()
+        };
+        let words = "copper estuary";
+        let mut content = SearchContent::default();
+        content.add_highlight(item.clone(), "Copper Estuary near marigold", "", Some("42"), true);
+        assert_eq!(find(words, &content).certain.as_deref(), Some("42"));
+        for query in [
+            "copper estu",
+            "estuary copper",
+            "vale copper estuary",
+            "copper estuary 2024",
+        ] {
+            let pages = find(query, &content);
+            assert_eq!(pages.known, ["42"], "{query}");
+            assert_eq!(pages.certain, None, "{query}");
+        }
+        for (text, comment) in [
+            ("Copper Estuaryside", ""),
+            ("Estuary copper", ""),
+            ("Copper near the estuary", ""),
+            ("Copper", "Estuary"),
+            ("A map", "Copper Estuary"),
+            ("", "Copper Estuary"),
+        ] {
+            let mut other = SearchContent::default();
+            other.add_highlight(item.clone(), text, comment, Some("42"), true);
+            let pages = find(words, &other);
+            assert_eq!(pages.known, ["42"]);
+            assert_eq!(pages.certain, None, "{text} / {comment}");
+        }
+        for (page, whole, expected) in [
+            (Some("42"), true, Some("42")),
+            (Some("57"), true, None),
+            (None, true, None),
+            (Some("42"), false, None),
+        ] {
+            let mut more = content.clone();
+            more.add_highlight(item.clone(), "Copper Estuary near periwinkle", "", page, whole);
+            assert_eq!(find(words, &more).certain.as_deref(), expected);
+        }
+    }
+
+    #[test]
+    fn two_editions_with_the_same_title_never_choose_a_page_even_at_limit_one() {
+        let mut content = SearchContent::default();
+        let books = [("vale", 2024, "42"), ("fen", 2025, "57")].map(|(key, year, page)| {
+            let book = reference(key, "Copper Estuary", "Vale", year);
+            content.add_highlight(book.id.clone(), "Copper Estuary", "", Some(page), true);
+            book
+        });
+        let index = build_index(books.into());
+        let query = ParsedQuery::parse("copper estuary", &|| false).unwrap();
+        for limit in [1, 2] {
+            let options = SearchOptions {
+                content: Some(&content),
+                ..Default::default()
+            };
+            let (hits, total) = index
+                .search_parsed(&query, limit, SearchScope::default(), options, &|| false)
+                .unwrap();
+            assert_eq!(total, 2);
+            for hit in hits {
+                let pages = hit.highlight.unwrap();
+                let page = if hit.item.object.id().key == "vale" { "42" } else { "57" };
+                assert_eq!(pages.known, [page]);
+                assert_eq!(pages.certain, None);
+            }
+        }
+    }
+
+    #[test]
+    fn short_title_words_need_the_whole_marked_phrase_to_propose_a_page() {
+        let book = reference("vale", "Red Moon", "Vale", 2024);
+        let item = book.id.clone();
+        let initials = reference("fen", "A B", "Fen", 2025);
+        let mut content = SearchContent::default();
+        content.add_highlight(initials.id.clone(), "From A B to Z", "", Some("9"), true);
+        let index = build_index(vec![book, initials]);
+        let find = |words: &str, content: &SearchContent| {
+            let query = ParsedQuery::parse(words, &|| false).unwrap();
+            let options = SearchOptions {
+                content: Some(content),
+                ..Default::default()
+            };
+            let (hits, _) = index
+                .search_parsed(&query, 1, SearchScope::default(), options, &|| false)
+                .unwrap();
+            hits[0].highlight.clone()
+        };
+        assert_eq!(find("a b", &content).unwrap().certain.as_deref(), Some("9"));
+        content.add_highlight(item.clone(), "A red evening moon", "Red Moon", Some("42"), true);
+        assert!(find("red moon", &content).is_none());
+        content.add_highlight(item.clone(), "Under the Red Moon", "", Some("42"), true);
+        assert_eq!(find("red moon", &content).unwrap().certain.as_deref(), Some("42"));
+        for words in [
+            "red moo",
+            "moon red",
+            "vale red moon",
+            "red moon 2024",
+            "red moon -blue",
+        ] {
+            assert!(find(words, &content).is_none(), "{words}");
+        }
+        content.add_highlight(item, "Red Moon", "", Some("57"), true);
+        assert!(find("red moon", &content).is_none_or(|pages| pages.certain.is_none()));
+    }
+
+    #[test]
+    fn looking_up_one_chosen_edition_cannot_make_its_title_unique() {
+        let mut books: Vec<_> = (0..51)
+            .map(|i| reference(&format!("book{i}"), "Copper Estuary", "Vale", 2025))
+            .collect();
+        let chosen = reference("early", "Copper Estuary", "Vale", 1990);
+        let item = chosen.id.clone();
+        books.push(chosen);
+        let index = build_index(books);
+        let mut content = SearchContent::default();
+        content.add_highlight(item.clone(), "Copper Estuary near marigold", "", Some("42"), true);
+        let find = |words: &str, scope| {
+            let query = ParsedQuery::parse(words, &|| false).unwrap();
+            let options = SearchOptions {
+                content: Some(&content),
+                ..Default::default()
+            };
+            index.search_parsed(&query, 50, scope, options, &|| false).unwrap().0
+        };
+        let first = find("copper estuary", SearchScope::default());
+        assert_eq!(first.len(), 50);
+        assert!(first.iter().all(|hit| hit.item.object.id() != &item));
+        let only = HashSet::from([&item]);
+        let scope = SearchScope {
+            items: Some(&only),
+            ..Default::default()
+        };
+        for (query, expected) in [("copper estuary", None), ("marigold", Some("42"))] {
+            let hits = find(query, scope);
+            assert_eq!(hits.len(), 1);
+            assert_eq!(hits[0].item.object.id(), &item);
+            let pages = hits[0].highlight.as_ref().unwrap();
+            assert_eq!(pages.known, ["42"]);
+            assert_eq!(pages.certain.as_deref(), expected);
+        }
+    }
+
+    #[test]
+    fn limiting_a_search_to_a_library_cannot_make_a_title_unique() {
+        let book = reference("first", "Copper Estuary", "Vale", 2024);
+        let mut other = reference("second", "Copper Estuary", "Fen", 2025);
+        other.id.library = library_id("other");
+        let mut content = SearchContent::default();
+        content.add_highlight(book.id.clone(), "Copper Estuary", "", Some("42"), true);
+        content.add_highlight(other.id.clone(), "Copper Estuary", "", Some("57"), true);
+        let index = build_index(vec![book, other]);
+        let libraries = [library_id("t")];
+        let scope = SearchScope {
+            libraries: Some(&libraries),
+            items: None,
+        };
+        let options = SearchOptions {
+            content: Some(&content),
+            ..Default::default()
+        };
+        let query = ParsedQuery::parse("copper estuary", &|| false).unwrap();
+        let (hits, _) = index.search_parsed(&query, 10, scope, options, &|| false).unwrap();
+        assert_eq!(hits.len(), 1);
+        let pages = hits[0].highlight.as_ref().unwrap();
+        assert_eq!(pages.known, ["42"]);
+        assert!(pages.certain.is_none());
+    }
+
+    #[test]
     fn the_first_author_and_the_closer_word_lead_equal_matches() {
         let mut shared = reference("fen", "The sound in Lanterna invicta songs", "Fen", 2021);
         let authors = json!([{"family": "Fen"}, {"family": "Vale"}]);
@@ -2044,6 +2281,128 @@ mod tests {
             for query in ["difference 5", "difference t", "3", "a difference of 4.3 cm"] {
                 assert!(!found(query), "{query}");
             }
+        }
+    }
+
+    #[test]
+    fn excluding_ox_keeps_fox_when_counting_highlight_pages() {
+        for title in ["Coastal Atlas", "Maps"] {
+            let paper = reference("vale", title, "Vale", 2024);
+            let item = paper.id.clone();
+            let index = build_index(vec![paper]);
+            let query = ParsedQuery::parse("coastal atlas -ox", &|| false).unwrap();
+            for (animal, certain) in [("fox", None), ("ox", Some("37"))] {
+                let mut content = SearchContent::default();
+                content.add_highlight(
+                    item.clone(),
+                    &format!("Coastal Atlas of the {animal}"),
+                    "",
+                    Some("12"),
+                    true,
+                );
+                content.add_highlight(item.clone(), "Coastal Atlas of the coast", "", Some("37"), true);
+                let options = SearchOptions {
+                    content: Some(&content),
+                    ..Default::default()
+                };
+                let (hits, _) = index
+                    .search_parsed(&query, 1, SearchScope::default(), options, &|| false)
+                    .unwrap();
+                let pages = hits[0].highlight.as_ref().unwrap();
+                assert_eq!(
+                    pages.certain.as_deref(),
+                    certain.filter(|_| title == "Maps"),
+                    "{title} {animal}"
+                );
+                if animal == "fox" {
+                    assert_eq!(pages.known, ["12", "37"]);
+                } else {
+                    assert_eq!(pages.known, ["37"]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn long_highlight_lists_keep_reading_order_and_can_stop_mid_paper() {
+        use std::cell::Cell;
+        let paper = reference("vale", "Coastal atlas", "Vale", 2024);
+        let mut content = SearchContent::default();
+        for n in (1..=5000).rev().chain([8, 3, 8]) {
+            content.add_highlight(
+                paper.id.clone(),
+                "Coastal atlas of the harbour",
+                "",
+                Some(&n.to_string()),
+                true,
+            );
+        }
+        let index = build_index(vec![paper]);
+        for words in ["coastal atlas", "harbour"] {
+            let query = ParsedQuery::parse(words, &|| false).unwrap();
+            let search = |stop: &dyn Fn() -> bool| {
+                let options = SearchOptions {
+                    content: Some(&content),
+                    ..Default::default()
+                };
+                index.search_parsed(&query, 1, SearchScope::default(), options, stop)
+            };
+            let (hits, _) = search(&|| false).unwrap();
+            let pages = hits[0].highlight.as_ref().unwrap();
+            assert_eq!(pages.known.len(), 5000);
+            assert_eq!(pages.known[0], "5000");
+            assert_eq!(pages.known[4999], "1");
+            assert_eq!(pages.certain, None);
+
+            // One paper and one term. Only a scan inside the list takes this many checks.
+            let checks = Cell::new(0);
+            assert!(
+                search(&|| {
+                    checks.set(checks.get() + 1);
+                    checks.get() >= 32
+                })
+                .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn title_hits_keep_their_rank_and_get_only_pages_matching_all_the_words() {
+        let paper = reference("vale", "Invented atlas", "Vale", 2024);
+        let item = paper.id.clone();
+        let index = build_index(vec![paper]);
+        let mut content = SearchContent::default();
+        let libraries = BTreeSet::from([item.library.clone()]);
+        let find = |words: &str, content: &SearchContent, access| {
+            let query = ParsedQuery::parse(words, &|| false).unwrap();
+            let options = SearchOptions {
+                content: Some(content),
+                access,
+                ..Default::default()
+            };
+            let (hits, total) = index
+                .search_parsed(&query, 1, SearchScope::default(), options, &|| false)
+                .unwrap();
+            assert_eq!((hits.len(), total), (1, 1));
+            assert!(hits[0].matched.contains(&MatchField::Title));
+            (hits[0].score, hits[0].highlight.clone())
+        };
+        let words = "invented atlas";
+        let plain = find(words, &content, TextAccess::Local);
+        content.add_highlight(item.clone(), "An invented map", "", Some("12"), true);
+        assert_eq!(find(words, &content, TextAccess::Local), plain);
+        content.add_highlight(item.clone(), "The invented atlas", "", Some("42"), true);
+        let (score, pages) = find(words, &content, TextAccess::Local);
+        assert_eq!(score, plain.0);
+        let pages = pages.unwrap();
+        assert_eq!(pages.known, ["42"]);
+        assert_eq!(pages.certain.as_deref(), Some("42"));
+        assert_eq!(find(words, &content, TextAccess::Agent(&libraries)), plain);
+        content.add_highlight(item, "Another map", "Invented atlas", Some("57"), true);
+        for query in [words, r#""invented atlas""#] {
+            let pages = find(query, &content, TextAccess::Local).1.unwrap();
+            assert_eq!(pages.known, ["42", "57"]);
+            assert_eq!(pages.certain, None);
         }
     }
 
@@ -2471,6 +2830,53 @@ mod tests {
         // An unfinished hint searches nothing yet; an unknown one is text.
         assert!(keys(&index, "a:", 10).is_empty());
         assert_eq!(keys(&index, "Sleep: and memory", 10)[0], "smith2020");
+    }
+
+    #[test]
+    fn years_can_be_said_in_words() {
+        let this_year = i32::from(jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::UTC).year());
+        let index = build_index(vec![
+            reference("old", "Tides and lanterns", "Moss", 1990),
+            reference("mid", "Lanterns at sea", "Fen", 2014),
+            reference("late", "Harbour lanterns", "Vale", 2016),
+            reference("now", "Lanterns again", "Quill", this_year),
+            reference("named", "Lanterns before 1900", "Okafor", 2001),
+        ]);
+        let found = |query: &str| {
+            let mut found = keys(&index, query, 10);
+            found.sort();
+            found
+        };
+        for (query, expected) in [
+            ("lanterns since 2015", vec!["late", "now"]),
+            ("since 2015 lanterns", vec!["late", "now"]),
+            ("lanterns after 2016", vec!["now"]),
+            ("lanterns Before 2000", vec!["old"]),
+            ("lanterns until 2001", vec!["named", "old"]),
+            ("lanterns between 2010 and 2016", vec!["late", "mid"]),
+            ("lanterns from 2010 to 2015", vec!["mid"]),
+            ("lanterns last 5 years", vec!["now"]),
+            // A title that says it is meant too.
+            ("lanterns before 1900", vec!["named"]),
+        ] {
+            assert_eq!(found(query), expected, "{query}");
+        }
+        assert_eq!(keys(&index, "since 2015", 10).len(), 2);
+        // Nothing of that year: the nearest come, and say they are only near.
+        let hits = index.search("okafor 2031", 10, None, &|| false).unwrap();
+        assert_eq!((hits.len(), hits[0].partial), (1, true));
+        assert_eq!(keys(&index, "okafor 2031", 10), ["named"]);
+    }
+
+    #[test]
+    fn an_f_for_a_ph_is_forgiven_and_the_right_spelling_comes_first() {
+        let index = build_index(vec![
+            reference("alpha", "Folding with Alphafold", "Moss", 2021),
+            reference("typed", "Folding with Alfafold", "Fen", 2001),
+        ]);
+        assert_eq!(keys(&index, "alfafold", 10), ["typed", "alpha"]);
+        assert_eq!(keys(&index, "alphafold ", 10), ["alpha", "typed"]);
+        assert_eq!(keys(&index, "alfafo", 10), ["typed", "alpha"], "while typing");
     }
 
     #[test]

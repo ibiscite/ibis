@@ -57,11 +57,11 @@ test("drafts, wrong tags, and unverified assets do not become download links", a
   ]));
   const response = await get("windows");
   assert.equal(response.status, 302);
-  assert.equal(response.headers.get("location"), github);
+  assert.equal(response.headers.get("location"), "/get/#download-windows");
   assert.equal(response.headers.get("cache-control"), "no-store");
 });
 
-test("an unavailable or malformed inventory falls back without caching the redirect", async t => {
+test("an unavailable or malformed inventory sends each system to its own download help", async t => {
   const failure = t.mock.method(globalThis, "fetch");
   for (const load of [
     async () => new Response(null, { status: 403 }),
@@ -70,10 +70,13 @@ test("an unavailable or malformed inventory falls back without caching the redir
     async () => { throw new Error("network unavailable"); },
   ]) {
     failure.mock.mockImplementation(load);
-    const response = await get("mac");
-    assert.equal(response.status, 302);
-    assert.equal(response.headers.get("location"), github);
-    assert.equal(response.headers.get("cache-control"), "no-store");
+    for (const platform of ["mac", "windows", "linux"]) {
+      const response = await get(platform);
+      assert.equal(response.status, 302);
+      assert.equal(response.headers.get("location"), `/get/#download-${platform}`);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      assert.equal(response.headers.get("x-robots-tag"), "noindex");
+    }
   }
 });
 

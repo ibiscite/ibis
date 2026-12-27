@@ -492,7 +492,7 @@ final class PickerStore: ObservableObject {
             else if let command = notice.command,
                     [.lookupOnline, .enableOnlineLookup, .retractionCheck, .findFreeCopy, .deadLinkCheck, .archiveLink, .saveArchiveLink,
                      .addLookupBibtex, .addLookupZotero, .undoLookup].contains(command) {
-                send(.online(command: command))
+                send(action(command)?.intent ?? .online(command: command, sends: nil))
             }
         }
     }
@@ -1697,7 +1697,7 @@ final class PickerStore: ObservableObject {
                 }, write: { [weak self] grant in
                     guard let self, self.delivery == attempt, self.opening != nil, !self.composingText,
                           self.inputs == submitted,
-                          self.state?.screen.preview?.ticket == request.ticket else { return 0 }
+                          self.state?.screen.preview?.ticket == request.ticket else { return nil }
                     let receipt: UInt32
                     reopen = grant.reopen == true
                     if let editor = grant.editor {
@@ -1727,7 +1727,9 @@ final class PickerStore: ObservableObject {
                 loginOffer?.recordCitationDelivery(result)
                 // The citation may be in the document. The person looks there, and Return can't send it again.
                 if case .unknown(.noAnswer) = result.effect { panel?.dismiss(forDelivery: true) }
-                if case .writeFailed = result.effect {
+                if case .stopped = result.effect {
+                    if panel?.pickerIsOpen == true { await refreshState(attempt) }
+                } else if case .writeFailed = result.effect {
                     if result.fix == .allowAutomation, !Self.showedAutomation {
                         Self.showedAutomation = true
                         Self.openPrivacy("Privacy_Automation")
@@ -2126,7 +2128,7 @@ private extension PickerIntent {
     var isAddition: Bool {
         switch self {
         case .lookupPdf, .lookupText, .lookupBibtex, .confirmLookup, .cancelLookupPreview, .dismissOnlineResult,
-             .online(.enableOnlineLookup), .online(.addLookupBibtex), .online(.addLookupZotero), .online(.undoLookup),
+             .online(.enableOnlineLookup, _), .online(.addLookupBibtex, _), .online(.addLookupZotero, _), .online(.undoLookup, _),
              .saveCitationKeys:
             true
         default: false

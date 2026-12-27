@@ -22,6 +22,8 @@ pub(super) struct ScreenInput<'a> {
     pub query: &'a str,
     /// What Look Up Online would send, when it is offered.
     pub sends: Option<&'a str>,
+    /// What the question to go online says it would send.
+    pub question: Option<String>,
     pub has_rows: bool,
     /// What the search's filters hide, when nothing matches with them.
     pub hidden: Option<&'a super::filters::Hidden>,
@@ -243,6 +245,12 @@ impl ScreenInput<'_> {
                     } else if id == SaveCitationKeys {
                         let offer = self.key_offer.cloned();
                         offer.map(|offer| Box::new(PickerIntent::SaveCitationKeys { offer }))
+                    } else if id == EnableOnlineLookup {
+                        let sends = self.question.clone();
+                        Some(Box::new(PickerIntent::Online { command: id, sends }))
+                    } else if id == LookupOnline {
+                        let sends = self.sends.map(str::to_owned);
+                        Some(Box::new(PickerIntent::Online { command: id, sends }))
                     } else {
                         cmd.intent(selected, edit_target).map(Box::new)
                     },
@@ -391,18 +399,20 @@ impl ScreenInput<'_> {
                         "picker-no-matches-for",
                         &[("query", &bounded(self.query.trim(), 60))],
                     ),
-                    Some(match self.sends {
-                        Some(query) => crate::catalogue::say(
-                            lang,
-                            "picker-no-matches-sends",
-                            &[("name", &display_name(library)), ("query", query)],
-                        ),
-                        None => crate::catalogue::say(
-                            lang,
-                            "picker-no-matches-in-library",
-                            &[("name", &display_name(library))],
-                        ),
-                    }),
+                    Some(
+                        match self.sends.and_then(|_| {
+                            let name = display_name(library);
+                            let name = [("name", &*name)];
+                            crate::online::say_sent(lang, "picker-no-matches-sends", self.query, &name)
+                        }) {
+                            Some(line) => line,
+                            None => crate::catalogue::say(
+                                lang,
+                                "picker-no-matches-in-library",
+                                &[("name", &display_name(library))],
+                            ),
+                        },
+                    ),
                     Some(if self.online.contains(&LookupOnline) {
                         LookupOnline
                     } else {
@@ -425,7 +435,7 @@ impl ScreenInput<'_> {
                 Some(hidden) => {
                     let sends = self
                         .sends
-                        .map(|query| crate::catalogue::say(lang, "picker-online-sends", &[("query", query)]));
+                        .and_then(|_| crate::online::say_sent(lang, "picker-online-sends", self.query, &[]));
                     let detail = [Some(hidden.detail.clone()), sends].into_iter().flatten();
                     (hidden.title.clone(), Some(detail.collect::<Vec<_>>().join(" ")))
                 }

@@ -65,6 +65,7 @@ enum PickerWord {
     case deliveryPartialInput
     case deliveryPriorPaste
     case deliverySentCopyFailed
+    case deliveryStopped
     case deliveryVHeld
     case deliveryWriteFailed
     case details
@@ -813,6 +814,7 @@ enum PickerWord {
     case previewErrorUnavailable
     case previewFind
     case previewFindIncomplete
+    case previewFindOneUnknown
     case previewFitWidth
     case previewForward
     case previewGoToPage
@@ -853,6 +855,8 @@ enum PickerWord {
     case previewPreviousMatch
     case previewPreviousPage
     case previewPrint
+    case previewReading
+    case previewReadingSlow
     case previewRecent
     case previewRecognized
     case previewRetry
@@ -998,6 +1002,7 @@ enum PickerWords {
             .deliveryPartialInput: "تعذّر على Ibis إكمال اللصق. تحقّق من مستندك قبل إعادة المحاولة.",
             .deliveryPriorPaste: "ربما أُرسل لصقٌ بالفعل.",
             .deliverySentCopyFailed: "أُدرج الاستشهاد في التطبيق. تعذّر على Ibis نسخ الاستشهاد.",
+            .deliveryStopped: "The citation stayed in the picker.",
             .deliveryVHeld: "أرسل Ibis اللصق. اضغط V وحرّره، ثم احذف حرف v الذي يكتبه.",
             .deliveryWriteFailed: "لم تقبل الحافظة الاستشهاد. حاول مجددًا.",
             .details: "تفاصيل الاستشهاد",
@@ -1746,6 +1751,7 @@ enum PickerWords {
             .previewErrorUnavailable: "تعذّر على Ibis فتح ملف PDF هذا",
             .previewFind: "بحث",
             .previewFindIncomplete: "البحث غير مكتمل",
+            .previewFindOneUnknown: "Couldn’t search 1 PDF page",
             .previewFitWidth: "ملاءمة العرض",
             .previewForward: "تقدّم",
             .previewGoToPage: "انتقل إلى صفحة",
@@ -1786,6 +1792,8 @@ enum PickerWords {
             .previewPreviousMatch: "النتيجة السابقة",
             .previewPreviousPage: "الصفحة السابقة",
             .previewPrint: "طباعة…",
+            .previewReading: "Reading this page…",
+            .previewReadingSlow: "Reading this page took too long. Try again.",
             .previewRecent: "افتح PDF…",
             .previewRecognized: "نص متعرّف عليه",
             .previewRetry: "حاول مجددًا",
@@ -1867,6 +1875,7 @@ enum PickerWords {
             .deliveryPartialInput: "Ibis couldn’t finish sending paste. Check your document before retrying.",
             .deliveryPriorPaste: "A paste may already have been sent.",
             .deliverySentCopyFailed: "Cited in the app. Ibis couldn’t copy the citation.",
+            .deliveryStopped: "The citation stayed in the picker.",
             .deliveryVHeld: "Ibis sent paste. Press and release V, then delete the v it types.",
             .deliveryWriteFailed: "The clipboard didn’t accept the citation. Try again.",
             .details: "Citation Details",
@@ -2615,6 +2624,7 @@ enum PickerWords {
             .previewErrorUnavailable: "Ibis couldn’t open this PDF",
             .previewFind: "Find",
             .previewFindIncomplete: "Search incomplete",
+            .previewFindOneUnknown: "Couldn’t search 1 PDF page",
             .previewFitWidth: "Fit Width",
             .previewForward: "Forward",
             .previewGoToPage: "Go to Page",
@@ -2655,6 +2665,8 @@ enum PickerWords {
             .previewPreviousMatch: "Previous Match",
             .previewPreviousPage: "Previous Page",
             .previewPrint: "Print…",
+            .previewReading: "Reading this page…",
+            .previewReadingSlow: "Reading this page took too long. Try again.",
             .previewRecent: "Open PDF…",
             .previewRecognized: "Recognized text",
             .previewRetry: "Try Again",
@@ -2736,6 +2748,7 @@ enum PickerWords {
             .deliveryPartialInput: "Ibis no pudo completar el pegado. Revisa el documento antes de volver a intentarlo.",
             .deliveryPriorPaste: "Es posible que Ibis ya haya enviado el comando Pegar.",
             .deliverySentCopyFailed: "Cita insertada en la aplicación. Ibis no pudo copiarla.",
+            .deliveryStopped: "The citation stayed in the picker.",
             .deliveryVHeld: "Ibis ha enviado el comando Pegar. Pulsa y suelta V y borra la «v» que aparezca.",
             .deliveryWriteFailed: "El portapapeles no aceptó la cita. Inténtalo de nuevo.",
             .details: "Detalles de la cita",
@@ -3484,6 +3497,7 @@ enum PickerWords {
             .previewErrorUnavailable: "Ibis no pudo abrir este PDF",
             .previewFind: "Buscar",
             .previewFindIncomplete: "Búsqueda incompleta",
+            .previewFindOneUnknown: "Couldn’t search 1 PDF page",
             .previewFitWidth: "Ajustar al ancho",
             .previewForward: "Adelante",
             .previewGoToPage: "Ir a la página",
@@ -3524,6 +3538,8 @@ enum PickerWords {
             .previewPreviousMatch: "Coincidencia anterior",
             .previewPreviousPage: "Página anterior",
             .previewPrint: "Imprimir…",
+            .previewReading: "Reading this page…",
+            .previewReadingSlow: "Reading this page took too long. Try again.",
             .previewRecent: "Abrir PDF…",
             .previewRecognized: "Texto reconocido",
             .previewRetry: "Volver a intentarlo",
@@ -3605,6 +3621,7 @@ enum PickerWords {
             .deliveryPartialInput: "Ibisはペーストを完了できませんでした。再試行する前に書類を確認してください。",
             .deliveryPriorPaste: "ペーストの操作はすでに送信されている可能性があります。",
             .deliverySentCopyFailed: "アプリに引用を挿入しました。Ibisは引用をコピーできませんでした。",
+            .deliveryStopped: "The citation stayed in the picker.",
             .deliveryVHeld: "ペーストの操作を送信しました。Vキーを押して放し、「v」が入力された場合は削除してください。",
             .deliveryWriteFailed: "引用をクリップボードに書き込めませんでした。もう一度お試しください。",
             .details: "引用の詳細",
@@ -4353,6 +4370,7 @@ enum PickerWords {
             .previewErrorUnavailable: "IbisでこのPDFを開けませんでした",
             .previewFind: "検索",
             .previewFindIncomplete: "検索が完了しませんでした",
+            .previewFindOneUnknown: "Couldn’t search 1 PDF page",
             .previewFitWidth: "幅に合わせる",
             .previewForward: "進む",
             .previewGoToPage: "ページに移動",
@@ -4393,6 +4411,8 @@ enum PickerWords {
             .previewPreviousMatch: "前の検索結果",
             .previewPreviousPage: "前のページ",
             .previewPrint: "印刷…",
+            .previewReading: "Reading this page…",
+            .previewReadingSlow: "Reading this page took too long. Try again.",
             .previewRecent: "PDFを開く…",
             .previewRecognized: "認識したテキスト",
             .previewRetry: "再試行",
@@ -4474,6 +4494,7 @@ enum PickerWords {
             .deliveryPartialInput: "Ibis 未能完成粘贴。重试前请检查文稿。",
             .deliveryPriorPaste: "可能已经发送过一次粘贴。",
             .deliverySentCopyFailed: "已在应用中插入引用。Ibis 未能拷贝引用。",
+            .deliveryStopped: "The citation stayed in the picker.",
             .deliveryVHeld: "Ibis 已发送粘贴。请按下并松开 V，然后删除输入的 v。",
             .deliveryWriteFailed: "剪贴板未接受该引用。请重试。",
             .details: "引用详细信息",
@@ -5222,6 +5243,7 @@ enum PickerWords {
             .previewErrorUnavailable: "Ibis 无法打开此 PDF",
             .previewFind: "查找",
             .previewFindIncomplete: "搜索未完成",
+            .previewFindOneUnknown: "Couldn’t search 1 PDF page",
             .previewFitWidth: "适合宽度",
             .previewForward: "前进",
             .previewGoToPage: "前往页面",
@@ -5262,6 +5284,8 @@ enum PickerWords {
             .previewPreviousMatch: "上一个匹配项",
             .previewPreviousPage: "上一页",
             .previewPrint: "打印…",
+            .previewReading: "Reading this page…",
+            .previewReadingSlow: "Reading this page took too long. Try again.",
             .previewRecent: "打开 PDF…",
             .previewRecognized: "识别的文本",
             .previewRetry: "重试",

@@ -6,6 +6,7 @@
 
 use std::ops::Range;
 
+use super::dates::{DATE_PARTS, simple_date};
 use super::lexer::{Part, field_spans, split_blocks};
 use super::project::{KeyScan, LINKS, key_is_delimited, scan};
 
@@ -39,6 +40,7 @@ pub struct BibFile<'a> {
 /// One entry and where each of its parts is written in the file.
 pub struct Entry<'a> {
     text: &'a str,
+    newline: &'static str,
     /// Lowercased entry type, such as `article`.
     pub kind: String,
     pub key: String,
@@ -92,6 +94,14 @@ fn lost_quote(text: &str) -> bool {
 }
 
 impl<'a> BibFile<'a> {
+    pub fn defines(&self, key: &str) -> bool {
+        !self.scan.occurrences(key).is_empty() || self.scan.alias_line(key).is_some()
+    }
+
+    pub fn retains_keys(&self, old: &Self) -> bool {
+        self.scan.retains(&old.scan)
+    }
+
     pub fn read(text: &'a str) -> Result<Self, EditProblem> {
         let scan = scan(text);
         if !scan.complete() {
@@ -132,6 +142,7 @@ impl<'a> BibFile<'a> {
         let mut unread = Vec::new();
         let mut held = Vec::new();
         let (mut end, mut end_line) = (0, 1);
+        let file_newline = newline(text);
         for block in &blocks {
             let start = block.text.as_ptr() as usize - text.as_ptr() as usize;
             unread.extend(gap(end_line, &text[end..start]));
@@ -151,6 +162,11 @@ impl<'a> BibFile<'a> {
             let shift = |range: Range<usize>| range.start + body..range.end + body;
             entries.push(Entry {
                 text,
+                newline: if block.text.contains('\n') {
+                    newline(block.text)
+                } else {
+                    file_newline
+                },
                 kind: block.kind.clone(),
                 key: block.body[key.clone()].to_owned(),
                 block: start..start + block.text.len(),
@@ -385,12 +401,21 @@ impl<'a> Entry<'a> {
             .map(|field| (field.name.as_str(), &self.text[field.value.clone()]))
     }
 
+    /// The abbreviations this entry needs when copied to another file.
+    pub(super) fn abbreviations(&self, edits: &[(&str, Option<String>)]) -> impl Iterator<Item = &str> {
+        self.fields
+            .iter()
+            .filter(move |field| !edits.iter().any(|(name, _)| *name == field.name))
+            .flat_map(|field| &field.parts)
+            .filter_map(|part| match part {
+                Part::Macro(name) => Some(name.as_str()),
+                _ => None,
+            })
+    }
+
     /// This entry's text with `changes` made, as [`Self::edited`] makes them.
     pub fn edited_text(&self, changes: &[(&str, Option<String>)]) -> String {
-        let edited = self.edited(changes);
-        // Edits stay inside the block, so its end moves by the change in length.
-        let end = (self.block.end + edited.len()).saturating_sub(self.text.len());
-        edited[self.block.start..end].to_owned()
+        self.edit(changes, None)
     }
 
     /// This entry's text with its key replaced.
@@ -418,25 +443,137 @@ impl<'a> Entry<'a> {
         })
     }
 
+    /// Styles understand a bare month unless a definition shadows it here.
+    pub fn month_value(&self, value: &str) -> String {
+        let Some(month) = super::resolve::MONTHS.iter().position(|(abbr, _)| *abbr == value) else {
+            return format!("{{{value}}}");
+        };
+        if split_blocks(&self.text[..self.block.start])
+            .0
+            .iter()
+            .any(|block| block.kind == "string" && super::parse_string(block).is_some_and(|(name, _)| name == value))
+        {
+            format!("{{{}}}", month + 1)
+        } else {
+            value.into()
+        }
+    }
+
+    pub(super) fn written_date(&self) -> Option<String> {
+        let fields: Vec<_> = self
+            .fields
+            .iter()
+            .filter(|field| DATE_PARTS.contains(&field.name.as_str()))
+            .map(|field| &self.text[field.whole.clone()])
+            .collect();
+        (!fields.is_empty()).then(|| fields.join(", "))
+    }
+
+    /// Change between a single date and separate parts at the first date
+    /// field. Keep the parts the person didn't choose from the original date.
+    pub fn merged_text(
+        &self,
+        changes: &[(&str, Option<String>)],
+        old_date: Option<&str>,
+    ) -> Result<String, EditProblem> {
+        let selected = |name: &str| {
+            changes
+                .iter()
+                .find(|(field, _)| *field == name)
+                .and_then(|(_, value)| value.clone())
+        };
+        let Some(first) = self
+            .fields
+            .iter()
+            .find(|field| DATE_PARTS.contains(&field.name.as_str()))
+        else {
+            return Ok(self.edited_text(changes));
+        };
+        let parts = if let Some(date) = selected("date") {
+            if !self
+                .fields
+                .iter()
+                .any(|field| matches!(field.name.as_str(), "year" | "month" | "day"))
+            {
+                return Ok(self.edited_text(changes));
+            }
+            vec![("date", date)]
+        } else if let Some(old) = old_date {
+            let (year, month, day) = simple_date(old.trim()).ok_or(EditProblem::NotLiteral)?;
+            [("year", Some(year)), ("month", month), ("day", day)]
+                .into_iter()
+                .filter_map(|(name, previous)| {
+                    let value = selected(name).or_else(|| previous.map(|v| format!("{{{v}}}")))?;
+                    Some((name, value))
+                })
+                .collect()
+        } else {
+            return Ok(self.edited_text(changes));
+        };
+        let sep = &self.text[first.whole.start + first.name.len()..first.value.start];
+        let join = if self.text().contains('\n') {
+            format!(",{}{}", newline(self.text()), self.indent())
+        } else {
+            ", ".into()
+        };
+        let date = parts
+            .into_iter()
+            .enumerate()
+            .map(|(i, (name, value))| {
+                // Preserve comments around the first equals sign just once.
+                let sep = if i > 0 && sep.contains('%') { " = " } else { sep };
+                format!("{name}{sep}{value}")
+            })
+            .collect::<Vec<_>>()
+            .join(&join);
+        let rest: Vec<_> = changes
+            .iter()
+            .filter(|(name, _)| !DATE_PARTS.contains(name))
+            .cloned()
+            .collect();
+        Ok(self.edit(&rest, Some(date)))
+    }
+
     /// The whole file with this entry's fields changed: `Some` sets a field
     /// to a value written with its delimiters, `None` removes it. Every byte
     /// outside the fields named stays as it was.
     pub fn edited(&self, changes: &[(&str, Option<String>)]) -> String {
-        let newline = newline(self.text());
-        let removed = |field: &Field<'_>| {
-            changes
-                .iter()
-                .any(|(name, value)| *name == field.name && value.is_none())
-        };
+        self.replaced(&self.edited_text(changes))
+    }
+
+    // Work inside the entry. A merge may edit every entry in a large file.
+    fn edit(&self, changes: &[(&str, Option<String>)], mut date: Option<String>) -> String {
+        let newline = self.newline;
+        let replacing_date = date.is_some();
+        let mut first_date = None;
         let mut edits: Vec<(Range<usize>, String)> = Vec::new();
         for field in &self.fields {
-            if let Some((_, value)) = changes.iter().find(|(name, _)| *name == field.name) {
+            if replacing_date && DATE_PARTS.contains(&field.name.as_str()) {
+                if let Some(value) = date.take() {
+                    first_date = Some(field.whole.start);
+                    edits.push((field.whole.clone(), value));
+                } else {
+                    // On one line take the separator before this part so
+                    // successive removals leave a single space between fields.
+                    let before = self.text[..field.whole.start].trim_end_matches([' ', '\t']);
+                    let range = before
+                        .strip_suffix(',')
+                        .map_or_else(|| self.removal(field), |start| start.len()..field.whole.end);
+                    edits.push((range, String::new()));
+                }
+            } else if let Some((_, value)) = changes.iter().find(|(name, _)| *name == field.name) {
                 match value {
                     Some(value) => edits.push((field.value.clone(), value.clone())),
                     None => edits.push((self.removal(field), String::new())),
                 }
             }
         }
+        let removed = |field: &Field<'_>| {
+            replacing_date && DATE_PARTS.contains(&field.name.as_str()) && first_date != Some(field.whole.start)
+                || changes
+                    .iter()
+                    .any(|(name, value)| *name == field.name && value.is_none())
+        };
         let added: Vec<_> = changes
             .iter()
             .filter_map(|(name, value)| Some((*name, value.as_ref()?)))
@@ -456,8 +593,8 @@ impl<'a> Entry<'a> {
             edits.push((at..at, text));
         }
         edits.sort_by_key(|(range, _)| (range.start, range.end));
-        let mut out = String::with_capacity(self.text.len() + 256);
-        let mut from = 0;
+        let mut out = String::with_capacity(self.block.len() + 256);
+        let mut from = self.block.start;
         for (range, text) in edits {
             // Removing neighbouring fields on one line, or a field written
             // twice, gives overlapping ranges: the removals join (#53).
@@ -466,7 +603,7 @@ impl<'a> Entry<'a> {
             out.push_str(&text);
             from = from.max(range.end);
         }
-        out.push_str(&self.text[from..]);
+        out.push_str(&self.text[from..self.block.end]);
         out
     }
 
@@ -525,6 +662,14 @@ mod tests {
 
     fn read(text: &str) -> BibFile<'_> {
         BibFile::read(text).unwrap_or_else(|problem| panic!("{problem:?}"))
+    }
+
+    #[test]
+    fn finished_keys_include_each_original_alias_on_its_owner() {
+        let old = read("@book{b,ids={legacy},ids={}}\n@book{d,title={Reeds}}");
+        assert!(old.retains_keys(&old));
+        assert!(!read("@book{b,ids={legacy}}").retains_keys(&old));
+        assert!(!read("@book{b,ids={spare}}\n@book{d,ids={legacy}}").retains_keys(&old));
     }
 
     #[test]

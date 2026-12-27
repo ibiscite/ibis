@@ -227,6 +227,8 @@ pub fn readable(text: &str) -> (Cow<'_, str>, Vec<usize>) {
     for block in blocks.iter().filter(|block| malformed(block)) {
         let start = block.text.as_ptr() as usize - text.as_ptr() as usize;
         kept.push_str(&text[from..start]);
+        // A location shown for a later entry still names its original line.
+        kept.extend(block.text.matches('\n'));
         from = start + block.text.len();
         lines.push(block.line);
     }
@@ -581,16 +583,18 @@ pub fn sorted(file: &BibFile<'_>) -> String {
 /// `entry`'s text with each key its [`LINKS`] name changed as `new_key` says,
 /// or none when it changes none.
 fn relinked(entry: &Entry<'_>, new_key: impl Fn(&str) -> Option<String>) -> Option<String> {
-    literal_changes(entry, &LINKS, |_, inner| {
-        let keys: Vec<String> = inner
-            .split(',')
-            .map(|written| {
-                let key = written.trim();
-                new_key(key).map_or_else(|| written.to_owned(), |new| written.replacen(key, &new, 1))
-            })
-            .collect();
-        Some(keys.join(","))
-    })
+    literal_changes(entry, &LINKS, |_, inner| Some(relinked_value(inner, &new_key)))
+}
+
+fn relinked_value(inner: &str, new_key: impl Fn(&str) -> Option<String>) -> String {
+    inner
+        .split(',')
+        .map(|written| {
+            let key = written.trim();
+            new_key(key).map_or_else(|| written.to_owned(), |new| written.replacen(key, &new, 1))
+        })
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 // Resolve nonliteral links at the point where they occur. If a definition
@@ -708,23 +712,11 @@ pub fn rekey(file: &BibFile<'_>, renames: &[(String, String)]) -> (String, Vec<S
     )
 }
 
-/// What merging another file adds.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct Merged {
-    pub text: String,
-    pub added: Vec<String>,
-    /// Each entry left out as the same work as one already there: its key, then theirs.
-    pub duplicates: Vec<(String, String)>,
-    /// Each entry added under a new key because its own was taken.
-    pub renamed: Vec<(String, String)>,
-}
-
-/// Why two files cannot be merged.
-#[derive(Debug, PartialEq, Eq)]
-pub enum MergeProblem {
-    /// Both define this `@string` differently.
-    StringConflict(String),
-}
+mod merge;
+pub use merge::{
+    Difference, Label, LinkEffect, MergeProblem, Merged, NewReference, RenameReason, Renamed, invalid_day, merge,
+    missing_link,
+};
 
 /// What each entry of a file says of its work, by its lowercase key, with
 /// what it takes from `@string` definitions and from a parent.
@@ -741,99 +733,6 @@ fn works(text: &str) -> BTreeMap<String, Description> {
             ))
         })
         .collect()
-}
-
-/// `other`'s entries added after `into`'s, with the `@string` definitions
-/// they may use. An entry for a work already there is left out, but only when
-/// nothing speaks against one work: a chapter can name it as its book. One whose
-/// key is taken by another work gets the first free suffix `a` to `z`. Entries
-/// that name either, such as by `crossref`, name the key it has here.
-pub fn merge(into: &BibFile<'_>, other: &BibFile<'_>) -> Result<Merged, MergeProblem> {
-    let strings = |text: &str| -> BTreeMap<String, String> {
-        split_blocks(text)
-            .0
-            .iter()
-            .filter(|block| block.kind == "string")
-            .filter_map(|block| Some((parse_string(block)?.0, normal_words(block.body))))
-            .collect()
-    };
-    let ours = strings(into.text());
-    let mut carried = Vec::new();
-    for block in split_blocks(other.text())
-        .0
-        .iter()
-        .filter(|block| block.kind == "string")
-    {
-        let Some((name, _)) = parse_string(block) else { continue };
-        match ours.get(&name) {
-            Some(value) if *value == normal_words(block.body) => {}
-            Some(_) => return Err(MergeProblem::StringConflict(name)),
-            None => carried.push(block.text.to_owned()),
-        }
-    }
-    let mut merged = Merged::default();
-    let work = |works: &BTreeMap<String, Description>, entry: &Entry<'_>| {
-        works.get(&entry.key.to_lowercase()).cloned().unwrap_or_default()
-    };
-    let (ours, theirs) = (works(into.text()), works(other.text()));
-    let mut known: Vec<(Description, String, String)> = into
-        .entries()
-        .iter()
-        .map(|entry| (work(&ours, entry), entry.key.clone(), entry.text().trim().to_owned()))
-        .collect();
-    let mut here: BTreeMap<String, String> = BTreeMap::new();
-    let mut adding = Vec::new();
-    for entry in other.entries() {
-        let description = work(&theirs, entry);
-        let same = known.iter().find(|(known, _, text)| {
-            // The same words can name another book under the same key.
-            known.likely(&description) || *text == entry.text().trim() && !known.contradicts(&description)
-        });
-        if let Some((_, key, _)) = same {
-            merged.duplicates.push((entry.key.clone(), key.clone()));
-            here.entry(entry.key.to_lowercase()).or_insert_with(|| key.clone());
-            continue;
-        }
-        let taken =
-            |key: &str| into.key_taken(key) || known.iter().any(|(_, known, _)| known.eq_ignore_ascii_case(key));
-        let key = if taken(&entry.key) {
-            let free = (b'a'..=b'z')
-                .map(|letter| format!("{}{}", entry.key, char::from(letter)))
-                .find(|key| !taken(key));
-            let Some(free) = free else {
-                merged.duplicates.push((entry.key.clone(), entry.key.clone()));
-                continue;
-            };
-            merged.renamed.push((entry.key.clone(), free.clone()));
-            free
-        } else {
-            entry.key.clone()
-        };
-        known.push((description, key.clone(), entry.text().trim().to_owned()));
-        here.entry(entry.key.to_lowercase()).or_insert_with(|| key.clone());
-        merged.added.push(key.clone());
-        adding.push((entry, key));
-    }
-    let mut chunks = carried;
-    chunks.extend(adding.into_iter().map(|(entry, key)| {
-        let new_key = |old: &str| {
-            here.get(&old.to_lowercase())
-                .filter(|key| !key.eq_ignore_ascii_case(old))
-                .cloned()
-        };
-        let text = relinked(entry, new_key).unwrap_or_else(|| entry.text().to_owned());
-        if key == entry.key {
-            text
-        } else {
-            entry.rekeyed(&text, &key)
-        }
-    }));
-    merged.text = if chunks.is_empty() {
-        into.text().to_owned()
-    } else {
-        into.append(&chunks.join("\n\n"))
-    };
-    Ok(merged)
 }
 
 /// A file of only the entries `keys` names, with the `@string` and
@@ -886,6 +785,14 @@ pub fn extract(file: &BibFile<'_>, keys: &[String]) -> (String, Vec<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn merge(ours: &BibFile<'_>, theirs: &BibFile<'_>) -> Result<Merged, MergeProblem> {
+        super::merge(ours, theirs, |_| Default::default())
+    }
+
+    fn added(merged: &Merged) -> Vec<&str> {
+        merged.added.iter().map(|entry| entry.key.as_str()).collect()
+    }
 
     const FILE: &str = "@comment{jabref-meta: grouping:\n0 AllEntriesGroup:;\n1 StaticGroup:Lamps\\;0\\;vale2024\\;;\n}\n\
         @string{jis = {Journal of Invented Studies}}\n\n\
@@ -1012,12 +919,145 @@ mod tests {
     }
 
     #[test]
+    fn merge_keeps_distinct_publications_under_a_shared_key() {
+        let paper = |more: &str| format!("@article{{v,title={{Editorial}},year=2024,author={{Ada Vale}},{more}}}");
+        for field in ["volume", "issue", "number", "pages"] {
+            let one = paper(&format!("{field}=1"));
+            let two = paper(&format!("{field}=2"));
+            let result = merge(&read(&one), &read(&two)).unwrap();
+            assert_eq!(added(&result), ["va"], "{field}");
+            assert!(matches!(result.renamed[0].reason, RenameReason::Clash(..)));
+        }
+        let one = paper("pages={1--3}");
+        let two = paper("pages={1--5}");
+        assert_eq!(merge(&read(&one), &read(&two)).unwrap().differences[0].field, "pages");
+    }
+
+    #[test]
+    fn merge_offers_the_print_year_of_one_doi_and_title() {
+        let paper = |more: &str| format!("@article{{v,title={{Bay}},author={{Ada Vale}},{more}}}");
+        let one = paper("doi={10.5555/bay},year=2020");
+        let result = merge(&read(&one), &read(&paper("doi={10.5555/bay},year=2021"))).unwrap();
+        assert!(result.added.is_empty() && result.renamed.is_empty(), "{result:?}");
+        assert_eq!(result.differences[0].field, "year");
+        let result = merge(&read(&one), &read(&paper("year=2021"))).unwrap();
+        assert_eq!(added(&result), ["va"]);
+    }
+
+    #[test]
+    fn merge_distinguishes_replaced_coauthors_from_added_ones() {
+        let paper = |more: &str| format!("@article{{v,title={{Editorial}},year=2024,author={{Ada Vale and {more}}}}}");
+        let one = paper("Ben Lake");
+        for (authors, clash) in [
+            ("May Fen", true),
+            ("May Fen and Ben Lake", false),
+            ("Ben Lake and May Fen", false),
+        ] {
+            let two = paper(authors);
+            let result = merge(&read(&one), &read(&two)).unwrap();
+            assert_eq!(
+                result
+                    .renamed
+                    .iter()
+                    .any(|r| matches!(r.reason, RenameReason::Clash(..))),
+                clash,
+                "{authors}"
+            );
+        }
+    }
+
+    #[test]
+    fn merge_follows_expanded_links_and_refuses_unknown_targets() {
+        let ours = read("@string{parent={elsewhere}}\n@book{proc,title={Ours}}");
+        for link in ["parent", r#""p" # "roc""#] {
+            let theirs = format!(
+                "@string{{parent={{proc}}}}\n@inbook{{c,title={{Chapter}},crossref={link}}}\n@book{{proc,title={{Theirs}}}}"
+            );
+            let result = merge(&ours, &read(&theirs)).unwrap();
+            assert!(result.text.contains("crossref={proca}"), "{}", result.text);
+        }
+        assert!(merge(&ours, &read("@inbook{c,crossref=unknown}")).is_err());
+        assert!(merge(&read("@inbook{c,crossref={proc} # unknown}"), &ours).is_err());
+    }
+
+    #[test]
+    fn merge_reserves_missing_parents_for_keys_and_suffixes() {
+        for link in ["{pa}", "parent", r#""p" # "a""#] {
+            let definition = if link == "parent" {
+                "@string{parent={p} # {a}}\n"
+            } else {
+                ""
+            };
+            let ours = format!("{definition}@book{{p,title={{Ours}}}}\n@inbook{{c,crossref={link}}}");
+            let result = merge(&read(&ours), &read("@book{p,title={Theirs}}")).unwrap();
+            assert_eq!(added(&result), ["pb"], "{link}");
+            let result = merge(&read(&ours), &read("@book{pa,title={Theirs}}")).unwrap();
+            assert_eq!(added(&result), ["paa"], "{link}");
+        }
+    }
+
+    #[test]
+    fn merge_keeps_strings_in_scope_and_checks_exact_meanings() {
+        let theirs =
+            "@string{press={North}}\n@book{a,publisher=press}\n@string{press={South}}\n@book{b,publisher=press}";
+        let result = merge(&read(""), &read(theirs)).unwrap();
+        assert_eq!(
+            result.text.split_whitespace().collect::<String>(),
+            theirs.split_whitespace().collect::<String>()
+        );
+        let ours = read("@string{press={A+B}}");
+        let theirs = read("@string{press={A-B}}\n@book{c,publisher=press}");
+        assert_eq!(merge(&ours, &theirs), Err(MergeProblem::StringConflict("press".into())));
+        let same = read("@string{press=\"A\" # {+B}}\n@book{c,publisher=press}");
+        assert!(merge(&ours, &same).is_ok());
+    }
+
+    #[test]
+    fn merge_compares_names_months_and_dates_as_read() {
+        let book = |fields: &str| format!("@book{{a,doi={{10.5555/shore}},{fields}}}");
+        for (a, b) in [
+            ("author={Moss, Ada}", "author={Ada Moss}"),
+            ("author={Moss, Ada and others}", "author={Ada Moss and others}"),
+            ("month=jan", "month={1}"),
+            ("month={1}", "month={January}"),
+            ("year=2024", "date={2024}"),
+            ("date={2024}", "year=2024"),
+        ] {
+            let result = merge(&read(&book(a)), &read(&book(b))).unwrap();
+            assert!(
+                result.differences.is_empty() && result.added.is_empty(),
+                "{a} {b} {result:?}"
+            );
+        }
+        let result = merge(&read(&book("year=2024")), &read(&book("date={2024-02}"))).unwrap();
+        assert_eq!(result.differences[0].field, "date");
+    }
+
+    #[test]
+    fn merge_compares_inherited_fields_including_date_parts() {
+        let ours =
+            "@book{p,title={Ocean},publisher={Green},year=2024,month=jan}\n@inbook{c,crossref={p},doi={10.5555/bay}}";
+        let theirs = "@inbook{c,doi={10.5555/bay},publisher={Green},year=2024,month={1}}";
+        let result = merge(&read(ours), &read(theirs)).unwrap();
+        assert!(result.differences.is_empty(), "{result:?}");
+        let result = merge(&read(ours), &read(&theirs.replace("Green", "Blue"))).unwrap();
+        assert_eq!(result.differences[0].ours.as_deref(), Some("Green"));
+    }
+
+    #[test]
     fn merge_skips_the_same_work_and_carries_strings() {
         let other = "@string{pr = {Invented Press}}\n@article{copy, title = {Lanterns}, doi = {10.5555/one}}\n\
             @book{fen2023, title = {Other bridges}, publisher = pr, year = 2020}\n";
         let merged = merge(&read(FILE), &read(other)).unwrap_or_else(|problem| panic!("{problem:?}"));
         assert_eq!(merged.duplicates, [("copy".to_owned(), "vale2024".to_owned())]);
-        assert_eq!(merged.renamed, [("fen2023".to_owned(), "fen2023a".to_owned())]);
+        assert_eq!(
+            merged
+                .renamed
+                .iter()
+                .map(|r| (r.key.as_str(), r.new_key.as_str()))
+                .collect::<Vec<_>>(),
+            [("fen2023", "fen2023a")]
+        );
         assert!(merged.text.starts_with(FILE));
         assert!(
             merged
@@ -1063,7 +1103,14 @@ mod tests {
             @inbook{three, related = {one, proc}, title = {Three}}\n\
             @book{proc, title = {Their Bridges}, year = 2019}\n@book{lights, title = {Lamps}, author = {Lake, I.}, year = 2021}\n";
         let merged = merge(&read(ours), &read(theirs)).unwrap_or_else(|problem| panic!("{problem:?}"));
-        assert_eq!(merged.renamed, [("proc".to_owned(), "proca".to_owned())]);
+        assert_eq!(
+            merged
+                .renamed
+                .iter()
+                .map(|r| (r.key.as_str(), r.new_key.as_str()))
+                .collect::<Vec<_>>(),
+            [("proc", "proca")]
+        );
         for written in [
             "@inbook{one, crossref = {proca}, title = {One}}",
             "@inbook{two, xref = {lamps}, title = {Two}}",
@@ -1085,7 +1132,7 @@ mod tests {
             let (ours, theirs) = (book("a", ours), book("b", theirs) + chapter);
             let merged = merge(&read(&ours), &read(&theirs)).unwrap_or_else(|problem| panic!("{problem:?}"));
             assert_eq!(merged.duplicates, [], "{theirs}");
-            assert_eq!(merged.added, ["b", "part"]);
+            assert_eq!(added(&merged), ["b", "part"]);
             assert!(merged.text.contains(chapter.trim()), "{}", merged.text);
         }
         // One chapter in both files, each time of another book.
@@ -1094,7 +1141,7 @@ mod tests {
             book("b", "author = {Lake, Ida}, ") + chapter,
         );
         let merged = merge(&read(&ours), &read(&theirs)).unwrap_or_else(|problem| panic!("{problem:?}"));
-        assert_eq!(merged.added, ["ba", "parta"]);
+        assert_eq!(added(&merged), ["ba", "parta"]);
         assert!(
             merged.text.contains("@inbook{parta, crossref = {ba},"),
             "{}",

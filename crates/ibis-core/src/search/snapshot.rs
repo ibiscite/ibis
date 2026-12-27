@@ -24,7 +24,7 @@ pub struct RecordHit<'a> {
     /// Some terms did not match: one of the closest matches, given only when
     /// nothing matches every term.
     pub partial: bool,
-    /// Where the highlights that matched are, when it took them to match.
+    /// Pages of matching highlights, even when the title matched too.
     pub highlight: Option<HighlightPages>,
 }
 
@@ -636,14 +636,7 @@ impl SnapshotIndex {
         options: SearchOptions<'_>,
         stop: &dyn Fn() -> bool,
     ) -> Option<(Vec<RecordHit<'_>>, usize)> {
-        self.search_matching(
-            query,
-            limit,
-            scope.items.is_some() && query.raw.trim().is_empty(),
-            |entry| scope.allows(entry),
-            options,
-            stop,
-        )
+        self.search_matching(query, limit, scope, |entry| scope.allows(entry), options, stop)
     }
 
     /// An opaque reference or exact citation key takes precedence over a paste.
@@ -718,7 +711,7 @@ impl SnapshotIndex {
         self.search_matching(
             &ParsedQuery::parse(query, stop)?,
             limit,
-            false,
+            SearchScope::default(),
             |entry| {
                 scope.allows(entry)
                     && matches!(
@@ -738,7 +731,7 @@ impl SnapshotIndex {
         &self,
         query: &ParsedQuery<'_>,
         limit: usize,
-        scoped: bool,
+        scope: SearchScope<'_>,
         allowed: impl Fn(&Entry) -> bool,
         options: SearchOptions<'_>,
         stop: &dyn Fn() -> bool,
@@ -758,9 +751,13 @@ impl SnapshotIndex {
                 &self.texts,
                 query,
                 limit,
-                scoped,
+                scope,
                 Ranking {
-                    exact_keys: &self.key_entries(query.raw).collect::<Vec<_>>(),
+                    exact_keys: &if query.has_filters() {
+                        Vec::new()
+                    } else {
+                        self.key_entries(query.raw).collect()
+                    },
                     options,
                     scans: &self.scans,
                 },

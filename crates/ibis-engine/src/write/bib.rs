@@ -9,7 +9,7 @@ use ibis_sources::LoadedLibrary;
 use ibis_sources::bibtex_edit::{BibFile, EditProblem};
 use serde_json::{Map, Value};
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Read regular UTF-8 text within the library size bound, I/O pool and deadline.
 /// Refuse links: replacement would put a file where the link was.
@@ -144,7 +144,13 @@ pub(super) fn token(backup: &Path, before: &str, after: &str) -> Fingerprint {
     )
 }
 
-/// Names the creation of `path` holding `after`: it may be removed while unchanged.
+/// The backup of the change `named`, which left the library holding `after`.
+pub(super) fn backup_of(store: &Proposals, target: &Target, after: &str, named: &Fingerprint) -> Option<PathBuf> {
+    let is = |backup: &Path, before: &str| (token(backup, before, after) == *named).then_some(());
+    store.replaced_by(target, is).ok().map(|(backup, ..)| backup)
+}
+
+/// Names the file at `path`, not only its text `after`: every save makes another one.
 pub(super) fn created(path: &Path, object: &Path, after: &str) -> Result<Fingerprint, WriteError> {
     use super::folder::FileIdentity;
     let FileIdentity(volume, index, birth) = FileIdentity::of(object, false).ok_or(WriteProblem::Changed)?;
@@ -161,23 +167,21 @@ pub(crate) fn replace(
     after: &str,
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
-    replace_while(store, target, before, after, &|| true, cancel)
+    replace_while(store, target, before, after, || Ok(()), cancel)
 }
 
-/// [`replace`] only while the change `stands`, asked just before the last look at the file.
+/// Run the last checks after flushing the new text and the backup.
 pub(super) fn replace_while(
     store: &Proposals,
     target: &Target,
     before: &str,
     after: &str,
-    stands: &dyn Fn() -> bool,
+    check: impl FnOnce() -> Result<(), WriteError>,
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
     let backup = store.replace_library(target, before.as_bytes(), after.as_bytes(), None, || {
-        if !stands() {
-            return Err(WriteProblem::Cancelled);
-        }
-        check_write(target, before, cancel)
+        check()?;
+        Ok(check_write(target, before, cancel)?)
     })?;
     Ok(token(&backup, before, after))
 }
@@ -192,7 +196,7 @@ pub(super) fn put_back(
     cancel: &Cancellation,
 ) -> Result<(), WriteError> {
     store.replace_library(target, current.as_bytes(), before.as_bytes(), Some(backup), || {
-        check_write(target, current, cancel)
+        Ok(check_write(target, current, cancel)?)
     })?;
     Ok(())
 }
@@ -227,13 +231,12 @@ pub(crate) fn undo(
         (super::files::token(&text) == *expected).then_some(true)
     })?;
     let renamed = if files_too {
-        super::files::differences(&current, &before)
+        super::files::reversed(path, &backup, cancel)?
     } else {
         Vec::new()
     };
-    super::files::rename_and(store, path, renamed, || {
-        put_back(store, &target, &current, &backup, &before, cancel)
-    })?;
+    let write = || put_back(store, &target, &current, &backup, &before, cancel);
+    super::files::rename_and(store, path, renamed, write, |()| None)?;
     Ok(if files_too {
         Vec::new()
     } else {
@@ -241,13 +244,31 @@ pub(crate) fn undo(
     })
 }
 
+impl super::PendingUndo {
+    pub(super) fn completed(&self, file: &Target, text: &str) -> Result<bool, WriteError> {
+        if std::fs::canonicalize(&file.path).ok().as_ref() != Some(&file.resolved) {
+            return Err(WriteProblem::LinkMoved.into());
+        }
+        if Fingerprint::of_bytes(text.as_bytes()) == self.after {
+            return Ok(true);
+        }
+        if self.before.as_ref() == Some(&created(&file.path, &file.resolved, text)?) {
+            return Ok(false);
+        }
+        Err(WriteProblem::Changed.into())
+    }
+}
+
 /// Remove one appended entry its receipt names, while that entry is as it
-/// was added; an entry already gone is left gone. The caller holds the
-/// store's writer lock.
-pub(crate) fn remove_appended(
+/// was added; an entry already gone is left gone. `begun` names the file an
+/// earlier try to remove it began on, and `begin` notes this one's. The caller
+/// holds the store's writer lock.
+pub(super) fn remove_appended(
     store: &Proposals,
     file: &Target,
     receipt: &super::Receipt,
+    begun: Option<&super::PendingUndo>,
+    begin: impl FnOnce(super::PendingUndo) -> Result<(), WriteError>,
     cancel: &Cancellation,
 ) -> Result<(), WriteError> {
     let super::Receipt::Bibtex {
@@ -262,6 +283,11 @@ pub(crate) fn remove_appended(
         return Err(WriteProblem::Invalid.into());
     };
     let before = read(&file.path)?;
+    if let Some(begun) = begun
+        && begun.completed(file, &before)?
+    {
+        return Ok(());
+    }
     let bibliography = BibFile::for_adding(&before).map_err(problem)?;
     let current = match bibliography.entry(key) {
         // Its key still stands here, in an entry that changed since.
@@ -293,5 +319,9 @@ pub(crate) fn remove_appended(
     };
     let mut after = before.clone();
     after.replace_range(bounds, separator);
+    begin(super::PendingUndo {
+        before: created(&file.path, &file.resolved, &before).ok(),
+        after: Fingerprint::of_bytes(after.as_bytes()),
+    })?;
     replace(store, file, &before, &after, cancel).map(|_| ())
 }

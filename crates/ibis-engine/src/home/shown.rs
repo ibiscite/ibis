@@ -54,12 +54,54 @@ impl Shown {
 
 #[derive(Clone)]
 pub(super) struct Checked {
+    pub pack: Option<Arc<crate::service::PackedDocument>>,
     pub path: String,
     pub fingerprint: Fingerprint,
     pub items: Vec<ItemRef>,
 }
 
 impl Work {
+    /// The scanner fingerprints the original file, including any byte-order mark.
+    fn same_document(&self, path: &Path, fingerprint: &Fingerprint) -> bool {
+        let cancel = self.cancel.clone();
+        ibis_sources::document::read(
+            path,
+            ibis_sources::document::MAX_OFFICE_BYTES,
+            Arc::new(move || cancel.is_cancelled()),
+        )
+        .is_ok_and(|bytes| Fingerprint::of_bytes(&bytes) == *fingerprint)
+    }
+
+    pub(super) fn recheck_pack(
+        &self,
+        doc: &crate::service::PackedDocument,
+        library_file: Option<String>,
+    ) -> Result<(), String> {
+        let changed = || self.words.get("home-document-changed");
+        self.standing(doc.path.to_str().ok_or_else(changed)?)
+            .map_err(|_| changed())?;
+        if !self.same_document(&doc.path, &doc.fingerprint) {
+            return Err(changed());
+        }
+        let own = self.named_bibliography(&doc.path)?;
+        if own.is_none() {
+            let loaded = settings::load(&self.settings);
+            let defaults = settings::Settings::default();
+            let saved = loaded.cites().unwrap_or(&defaults);
+            let source = library_source(library_file, saved).map_err(|_| changed())?;
+            self.engine
+                .open_chosen(source.as_ref(), saved.device.zotero_profile.as_deref(), &self.cancel)
+                .map_err(|_| changed())?;
+        }
+        if !doc
+            .matches(own.as_ref().unwrap_or(&self.engine), &self.cancel)
+            .map_err(|_| changed())?
+        {
+            return Err(changed());
+        }
+        Ok(())
+    }
+
     /// Stop before anything leaves when a reference is no longer the work the person saw, or the
     /// document no longer the one that was checked. A corrected title or year is still the same work.
     pub(super) fn verify(&self, work: &mut HomeWork, source: Option<&settings::LibrarySetting>) -> Result<(), String> {
@@ -105,27 +147,11 @@ impl Work {
                 .filter(|doc| doc.path == path)
                 .ok_or_else(changed)?;
             self.standing(&doc.path)?;
-            let cancel = self.cancel.clone();
-            let bytes = ibis_sources::document::read(
-                Path::new(&doc.path),
-                ibis_sources::document::MAX_OFFICE_BYTES,
-                Arc::new(move || cancel.is_cancelled()),
-            )
-            .map_err(|_| changed())?;
-            let bytes = if ibis_core::contract::TextKind::of(Path::new(&doc.path)).is_some() {
-                bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes)
-            } else {
-                &bytes
-            };
-            if Fingerprint::of_bytes(bytes) != doc.fingerprint {
+            if !self.same_document(Path::new(&doc.path), &doc.fingerprint) {
                 return Err(changed());
             }
             cited.clone_from(&doc.items);
-            own = self
-                .engine
-                .own_bibliography_engine(Path::new(&doc.path), &self.cancel)
-                .map_err(|e| self.words.error(e))?
-                .engine;
+            own = self.named_bibliography(Path::new(&doc.path))?;
         }
         let engine = own.as_ref().unwrap_or(&self.engine);
         let snapshot = engine.snapshot().map_err(|e| self.words.error(e))?;

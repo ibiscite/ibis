@@ -192,13 +192,11 @@ impl<'a> Connection<'a> {
                     if accepted == DeliveryAck::Held {
                         return Err(io::ErrorKind::InvalidData.into());
                     }
-                    if copy_to_clipboard {
+                    if copy_to_clipboard || accepted != DeliveryAck::Written {
                         return Ok(accepted);
                     }
                     // The optional clipboard effect ends before the editor receives its citation.
-                    let written = (accepted == DeliveryAck::Written)
-                        .then(|| self.editors.answer(&request.id, result.text, until))
-                        .flatten();
+                    let written = self.editors.answer(&request.id, result.text, until);
                     editor_has_it = written.is_some();
                     return Ok(if written == Some(true) {
                         DeliveryAck::Written
@@ -220,7 +218,9 @@ impl<'a> Connection<'a> {
                     target_label: result.plan.target_label,
                     language: self.language,
                 });
-                if (accepted != DeliveryAck::Declined || result.destination_send.is_some()) && remember_citation {
+                if (matches!(accepted, DeliveryAck::Written | DeliveryAck::Held) || result.destination_send.is_some())
+                    && remember_citation
+                {
                     citation_text = Some(SystemCitation {
                         text: result.text,
                         html: result.html,
@@ -269,7 +269,7 @@ impl<'a> Connection<'a> {
                 }
                 let ack = copied?;
                 self.last_delivery = granted;
-                if ack != DeliveryAck::Declined {
+                if matches!(ack, DeliveryAck::Written | DeliveryAck::Held) {
                     let citation = citation_text.map(|citation| {
                         let bibliography = self
                             .session
@@ -308,7 +308,7 @@ impl<'a> Connection<'a> {
                         self.keep();
                     }
                 } else {
-                    // The write failed after its ticket was spent: render again.
+                    // Nothing left, but the ticket was spent: render again.
                     self.session.forget_preview();
                 }
                 Ok(Turned::Delivered)

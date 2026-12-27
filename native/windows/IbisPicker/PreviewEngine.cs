@@ -21,7 +21,7 @@ internal sealed record WinPreviewShortcuts(WinPreviewShortcut[] Shortcuts, Previ
 internal sealed record WinPreviewBookmark(string Title, uint Level, WinPreviewPlace Place);
 internal sealed record WinPreviewOutline(WinPreviewBookmark[] Entries, bool Inferred);
 internal sealed record WinPreviewHit(WinPreviewPlace Place, WinPreviewRect[] Rects, string Snippet);
-internal sealed record WinPreviewFind(WinPreviewHit[] Hits, uint SearchedPages, bool Done);
+internal sealed record WinPreviewFind(WinPreviewHit[] Hits, uint SearchedPages, bool Done, string? Notice);
 internal sealed record WinPreviewRects(uint Page, WinPreviewRect[] Rects);
 internal sealed record WinPreviewSelection(ulong Id, string Text, WinPreviewRects[] RectsByPage, string Pages);
 internal sealed class PreviewFailure(PreviewWireReplyFailure failure) : IOException(failure.Message)
@@ -48,7 +48,7 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
             var completion = connection.PreviewCompletion(started.Job);
             try
             {
-                reply = await completion.WaitAsync(TimeSpan.FromSeconds(30), token);
+                reply = await completion.WaitAsync(TimeSpan.FromSeconds((double)(started.WaitSeconds ?? 30)), token);
             }
             catch (Exception error) when (error is OperationCanceledException or TimeoutException)
             {
@@ -149,7 +149,7 @@ internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) :
 
     internal async Task<WinPreviewFind> Find(ulong doc, string query, uint from, CancellationToken token) =>
         await PreviewFindAsync(new(doc, query, from), token) is PreviewWireReplyHits { Value: not null } result
-            ? new(result.Value.Hits.Select(Hit).ToArray(), checked((uint)result.Value.SearchedPages), result.Value.Done)
+            ? new(result.Value.Hits.Select(Hit).ToArray(), checked((uint)result.Value.SearchedPages), result.Value.Done, result.Value.Notice)
             : throw InvalidReply();
 
     internal async Task<PreviewWireGoTo> GoTo(ulong doc, string printed, CancellationToken token) =>

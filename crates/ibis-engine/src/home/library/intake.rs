@@ -45,6 +45,10 @@ pub(super) struct Inputs {
     ticked: Option<BTreeSet<Lead>>,
     /// What was found already, by what was asked for it. Never asked twice.
     found: BTreeMap<String, Record>,
+    /// The titles the person gave to PDFs that say none.
+    named: BTreeMap<Fingerprint, String>,
+    /// What was asked for by words alone. What was found for it is a best guess.
+    guessed: BTreeSet<String>,
 }
 
 /// What a row came from that can be looked up. A file is its bytes: one that
@@ -95,6 +99,8 @@ impl Inputs {
             online: false,
             ticked: None,
             found: BTreeMap::new(),
+            named: BTreeMap::new(),
+            guessed: BTreeSet::new(),
         })
     }
 }
@@ -156,6 +162,8 @@ struct Candidate {
     /// The pasted lines it came from.
     lines: Vec<String>,
     origin: Origin,
+    /// A PDF that says no title shows the name of its file instead.
+    untitled: bool,
     /// Disagrees with a work above that seems to be the same one.
     repeat: bool,
     note: String,
@@ -167,7 +175,7 @@ struct Candidate {
 }
 impl Candidate {
     fn unfinished(&self) -> bool {
-        online::lookup_input::identifier_title(field(&self.record, "title"))
+        self.untitled || online::lookup_input::identifier_title(field(&self.record, "title"))
     }
 
     /// Everything it came from that can be looked up.
@@ -190,6 +198,8 @@ struct Read<'a> {
     /// Something was left out, whether or not its row is among those listed.
     cut: bool,
     look_up: bool,
+    /// Lines whose best guess the person sees for the first time now.
+    fresh_guesses: BTreeSet<String>,
     retry: bool,
     attached: BTreeSet<PathBuf>,
     /// The first work with each PDF.
@@ -373,12 +383,7 @@ fn disagree(a: &Record, b: &Record) -> bool {
 }
 
 impl Work {
-    pub(super) fn read_intake(
-        &self,
-        inputs: Inputs,
-        again: Option<&'static str>,
-        decided: Decisions,
-    ) -> Result<HomeResult> {
+    pub(super) fn read_intake(&self, inputs: Inputs, again: Option<String>, decided: Decisions) -> Result<HomeResult> {
         let mut read = Read {
             work: self,
             bytes: 0,
@@ -388,6 +393,7 @@ impl Work {
             limited: false,
             cut: false,
             look_up: false,
+            fresh_guesses: BTreeSet::new(),
             retry: false,
             attached: Default::default(),
             pdfs: HashMap::new(),
@@ -404,7 +410,7 @@ impl Work {
         };
         read.inputs()?;
         self.cancel.check()?;
-        let again = again.or_else(|| read.lost_a_ticked_file().then_some("intake-changed"));
+        let again = again.or_else(|| read.lost_a_ticked_file().then(|| self.words.get("intake-changed")));
         let library = read.proposal.library.clone();
         let snapshot = self.engine.snapshot()?;
         let there = snapshot.objects().iter();
@@ -422,7 +428,7 @@ impl Work {
         rows.append(&mut read.unreadable);
         let mut message = vec![];
         if let Some(why) = again {
-            message.push(self.words.get(why));
+            message.push(why);
         }
         if rows.len() > 1 {
             message.push(self.words.counted("intake-summary", &counts));
@@ -506,7 +512,8 @@ impl Read<'_> {
             record.csl.remove(key);
         }
         let same = Identity::of(&record);
-        if summary(&record).0.trim().is_empty() {
+        let untitled = summary(&record).0.trim().is_empty();
+        if untitled {
             let Some(file) = files.first().filter(|_| origin == Origin::Pdf) else {
                 self.reject(source.map(label).unwrap_or(record.id.key), "intake-no-title");
                 return;
@@ -522,6 +529,7 @@ impl Read<'_> {
             files,
             lines,
             origin,
+            untitled,
             repeat: false,
             note,
             met: Met::No,
@@ -817,6 +825,10 @@ impl Read<'_> {
             return;
         };
         let mut fields = crate::write::pdf_fields(&details);
+        // What the person typed stands, whatever is found online later.
+        if let Some(title) = self.proposal.inputs.named.get(&file.hash) {
+            fields.insert("title".into(), json!(title));
+        }
         let typed = details.container.is_some();
         let arxiv = |id| format!("arXiv:{id}");
         let stated = details.doi.or(details.arxiv.map(arxiv));
@@ -876,7 +888,8 @@ impl Read<'_> {
         if let Some(found) = self.proposal.inputs.found.get(input) {
             return Some(Ok(found.clone()));
         }
-        if !send {
+        // A page's address can hold more than the page's name, so it shows in its row first.
+        if !send || !self.proposal.inputs.online && online::shows_first(input) {
             return None;
         }
         let request = online::LookupRequest {
@@ -887,13 +900,21 @@ impl Read<'_> {
             related: None,
         };
         let (engine, cancel) = (&self.work.engine, &self.work.cancel);
+        let mut guess = false;
         let found = if self.proposal.inputs.online {
-            online::lookup_input::record(engine, &request, cancel)
+            online::lookup_input::look_up(engine, &request, cancel).map(|found| match found {
+                online::lookup_input::Found::Named(value, _) => Some(value),
+                online::lookup_input::Found::Offered(works) => {
+                    guess = true;
+                    works.into_iter().next().map(|work| work.record)
+                }
+            })
         } else {
-            online::lookup_input::named(engine, &request, cancel).transpose()?
+            let named = online::lookup_input::named(engine, &request, cancel).transpose()?;
+            named.map(|(value, _)| Some(value))
         };
         let record = found
-            .and_then(|(value, _)| online::lookup_snapshot(&value))
+            .and_then(|value| online::lookup_snapshot(&value.ok_or(ErrorCode::NotFound)?))
             .and_then(|snapshot| {
                 snapshot.objects()[0]
                     .object
@@ -904,6 +925,10 @@ impl Read<'_> {
             .map_err(|error| self.work.words.error(error));
         if let Ok(record) = &record {
             self.proposal.inputs.found.insert(input.to_owned(), record.clone());
+            if guess {
+                self.proposal.inputs.guessed.insert(input.to_owned());
+                self.fresh_guesses.insert(input.to_owned());
+            }
         }
         Some(record)
     }
@@ -970,6 +995,7 @@ impl Read<'_> {
         let saved = Saved::of(there, self.work, &self.proposal.candidates);
         let mut keys = HashSet::new();
         let mut found = std::mem::take(&mut self.proposal.candidates);
+        let alone = found.len() == 1;
         let decided_before = Earlier::new(decided.works).take(found.iter());
         let mut rows = vec![];
         let mut unlisted = vec![];
@@ -1001,7 +1027,11 @@ impl Read<'_> {
                 if c.repeat {
                     reasons.push(words.get("intake-repeat"));
                 }
-                if c.repeat || c.met == Met::Alike {
+                let guess = c.lines.iter().any(|line| self.proposal.inputs.guessed.contains(line));
+                if guess {
+                    reasons.push(words.get("intake-guess"));
+                }
+                if c.repeat || c.met == Met::Alike || guess {
                     (need, state) = (Need::Decision, IntakeState::Available);
                 }
             }
@@ -1010,6 +1040,8 @@ impl Read<'_> {
             if state != IntakeState::Blocked
                 && existing.is_none()
                 && !left_out
+                // The person ticked the words, not the work that was found for them.
+                && !c.lines.iter().any(|line| self.fresh_guesses.contains(line))
                 && let Some(before) = before
             {
                 state = if before.ticked {
@@ -1021,9 +1053,19 @@ impl Read<'_> {
             let unfinished = c.unfinished() && c.met != Met::Same;
             if unfinished {
                 need = Need::Decision;
-                reasons.insert(0, words.get("intake-pending"));
-                if c.lines.is_empty() {
+                reasons.insert(
+                    0,
+                    words.get(if c.untitled {
+                        "intake-pdf-untitled"
+                    } else {
+                        "intake-pending"
+                    }),
+                );
+                if c.lines.is_empty() && !c.untitled {
                     state = IntakeState::Blocked;
+                } else if c.untitled && before.is_none() && !alone && state == IntakeState::Selected {
+                    // A folder of scans can be saved without a title for each.
+                    state = IntakeState::Available;
                 }
             }
             reasons.extend(c.source.clone());
@@ -1032,7 +1074,8 @@ impl Read<'_> {
             needs.push(need);
             rows.push(IntakeRow {
                 existing: existing.map(|(item, _)| item.clone()),
-                title_prompt: (unfinished && !c.lines.is_empty()).then(|| words.get("home-local-title")),
+                title_prompt: (unfinished && (c.untitled || !c.lines.is_empty()))
+                    .then(|| words.get("home-local-title")),
                 title: summary(&c.record).0,
                 reason: reasons.join(" · "),
                 state,
@@ -1283,6 +1326,10 @@ impl Proposal {
             record.csl.insert("title".into(), json!(title));
             for line in &c.lines {
                 inputs.found.insert(line.clone(), record.clone());
+                inputs.guessed.remove(line);
+            }
+            for file in &c.files {
+                inputs.named.insert(file.hash.clone(), title.to_owned());
             }
         }
         Ok((inputs, decided))

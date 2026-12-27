@@ -528,9 +528,10 @@ picker-native-review-additions = راجع…
 picker-online-lookup = ابحث على الإنترنت
 picker-online-enable-lookup = فعّل وابحث
 picker-online-confirm-lookup = أتفعّل الإجراءات عبر الإنترنت لإضافة المراجع؟ يرسل البحث عبر الإنترنت المعرّف أو الرابط أو نص البحث المُرسَل. يقرأ Ibis الاستشهادات القانونية الملصقة على هذا الجهاز.
-picker-online-sends = يرسل البحث على الإنترنت «{ $query }».
-picker-online-confirm-sends = أتفعّل الإجراءات عبر الإنترنت لإضافة المراجع؟ يرسل هذا البحث «{ $query }».
-picker-online-confirm-pdf = أتبحث على الإنترنت عن { $id }؟ يرسل Ibis المعرّف الموجود في ملف PDF.
+picker-online-sends = يرسل البحث على الإنترنت «{ $query }» إلى { $to }.
+picker-online-confirm-sends = أتفعّل الإجراءات عبر الإنترنت لإضافة المراجع؟ يرسل هذا البحث «{ $query }» إلى { $to }.
+picker-online-confirm-pdf = أتبحث على الإنترنت عن { $query }؟ يرسل Ibis المعرّف الموجود في ملف PDF إلى { $to }.
+picker-online-longer = { $start }… وعدد الأحرف الإضافية: { $count }
 picker-online-save-to-stage = احفظ هذا المرجع لإضافته إلى مسودة.
 picker-flag-unfinished = مرجع غير مكتمل
 picker-flag-needs-title = يحتاج هذا المرجع إلى عنوان.
@@ -2495,6 +2496,8 @@ import-preflight-placeholder = مفتاح الاستشهاد هذا عنصر ن�
 import-preflight-too-large = هذا المدخل أكبر من أن يُقرأ
 # Lines of `ibis retraction-check`, after adding a reference and on flagged search results. $updates lists the updates.
 online-doi-no-updates = { $doi } — لا يذكر Crossref أي سحب أو تصحيح.
+online-lookup-choices = هذه الأعمال تطابق كلماتك. ابحث عن العمل الذي تقصده بمعرّفه:
+    { $works }
 online-doi-not-found = { $doi } — لا سجل لهذا DOI في Crossref.
 online-doi-unavailable = { $doi } — تعذّر على Ibis التحقق من هذا DOI في Crossref.
 online-doi-invalid = { $doi } — هذا ليس DOI صالحًا.
@@ -2866,6 +2869,7 @@ picker-online-free-copy = ابحث عن نسخة مجانية
 picker-online-held = موجود في { $library }
 picker-online-held-unnamed = موجود في مكتبتك
 picker-online-not-held = ليس في مكتباتك بعد
+picker-online-choose = نتائج من الإنترنت. اختر المرجع الذي تقصده.
 picker-word-done = اكتمل في Word.
 picker-word-not-done = لم ينفّذ Word العملية.
 picker-native-cite-selection = استشهد بالتحديد
@@ -3612,7 +3616,6 @@ cli-bib-file-renamed = سيتغيّر الملف { $from } إلى { $to }.
 cli-bib-free-pdf = { $key }: حُفظ ملف PDF المجاني ({ $version }) من { $url } باسم { $to }.
 cli-bib-not-saved = { $key }: تعذّر تنزيل ملف PDF المجاني. افتح رابط المرجع لحفظه بنفسك.
 cli-bib-kept = يبقى المفتاح { $key } لأن مجموعة في كتلة ‎@comment تذكره.
-cli-bib-duplicate = استُبعد { $key } لأن العمل موجود في الملف بالمفتاح { $existing }.
 cli-bib-missing = ورد الاستشهاد بـ { $key } ولا مدخل له في الملف.
 cli-bib-skipped = تعذّرت قراءة المدخل في السطر { $line } من { $name } فاستُبعد.
 cli-bib-damaged-at = تعذّرت قراءة مدخل السطر { $line } فترك Ibis الملف كما هو. أصلحه وأعد تشغيل الأمر. يعرض ibis bib check كل المشكلات.
@@ -3699,7 +3702,6 @@ preview-previous-match = النتيجة السابقة
 preview-next-match = النتيجة التالية
 preview-previous-page = الصفحة السابقة
 preview-next-page = الصفحة التالية
-preview-find-count = { $index } من { $count }
 preview-match-count = { $index } من { $count }
 preview-find-incomplete = البحث غير مكتمل
 preview-no-matches = لا توجد نتائج
@@ -3871,6 +3873,7 @@ intake-summary = الجديدة: { $new }. الموجودة في مكتبتك: {
 intake-no-pdf = ملفات PDF التي تعذّر فتحها: { $count }.
 intake-existing = موجود في مكتبتك
 intake-alike = يشبه مرجعًا موجودًا لديك
+intake-guess = عُثر عليه بكلماته. تأكد من أنه المرجع الصحيح
 intake-new = مرجع جديد
 intake-rest = { $count ->
     [zero] لا مراجع أخرى
@@ -3915,7 +3918,6 @@ cli-share-ris-dates-shortened = اختصر RIS تاريخ نشر { $keys } أو 
 
 home-check-open-library = تم التحقق بالرجوع إلى المكتبة المفتوحة.
 
-home-check-bib-failed = تعذّر فتح { $files }. استخدم Ibis المكتبة المفتوحة.
 home-check-bibliography = تم التحقق بالرجوع إلى { $files }.
 check-unread-files = { $count ->
     [zero] لم تُقرأ ملفات مضمّنة: { $files }.

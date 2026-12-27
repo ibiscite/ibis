@@ -591,7 +591,12 @@ pub(crate) fn message_in(language: Language, message: &ibis_core::contract::Mess
         .iter()
         .map(|(name, value)| (name.as_str(), value.as_str()))
         .collect();
-    render_in(language, &message.id, audience, message.context, &args)
+    let said = render_in(language, &message.id, audience, message.context, &args);
+    // The one thing a refused save leaves behind, whatever refused it.
+    match message.args.get("pdfs") {
+        Some(pdfs) => format!("{said} {}", say(language, "failed-pdfs-stay", &[("files", pdfs)])),
+        None => said,
+    }
 }
 
 /// The fallback words for a code alone.
@@ -934,22 +939,34 @@ mod tests {
         );
     }
 
-    /// `node scripts/translations.mjs` runs this: `stale` lists messages whose
-    /// English changed since they were drafted; `record` notes the English
-    /// they follow now, for the ids given or else every one not yet noted.
+    /// `node scripts/translations.mjs` takes comma-separated language tags.
+    /// `stale` lists messages whose English changed, in every language if no
+    /// tags were given. `record` notes the English for the given ids or just
+    /// the messages each language's record lacks.
     #[test]
     #[ignore = "run by node scripts/translations.mjs"]
-    fn translations() {
+    fn translations() -> Result<(), String> {
         let action = std::env::var("IBIS_TRANSLATIONS").unwrap_or_default();
-        let only = std::env::var("IBIS_TRANSLATIONS_LANGUAGE").ok();
+        let mut languages = translations_on_disk();
+        if let Ok(only) = std::env::var("IBIS_TRANSLATIONS_LANGUAGE") {
+            let tags: Vec<_> = only.split(',').collect();
+            for &tag in &tags {
+                if tag.is_empty() {
+                    return Err("Empty language tag".to_owned());
+                }
+                if !languages.iter().any(|(name, _)| name == tag) {
+                    return Err(format!("Unknown language '{tag}'"));
+                }
+            }
+            languages.retain(|(tag, _)| tags.contains(&tag.as_str()));
+        } else if action == "record" {
+            return Err("Give at least one language to record".to_owned());
+        }
         let ids: Vec<String> = std::env::var("IBIS_TRANSLATIONS_IDS")
             .unwrap_or_default()
             .split_whitespace()
             .map(str::to_owned)
             .collect();
-        let languages = translations_on_disk()
-            .into_iter()
-            .filter(|(tag, _)| only.as_deref().is_none_or(|only| only.is_empty() || only == tag));
         for (tag, translation) in languages {
             let record = read_record(&tag);
             match action.as_str() {
@@ -975,6 +992,7 @@ mod tests {
                 other => panic!("unknown action {other:?}: stale or record"),
             }
         }
+        Ok(())
     }
 
     #[test]

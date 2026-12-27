@@ -423,6 +423,14 @@ impl PickerSession {
         if self.practice || !self.opening.ready() || self.palette_input().is_some() || !self.row_allowed(item, action) {
             return Err(ErrorCode::Usage.into());
         }
+        // Reading about a work is how one is chosen; taking it along is not.
+        let takes = matches!(
+            action,
+            CopyCitation | CopyKey | CopyDoi | CopyBibtex | CopyRis | CopyCslJson | CopyEntry
+        );
+        if takes && self.chooses_first(engine, Some(item))? {
+            return Ok(self.state(engine));
+        }
         let row = self
             .rows()
             .chain(self.added().map(|(row, _)| row))
@@ -438,7 +446,7 @@ impl PickerSession {
             if lookup.is_none() || !self.offered_online(engine).contains(&command) {
                 return Err(ErrorCode::BadInput.into());
             }
-            self.run_online(engine, command)?;
+            self.run_online(engine, command, None)?;
             return Ok(self.state(engine));
         }
         let LibraryObject::Record(record) = &lookup.or_else(|| snapshot.get(item)).ok_or(ErrorCode::NotFound)?.object
@@ -643,11 +651,17 @@ impl PickerSession {
         engine: &Engine,
         item: &ItemRef,
         destination: &str,
+        replace: bool,
     ) -> Result<PickerState, EngineError> {
         if self.practice || !self.opening.ready() {
             return Err(ErrorCode::Usage.into());
         }
-        engine.save_pdf_copy(item, std::path::Path::new(destination), &Cancellation::default())?;
+        engine.save_pdf_copy(
+            item,
+            std::path::Path::new(destination),
+            replace,
+            &Cancellation::default(),
+        )?;
         self.set_remark(crate::catalogue::say(self.language, "picker-row-pdf-copy-saved", &[]));
         Ok(self.state(engine))
     }

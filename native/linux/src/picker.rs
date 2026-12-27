@@ -589,6 +589,40 @@ mod tests {
     }
 
     #[test]
+    fn a_lookup_keeps_the_text_its_own_screen_showed() {
+        let screen = |sends: &str| PickerAction {
+            id: PickerActionId::LookupOnline,
+            symbol: String::new(),
+            checked: None,
+            may_repeat: false,
+            citation_menu: false,
+            intent: Some(Box::new(PickerIntent::Online {
+                command: PickerActionId::LookupOnline,
+                sends: Some(sends.to_owned()),
+            })),
+            deliver: None,
+            edit_target: None,
+            short_label: String::new(),
+            description: String::new(),
+            accessible_name: String::new(),
+            label: String::new(),
+            group: None,
+            enabled: true,
+            refusal: None,
+            keys: Vec::new(),
+        };
+        let sends = |intent| match intent {
+            Some(PickerIntent::Online { sends, .. }) => sends,
+            _ => panic!("no lookup"),
+        };
+        assert_eq!(sends(commands::pressed_lookup(&screen("tidal maps"))).as_deref(), Some("tidal maps"));
+        // Pressed before this screen came, so nobody saw its text yet.
+        assert_eq!(sends(commands::late_intent(&screen("a pasted paragraph"))), None);
+        let off = PickerAction { enabled: false, ..screen("tidal maps") };
+        assert!(commands::pressed_lookup(&off).is_none() && commands::late_intent(&off).is_none());
+    }
+
+    #[test]
     fn preview_keeps_the_explicit_library_with_the_page() {
         let args = ["--file", "/tmp/invented.bib", "--page", "xiv"].map(std::ffi::OsString::from);
         let options = preview_options(&args).unwrap();

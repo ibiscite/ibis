@@ -43,6 +43,15 @@ public sealed partial class PickerWindow : Window
     private PickerIntent? runningIntent;
     private bool applying;
     private bool active;
+    // The activation pipe and the paste worker also access this mark, never the window.
+    private long deliveryRevision;
+    private long DeliveryMark => Interlocked.Read(ref deliveryRevision);
+    internal void CancelDelivery() => Interlocked.Increment(ref deliveryRevision);
+
+    private sealed record DeliveryPress(ulong Id, long Input, long Mark, string? Editor, InactiveCopy? Background, long? Started);
+    private ulong pressId;
+    private DeliveryPress? pendingPress;
+    private bool handingOff;
     private bool opening;
     private string inputQuery = "";
     /// An input method, such as Japanese or Chinese, is composing text that is not committed yet.
@@ -94,7 +103,7 @@ public sealed partial class PickerWindow : Window
         appearance.ColorValuesChanged += ContrastChanged;
         Activated += (_, args) =>
         {
-            active = args.WindowActivationState != WindowActivationState.Deactivated;
+            ActivationChanged(args.WindowActivationState != WindowActivationState.Deactivated);
             if (!active)
             {
                 HoldNumbers(false);
@@ -111,9 +120,25 @@ public sealed partial class PickerWindow : Window
         }
     }
 
+    private void ActivationChanged(bool activated)
+    {
+        active = activated;
+        // ReturnFocus can deactivate synchronously or after Hide. A pinned picker may never hide.
+        if (active)
+        {
+            handingOff = false;
+            if (foregroundHook != 0)
+                ForegroundChanged();
+        }
+        else if (!handingOff)
+            CancelDelivery();
+    }
+
     // The picker owns the tray even when hidden. WinUI exits when this last window closes.
     private void Shutdown()
     {
+        CancelDelivery();
+        StopWatchingForeground();
         closing.Cancel();
         noticeTimer?.Stop();
         HoldNumbers(false);
@@ -703,7 +728,7 @@ public sealed partial class PickerWindow : Window
                 try
                 {
                     if (LibraryFilePicker.SaveCopy(this, save.Name) is { } destination)
-                        SubmitAct(new PickerIntentSavePdfCopy(destination, save.Item));
+                        SubmitAct(new PickerIntentSavePdfCopy(destination, save.Item, Replace: File.Exists(destination)));
                 }
                 catch (Exception error) when (IsShellError(error))
                 {
@@ -747,21 +772,33 @@ public sealed partial class PickerWindow : Window
         // Return can arrive after the text changes but before TextChanged.
         QueryChanged(Search, null);
         long input = inputRevision, source = libraryRevision;
-        pressStarted = PickerEngine.TimingStart();
+        long mark = DeliveryMark;
+        InactiveCopy? background = null;
+        if (!active && AppWindow.IsVisible)
+        {
+            if (!WatchForeground())
+                return;
+            background = new InactiveCopy(mark, GetForegroundWindow());
+        }
+        var attempt = TakePress(input, mark, background);
         NativePaste.Pressed();
-        var intent = new PickerIntentEnter(RunAction: runAction, Clicked: clicked, Copy: copy, Press: (ulong)input,
+        var intent = new PickerIntentEnter(RunAction: runAction, Clicked: clicked, Copy: copy, Press: attempt.Id,
             Shown: shownState?.Revision, Variant: variant);
         Enqueue(async engine =>
         {
-            if (composing || !AppWindow.IsVisible || closing.IsCancellationRequested || source != libraryRevision)
+            if (!Wanted(attempt) || composing || !AppWindow.IsVisible || closing.IsCancellationRequested || source != libraryRevision)
                 return;
             if ((clicked is null || runAction) && !IsCurrent(source, input))
                 return;
+            // Keep the press that reached the engine, even if the library answers it later.
+            pendingPress = attempt;
             try
             {
                 var state = await engine.PickerActAsync(intent, closing.Token);
+                if (!Wanted(attempt))
+                    return;
                 ApplyReply(state, source, input);
-                if (!IsCurrent(source, input) || !AppWindow.IsVisible)
+                if (!Wanted(attempt) || !IsCurrent(source, input) || !AppWindow.IsVisible)
                     return;
                 if (state.Effect is PickerEffectRun { Action: var action })
                     Run(action, origin);
@@ -770,18 +807,29 @@ public sealed partial class PickerWindow : Window
             }
             catch (PickerRequestException refusal)
             {
-                await RecoverPicker(engine, source, input, refusal);
+                if (Wanted(attempt))
+                    await RecoverPicker(engine, source, input, refusal);
             }
         });
     }
 
-    private long? pressStarted;
+    private DeliveryPress TakePress(long input, long mark, InactiveCopy? background) =>
+        new(++pressId, input, mark, editorRequest, background, PickerEngine.TimingStart());
+
+    private bool Wanted(DeliveryPress attempt) => attempt.Mark == DeliveryMark && attempt.Editor == editorRequest;
+
+    // Also called by the native paste worker after the picker has given away focus.
+    private Func<bool> PastePermission(DeliveryPress attempt, Func<bool> running) =>
+        () => attempt.Mark == DeliveryMark && running();
+
+    private bool WaitingForWord(DeliveryPress attempt, NativeCapture target, long source, long input) =>
+        Wanted(attempt) && capture == target && !captureSuperseded && !AppWindow.IsVisible && IsCurrent(source, input);
 
     /// <summary>The engine answered a press with a delivery. Anything the person did since then retires it.</summary>
-    private async Task Deliver(PickerEngine engine, long source, PickerDelivery press)
+    private async Task Deliver(PickerEngine engine, long source, PickerDelivery press, DeliveryPress attempt)
     {
-        long input = (long)press.Press;
-        if (composing || !AppWindow.IsVisible || !IsCurrent(source, input))
+        long input = attempt.Input;
+        if (!Wanted(attempt) || composing || !AppWindow.IsVisible || !IsCurrent(source, input))
             return;
 
         InvalidatePreview();
@@ -789,7 +837,7 @@ public sealed partial class PickerWindow : Window
         bool hidden = false;
         bool reopen = false;
         bool heldForWord = false;
-        bool toEditor = editorRequest is not null;
+        bool toEditor = attempt.Editor is not null;
         // A summon since the engine opened retargets the picker: until it
         // reopens for the new app, Return only copies.
         bool sameCapture = !captureSuperseded && openedFor is not null && openedFor == capture;
@@ -800,28 +848,34 @@ public sealed partial class PickerWindow : Window
         uint request = toEditor ? 0 : NativePaste.Begin(openingCapture);
         using var answered = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
         if (press.Waiting is { } waiting)
-            _ = SayWaiting(waiting, source, input, answered.Token);
+            _ = SayWaiting(waiting, source, input, attempt, answered.Token);
         try
         {
-            delivered = await engine.DeliverAsync(press, refusal, grant =>
+            delivered = await engine.DeliverAsync(press, refusal, async (grant, token) =>
             {
-                if (!active || !IsCurrent(source, input))
-                    return 0;
+                bool Current() => Wanted(attempt) && toEditor == (grant.Editor is not null) &&
+                    AppWindow.IsVisible && IsCurrent(source, input) && capture == shownOver &&
+                    captureSuperseded == shownSuperseded && ReferenceEquals(this.engine, engine) && engine.Running &&
+                    (attempt.Background is { } background
+                        ? !active && !toEditor && background.Allows(DeliveryMark, GetForegroundWindow(), press.Intent, grant)
+                        : active);
+                if (grant.Editor is { } editor && toEditor)
+                    return await AnswerEditor(attempt, grant.Plan.Action, Current, editor.Copy
+                        ? () => NativePaste.WriteAsync(NativePaste.Begin(null), grant, false, Current, token)
+                        : null);
+                if (!Current())
+                    return null;
                 bool pasting = grant.Plan.Action == DeliveryAction.Paste;
                 // An app that took the citation itself (LibreOffice, LyX) gets the keyboard back, as after a paste.
                 bool sent = grant.DestinationSend is not null;
-                if (grant.Editor is { } editor)
-                {
-                    editorDelivering = true;
-                    uint copied = editor.Copy ? NativePaste.Write(NativePaste.Begin(null), grant, paste: false) : 0u;
-                    uint accepted = grant.Plan.Action == DeliveryAction.SendToEditor ? 1u : copied;
-                    return accepted;
-                }
                 // Word may take it as a live citation: the clipboard waits.
                 heldForWord = pasting && grant.Word is not null;
-                uint receipt = heldForWord ? WordPane.Held : NativePaste.Write(request, grant, pasting);
+                uint? receipt = heldForWord ? WordPane.Held :
+                    await NativePaste.WriteAsync(request, grant, pasting, Current, token);
+                if (receipt is null || !Current())
+                    return receipt is > 0 && !heldForWord ? receipt : null;
                 if (receipt == 0 && !sent)
-                    return 0;
+                    return receipt;
 
                 // A held Word grant keeps the draft until the write's outcome is known.
                 // Advance the revision in either case so a queued Return cannot reuse this turn.
@@ -836,7 +890,8 @@ public sealed partial class PickerWindow : Window
                 reopen = grant.Reopen == true;
                 HidePopup(returnFocus: true, forDelivery: true);
                 return receipt;
-            }, receipt => Task.Run(() => NativePaste.Paste(receipt, () => engine.Running)), closing.Token,
+            }, receipt => Task.Run(() => NativePaste.Paste(receipt,
+                PastePermission(attempt, () => hidden && engine.Running))), closing.Token,
             async (grant, token) =>
             {
                 if (openingCapture is not { Window: var window } || window == 0 || grant.Word is not { } citation)
@@ -844,8 +899,7 @@ public sealed partial class PickerWindow : Window
                 // Activation crosses the input queue. Wait only while the picker is giving
                 // up focus, and never reclaim it from a different window.
                 long deadline = Environment.TickCount64 + 1000;
-                while (capture == openingCapture && !captureSuperseded && !AppWindow.IsVisible &&
-                    IsCurrent(source, input) && engine.Running)
+                while (WaitingForWord(attempt, openingCapture, source, input) && engine.Running)
                 {
                     token.ThrowIfCancellationRequested();
                     nint foreground = GetForegroundWindow();
@@ -857,26 +911,33 @@ public sealed partial class PickerWindow : Window
                 }
                 // A failed check never writes to the clipboard and never sends Ctrl+V.
                 return new WordInsertionRefused(WordRefusal.NotInFront);
-            }, pressStarted);
+            }, attempt.Started, editorCurrent: () => Wanted(attempt) && IsCurrent(source, input));
         }
         catch (PickerRequestException refusalReply) when (refusalReply.Error.Reason == ErrorReason.NotTaken)
         {
             answered.Cancel();
+            if (!Wanted(attempt))
+                return;
             if (!AppWindow.IsVisible)
                 notificationArea?.Notify(refusalReply.Error.Text);
             if (IsCurrent(source, input))
-                ApplyReply(await engine.PickerFormatAsync(new(), closing.Token), source, input);
+                await RefreshTicket();
             return;
         }
         catch (PickerRequestException refusalReply)
         {
-            if (editorDelivering)
+            if (editorDelivering && editorRequest == attempt.Editor)
             {
                 editorRequest = null;
-                if (IsCurrent(source, input))
-                    ApplyReply(await engine.PickerActAsync(new PickerIntentType(inputQuery), closing.Token), source, input);
+                if (IsCurrent(source, input) && AppWindow.IsVisible)
+                {
+                    long refresh = DeliveryMark;
+                    var state = await engine.PickerActAsync(new PickerIntentType(inputQuery), closing.Token);
+                    if (refresh == DeliveryMark && IsCurrent(source, input))
+                        ApplyReply(state, source, input);
+                }
             }
-            if (!closing.IsCancellationRequested && input == inputRevision)
+            if (attempt.Mark == DeliveryMark && !closing.IsCancellationRequested && input == inputRevision)
                 SetStatus(refusalReply.Error.Text);
             return;
         }
@@ -884,9 +945,29 @@ public sealed partial class PickerWindow : Window
         {
             answered.Cancel();
             editorDelivering = false;
-            if (reopen && delivered?.Effect is not DeliveryEffectWriteFailed && IsCurrent(source, input))
+            if (attempt.Background is not null && attempt.Id == pressId)
+                StopWatchingForeground();
+            if (Wanted(attempt) && reopen && delivered?.Effect is not DeliveryEffectWriteFailed && IsCurrent(source, input))
                 ReopenPinnedPicker();
         }
+
+        // A stopped write spent its ticket. Refresh the visible draft independently of the retired press.
+        async Task RefreshTicket()
+        {
+            long refresh = DeliveryMark;
+            var state = await engine.PickerFormatAsync(new(), closing.Token);
+            if (refresh == DeliveryMark && IsCurrent(source, input))
+                ApplyReply(state, source, input);
+        }
+
+        if (delivered?.Effect is DeliveryEffectStopped)
+        {
+            if (AppWindow.IsVisible && IsCurrent(source, input))
+                await RefreshTicket();
+            return;
+        }
+        if (!Wanted(attempt))
+            return;
 
         // The citation may be in the document. The person looks there, and Return can't send it again.
         // The lost connection may already have ended this input, but this opening is still on screen.
@@ -926,7 +1007,8 @@ public sealed partial class PickerWindow : Window
                     delivered.Text, "Delivery");
         }
         // The tray's recent citations follow the delivery, as on the Mac and GNOME.
-        if (delivered is not null && delivered.Effect is not DeliveryEffectWriteFailed && !closing.IsCancellationRequested)
+        if (delivered is not null && delivered.Effect is not (DeliveryEffectWriteFailed or DeliveryEffectStopped) &&
+            !closing.IsCancellationRequested)
         {
             Enqueue(ReadSetupSettings);
             ibisWindow?.CitedChanged();
@@ -942,7 +1024,7 @@ public sealed partial class PickerWindow : Window
         if (delivered.Effect is DeliveryEffectWriteFailed)
         {
             // The engine keeps the reason and issues a fresh ticket for Try Again.
-            ApplyReply(await engine.PickerFormatAsync(new(), closing.Token), source, input);
+            await RefreshTicket();
             return;
         }
 
@@ -951,9 +1033,10 @@ public sealed partial class PickerWindow : Window
             SetSearchText("");
             ShowCitation(null);
         }
-        ApplyReply(await engine.PickerActAsync(new PickerIntentType(inputQuery), closing.Token), source, input);
-        if (closing.IsCancellationRequested)
+        var refreshed = await engine.PickerActAsync(new PickerIntentType(inputQuery), closing.Token);
+        if (!Wanted(attempt) || closing.IsCancellationRequested)
             return;
+        ApplyReply(refreshed, source, input);
         if (!hidden && input == inputRevision && active)
             Search.Focus(FocusState.Programmatic);
     }
@@ -1038,8 +1121,11 @@ public sealed partial class PickerWindow : Window
             Enqueue(client => OpenLibrary(client, reload: false, summoned: false));
         }
         // The first turn after this reply, so nothing queued behind it changes what was shown.
-        if (state.Deliver is { } press)
-            Enqueue(client => Deliver(client, source, press), next: true);
+        if (state.Deliver is { } press && pendingPress is { } attempt && press.Press == attempt.Id)
+        {
+            pendingPress = null;
+            Enqueue(client => Deliver(client, source, press, attempt), next: true);
+        }
     }
 
     private void DrawReply(PickerState state, long source, long input)
@@ -1097,11 +1183,11 @@ public sealed partial class PickerWindow : Window
     }
 
     /// <summary>The app takes the citation itself and is slow to: say what the picker waits for.</summary>
-    private async Task SayWaiting(string words, long source, long input, CancellationToken answered)
+    private async Task SayWaiting(string words, long source, long input, DeliveryPress attempt, CancellationToken answered)
     {
         try { await Task.Delay(500, answered); }
         catch (OperationCanceledException) { return; }
-        if (!answered.IsCancellationRequested && IsCurrent(source, input) && AppWindow.IsVisible)
+        if (!answered.IsCancellationRequested && Wanted(attempt) && IsCurrent(source, input) && AppWindow.IsVisible)
             SetStatus(words);
     }
 

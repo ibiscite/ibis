@@ -425,6 +425,11 @@ impl Additions {
         };
         self.0.refresh();
         if first {
+            if let Some(message) = Proposals::beside(&self.0.settings).interrupted(language) {
+                let mut state = self.0.state.recover_lock();
+                state.say(message);
+                state.publish();
+            }
             // Citations an earlier engine did not finish.
             rows.retain(|row| row.wanted);
             for writing in loaded.cites().iter().flat_map(|saved| &saved.device.writings) {

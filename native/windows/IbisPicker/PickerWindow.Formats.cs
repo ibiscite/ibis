@@ -36,6 +36,12 @@ public sealed partial class PickerWindow
         FormatRemember.Click += (_, _) => AcceptFormat(remember: true);
         FormatOnce.Click += (_, _) => AcceptFormat();
         FormatChooser.Click += (_, _) => OpenFormats();
+        // TextChanged can arrive after a clipboard retry.
+        Search.TextChanging += (_, _) =>
+        {
+            if (formatOpen)
+                CancelDelivery();
+        };
         FormatArea.ColumnSpacing = DesignTokens.GapSection;
         FormatArea.SizeChanged += (_, _) => ReflowFormatSample();
         FormatArea.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -115,6 +121,7 @@ public sealed partial class PickerWindow
     {
         if (formatOpen || !FormatChooser.IsEnabled || palette is not null)
             return;
+        CancelDelivery();
         CancelResultAnnouncement();
         SetMode(PickerMode.Formats);
         LoadFormats();

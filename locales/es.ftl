@@ -1513,6 +1513,8 @@ settings-monochrome-menu-bar-line = Muestra el icono de Ibis en un color, como l
 settings-monochrome-menu-bar-words = barra de menús bandeja icono color monocromo negro blanco plantilla
 # Lines of `ibis retraction-check`, after adding a reference and on flagged search results. $updates lists the updates.
 online-doi-no-updates = { $doi } — Crossref no registra ninguna retractación ni corrección.
+online-lookup-choices = Estas obras coinciden con tus palabras. Consulta la que buscas por su identificador:
+    { $works }
 online-doi-not-found = { $doi } — Crossref no tiene registro de este DOI.
 online-doi-unavailable = { $doi } — Ibis no pudo verificar este DOI con Crossref.
 online-doi-invalid = { $doi } — Este no es un DOI válido.
@@ -1582,9 +1584,10 @@ palette-word = Este documento de Word
 picker-online-lookup = Buscar en línea
 picker-online-enable-lookup = Activar y buscar
 picker-online-confirm-lookup = ¿Quieres activar las acciones en línea para añadir referencias? Las consultas en línea envían el identificador, la URL o las palabras que introduzcas. Ibis interpreta en este equipo las citas jurídicas que pegues.
-picker-online-sends = La búsqueda en línea envía «{ $query }».
-picker-online-confirm-sends = ¿Quieres activar las acciones en línea para añadir referencias? Esta consulta envía «{ $query }».
-picker-online-confirm-pdf = ¿Buscar { $id } en línea? Ibis envía el identificador que ha leído en el PDF.
+picker-online-sends = La búsqueda en línea envía «{ $query }» a { $to }.
+picker-online-confirm-sends = ¿Quieres activar las acciones en línea para añadir referencias? Esta consulta envía «{ $query }» a { $to }.
+picker-online-confirm-pdf = ¿Buscar { $query } en línea? Ibis envía a { $to } el identificador que ha leído en el PDF.
+picker-online-longer = { $start }… y { $count } caracteres más
 picker-online-save-to-stage = Guardar esta referencia para añadirla a un borrador
 # A search result's flag from the last online check, shown as a card while the row is selected.
 picker-flag-unfinished = Referencia incompleta
@@ -2831,6 +2834,7 @@ picker-online-free-copy = Buscar copia gratuita
 picker-online-held = Ya está en { $library }
 picker-online-held-unnamed = Ya está en tu biblioteca
 picker-online-not-held = Aún no está en tus bibliotecas
+picker-online-choose = Encontradas en línea. Elige la que buscas.
 picker-word-done = Listo en Word.
 picker-word-not-done = Word no realizó la acción.
 picker-native-cite-selection = Citar selección
@@ -3556,7 +3560,6 @@ cli-bib-file-renamed = El archivo { $from } pasa a ser { $to }.
 cli-bib-free-pdf = { $key }: el PDF gratuito ({ $version }) de { $url } se guarda como { $to }.
 cli-bib-not-saved = { $key }: no se pudo descargar el PDF gratuito. Abre el enlace de la referencia para guardarlo.
 cli-bib-kept = { $key } conserva su clave. Aparece en un grupo de un bloque @comment.
-cli-bib-duplicate = Se omite { $key }. La obra ya figura en el archivo como { $existing }.
 cli-bib-missing = Se cita { $key } pero no tiene entrada en el archivo.
 cli-bib-skipped = Se omite la entrada de la línea { $line } de { $name } porque no se puede leer.
 cli-bib-damaged-at = No se puede leer la entrada de la línea { $line }. Ibis deja el archivo intacto. Corrige la entrada y repite el comando. ibis bib check enumera los problemas.
@@ -3625,7 +3628,6 @@ preview-previous-match = Coincidencia anterior
 preview-next-match = Coincidencia siguiente
 preview-previous-page = Página anterior
 preview-next-page = Página siguiente
-preview-find-count = { $index } de { $count }
 preview-match-count = { $index } de { $count }
 preview-find-incomplete = Búsqueda incompleta
 preview-no-matches = Sin coincidencias
@@ -3797,6 +3799,7 @@ intake-summary = Nuevas: { $new }. Ya en tu biblioteca: { $held }. No se pudiero
 intake-no-pdf = PDF que Ibis no pudo abrir: { $count }.
 intake-existing = Ya está en tu biblioteca
 intake-alike = Se parece a una que ya tienes
+intake-guess = Encontrada por sus palabras. Comprueba que sea la correcta
 intake-new = Referencia nueva
 intake-rest = { $count ->
     [one] { $count } referencia más
@@ -3838,7 +3841,6 @@ cli-share-ris-dates-shortened = RIS ha abreviado u omitido la fecha de publicaci
 
 home-check-open-library = Se comprobó con la biblioteca abierta.
 
-home-check-bib-failed = No se pudo abrir { $files }. Ibis usó la biblioteca abierta.
 home-check-bibliography = Se comprobó con { $files }.
 check-unread-files = { $count ->
     [one] No se leyó el archivo incluido: { $files }.

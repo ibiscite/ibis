@@ -18,12 +18,12 @@ pub(super) fn read(input: &mut impl BufRead) -> Result<Vec<ibis_engine::request:
     let text =
         std::str::from_utf8(&bytes).map_err(|_| Failure::new(ErrorCode::BadInput, cli("cli-keys-not-utf8", &[])))?;
     let mut keys = Vec::new();
-    for line in text
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-    {
-        keys.push(item(line)?);
+    for line in text.lines() {
+        // Tabs mark columns. Trimming the row could move a page into an empty key column.
+        let trimmed = line.trim();
+        if !trimmed.is_empty() && !trimmed.starts_with('#') {
+            keys.push(item(line)?);
+        }
     }
     if keys.is_empty() {
         return Err(Failure::new(ErrorCode::BadInput, cli("cli-keys-empty", &[])));
@@ -31,24 +31,50 @@ pub(super) fn read(input: &mut impl BufRead) -> Result<Vec<ibis_engine::request:
     Ok(keys)
 }
 
+fn words(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn unrepresentable() -> Failure {
+    Failure::new(ErrorCode::BadInput, cli("cli-keys-unrepresentable", &[]))
+}
+
+/// A search understands joined abbreviations such as "ch3". Keep what was typed
+/// if the key list reads it the same way, otherwise spell out the label.
+pub(super) fn place(term: LocatorTerm, value: &str, typed: Option<&str>) -> Result<String, Failure> {
+    let same =
+        |text: &str| super::commands::cite::locator(text).is_ok_and(|read| read.term == term && read.value == value);
+    if let Some(text) = typed.map(words).filter(|text| same(text)) {
+        return Ok(text);
+    }
+    let label = ibis_core::locator::short_label(term);
+    let text = words(&format!("{label} {value}"));
+    same(&text).then_some(text).ok_or_else(unrepresentable)
+}
+
 /// One reference as commands hand it on: its key, then after tabs the place to cite and the words
 /// before it, each only when there is one.
-pub(super) fn line(key: &str, place: Option<&str>, before: Option<&str>) -> String {
-    let words = |text: Option<&str>| {
-        text.unwrap_or_default()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    format!("{key}\t{}\t{}", words(place), words(before))
-        .trim_end()
-        .to_owned()
+pub(super) fn line(key: &str, place: Option<&str>, before: Option<&str>) -> Result<String, Failure> {
+    // A key must come back unchanged, never as a comment, a page or another row.
+    if key.is_empty() || key.starts_with('#') || key.trim() != key || key.contains(['\t', '\r', '\n']) {
+        return Err(unrepresentable());
+    }
+    Ok(format!(
+        "{key}\t{}\t{}",
+        place.unwrap_or_default(),
+        words(before.unwrap_or_default())
+    )
+    .trim_end()
+    .to_owned())
 }
 
 /// What [`line`] wrote. A place Ibis can't read is refused, never left out of the citation.
 fn item(line: &str) -> Result<ibis_engine::request::KeyItem, Failure> {
     let mut parts = line.split('\t').map(str::trim);
     let mut item = ibis_engine::request::KeyItem::from(parts.next().unwrap_or_default());
+    if item.key.is_empty() {
+        return Err(Failure::new(ErrorCode::BadInput, cli("cli-key-empty", &[])));
+    }
     let place = parts.next().filter(|place| !place.is_empty());
     let before = parts.next().filter(|before| !before.is_empty());
     let read = place.map(super::commands::cite::locator).transpose();

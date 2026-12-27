@@ -36,6 +36,15 @@ pub(crate) fn append(
     objects: &mut Vec<LibraryObject>,
     warnings: &mut Vec<SourceWarning>,
 ) -> Vec<(usize, String)> {
+    append_named(fields, objects, warnings, |_, _, _| {})
+}
+
+pub(crate) fn append_named(
+    fields: Vec<(ItemRef, String, Option<usize>)>,
+    objects: &mut Vec<LibraryObject>,
+    warnings: &mut Vec<SourceWarning>,
+    mut named: impl FnMut(&ItemRef, &str, &str),
+) -> Vec<(usize, String)> {
     let budget = &mut AttachmentBudget::default();
     let mut references = Vec::new();
     for (parent, field, line) in fields {
@@ -96,10 +105,16 @@ pub(crate) fn append(
                 warnings.push(SourceWarning::at(WarningCode::WorkLimit, line));
                 continue;
             }
+            // Keep the name as written even on a system that cannot use the
+            // path. A foreign drive must never become a local relative path.
+            let mut foreign = None;
             let (title, media_type, path, availability) = match parsed {
                 Some((title, location, kind)) => match location_kind(&location) {
                     LocationKind::Online => (title, kind, None, Availability::Online),
                     LocationKind::Unsupported => {
+                        if windows_drive(&location) && location.as_bytes().get(2).is_some_and(|b| separator(*b)) {
+                            foreign = Some(location);
+                        }
                         warnings.push(SourceWarning::at(WarningCode::InvalidAttachment, line));
                         (title, kind, None, Availability::Unknown)
                     }
@@ -121,6 +136,13 @@ pub(crate) fn append(
                 library: parent.library.clone(),
                 key,
             };
+            if let Some(name) = path
+                .as_deref()
+                .or(foreign.as_deref())
+                .and_then(crate::reading::attachment_name)
+            {
+                named(&parent, &id.key, name);
+            }
             if let Some(path) = path {
                 references.push((objects.len(), path));
             }

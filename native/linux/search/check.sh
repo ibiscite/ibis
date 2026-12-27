@@ -28,7 +28,7 @@ case "$1 $2" in
 esac
 WALKER
 chmod +x "$root/walker"
-test_bin=$(cargo test --locked --manifest-path native/linux/Cargo.toml --no-run --message-format=json-render-diagnostics |
+test_bin=$(bash scripts/serial.sh cargo test --locked --manifest-path native/linux/Cargo.toml --no-run --message-format=json-render-diagnostics |
     python3 -c 'import json, sys
 for item in map(json.loads, sys.stdin):
     if item.get("executable") and item["profile"]["test"]:
