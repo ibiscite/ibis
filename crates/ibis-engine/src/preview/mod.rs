@@ -366,7 +366,13 @@ impl Shared {
         }
         let found = passage.map(|passage| {
             // The page already cited is the one, if it has the words.
-            let on = at.and_then(|n| match renderer.call(Request::Text(n), &stopped).ok()?.reply {
+            let preferred = passage
+                .source
+                .as_ref()
+                .and_then(|(_, n)| *n)
+                .filter(|&n| n > 0 && n <= pages)
+                .or(at);
+            let on = preferred.and_then(|n| match renderer.call(Request::Text(n), &stopped).ok()?.reply {
                 Reply::Text(text) => shell::passage_hit(n, &text, passage),
                 _ => None,
             });

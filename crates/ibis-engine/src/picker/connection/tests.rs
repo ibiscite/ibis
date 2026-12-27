@@ -2021,6 +2021,22 @@ fn a_repeat_checks_the_work_and_its_pages_after_reopening() {
 }
 
 #[test]
+fn add_stages_the_repeat_on_the_displayed_screen() {
+    let rig = coast_library();
+    let (mut picker, _) = remembered(&rig);
+    let search = type_in(&mut picker, "moss");
+    let shown = picker.act(PickerIntent::ClearSearch);
+    let stage = |revision| PickerIntent::Add {
+        shown: Some(revision),
+        details: None,
+    };
+    assert!(cited(&picker.act(stage(search.revision))).is_empty());
+    let added = picker.act(stage(shown.revision));
+    assert_eq!(titles(&added), ["Island Atlas"]);
+    assert_eq!(added.citation[0].details.locator.as_ref().unwrap().value, "71");
+}
+
+#[test]
 fn a_staged_repeat_still_checks_the_work_and_page_after_dismissal() {
     for (before, after, valid) in [
         ("10.1234/one", "10.1234/two", false),

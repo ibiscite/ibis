@@ -536,6 +536,7 @@ impl Publication {
         }
         let state = State {
             accepted: Arc::new(()),
+            text_revision: Arc::new(()),
             zotero_generation: 0,
             zotero_ready: true,
             zotero_reread: false,

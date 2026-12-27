@@ -182,7 +182,7 @@ public sealed partial class PickerWindow
     {
         // Leave room for the localized source and the hit as text grows.
         int before = Math.Max(0, (int)(56 / Math.Max(1, scale)) - 16);
-        if (words is not [{ Found: false, Text: var lead } first, ..] || lead.Length <= before)
+        if (words is not [{ Found: false, Text: var lead } first, ..] || lead.Length <= before || !words.Any(word => word.Found))
             return words;
         int cut = lead.IndexOf(' ', lead.Length - before);
         return [first with { Text = cut < 0 ? "\u2026" : "\u2026" + lead[cut..] }, .. words.Skip(1)];

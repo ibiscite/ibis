@@ -415,7 +415,9 @@ pub(crate) struct PickerSearchResult {
     sample: Option<near::Work>,
     /// No complete match. The person must choose before citing a suggestion.
     pub near: bool,
+    pub(crate) generation: Option<u64>,
     pub sections: Vec<PickerSection>,
+    passage_query: Option<crate::service::PassageRequest>,
     /// The count of all matches. Absent for an empty search.
     pub count_label: Option<String>,
     pub status: Vec<PickerStatus>,
@@ -1465,8 +1467,10 @@ pub(crate) fn search(
         }
         segments.push(finished);
     }
+    let mut generation = None;
     let mut empty_search = None;
     let mut hint = None;
+    let mut passage_query = None;
     let mut words = query.to_owned();
     let mut evidence = Evidence::default();
     let mut hidden = None;
@@ -1498,6 +1502,7 @@ pub(crate) fn search(
         (sections, None, health::SourceHealth::of(&libraries))
     } else {
         let (mut result, mut total) = search_one(query, sort)?;
+        generation = Some(result.text_generation);
         if result.list.is_none() && result.hits.first().is_none_or(|hit| hit.partial) {
             let start = query.as_ptr() as usize - typed.as_ptr() as usize;
             hidden = filters::hidden(engine, language, typed, start, query, |words| {
@@ -1510,6 +1515,10 @@ pub(crate) fn search(
                 result.hits.clear();
                 total = 0;
             }
+        }
+        // What a filter hides is likelier meant than a passage that sounds alike.
+        if segments.is_empty() && hidden.is_none() {
+            passage_query = result.passage_query(query);
         }
         if let Some(read) = &result.shorthand {
             words.clone_from(&read.search);
@@ -1611,7 +1620,9 @@ pub(crate) fn search(
     let mut found = PickerSearchResult {
         sample: None,
         near,
+        generation,
         sections,
+        passage_query,
         empty_search,
         hint,
         count_label: total.and_then(|count| catalogue::count_in(language, "picker-result-count", count)),

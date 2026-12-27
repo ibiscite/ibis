@@ -336,6 +336,7 @@ impl Engine {
             #[cfg(test)]
             attachment_text_outside_library: self.attachment_text_outside_library,
             online_settings: self.online_settings.clone(),
+            search_client: self.search_client.clone(),
             zotero_better_bibtex: self.zotero_better_bibtex,
             for_ai_app: self.for_ai_app,
             #[cfg(test)]
