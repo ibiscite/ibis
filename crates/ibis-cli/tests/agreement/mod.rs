@@ -218,11 +218,8 @@ impl People {
         let typed = self
             .picker
             .call("picker/act", json!({"intent":"type","query":"invented"}));
-        let sections = typed["screen"]["sections"].as_array().unwrap().iter();
-        let mut rows: Vec<_> = sections
-            .flat_map(|section| works(&section["rows"], ("/title", "/year")))
-            .collect();
-        rows.sort();
+        let references = Value::Array(picker_references(&typed).cloned().collect());
+        let rows = works(&references, ("/title", "/year"));
         let actions = typed["screen"]["actions"].as_array().unwrap();
         let gone = actions
             .iter()

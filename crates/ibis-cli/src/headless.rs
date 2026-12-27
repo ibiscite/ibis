@@ -339,8 +339,12 @@ impl Host {
                 let clear = move |loaded: &ibis_engine::settings::Loaded| {
                     if loaded.cites().is_ok_and(|settings| {
                         !settings.portable.recent_citations() || !settings.portable.learn_search()
-                    }) {
-                        let _ = ibis_engine::recents::clear_disabled(&path);
+                    }) && ibis_engine::recents::clear_disabled(&path).is_err()
+                    {
+                        let off = loaded
+                            .cites()
+                            .is_ok_and(|settings| !settings.portable.recent_citations());
+                        eprintln!("{}", ibis_engine::recents::clear_failure(off));
                     }
                 };
                 clear(&owner.view());

@@ -284,10 +284,11 @@ impl PickerSession {
 
         let selected = self.reference_target().map(|row| &row.id);
         let menu_actions: Vec<_> = actions.iter().filter(|a| a.enabled && command(a.id).menu).collect();
-        let selected_on_shelf = self.reference_target().filter(|row| !self.visible_result(&row.id));
+        let selected_on_shelf = self.reference_target().filter(|row| self.shelf_only(&row.id));
         let rows = sections
             .iter()
             .flat_map(|section| &section.rows)
+            .filter(|row| row.is_reference())
             .chain(selected_on_shelf)
             .filter_map(|row| {
                 let lookup = self.online.lookup().and_then(|snapshot| snapshot.get(&row.id));

@@ -8,6 +8,108 @@ use super::document::{DocField, Document, Edit, Problem, Snapshot};
 #[cfg(any(target_os = "macos", windows))]
 use ibis_engine::{CitationPlace, MoveStep, WordInsertion, WordPlacement, WordStep, plan_word_placement};
 
+#[derive(serde::Deserialize)]
+struct Selection {
+    start: i64,
+    end: i64,
+    enclosing: usize,
+    field: Option<Citation>,
+}
+
+#[derive(serde::Deserialize)]
+struct Citation {
+    /// Outside the opening mark, at the first visible character and outside the end mark.
+    before: i64,
+    first: i64,
+    after: i64,
+    /// The paragraph through the displayed citation, including any raised mark.
+    through: String,
+}
+
+impl Selection {
+    /// The first visible position is before the citation. Leave the rest
+    /// of the field behind, including its hidden end mark.
+    fn point(self, preceding: &mut String) -> Option<i64> {
+        // Word can rebuild any enclosing result. Only a lone citation has a safe edge.
+        if self.enclosing != usize::from(self.field.is_some()) {
+            return None;
+        }
+        let Some(field) = self.field else {
+            return Some(self.end);
+        };
+        if self.start == self.end && self.end == field.first {
+            return Some(field.before);
+        }
+        *preceding = field.through;
+        Some(field.after)
+    }
+}
+
+#[test]
+fn word_spaces_the_new_citation_at_the_edge_where_it_will_land() {
+    let place = |start, end, before: &str, through: &str| {
+        let selection = Selection {
+            start,
+            end,
+            enclosing: 1,
+            field: Some(Citation {
+                before: 0,
+                first: 80,
+                after: 94,
+                through: through.into(),
+            }),
+        };
+        let mut text = before.to_owned();
+        let point = selection.point(&mut text).unwrap();
+        (point, text)
+    };
+    let shown = "(Marsh, 2017)";
+    assert_eq!(place(80, 80, "", shown), (0, String::new()));
+    // Inside, just inside the end mark, and the visible result selected.
+    for (start, end) in [(81, 81), (93, 93), (80, 93), (0, 93)] {
+        let (point, text) = place(start, end, "", shown);
+        assert_eq!(point, 94);
+        assert_eq!(text, shown);
+        assert_eq!(ibis_engine::citation_spaces(&text, "pattern", false).0, " ");
+    }
+    let (_, raised) = place(81, 81, "", "1\u{2}");
+    assert_eq!(ibis_engine::citation_spaces(&raised, "", true).0, " ");
+}
+
+#[test]
+fn word_refuses_a_citation_inside_an_outer_field_even_when_only_the_outer_is_listed() {
+    for enclosing in [1, 2] {
+        let selection = Selection {
+            start: 81,
+            end: 81,
+            enclosing,
+            field: (enclosing == 2).then(|| Citation {
+                before: 10,
+                first: 80,
+                after: 94,
+                through: "(Vale)".into(),
+            }),
+        };
+        assert_eq!(selection.point(&mut String::new()), None);
+    }
+}
+
+#[test]
+fn word_keeps_the_selection_end_outside_citations() {
+    // Before the field, between touching fields and a whole field selected.
+    for (start, end) in [(0, 0), (94, 94), (0, 94)] {
+        let selection = Selection {
+            start,
+            end,
+            enclosing: 0,
+            field: None,
+        };
+        let mut text = "kept".to_owned();
+        assert_eq!(selection.point(&mut text), Some(end));
+        assert_eq!(text, "kept");
+    }
+}
+
 #[cfg(any(target_os = "macos", windows))]
 fn placement(at: &WordPlacement, insert: WordInsertion) -> Result<Vec<WordStep>, Problem> {
     plan_word_placement(at, insert).ok_or(Problem::NoDocument)
@@ -238,7 +340,7 @@ mod mac {
         window: Option<String>,
         /// A reading made while the person still chooses.
         ahead: Option<Vec<String>>,
-        selection: Option<(String, String, WordPlacement)>,
+        selection: Option<(Selection, WordPlacement)>,
         /// The citations a restyle would move, and what their notes said.
         moving: Vec<(CitationPlace, String)>,
         /// The space Ibis put before the new field.
@@ -729,9 +831,29 @@ on run argv
     set here to paragraph 1 of (create range d start selectionEnd end selectionEnd)
     set hereStart to start of content of text object of here
     set hereEnd to end of content of text object of here
-    set beforeCaret to my shownText(content of (create range d start hereStart end selectionEnd))
-    if my endsRaised(create range d start hereStart end selectionEnd, selectionEnd) then set beforeCaret to beforeCaret & (ASCII character 2)
-    set out to "S" & unitSep & selectionStart & unitSep & selectionEnd & unitSep & beforeCaret & recordSep
+    set prefixEnd to selectionEnd
+    set out to ""
+    -- A field can start in an earlier paragraph.
+    set enclosing to 0
+    repeat with k from 1 to (count of fields of d)
+      set f to field k of d
+      set codeStart to start of content of field code of f
+      if codeStart > selectionEnd then exit repeat
+      set resultEnd to end of content of result range of f
+      if selectionEnd ≤ resultEnd then
+        set enclosing to enclosing + 1
+        if includeOutline is "0" and codeStart > hereStart then
+          set c to content of field code of f
+          if c starts with " ADDIN ZOTERO_ITEM " or c starts with "ADDIN ZOTERO_ITEM " or c starts with " ZOTERO_ITEM " or c starts with "ZOTERO_ITEM " then
+            set prefixEnd to codeStart - 1
+            set throughField to my beforePoint(d, hereStart, resultEnd + 1)
+            set out to "F" & unitSep & prefixEnd & unitSep & (start of content of result range of f) & unitSep & (resultEnd + 1) & unitSep & throughField & recordSep
+          end if
+        end if
+      end if
+    end repeat
+    set out to out & "E" & unitSep & enclosing & recordSep
+    set out to out & "S" & unitSep & selectionStart & unitSep & selectionEnd & unitSep & my beforePoint(d, hereStart, prefixEnd) & recordSep
     set out to out & "C" & unitSep & my paragraphData(here, unitSep) & recordSep
     if hereStart > 0 then
       set priorPoint to hereStart - 1
@@ -752,6 +874,15 @@ on run argv
     return out
   end tell
 end run
+
+on beforePoint(d, hereStart, p)
+  tell application "Microsoft Word"
+    set r to create range d start hereStart end p
+    set shown to my shownText(content of r)
+    if my endsRaised(r, p) then set shown to shown & (ASCII character 2)
+    return shown
+  end tell
+end beforePoint
 
 -- Whether a raised citation ends there. The text then ends in a note's mark, so
 -- the next number stays apart from it: 1 and 2 would read as 12.
@@ -794,7 +925,7 @@ end paragraphData"#;
     // selection again. All strings and built-in style ids arrive as data.
     const PLACEHOLDER: &str = r#"
 on run argv
-  set {docName, expectedPath, expectedWindow, expectedStart, expectedEnd} to items 1 thru 5 of argv
+  set {docName, expectedPath, expectedWindow, expectedStart, expectedEnd, pointText} to items 1 thru 6 of argv
   tell application "Microsoft Word"
     if (count of documents) is 0 then error number -600
     set d to active document
@@ -803,14 +934,19 @@ on run argv
     if read only of d or protection type of d is not no document protection then error number 9002
     if story type of selection is not main text story then error number 9001
     if (selection start of selection as text) is not expectedStart or (selection end of selection as text) is not expectedEnd then error number -128
-    set selection start of selection to selection end of selection
-    repeat with i from 6 to (count of argv) by 3
+    if pointText is expectedEnd then
+      set selection start of selection to selection end of selection
+    else
+      set p to pointText as integer
+      select (create range d start p end p)
+    end if
+    repeat with i from 7 to (count of argv) by 3
       set op to item i of argv
       set arg1 to item (i + 1) of argv
       set arg2 to item (i + 2) of argv
       -- What is typed goes where the cursor is, so another document may not have come to the front.
       if (id of active window as text) is not expectedWindow then
-        if i is 6 then error number -128
+        if i is 7 then error number -128
         error number -1728
       end if
       if op is "paragraph-after" then
@@ -1315,18 +1451,33 @@ end writeField{index}"#
                 outline: Vec::new(),
                 preceding: String::new(),
             };
+            let mut enclosing = None;
             let mut coordinates = None;
+            let mut field = None;
+            let position = |s: &str| s.parse::<i64>().map_err(|_| Problem::Word(None));
             let mut shown = None;
             for record in reply.split(moves::RECORD).filter(|record| !record.is_empty()) {
                 let mut parts = record.splitn(4, moves::UNIT);
                 match (parts.next(), parts.next(), parts.next(), parts.next()) {
                     (Some("T"), Some(text), None, None) => shown = Some(text.to_owned()),
+                    (Some("E"), Some(count), None, None) => {
+                        enclosing = count.parse().ok();
+                    }
                     (Some("S"), Some(start), Some(end), Some(text)) => {
-                        coordinates = Some((start.to_owned(), end.to_owned()));
+                        coordinates = Some((position(start)?, position(end)?));
                         at.preceding = text.into();
                         if start != end {
                             at.selection = WordSelection::Range;
                         }
+                    }
+                    (Some("F"), Some(before), Some(first), Some(rest)) => {
+                        let (after, through) = rest.split_once(moves::UNIT).ok_or(Problem::Word(None))?;
+                        field = Some(Citation {
+                            before: position(before)?,
+                            first: position(first)?,
+                            after: position(after)?,
+                            through: through.into(),
+                        });
                     }
                     (Some(kind), Some(level), Some(style), Some(text)) => {
                         let paragraph = WordParagraph {
@@ -1339,14 +1490,23 @@ end writeField{index}"#
                             "P" => at.previous = Some(paragraph),
                             "N" => at.next = Some(paragraph),
                             "H" => at.outline.push(paragraph),
-                            _ => return Err(Problem::Changed),
+                            _ => return Err(Problem::Word(None)),
                         }
                     }
-                    _ => return Err(Problem::Changed),
+                    _ => return Err(Problem::Word(None)),
                 }
             }
-            let (start, end) = coordinates.ok_or(Problem::Changed)?;
-            self.selection = Some((start, end, at));
+            let (start, end) = coordinates.ok_or(Problem::Word(None))?;
+            let enclosing = enclosing.ok_or(Problem::Word(None))?;
+            self.selection = Some((
+                Selection {
+                    start,
+                    end,
+                    enclosing,
+                    field,
+                },
+                at,
+            ));
             Ok(shown)
         }
 
@@ -1513,7 +1673,13 @@ end writeField{index}"#
             self.check_foreground()?;
             let name = self.name.as_deref().ok_or(Problem::NoDocument)?;
             let window = self.window.as_deref().ok_or(Problem::NoDocument)?;
-            let (start, end, at) = self.selection.take().ok_or(Problem::Changed)?;
+            let (selection, mut at) = self.selection.take().ok_or(Problem::Word(None))?;
+            let start = selection.start.to_string();
+            let end = selection.end.to_string();
+            let point = selection
+                .point(&mut at.preceding)
+                .ok_or(Problem::Selection)?
+                .to_string();
             let steps = placement(&at, insert)?;
             self.space = space(&steps);
             let arguments = steps
@@ -1528,7 +1694,7 @@ end writeField{index}"#
                     }
                 })
                 .collect::<Vec<_>>();
-            let mut args = vec![name, self.expected_path.as_str(), window, start.as_str(), end.as_str()];
+            let mut args = vec![name, self.expected_path.as_str(), window, &start, &end, &point];
             args.extend(arguments.iter().map(String::as_str));
             osascript(
                 &format!("{BOUND_DOCUMENT}{PLACEHOLDER}{INSERT_FIELD}"),
@@ -1903,7 +2069,7 @@ mod windows {
         placeholder: String,
         /// The space Ibis put before the new field.
         space: String,
-        placement: Option<WordPlacement>,
+        placement: Option<(Selection, WordPlacement)>,
         window: Option<i32>,
     }
 
@@ -2043,11 +2209,12 @@ mod windows {
         }
 
         fn placeholder(&mut self, insert: WordInsertion) -> Result<String, Problem> {
-            let at = self.placement.take().ok_or(Problem::NoDocument)?;
+            let (selection, mut at) = self.placement.take().ok_or(Problem::NoDocument)?;
+            let point = selection.point(&mut at.preceding).ok_or(Problem::Selection)?;
             let steps = placement(&at, insert)?;
             self.space = space(&steps);
             let id = self
-                .ask("placeholder", json!({ "steps": steps }))
+                .ask("placeholder", json!({ "steps": steps, "point": point }))
                 .map_err(|problem| match problem {
                     Problem::Word(_) => Problem::ChangeUnconfirmed,
                     problem => problem,

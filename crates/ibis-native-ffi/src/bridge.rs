@@ -56,6 +56,7 @@ thread_local! {
     /// The short selection taken at the last capture, handed to the search once.
     static BROWSER: RefCell<Option<String>> = const { RefCell::new(None) };
     static SELECTED: RefCell<Option<String>> = const { RefCell::new(None) };
+    static COPIED: Cell<Option<(u32, isize)>> = const { Cell::new(None) };
     /// The pasted citation, until its paste settles.
     static MARKED: RefCell<Option<Marked>> = const { RefCell::new(None) };
     /// Reads the clipboard a paste replaces, one read at a time.
@@ -342,6 +343,7 @@ unsafe extern "C" fn ibis_native_write(
     let content = ClipboardContent { text, html, rtf };
     // Nothing is read where macOS would ask the person first.
     let give_back = paste && give_back && clipboard::readable_without_asking(&board);
+    let mut published = None;
     let (receipt, marked) = SAVER.with(|saver| {
         clipboard::write_citation(
             &board,
@@ -353,15 +355,25 @@ unsafe extern "C" fn ibis_native_write(
             give_back,
             |publish| {
                 TARGET
-                    .write_copy(paste.then_some(attempt), || {
-                        Ok(publish()?.and_then(|count| i64::try_from(count).ok()))
+                    .write_counted(paste.then_some(attempt), || {
+                        published = publish()?;
+                        Ok(published.and_then(|count| i64::try_from(count).ok()))
                     })
                     .unwrap_or(0)
             },
         )
     });
     MARKED.set(marked);
+    COPIED.set(published.map(|count| (receipt, count)));
     receipt
+}
+
+// SAFETY: This unique symbol only reads the count on the main thread.
+#[unsafe(no_mangle)]
+extern "C" fn ibis_native_copy_current(receipt: u32) -> bool {
+    MainThreadMarker::new().is_some()
+        && receipt != 0
+        && paste::check_clipboard((receipt, NSPasteboard::generalPasteboard().changeCount()), COPIED.get()).is_ok()
 }
 
 /// Once at launch: follows Ibis's windows becoming and leaving key, so a
@@ -444,6 +456,9 @@ fn settle_clipboard(receipt: u32, pasted: bool) {
     else {
         return;
     };
+    if !pasted && COPIED.get() == Some((receipt, written)) {
+        COPIED.set(Some((receipt, count)));
+    }
     // A picker that began over the citation now begins over what replaced it.
     if PRESSED.get() == Some(written) {
         PRESSED.set(Some(count));

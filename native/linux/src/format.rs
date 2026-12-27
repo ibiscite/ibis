@@ -164,7 +164,7 @@ impl Selector {
         list.append(&no_matches);
         let scrolled = gtk::ScrolledWindow::builder()
             .child(&list)
-            .min_content_height(crate::layout_tokens::PICKER_ROW as i32)
+            .min_content_height(crate::layout_tokens::PICKER_ROW_MEDIUM as i32)
             .hscrollbar_policy(gtk::PolicyType::Never)
             .vexpand(true)
             .build();

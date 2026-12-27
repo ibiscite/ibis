@@ -203,7 +203,9 @@ function Read-Before($doc, $start, $end) {
 function Selection-Snapshot($doc, $range, $outline) {
   if ($range.StoryType -ne 1) { throw 'Place the selection in the main text.' }
   $kind = if ($range.Start -eq $range.End) { 'caret' } else { 'range' }
+  $points = @{ start = $range.Start; end = $range.End; enclosing = 0; field = $null }
   $range.Collapse(0)
+  $prefixEnd = $range.Start
   $paragraph = $range.Paragraphs.Item(1)
   $headings = @()
   if ($outline) {
@@ -211,18 +213,36 @@ function Selection-Snapshot($doc, $range, $outline) {
       if ($item.OutlineLevel -lt 10) { Paragraph-Snapshot $item }
     })
   }
-  @{
+  foreach ($field in $doc.Fields) {
+    if ($field.Code.Start -gt $points.end) { break }
+    if ($points.end -le $field.Result.End) {
+      $points.enclosing++
+      if (!$outline -and $field.Code.Start -gt $paragraph.Range.Start -and
+          [string]$field.Code.Text -cmatch '^\s*(?:ADDIN )?ZOTERO_ITEM ') {
+        $prefixEnd = $field.Code.Start - 1
+        $after = $field.Result.End + 1
+        $points.field = @{
+          before = $prefixEnd
+          first = $field.Result.Start
+          after = $after
+          through = Read-Before $doc $paragraph.Range.Start $after
+        }
+      }
+    }
+  }
+  @($points, @{
     selection = $kind
     paragraph = Paragraph-Snapshot $paragraph
     previous = Paragraph-Snapshot ($paragraph.Previous(1))
     next = Paragraph-Snapshot ($paragraph.Next(1))
     outline = $headings
-    preceding = Read-Before $doc $paragraph.Range.Start $range.Start
-  }
+    preceding = Read-Before $doc $paragraph.Range.Start $prefixEnd
+  })
 }
 
 function Add-Placeholder($doc, $range, $request) {
   $range.Collapse(0)
+  if ($range.Start -ne $request.point) { $range.SetRange($request.point, $request.point) }
   $made = [Collections.Generic.List[object]]::new()
   try {
     foreach ($step in $request.steps) {

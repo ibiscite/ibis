@@ -164,7 +164,7 @@ impl PreparedCitation {
             .ok()
             .flatten()
             .map(str::to_owned)
-            .or_else(|| record.csl.get("title")?.as_str().map(ibis_core::model::strip_markup))?;
+            .or_else(|| record.summary().title)?;
         Some(if value.chars().count() > 120 {
             format!("{}…", value.chars().take(119).collect::<String>())
         } else {

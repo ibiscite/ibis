@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI.Text;
 
@@ -34,7 +35,7 @@ public sealed partial class PickerWindow
 
     private void TogglePeek()
     {
-        if (shownState?.Screen.PeekTarget is null)
+        if (shownState?.Screen.PeekTarget is not { IsReference: true })
             return;
         peekOverride = !(peekOverride ?? previewPanel);
         UpdatePeek();
@@ -67,7 +68,7 @@ public sealed partial class PickerWindow
             HidePeek();
             return;
         }
-        if (state.Screen.PeekTarget is not { } row)
+        if (state.Screen.PeekTarget is not { IsReference: true } row)
         {
             HidePeek();
             return;
@@ -88,7 +89,8 @@ public sealed partial class PickerWindow
             if (!ReferenceEquals(client, origin) || !CurrentPeek(request))
                 return;
             var rendered = await client.PickerPeekAsync(request, closing.Token);
-            if (CurrentPeek(request) && !rendered.Pending)
+            // The sentence is ready even while the formatted entry is pending.
+            if (CurrentPeek(request) && (!rendered.Pending || rendered.Sentence is not null))
             {
                 peekDetails = rendered;
                 ShowPeek(row, rendered);
@@ -297,11 +299,24 @@ public sealed partial class PickerWindow
     private Border PeekPanel(PickerRow row, PickerPeek? rendered)
     {
         var stack = new StackPanel { Spacing = DesignTokens.GapRelated };
-        if (rendered?.Entry is null)
+        // A citation style can shorten the title or omit it altogether.
+        AddText(row.Title, "BodyStrongTextBlockStyle").TextWrapping = TextWrapping.Wrap;
+        var sentence = rendered?.Sentence ?? row.Sentence;
+        if (sentence is not null)
+        {
+            AddText(sentence.Place, "SecondaryCaptionTextBlockStyle");
+            var words = AddText("", "BodyTextBlockStyle");
+            words.TextWrapping = TextWrapping.Wrap;
+            words.IsTextSelectionEnabled = true;
+            ShowFoundWords(words, sentence.Words);
+        }
+        else if (rendered?.Entry is null)
             AddPeekMetadata(stack, row);
         if (rendered is not null)
         {
             AddText(rendered.Heading, "CaptionTextBlockStyle");
+            if (sentence is null && peekDocument?.Anchor.Hit?.Sentence is { } words)
+                AddSentence(words);
             foreach (var part in new[] { rendered.Citation, rendered.Entry })
             {
                 if (part is not null)
@@ -346,9 +361,9 @@ public sealed partial class PickerWindow
             var caption = new TextBlock { Text = peekPage?.Short ?? " ", FlowDirection = FlowDirection.LeftToRight };
             ToolTipService.SetToolTip(caption, peekPage?.Indicator);
             stack.Children.Add(caption);
-            if (anchor?.Quote is { Length: > 0 } quote)
+            if (sentence is null && anchor?.Quote is { Length: > 0 } quote)
                 AddText(quote, "CaptionTextBlockStyle");
-            if (peekDocument?.Passage is { } passage)
+            if (sentence is null && peekDocument?.Passage is { } passage)
                 AddText(passage, "CaptionTextBlockStyle");
         }
         var actions = new Grid { ColumnSpacing = DesignTokens.GapRelated, RowSpacing = DesignTokens.GapRelated };
@@ -369,7 +384,7 @@ public sealed partial class PickerWindow
         {
             AddAction("preview-cite-page", "cite", 1, 0);
             AddAction("preview-open-in", "open", 0, 1);
-            if (peekDocument?.Zotero == true)
+            if (peekDocument is { Zotero: true })
                 AddAction("preview-open-zotero", "zotero", 1, 1);
 
             void AddAction(string label, string action, int column, int line)
@@ -424,6 +439,19 @@ public sealed partial class PickerWindow
         AutomationProperties.SetLiveSetting(panel, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         return panel;
 
+        void AddSentence(PreviewWireWords[] words)
+        {
+            var line = AddText("", "BodyTextBlockStyle");
+            line.IsTextSelectionEnabled = true;
+            foreach (var word in words)
+            {
+                var run = new Run { Text = word.Text };
+                if (word.Found)
+                    run.FontWeight = Microsoft.UI.Text.FontWeights.Bold;
+                line.Inlines.Add(run);
+            }
+        }
+
         TextBlock AddText(string text, string style)
         {
             var label = new TextBlock
@@ -443,12 +471,6 @@ public sealed partial class PickerWindow
         {
             Text = row.KindLabel,
             Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
-        });
-        stack.Children.Add(new TextBlock
-        {
-            Text = row.Title,
-            Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
-            TextWrapping = TextWrapping.WrapWholeWords,
         });
         if (row.Authors.Length > 0)
             stack.Children.Add(new TextBlock { Text = string.Join(", ", row.Authors), TextWrapping = TextWrapping.WrapWholeWords });

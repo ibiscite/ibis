@@ -89,10 +89,10 @@ final class EngineClientTests: XCTestCase {
             *'"preview/place"'*|*'"preview/close"'*)
               result='{"kind":"empty"}' ;;
             *'"preview/page"'*'"page":8'*|*'"page":8'*'"preview/page"'*)
-              result='{"kind":"page","value":{"page":8,"width":612000,"height":792000,"rotation":0,"label":"xv","short":"xv","indicator":"Page xv of 9","description":"Page xv"}}' ;;
+              result='{"kind":"page","value":{"page":8,"width":612000,"height":792000,"rotation":0,"label":"xv","cite_label":"Add to Citation","short":"xv","indicator":"Page xv of 9","description":"Page xv"}}' ;;
             *'"preview/page"'*)
               [ -e remembered ] || exit 5
-              result='{"kind":"page","value":{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","short":"xiv","indicator":"Page xiv of 9","description":"Page xiv"}}' ;;
+              result='{"kind":"page","value":{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","cite_label":"Add to Citation","short":"xiv","indicator":"Page xiv of 9","description":"Page xiv"}}' ;;
             *'"preview/highlights"'*)
               result='{"kind":"highlights","value":{"highlights":[]}}' ;;
             *'"preview/words"'*|*'"preview/outline"'*)
@@ -138,7 +138,7 @@ final class EngineClientTests: XCTestCase {
                 *'"doc":2'*) result='{"kind":"link","value":{"cancel_label":"Cancel","confirm_enabled":true,"confirm_label":"Link","count_label":"","create_enabled":true,"create_label":"Create","create_selected":true,"doc":2,"empty":"","query":"","rows":[],"search_label":"Find","title":"Link","turn":1}}' ;;
                 *'"text":"xiv"'*)
                   touch remembered
-                  result='{"kind":"effect","relabeled":[{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","short":"xiv","indicator":"Page xiv of 9","description":"Page xiv"}],"value":{"kind":"added"}}' ;;
+                  result='{"kind":"effect","relabeled":[{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","cite_label":"Add to Citation","short":"xiv","indicator":"Page xiv of 9","description":"Page xiv"}],"value":{"kind":"added"}}' ;;
                 *'"text":"chap."'*) result='{"kind":"effect","relabeled":[],"value":{"kind":"page","problem":"Not a page number"}}' ;;
                 *) exit 6 ;;
               esac ;;
@@ -320,7 +320,8 @@ final class EngineClientTests: XCTestCase {
         try await eventually { reader.selection != nil }
         var incoming = reader.request
         let place = PdfRenderPreviewPlace(page: 7, y: 0)
-        let hit = PreviewWireHit(place: place, rects: [.init(bottom: 20, left: 1, right: 20, top: 1)], snippet: "ebb")
+        let hit = PreviewWireHit(place: place, rects: [.init(bottom: 20, left: 1, right: 20, top: 1)],
+                                 sentence: nil, snippet: "ebb")
         incoming.handoff = PreviewWireAnchor(hit: hit, place: place, quote: nil, revision: "spring")
         reader.applyOpen(incoming, find: nil, reopening: true)
         XCTAssertNil(reader.selection)
@@ -507,6 +508,8 @@ final class EngineClientTests: XCTestCase {
         reader.pages = "xiv"
         reader.cite()
         try await eventually(observed: reader.status) { added == 1 && reader.pageInfo[7]?.label == "xiv" }
+        XCTAssertNil(reader.status)
+        XCTAssertEqual(reader.citeLabel, "Add to Citation")
         XCTAssertEqual(reader.pageInfo[7]?.short, "xiv")
         XCTAssertEqual(reader.pages, "xiv")
         // Typed text goes away with its page.
@@ -849,7 +852,7 @@ final class EngineClientTests: XCTestCase {
         let calls = fixture.root.appendingPathComponent("calls")
         try await writeSettingsReplies([
             "initial": [:],
-            "saved": ["preferences": ["appearance": "dark", "density": "comfortable", "text_size": "larger", "paste": false]],
+            "saved": ["preferences": ["appearance": "dark", "density": "large", "text_size": "larger", "paste": false]],
         ], in: fixture)
         try (relayFixture + #"""
         while read_request; do

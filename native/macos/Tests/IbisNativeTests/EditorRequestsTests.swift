@@ -7,6 +7,36 @@ final class EditorRequestsTests: XCTestCase {
     @MainActor
     func testEditorSubscriptionAndDeliveryUseTheRequestedFormat() async throws {
         let fixture = try Fixture()
+        let (body, response) = try await withEditorRequest(fixture, query: "format=biblatex&command=textcite") { engine, id, _ in
+            let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+            let picker = try await engine.openWhenRead(PickerOpenRequest(app: nil, appRun: nil, editor: id, file: nil,
+                                                               historyDocument: nil, identity: nil, language: .enUS, presentation: nil, reload: nil,
+                                                               resume: false, rowsFirst: nil, site: nil, summoned: true))
+            XCTAssertEqual(picker.state.screen.deliveryPlan.action, .sendToEditor)
+            XCTAssertEqual(picker.state.screen.deliveryPlan.title, "Send to Editor")
+            let state = try await engine.act(.type(query: "lanterns"))
+            let preview = try XCTUnwrap(state.screen.preview)
+            let delivery = PickerDeliverRequest(contentHash: preview.contentHash, delivery: token,
+                                                intent: .return(shown: .sendToEditor, shownReason: nil),
+                                                refusal: nil, ticket: preview.ticket)
+            let receipt = try await engine.deliver(delivery) { grant in
+                XCTAssertEqual(grant.editor?.copy, false)
+                XCTAssertEqual(grant.plan.action, .sendToEditor)
+                return 1
+            }
+            XCTAssertNil(receipt)
+        }
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(String(decoding: body, as: UTF8.self), #"\textcite{vale2024lanterns}"#)
+    }
+}
+
+extension XCTestCase {
+    @MainActor
+    func withEditorRequest(_ fixture: Fixture, query: String,
+                           beforeGrant: @escaping @Sendable () -> Void = {},
+                           onEnd: @escaping (String) -> Void = { _ in },
+                           perform: (EngineClient, String, () -> Void) async throws -> Void) async throws -> (Data, URLResponse) {
         let port = try localPort()
         try FileManager.default.createDirectory(at: fixture.settings.deletingLastPathComponent(),
                                                  withIntermediateDirectories: true)
@@ -18,13 +48,13 @@ final class EditorRequestsTests: XCTestCase {
         ]
         try JSONSerialization.data(withJSONObject: settings).write(to: fixture.settings)
         try fixture.identifyDaemon()
-        let engine = fixture.client()
+        let engine = EngineClient(binary: fixture.binary, configuration: fixture.configuration, beforeGrant: beforeGrant)
         let waiting = engine.separateConnection()
         _ = try await waiting.desktopChanges()
         let status = try await engine.readSettings()
         let address = try XCTUnwrap(status.editorEndpoint.address)
         var url = try XCTUnwrap(URLComponents(string: address))
-        url.query = "format=biblatex&command=textcite"
+        url.query = query
 
         let opened = expectation(description: "the editor's request reaches the Mac client")
         let ended = expectation(description: "the Mac client learns the request ended")
@@ -35,6 +65,7 @@ final class EditorRequestsTests: XCTestCase {
             return true
         }, ended: { id in
             XCTAssertEqual(id, request)
+            onEnd(id)
             ended.fulfill()
         })
         listener.start()
@@ -50,26 +81,12 @@ final class EditorRequestsTests: XCTestCase {
         await fulfillment(of: [opened], timeout: 6)
 
         let id = try XCTUnwrap(request)
-        let picker = try await engine.openWhenRead(PickerOpenRequest(app: nil, appRun: nil, editor: id, file: nil,
-                                                           historyDocument: nil, identity: nil, language: .enUS, presentation: nil, reload: nil,
-                                                           resume: false, rowsFirst: nil, site: nil, summoned: true))
-        XCTAssertEqual(picker.state.screen.deliveryPlan.action, .sendToEditor)
-        XCTAssertEqual(picker.state.screen.deliveryPlan.title, "Send to Editor")
-        let state = try await engine.act(.type(query: "lanterns"))
-        let preview = try XCTUnwrap(state.screen.preview)
-        let delivery = PickerDeliverRequest(contentHash: preview.contentHash, delivery: token,
-                                            intent: .return(shown: .sendToEditor, shownReason: nil),
-                                            refusal: nil, ticket: preview.ticket)
-        let receipt = try await engine.deliver(delivery) { grant in
-            XCTAssertEqual(grant.editor?.copy, false)
-            XCTAssertEqual(grant.plan.action, .sendToEditor)
-            return 1
+        try await perform(engine, id) {
+            editor.cancel()
+            session.invalidateAndCancel()
         }
-        XCTAssertNil(receipt)
-        let (body, response) = try await editor.value
-        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
-        XCTAssertEqual(String(decoding: body, as: UTF8.self), #"\textcite{vale2024lanterns}"#)
         await fulfillment(of: [ended], timeout: 6)
+        return try await editor.value
     }
 
     private func localPort() throws -> UInt16 {

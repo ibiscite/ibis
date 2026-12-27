@@ -20,6 +20,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use unicode_normalization::UnicodeNormalization;
 
 mod upload;
@@ -48,6 +49,8 @@ pub(crate) struct PackReview {
     pub preview: Vec<String>,
     pub upload: UploadPlan,
     pub titles: Vec<String>,
+    pub document: Option<PackedDocument>,
+    pub previous: Option<Arc<PackedDocument>>,
     pub omitted: Vec<(&'static str, String)>,
     pub ris_dates_shortened: Vec<String>,
     pub withheld: Vec<(LossField, String)>,
@@ -57,6 +60,107 @@ pub(crate) struct PackReview {
     pub attachments: usize,
     pub text: Option<String>,
     pub html: Option<String>,
+}
+
+/// A desktop pack can wait for approval after the scan has finished.
+/// Keep only the identities of its inputs. Never rebuild it under an old approval.
+pub(crate) struct PackedDocument {
+    pub path: PathBuf,
+    pub fingerprint: Fingerprint,
+    records: Vec<(ItemRef, Fingerprint)>,
+    unresolved: Vec<String>,
+    files: Option<Vec<Attachments<Arc<ReviewedFile>>>>,
+}
+
+/// Record the bytes as they go into the staged pack. A later copy for an
+/// upload, or for another format, must carry those very bytes.
+#[derive(PartialEq, Eq)]
+struct ReviewedFile {
+    stamp: PdfStamp,
+    digest: OnceLock<[u8; 32]>,
+}
+
+fn review_files(
+    found: &mut [Attachments<PackPdf>],
+    previous: Option<&PackedDocument>,
+) -> Vec<Attachments<Arc<ReviewedFile>>> {
+    let mut prior = previous
+        .and_then(|doc| doc.files.as_ref())
+        .into_iter()
+        .flatten()
+        .flat_map(|row| &row.files);
+    found
+        .iter_mut()
+        .map(|row| Attachments {
+            expected: row.expected,
+            files: row
+                .files
+                .iter_mut()
+                .map(|file| {
+                    let version = prior
+                        .next()
+                        .filter(|old| old.stamp == file.stamp)
+                        .cloned()
+                        .unwrap_or_else(|| {
+                            Arc::new(ReviewedFile {
+                                stamp: file.stamp,
+                                digest: OnceLock::new(),
+                            })
+                        });
+                    file.reviewed = Some(version.clone());
+                    version
+                })
+                .collect(),
+            missing: row.missing.clone(),
+        })
+        .collect()
+}
+
+impl PackedDocument {
+    pub(crate) fn includes_files(&self) -> bool {
+        self.files.is_some()
+    }
+
+    fn agrees(&self, previous: &Self) -> bool {
+        self.fingerprint == previous.fingerprint
+            && self.records == previous.records
+            && self.unresolved == previous.unresolved
+            && !matches!((&self.files, &previous.files), (Some(now), Some(then)) if now != then)
+    }
+
+    /// Compare in citation order, including newly resolved and newly ambiguous keys.
+    pub(crate) fn matches(&self, engine: &Engine, cancel: &Cancellation) -> Result<bool, EngineError> {
+        let mut unresolved = Vec::new();
+        let scanned = engine.pack_manuscript(&self.path, cancel, Some(&mut unresolved))?;
+        if unresolved != self.unresolved {
+            return Ok(false);
+        }
+        let found = scanned.found();
+        if scanned.fingerprint.as_ref() != Some(&self.fingerprint) || found.len() != self.records.len() {
+            return Ok(false);
+        }
+        let snapshot = scanned.state.index.snapshot();
+        let mut picks = Vec::new();
+        for (i, (current, (id, version))) in found.iter().zip(&self.records).enumerate() {
+            let Some(row) = snapshot.get(id) else { return Ok(false) };
+            if &current.item != id || row.fingerprints.full != *version {
+                return Ok(false);
+            }
+            if self.files.is_some() {
+                picks.push((i, row.clone()));
+            }
+        }
+        if let Some(files) = &self.files {
+            let mut now = engine.pdfs(&scanned.state, &picks, true, cancel)?;
+            if review_files(&mut now, Some(self)) != *files {
+                return Ok(false);
+            }
+            for file in now.iter().flat_map(|row| &row.files) {
+                copy_pdf(file, &mut std::io::sink(), cancel)?;
+            }
+        }
+        Ok(true)
+    }
 }
 
 /// The most bytes one pack holds, well within what any zip reader opens
@@ -153,6 +257,7 @@ pub(crate) enum Reach {
 pub(super) struct PackPdf {
     pub(super) path: PathBuf,
     stamp: PdfStamp,
+    reviewed: Option<Arc<ReviewedFile>>,
     /// The file's own extension, cleaned.
     extension: String,
     /// The library calls it a PDF, so it must open as one.
@@ -161,7 +266,7 @@ pub(super) struct PackPdf {
 
 /// One work's attachments, first located, then opened. Omitted names stay
 /// in the local review. Neither the pack nor a command response contains them.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq, Eq)]
 struct Attachments<T> {
     expected: usize,
     files: Vec<T>,
@@ -344,6 +449,15 @@ impl Engine {
                     ErrorReason::DocumentCitations,
                 ));
             }
+            if let Some(review) = review.as_deref_mut() {
+                review.document = Some(PackedDocument {
+                    path: document.clone(),
+                    fingerprint: scanned.fingerprint.clone().ok_or(ErrorCode::BadInput)?,
+                    records: Vec::new(),
+                    unresolved: review.unresolved.clone(),
+                    files: None,
+                });
+            }
             let (keys, selectors): (_, Vec<_>) = found
                 .into_iter()
                 .map(|found| (found.current.clone(), ItemSelector::Id(found.item.clone())))
@@ -499,11 +613,27 @@ impl Engine {
                 Err(_) => not_in_ris.push(at),
             }
         }
-        let found = if request.pdfs {
+        let mut found = if request.pdfs {
             self.pdfs(&state, &picks, true, cancel)?
         } else {
             Vec::new()
         };
+        if let Some(review) = review.as_deref_mut()
+            && let Some(document) = &mut review.document
+        {
+            document.records = picks
+                .iter()
+                .map(|(_, row)| (row.object.id().clone(), row.fingerprints.full.clone()))
+                .collect();
+            let previous = review.previous.as_deref().filter(|old| old.path == document.path);
+            document.files = request.pdfs.then(|| review_files(&mut found, previous));
+            if previous.is_some_and(|old| !document.agrees(old)) {
+                return Err(EngineError::because(
+                    ErrorCode::BadInput,
+                    ErrorReason::DocumentCitations,
+                ));
+            }
+        }
         let mut without_pdf = Vec::new();
         let mut files_left_out = Vec::new();
         let mut omitted_names = BTreeMap::new();
@@ -737,6 +867,7 @@ impl Engine {
                     pdfs.push(PackPdf {
                         path,
                         stamp: file.stamp(),
+                        reviewed: None,
                         extension,
                         pdf,
                     });
@@ -1562,7 +1693,42 @@ fn copy_pdf(planned: &PackPdf, out: &mut impl Write, cancel: &Cancellation) -> R
     if pdf.stamp() != planned.stamp {
         return Err(changed());
     }
-    pdf.copy_to(out).map_err(|_| changed())?;
+    let Some(reviewed) = &planned.reviewed else {
+        pdf.copy_to(out).map_err(|_| changed())?;
+        return Ok(());
+    };
+    use sha2::{Digest, Sha256};
+    struct Copy<'a, W> {
+        out: &'a mut W,
+        hash: Sha256,
+        cancel: &'a Cancellation,
+    }
+    impl<W: Write> Write for Copy<'_, W> {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            if self.cancel.is_cancelled() {
+                return Err(std::io::Error::other("cancelled"));
+            }
+            let n = self.out.write(bytes)?;
+            self.hash.update(&bytes[..n]);
+            Ok(n)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            self.out.flush()
+        }
+    }
+    let mut copy = Copy {
+        out,
+        hash: Sha256::new(),
+        cancel,
+    };
+    pdf.copy_to(&mut copy).map_err(|_| changed())?;
+    let actual: [u8; 32] = copy.hash.finalize().into();
+    if reviewed.digest.get_or_init(|| actual) != &actual {
+        return Err(EngineError::because(
+            ErrorCode::BadInput,
+            ErrorReason::DocumentCitations,
+        ));
+    }
     Ok(())
 }
 

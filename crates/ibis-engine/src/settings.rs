@@ -323,10 +323,13 @@ impl EditorEndpoint {
     }
 }
 
-// Rows show the Mac default for the menu bar. Other systems use a colour icon.
+// Other systems use a colour menu icon. Windows opts into a written item type.
 macro_rules! preference_default {
     (monochrome_menu_bar: bool($on:literal)) => {
         cfg!(target_os = "macos") && $on
+    };
+    (show_item_type: bool($on:literal)) => {
+        !cfg!(target_os = "windows") && $on
     };
     ($field:ident: bool($on:literal)) => {
         $on
@@ -710,6 +713,7 @@ impl Portable {
             text_size: self.text_size(),
             picker_size: self.picker_size(),
             commands_in_search: self.commands_in_search(),
+            always_add_page: self.always_add_page(),
             remember_search: self.remember_search(),
             citation_locale: self.citation_locale.clone(),
             plain_references: self.bibliography_format() == BibliographyFormat::PlainText,
@@ -722,6 +726,7 @@ impl Portable {
                 citekey: self.row_citekey(),
                 doi: self.row_doi(),
                 tags: self.row_tags(),
+                size: self.density(),
             },
         }
     }
@@ -1257,6 +1262,10 @@ fn write_settings_checked(
             return Err(problem);
         }
     }
+    // Finish an earlier failed clear before making that history available again.
+    if !before.settings.portable.recent_citations() && settings.portable.recent_citations() {
+        crate::recents::clear_locked(path, true, false)?;
+    }
     let temporary = path.with_extension("json.tmp");
     let backup = backup_path(path);
     for candidate in [path, temporary.as_path(), backup.as_path()] {
@@ -1465,6 +1474,10 @@ fn transaction_with_backup<T, E: From<SettingsError>>(
     validate_settings(&changed).map_err(E::from)?;
     if changed != current || loaded.followed {
         write_settings_checked(path, &changed, false, &before, keep_backup).map_err(E::from)?;
+    }
+    drop(_writer);
+    if current.portable.recent_citations() && !changed.portable.recent_citations() {
+        crate::recents::clear_disabled(path).map_err(SettingsError::from)?;
     }
     Ok((changed, result))
 }
@@ -1787,12 +1800,12 @@ mod tests {
             assert!(!saved.contains(field), "{field} is written only once chosen");
         }
         let settings = parse(
-            r#"{"schema_version": 2, "output": "chicago-author-date", "density": "compact", "text_size": "smaller", "row_year": false, "paste": false, "shortcut":"Control+Command+R", "update_checks":false}"#,
+            r#"{"schema_version": 2, "output": "chicago-author-date", "density": "small", "text_size": "smaller", "row_year": false, "paste": false, "shortcut":"Control+Command+R", "update_checks":false}"#,
         )
         .unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(settings.portable.paste, Some(false));
         assert_eq!(settings.portable.output.as_deref(), Some("chicago-author-date"));
-        assert_eq!(settings.portable.density, Some(Density::Compact));
+        assert_eq!(settings.portable.density, Some(Density::Small));
         assert_eq!(settings.portable.text_size, Some(TextSize::Smaller));
         assert_eq!(settings.portable.row_year, Some(false));
         let directory = dir("preferences");
@@ -1927,12 +1940,12 @@ mod tests {
         let directory = dir("language");
         let path = directory.path().join("settings.json");
         let other_build =
-            serde_json::json!({"schema_version": 2, "output": "apa", "density": "compact", "interface_language": "de"});
+            serde_json::json!({"schema_version": 2, "output": "apa", "density": "small", "interface_language": "de"});
         fs::write(&path, other_build.to_string()).unwrap_or_else(|e| panic!("{e}"));
         let loaded = load(&path);
         assert!(loaded.problem.is_none(), "{:?}", loaded.problem);
         assert_eq!(loaded.settings.portable.output.as_deref(), Some("apa"));
-        assert_eq!(loaded.settings.portable.density, Some(Density::Compact));
+        assert_eq!(loaded.settings.portable.density, Some(Density::Small));
         update(&path, |s| s.portable.text_size = Some(TextSize::Larger)).unwrap_or_else(|e| panic!("{e}"));
         let written: Value =
             serde_json::from_str(&fs::read_to_string(&path).unwrap_or_default()).unwrap_or_else(|e| panic!("{e}"));

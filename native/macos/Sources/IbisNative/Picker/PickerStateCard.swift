@@ -24,7 +24,7 @@ struct PickerStateCard: View {
     var primaryControl: PickerControl?
     /// A card that owns the panel takes the footer's control size for its actions.
     var controlSize: ControlSize?
-    var surface: PickerSurface = .card()
+    var surface: PickerSurface = .card
     var dismiss: (() -> Void)?
 
     var body: some View {
@@ -33,7 +33,7 @@ struct PickerStateCard: View {
                 .measured("card.title \(title)")
                 .accessibilityAddTraits(.isHeader)
             if let line {
-                // Primary ink: secondary text on glass within glass falls below 4.5:1.
+                // Primary ink: keep state details legible over the system fill.
                 // Room for the whole text a lookup would send.
                 Text(line).macTextStyle(.subheadline).lineLimit(8)
                     .fixedSize(horizontal: false, vertical: true)
@@ -44,7 +44,7 @@ struct PickerStateCard: View {
                     if let primary {
                         primaryButton(primary)
                             .anchor(.recoveryAction(primary.title), if: ReviewState.requested != nil)
-                            .pickerKeyHint(primary.key, shown: showsKeys && primary.enabled)
+                            .pickerKeyHint(primary.key, shown: !prominent && showsKeys && primary.enabled)
                     }
                     if let link {
                         Button(link.title, action: link.perform)
@@ -61,7 +61,12 @@ struct PickerStateCard: View {
     }
 
     @ViewBuilder private func primaryButton(_ primary: Action) -> some View {
-        let button = Button(primary.title, action: primary.perform)
+        let button = Button(action: primary.perform) {
+            HStack {
+                Text(primary.title)
+                if prominent { PickerKeycap(glyph: "↩", selected: true) }
+            }
+        }
         if prominent {
             focusable(button.buttonStyle(.borderedProminent), primary)
         } else {
@@ -89,7 +94,7 @@ struct PickerCardLayout<Content: View>: View {
     let symbol: String
     let name: String
     var controlSize: ControlSize?
-    var surface: PickerSurface = .card()
+    var surface: PickerSurface = .card
     var dismiss: (() -> Void)?
     @ViewBuilder let content: Content
 
@@ -97,7 +102,7 @@ struct PickerCardLayout<Content: View>: View {
         PickerIconLine {
             PickerSymbol(name: symbol)
                 .macTextStyle(.headline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(supportingInk)
                 .measured("card.icon \(name)")
         } content: {
             VStack(alignment: .leading, spacing: scale.tightSpacing) { content }
@@ -114,10 +119,10 @@ struct PickerCardLayout<Content: View>: View {
 }
 
 extension View {
-    /// The one picker card: glass at the rows' corner, for state cards, the
+    /// The one picker card: system fill at the rows' corner, for state cards, the
     /// citation shelf and the addition card. It sits on the rows' edge.
-    func pickerCard(interactive: Bool = false) -> some View {
-        modifier(PickerCard(interactive: interactive))
+    func pickerCard() -> some View {
+        modifier(PickerCard())
     }
 
     /// Puts content on the picker's columns. Its surface sits the row inset in from the
@@ -132,7 +137,7 @@ extension View {
 enum PickerSurface {
     case bare
     case fill(Color)
-    case card(interactive: Bool = false)
+    case card
 }
 
 private struct PickerSurfaceInset: ViewModifier {
@@ -146,7 +151,7 @@ private struct PickerSurfaceInset: ViewModifier {
             switch surface {
             case .bare: padded
             case let .fill(color): padded.background(color, in: scale.cardShape)
-            case let .card(interactive): padded.pickerCard(interactive: interactive)
+            case .card: padded.pickerCard()
             }
         }
         .anchor(.measure(name ?? ""), if: name != nil && ReviewState.requested != nil)
@@ -155,7 +160,6 @@ private struct PickerSurfaceInset: ViewModifier {
 }
 
 private struct PickerCard: ViewModifier {
-    let interactive: Bool
     @Environment(\.pickerLayout) private var scale
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
@@ -165,7 +169,7 @@ private struct PickerCard: ViewModifier {
             content.background(Color(nsColor: .controlBackgroundColor), in: scale.cardShape)
                 .overlay { scale.cardShape.strokeBorder(Color(nsColor: .separatorColor)) }
         } else {
-            content.glassEffect(.regular.interactive(interactive), in: scale.cardShape)
+            content.background(.fill.tertiary, in: scale.cardShape)
         }
     }
 }

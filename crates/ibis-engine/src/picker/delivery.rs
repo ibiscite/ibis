@@ -91,6 +91,8 @@ pub(super) fn target_label(
     name.filter(|name| !name.trim().is_empty() && !name.chars().any(char::is_control))
         .map(str::to_owned)
         .or_else(|| app.map(|app| lookup(app).map_or_else(|| app.normalized(), |known| known.name.to_owned())))
+        // Word, as people call it.
+        .map(|name| name.strip_prefix("Microsoft ").map_or(name.clone(), str::to_owned))
         .or_else(|| {
             (system == System::Linux)
                 .then(|| crate::catalogue::say(language, "picker-native-linux-paste-destination", &[]))
@@ -235,12 +237,6 @@ pub(super) fn copy_title(language: Language, shares_references: bool) -> String 
     )
 }
 
-pub(super) fn label_word_field(plan: &mut DeliveryPlan, language: Language) {
-    let title = crate::catalogue::say(language, "picker-word-insert-editable", &[]);
-    plan.title = title.clone();
-    plan.short_title = title;
-}
-
 pub(super) fn label_correction(plan: &mut DeliveryPlan, language: Language) {
     let title = crate::catalogue::say(language, "word-pane-update-citation", &[]);
     plan.title = title.clone();
@@ -372,7 +368,8 @@ pub fn held_effect(field: bool, effect: DeliveryEffect) -> bool {
     match effect {
         DeliveryEffect::WordInserted {} => field,
         DeliveryEffect::PasteSent {} => !field,
-        DeliveryEffect::WriteFailed {}
+        DeliveryEffect::Stopped {}
+        | DeliveryEffect::WriteFailed {}
         | DeliveryEffect::Unknown {
             uncertainty: PasteUncertainty::WordField,
         } => true,
@@ -387,6 +384,23 @@ pub(super) enum Expected {
     Sent(DestinationSend, bool),
     Clipboard(DeliveryAction, Option<CopyReason>),
     Refused(DeliveryEffect),
+}
+
+pub(super) const CLIPBOARD_CHANGED: DeliveryEffect = DeliveryEffect::Copied {
+    reason: Some(CopyReason::ClipboardChanged),
+};
+
+pub(super) fn clipboard_changed(language: Language) -> DeliveryReceipt {
+    DeliveryReceipt {
+        effect: DeliveryEffect::WriteFailed {},
+        text: crate::catalogue::say(language, "picker-delivery-clipboard-changed", &[]),
+        show: true,
+        needs_attention: true,
+        say_outside: true,
+        counts_for_login: false,
+        copied_text: None,
+        fix: None,
+    }
 }
 
 impl Expected {
@@ -406,6 +420,7 @@ impl Expected {
         match *self {
             Self::Held(field) => held_effect(field, effect),
             Self::Sent(send, copied) => effect == DeliveryEffect::DestinationSent { send, copied },
+            Self::Refused(DeliveryEffect::WriteFailed {}) if effect == CLIPBOARD_CHANGED => true,
             Self::Refused(expected) => effect == expected,
             Self::Clipboard(action, _) => match effect {
                 DeliveryEffect::Copied { .. } => true,
@@ -433,6 +448,7 @@ pub(super) struct Delivered {
 pub(super) struct Granted {
     pub id: ibis_core::contract::picker::DeliveryId,
     pub promised_paste: bool,
+    pub left_out: Option<String>,
     pub expected: Expected,
     pub text: String,
     pub target_label: Option<String>,
@@ -453,6 +469,9 @@ impl Granted {
 
     pub fn finish(self, report: PickerDeliveryReceiptRequest, preferences: &settings::Portable) -> DeliveryReceipt {
         let effect = report.effect;
+        if effect == CLIPBOARD_CHANGED && matches!(self.expected, Expected::Refused(_)) {
+            return clipboard_changed(self.language);
+        }
         let facts = ReceiptFacts {
             effect,
             language: self.language,
@@ -466,7 +485,16 @@ impl Granted {
                     })
             }),
         };
-        receipt(crate::SYSTEM, facts, preferences, Some(self.text))
+        let mut receipt = receipt(crate::SYSTEM, facts, preferences, Some(self.text));
+        if matches!(effect, DeliveryEffect::Copied { .. } | DeliveryEffect::PasteSent {})
+            && let Some(line) = self.left_out
+        {
+            receipt.text.push(' ');
+            receipt.text.push_str(&line);
+            receipt.show = true;
+            receipt.needs_attention = true;
+        }
+        receipt
     }
 }
 
@@ -526,11 +554,12 @@ pub(super) fn receipt(
         }
         DeliveryEffect::DestinationSent { send, .. } => {
             counts_for_login = send == DestinationSend::Confirmed;
-            if counts_for_login {
-                String::new()
+            let key = if counts_for_login {
+                "picker-delivery-app-confirmed-generic"
             } else {
-                crate::catalogue::say(language, "picker-insert-unknown", &[])
-            }
+                "picker-insert-unknown"
+            };
+            crate::catalogue::say(language, key, &[])
         }
         DeliveryEffect::PasteSent {} => {
             counts_for_login = true;
@@ -736,7 +765,7 @@ pub(super) fn deliver(
     request: PickerDeliverRequest,
     context: Context<'_>,
     format_is_current: impl FnOnce(Option<&settings::Settings>) -> bool,
-    write: impl FnOnce(PickerDeliverResult) -> io::Result<DeliveryAck>,
+    mut write: impl FnMut(PickerDeliverResult) -> io::Result<DeliveryAck>,
 ) -> Result<Delivered, SessionError> {
     #[cfg(not(test))]
     let now = Instant::now;
@@ -896,11 +925,30 @@ pub(super) fn deliver(
                 .send(&request.delivery, context.draft.clone())
                 .map_err(|_| ErrorCode::SourceUnavailable)?;
         }
+        // Ask after the bridge has prepared the command, before it releases it.
+        let mut permission = None;
+        let mut authorize = || {
+            let answer = permission.get_or_insert_with(|| {
+                write(PickerDeliverResult {
+                    authorize_send: true,
+                    plan: plan.clone(),
+                    text: String::new(),
+                    html: None,
+                    rtf: None,
+                    give_back: false,
+                    reopen: false,
+                    destination_send: None,
+                    editor: None,
+                    word: None,
+                })
+            });
+            matches!(answer, Ok(DeliveryAck::Held))
+        };
         // Both bridges return None only while a guarded paste is still
         // possible. Even an unconfirmed claim consumes the insertion.
         let sent = send_until.and_then(|until| match route {
             Write::Lyx(id) => citation_keys(engine, &items)
-                .and_then(|keys| crate::lyx::cite(&keys, id, until))
+                .and_then(|keys| crate::lyx::cite(&keys, id, until, &mut authorize))
                 .map(Ok),
             Write::Writer => checked.citation().word_citation().and_then(|citation| {
                 let whole = crate::Deadline::Delivery.duration();
@@ -909,12 +957,17 @@ pub(super) fn deliver(
                     Some(corrected) => Some(corrected(citation.references.clone())?),
                     None => None,
                 };
-                crate::libreoffice::cite(&citation, corrected.as_ref(), pressed.unwrap_or(until), until).map(|end| {
-                    match end {
-                        DocumentEnd::Arrived => Ok(DestinationSend::Confirmed),
-                        DocumentEnd::Refused(reason) => Err(reason),
-                        DocumentEnd::Unknown => Ok(DestinationSend::Unconfirmed),
-                    }
+                crate::libreoffice::cite(
+                    &citation,
+                    corrected.as_ref(),
+                    pressed.unwrap_or(until),
+                    until,
+                    &mut authorize,
+                )
+                .map(|end| match end {
+                    DocumentEnd::Arrived => Ok(DestinationSend::Confirmed),
+                    DocumentEnd::Refused(reason) => Err(reason),
+                    DocumentEnd::Unknown => Ok(DestinationSend::Unconfirmed),
                 })
             }),
             Write::Word | Write::Pane { .. } | Write::Clipboard | Write::Editor => None,
@@ -923,6 +976,23 @@ pub(super) fn deliver(
             claims
                 .not_sent(&request.delivery)
                 .map_err(|_| ErrorCode::SourceUnavailable)?;
+        }
+        if let Some(answer) = permission
+            && !matches!(answer, Ok(DeliveryAck::Held))
+        {
+            drop(guard);
+            engine.citations().invalidate(SessionId::PICKER);
+            claims
+                .finish(&request.delivery, DeliveryEffect::Stopped {})
+                .map_err(|_| ErrorCode::SourceUnavailable)?;
+            if let Some(owed) = owed {
+                owed.failed();
+            }
+            return Ok(Delivered {
+                ack: answer,
+                items,
+                owed: None,
+            });
         }
         let destination_send = sent.transpose().map_err(SessionError::WriterRefused)?;
         // Plain text never goes in instead.
@@ -939,9 +1009,6 @@ pub(super) fn deliver(
         let give_back = plan.action == DeliveryAction::Paste
             && matches!(context.system, System::Macos | System::Windows)
             && saved.is_some_and(|settings| settings.portable.give_back_clipboard());
-        if word.is_some() {
-            label_word_field(&mut plan, context.language);
-        }
         let plain_bibliography = (bibliography.is_some()
             || checked.citation().request_form() == ibis_core::contract::CitationForm::BibliographyOnly)
             && saved.is_some_and(|saved| {
@@ -953,6 +1020,7 @@ pub(super) fn deliver(
             .filter(|_| plan.action == DeliveryAction::Paste && destination_send.is_none());
         let editor_copy = context.editor.as_ref().map(|editor| editor.copy);
         let grant = PickerDeliverResult {
+            authorize_send: false,
             text: content.text.to_owned(),
             html: content.html.filter(|_| !plain_bibliography).map(str::to_owned),
             rtf: content.rtf.filter(|_| !plain_bibliography).map(str::to_owned),
@@ -1009,9 +1077,9 @@ pub(super) fn deliver(
         // An editor accepts the text but does not acknowledge insertion.
         // For a direct send, the native write is only the optional copy.
         let immediate = match (&result, destination_send) {
-            (Ok(ack), Some(send)) => Some(DeliveryEffect::DestinationSent {
+            (ack, Some(send)) => Some(DeliveryEffect::DestinationSent {
                 send,
-                copied: *ack == DeliveryAck::Written,
+                copied: matches!(ack, Ok(DeliveryAck::Written)),
             }),
             (Ok(DeliveryAck::Declined), _) => Some(DeliveryEffect::WriteFailed {}),
             (Ok(DeliveryAck::Stopped), _) => Some(DeliveryEffect::Stopped {}),
@@ -1226,6 +1294,7 @@ mod tests {
                     send == DestinationSend::Confirmed
                 );
                 assert!(!grant.accepts(DeliveryEffect::PasteSent {}));
+                assert!(!grant.accepts(DeliveryEffect::Stopped {}));
             }
         }
         for field in [false, true] {
@@ -1239,6 +1308,7 @@ mod tests {
                 uncertainty: PasteUncertainty::PartialInput
             }));
             assert!(held.accepts(DeliveryEffect::WriteFailed {}));
+            assert!(held.accepts(DeliveryEffect::Stopped {}));
         }
     }
 
@@ -1295,7 +1365,6 @@ mod tests {
                     live,
                     "{system:?}: {intent:?}, fields {fields:?}, format {format}"
                 );
-                assert_eq!(grant.plan.title == "Insert Editable Citation", live);
                 if let Some(word) = grant.word {
                     assert_eq!(word.style, "apa");
                     assert_eq!(word.references.len(), 1);
@@ -1502,6 +1571,7 @@ mod tests {
                 ..Context::default()
             };
             let mut left = false;
+            let mut answer = Some(answer);
             let result = deliver(
                 &engine,
                 &settings_path,
@@ -1510,7 +1580,7 @@ mod tests {
                 |_| true,
                 |_| {
                     left = true;
-                    answer
+                    answer.take().unwrap()
                 },
             );
             if expire_on_claim {

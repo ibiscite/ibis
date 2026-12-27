@@ -269,6 +269,22 @@ fn page_widget(meta: &PageMeta, width: i32, scale: u32) -> Option<Page> {
     Some(page)
 }
 
+pub(super) fn sentence(words: &[ibis_core::contract::preview::PreviewWords]) -> gtk::Label {
+    let label = gtk::Label::builder().wrap(true).xalign(0.0).selectable(true).build();
+    let mut text = String::new();
+    for word in words {
+        if word.found {
+            text.push_str("<b>");
+        }
+        text.push_str(&glib::markup_escape_text(&word.text));
+        if word.found {
+            text.push_str("</b>");
+        }
+    }
+    label.set_markup(&text);
+    label
+}
+
 pub fn peek(
     slot: &gtk::Box,
     client: Client,
@@ -336,6 +352,9 @@ pub fn peek(
         };
         let page = opened.anchor.place.page;
         let anchor = opened.anchor;
+        if let Some(words) = anchor.hit.as_ref().and_then(|hit| hit.sentence.as_deref()) {
+            view.append(&sentence(words));
+        }
         for said in [&anchor.quote, &opened.passage].into_iter().flatten() {
             let label = gtk::Label::builder().label(said).wrap(true).xalign(0.0).build();
             view.append(&label);
@@ -859,6 +878,27 @@ pub fn open(
         page_dialog: glib::WeakRef::new(),
     });
     OPEN_READERS.with(|readers| readers.borrow_mut().push(Rc::downgrade(&reader)));
+    window.connect_is_active_notify(|window| {
+        if !window.is_active() {
+            return;
+        }
+        let Some(reader) = find_reader(|reader| reader.window.upgrade().as_ref() == Some(window)) else {
+            return;
+        };
+        let Some(doc) = reader.doc.get() else { return };
+        let page = reader.place.get().page;
+        glib::spawn_future_local(async move {
+            let current = || reader.open.get() && reader.doc.get() == Some(doc);
+            if let Ok(Reply::Page { value }) = reader
+                .client
+                .request_preview_page(&PreviewPageRequest { doc, page }, current)
+                .await
+                && current()
+            {
+                reader.cite.set_label(&value.cite_label);
+            }
+        });
+    });
     let weak = Rc::downgrade(&reader);
     thumbnails.connect_bind(move |_, object| {
         if let Some(reader) = weak.upgrade()
@@ -1853,6 +1893,7 @@ impl Reader {
     }
 
     fn add_page(self: &Rc<Self>, meta: PageMeta) {
+        self.cite.set_label(&meta.cite_label);
         let width = self.flow.borrow().width;
         let points_to_pixels = f64::from(width) / f64::from(meta.width);
         let device = f64::from(self.scroll.scale_factor());
@@ -2525,6 +2566,7 @@ impl Reader {
                 self.pages.splice(value.page - 1, 1, &[&short_label(&value)]);
             }
             if self.place.get().page == value.page {
+                self.cite.set_label(&value.cite_label);
                 self.indicator.set_label(&value.indicator);
                 self.indicator.set_tooltip_text(Some(&value.description));
             }
@@ -2834,6 +2876,7 @@ mod tests {
             place: PreviewPlace { page, y },
             rects: vec![rect(y)],
             snippet: String::new(),
+            sentence: None,
         };
         let hits = [hit(1, 4), hit(2, 7), hit(2, 12)];
         let selection = Selection {

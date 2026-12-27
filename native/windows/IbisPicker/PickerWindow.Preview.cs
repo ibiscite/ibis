@@ -157,6 +157,11 @@ public sealed partial class PickerWindow
             if (!ReferenceEquals(connected, origin) || !AppWindow.IsVisible)
                 return;
             ApplyReply(await connected.PickerFormatAsync(new(), closing.Token), source, input);
+            if (AppWindow.IsVisible)
+            {
+                Activate();
+                Search.Focus(FocusState.Programmatic);
+            }
         });
     }
 

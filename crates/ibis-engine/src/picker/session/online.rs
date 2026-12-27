@@ -360,7 +360,10 @@ impl Online {
         } else {
             Some(catalogue::say(language, "picker-online-not-held", &[]))
         };
+        found.near = false;
         found.sections = vec![PickerSection {
+            word: None,
+            more: None,
             heading: false,
             kind: PickerSectionKind::Best,
             title,
@@ -411,7 +414,10 @@ impl Online {
             proposed: None,
             unresolved: false,
         }];
+        found.near = false;
         found.sections = vec![PickerSection {
+            word: None,
+            more: None,
             heading: true,
             kind: PickerSectionKind::Best,
             title: Some(catalogue::say(language, "picker-online-choose", &[])),
@@ -604,6 +610,11 @@ impl PickerSession {
         offered
     }
 
+    fn ask_for_lookup(&mut self, engine: &Engine) -> Result<(), EngineError> {
+        self.online.confirmation = Some(self.online_inputs(engine).lookup.ok_or_else(crate::online::input)?);
+        Ok(())
+    }
+
     /// `pressed` is what the pressed screen said a lookup sends.
     pub(super) fn run_online(
         &mut self,
@@ -632,13 +643,12 @@ impl PickerSession {
                 || !engine.online_actions_enabled()
                     && crate::online::legal::parse(self.reference_query().trim()).is_none())
         {
-            self.online.confirmation = Some(self.online_inputs(engine).lookup.ok_or_else(crate::online::input)?);
-            return Ok(());
+            return self.ask_for_lookup(engine);
         }
         if command == PickerActionId::LookupOnline
             && !confirmed
             && let Some(text) = self.online_inputs(engine).lookup
-            && crate::online::shows_first(&text)
+            && (self.online.waits() || crate::online::shows_first(&text))
         {
             // The text can change right before a press, so the press sends only what stood on its screen.
             let sends = crate::online::sent(&text);
@@ -650,6 +660,10 @@ impl PickerSession {
             }
             self.online.asked = sends;
         }
+        self.execute_online(engine, command)
+    }
+
+    fn execute_online(&mut self, engine: &Engine, command: PickerActionId) -> Result<(), EngineError> {
         self.online.confirmation = None;
         self.online.waiting = None;
         self.online.follow_up = None;
@@ -830,20 +844,40 @@ impl PickerSession {
         self.search(engine)
     }
 
-    pub(super) fn lookup_text(&mut self, engine: &Engine, text: String) -> Result<(), EngineError> {
+    pub(super) fn lookup_text(
+        &mut self,
+        engine: &Engine,
+        text: String,
+        pressed: bool,
+        disclosed: Option<&str>,
+    ) -> Result<(), EngineError> {
         if self.practice || !accepts_query(&text) || !crate::online::accepts_text(&text) {
             return Err(crate::online::input());
         }
         // Only the very text that went out may go again unseen.
-        let asked = self.online.asked.take().filter(|_| self.query == text);
+        let asked = self.online.asked.take().filter(|_| pressed && self.query == text);
         self.online.reset();
         self.online.asked = asked;
         self.leave_palette();
         self.query = text;
         self.search(engine)?;
-        // Asked again with the line for this very text on screen, it goes.
+        // Structured entries and legal citations are read here, even with online actions off.
         let sends = crate::online::sent(&self.query);
-        self.run_online(engine, PickerActionId::LookupOnline, sends.as_deref())
+        if sends.is_none()
+            && (crate::online::lookup_input::pasted_format(self.query.trim_start_matches('\u{feff}').trim()).is_some()
+                || crate::online::legal::parse(self.query.trim()).is_some())
+        {
+            return self.execute_online(engine, PickerActionId::LookupOnline);
+        }
+        // An outside request is never a press, even for the same identifier twice.
+        if !pressed {
+            if !engine.online_actions_enabled() {
+                return self.ask_for_lookup(engine);
+            }
+            self.online.waiting = sends;
+            return Ok(());
+        }
+        self.run_online(engine, PickerActionId::LookupOnline, disclosed)
     }
 
     /// Whether the card for no matches stands, with what the lookup sends and its button.
@@ -971,6 +1005,7 @@ impl PickerSession {
                 };
                 let result = engine.call::<methods::Lookup>(request, cancel)?;
                 self.online.pdf_lookup = None;
+                self.palette_highlight = None;
                 let result = result.data;
                 if let Some(found) = result.found {
                     self.take_lookup(engine, identifier, found, cancel)?;

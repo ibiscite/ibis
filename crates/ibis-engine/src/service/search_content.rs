@@ -126,8 +126,8 @@ fn counts(pdfs: &Coverage, scope: SearchScope<'_>, access: TextAccess<'_>) -> Ve
 
 #[derive(Clone)]
 struct Revision {
-    settings: u64,
-    reader: bool,
+    // Only the file reader uses the PDF cache. Zotero supplies its own text and highlights.
+    file_settings: Option<u64>,
     allowed: Option<BTreeSet<LibraryId>>,
     outside: bool,
     publication: Weak<()>,
@@ -144,8 +144,7 @@ impl Revision {
     }
 
     fn matches(&self, other: &Self) -> bool {
-        self.settings == other.settings
-            && self.reader == other.reader
+        self.file_settings == other.file_settings
             && self.allowed == other.allowed
             && self.outside == other.outside
             && self.publication.ptr_eq(&other.publication)
@@ -204,9 +203,9 @@ impl Engine {
         if !files && state.zotero_search.is_none() {
             return (None, vec![]);
         }
+        let enabled = files && self.pdf.is_some();
         let revision = Revision {
-            settings: SETTINGS.load(Ordering::Acquire),
-            reader: self.pdf.is_some(),
+            file_settings: enabled.then(|| SETTINGS.load(Ordering::Acquire)),
             allowed: match access {
                 TextAccess::Local => None,
                 TextAccess::Agent(ids) => Some(ids.clone()),
@@ -250,7 +249,6 @@ impl Engine {
             });
             return (None, unread.into_iter().collect());
         }
-        let enabled = files && self.pdf.is_some();
         let mut pdfs = Coverage::new();
         for a in state.index.pdfs() {
             if let Some(parent) = &a.parent {
@@ -291,10 +289,7 @@ impl Engine {
             return (None, unread);
         }
         let state = state.clone();
-        let mut engine = self.clone();
-        if !enabled {
-            engine.pdf = None;
-        }
+        let engine = self.clone();
         if std::thread::Builder::new()
             .name("ibis-search-text".into())
             .spawn(move || {
@@ -384,11 +379,12 @@ impl Engine {
                 },
             );
         }
-        let Some(reader) = &self.pdf else { return content };
+        let (Some(reader), Some(settings)) = (&self.pdf, revision.file_settings) else {
+            return content;
+        };
         // Each local read already has a deadline. A slow file should not
         // strand every PDF that follows it.
         let cancel = cancel.clone();
-        let settings = revision.settings;
         let stop = Arc::new(move || cancel.is_cancelled() || SETTINGS.load(Ordering::Acquire) != settings);
         let mut last = Instant::now();
         let snapshot = state.index.snapshot();
@@ -669,6 +665,22 @@ mod tests {
             .dispatch(Method::Libraries, &open, &Cancellation::default())
             .unwrap();
         engine
+    }
+
+    #[test]
+    fn changing_a_file_library_keeps_zoteros_indexed_text_available() {
+        let home = crate::test_support::scratch().unwrap();
+        let engine = open_closed(home.path(), 0, Some("storage:missing.pdf"));
+        assert_eq!(agent_search(&engine, 1).hits.len(), 1);
+
+        pdf_search_changed(false);
+        let granted = BTreeSet::from([engine.libraries().unwrap().libraries[0].id.clone()]);
+        let request = serde_json::from_value(json!({"query":"brass lantern"})).unwrap();
+        let result = engine
+            .search_for_agent(&request, &granted, &Cancellation::default())
+            .unwrap();
+        assert_eq!(result.hits.len(), 1);
+        assert!(result.unread.is_empty());
     }
 
     #[test]

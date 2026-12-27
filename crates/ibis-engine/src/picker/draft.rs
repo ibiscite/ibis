@@ -14,7 +14,7 @@ use crate::service::verification::ConfirmedWork;
 use crate::settings::{LibrarySetting, writer_lock};
 use crate::{Engine, request};
 use ibis_core::contract::picker::{PickerDetails, PickerRow};
-use ibis_core::contract::{Fingerprint, ItemRef, PICKER_DRAFT_RETENTION_SECONDS, Snapshot};
+use ibis_core::contract::{Fingerprint, ItemRef, Language, PICKER_DRAFT_RETENTION_SECONDS, Snapshot};
 use ibis_os::atomic_file::AtomicFile;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -25,6 +25,18 @@ use std::time::{Duration, SystemTime};
 pub const KEPT_FOR: Duration = Duration::from_secs(PICKER_DRAFT_RETENTION_SECONDS);
 const MAX_BYTES: u64 = 256 * 1024;
 const VERSION: u32 = 3;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Origin {
+    pub read: bool,
+    pub repeat: Option<u64>,
+}
+
+impl Origin {
+    fn ordinary(&self) -> bool {
+        *self == Self::default()
+    }
+}
 
 /// One reference of a kept citation. A key in a file can move to another entry,
 /// so the work itself is kept beside its address.
@@ -37,6 +49,8 @@ pub struct KeptItem {
     /// Ibis read the page from a highlight and nobody typed one.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub page_proposed: bool,
+    #[serde(default, skip_serializing_if = "Origin::ordinary")]
+    pub(crate) origin: Origin,
 }
 
 impl KeptItem {
@@ -46,6 +60,7 @@ impl KeptItem {
             work: ConfirmedWork::shown(row),
             details: details.clone(),
             page_proposed,
+            origin: Origin::default(),
         }
     }
 
@@ -53,6 +68,16 @@ impl KeptItem {
     pub(crate) fn located(&self, snapshot: &Snapshot) -> Option<ItemRef> {
         let record = snapshot.get(&self.item)?.object.as_record()?;
         self.work.still(record).then(|| record.id.clone())
+    }
+
+    /// This work as the open library shows it today.
+    pub(super) fn row(&self, engine: &Engine, language: Language, details: super::RowDetails) -> Option<PickerRow> {
+        let snapshot = engine.snapshot().ok()?;
+        let item = request::ItemSelector::Id(self.located(&snapshot)?);
+        let found = engine.show(&request::ShowRequest { item }).ok()?;
+        // The library can have been read again since the snapshot.
+        found.object.as_record().filter(|record| self.work.still(record))?;
+        super::row(&found, language, details)
     }
 }
 
@@ -71,6 +96,13 @@ pub struct PickerDraft {
 impl PickerDraft {
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
+    }
+
+    pub(super) fn retain(&mut self, keep: impl Fn(&KeptItem) -> bool + Copy) {
+        self.items.retain(keep);
+        if let Some(waiting) = &mut self.waiting {
+            waiting.retain(keep);
+        }
     }
 
     /// Names this citation in the journal of deliveries, which holds no citation itself.
@@ -133,6 +165,23 @@ impl Drafts {
                 draft: draft.clone(),
             });
         }
+        self.write(drafts)
+    }
+
+    pub(crate) fn forget_repeats(&self, generation: u64) -> io::Result<()> {
+        if !self.is_file() {
+            return Ok(());
+        }
+        let _writer = writer_lock(&self.path).map_err(io::Error::other)?;
+        let mut drafts = self.read()?;
+        for saved in &mut drafts {
+            saved.draft.retain(|item| item.origin.repeat != Some(generation));
+        }
+        drafts.retain(|saved| !saved.draft.is_empty());
+        self.write(drafts)
+    }
+
+    fn write(&self, drafts: Vec<Saved>) -> io::Result<()> {
         if drafts.is_empty() {
             return self.remove();
         }
@@ -218,6 +267,7 @@ pub struct PickerResume {
     pub(super) not_taken: Option<ibis_core::contract::picker::PickerStatus>,
     pub(super) citation: PickerDraft,
     pub(super) query: String,
+    pub(super) read_query: bool,
     /// The next key replaces the search: nobody typed it in this opening.
     pub(super) query_offered: bool,
     pub(super) highlight: Option<ItemRef>,
@@ -235,6 +285,7 @@ impl PickerResume {
         Self {
             not_taken: self.not_taken.clone(),
             query: self.query.clone(),
+            read_query: self.read_query,
             typed: self.typed.clone(),
             ..Self::default()
         }
@@ -254,10 +305,16 @@ impl From<PickerDraft> for PickerResume {
 #[derive(Clone)]
 pub(super) struct Missing {
     place: usize,
-    kept: KeptItem,
+    pub(super) kept: KeptItem,
 }
 
 impl PickerSession {
+    pub(super) fn saved_draft(&self) -> PickerDraft {
+        let mut draft = self.draft();
+        draft.retain(|item| !item.origin.read || item.details == PickerDetails::default());
+        draft
+    }
+
     /// The citation as a draft to save, with what the open library doesn't have.
     pub fn draft(&self) -> PickerDraft {
         let mut items: Vec<_> = self.kept_added().collect();
@@ -277,37 +334,26 @@ impl PickerSession {
     /// read afresh, a merged one where it went. One the open library doesn't
     /// have, or has another work for, stays in the draft, and the picker says so.
     pub(super) fn restore_citation(&mut self, engine: &Engine, draft: PickerDraft) {
-        let (mut found, mut missing) = (Vec::<(ItemRef, PickerRow, PickerDetails, bool)>::new(), Vec::new());
-        let snapshot = engine.snapshot().ok();
-        for (place, kept) in draft.items.into_iter().enumerate() {
-            let row = snapshot
-                .as_ref()
-                .and_then(|snapshot| kept.located(snapshot))
-                .and_then(|item| {
-                    let item = request::ItemSelector::Id(item);
-                    engine.show(&request::ShowRequest { item }).ok()
-                })
-                // The library can have been read again since the snapshot.
-                .filter(|found| {
-                    let record = found.object.as_record();
-                    record.is_some_and(|record| kept.work.still(record))
-                })
-                .and_then(|item| super::row(&item, self.language(), self.choices().details));
-            let KeptItem { item, details, .. } = &kept;
-            match row {
+        let (mut found, mut missing) = (Vec::<(PickerRow, KeptItem)>::new(), Vec::new());
+        let generation = *self.opening.history_epoch;
+        let items = draft
+            .items
+            .into_iter()
+            .filter(|kept| kept.origin.repeat.is_none_or(|old| old == generation));
+        for (place, kept) in items.enumerate() {
+            match kept.row(engine, self.language(), self.choices().details) {
                 // Two that became one are cited once. One repeated on purpose stays.
                 Some(row)
-                    if found
-                        .iter()
-                        .any(|(was, found, with, _)| was != item && found.id == row.id && with == details) => {}
-                Some(row) => found.push((kept.item, row, kept.details, kept.page_proposed)),
+                    if found.iter().any(|(other, was)| {
+                        was.item != kept.item && other.id == row.id && was.details == kept.details
+                    }) => {}
+                Some(row) => found.push((row, kept)),
                 None => missing.push(Missing { place, kept }),
             }
         }
         let found = found
             .into_iter()
-            .map(|(_, row, details, proposed)| (row, details, proposed))
-            .collect();
+            .map(|(row, kept)| (row, kept.details, kept.page_proposed, kept.origin));
         let held = draft
             .held
             .filter(|id| crate::outputs::is_custom_style(id) || crate::outputs::find(id).is_some());

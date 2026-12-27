@@ -1,6 +1,7 @@
 //! The picker's message line, its buttons and what it asks to review.
 
 use super::*;
+use ibis_core::contract::picker::PickerProblemKind;
 
 impl Picker {
     pub(crate) fn review_addition(
@@ -142,6 +143,19 @@ impl Picker {
 
     /// A notice's fix, when it names a command this picker runs, and Dismiss when the engine allows it.
     pub(super) fn show_notice_controls(&self, notice: Option<&PickerNotice>) {
+        let icon = match notice {
+            Some(n) if matches!(n.kind, PickerNoticeKind::Tip) => Some("dialog-information-symbolic"),
+            Some(n)
+                if n.status
+                    .as_ref()
+                    .is_some_and(|s| s.cause == PickerProblemKind::LibraryWarnings) =>
+            {
+                Some("view-list-symbolic")
+            }
+            _ => None,
+        };
+        self.notice_icon.set_icon_name(icon);
+        self.notice_icon.set_visible(icon.is_some());
         let fix = notice
             .filter(|notice| notice.assistant_output.is_some() || notice.command.is_some())
             .map(|notice| {

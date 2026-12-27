@@ -664,7 +664,14 @@ mod picker {
             picker.act(PickerIntent::Dismiss);
             assert!(picker.open(false).0);
             // The highlights are read beside the picker.
-            while picker.search("brass crossing").is_empty() {
+            // Words of its PDF can find the paper sooner, so wait for the highlight itself.
+            let mut highlighted = || {
+                let query = "brass crossing".into();
+                let found = picker.act(PickerIntent::Type { query });
+                let mut reasons = found.screen.references().flat_map(|row| &row.match_reasons);
+                reasons.any(|reason| reason.starts_with("Highlight"))
+            };
+            while !highlighted() {
                 assert!(
                     started.elapsed() < Duration::from_secs(5),
                     "highlights never became searchable"
@@ -780,7 +787,8 @@ mod picker {
     fn a_semicolon_keeps_the_page_of_the_best_or_chosen_row() {
         with_marked_atlas(false, |picker| {
             for (words, choose, page) in [
-                ("invented atlas", false, None),
+                ("invented atlas", false, Some("42")),
+                ("atlas invented", false, None),
                 ("brass lantern", true, Some("42")),
                 ("invented atlas, p. 63", false, Some("63")),
                 ("brass lantern, p. 63", true, Some("63")),
@@ -817,6 +825,42 @@ mod picker {
     }
 
     #[test]
+    fn a_repeated_title_takes_the_typed_page_over_a_proposal() {
+        with_marked_atlas(false, |picker| {
+            let check = |state: &PickerState, page: &str| {
+                assert_eq!(state.citation.len(), 1);
+                assert_eq!(state.citation[0].details.locator.as_ref().unwrap().value, page);
+                assert!(state.screen.preview.as_ref().unwrap().text.contains(page));
+            };
+            for (query, page) in [
+                ("invented atlas; invented atlas, p. 63", "63"),
+                ("atlas invented; invented atlas, p. 63", "63"),
+                ("invented atlas; invented atlas, p. 63;", "63"),
+                ("invented atlas, p. 17; invented atlas, p. 63", "17"),
+                ("invented atlas; invented atlas, p. 42", "42"),
+            ] {
+                let shown = picker.act(PickerIntent::Type { query: query.into() });
+                check(&shown, page);
+                // Even a typed 42 is the person's own page.
+                let sent = picker.act(serde_json::from_value(json!({"intent":"enter","run_action":true})).unwrap());
+                assert!(sent.deliver.is_some(), "{query}");
+                check(&sent, page);
+            }
+            picker.act(PickerIntent::Type {
+                query: "invented atlas, p. 17".into(),
+            });
+            picker.act(PickerIntent::Add {
+                shown: None,
+                details: None,
+            });
+            let held = picker.act(PickerIntent::Type {
+                query: "invented atlas; invented atlas, p. 63".into(),
+            });
+            check(&held, "17");
+        });
+    }
+
+    #[test]
     fn return_delivers_the_previewed_highlight_page_or_the_page_typed() {
         let mark = |key: &str, page: &str, text: &str, comment: &str| {
             json!({
@@ -848,7 +892,9 @@ mod picker {
                     std::thread::sleep(Duration::from_millis(10));
                 }
                 for (words, expected) in [
-                    ("invented atlas", None),
+                    ("invented atlas", (!second).then_some("42")),
+                    ("invented atla", None),
+                    ("atlas invented", None),
                     ("invented atlas, p. 63", Some("63")),
                     ("brass lantern", Some("xii")),
                     ("check the crossing", Some("S12")),
@@ -1216,13 +1262,7 @@ mod picker {
         /// The titles a search shows.
         pub fn search(&mut self, query: &str) -> Vec<String> {
             let state = self.act(PickerIntent::Type { query: query.into() });
-            state
-                .screen
-                .sections
-                .iter()
-                .flat_map(|section| &section.rows)
-                .map(|row| row.title.clone())
-                .collect()
+            state.screen.references().map(|row| row.title.clone()).collect()
         }
 
         /// What the Library window shows: when it asks again, whether its rows
@@ -1590,7 +1630,7 @@ fn a_stalled_or_refusing_zotero_never_delays_or_empties_the_opening() {
         picker.inner.finish_check();
         // Moving acts on the rows shown; the next search finds what the check found.
         let moved = picker.act(PickerIntent::Move { step: 1, shown: None });
-        assert!(moved.screen.sections.iter().all(|section| section.rows.is_empty()));
+        assert!(moved.screen.references().next().is_none());
         assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
 
         // A check that finds nothing new leaves the opening's citation deliverable.
@@ -1647,12 +1687,7 @@ fn a_check_never_changes_the_rows_a_turn_acts_on() {
         shared.server.gone.store(true, Ordering::SeqCst);
         let (_, reopened) = picker.open(true);
         picker.inner.finish_check();
-        let shown: Vec<_> = reopened
-            .screen
-            .sections
-            .iter()
-            .flat_map(|section| &section.rows)
-            .collect();
+        let shown: Vec<_> = reopened.screen.references().collect();
         assert_eq!(shown.first().map(|row| row.title.as_str()), Some("Invented atlas"));
         // Neither a refused search nor Add takes up what the check found:
         // Add cites the highlighted row the shell showed.
@@ -1667,7 +1702,7 @@ fn a_check_never_changes_the_rows_a_turn_acts_on() {
             Ok(ibis_engine::picker::connection::Turned::Reply(Err(_)))
         ));
         let kept = picker.kept();
-        let rows = kept.screen.sections.iter().flat_map(|section| &section.rows);
+        let rows = kept.screen.references();
         assert_eq!(
             rows.map(|row| &row.id).collect::<Vec<_>>(),
             [&shown[0].id],

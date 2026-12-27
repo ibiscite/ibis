@@ -40,15 +40,7 @@ pub(super) fn record_title(snapshot: &Snapshot, item: &ItemRef) -> Option<String
     let LibraryObject::Record(record) = &snapshot.get(item)?.object else {
         return None;
     };
-    Some(
-        record
-            .csl
-            .get("title")
-            .and_then(serde_json::Value::as_str)
-            .map(ibis_core::model::strip_markup)
-            .filter(|title| !title.is_empty())
-            .unwrap_or_else(|| item.key.clone()),
-    )
+    Some(record.summary().title.unwrap_or_else(|| item.key.clone()))
 }
 
 impl Work {
@@ -220,7 +212,10 @@ impl Work {
         }
         let stage = self.stage(document.as_deref())?;
         let path = stage.path().join(&filename);
-        let mut review = crate::service::PackReview::default();
+        let mut review = crate::service::PackReview {
+            previous: self.checked.as_ref().and_then(|doc| doc.pack.clone()),
+            ..Default::default()
+        };
         // Only this document's own check says what the pack may hold.
         if let Some(checked) = &self.checked
             && document.as_deref() == Some(std::path::Path::new(&checked.path))
@@ -262,6 +257,10 @@ impl Work {
                 }
             })?
             .value;
+        if let Some(doc) = review.document {
+            self.progress
+                .update(|job, _| job.reviewed = Some(std::sync::Arc::new(doc)));
+        }
         let mut exclusions = Vec::new();
         for key in review.unresolved {
             exclusions.push(self.words.with("home-pack-unresolved", &[("key", &key)]));

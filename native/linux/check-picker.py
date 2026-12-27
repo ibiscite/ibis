@@ -289,7 +289,8 @@ def preview_attachment(frame, _citation, _reopen, _app):
     assert not chosen(), "the key that opens the Reader cited in it"
     key("Return")
     wait(chosen, "Return in the Reader did not cite the page")
-    key("alt+F4")
+    wait(lambda: named(frame, say("picker-search-label")).getState().contains(pyatspi.STATE_FOCUSED),
+         "citing in the Reader did not go back to the picker")
 
 
 def single_result(frame, citation, _reopen, _app):
@@ -332,10 +333,19 @@ def single_result(frame, citation, _reopen, _app):
     assert search.queryText().getNSelections() == 0, "returning from the footer selected the query"
 
     key("ctrl+a")
+    type_text("signals zzqxv")
+    wait(lambda: any(result_rows(frame, ("Synthetic signals",)))
+         and selected(frame, say("picker-look-for", query="signals zzqxv"))
+         and named(frame, say("picker-look-online"), pyatspi.ROLE_PUSH_BUTTON)
+         and showing(frame, say("picker-look-sends", query="signals zzqxv", to="OpenAlex")),
+         "the online row, button and disclosure did not agree")
+    key("Up")
+    wait(lambda: selected(frame, "Synthetic signals") and named(frame, expected),
+         "moving to a near paper did not restore the citation")
+    key("ctrl+a")
     type_text("zz-no-such-reference")
     key("Return")
-    no_matches = say("picker-no-matches-for", query="zz-no-such-reference")
-    wait(lambda: named(frame, no_matches), "the empty result state was not visible")
+    wait(lambda: showing(frame, "zz-no-such-reference"), "the lookup or its consent was not visible")
     assert clipboard() == b"clipboard sentinel", "Return copied the preceding query's citation"
 
     key("ctrl+a")
@@ -939,8 +949,8 @@ def details_and_headings(frame, _citation, _reopen, _app):
     title = "Lantern gardens and the rhythm of imaginary cities"
     type_text("lantern")
     wait(lambda: selected(frame, title), "the lantern gardens result was not selected")
-    # A lone list of matches stands without a heading, as the engine says.
-    assert not named(frame, say("picker-best-matches")), "a lone list of matches showed a heading"
+    # Matches stand under a heading too, so typing never moves the first row.
+    assert named(frame, say("picker-best-matches")), "the list of matches had no heading"
     key("shift+Return")
     wait(lambda: search.queryText().getText(0, -1) == "", "Shift+Enter did not clear the search for the next one")
     shelf_button = wait(lambda: next((node for node in walk(frame)
@@ -1662,7 +1672,7 @@ def x11_paste(binary, wm):
                     key("ctrl+a")
                     type_text("zznosuchwork")
                     key("Return")
-                    wait(lambda: named(frame, say("picker-no-matches-for", query="zznosuchwork")),
+                    wait(lambda: showing(frame, "zznosuchwork"),
                          "Return on a miss did not leave the picker open")
                     assert not editor_text() and clipboard() == before, "Return pasted the previous match"
                     key("ctrl+a")
@@ -1692,7 +1702,7 @@ def x11_paste(binary, wm):
                              search.getState().contains(pyatspi.STATE_FOCUSED), "Search was not ready")
                         if missed:
                             type_text("zznosuchwork")
-                            wait(lambda: named(frame, say("picker-no-matches-for", query="zznosuchwork")),
+                            wait(lambda: showing(frame, "zznosuchwork"),
                                  "the picker did not say that nothing matched")
                             key("ctrl+a")
                         type_text("Synthetic signals")

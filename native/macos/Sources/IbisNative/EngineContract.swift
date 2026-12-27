@@ -262,6 +262,14 @@ enum PickerPeekMethod: ReconnectableRPC {
     typealias Reply = PickerPeek
 }
 
+/// Where the picker opens, without covering the sentence being written.
+enum PickerPlaceMethod: ReconnectableRPC {
+    static let name = "picker/place"
+    static let deadlineMs = 10000
+    typealias Parameters = PickerPlaceRequest
+    typealias Reply = PickerPlace
+}
+
 /// Read the native drag representations for a row or the whole citation on this revision.
 enum PickerDragMethod: ReconnectableRPC {
     static let action = ActionId.pickerDrag
@@ -802,6 +810,9 @@ extension EngineClient {
     func requestPickerPeek(_ request: PickerPeekRequest) async throws -> PickerPeek {
         try await sendRead(PickerPeekMethod.self, request)
     }
+    func requestPickerPlace(_ request: PickerPlaceRequest) async throws -> PickerPlace {
+        try await sendRead(PickerPlaceMethod.self, request)
+    }
     func requestPickerDrag(_ request: PickerDragRequest) async throws -> PickerDragResult {
         try await sendRead(PickerDragMethod.self, request)
     }
@@ -981,6 +992,7 @@ let pickerMethods: [any PickerRPC.Type] = [
     PickerFormatPreviewMethod.self,
     PickerWhyFormatMethod.self,
     PickerPeekMethod.self,
+    PickerPlaceMethod.self,
     PickerDragMethod.self,
     PreviewOpenMethod.self,
     PreviewPageMethod.self,
@@ -1542,8 +1554,9 @@ enum DeliveryVariant: String, Codable, Hashable, Sendable {
 }
 
 enum Density: String, Codable, Hashable, Sendable {
-    case comfortable = "comfortable"
-    case compact = "compact"
+    case small = "small"
+    case medium = "medium"
+    case large = "large"
 }
 
 struct DesktopRow: Codable, Hashable, Sendable {
@@ -3694,7 +3707,9 @@ enum OnlineService: String, Codable, Hashable, Sendable {
 }
 
 enum OpeningPlacement: String, Codable, Hashable, Sendable {
+    case sentence = "sentence"
     case centre = "centre"
+    case side = "side"
     case topLeft = "top-left"
     case topRight = "top-right"
     case bottomLeft = "bottom-left"
@@ -3821,6 +3836,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case referenceList = "reference-list"
     case rowMenu = "row-menu"
     case clearSearch = "clear-search"
+    case suggestClipboard = "suggest-clipboard"
     case searchFromScreen = "search-from-screen"
     case respondToNotice = "respond-to-notice"
     case dismissNotice = "dismiss-notice"
@@ -3868,6 +3884,14 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case addLookupZotero = "add-lookup-zotero"
     case saveCitationKeys = "save-citation-keys"
     case undoLookup = "undo-lookup"
+}
+
+struct PickerAddPage: Codable, Hashable, Sendable {
+    let after: [DisplayRun]
+    let before: [DisplayRun]
+    let description: String
+    let label: String
+    let target: PickerEditTarget
 }
 
 struct PickerAddition: Codable, Hashable, Sendable {
@@ -3926,6 +3950,13 @@ struct PickerAnnouncement: Codable, Hashable, Sendable {
 struct PickerAssistantOutput: Codable, Hashable, Sendable {
     let id: Fingerprint
     let kind: PickerOutputKind
+}
+
+struct PickerBox: Codable, Hashable, Sendable {
+    let height: Int64
+    let width: Int64
+    let x: Int64
+    let y: Int64
 }
 
 struct PickerCapturePolicyRequest: Codable, Hashable, Sendable {
@@ -4016,6 +4047,7 @@ struct PickerDeliverRequest: Codable, Hashable, Sendable {
 }
 
 struct PickerDeliverResult: Codable, Hashable, Sendable {
+    let authorizeSend: Bool?
     let destinationSend: DestinationSend?
     let editor: PickerEditorDelivery?
     let giveBack: Bool
@@ -4027,6 +4059,7 @@ struct PickerDeliverResult: Codable, Hashable, Sendable {
     let word: PickerWordCitation?
 
     enum CodingKeys: String, CodingKey {
+        case authorizeSend = "authorize_send"
         case destinationSend = "destination_send"
         case editor = "editor"
         case giveBack = "give_back"
@@ -4444,6 +4477,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case saveCitationKeys(offer: Fingerprint)
     case lookupPdf(path: String)
     case lookupText(text: String)
+    case addReference(sends: String?, text: String)
     case lookupBibtex(path: String)
     case confirmLookup(confirm: Fingerprint)
     case cancelLookupPreview
@@ -4548,6 +4582,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "save-citation-keys": self = .saveCitationKeys(offer: try container.decode(Fingerprint.self, forKey: .offer))
         case "lookup-pdf": self = .lookupPdf(path: try container.decode(String.self, forKey: .path))
         case "lookup-text": self = .lookupText(text: try container.decode(String.self, forKey: .text))
+        case "add-reference": self = .addReference(sends: try container.decodeIfPresent(String.self, forKey: .sends), text: try container.decode(String.self, forKey: .text))
         case "lookup-bibtex": self = .lookupBibtex(path: try container.decode(String.self, forKey: .path))
         case "confirm-lookup": self = .confirmLookup(confirm: try container.decode(Fingerprint.self, forKey: .confirm))
         case "cancel-lookup-preview": self = .cancelLookupPreview
@@ -4689,6 +4724,10 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case let .lookupText(text):
             try container.encode("lookup-text", forKey: .intent)
             try container.encode(text, forKey: .text)
+        case let .addReference(sends, text):
+            try container.encode("add-reference", forKey: .intent)
+            try container.encodeIfPresent(sends, forKey: .sends)
+            try container.encode(text, forKey: .text)
         case let .lookupBibtex(path):
             try container.encode("lookup-bibtex", forKey: .intent)
             try container.encode(path, forKey: .path)
@@ -4776,6 +4815,11 @@ enum PickerLibraryCondition: String, Codable, Hashable, Sendable {
     case loading = "loading"
 }
 
+struct PickerLinePart: Codable, Hashable, Sendable {
+    let priority: UInt64
+    let text: String
+}
+
 struct PickerLocator: Codable, Hashable, Sendable {
     let name: String
     let shortName: String
@@ -4786,6 +4830,11 @@ struct PickerLocator: Codable, Hashable, Sendable {
         case shortName = "short_name"
         case term = "term"
     }
+}
+
+struct PickerMark: Codable, Hashable, Sendable {
+    let line: String
+    let ranges: [PickerRange]
 }
 
 struct PickerMenuAction: Codable, Hashable, Sendable {
@@ -4951,8 +5000,11 @@ struct PickerPeek: Codable, Hashable, Sendable {
     let fileUri: String?
     let heading: String
     let history: [String]?
+    let menu: [PickerPeekSection]
     let note: String?
     let pending: Bool
+    let publication: [String]
+    let sentence: PickerSentence?
 
     enum CodingKeys: String, CodingKey {
         case citation = "citation"
@@ -4960,8 +5012,11 @@ struct PickerPeek: Codable, Hashable, Sendable {
         case fileUri = "file_uri"
         case heading = "heading"
         case history = "history"
+        case menu = "menu"
         case note = "note"
         case pending = "pending"
+        case publication = "publication"
+        case sentence = "sentence"
     }
 }
 
@@ -4977,12 +5032,37 @@ struct PickerPeekRequest: Codable, Hashable, Sendable {
     }
 }
 
+enum PickerPeekSection: String, Codable, Hashable, Sendable {
+    case key = "key"
+    case citation = "citation"
+    case bibliography = "bibliography"
+    case note = "note"
+    case history = "history"
+}
+
 struct PickerPeekText: Codable, Hashable, Sendable {
     let display: DisplayTree
     let html: String?
     let label: String
     let rtf: String?
     let text: String
+}
+
+struct PickerPlace: Codable, Hashable, Sendable {
+    let frame: PickerBox
+    let placement: OpeningPlacement
+    let room: PickerBox
+}
+
+struct PickerPlaceRequest: Codable, Hashable, Sendable {
+    let area: PickerBox
+    let document: PickerBox?
+    let height: UInt64?
+    let placement: OpeningPlacement
+    let saved: PickerBox?
+    let sentence: PickerBox?
+    let size: PickerSize
+    let width: UInt64?
 }
 
 struct PickerPracticeOpenRequest: Codable, Hashable, Sendable {
@@ -5100,6 +5180,11 @@ enum PickerProblemKind: String, Codable, Hashable, Sendable {
     case settingsUnreadable = "settings-unreadable"
 }
 
+struct PickerRange: Codable, Hashable, Sendable {
+    let end: UInt64
+    let start: UInt64
+}
+
 struct PickerReferenceList: Codable, Hashable, Sendable {
     let detail: String?
     let plan: DeliveryPlan
@@ -5120,9 +5205,11 @@ struct PickerResultAnnouncement: Codable, Hashable, Sendable {
 }
 
 struct PickerRow: Codable, Hashable, Sendable {
+    let about: String?
     let authorCount: UInt64
     let authors: [String]
     let bylines: [String]
+    let citation: DisplayTree?
     let citationKey: String?
     let cite: String
     let command: PickerActionId?
@@ -5135,14 +5222,19 @@ struct PickerRow: Codable, Hashable, Sendable {
     let journal: String?
     let kind: PickerRowKind
     let kindLabel: String
+    let lineParts: [PickerLinePart]
+    let marks: [PickerMark]?
     let matchReasons: [String]
+    let sentence: PickerSentence?
     let title: String
     let year: String?
 
     enum CodingKeys: String, CodingKey {
+        case about = "about"
         case authorCount = "author_count"
         case authors = "authors"
         case bylines = "bylines"
+        case citation = "citation"
         case citationKey = "citation_key"
         case cite = "cite"
         case command = "command"
@@ -5155,7 +5247,10 @@ struct PickerRow: Codable, Hashable, Sendable {
         case journal = "journal"
         case kind = "kind"
         case kindLabel = "kind_label"
+        case lineParts = "line_parts"
+        case marks = "marks"
         case matchReasons = "match_reasons"
+        case sentence = "sentence"
         case title = "title"
         case year = "year"
     }
@@ -5234,11 +5329,14 @@ struct PickerScopeSuggestion: Codable, Hashable, Sendable {
 struct PickerScreen: Codable, Hashable, Sendable {
     let actions: [PickerAction]
     let addKey: PickerKeyChord?
+    let addPage: PickerAddPage?
     let addition: PickerAddition?
     let canAdd: Bool?
     let chosenLabel: String?
     let deliveryPlan: DeliveryPlan
+    let disclosure: String?
     let empty: PickerEmpty?
+    let emptySearchHint: String?
     let enterAction: PickerEnterAction?
     let escapeSteps: [PickerEscapeStep]
     let filters: [PickerFilter]
@@ -5248,6 +5346,9 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let formatOwner: String?
     let keepOpen: Bool
     let keys: [PickerKey]
+    let leftOut: String?
+    let lookupLine: String?
+    let lookupSends: String?
     let notice: PickerNotice?
     let peekTarget: PickerRow?
     let preview: PickerPreviewResult?
@@ -5272,11 +5373,14 @@ struct PickerScreen: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case actions = "actions"
         case addKey = "add_key"
+        case addPage = "add_page"
         case addition = "addition"
         case canAdd = "can_add"
         case chosenLabel = "chosen_label"
         case deliveryPlan = "delivery_plan"
+        case disclosure = "disclosure"
         case empty = "empty"
+        case emptySearchHint = "empty_search_hint"
         case enterAction = "enter_action"
         case escapeSteps = "escape_steps"
         case filters = "filters"
@@ -5286,6 +5390,9 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case formatOwner = "format_owner"
         case keepOpen = "keep_open"
         case keys = "keys"
+        case leftOut = "left_out"
+        case lookupLine = "lookup_line"
+        case lookupSends = "lookup_sends"
         case notice = "notice"
         case peekTarget = "peek_target"
         case preview = "preview"
@@ -5312,8 +5419,10 @@ struct PickerScreen: Codable, Hashable, Sendable {
 struct PickerSection: Codable, Hashable, Sendable {
     let heading: Bool?
     let kind: PickerSectionKind
+    let more: String?
     let rows: [PickerRow]
     let title: String?
+    let word: String?
 }
 
 enum PickerSectionKind: String, Codable, Hashable, Sendable {
@@ -5323,6 +5432,11 @@ enum PickerSectionKind: String, Codable, Hashable, Sendable {
     case citedHere = "cited-here"
     case recentlyAdded = "recently-added"
     case pasted = "pasted"
+}
+
+struct PickerSentence: Codable, Hashable, Sendable {
+    let place: String
+    let words: [PreviewWireWords]
 }
 
 enum PickerShelf: Codable, Hashable, Sendable {
@@ -5825,6 +5939,7 @@ struct PreviewWireHighlights: Codable, Hashable, Sendable {
 struct PreviewWireHit: Codable, Hashable, Sendable {
     let place: PdfRenderPreviewPlace
     let rects: [PdfRenderPreviewRect]
+    let sentence: [PreviewWireWords]?
     let snippet: String
 }
 
@@ -5988,6 +6103,7 @@ struct PreviewWirePageField: Codable, Hashable, Sendable {
 }
 
 struct PreviewWirePageReply: Codable, Hashable, Sendable {
+    let citeLabel: String
     let description: String
     let height: Int64
     let indicator: String
@@ -5997,6 +6113,19 @@ struct PreviewWirePageReply: Codable, Hashable, Sendable {
     let short: String
     let through: String?
     let width: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case citeLabel = "cite_label"
+        case description = "description"
+        case height = "height"
+        case indicator = "indicator"
+        case label = "label"
+        case page = "page"
+        case rotation = "rotation"
+        case short = "short"
+        case through = "through"
+        case width = "width"
+    }
 }
 
 struct PreviewWirePageRequest: Codable, Hashable, Sendable {
@@ -6262,6 +6391,11 @@ struct PreviewWireTileRequest: Codable, Hashable, Sendable {
     let page: UInt64
     let prefetch: Bool?
     let scale: UInt64
+}
+
+struct PreviewWireWords: Codable, Hashable, Sendable {
+    let found: Bool
+    let text: String
 }
 
 enum PreviousNightlyZotero: String, Codable, Hashable, Sendable {
@@ -7636,6 +7770,7 @@ enum SettingsPreference: String, Codable, Hashable, Sendable {
     case rowTags = "row_tags"
     case doubleClickSends = "double_click_sends"
     case commandsInSearch = "commands_in_search"
+    case alwaysAddPage = "always_add_page"
     case showItemType = "show_item_type"
     case pickerSize = "picker_size"
     case rememberSearch = "remember_search"
@@ -7654,6 +7789,7 @@ enum SettingsPreference: String, Codable, Hashable, Sendable {
 
 struct SettingsPreferences: Codable, Hashable, Sendable {
     let accent: Accent
+    let alwaysAddPage: Bool
     let appearance: Appearance
     let bibliographyFormat: BibliographyFormat
     let commandsInSearch: Bool
@@ -7688,6 +7824,7 @@ struct SettingsPreferences: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case accent = "accent"
+        case alwaysAddPage = "always_add_page"
         case appearance = "appearance"
         case bibliographyFormat = "bibliography_format"
         case commandsInSearch = "commands_in_search"
@@ -7870,6 +8007,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case citationLocale = "citation-locale"
     case doubleClickSends = "double-click-sends"
     case commandsInSearch = "commands-in-search"
+    case alwaysAddPage = "always-add-page"
     case showItemType = "show-item-type"
     case pickerSize = "picker-size"
     case rememberSearch = "remember-search"
@@ -7953,6 +8091,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case keyCopyEntry = "key-copy-entry"
     case keyReferenceList = "key-reference-list"
     case keyClearSearch = "key-clear-search"
+    case keySuggestClipboard = "key-suggest-clipboard"
     case keySearchFromScreen = "key-search-from-screen"
     case keyRespondToNotice = "key-respond-to-notice"
     case keyDismissNotice = "key-dismiss-notice"

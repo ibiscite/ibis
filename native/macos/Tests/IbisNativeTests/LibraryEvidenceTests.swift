@@ -39,10 +39,9 @@ final class LibraryEvidenceTests: XCTestCase {
         picker.togglePeek()
         try await eventually { picker.settled && picker.renderedPeek != nil }
 
-        let panel = PeekPanel()
+        let panel = PeekPane(frame: CGRect(x: 0, y: 0, width: 380, height: 432))
         defer { panel.hide() }
-        panel.show(picker.peekRow, rendered: picker.renderedPeek, beside: .zero, textSize: .default,
-                   visibleFrame: { $0.visibleFrame }, store: picker)
+        panel.show(try XCTUnwrap(picker.peekRow), rendered: picker.renderedPeek, textSize: .default, store: picker)
         try await eventually { panel.hasReader }
         var handoff: PreviewOpenRequest?
         panel.expandPreview = { handoff = $0 }

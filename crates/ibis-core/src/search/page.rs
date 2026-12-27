@@ -73,11 +73,16 @@ impl PageWords {
 
     pub fn selection(raw: &str, range: Range<usize>) -> String {
         let page = Self::new(raw);
+        page.text[page.bytes(&range)].trim().to_owned()
+    }
+
+    /// Where characters of the page are in the reading text.
+    pub fn bytes(&self, chars: &Range<usize>) -> Range<usize> {
         let byte = |at| {
-            let n = page.origins.partition_point(|&(_, i)| (i as usize) < at);
-            page.origins.get(n).map_or(page.text.len(), |&(b, _)| b as usize)
+            let n = self.origins.partition_point(|&(_, i)| (i as usize) < at);
+            self.origins.get(n).map_or(self.text.len(), |&(b, _)| b as usize)
         };
-        page.text[byte(range.start)..byte(range.end)].trim().to_owned()
+        byte(chars.start)..byte(chars.end)
     }
 
     pub fn new(raw: &str) -> Self {

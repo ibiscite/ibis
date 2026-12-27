@@ -37,13 +37,6 @@ final class PreviewReaderTests: XCTestCase {
         }
     }
 
-    func testFitIncludesBothScaledMargins() {
-        for width: CGFloat in [480, 900, 1200] {
-            let scale = PreviewCanvasZoom.fit(viewport: width, page: 612, margin: 16)
-            XCTAssertEqual(scale * 644, width, accuracy: 0.001)
-        }
-    }
-
     func testPreviewLooseFileKeepsExplicitLibrary() {
         let loose = PreviewOpenRequest(target: .file(path: "tides.pdf"), libraryFile: "references.bib")
         XCTAssertEqual(loose.withLibraryFallback("default.bib").libraryFile, "references.bib")
@@ -251,6 +244,29 @@ final class PreviewReaderTests: XCTestCase {
     }
 
     @MainActor
+    func testSidebarFoldsInASmallWindowUnlessThePersonClosedIt() async throws {
+        let fixture = try Fixture()
+        let request = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("Atlas.pdf")))
+        let reader = PreviewReader(client: PreviewClient(engine: fixture.client()), request: request)
+        let window = try XCTUnwrap(PreviewWindow(reader: reader) {}.window)
+        func resize(_ width: CGFloat) async throws {
+            window.setContentSize(NSSize(width: width, height: 600))
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        try await resize(1000)
+        XCTAssertEqual(reader.columns, .all)
+        try await resize(580)
+        XCTAssertEqual(reader.columns, .detailOnly)
+        try await resize(1000)
+        XCTAssertEqual(reader.columns, .all)
+        reader.columns = .detailOnly
+        try await resize(580)
+        try await resize(1000)
+        XCTAssertEqual(reader.columns, .detailOnly)
+    }
+
+    @MainActor
     func testPreviewHandoffKeepsThePlace() throws {
         let fixture = try Fixture()
         let request = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("Atlas.pdf")))
@@ -296,6 +312,15 @@ final class PreviewReaderTests: XCTestCase {
         XCTAssertNil(recent.handoff)
         XCTAssertNil(recent.printed)
         XCTAssertNil(recent.peek)
+    }
+
+    func testThePageFillsItsWindowUpToTheWidestThatReadsWell() {
+        let page: CGFloat = 612, margin = CGFloat(LayoutTokens.readerPageMargin)
+        for (viewport, width) in [(580, 548), (832, 800), (882, 850), (1500, 850)] as [(CGFloat, CGFloat)] {
+            let shown = PreviewCanvasZoom.fit(viewport: viewport, page: page, margin: margin) * page
+            XCTAssertEqual(shown, width, accuracy: 0.01)
+            XCTAssertLessThanOrEqual(shown + 2 * margin, viewport + 0.01, "both margins stay in view")
+        }
     }
 
     func testPreviewZoomOutNeverEnlargesAWidePage() {

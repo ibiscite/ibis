@@ -109,6 +109,7 @@ final class HomeStore: ObservableObject {
         }
     }
 
+    weak var librarySearch: NSTextField?
     weak var window: NSWindow?
     var openPreview: ((ItemRef) -> Void)?
     let openPicker: () -> Void
@@ -422,7 +423,7 @@ final class HomeStore: ObservableObject {
         guard selection != chosen else { return }
         chosen = selection
         librarySelection = selection.count == 1 ? selection.first : nil
-        if libraryPane == .check { libraryPane = nil }
+        if libraryPane == .check || librarySelection == nil { libraryPane = nil }
         if librarySelection != nil { readLibrary() }
     }
 

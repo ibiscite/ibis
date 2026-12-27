@@ -74,6 +74,12 @@ pub fn config_dir() -> Option<PathBuf> {
     }
 }
 
+/// The local profile on Windows. Explicit profiles keep their own data.
+#[cfg(windows)]
+pub fn local_profile() -> Option<PathBuf> {
+    guarded(Kept::Data).map(|data| data.join(PROFILE))
+}
+
 /// What Ibis can make again.
 pub fn cache_dir() -> Option<PathBuf> {
     guarded(Kept::Cache)
@@ -261,6 +267,15 @@ pub fn private_folder(folder: &Path) -> io::Result<()> {
 
 /// Opens a regular file that only this person can access.
 pub fn open_private_file(path: &Path) -> io::Result<fs::File> {
+    private_file(path, false)
+}
+
+/// Close an older history file to other readers before using it.
+pub fn open_history(path: &Path) -> io::Result<fs::File> {
+    private_file(path, true)
+}
+
+fn private_file(path: &Path, history: bool) -> io::Result<fs::File> {
     if !fs::symlink_metadata(path)?.is_file() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
@@ -272,6 +287,11 @@ pub fn open_private_file(path: &Path) -> io::Result<fs::File> {
         use std::os::unix::fs::OpenOptionsExt;
         options.custom_flags((OFlag::O_NOFOLLOW | OFlag::O_NONBLOCK).bits());
     }
+    #[cfg(windows)]
+    if history {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x00200000); // FILE_FLAG_OPEN_REPARSE_POINT
+    }
     let file = options.open(path)?;
     let metadata = file.metadata()?;
     if !metadata.is_file() {
@@ -281,8 +301,15 @@ pub fn open_private_file(path: &Path) -> io::Result<fs::File> {
     {
         use std::os::unix::fs::MetadataExt;
         require_owner(&metadata, nix::unistd::geteuid().as_raw())?;
+        if history && metadata.nlink() != 1 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         if metadata.mode() & 0o077 != 0 {
-            return Err(io::ErrorKind::PermissionDenied.into());
+            if !history {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+            use std::os::unix::fs::PermissionsExt;
+            file.set_permissions(fs::Permissions::from_mode(metadata.mode() & 0o600))?;
         }
     }
     Ok(file)

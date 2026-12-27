@@ -236,6 +236,7 @@ struct State {
 struct Job {
     withheld: Option<HomeResult>,
     upload: Option<crate::service::UploadPlan>,
+    reviewed: Option<Arc<crate::service::PackedDocument>>,
     state: Arc<HomeJobState>,
     words: Words,
     cancel: Cancellation,
@@ -282,6 +283,7 @@ impl Job {
         Self {
             withheld: None,
             upload: None,
+            reviewed: None,
             state: Arc::new(HomeJobState {
                 id,
                 status: words.get("home-opening"),
@@ -347,6 +349,14 @@ impl Progress {
                     state.status = job.words.get("home-cancelled")
                 }
                 Ok(result) => {
+                    // Changing the format or leaving out PDFs never forgets what was shown.
+                    if let Some(doc) = &job.reviewed
+                        && let Some(checked) = memory.document.as_mut().and_then(|d| d.checked.as_mut())
+                        && doc.path == Path::new(&checked.path)
+                        && (checked.pack.is_none() || doc.includes_files())
+                    {
+                        checked.pack = Some(doc.clone());
+                    }
                     before_publish(&result, memory);
                     state.status = job.words.get("home-done");
                     state.result = Some(result);
@@ -452,6 +462,13 @@ impl Session {
         } else {
             None
         };
+        // Consume the approval under the lock, then check its sources on the worker.
+        let reviewed = if acknowledged.is_some() || upload.is_some() {
+            state.last.as_mut().and_then(|prior| prior.reviewed.take())
+        } else {
+            None
+        };
+        job.reviewed = reviewed.clone();
         if matches!(target, Some(Target::ZoteroCollection { confirm: Some(_), .. })) {
             Arc::make_mut(&mut job.state).cancellable = false;
         }
@@ -508,6 +525,9 @@ impl Session {
                 let mut offers = None;
                 let keep_format = share::keeps_format(&work);
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    if let Some(doc) = reviewed {
+                        work.recheck_pack(&doc, request.library_file.clone())?;
+                    }
                     if !offered {
                         return Err(words.get("home-report-changed"));
                     }
@@ -532,7 +552,7 @@ impl Session {
                 }))
                 .unwrap_or_else(|_| Err(words.error(ErrorCode::Internal.into())));
                 if let (Ok(HomeResult::Copied { .. }), Some((cited, epoch, app, items))) = (&result, copied) {
-                    cited.record(&epoch, Some(&app), None, &items);
+                    cited.record(&epoch, Some(&app), None, &items, None);
                     let _ = cited.flush();
                 }
                 let chosen = match &result {
@@ -686,6 +706,7 @@ impl Work {
                     return None;
                 }
                 Some(shown::Checked {
+                    pack: None,
                     path: tools.path.clone(),
                     fingerprint,
                     unresolved,

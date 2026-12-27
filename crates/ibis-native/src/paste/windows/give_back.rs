@@ -69,6 +69,7 @@ impl Writing<'_> {
         transient: bool,
         pressed: ClipboardMark,
         give_back: bool,
+        current: impl FnOnce() -> bool,
     ) -> Result<(Option<ClipboardMark>, Option<Saved>), String> {
         let Self { owner, open, mut state } = self;
         // Count only our own completed restore since Return.
@@ -79,21 +80,21 @@ impl Writing<'_> {
         let mut saved = None;
         let written = write(owner, open, content, transient, pressed, || {
             if transient && give_back {
-                saved = state.take();
+                let now = ClipboardMark::capture();
+                if let Some(pasted) = state.pasted.as_mut().filter(|pasted| pasted.written.same(&now)) {
+                    // A cancelled replacement must leave the earlier paste free to restore its copy.
+                    if !current() {
+                        return false;
+                    }
+                    saved = pasted.saved.take();
+                    return true;
+                }
+                saved = read(state.restored.as_ref().is_some_and(|(_, back)| back.same(&now)));
             }
+            // The previous owner can take time to answer. A summon may have arrived meanwhile.
+            current()
         })?;
         Ok((written, saved))
-    }
-}
-
-impl State {
-    /// A paste over a citation still waiting owes what came before that one.
-    fn take(&mut self) -> Option<Saved> {
-        let now = ClipboardMark::capture();
-        if let Some(pasted) = self.pasted.as_mut().filter(|pasted| pasted.written.same(&now)) {
-            return pasted.saved.take();
-        }
-        read(self.restored.as_ref().is_some_and(|(_, back)| back.same(&now)))
     }
 }
 
@@ -123,6 +124,15 @@ impl GiveBack {
                 saved,
             });
         }
+    }
+
+    pub fn current(&self, receipt: u32) -> bool {
+        self.0.lock().is_ok_and(|state| {
+            state
+                .pasted
+                .as_ref()
+                .is_some_and(|copy| copy.receipt == receipt && copy.written.current() == Some(true))
+        })
     }
 
     /// The paste of `receipt` went to the app in front. Once that app had time
@@ -265,7 +275,7 @@ mod tests {
         };
         let owner = w::HWND::GetDesktopWindow().ptr() as usize;
         let writing = wait_for_reader(|| BACK.try_open(owner)).unwrap();
-        let (written, saved) = writing.write(content, true, pressed, true).unwrap();
+        let (written, saved) = writing.write(content, true, pressed, true, || true).unwrap();
         BACK.wrote(receipt, written.unwrap(), saved);
         assert_eq!(text_there(), "(Vale, 2024)");
     }
@@ -288,22 +298,6 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_clipboard_accepts_a_paste() {
-        if std::env::var_os("CI").is_none() && std::env::var_os("IBIS_TEST_CLIPBOARD").is_none() {
-            return;
-        }
-        let _alone = ONE_CLIPBOARD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        copy(&[]);
-        w::SetLastError(co::ERROR::ACCESS_DENIED);
-        let empty = ClipboardMark::pressed();
-        assert!(empty.ticket().is_some());
-        assert!(empty.same(&ClipboardMark::pressed()));
-        assert_eq!(empty.current(), Some(true));
-        cite_since(1, empty.clone());
-        assert!(!empty.same(&ClipboardMark::pressed()));
-    }
-
-    #[test]
     fn what_the_person_copied_comes_back_whole_or_the_citation_stays() {
         if std::env::var_os("CI").is_none() && std::env::var_os("IBIS_TEST_CLIPBOARD").is_none() {
             eprintln!("skipped: it would replace what is copied on this computer");
@@ -316,7 +310,27 @@ mod tests {
         let mine = |kinds: &[(u32, &[u8])]| copy(kinds);
 
         mine(&[(own, b"x"), (html, b"<b>Copied</b>"), (formats::CF_UNICODETEXT, &text)]);
+        let cancelled = || {
+            let pressed = ClipboardMark::pressed();
+            let owner = w::HWND::GetDesktopWindow().ptr() as usize;
+            let writing = wait_for_reader(|| BACK.try_open(owner)).unwrap();
+            let content = ClipboardContent {
+                text: "Cancelled citation",
+                html: None,
+                rtf: None,
+            };
+            let mut checked = false;
+            let result = writing.write(content, true, pressed, true, || {
+                checked = true;
+                false
+            });
+            assert!(checked && result.is_err());
+        };
+        cancelled();
+        assert_eq!(held(formats::CF_UNICODETEXT).unwrap(), text);
         cite(1);
+        cancelled();
+        assert!(BACK.current(1));
         settle(1, true);
         assert_eq!(held(formats::CF_UNICODETEXT).unwrap(), text);
         assert!(held(html).unwrap().starts_with(b"<b>Copied</b>"));

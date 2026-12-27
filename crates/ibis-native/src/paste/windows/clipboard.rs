@@ -86,7 +86,7 @@ fn wait_for_proof<T>(open: impl FnMut() -> Option<T>) -> Option<T> {
 /// Without a mark for a paste ticket, an unchanged transient write
 /// is republished as an ordinary copy under the same lock. `pressed` is the
 /// mark at Return: a clipboard changed since is left alone. `replacing`
-/// runs just before the write, with the clipboard held open.
+/// saves any previous copy and checks the press with the clipboard still open.
 #[cfg(target_os = "windows")]
 pub(super) fn write(
     owner: usize,
@@ -94,15 +94,14 @@ pub(super) fn write(
     content: ClipboardContent<'_>,
     transient: bool,
     pressed: ClipboardMark,
-    replacing: impl FnOnce(),
+    replacing: impl FnOnce() -> bool,
 ) -> Result<Option<ClipboardMark>, String> {
     let owner = owner as clipboard_win::types::HWND;
     use clipboard_win::Clipboard;
     // No other app can write while it is open.
-    if !pressed.same(&ClipboardMark::capture()) {
+    if !pressed.same(&ClipboardMark::capture()) || !replacing() {
         return Err(FAILED.to_string());
     }
-    replacing();
     let formats = publish(content, transient)?;
     // CloseClipboard can advance the sequence again when Windows adds
     // synthesized text formats.
@@ -223,7 +222,7 @@ fn publish(content: ClipboardContent<'_>, transient: bool) -> Result<Vec<u32>, S
 fn windows_sequence(owner: clipboard_win::types::HWND, written: &ClipboardMark) -> Option<ClipboardMark> {
     // Reopening without emptying leaves ownership intact and prevents a
     // foreign write during this proof. If another app wins the close/reopen
-    // race, copy succeeds but automatic paste has no receipt. Never read data
+    // race, the write has no receipt. Never read data
     // (including a potentially blocked foreign delayed-rendering format).
     let _open = wait_for_proof(|| clipboard_win::Clipboard::new_for(owner).ok())?;
     written.sequence_while_open(owner)
@@ -245,21 +244,13 @@ impl ClipboardMark {
     #[cfg(target_os = "windows")]
     pub fn pressed() -> Self {
         let before = sequence();
-        // An empty clipboard counts zero, which the crate judges by the last error, whoever left it.
-        winsafe::SetLastError(winsafe::co::ERROR::SUCCESS);
         let count = clipboard_win::count_formats();
         Self::sample(before, count, sequence())
     }
 
     fn sample(before: Option<u32>, count: Option<usize>, after: Option<u32>) -> Self {
-        // Windows counts from zero until the first copy after a start. The crate reports that zero as nothing.
-        let unused = count == Some(0) && before.is_none() && after.is_none();
         Self {
-            sequence: if unused {
-                Some(0)
-            } else {
-                before.filter(|_| before == after && count.is_some())
-            },
+            sequence: before.filter(|_| before == after && count.is_some()),
             count: count.unwrap_or_default(),
             formats: Vec::new(),
         }
@@ -277,10 +268,9 @@ impl ClipboardMark {
     pub(super) fn capture() -> Self {
         let mut mark = Self::pressed();
         mark.formats = clipboard_win::EnumFormats::new().collect();
-        if mark.formats.len() != mark.count {
+        if mark.formats.len() != mark.count || sequence() != mark.sequence {
             mark.sequence = None;
         }
-        mark.sequence = mark.sequence.filter(|&before| before == sequence().unwrap_or_default());
         mark
     }
 
@@ -335,7 +325,7 @@ impl ClipboardMark {
         // EmptyClipboard and replacing a format each advance the sequence
         // without extending the prefix. Neither can pay for a new format.
         let now = sequence?;
-        if (now == 0 && !(self.sequence == Some(0) && formats.is_empty()))
+        if now == 0
             || now.wrapping_sub(self.sequence?) as usize != added.len()
             || (!self.formats.is_empty() && original != self.formats)
         {
@@ -392,25 +382,6 @@ mod tests {
         assert!(!ClipboardMark::sample(Some(40), Some(1), Some(41)).same(&now));
         assert!(!ClipboardMark::sample(Some(41), None, Some(41)).same(&now));
         assert!(!ClipboardMark::sample(None, Some(1), None).same(&now));
-    }
-
-    #[cfg(target_os = "windows")]
-    #[test]
-    fn an_empty_clipboard_nothing_was_copied_to_keeps_its_mark() {
-        // clipboard-win reports a zero sequence as None.
-        let empty = ClipboardMark::sample(None, Some(0), None);
-        assert_eq!(empty.ticket(), Some(0));
-        let ticket = ClipboardMark::from_ticket(empty.ticket().unwrap());
-        assert!(ticket.same(&empty));
-        assert_eq!(ticket.completed_sequence(Some(0), &[]), Some(0));
-        assert!(!ticket.same(&ClipboardMark::sample(Some(1), Some(0), Some(1))));
-        assert!(!ticket.same(&ClipboardMark {
-            count: 1,
-            sequence: Some(1),
-            formats: vec![13],
-        }));
-        assert!(!ticket.same(&ClipboardMark::sample(None, None, None)));
-        assert!(!ticket.same(&ClipboardMark::sample(None, Some(0), Some(1))));
     }
 
     #[cfg(target_os = "windows")]
@@ -597,7 +568,7 @@ mod tests {
             },
             true,
             pressed,
-            || {},
+            || true,
         )?;
         let sequence = sequence.ok_or("clipboard sequence")?;
         // The receipt must match the completed write, including any sequence
@@ -697,7 +668,7 @@ mod tests {
             },
             false,
             pressed,
-            || {},
+            || true,
         )?;
         let next_sequence = next_sequence.ok_or("next clipboard sequence")?;
         assert_ne!(next_sequence, sequence);

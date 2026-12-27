@@ -8,7 +8,11 @@ enum PickerFooterBand: Int, CaseIterable { case notice, citation, actions }
 enum LayoutTokens {
     static let pickerMacWidth = 640
     static let pickerCompactMacWidth = 560
+    static let pickerRowSmall = 36
+    static let pickerRowMedium = 56
+    static let pickerRowLarge = 80
     static let pickerInset = 16
+    static let pickerSideWidth = 340
     static let pickerFormatPopover = 320
     static let settingsWidth = 760
     static let settingsHeight = 540

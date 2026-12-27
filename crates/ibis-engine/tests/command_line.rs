@@ -101,11 +101,11 @@ const ONLY_WINDOWS: &[(&str, &str)] = &[
 
 /// The window's own business: its size, its draft, what is selected in it, and the asking and
 /// answering between it and the engine.
-const WINDOW: &str = "focus-footer toggle citation-details why-format undo redo start-over row-menu clear-search \
+const WINDOW: &str = "focus-footer toggle citation-details why-format undo redo start-over row-menu clear-search suggest-clipboard \
     respond-to-notice dismiss-notice open-ibis-window reload cited-since-opening larger-text smaller-text \
     reset-text-size larger-picker keep-open reset-position actions practice allow-paste allow-file-access library \
     document:choose-document document:acknowledge-pack document:acknowledge-share document:library-change \
-    picker/hello changes/subscribe picker/capture-policy library/open library/watch picker/practice-open \
+    picker/hello changes/subscribe picker/capture-policy picker/place library/open library/watch picker/practice-open \
     picker/practice picker/act picker/format picker/why-format picker/drag picker/delivery-receipt write/lookup \
     preview/page preview/outline preview/release preview/go-to preview/select preview/place preview/close \
     preview/cancel preview/keys preview/words settings/watch settings/licences system/action \

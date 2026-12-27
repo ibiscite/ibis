@@ -79,6 +79,21 @@ final class PickerScreenTests: XCTestCase {
     }
 
     @MainActor
+    func testAnOldHeadingKeepsNewlyTypedWords() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        store.present(app: nil)
+        defer { store.dismiss() }
+        try await eventually { store.settled && store.libraryReady }
+        store.type("north zzqxv")
+        try await eventually { store.settled && store.resultSections.contains { $0.word == "north" } }
+        store.type("north zzqxv bridges")
+        store.chooseWord("north")
+        XCTAssertEqual(store.query, "north zzqxv bridges")
+    }
+
+    @MainActor
     func testCompletingALibraryScopeKeepsTheReferenceWords() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
@@ -167,8 +182,8 @@ final class PickerScreenTests: XCTestCase {
         defer { store.dismiss() }
         try await eventually { store.settled && store.libraryReady }
         store.type("invented")
-        try await eventually { store.settled && store.rows.count == 2 && store.renderedPeek?.entry != nil }
-        let other = try XCTUnwrap(store.rows.first { $0.id != store.peek }?.id)
+        try await eventually { store.settled && store.references.count == 2 && store.renderedPeek?.entry != nil }
+        let other = try XCTUnwrap(store.references.first { $0.id != store.peek }?.id)
 
         store.togglePeek(other)
         store.togglePeek(other)
@@ -178,6 +193,14 @@ final class PickerScreenTests: XCTestCase {
 
         store.togglePeek()
         try await eventually { store.peek == other && store.renderedPeek?.entry != nil }
+        store.type("invented zzqxv")
+        try await eventually { store.settled && store.resultSections.first?.word == "invented" && store.screen?.lookupLine != nil }
+        XCTAssertEqual(store.references.count, 2)
+        XCTAssertNil(store.peek)
+        XCTAssertNil(store.renderedPeek)
+        store.move(-1)
+        try await eventually { store.settled && store.renderedPeek?.entry != nil }
+        XCTAssertEqual(store.peek, store.references.last?.id)
         let saved = try await engine.readSettings()
         XCTAssertTrue(saved.preferences.previewPanel)
     }
@@ -200,7 +223,7 @@ final class PickerScreenTests: XCTestCase {
 
         for (query, suggested) in [("coastcast", LocatorTerm.timestamp), ("quaycode", .section), ("brinebook", .page)] {
             store.type(query)
-            try await eventually { store.settled && store.rows.count == 1 && store.highlight != nil }
+            try await eventually { store.settled && store.references.count == 1 && store.highlight != nil }
             let item = try XCTUnwrap(store.citation.first?.target)
             XCTAssertEqual(store.locatorKind(for: item), suggested)
             store.chooseLocatorKind(item, .chapter)
@@ -219,7 +242,7 @@ final class PickerScreenTests: XCTestCase {
         store.present(app: fixture.opening.app, name: "Invented Writer", pid: 42)
         defer { store.dismiss() }
         func holding() -> Set<PickerControl> {
-            let controls: [PickerControl] = [.format, .citation, .delivery, .actions,
+            let controls: [PickerControl] = [.format, .citation, .delivery, .lookup, .actions,
                                              .notice(.dismissNotice), .notice(.respondToNotice)]
             return Set(controls.filter { store.canHoldFocus($0, focused: $0) })
         }
@@ -235,7 +258,7 @@ final class PickerScreenTests: XCTestCase {
         XCTAssertFalse(store.canOpenCitationDetails)
         try await eventually { store.settled && !store.canRun(.deliver) }
         XCTAssertFalse(store.showsCitationShelf, "An undrafted citation leaves when no matches are confirmed.")
-        XCTAssertEqual(holding(), [.format, .actions], "No match leaves no citation to focus or deliver.")
+        XCTAssertEqual(holding(), [.format, .actions, .lookup], "Look Online takes the main button’s place.")
 
         store.type("lantern")
         try await eventually { store.settled && store.canRun(.deliver) }

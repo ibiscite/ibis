@@ -212,6 +212,10 @@ pub struct SearchHit {
     #[serde(skip)]
     #[schemars(skip)]
     pub highlight: Option<ibis_core::search::HighlightPages>,
+    /// What the words are in, when the reference was found by what it says. For the picker alone.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub said: Option<ibis_core::search::Said>,
 }
 /// One reference with its title as every front end shows it.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -482,6 +486,8 @@ pub(crate) struct SearchTurn<'a> {
     pub access: TextAccess<'a>,
     /// Ask of this reference alone whether the words find it.
     pub only: Option<&'a ItemRef>,
+    /// Find the sentence each result was found by.
+    pub sentences: bool,
 }
 
 #[derive(Clone)]
@@ -861,6 +867,59 @@ impl Engine {
         .map(|(result, _)| result)
     }
 
+    pub(crate) fn sample_words(
+        &self,
+        filters: &str,
+        words: &[&str],
+        sort: picker::PickerSort,
+        cancel: &Cancellation,
+    ) -> Result<Vec<(usize, Vec<SearchHit>)>, EngineError> {
+        let state = self.state()?;
+        let stop = || cancel.is_cancelled();
+        let reading = query::read(self, &state, filters, SearchScope::default(), cancel)?;
+        let scope = SearchScope {
+            items: reading.allowed.as_ref(),
+            ..Default::default()
+        };
+        let (content, _) = self.search_content(&state, scope, TextAccess::Local);
+        let samples = state
+            .index
+            .sample_words(&reading.parsed, words, scope, content.as_deref(), sort, &stop)
+            .ok_or(ErrorCode::Cancelled)?;
+        let mut groups = Vec::new();
+        for (word, (count, hits)) in words.iter().zip(samples) {
+            if count == 0 {
+                groups.push((0, Vec::new()));
+                continue;
+            }
+            let parsed = ParsedQuery::parse(word, &stop).ok_or(ErrorCode::Cancelled)?;
+            let found = hits.iter().map(|hit| (hit.item.object.id(), hit.matched.as_slice()));
+            let said = state.index.said(&parsed, found, content.as_deref(), &stop);
+            let hits = hits
+                .into_iter()
+                .zip(said)
+                .map(|(hit, said)| SearchHit {
+                    item: hit.item.clone(),
+                    title: None,
+                    score: hit.score,
+                    matched: hit.matched,
+                    display: None,
+                    typo: false,
+                    partial: false,
+                    updates: Vec::new(),
+                    dead_link: false,
+                    highlight: hit.highlight,
+                    said,
+                })
+                .collect();
+            groups.push((count, hits));
+            if groups.iter().filter(|(count, _)| *count != 0).count() == 2 {
+                break;
+            }
+        }
+        Ok(groups)
+    }
+
     pub(crate) fn search_with_total(
         &self,
         request: &SearchRequest,
@@ -1058,7 +1117,7 @@ impl Engine {
         let ignored = if jump || list.is_some() {
             Vec::new()
         } else {
-            parsed.issues
+            std::mem::take(&mut parsed.issues)
         };
         let complete = list.is_some() || total <= request.limit;
         if list.is_none() {
@@ -1093,6 +1152,17 @@ impl Engine {
                 .is_some_and(|url| crate::online::status::dead(status, url));
             (updates, dead)
         };
+        let said = if turn.sentences && !jump && list.is_none() {
+            let found = hits.iter().map(|hit| {
+                (
+                    hit.item.object.id(),
+                    if hit.partial { &[][..] } else { &hit.matched[..] },
+                )
+            });
+            state.index.said(&parsed, found, content.as_deref(), &stop)
+        } else {
+            Vec::new()
+        };
         let result = SearchResult {
             unread,
             complete,
@@ -1101,7 +1171,8 @@ impl Engine {
             collections,
             hits: hits
                 .into_iter()
-                .map(|hit| {
+                .zip(said.into_iter().chain(std::iter::repeat(None)))
+                .map(|(hit, said)| {
                     let (updates, dead_link) = flags(hit.item);
                     SearchHit {
                         updates,
@@ -1116,6 +1187,7 @@ impl Engine {
                         typo: hit.typo,
                         partial: hit.partial,
                         highlight: hit.highlight,
+                        said,
                     }
                 })
                 .collect(),

@@ -543,7 +543,7 @@ fn without_section_mark(title: &str) -> &str {
 
 /// Check only complete decimal ranges. Abbreviated ranges and edition-specific
 /// labels cannot establish a contradiction.
-fn outside(locator: &str, pages: &Value) -> bool {
+pub(crate) fn outside(locator: &str, pages: &Value) -> bool {
     fn ranges(text: &str) -> Option<Vec<(u64, u64)>> {
         text.split(',')
             .map(|range| {

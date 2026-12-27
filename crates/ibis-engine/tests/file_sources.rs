@@ -424,7 +424,7 @@ fn a_reference_is_the_same_after_an_edit_and_after_the_file_was_left_and_chosen_
             json!(PickerIntent::Type { query: "tides".into() }),
         ))
         .unwrap();
-        let rows: Vec<_> = state.screen.sections.iter().flat_map(|s| &s.rows).collect();
+        let rows: Vec<_> = state.screen.references().collect();
         assert_eq!(rows.len(), usize::from(path.is_some()));
         rows.first().map(|row| {
             assert_eq!(row.title, title);

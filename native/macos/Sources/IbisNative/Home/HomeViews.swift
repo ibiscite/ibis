@@ -317,9 +317,9 @@ private struct HomeCitationRow: View {
             }
             Text(citation.place).foregroundStyle(supportingInk).monospacedDigit()
         } label: {
-            Text(citation.text).lineLimit(1).truncationMode(.tail)
+            Text(citation.text).lineLimit(nil)
             if let works = citation.works, !works.isEmpty {
-                Text(works.joined(separator: "; ")).foregroundStyle(supportingInk).lineLimit(1)
+                Text(works.joined(separator: "; ")).foregroundStyle(supportingInk).lineLimit(nil)
             }
         }
         .help(citation.text)

@@ -35,6 +35,7 @@ if (SnipResult.Token(snip, "current") is not null)
     throw new Exception("Cancelled snip accepted.");
 CheckTaggedReplies();
 CheckInactiveCopy();
+await CheckDeliveryPresses();
 await CheckPickerReplies();
 CheckHighContrastEvents();
 await CheckReaderSelection();
@@ -109,8 +110,29 @@ try
         (await engine.PickerActAsync(new PickerIntentDismissSuggestion(), token)).Suggestion is not null)
         throw new Exception("Clipboard suggestion did not round-trip.");
     await engine.PickerActAsync(new PickerIntentUseFormat("apa"), token);
+    var sample = new TaskCompletionSource<PickerState>(TaskCreationOptions.RunContinuationsAsynchronously);
+    void SampleReady(Change change)
+    {
+        if (change.Event is EventPicker { State: var state } && state.Query == "lantern zzqxv" &&
+            state.Screen.Sections.FirstOrDefault()?.Word == "lantern")
+            sample.TrySetResult(state);
+    }
+    engine.Changed += SampleReady;
+    var typedMiss = await engine.PickerActAsync(new PickerIntentType("lantern zzqxv"), token);
+    if (typedMiss.Screen.Sections.Any(section => section.Word is not null))
+        throw new Exception("Typing must return before the word sample.");
+    var near = await sample.Task.WaitAsync(token);
+    engine.Changed -= SampleReady;
+    var paper = near.References.Single();
+    if (near.Screen.Sections.First().Word != "lantern" || near.Screen.LookupLine is null ||
+        near.Highlight != near.Rows.Last().Id || near.Screen.PeekTarget is not null ||
+        !paper.Marked(paper.Title).SequenceEqual([("Invented ", false), ("Lantern", true)]))
+        throw new Exception("The word heading, marked title and online selection must agree.");
+    var chinese = paper with { Title = "𠀀研究中国历史", Marks = [new PickerMark("𠀀研究中国历史", [new PickerRange(5, 3)])] };
+    if (!chinese.Marked(chinese.Title).SequenceEqual([("𠀀研究", false), ("中国", true), ("历史", false)]))
+        throw new Exception("Draw only the marked range after a supplementary character.");
     var found = await engine.PickerActAsync(new PickerIntentType(resolved.Text), token);
-    if (found.Rows.Single().Title != "Invented Lantern")
+    if (found.References.Single().Title != "Invented Lantern")
         throw new Exception("The desktop result did not open its reference.");
     var page = await engine.HomeBrowseAsync(new(engine.InterfaceLanguage, new HomeLibraryQuery(0, "lantern"), true), token);
     if (page.Rows is not [var row] || page.Selection.Single() != row.Item)
@@ -131,27 +153,53 @@ try
     if (link.Effect is not PickerEffectOpen { Uri: "https://example.net/invented" } || link.Palette is not null)
         throw new Exception("Open Reference did not return the highlighted work's link.");
     var before = await engine.PickerActAsync(new PickerIntentPreview(), token);
-    var press = (await engine.PickerActAsync(new PickerIntentEnter(RunAction: true, Press: 7, Shown: before.Revision), token)).Deliver;
-    if (press is not { Press: 7, Intent: DeliveryIntentReturn })
+    var presses = new DeliveryPresses();
+    var attempt = presses.Begin(0, null);
+    var press = (await engine.PickerActAsync(new PickerIntentEnter(RunAction: true, Press: attempt.Id, Shown: before.Revision), token)).Deliver;
+    if (press is not { Intent: DeliveryIntentReturn } || presses.Answer(press.Press) != attempt)
         throw new Exception("Return on the reference on screen did not deliver.");
     var events = new List<string>();
     string? operation = null;
-    var result = await engine.DeliverAsync(press, null, (grant, _) =>
+    var reserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    var delayed = engine.DeliverAsync(press, null, _ => presses.Current(attempt),
+        (_, _) => Task.FromResult<uint?>(PickerEngine.WordHeld),
+        _ => throw new Exception("Unexpected paste"), _ => throw new Exception("Unexpected copy"), token, async (_, cancellation) =>
+        {
+            reserved.SetResult();
+            await release.Task.WaitAsync(cancellation);
+            if (presses.Current(attempt)) throw new Exception("Word received a retired citation.");
+            return null;
+        });
+    if (await Task.WhenAny(delayed, reserved.Task).WaitAsync(token) == delayed)
+        throw new Exception($"No Word reservation. Received {(await delayed)?.Effect}");
+    presses.Cancel(); // The summon arrives while Word is finding its document.
+    release.SetResult();
+    if ((await delayed)?.Effect is not DeliveryEffectStopped)
+        throw new Exception("A cancelled Word reservation was reported as a failed write.");
+    before = await engine.PickerActAsync(new PickerIntentPreview(), token);
+    attempt = presses.Begin(1, null);
+    press = (await engine.PickerActAsync(new PickerIntentEnter(RunAction: true, Press: attempt.Id, Shown: before.Revision), token)).Deliver;
+    if (press is null || presses.Answer(press.Press) != attempt)
+        throw new Exception("The next Return lost its own identity.");
+    var result = await engine.DeliverAsync(press, null, _ => presses.Current(attempt), (grant, _) =>
     {
         if (grant.Word is null) throw new Exception("Expected a Word grant.");
         events.Add("grant");
         return Task.FromResult<uint?>(PickerEngine.WordHeld);
-    }, _ => throw new Exception("Unexpected paste"), token, async (_, cancellation) =>
+    }, _ => throw new Exception("Unexpected paste"), _ => throw new Exception("Unexpected copy"), token, async (_, cancellation) =>
     {
         // This turn would be read as the acknowledgement if Held had not gone first.
         await engine.SettingsReadAsync(new SettingsReadRequestRead(), cancellation);
         string path = Directory.GetFiles(home.FullName, "deliveries.json", SearchOption.AllDirectories).Single();
         using var pending = JsonDocument.Parse(File.ReadAllText(path));
-        var outcome = pending.RootElement.GetProperty("entries")[0].GetProperty("outcome");
+        var outcome = pending.RootElement.GetProperty("entries").EnumerateArray()
+            .Select(entry => entry.GetProperty("outcome")).Single(entry => entry.GetProperty("status").GetString() == "unknown");
         operation = outcome.GetProperty("operation").GetString();
         if (outcome.GetProperty("status").GetString() != "unknown")
             throw new Exception("Word was reported written before insertion");
         events.Add("insert");
+        presses.Cancel(); // Word already has the citation.
         return new WordInsertionWritten(0);
     });
     if (result?.Effect is not DeliveryEffectWordInserted) throw new Exception("Missing receipt");
@@ -161,6 +209,22 @@ try
     if (recovered.Outcome.Status != WriteStatus.Committed || recovered.Receipt?.Effect is not DeliveryEffectWordInserted
         || !events.SequenceEqual(new[] { "grant", "insert", "receipt" }))
         throw new Exception("Delivery did not finish exactly once");
+
+    var retry = await engine.PickerActAsync(new PickerIntentType("lantern"), token);
+    foreach (int replaceAt in new[] { 1, 2 })
+    {
+        var copy = (await engine.PickerActAsync(new PickerIntentEnter(RunAction: false, Copy: true,
+            Shown: retry.Revision), token)).Deliver ?? throw new Exception("Missing copy after clipboard replacement.");
+        int checks = 0;
+        var failed = await engine.DeliverAsync(copy, null, _ => true, (_, _) => Task.FromResult<uint?>(5),
+            _ => throw new Exception("Copy pasted"), receipt => receipt == 5 && ++checks != replaceAt, token);
+        if (checks != replaceAt || failed?.Effect is not DeliveryEffectWriteFailed ||
+            failed.Text != "The clipboard changed. Copy the citation again.")
+            throw new Exception("A newer clipboard was reported as a successful copy.");
+        retry = await engine.PickerActAsync(new PickerIntentPreview(), token);
+        if (retry.Screen.Preview is not { } preview || preview.Ticket == copy.Ticket)
+            throw new Exception("The picker lost the citation or reused the spent ticket.");
+    }
 
     var account = await engine.SettingsDetailAsync(new SettingsDetailRequest(new SettingsDetailTargetZoteroWeb()), token);
     if (!account.Groups.SelectMany(group => group.Rows).SelectMany(row => row.Controls)
@@ -224,6 +288,59 @@ finally
     }
 }
 
+static async Task CheckDeliveryPresses()
+{
+    var presses = new DeliveryPresses();
+    long input = 4;
+    var first = presses.Begin(input, null);
+    presses.Cancel();
+    var second = presses.Begin(input, null);
+    if (presses.Answer(first.Id) is not null || presses.Answer(second.Id) != second)
+        throw new Exception("An Escape followed by Copy revived the cancelled Return.");
+
+    input++;
+    presses.Deactivated(ownWindow: true, handingOff: false);
+    presses.Deactivated(ownWindow: false, handingOff: true);
+    if (input == second.Input || !presses.Current(second))
+        throw new Exception("Typing, Preview or handoff cancelled the press.");
+    presses.Deactivated(ownWindow: false, handingOff: false);
+    if (presses.Current(second)) throw new Exception("Leaving kept a delivery alive.");
+
+    if (DeliveryPresses.Copies(PickerRowAction.QuickLookPdf))
+        throw new Exception("Quick Look replaced a delivery.");
+    foreach (var action in new[] { PickerRowAction.CopyCitation, PickerRowAction.CopyEntry })
+    {
+        if (!DeliveryPresses.Copies(action)) throw new Exception($"Missing protection for {action}.");
+        var press = presses.Begin(input, null);
+        int calls = 0;
+        // A changed sequence ends the native request. Never try again with a newer count.
+        var changed = await DeliveryPresses.WriteAsync(() => presses.Current(press), () =>
+        {
+            if (++calls != 1) throw new Exception($"Retried {action} over a newer copy.");
+            return 0;
+        }, default);
+        if (changed != 0 || calls != 1) throw new Exception($"Ignored a changed clipboard for {action}.");
+
+        press = presses.Begin(input, null);
+        calls = 0;
+        var receipt = await DeliveryPresses.WriteAsync(() => presses.Current(press), () =>
+        {
+            if (++calls != 1) throw new Exception($"Retried {action} after Escape.");
+            presses.Cancel();
+            return uint.MaxValue;
+        }, default);
+        if (receipt is not null || calls != 1) throw new Exception($"Lost cancellation of {action}.");
+
+        press = presses.Begin(input, null);
+        var stopped = await DeliveryPresses.WriteAsync(() => presses.Current(press), () =>
+        {
+            presses.Cancel(); // The native check refused publication after saving the old clipboard.
+            return 0;
+        }, default);
+        if (stopped is not null) throw new Exception($"Reported a cancelled {action} as a write failure.");
+    }
+}
+
 static async Task<PickerLaunch> CheckActivation()
 {
     var direct = PickerLaunch.InstanceKey("user", "WindowsApps/Ibis", null);
@@ -271,19 +388,27 @@ static async Task<PickerLaunch> CheckActivation()
 
 static void CheckInactiveCopy()
 {
-    var press = new InactiveCopy(1, 42);
+    var presses = new DeliveryPresses();
+    var unknown = presses.Begin(0, null, 0);
     var shown = new DeliveryIntentReturn(DeliveryAction.Copy);
     var grant = new PickerDeliverResult(false, new DeliveryPlan(DeliveryAction.Copy, "Copy", "Copy Citation"), "Vale");
-    if (!press.Allows(1, 42, shown, grant) || !press.Allows(1, 42, new DeliveryIntentCopy(), grant))
+    if (presses.AllowsInactiveCopy(unknown, 0, shown, grant))
+        throw new Exception("An unknown foreground cannot authorize Copy.");
+    var press = presses.Begin(0, null, 42);
+    if (!presses.AllowsInactiveCopy(press, 42, shown, grant) || !presses.AllowsInactiveCopy(press, 42, new DeliveryIntentCopy(), grant))
         throw new Exception("A visible Copy button must work without activation.");
-    if (default(InactiveCopy).Allows(0, 0, shown, grant) ||
-        press.Allows(2, 42, shown, grant) || press.Allows(1, 43, shown, grant))
+    if (presses.AllowsInactiveCopy(press, 43, shown, grant))
         throw new Exception("A copy waiting for the clipboard must stop when the person moves on.");
-    if (press.Allows(1, 42, new DeliveryIntentReturn(DeliveryAction.Paste), grant) ||
-        press.Allows(1, 42, shown, grant with { Plan = grant.Plan with { Action = DeliveryAction.Paste } }) ||
-        press.Allows(1, 42, shown, grant with { Editor = new PickerEditorDelivery(true) }) ||
-        press.Allows(1, 42, shown, grant with { DestinationSend = DestinationSend.Confirmed }))
+    if (presses.AllowsInactiveCopy(press, 42, new DeliveryIntentReturn(DeliveryAction.Paste), grant) ||
+        presses.AllowsInactiveCopy(press, 42, shown, grant with { Plan = grant.Plan with { Action = DeliveryAction.Paste } }) ||
+        presses.AllowsInactiveCopy(press, 42, shown, grant with { Editor = new PickerEditorDelivery(true) }) ||
+        presses.AllowsInactiveCopy(press, 42, shown, grant with { DestinationSend = DestinationSend.Confirmed }))
         throw new Exception("Only a plain copy can proceed without activation.");
+    if (presses.AllowsInactiveCopy(press, 42, shown, grant with { AuthorizeSend = true }))
+        throw new Exception("An inactive copy authorized a direct send.");
+    presses.Cancel();
+    if (presses.AllowsInactiveCopy(press, 42, shown, grant))
+        throw new Exception("A cancelled copy revived in the same foreground window.");
 }
 
 static void CheckHighContrastEvents()

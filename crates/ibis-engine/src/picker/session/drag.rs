@@ -19,6 +19,10 @@ impl PickerSession {
             return Err(ErrorCode::BadInput.into());
         }
 
+        if let Some(again) = request.item.as_ref().and_then(|item| self.again_row(item)) {
+            let entries = again.entries.iter().map(|(row, details)| (row, details));
+            return self.copy(engine, entries.collect(), again.keep_order);
+        }
         if let Some(item) = request.item {
             let row = self.rows().find(|row| row.id == item).ok_or(ErrorCode::BadInput)?;
             return self.copy_row(engine, row);
@@ -47,12 +51,22 @@ impl PickerSession {
             (Some(entry), None) => entry.details.clone(),
             (Some(_), Some(_)) => PickerDetails::default(),
         };
+        self.copy(engine, vec![(row, &details)], false)
+    }
+
+    fn copy(
+        &self,
+        engine: &Engine,
+        entries: Vec<(&PickerRow, &PickerDetails)>,
+        keep_order: bool,
+    ) -> Result<PickerDragResult, EngineError> {
+        let count = entries.len();
         let format = self.format().ok_or(ErrorCode::BadInput)?;
-        let mut draft = citation_draft([(row, &details)], &format, false);
+        let mut draft = citation_draft(entries, &format, keep_order);
         draft.output_locale.clone_from(&self.choices.citation_locale);
         let request = crate::citations::draft_request(draft).map_err(|_| ErrorCode::BadInput)?;
         let prepared = engine.prepare_picker_citation(&request, self.outside().as_ref(), &Cancellation::default())?;
-        payload(prepared.result(), 1)
+        payload(prepared.result(), count)
     }
 }
 
