@@ -67,6 +67,16 @@ fn libreoffice_round_trip_in_notes() {
 }
 
 #[test]
+fn libreoffice_round_trip_between_in_text_and_notes() {
+    writer("writer.test.mjs", "round trip between in-text citations and notes$");
+}
+
+#[test]
+fn libreoffice_round_trip_keeps_neighbouring_citations_apart() {
+    writer("writer.test.mjs", "round trip keeps neighbouring citations apart$");
+}
+
+#[test]
 fn libreoffice_and_word_files_in_the_text() {
     writer("word_files.test.mjs", "Writer: apa$");
 }

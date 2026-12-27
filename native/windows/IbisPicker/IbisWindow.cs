@@ -29,6 +29,7 @@ public sealed partial class IbisWindow : Window
     private abstract record ChangeUndo;
     private sealed record ManuscriptUndo(HomeWorkUndoRename Request) : ChangeUndo;
     private sealed record BibliographyUndo(HomeChange Request, string? Recheck) : ChangeUndo;
+    private sealed record MergeUndo(HomeLibraryUndo Undo) : ChangeUndo;
     private ChangeUndo? receipt;
     private bool busy;
     private bool canCancel;
@@ -277,6 +278,7 @@ public sealed partial class IbisWindow : Window
     private void ShowReceipt(string message)
     {
         ChangeReceipt.Message = message;
+        UndoChange.Content = receipt is MergeUndo merge ? merge.Undo.Label : model!.Words.Undo;
         UndoChange.Visibility = receipt is null ? Visibility.Collapsed : Visibility.Visible;
         ChangeReceipt.IsOpen = true;
     }
@@ -294,6 +296,9 @@ public sealed partial class IbisWindow : Window
             string? left = null;
             switch (undo)
             {
+                case MergeUndo merge:
+                    await ApplyLibraryChangeAsync(client, new HomeLibraryChangeUndo(merge.Undo.Change));
+                    return;
                 case ManuscriptUndo manuscript:
                     if (await JobAsync(client, manuscript.Request) is not HomeResultReport report)
                         return;
@@ -500,7 +505,7 @@ public sealed partial class IbisWindow : Window
             switch (await DroppedPaths.UseAsync(client, place, paths, closing.Token))
             {
                 case DroppedFilesImport import:
-                    await IntakeReviewAsync(client, import.Paths, "");
+                    await IntakeReviewAsync(client, import.Paths, "", dropped: true);
                     break;
                 case DroppedFilesOpenDocument document:
                     await OpenPathAsync(client, document.Path);
@@ -671,9 +676,11 @@ public sealed partial class IbisWindow : Window
             canCancel = state.Cancellable;
             RefreshControls();
         }
+        var source = libraryGeneration;
         var job = await client.RunHomeAsync(work, token, libraryFile, Draw, cancel.Token);
         cancelJob = null;
         Draw(job);
+        if (source != libraryGeneration && work is HomeWorkLibraryChange) return null;
         if (job.Result is null)
             ShowProblem(job.Status);
         // The new report takes the place of the one its action came from.

@@ -19,6 +19,7 @@ use ibis_core::contract::change::{ChangePresentation, ChangeSet, EntryChange, En
 use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, LibraryObject};
 use ibis_sources::bibtex_edit::{BibFile, EditProblem};
 use ibis_sources::bibtex_tools::{self as tools, Finding, FindingCode};
+pub(crate) use merge::ReviewNote;
 pub use merge::{LineKind, MergeLine, MergeReview, OnlyYours, TextChange, TextLine};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -758,6 +759,90 @@ impl Engine {
         Ok((path, bytes))
     }
 
+    /// Check the two input byte strings without parsing or opening the library.
+    pub(crate) fn merge_unchanged(path: &Path, other: &Path, expected: &Fingerprint) -> bool {
+        let (Ok(before), Ok(text)) = (bib::read(path), bib::read(other)) else {
+            return false;
+        };
+        let input = (other.to_owned(), Fingerprint::of_bytes(text.as_bytes()));
+        merge::with_inputs(confirm(path, &before, ""), &[input]) == *expected
+    }
+
+    /// Ask the same copier for just this addition. Reservations and relinking
+    /// precede omissions, so this also shows what an unticked row would add.
+    pub(crate) fn addition_details(
+        path: &Path,
+        other: &Path,
+        expected: &Fingerprint,
+        id: usize,
+    ) -> Option<Vec<String>> {
+        let before = bib::read(path).ok()?;
+        let text = bib::read(other).ok()?;
+        let input = (other.to_owned(), Fingerprint::of_bytes(text.as_bytes()));
+        if merge::with_inputs(confirm(path, &before, ""), &[input]) != *expected {
+            return None;
+        }
+        let source = readable(other, &text, &mut Vec::new());
+        let into = BibFile::read(&before).ok()?;
+        let theirs = BibFile::read(&source).ok()?;
+        let merged = tools::merge(&into, &theirs, path.parent().zip(other.parent()), |all| {
+            all.added
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| index + 1 != id)
+                .map(|(_, entry)| entry.key.clone())
+                .collect()
+        })
+        .ok()?;
+        let added = merged.text.strip_prefix(&before)?.trim();
+        let file = BibFile::read(added).ok()?;
+        let [entry] = file.entries() else { return None };
+        let mut details = Vec::new();
+        for (name, value) in entry.fields() {
+            details.push(merge::words(
+                "home-merge-field",
+                &[("name", &merge::field_name(name)), ("value", value)],
+            ));
+        }
+        let definitions = added.strip_suffix(entry.text())?.trim();
+        if !definitions.is_empty() {
+            details.push(merge::words("home-merge-definitions", &[]));
+            details.extend(definitions.lines().map(str::to_owned));
+        }
+        if details.is_empty() {
+            details.push(entry.text().to_owned())
+        }
+        Some(details)
+    }
+
+    /// Bind line ids from the two-file review to one more input. The plan
+    /// checks this again before it interprets any of those ids.
+    pub(crate) fn with_merge_document(
+        &self,
+        revision: Fingerprint,
+        path: &Path,
+        cancel: &Cancellation,
+    ) -> Result<Fingerprint, EngineError> {
+        let path = std::path::absolute(path).map_err(|_| bad_input())?;
+        let text = self.manuscript_citations(&path, cancel)?;
+        Ok(merge::with_inputs(revision, &[(path, text.fingerprint)]))
+    }
+
+    /// One receipt, whether returned alone or as part of a merge.
+    pub(crate) fn undo_bib_file(
+        &self,
+        path: &Path,
+        token: &Fingerprint,
+        cancel: &Cancellation,
+    ) -> Result<Vec<String>, WriteError> {
+        let store = self.project_store()?;
+        if ibis_core::contract::TextKind::of(path).is_some() {
+            super::manuscript::undo(&store, path, token, cancel).map(|()| Vec::new())
+        } else {
+            bib::undo(&store, path, token, cancel)
+        }
+    }
+
     /// Answer one [`BibRequest`].
     pub fn bib(&self, request: &BibRequest, cancel: &Cancellation) -> Result<BibResult, EngineError> {
         let mut result = self.bib_request(request, cancel)?;
@@ -802,18 +887,10 @@ impl Engine {
             }
             BibRequest::Undo { path, token } => {
                 let path = std::path::absolute(path).map_err(|_| bad_input())?;
-                let text = ibis_core::contract::TextKind::of(&path).is_some();
-                if !text {
+                if ibis_core::contract::TextKind::of(&path).is_none() {
                     bib_path(&path)?;
                 }
-                let undone = self.project_store().and_then(|store| {
-                    if text {
-                        super::manuscript::undo(&store, &path, token, cancel).map(|()| Vec::new())
-                    } else {
-                        bib::undo(&store, &path, token, cancel)
-                    }
-                });
-                Ok(match undone {
+                Ok(match self.undo_bib_file(&path, token, cancel) {
                     Ok(pdfs) => BibResult::Undone { pdfs },
                     Err(error) => refused(error),
                 })

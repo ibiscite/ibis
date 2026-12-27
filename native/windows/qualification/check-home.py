@@ -581,6 +581,11 @@ def journey(app, env, step):
                 def press_return(self):
                     if paste_result is not None:
                         paste_result.unlink(missing_ok=True)
+                        self.guard = paste_result.with_suffix(".guard")
+                        try:
+                            self.guard.unlink(missing_ok=True)
+                        except OSError:
+                            self.guard = None  # Never attribute a previous refusal to this Return.
                     # Notepad's one Undo would join this citation to the one undone before it.
                     driver.message(editor.edit, 0x00CD)  # EM_EMPTYUNDOBUFFER
                     press(self.open, check.ENTER)
@@ -619,7 +624,9 @@ def journey(app, env, step):
                     where = ("Notepad" if front == editor.window else "picker" if front == self.open else
                              "Ibis" if front and driver.owner(front) == process.pid else "other")
                     message = (f"No Notepad citation after {seconds}s. Paste={decision}, "
-                               f"pickerOpen={self.open in driver.windows()}, front={where}")
+                               f"pickerOpen={self.open in driver.windows()}, frontAtTimeout={where}")
+                    if decision == "TargetChanged":
+                        message += f", round={self.matches_round}" + check.native_check.paste_guard(self.guard)
                     if decision == "PasteExpired":
                         raise check.native_check.PasteExpired(message)
                     raise AssertionError(message)

@@ -197,13 +197,23 @@ pub(crate) fn undo(
     token: &Fingerprint,
     cancel: &Cancellation,
 ) -> Result<(), WriteError> {
+    undo_and_stamp(store, path, token, cancel).map(|_| ())
+}
+
+pub(crate) fn undo_and_stamp(
+    store: &Proposals,
+    path: &Path,
+    token: &Fingerprint,
+    cancel: &Cancellation,
+) -> Result<Fingerprint, WriteError> {
     let target = target(path)?;
     let _lock = store.lock()?;
     let current = bib::read(path)?;
     let (backup, before, ()) = store.replaced_by(&target, |backup, before| {
         (bib::token(backup, before, &current) == *token).then_some(())
     })?;
-    bib::put_back(store, &target, &current, &backup, &before, cancel)
+    bib::put_back(store, &target, &current, &backup, &before, cancel, &|| Ok(()))?;
+    Ok(Fingerprint::of_bytes(before.as_bytes()))
 }
 
 #[cfg(test)]

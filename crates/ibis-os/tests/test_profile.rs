@@ -6,6 +6,7 @@ use std::process::Command;
 
 struct Trap;
 impl CredentialBuilderApi for Trap {
+    #[allow(clippy::panic, reason = "the trap must fail if the system password store is opened")]
     fn build(&self, _: Option<&str>, _: &str, _: &str) -> keyring::Result<Box<Credential>> {
         panic!("test profile opened the system password store")
     }

@@ -2,18 +2,20 @@
 //! more than one of their entries may describe the same work.
 
 use super::super::{
-    Budget, Resolver, convert,
+    Budget, Resolver, attachment_field, convert,
     dates::{DATE_PARTS, simple_date},
     lexer::{Field, RawEntry},
     parse_entry,
     project::LINKS,
 };
 use super::{BibFile, Description, Entry, LibraryId, Part, parse_string, relinked_value, split_blocks};
+use crate::file::can_copy_link;
 use biblatex::{Bibliography, ChunksExt};
 use ibis_core::identifier::isbn13;
 use ibis_core::summary::RecordSummary;
 use ibis_os::panic_guard;
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use unicode_normalization::UnicodeNormalization;
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -28,10 +30,64 @@ pub struct Merged {
     pub retained_aliases: BTreeSet<String>,
     pub renamed: Vec<Renamed>,
     pub differences: Vec<Difference>,
+    linked_additions: BTreeSet<String>,
+    // Existing attachments and the intended files of newly linked entries, by final index.
+    protected_files: BTreeMap<usize, String>,
+    /// Destination names of entries referenced by each incoming paper.
+    pub needs: BTreeMap<String, Vec<String>>,
+    pub definitions_only: bool,
+}
+
+impl Merged {
+    /// Check the actual combination of chosen fields, including effects
+    /// inherited through more than one parent. Never edit an existing entry
+    /// to compensate for a choice on another one.
+    pub fn protect_files(&self, text: &mut String, original: usize) -> Result<Option<String>, MergeProblem> {
+        if self.protected_files.is_empty() {
+            return Ok(None);
+        }
+        for verify in [false, true] {
+            let file = BibFile::read(text).map_err(|_| MergeProblem::Unreadable)?;
+            let Parsed { entries, macros, .. } = parse(text)?;
+            let budget = Budget::for_input(text.len());
+            let resolver = Resolver::new(macros, &entries, &budget);
+            let mut changes = Vec::new();
+            for (&i, expected) in &self.protected_files {
+                let entry = file.entries().get(i).ok_or(MergeProblem::Unreadable)?;
+                let actual = attachment_field(&resolver.resolve(i).fields).unwrap_or_default();
+                if budget.exhausted() {
+                    return Err(MergeProblem::Unreadable);
+                }
+                if actual == *expected {
+                    continue;
+                }
+                if verify || i < original || !expected.is_empty() {
+                    return Ok(Some(entry.key.clone()));
+                }
+                // A newly added child had no attachment. Block a file
+                // introduced by a chosen link, then recheck its descendants.
+                changes.push((i, entry.edited_text(&[("file", Some("{}".into()))])));
+            }
+            if changes.is_empty() {
+                break;
+            }
+            *text = file.with_entries(&changes);
+        }
+        Ok(None)
+    }
+
+    /// Whether a choice can affect other entries, names or parts of a date.
+    pub fn needs_plan(&self, key: &str, field: Option<&str>) -> bool {
+        match field {
+            Some(field) => LINKS.contains(&field) || matches!(field, "ids" | "date" | "year" | "month" | "day"),
+            None => self.linked_additions.contains(&key.to_lowercase()),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct NewReference {
+    pub omitted_files: Vec<String>,
     pub aliases: Vec<String>,
     pub key: String,
     pub other_key: String,
@@ -91,12 +147,19 @@ struct Definition<'a> {
     value: Option<String>,
 }
 
+struct Addition<'a> {
+    entry: &'a Entry<'a>,
+    work: &'a Work,
+    key: String,
+    edits: Vec<(&'a str, Option<String>)>,
+}
+
 /// Walk back from each copied entry to the definitions in scope there.
 /// A definition captures earlier abbreviations at its own position.
 fn copied(
     ours: &[Definition<'_>],
     theirs: &[Definition<'_>],
-    mut adding: Vec<(&Entry<'_>, &Work, String)>,
+    mut adding: Vec<Addition<'_>>,
     strings_only: bool,
     new_key: impl Fn(&str) -> Option<String>,
 ) -> Result<Vec<String>, MergeProblem> {
@@ -104,8 +167,13 @@ fn copied(
     let mut needed = BTreeSet::new();
     let mut chunks = Vec::new();
     for epoch in (0..=theirs.len()).rev() {
-        while let Some((entry, work, key)) = adding.pop_if(|(_, work, _)| work.epoch == epoch) {
-            let mut edits = Vec::new();
+        while let Some(Addition {
+            entry,
+            work,
+            key,
+            mut edits,
+        }) = adding.pop_if(|a| a.work.epoch == epoch)
+        {
             for name in LINKS {
                 if let Some(link) = work.fields.get(name) {
                     if !link.resolved {
@@ -117,21 +185,17 @@ fn copied(
                     }
                 }
             }
-            let aliases: Vec<_> = work.aliases().collect();
-            if aliases.iter().any(|alias| new_key(alias).is_some()) {
-                let kept = aliases
-                    .into_iter()
-                    .filter(|alias| new_key(alias).is_none())
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                edits.push(("ids", (!kept.is_empty()).then(|| format!("{{{kept}}}"))));
-            }
             needed.extend(entry.abbreviations(&edits).map(str::to_owned));
-            let text = if edits.is_empty() {
-                entry.text().to_owned()
-            } else {
-                entry.edited_text(&edits)
-            };
+            let mut text = entry.edited_text(&edits);
+            if edits.iter().any(|(name, _)| attachment(name)) && (entry.has("crossref") || entry.has("xdata")) {
+                // After removing even repeated fields, one empty value
+                // blocks both inherited files and the BibDesk fallback.
+                let stripped = BibFile::read(&text).map_err(|_| MergeProblem::Unreadable)?;
+                let [clean] = stripped.entries() else {
+                    return Err(MergeProblem::Unreadable);
+                };
+                text = clean.edited_text(&[("file", Some("{}".into()))]);
+            }
             chunks.push(if key == entry.key {
                 text
             } else {
@@ -162,6 +226,93 @@ fn copied(
     Ok(chunks)
 }
 
+fn unsafe_links(fields: &[String], folders: Option<(&Path, &Path)>) -> Result<Vec<String>, MergeProblem> {
+    let Some((ours, theirs)) = folders.filter(|(ours, theirs)| ours != theirs) else {
+        return Ok(Vec::new());
+    };
+    let mut names = Vec::new();
+    let mut safe = true;
+    for field in fields {
+        for token in crate::attachments::all_file_tokens(field).ok_or(MergeProblem::Unreadable)? {
+            // As in attachment_path, /papers/item.pdf still takes its drive
+            // from the library folder on Windows.
+            if let Some(path) = &token.path
+                && !Path::new(path).is_absolute()
+            {
+                safe &= can_copy_link(ours, theirs, path);
+            }
+            let name = token.path.unwrap_or(token.written);
+            if !name.trim().is_empty() {
+                names.push(name);
+            }
+        }
+    }
+    Ok(if safe { Vec::new() } else { names })
+}
+
+/// Replacing a parent can give a chapter another file, even overriding
+/// its own BibDesk fields. Compare what the reader opens after relinking.
+fn check_inherited_files(
+    merged: &mut Merged,
+    original: usize,
+    children: &BTreeMap<String, &Work>,
+    folders: Option<(&Path, &Path)>,
+) -> Result<(), MergeProblem> {
+    if children.is_empty() {
+        return Ok(());
+    }
+    let file = BibFile::read(&merged.text).map_err(|_| MergeProblem::Unreadable)?;
+    let Parsed { entries, macros, .. } = parse(&merged.text)?;
+    let budget = Budget::for_input(merged.text.len());
+    let resolver = Resolver::new(macros, &entries, &budget);
+    let mut changes = Vec::new();
+    let mut added = merged
+        .added
+        .iter_mut()
+        .map(|a| (a.key.as_str(), &mut a.omitted_files))
+        .collect::<BTreeMap<_, _>>();
+    for (i, entry) in file.entries().iter().enumerate().skip(original) {
+        let Some(work) = children.get(&entry.key) else { continue };
+        if entry.has("file") {
+            // An explicit value, including the empty one after an omission, wins.
+            continue;
+        }
+        let after = attachment_field(&resolver.resolve(i).fields);
+        if budget.exhausted() {
+            return Err(MergeProblem::Unreadable);
+        }
+        let before = &work.effective_file;
+        let unsafe_names = unsafe_links(before.as_slice(), folders)?;
+        // Even when they agree now, a later field choice can add a
+        // crossref to the parent and hide the child's BibDesk fields.
+        if before == &after && unsafe_names.is_empty() && !entry.has("bdsk-file-1") {
+            merged.protected_files.insert(i, before.clone().unwrap_or_default());
+            continue;
+        }
+        let omitted = added.get_mut(entry.key.as_str()).ok_or(MergeProblem::Unreadable)?;
+        let value = if !unsafe_names.is_empty() {
+            **omitted = unsafe_names;
+            String::new()
+        } else if let Some(path) = before {
+            // Never interpolate arbitrary BibDesk data as BibTeX syntax.
+            if path.contains(['{', '}']) || path.ends_with('\\') || path.chars().any(char::is_control) {
+                omitted.push(path.clone());
+                String::new()
+            } else {
+                path.clone()
+            }
+        } else {
+            String::new()
+        };
+        changes.push((i, entry.edited_text(&[("file", Some(format!("{{{value}}}")))])));
+        merged.protected_files.insert(i, value);
+    }
+    if !changes.is_empty() {
+        merged.text = file.with_entries(&changes);
+    }
+    Ok(())
+}
+
 struct Value {
     text: String,
     plain: String,
@@ -169,6 +320,8 @@ struct Value {
 }
 
 struct Work {
+    effective_file: Option<String>,
+    attachments: Vec<String>,
     invalid_day: bool,
     epoch: usize,
     description: Description,
@@ -179,11 +332,16 @@ struct Work {
     fields: BTreeMap<String, Value>,
 }
 
+fn attachment(name: &str) -> bool {
+    name == "file" || name.starts_with("bdsk-file-")
+}
+
 fn local(name: &str) -> bool {
-    matches!(
-        name,
-        "file" | "pdf" | "local-url" | "date-added" | "date-modified" | "timestamp" | "owner" | "groups"
-    ) || name.starts_with("bdsk-file-")
+    attachment(name)
+        || matches!(
+            name,
+            "pdf" | "local-url" | "date-added" | "date-modified" | "timestamp" | "owner" | "groups"
+        )
 }
 
 fn canonical(name: &str) -> &str {
@@ -302,8 +460,19 @@ fn read<'a>(file: &BibFile<'a>, inherit: bool) -> Result<(Vec<Work>, Vec<Definit
     let mut works = Vec::new();
     for (i, (entry, raw)) in entries.iter().zip(file.entries()).enumerate() {
         let mut fields = BTreeMap::new();
+        let mut attachments = Vec::new();
         for (field, (_, written)) in entry.fields.iter().zip(raw.fields()) {
             let name = &field.name;
+            if !inherit && attachment(name) {
+                // Resolve each occurrence separately. The effective value
+                // alone would hide earlier fields with the same name.
+                let value = resolver.expand(name, &field.parts, entry.macro_epoch, &mut Vec::new(), false);
+                if name == "file" {
+                    attachments.push(convert::literal_value(&value));
+                } else if let Some(path) = super::super::bibdesk_file(&value) {
+                    attachments.push(path);
+                }
+            }
             if local(name) {
                 continue;
             }
@@ -376,6 +545,12 @@ fn read<'a>(file: &BibFile<'a>, inherit: bool) -> Result<(Vec<Work>, Vec<Definit
         .flatten()
         .unwrap_or_default();
         works.push(Work {
+            effective_file: if !raw.has("file") && (inherit || raw.has("crossref") || raw.has("xdata")) {
+                attachment_field(&resolved.fields)
+            } else {
+                None
+            },
+            attachments,
             by: if by.is_empty() { entry.key.clone() } else { by },
             title,
             line: entry.line,
@@ -447,8 +622,21 @@ fn effects(merged: &mut Merged, ours: &[Work], linked: &BTreeMap<String, usize>)
             if budget.exhausted() {
                 return Err(MergeProblem::Unreadable);
             }
+            // A new inherited file takes precedence over an unchanged
+            // BibDesk field. Show the effective paths, not the encoded data.
+            if let Some(before) = attachment_field(old).filter(|path| !path.is_empty()) {
+                let after = attachment_field(&new).unwrap_or_default();
+                if before != after {
+                    d.effects.push(LinkEffect {
+                        key: entries[i].key.clone(),
+                        field: "file".into(),
+                        before,
+                        after,
+                    });
+                }
+            }
             for (name, value) in old.iter() {
-                if new.get(name) == Some(value) {
+                if attachment(name) || new.get(name) == Some(value) {
                     continue;
                 }
                 let before = convert::literal_value(value);
@@ -851,11 +1039,13 @@ fn matches(items: &[Item<'_>], ours: usize) -> (Vec<usize>, Vec<Vec<usize>>) {
 pub fn merge(
     into: &BibFile<'_>,
     other: &BibFile<'_>,
+    folders: Option<(&Path, &Path)>,
     omit: impl FnOnce(&Merged) -> BTreeSet<String>,
 ) -> Result<Merged, MergeProblem> {
     let mut merged = Merged::default();
     let (ours, our_strings) = read(into, true)?;
     let (theirs, their_strings) = read(other, false)?;
+    merged.definitions_only = theirs.is_empty() && !their_strings.is_empty();
     let reserved = targets(&ours);
     let their_targets = targets(&theirs);
     let items: Vec<_> = into
@@ -920,6 +1110,8 @@ pub fn merge(
             }
             if dest < ours.len() {
                 shared.push((dest, entry, work));
+            } else {
+                merged.linked_additions.insert(key.to_lowercase());
             }
             if let Some(old) = old.filter(|&old| old != dest) {
                 merged.renamed.push(Renamed {
@@ -928,7 +1120,7 @@ pub fn merge(
                     reason: clash(old, i),
                 });
             }
-            if old == Some(dest) && entry.key != *key {
+            if old == Some(dest) && entry.key != *key && items[dest].1.aliases().any(|alias| alias == entry.key) {
                 merged.retained_aliases.insert(entry.key.clone());
             }
             merged.duplicates.push((entry.key.clone(), key.clone()));
@@ -982,14 +1174,30 @@ pub fn merge(
         }
         // Reserve all destinations before applying choices. Leaving one out
         // must not change another entry's key or copy unused abbreviations.
+        let mut edits = Vec::new();
+        let omitted_files = unsafe_links(&work.attachments, folders)?;
+        if !omitted_files.is_empty() {
+            edits.extend(
+                entry
+                    .fields()
+                    .filter(|(name, _)| attachment(name))
+                    .map(|(name, _)| (name, None)),
+            );
+        }
         merged.added.push(NewReference {
+            omitted_files,
             aliases: work.aliases().map(str::to_owned).collect(),
             key: key.clone(),
             other_key: entry.key.clone(),
             by: work.by.clone(),
             title: work.title.clone(),
         });
-        adding.push((entry, work, key.clone()));
+        adding.push(Addition {
+            entry,
+            work,
+            key: key.clone(),
+            edits,
+        });
     }
     for (i, &(_, work)) in items.iter().enumerate().skip(ours.len()) {
         let dest = matched[i];
@@ -999,11 +1207,14 @@ pub fn merge(
             if repeated.contains(&lower) && dest != i {
                 return Err(MergeProblem::Repeated(alias.into()));
             }
-            if old == Some(dest) {
+            if old == Some(dest) && (keys[dest] == alias || items[dest].1.aliases().any(|name| name == alias)) {
                 here.insert(alias.into(), alias.into());
                 continue;
             }
-            let reason = if let Some(old) = old {
+            let reason = if old == Some(dest) {
+                // The same paper owns a different spelling of this name.
+                RenameReason::Reserved
+            } else if let Some(old) = old {
                 clash(old, i)
             } else if let Some(&j) = reserved.get(&lower) {
                 RenameReason::MissingTarget(items[j].0.key.clone())
@@ -1074,8 +1285,45 @@ pub fn merge(
             merged.formatting_only += 1;
         }
     }
+    // Keys are reserved before omissions. Ordinary independent additions
+    // can be unticked without planning the file again.
+    for (addition, reference) in adding.iter_mut().zip(&mut merged.added) {
+        // Use the same surviving aliases for the dependency index and the copy.
+        let count = reference.aliases.len();
+        reference.aliases.retain(|alias| new_key(alias).is_none());
+        if reference.aliases.len() != count {
+            let kept = reference.aliases.join(", ");
+            let value = (!kept.is_empty()).then(|| format!("{{{kept}}}"));
+            addition.edits.push(("ids", value));
+        }
+        let targets: Vec<_> = addition
+            .work
+            .links()
+            .map(|name| new_key(name).unwrap_or_else(|| name.to_owned()))
+            .collect();
+        if !targets.is_empty()
+            || !reference.aliases.is_empty()
+            || their_targets.contains_key(&reference.other_key.to_lowercase())
+            || (!their_strings.is_empty() && addition.entry.abbreviations(&addition.edits).next().is_some())
+        {
+            merged.linked_additions.insert(reference.key.to_lowercase());
+        }
+        if !targets.is_empty() {
+            merged.needs.insert(reference.key.clone(), targets);
+        }
+    }
+    merged
+        .linked_additions
+        .extend(merged.renamed.iter().map(|r| r.new_key.to_lowercase()));
+    for d in &merged.differences {
+        if d.field == "ids" {
+            merged
+                .linked_additions
+                .extend(d.theirs.split(',').map(|name| name.trim().to_lowercase()));
+        }
+    }
     let leave = omit(&merged);
-    adding.retain(|(_, _, key)| !leave.contains(key));
+    adding.retain(|a| !leave.contains(&a.key));
     // An incomplete expansion can still resolve to a key after appending.
     if !adding.is_empty()
         && ours.iter().any(|work| {
@@ -1086,6 +1334,11 @@ pub fn merge(
     {
         return Err(MergeProblem::Unreadable);
     }
+    let children = adding
+        .iter()
+        .filter(|a| !a.entry.has("file") && (a.entry.has("crossref") || a.entry.has("xdata")))
+        .map(|a| (a.key.clone(), a.work))
+        .collect();
     let chunks = copied(
         &our_strings,
         &their_strings,
@@ -1098,6 +1351,14 @@ pub fn merge(
     } else {
         into.append(&chunks.join("\n\n"))
     };
+    for (i, work) in ours.iter().enumerate() {
+        if let Some(path) = &work.effective_file
+            && !path.is_empty()
+        {
+            merged.protected_files.insert(i, path.clone());
+        }
+    }
+    check_inherited_files(&mut merged, ours.len(), &children, folders)?;
     effects(&mut merged, &ours, &reserved)?;
     Ok(merged)
 }
@@ -1116,6 +1377,7 @@ fn merge_only_compares_plausible_candidates() {
     let result = merge(
         &BibFile::read(&books(0)).unwrap(),
         &BibFile::read(&books(40)).unwrap(),
+        None,
         |_| BTreeSet::new(),
     )
     .unwrap();
