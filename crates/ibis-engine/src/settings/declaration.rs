@@ -1649,7 +1649,6 @@ pub struct Onboarding {
     pub secondary_sources: Vec<SettingsLibrarySourceId>,
     /// What the last moment offers, before the rows of the chosen place.
     pub ready: Vec<Row>,
-    pub steps: Vec<OnboardingStep>,
     /// Over the library in use.
     pub library_title: &'static str,
     /// In its place while nothing is chosen, and that a citation can be tried
@@ -1781,25 +1780,6 @@ pub struct OnboardingMoment {
 pub struct OnboardingLanded {
     pub line: Option<&'static str>,
     pub next: &'static str,
-}
-
-#[derive(Serialize, JsonSchema)]
-pub struct OnboardingStep {
-    pub id: OnboardingStepId,
-    pub title: &'static str,
-    pub line: &'static str,
-    pub next: &'static str,
-    /// A quieter way on, beside Continue.
-    pub other: Option<&'static str>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum OnboardingStepId {
-    Library,
-    Practice,
-    Writing,
-    Settings,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -2084,13 +2064,6 @@ pub(super) fn places(platform: Platform) -> Vec<OnboardingPlace> {
 }
 
 fn onboarding(platform: Platform) -> Onboarding {
-    let step = |id, title, line, next, other| OnboardingStep {
-        id,
-        title,
-        line,
-        next,
-        other,
-    };
     let key = |key| crate::keys::Binding::parse(key).map(|key| key.label(platform.system()));
     let try_step = |title, key| OnboardingTryStep { title, key };
     Onboarding {
@@ -2114,36 +2087,6 @@ fn onboarding(platform: Platform) -> Onboarding {
         .flatten()
         .filter(|row| platform.supports(row.capability))
         .collect(),
-        steps: vec![
-            step(
-                OnboardingStepId::Library,
-                "onboarding-title",
-                "settings-welcome-library-line",
-                "settings-welcome-try-citation",
-                None,
-            ),
-            step(
-                OnboardingStepId::Practice,
-                "settings-welcome-try-title",
-                "settings-welcome-try-line",
-                "onboarding-next",
-                Some("settings-welcome-skip-practice"),
-            ),
-            step(
-                OnboardingStepId::Writing,
-                "settings-welcome-writing-title",
-                "settings-welcome-writing-line",
-                "onboarding-next",
-                None,
-            ),
-            step(
-                OnboardingStepId::Settings,
-                "settings-welcome-settings-title",
-                "settings-welcome-settings-line",
-                "settings-welcome-finish",
-                None,
-            ),
-        ],
         library_title: "settings-welcome-library-title",
         library_none: "settings-welcome-library-none",
         library_later: "settings-welcome-library-later",
@@ -2604,7 +2547,6 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         "about-fact-bill",
         "about-fact-flight",
         "about-fact-label",
-        "onboarding-progress",
         "onboarding-back",
     ] {
         add(id)?;
@@ -2671,12 +2613,8 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
     ] {
         add(id)?;
     }
-    for step in &onboarding.steps {
-        for id in [step.title, step.line, step.next].into_iter().chain(step.other) {
-            add(id)?;
-        }
-    }
     for id in [
+        onboarding.title,
         onboarding.back,
         onboarding.more_sources,
         onboarding.references,
@@ -3053,7 +2991,6 @@ mod tests {
     #[test]
     fn welcome_pages_and_editors_are_directly_searchable() {
         crate::resting::wake();
-        use OnboardingStepId::*;
         let defaults = crate::settings::DEFAULTS;
         assert!(defaults.online_actions && defaults.recent_citations && defaults.learn_search);
         for platform in Platform::ALL {
@@ -3107,10 +3044,6 @@ mod tests {
             assert_eq!(
                 ready.contains(&RowId::PasteAccess),
                 !matches!(platform, Platform::Windows)
-            );
-            assert_eq!(
-                welcome.steps.iter().map(|step| step.id).collect::<Vec<_>>(),
-                [Library, Practice, Writing, Settings]
             );
             assert_eq!(
                 declaration.search("Google Docs")[0],

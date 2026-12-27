@@ -2,11 +2,11 @@
 
 ## Welcome window
 
-Welcome opens by itself while no library is chosen. Help › **Welcome to Ibis**
-opens it again. `declaration::onboarding` declares its opening, the places to
-write, the moments, their words and keys, and the setup rows. Each app draws
-them. The Mac shows the introduction below. Windows and GNOME still use the
-four steps in `steps`.
+Welcome opens by itself until a library is chosen or the person presses
+**Done**. Help › **Welcome to Ibis** opens it again. Each app draws the places,
+moments, words, keys and setup rows from `declaration::onboarding`. The engine's
+`welcome/step` follows the person's actions and returns the state the window
+keeps across closing and reopening.
 
 **The opening** says one thing at a time and asks nothing: papers from many
 fields, one key, the paper you meant, then the same paper cited in a shared
@@ -39,8 +39,11 @@ Rules:
 - Return goes on from every moment. Back undoes a skip and keeps practice.
   **Skip** in practice goes to the references. Escape and closing keep the
   moment and what was done. **Done** starts over next time.
-- **Done** saves the place's way of citing only the first time. Seeing the
-  introduction again changes no setting.
+- **Done** saves the place's way of citing and whether both practice citations
+  landed the first time. Seeing the introduction again changes no setting.
+- After a skip, the first three picker openings remind the person that Return
+  cites and Shift+Return adds another reference. Typing hides the reminder.
+  Completing both citations or turning off tips suppresses it.
 - With Reduce Motion or VoiceOver the opening goes straight to its question.
   A landed citation is announced once, in its sentence.
 - The window opens at 900 × 620. In a smaller one the pages shrink to stay
