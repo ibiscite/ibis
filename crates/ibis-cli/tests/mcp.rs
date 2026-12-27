@@ -114,8 +114,7 @@ fn a_session_runs_over_newline_delimited_stdio() {
             "check",
             "bib_check",
             "styles",
-            "verify",
-            "index_status"
+            "verify"
         ]
     );
     for tool in replies[1]["result"]["tools"].as_array().unwrap() {
