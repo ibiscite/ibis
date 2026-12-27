@@ -3616,6 +3616,7 @@ bib-merge-separate = One entry could describe several works. Ibis kept separate 
 cli-bib-key-conflict = More than one entry would use the key “{ $key }”. Nothing was written.
 cli-bib-choice-conflict = Can’t take “{ $choice }”.
 cli-bib-date-conflict = Taking “{ $choice }” would leave an invalid date. Use --take { $part } too. Nothing was written.
+bib-merge-changed-file = These changes would switch the attachment for { $key }. Leave out the parent link and try again.
 bib-merge-left-out-file = Ibis won’t link { $files }. A link could point to a different file in your folder.
 bib-merge-new = { $by } / New: { $title }
 bib-merge-added = { $by } / { $field } { $theirs } added{ $other }

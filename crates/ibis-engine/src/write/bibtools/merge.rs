@@ -518,7 +518,7 @@ pub(super) fn plan(
         return Ok(Err(refused_in(before, WriteProblem::Damaged.into())));
     };
     let mut selection = Ok(Choices::default());
-    let merged = match tools::merge(&into, &theirs, path.parent().zip(other.parent()), |merged| {
+    let mut merged = match tools::merge(&into, &theirs, path.parent().zip(other.parent()), |merged| {
         selection = choices(&into, merged, take, leave);
         selection.as_ref().map(|c| c.omitted.clone()).unwrap_or_default()
     }) {
@@ -604,13 +604,24 @@ pub(super) fn plan(
         .collect();
     let mut blocked = overlapping_citations(&merged, &cited);
     plan.after = if selected.is_empty() {
-        merged.text
+        std::mem::take(&mut merged.text)
     } else {
         match take_fields(&file, &merged.differences, &selected) {
             Ok(text) => text,
             Err(error) => return Ok(Err(bad(error))),
         }
     };
+    match merged.protect_files(&mut plan.after, into.entries().len()) {
+        Ok(Some(key)) => {
+            let mut result = refused(WriteProblem::Invalid.into());
+            if let BibResult::Refused { message, .. } = &mut result {
+                *message = Some(words("bib-merge-changed-file", &[("key", &key)]));
+            }
+            return Ok(Err(result));
+        }
+        Err(_) => return Ok(Err(refused(WriteProblem::Damaged.into()))),
+        Ok(None) => (),
+    }
     let Ok(finished) = BibFile::read(&plan.after) else {
         return Ok(Err(refused(WriteProblem::Damaged.into())));
     };

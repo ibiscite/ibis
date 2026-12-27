@@ -3110,9 +3110,58 @@ mod merge {
         assert!(attachment_parents(&f).is_empty());
     }
 
+    const FIRST_PDF: &str =
+        "YnBsaXN0MDDRAQJccmVsYXRpdmVQYXRoWWZpcnN0LnBkZggLGAAAAAAAAAEBAAAAAAAAAAMAAAAAAAAAAAAAAAAAAAAi";
+
+    #[test]
+    fn a_parent_choice_cannot_replace_an_existing_bibdesk_file_on_the_entry_or_a_descendant() {
+        for (fields, child, affected) in [
+            (format!(",bdsk-file-1={{{FIRST_PDF}}}"), String::new(), "ours"),
+            (
+                String::new(),
+                format!("@inbook{{hill,title={{Hill}},crossref={{ours}},bdsk-file-1={{{FIRST_PDF}}}}}"),
+                "hill",
+            ),
+        ] {
+            let mut f = Fixture::new();
+            let ours = format!(
+                "@book{{ours,title={{Atlas}},doi={{10.5555/atlas}}{fields}}}\n@book{{volume,title={{Volume}},doi={{10.5555/volume}},file={{book.pdf}}}}\n{child}"
+            );
+            fs::write(&f.library, &ours).unwrap();
+            fs::write(f.path("book.pdf"), "book").unwrap();
+            fs::write(f.path("first.pdf"), "chapter").unwrap();
+            let path = f.path("other.bib");
+            fs::write(&path, "@book{ours,title={Atlas},doi={10.5555/atlas},crossref={volume}}\n@book{volume,title={Volume},doi={10.5555/volume}}\n@book{ice,title={Ice}}").unwrap();
+            let view = f.compare(ReadMerge { path });
+            let link = view.lines.iter().find(|line| line.label.contains("first.pdf")).unwrap();
+            assert!(
+                !link.taken && link.label.contains("book.pdf") && link.label.contains(affected),
+                "{}",
+                link.label
+            );
+            let blocked = f.run(HomeWork::LibraryChange {
+                change: ToggleMerge {
+                    revision: view.revision,
+                    id: link.id,
+                },
+            });
+            assert!(
+                blocked.result.is_none() && blocked.status.contains(affected) && blocked.status.contains("attachment"),
+                "{}",
+                blocked.status
+            );
+            assert_eq!(fs::read_to_string(&f.library).unwrap(), ours);
+            let undo = f.apply_list(view.revision);
+            let saved = fs::read_to_string(&f.library).unwrap();
+            assert!(saved.starts_with(&ours) && saved.contains("Ice"));
+            f.undo_list(undo);
+            assert_eq!(fs::read_to_string(&f.library).unwrap(), ours);
+        }
+    }
+
     #[test]
     fn relinking_a_chapter_keeps_its_bibdesk_file_instead_of_the_books_pdf() {
-        let first = "YnBsaXN0MDDRAQJccmVsYXRpdmVQYXRoWWZpcnN0LnBkZggLGAAAAAAAAAEBAAAAAAAAAAMAAAAAAAAAAAAAAAAAAAAi";
+        let first = FIRST_PDF;
         let chapter = format!("@inbook{{hill,title={{Hill}},crossref={{theirs}},bdsk-file-1={{{first}}}}}");
         for (ours, theirs) in [
             (
@@ -3129,7 +3178,10 @@ mod merge {
             fs::write(&f.library, ours).unwrap();
             fs::write(f.path("book.pdf"), "book").unwrap();
             fs::write(f.path("first.pdf"), "chapter").unwrap();
-            let path = other_folder(&f, &format!("{theirs}\n{chapter}"));
+            let path = other_folder(
+                &f,
+                &format!("{theirs}\n{chapter}\n@inbook{{bare,title={{Bare}},crossref={{theirs}}}}"),
+            );
             fs::hard_link(f.path("first.pdf"), f.path("colleague/first.pdf")).unwrap();
             let view = f.compare(ReadMerge { path });
             let undo = f.apply_list(view.revision);
@@ -3144,7 +3196,9 @@ mod merge {
             };
             assert_eq!(parents("first.pdf"), ["record:hill"]);
             let book = parents("book.pdf");
-            assert!(book.iter().any(|key| key == "record:ours") && !book.iter().any(|key| key == "record:hill"));
+            assert!(book.iter().any(|key| key == "record:ours"));
+            assert!(!book.iter().any(|key| key == "record:hill" || key == "record:bare"));
+            assert!(saved.contains("@inbook{bare") && !attachment_parents(&f).iter().any(|key| key == "record:bare"));
             f.undo_list(undo);
             assert_eq!(fs::read_to_string(f.library).unwrap(), ours);
         }
@@ -3174,7 +3228,7 @@ mod merge {
     #[test]
     fn every_attachment_field_and_occurrence_counts() {
         // Two invented BibDesk relativePath property lists.
-        let first = "YnBsaXN0MDDRAQJccmVsYXRpdmVQYXRoWWZpcnN0LnBkZggLGAAAAAAAAAEBAAAAAAAAAAMAAAAAAAAAAAAAAAAAAAAi";
+        let first = FIRST_PDF;
         let last = "YnBsaXN0MDDRAQJccmVsYXRpdmVQYXRoWGxhc3QucGRmCAsYAAAAAAAAAQEAAAAAAAAAAwAAAAAAAAAAAAAAAAAAACE=";
         for fields in [
             "file={first.pdf},file={last.pdf}".to_owned(),
