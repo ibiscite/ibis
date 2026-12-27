@@ -12,6 +12,15 @@ public sealed partial class PickerWindow
 {
     internal static void CheckCommandHandlers()
     {
+        var beforeFilter = new HomeLibraryQuery(0, "");
+        var filtered = beforeFilter with { Query = "has:pdf" };
+        var attached = new HomeLibraryUndo("first", "Undo Attach PDF");
+        if (!beforeFilter.AllowsCommand(filtered, attached, attached with { }) ||
+            beforeFilter.AllowsCommand(filtered, attached, null) ||
+            beforeFilter.AllowsCommand(beforeFilter, attached, attached with { Change = "second" }) ||
+            beforeFilter.AllowsCommand(filtered, null, attached))
+            throw new InvalidOperationException("Only the same Undo can follow a search into a new list.");
+
         var display = new MonitorInfo
         {
             Bounds = new MonitorRect { Left = -1920, Top = 100 },
