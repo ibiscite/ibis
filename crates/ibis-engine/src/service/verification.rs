@@ -232,6 +232,11 @@ pub struct ConfirmedWork {
 }
 
 impl ConfirmedWork {
+    pub(crate) fn title_only(&self) -> Option<&str> {
+        let title = self.title.trim();
+        (!title.is_empty() && self.author.is_none() && self.year.is_none() && self.doi.is_none()).then_some(title)
+    }
+
     pub(crate) fn read(record: &Record) -> Self {
         Self::from(Metadata::read(|field| record.csl.get(field), record_doi(record)))
     }

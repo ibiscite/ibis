@@ -329,17 +329,22 @@ impl PickerSession {
 
     /// The citation as a draft to save, with what the open library doesn't have.
     pub fn draft(&self) -> PickerDraft {
-        let mut items: Vec<_> = self.kept_added().collect();
-        for missing in self.missing() {
-            let place = missing.place.min(items.len());
-            items.insert(place, missing.kept.clone());
-        }
-        PickerDraft {
-            items,
+        self.with_missing_and_waiting(PickerDraft {
+            items: self.kept_added().collect(),
             keep_order: self.keeps_order(),
             held: self.held_format().map(str::to_owned),
-            waiting: self.waiting().cloned().map(Box::new),
+            waiting: None,
+        })
+    }
+
+    /// These belong to the draft even though the preview cannot cite them.
+    pub(super) fn with_missing_and_waiting(&self, mut draft: PickerDraft) -> PickerDraft {
+        for missing in self.missing() {
+            let place = missing.place.min(draft.items.len());
+            draft.items.insert(place, missing.kept.clone());
         }
+        draft.waiting = self.waiting().cloned().map(Box::new);
+        draft
     }
 
     /// Take back a saved citation in a new opening and redraw. Each reference is

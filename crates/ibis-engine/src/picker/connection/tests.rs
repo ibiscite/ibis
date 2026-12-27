@@ -1890,6 +1890,47 @@ fn a_replaced_copy_does_not_revive_a_removed_work_in_a_key_list() {
 }
 
 #[test]
+fn a_replaced_copy_keeps_missing_papers_in_place_and_the_waiting_draft() {
+    let rig = coast_library();
+    let mut picker = rig.picker();
+    in_apa(&mut picker);
+    in_document(&mut picker);
+    type_in(&mut picker, "fen 9");
+    picker.act(add());
+    let waiting = picker.picker.session.draft();
+    picker.act(PickerIntent::StartOver);
+    for query in ["vale 71", "moss 12"] {
+        type_in(&mut picker, query);
+        picker.act(add());
+    }
+    picker.picker.session.keep_editor_citation(Some(waiting.clone()));
+    picker.act(PickerIntent::Dismiss);
+    let collected = picker.picker.session.draft();
+    drop(picker);
+
+    let missing = COAST
+        .lines()
+        .filter(|line| !line.contains("Moss"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    rig.file("coast.bib", &missing);
+    let mut picker = rig.picker();
+    let shown = picker.open(false).1.state;
+    assert_eq!(titles(&shown), ["Island Atlas"]);
+    replace_copy(&mut picker, &shown);
+    let recovered = picker.picker.session.draft();
+    assert_eq!(recovered.items, collected.items);
+    assert_eq!(recovered.waiting.as_deref(), Some(&waiting));
+    drop(picker);
+
+    rig.file("coast.bib", COAST);
+    let mut picker = rig.picker();
+    picker.open(false);
+    assert_eq!(picker.picker.session.draft().items, collected.items);
+    assert_eq!(titles(&picker.act(PickerIntent::Undo)), ["River Delta"]);
+}
+
+#[test]
 fn a_replaced_copy_keeps_a_screen_page_only_in_memory() {
     for staged in [false, true] {
         let rig = coast_library();
@@ -2133,6 +2174,30 @@ fn clearing_removes_only_repeats_and_drops_positional_undo() {
         let expected = if remove { vec![] } else { vec!["Tide Tables"] };
         assert_eq!(titles(&after), expected);
     }
+}
+
+#[test]
+fn reopen_last_keeps_an_unchanged_title_only_work_but_rejects_a_reused_key() {
+    let rig = coast_library();
+    let book = "@book{atlas,title={Island Atlas}}";
+    rig.file("coast.bib", book);
+    let mut picker = rig.picker();
+    picker.open(false);
+    let typed = type_in(&mut picker, "island");
+    deliver(&mut picker, &typed);
+    picker.open(false);
+    let reopened = picker.act(PickerIntent::ReopenLast);
+    assert_eq!(titles(&reopened), ["Island Atlas"]);
+    picker.act(PickerIntent::Dismiss);
+    drop(picker);
+    let mut picker = rig.picker();
+    assert_eq!(titles(&picker.open(false).1.state), ["Island Atlas"]);
+    picker.act(PickerIntent::Dismiss);
+    drop(picker);
+    rig.file("coast.bib", &book.replace("Island Atlas", "Island Atlas of Rivers"));
+    let mut picker = rig.picker();
+    assert!(cited(&picker.open(false).1.state).is_empty());
+    assert!(picker.reply(ShellMethod::Act, json!(PickerIntent::ReopenLast)).is_err());
 }
 
 #[test]

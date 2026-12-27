@@ -864,11 +864,10 @@ impl PickerSession {
             };
         }
         let mut draft = self.delivery_draft(entries);
-        draft.waiting = self.waiting.clone().map(Box::new);
         for (item, origin) in draft.items.iter_mut().zip(origins) {
             item.origin = origin;
         }
-        draft.into()
+        self.with_missing_and_waiting(draft).into()
     }
 
     pub(super) fn read_search(&self) -> bool {
@@ -887,7 +886,7 @@ impl PickerSession {
                     .get(&item)
                     .and_then(|object| object.object.as_record())
                     .ok_or(ErrorCode::NotFound)?;
-                kept.origin.work = Some(again::work(record).ok_or(ErrorCode::NotFound)?);
+                kept.origin.work = Some(again::last_work(record, &kept.work).ok_or(ErrorCode::NotFound)?);
             }
             kept.origin.repeat = Some(*self.opening.history_epoch);
         }
