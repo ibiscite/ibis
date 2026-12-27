@@ -100,6 +100,23 @@ impl Fingerprint {
     pub fn of_bytes(bytes: &[u8]) -> Self {
         Self(hex(&Sha256::digest(bytes)))
     }
+
+    /// The same check as `of_bytes`, for a bounded stream supplied by the reader.
+    pub fn of_reader(mut input: impl std::io::Read, stop: &dyn Fn() -> bool) -> std::io::Result<Self> {
+        let mut digest = Sha256::new();
+        let mut chunk = [0; 64 * 1024];
+        loop {
+            if stop() {
+                return Err(std::io::ErrorKind::Interrupted.into());
+            }
+            let count = input.read(&mut chunk)?;
+            if count == 0 {
+                return Ok(Self(hex(&digest.finalize())));
+            }
+            digest.update(&chunk[..count]);
+        }
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -769,6 +786,20 @@ mod tests {
     use super::*;
     use serde::de::DeserializeOwned;
     use serde_json::json;
+
+    #[test]
+    fn streamed_fingerprints_match_bytes_and_can_stop_between_chunks() {
+        let bytes = vec![17; 128 * 1024 + 1];
+        assert_eq!(
+            Fingerprint::of_reader(bytes.as_slice(), &|| false).unwrap(),
+            Fingerprint::of_bytes(&bytes)
+        );
+        let mut remaining = bytes.as_slice();
+        let started = std::cell::Cell::new(false);
+        let error = Fingerprint::of_reader(&mut remaining, &|| started.replace(true)).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
+        assert!(!remaining.is_empty() && remaining.len() < bytes.len());
+    }
 
     fn round_trip<T: Serialize + DeserializeOwned + PartialEq + std::fmt::Debug>(value: &T) {
         let wire = serde_json::to_vec(value).unwrap();
