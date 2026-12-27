@@ -39,6 +39,17 @@ impl DocumentLibrary {
         Self::resolve(self.document.clone(), cancel).as_ref() == Some(self)
     }
 
+    pub(super) fn draft_notice(&self, language: Language) -> String {
+        crate::catalogue::say(
+            language,
+            "picker-manuscript-draft",
+            &[
+                ("library", &crate::project_name(&self.file)),
+                ("document", &crate::project_name(&self.document)),
+            ],
+        )
+    }
+
     fn card(&self, language: Language, saved: &settings::Settings) -> Option<PickerSuggestion> {
         let library = crate::project_name(&self.file);
         let document = self.document.file_name()?.to_str()?;
@@ -66,20 +77,25 @@ impl DocumentLibrary {
 }
 
 impl Connection<'_> {
+    fn document_scope_is_current(&self, saved: &settings::Settings) -> bool {
+        self.session.scope().is_some_and(|scope| {
+            scope.project.is_none()
+                && crate::picker::scope_is_current(scope, Some(saved), self.target.as_ref(), self.site.as_ref())
+        })
+    }
+
     fn allows_document(&self, saved: &settings::Settings) -> bool {
         self.session.can_offer_document()
             && self.practice.is_none()
             && self.citing.as_ref() == self.source()
             && !self.selection.as_ref().is_some_and(|selection| selection.explicit)
             && saved.chosen() == self.source()
-            && self.session.scope().is_some_and(|scope| {
-                crate::picker::scope_is_current(scope, Some(saved), self.target.as_ref(), self.site.as_ref())
-            })
+            && self.document_scope_is_current(saved)
     }
 
     fn document_problem(&mut self, label: &str) -> PickerState {
         self.session
-            .set_remark(crate::catalogue::say(self.language, label, &[]));
+            .set_document_remark(crate::catalogue::say(self.language, label, &[]));
         self.session.state(&self.engine)
     }
 
@@ -136,20 +152,36 @@ impl Connection<'_> {
         request: &PickerOpenRequest,
         saved: Option<&settings::Settings>,
         correcting: bool,
-    ) -> Option<(DocumentLibrary, library::Loaded)> {
-        let (offer, read) = self.pending_document.take()?;
+    ) -> Option<(DocumentLibrary, Option<library::Loaded>)> {
+        let pending = self.pending_document.take();
+        if pending.is_none() && (!request.reload || self.active_document.is_none()) {
+            return None;
+        }
         if correcting
             || request.file.is_some()
             || request.editor.is_some()
             || request.summoned != Some(false)
             || !request.resume
-            || request.reload
             || request.presentation.as_ref().is_some_and(|shown| shown.word_pane)
             || request.history_document != self.history_document
             || request.identity != self.target_identity
             || crate::picker::open_destination(request) != self.target
             || crate::picker::open_site(request) != self.site
-            || !self.allows_document(saved?)
+        {
+            return None;
+        }
+        if request.reload {
+            // The author may have written more since confirmation. Only an
+            // explicit reload of the same target can continue that choice.
+            let active = self.active_document.as_ref()?;
+            if !self.session.can_reload_document() || !self.document_scope_is_current(saved?) {
+                return None;
+            }
+            let current = DocumentLibrary::resolve(active.document.clone(), &Cancellation::default())?;
+            return (current.file == active.file && current.format == active.format).then_some((current, None));
+        }
+        let (offer, read) = pending?;
+        if !self.allows_document(saved?)
             || !offer.current(&Cancellation::default())
             || !read.engine.reads_current_files()
         {
@@ -168,6 +200,6 @@ impl Connection<'_> {
                 Ok(())
             })
             .ok()?;
-        Some((offer, read))
+        Some((offer, Some(read)))
     }
 }

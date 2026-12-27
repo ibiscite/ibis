@@ -120,6 +120,7 @@ pub struct Connection<'a> {
     target_identity: Option<String>,
     history_document: Option<PickerHistoryDocument>,
     pending_document: Option<(DocumentLibrary, library::Loaded)>,
+    active_document: Option<DocumentLibrary>,
     _history_files: Option<watches::Files>,
     site: Option<AppId>,
     session: PickerSession,
@@ -215,6 +216,7 @@ impl<'a> Connection<'a> {
             target_identity: None,
             history_document: None,
             pending_document: None,
+            active_document: None,
             _history_files: None,
             site: None,
             session: PickerSession::default(),
@@ -1114,7 +1116,10 @@ impl<'a> Connection<'a> {
     ) -> Result<PickerOpenResult, EngineError> {
         let saved = settings::load(&self.settings);
         let choice = saved.cites().ok();
+        let document_requested = self.pending_document.is_some() || request.reload && self.active_document.is_some();
         let document = self.reopen_document(&request, choice, asked.is_some());
+        let mut document_notice = (document_requested && document.is_none())
+            .then(|| crate::catalogue::say(request.language, "picker-manuscript-changed", &[]));
         let selection = if let Some((offer, _)) = &document {
             Some(Selection::file(offer.file.clone()))
         } else {
@@ -1178,6 +1183,15 @@ impl<'a> Connection<'a> {
         let switched = self.citing != library;
         if switched {
             self.switch_citation(library.clone());
+            // A new summon might be over another document, even in the same
+            // app. Say where the shelf went instead of choosing its file.
+            if let Some(active) = &self.active_document
+                && self.waiting.iter().any(|(source, ..)| {
+                    matches!(source, Some(settings::LibrarySetting::Bibtex(path)) if path == &active.file)
+                })
+            {
+                document_notice = Some(active.draft_notice(request.language));
+            }
         } else if asked.is_some() || editor.is_some() && !continuing_editor {
             self.put_citation_away(library.clone());
         }
@@ -1291,8 +1305,9 @@ impl<'a> Connection<'a> {
                 self.session.suppress_notices();
             }
         }
-        let document_format = document.as_ref().map(|(offer, _)| offer.format);
-        let library = if let (Some((_, read)), Some(selection)) = (document, selection.as_ref()) {
+        let (active, prepared) = document.unzip();
+        self.active_document = active;
+        let library = if let (Some(read), Some(selection)) = (prepared.flatten(), selection.as_ref()) {
             self.stop_check();
             self.take_up(selection.clone(), Ok(read), true)
         } else if join {
@@ -1302,7 +1317,12 @@ impl<'a> Connection<'a> {
             self.read_library(selection.as_ref(), request.reload, whole)?
         };
         let mut opening = Opening {
-            document_format,
+            document_format: self.active_document.as_ref().map(|offer| offer.format),
+            document_notice: if self.memory_only_draft || editor.is_some() || corrects {
+                None
+            } else {
+                document_notice
+            },
             language: request.language,
             presentation: request.presentation,
             reload: request.reload

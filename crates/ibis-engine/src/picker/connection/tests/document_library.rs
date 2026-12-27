@@ -143,6 +143,7 @@ fn dismissal_stale_presses_and_unreadable_files_preserve_the_open_library() {
     let kept = offer(&mut picker, &draft);
     assert!(kept.suggestion.is_none());
     assert_eq!(titles(&kept), ["River maps"]);
+    assert!(!shows_command(&kept));
     assert_eq!(
         picker.picker.source(),
         Some(&settings::LibrarySetting::Bibtex(library.into()))
@@ -168,7 +169,9 @@ fn only_the_confirmed_opening_uses_the_document_library() {
     let shown = offer(&mut picker, &draft);
     assert_eq!(accept(&mut picker, &shown).effect, Some(PickerEffect::ReopenLibrary {}));
     rig.file("draft.tex", r"\bibliography{open}");
-    assert_eq!(reopen(&mut picker).libraries[0].name, "open.bib");
+    let declined = reopen(&mut picker);
+    assert_eq!(declined.libraries[0].name, "open.bib");
+    assert!(declined.state.screen.notice.unwrap().text.contains("changed"));
     assert!(
         settings::load(&rig.settings)
             .settings
@@ -183,7 +186,7 @@ fn only_the_confirmed_opening_uses_the_document_library() {
     assert_eq!(reopen(&mut picker).libraries[0].name, "refs.bib");
     assert_eq!(picker.open(false).1.libraries[0].name, "open.bib");
     let request = json!({"language":"en-US", "file":library});
-    picker.open_with(request);
+    assert!(!shows_command(&picker.open_with(request).1.state));
     assert!(offer(&mut picker, &draft).suggestion.is_none());
 }
 
@@ -210,5 +213,138 @@ fn a_new_project_invalidates_the_offer_before_a_press() {
         .unwrap();
     assert!(accept(&mut picker, &shown).effect.is_none());
     picker.call(ShellMethod::Open, open);
-    assert!(offer(&mut picker, &draft).suggestion.is_none());
+    let blocked = offer(&mut picker, &draft);
+    assert!(blocked.suggestion.is_none());
+    assert!(!shows_command(&blocked));
+}
+
+fn shows_command(state: &PickerState) -> bool {
+    state
+        .screen
+        .actions
+        .iter()
+        .any(|action| action.id == PickerActionId::ChooseManuscript)
+}
+
+#[test]
+fn a_query_clear_or_queued_typing_does_not_cancel_an_accepted_choice() {
+    for query in ["", "Atlas"] {
+        let rig = Switching::new();
+        let mut picker = rig.picker();
+        picker.choose(&rig.file("open.bib", "@book{fen,title={River maps}}"));
+        picker.open(false);
+        type_in(&mut picker, "River");
+        rig.file("refs.bib", HARBOUR);
+        let shown = offer(&mut picker, &rig.file("draft.tex", r"\bibliography{refs}"));
+        assert_eq!(accept(&mut picker, &shown).effect, Some(PickerEffect::ReopenLibrary {}));
+        type_in(&mut picker, query);
+        assert_eq!(reopen(&mut picker).libraries[0].name, "refs.bib");
+        assert_eq!(
+            settings::load(&rig.settings).settings.device.document_libraries.len(),
+            1
+        );
+    }
+}
+
+#[test]
+fn reload_keeps_the_shelf_and_a_new_summon_says_where_to_resume_it() {
+    for configured in [true, false] {
+        let rig = Switching::new();
+        let mut picker = rig.picker();
+        if configured {
+            picker.choose(&rig.file("open.bib", "@book{fen,title={River maps}}"));
+            picker.open(false);
+        } else {
+            picker.call(ShellMethod::Open, json!({"language":"en-US"}));
+        }
+        rig.file("refs.bib", HARBOUR);
+        let draft = rig.file("draft.tex", r"\bibliography{refs}");
+        let shown = offer(&mut picker, &draft);
+        assert_eq!(accept(&mut picker, &shown).effect, Some(PickerEffect::ReopenLibrary {}));
+        reopen(&mut picker);
+        type_in(&mut picker, "Atlas");
+        assert_eq!(titles(&picker.act(add())), ["Island Atlas"]);
+
+        rig.file("draft.tex", "New paragraph.\n\\bibliography{refs}");
+        let reloaded = picker.open(true).1;
+        assert_eq!(reloaded.libraries[0].name, "refs.bib");
+        assert_eq!(titles(&reloaded.state), ["Island Atlas"]);
+        assert_eq!(reloaded.state.format.as_deref(), Some("cite"));
+
+        picker.act(PickerIntent::Dismiss);
+        let fresh: PickerOpenResult = if configured {
+            picker.open(false).1
+        } else {
+            serde_json::from_value(picker.call(
+                ShellMethod::Open,
+                json!({"language":"en-US","resume":true,"summoned":true}),
+            ))
+            .unwrap()
+        };
+        assert_eq!(
+            fresh.libraries.first().map(|lib| lib.name.as_str()),
+            configured.then_some("open.bib")
+        );
+        let message = fresh.state.screen.notice.unwrap().text;
+        assert!(
+            message.contains("refs.bib") && message.contains("draft.tex"),
+            "{message}"
+        );
+        let again = offer(&mut picker, &draft);
+        assert_eq!(accept(&mut picker, &again).effect, Some(PickerEffect::ReopenLibrary {}));
+        assert_eq!(titles(&reopen(&mut picker).state), ["Island Atlas"]);
+    }
+}
+
+#[test]
+fn a_different_document_in_the_same_app_cannot_take_the_confirmation_or_reload() {
+    for reload in [false, true] {
+        let rig = Switching::new();
+        let mut picker = rig.picker();
+        let open = |identity: &str, reload: bool| {
+            json!({
+                "language":"en-US","app":"org.example.Ink","resume":true,"summoned":false,"reload":reload,
+                "history_document":{"name":"Draft.tex","identity":identity.repeat(64)}
+            })
+        };
+        picker.call(ShellMethod::Open, open("a", false));
+        rig.file("refs.bib", HARBOUR);
+        let shown = offer(&mut picker, &rig.file("draft.tex", r"\bibliography{refs}"));
+        assert_eq!(accept(&mut picker, &shown).effect, Some(PickerEffect::ReopenLibrary {}));
+        if reload {
+            assert_eq!(picker.open_with(open("a", false)).1.libraries[0].name, "refs.bib");
+        }
+        let declined: PickerOpenResult =
+            serde_json::from_value(picker.call(ShellMethod::Open, open("b", reload))).unwrap();
+        assert!(declined.libraries.is_empty());
+        assert!(declined.state.screen.notice.unwrap().text.contains("changed"));
+        assert_eq!(
+            settings::load(&rig.settings).settings.device.document_libraries.len(),
+            usize::from(reload)
+        );
+    }
+}
+
+#[test]
+fn the_confirmed_format_only_overrides_a_remembered_app_format_for_this_opening() {
+    let rig = Switching::new();
+    let mut picker = rig.picker();
+    let open = json!({"language":"en-US","app":"org.example.Ink","resume":true,"summoned":false});
+    picker.call(ShellMethod::Open, open.clone());
+    let app = picker.picker.target.clone().unwrap();
+    picker
+        .picker
+        .owner()
+        .change(|saved| {
+            saved.remember_app_output(&app, "pandoc".into());
+            Ok::<_, settings::SettingsError>(())
+        })
+        .unwrap();
+    picker.call(ShellMethod::Open, open.clone());
+    rig.file("refs.bib", HARBOUR);
+    let shown = offer(&mut picker, &rig.file("draft.tex", r"\bibliography{refs}"));
+    assert!(shows_command(&shown));
+    assert_eq!(accept(&mut picker, &shown).effect, Some(PickerEffect::ReopenLibrary {}));
+    assert_eq!(picker.open_with(open).1.state.format.as_deref(), Some("cite"));
+    assert_eq!(settings::load(&rig.settings).settings.app_output(&app), Some("pandoc"));
 }

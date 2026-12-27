@@ -1548,6 +1548,7 @@ picker-manuscript-offer = Use { $library } for { $document } and remember this c
 picker-manuscript-again = Use { $library } again for { $document }?
 picker-manuscript-use = Use Library
 picker-manuscript-missing = Choose a LaTeX, Markdown or Typst document that names one .bib file in its folder.
+picker-manuscript-draft = Your unfinished citation is in { $library }. Choose { $document } again to resume it.
 picker-manuscript-changed = The document or library changed. Choose the document again.
 picker-manuscript-unavailable = Ibis couldn’t open this bibliography. Your library hasn’t changed.
 picker-format-label = Citation format

@@ -7,6 +7,7 @@ use super::*;
 pub(super) struct Opening {
     pub(super) language: Language,
     pub(super) document_format: Option<&'static str>,
+    pub(super) document_notice: Option<String>,
     pub(super) presentation: Option<PickerPresentation>,
     pub(super) reload: bool,
     pub(super) fresh: bool,
@@ -209,6 +210,9 @@ impl<'a> Connection<'a> {
                 self.milestone();
             }
             self.keep();
+        }
+        if let Some(message) = &opening.document_notice {
+            self.session.set_document_remark(message.clone());
         }
         self.session.assistant_notice = self.assistant_notice();
         self.show_project_reference();

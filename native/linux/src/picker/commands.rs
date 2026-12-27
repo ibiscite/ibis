@@ -199,9 +199,12 @@ impl Picker {
                 true
             }
             PickerEffect::ReopenLibrary {} => {
-                // What was typed since Undo is a search in the library that comes back.
+                // Keep later typing for the new library. Clearing the previous query
+                // must not send an edit ahead of the requested reopen.
                 if !self.search_queued() {
+                    self.applying_query.set(true);
                     self.search.set_text("");
+                    self.applying_query.set(false);
                 }
                 self.pending.borrow_mut().push_front(Input::ReopenLibrary);
                 true

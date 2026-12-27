@@ -198,15 +198,18 @@ impl PickerSession {
 
     /// Choosing a manuscript is also available before the first library.
     pub(super) fn can_choose_manuscript(&self) -> bool {
-        use ibis_core::destination::FormatFrom;
+        // The row explicitly offers a format for this opening. A remembered
+        // app format stays saved, but a project owns its bibliography too.
         self.local_picker()
             && !self.opening.explicit_library
             && (self.opening.ready() || self.opening.library.is_none())
             && !self.has_citation()
             && self.held.is_none()
-            && self.scope().is_some_and(|scope| {
-                scope.project.is_none() && matches!(scope.from, FormatFrom::Yours | FormatFrom::Suggestion)
-            })
+            && self.scope().is_some_and(|scope| scope.project.is_none())
+    }
+
+    pub(in crate::picker) fn can_reload_document(&self) -> bool {
+        self.local_picker() && self.opening.document_format.is_some() && self.revision > self.closed_at
     }
 
     pub(in crate::picker) fn can_offer_document(&self) -> bool {

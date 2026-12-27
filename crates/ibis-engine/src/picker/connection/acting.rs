@@ -25,7 +25,9 @@ impl<'a> Connection<'a> {
     }
 
     fn apply_intent(&mut self, intent: PickerIntent) -> Result<PickerState, EngineError> {
-        if !intent.is_passive() {
+        // A search queued while the bibliography was being read can arrive
+        // before the shell reopens. Dismissal and other edits still cancel it.
+        if !intent.is_passive() && !matches!(intent, PickerIntent::Type { .. }) {
             self.pending_document = None;
         }
         if self.session.app_reference_list().is_some() {

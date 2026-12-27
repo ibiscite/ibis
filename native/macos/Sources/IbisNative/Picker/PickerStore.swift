@@ -1083,7 +1083,6 @@ final class PickerStore: ObservableObject {
         chooser.message = title(.chooseManuscript)
         if let openDocument, openDocument.isFileURL,
            catalog.manuscriptExtensions.contains(openDocument.pathExtension.lowercased()) {
-            chooser.directoryURL = openDocument.deletingLastPathComponent()
             chooser.nameFieldStringValue = openDocument.lastPathComponent
         }
         let generation = openingGeneration

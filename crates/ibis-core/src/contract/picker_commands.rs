@@ -95,8 +95,8 @@ macro_rules! picker_commands {
         |_| true, LibraryRequired,
         keys: desktop(&["Shift+Command+o"], &["Control+Shift+o"]) }
     ChooseManuscript [KeyChooseManuscript, Library, 10] => { "picker-choose-manuscript", symbol("doc.text", "\u{E8A5}", "document-open-symbolic"), "palette-library", 72,
-        |c| c.input.can_choose_manuscript, LibraryRequired,
-        keywords: Keywords::Literal("bib bibliography latex typst markdown quarto") }
+        |_| true, LibraryRequired,
+        shown: |c| c.input.can_choose_manuscript, keywords: Keywords::Literal("bib bibliography latex typst markdown quarto") }
     Reload [KeyReload, Library, 3] => { PickerFix::ReloadLibrary.label_id(), symbol("arrow.clockwise", "\u{E72C}", "view-refresh-symbolic"), "palette-library", 31,
         |c| c.input.library.is_some(), LibraryRequired,
         keys: desktop(&["Command+r"], &["Control+r", "F5"]) }
