@@ -343,7 +343,7 @@ pub struct SearchResult {
     /// A completion already explains the final filter's missing value.
     #[serde(skip)]
     #[schemars(skip)]
-    pub(crate) has_completions: bool,
+    pub has_completions: bool,
     /// The libraries searched, as they were when these hits were found.
     pub source_health: health::SourceHealth,
 }
