@@ -503,6 +503,7 @@ public sealed partial class PickerWindow
         SetAppearance(state.Preferences.Appearance);
         SetAccent(state.Preferences.Accent);
         ApplyLook(state.Preferences.TextSize, state.Preferences.Density);
+        ShowSearchMark(state.Preferences.SearchIcon);
         if (showItemType != state.Preferences.ShowItemType)
         {
             showItemType = state.Preferences.ShowItemType;
