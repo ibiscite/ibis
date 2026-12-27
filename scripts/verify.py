@@ -43,6 +43,8 @@ LISTS = "(package(=ibis-engine) & test(/^(design_scale|parity|catalogue)::|decla
 # Slow tests, and the only places a change can break them. Everything else in a
 # changed crate always runs.
 DOCUMENTS = "crates/ibis-engine/src/service/document/"
+LIBREOFFICE = ("plugins/libreoffice/", "crates/ibis-cli/tests/plugins.rs", "crates/ibis-cli/src/libreoffice.rs",
+               "crates/ibis-engine/src/libreoffice.rs", DOCUMENTS)
 DAEMON = ("crates/ibis-cli/src/daemon", "crates/ibis-cli/src/rpc.rs", "crates/ibis-cli/src/server.rs")
 AREAS = {
     "plugins::word": ("test(=plugins::word)", (
@@ -50,8 +52,17 @@ AREAS = {
     "Word through the daemon": ("(binary_id(=ibis::daemon) & test(/word/))", (
         *DAEMON, "crates/ibis-cli/src/word", "crates/ibis-cli/tests/daemon.rs", "crates/ibis-engine/src/picker/",
         "crates/ibis-engine/src/grants", DOCUMENTS)),
-    "plugins::libreoffice": ("test(/^plugins::libreoffice/)", (
-        "plugins/libreoffice/", "crates/ibis-cli/src/libreoffice.rs", "crates/ibis-engine/src/libreoffice.rs", DOCUMENTS)),
+    "plugins::libreoffice": ("test(/^plugins::libreoffice/)", LIBREOFFICE),
+    # Both groups install the add-on and run `libreoffice edit`, which shares Word's document edits.
+    "live Writer": ("test(/^plugins::writer_leaves_what_a_person_wrote_alone/)", (
+        *LIBREOFFICE, "crates/ibis-cli/tests/all.rs", "crates/ibis-engine/src/test_support.rs",
+        "crates/ibis-cli/src/lib.rs", "crates/ibis-cli/src/main.rs", "crates/ibis-cli/src/word.rs",
+        "crates/ibis-cli/src/word/document.rs", "crates/ibis-engine/src/service/document.rs",
+        "crates/ibis-engine/src/integrations/destinations/libreoffice.rs", "crates/ibis-engine/src/protocol.rs",
+        "crates/ibis-engine/src/picker/correction.rs", "crates/ibis-core/src/contract/picker.rs",
+        "crates/ibis-engine/src/library/identity.rs", "crates/ibis-engine/src/settings/custom_styles.rs",
+        "crates/ibis-csl/", "crates/ibis-engine/src/format", "crates/ibis-engine/src/service/formatting.rs",
+        "crates/ibis-engine/src/outputs.rs", "crates/ibis-engine/src/catalogue.rs", "locales/")),
     "plugins::google_docs": ("test(=plugins::google_docs)", (
         "plugins/google-docs/", "plugins/word/client.mjs", "plugins/word/served.mjs", "plugins/word/session.mjs",
         "plugins/word/deadlines.generated.mjs", "plugins/word/picker-inputs.generated.mjs",
