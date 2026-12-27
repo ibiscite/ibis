@@ -6183,9 +6183,16 @@ fn settings_changes_reach_the_open_picker_and_practice() {
     engine.call("library/open", json!({"language":"en-US"}));
     let search = json!({"intent":"type","query":"lantern"});
     let found = engine.call("picker/act", search.clone());
-    let byline = |state: &Value| state["screen"]["sections"][0]["rows"][0]["bylines"].clone();
-    assert_ne!(byline(&found), json!([]));
+    let row = |state: &Value| state["screen"]["sections"][0]["rows"][0].clone();
+    let before = row(&found);
+    assert!(!before["bylines"].as_array().unwrap().is_empty());
     engine.call("settings/change", set("row_authors", json!(false)));
+    // Inspect the open search before successful delivery clears it.
+    let moved = engine.call("picker/act", json!({"intent":"move","step":0}));
+    let after = row(&moved);
+    assert_eq!(after["id"], before["id"]);
+    assert_eq!(after["bylines"], json!([]));
+
     // The preview already shown still delivers.
     let shown = &found["screen"]["preview"];
     let grant = engine.call(
@@ -6197,8 +6204,8 @@ fn settings_changes_reach_the_open_picker_and_practice() {
     );
     assert_eq!(grant["text"], shown["text"]);
     write_frame(&mut engine.input, &json!("written")).unwrap();
-    let moved = engine.call("picker/act", json!({"intent":"move","step":0}));
-    assert_eq!(byline(&moved), json!([]));
+    let delivered = engine.call("picker/act", json!({"intent":"move","step":0}));
+    assert_eq!(delivered["query"], "");
 
     engine.close();
 }

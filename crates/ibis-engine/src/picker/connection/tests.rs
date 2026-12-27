@@ -483,15 +483,119 @@ fn titles(state: &PickerState) -> Vec<String> {
     cited(state).into_iter().map(|(title, _)| title).collect()
 }
 
+fn return_while_loading(picker: &mut Switcher<'_>, paper: &ItemRef) -> PickerState {
+    let request = json!({"language":"en-US","resume":true,"summoned":false,"reload":true});
+    let loading: PickerOpenResult = serde_json::from_value(picker.call(ShellMethod::Open, request)).unwrap();
+    assert_eq!(loading.state.highlight.as_ref(), Some(paper));
+    assert!(picker.act(press(&loading.state, None)).deliver.is_none());
+    let read = picker.loaded.recv_timeout(Duration::from_secs(5)).unwrap();
+    picker.picker.complete_library(read).unwrap().state
+}
+
+#[test]
+fn return_during_a_reload_cites_the_row_on_screen_once() {
+    for chosen in [false, true] {
+        let rig = Switching::new();
+        let books = "@book{marsh,title={Marsh Lanterns}}\n@book{lake,title={Lake Lanterns}}";
+        let file = rig.file("lanterns.bib", books);
+        std::fs::write(
+            &rig.settings,
+            json!({"library":{"bibtex":file},"output":"pandoc"}).to_string(),
+        )
+        .unwrap();
+        let mut picker = rig.picker();
+        picker.open(false);
+        let shown = type_in(&mut picker, "lanterns");
+        let row = &shown.screen.sections[0].rows[usize::from(chosen)];
+        if chosen {
+            picker.act(PickerIntent::Highlight { item: row.id.clone() });
+        }
+        rig.file("lanterns.bib", &format!("{books}\n@book{{new,title={{Lanterns}}}}"));
+        let ready = return_while_loading(&mut picker, &row.id);
+        assert_eq!(listed(&ready)[0], "Lanterns");
+        assert_eq!(ready.highlight.as_ref(), Some(&row.id));
+        assert_eq!(ready.citation_decided, chosen);
+        assert_eq!(ready.citation[0].row.id, row.id);
+        assert!(ready.deliver.is_some());
+        assert!(picker.act(PickerIntent::Preview).deliver.is_none());
+        if !chosen {
+            let fresh = picker.open(false).1.state;
+            assert_eq!(fresh.highlight.as_ref(), Some(&fresh.screen.sections[0].rows[0].id));
+        }
+    }
+}
+
+#[test]
+fn return_never_cites_a_replacement_before_the_redraw() {
+    let marsh = "@book{marsh,title={Marsh Lanterns}}";
+    let lake = "@book{lake,title={Lake Lanterns}}";
+    for (words, step) in [("lanterns", 0), ("lanterns", 1), ("lanterns zephyrs", -1)] {
+        for loading in [false, true] {
+            let rig = Switching::new();
+            let file = rig.file("lanterns.bib", &format!("{marsh}\n{lake}"));
+            std::fs::write(
+                &rig.settings,
+                json!({"library":{"bibtex":file},"output":"pandoc"}).to_string(),
+            )
+            .unwrap();
+            let mut picker = rig.picker();
+            picker.open(false);
+            let mut shown = type_in(&mut picker, words);
+            if step < 0 {
+                assert_eq!(shown.screen.sections[0].word.as_deref(), Some("lanterns"));
+            }
+            if step != 0 {
+                shown = picker.act(PickerIntent::Move {
+                    step,
+                    shown: Some(shown.revision),
+                });
+            }
+            let paper = &shown.citation[0].row;
+            assert_eq!(shown.highlight.as_ref(), Some(&paper.id));
+            let remaining = match (step, paper.title.as_str()) {
+                (-1, _) => "@book{new,title={Lanterns Zephyrs}}",
+                (_, "Marsh Lanterns") => lake,
+                _ => marsh,
+            };
+            rig.file("lanterns.bib", remaining);
+            let first = if loading {
+                return_while_loading(&mut picker, &paper.id)
+            } else {
+                let connection = &mut picker.picker;
+                connection
+                    .engine
+                    .open_file_id(Path::new(&file), &Cancellation::default())
+                    .unwrap();
+                connection.session.refresh(&connection.engine);
+                picker.act(press(&shown, None))
+            };
+            assert!(first.citation_decided);
+            assert_ne!(first.citation[0].row.id, paper.id);
+            assert!(first.deliver.is_none(), "{words}, step {step}, loading {loading}");
+            let sent = picker.act(press(&first, None));
+            assert!(sent.deliver.is_some());
+            assert_eq!(sent.citation[0].row.id, first.citation[0].row.id);
+        }
+    }
+}
+
 #[test]
 fn only_the_copy_being_confirmed_can_return_to_the_picker() {
     let rig = Switching::new();
     let harbour = rig.file("harbour.bib", &HARBOUR.replace("Tide Tables", "Island Tides"));
-    std::fs::write(&rig.settings, json!({"library":{"bibtex":harbour}}).to_string()).unwrap();
+    std::fs::write(
+        &rig.settings,
+        json!({"library":{"bibtex":harbour},"output":"apa"}).to_string(),
+    )
+    .unwrap();
     let mut picker = rig.picker();
     picker.open(false);
+    picker.act(PickerIntent::UseFormat {
+        id: Some("pandoc".into()),
+    });
     let matches = type_in(&mut picker, "island");
     let second = &matches.screen.sections[0].rows[1];
+    let text = format!("[@{}]", second.citation_key.as_deref().unwrap());
     let mut state = picker.act(PickerIntent::Highlight {
         item: second.id.clone(),
     });
@@ -523,13 +627,17 @@ fn only_the_copy_being_confirmed_can_return_to_the_picker() {
         assert_eq!(retry["text"], "The clipboard changed. Copy the citation again.");
         assert_eq!(retry["counts_for_login"], false);
         assert!(picker.reply(ShellMethod::DeliveryReceipt, changed).is_err());
-        state = serde_json::from_value(picker.call(ShellMethod::Format, json!({}))).unwrap();
+        state = picker.act(PickerIntent::Preview);
+        assert!(state.format_held);
+        assert_eq!(state.format.as_deref(), Some("pandoc"));
+        assert_eq!(state.screen.preview.as_ref().unwrap().text, text);
         assert_eq!(state.citation.len(), 1);
         assert_eq!(state.citation[0].row.id, second.id);
         if replaced == "after" {
             assert!(state.query.is_empty() && state.citation[0].added);
             state = picker.act(press(&state, None));
             assert!(state.deliver.is_some());
+            assert_eq!(state.screen.preview.as_ref().unwrap().text, text);
             assert_eq!(state.citation.len(), 1);
             assert_eq!(state.citation[0].row.id, second.id);
         }
@@ -1752,6 +1860,33 @@ fn replace_copy(picker: &mut Switcher<'_>, state: &PickerState) {
         json!({"delivery":id,"effect":delivery::CLIPBOARD_CHANGED}),
     );
     assert_eq!(retry["effect"]["outcome"], "write-failed");
+}
+
+#[test]
+fn a_replaced_copy_does_not_revive_a_removed_work_in_a_key_list() {
+    let rig = Switching::new();
+    let books = rig.file(
+        "books.bib",
+        "@book{vale2024,title={Imaginary lanterns},author={Vale, Mira},year={2024}}
+         @book{fen2023,title={Invented bridges},author={Fen, Tavi},year={2023}}",
+    );
+    let mut picker = rig.picker();
+    picker.choose(&books);
+    in_apa(&mut picker);
+    in_document(&mut picker);
+    let query = "fen2023, vale2024";
+    let removed = crate::picker::tests::add_then_remove(&mut picker.picker.session, &picker.picker.engine, query);
+    assert_eq!(removed.screen.preview.as_ref().unwrap().text, "(Vale, 2024)");
+    replace_copy(&mut picker, &removed);
+
+    let retry = picker.act(PickerIntent::Preview);
+    assert!(retry.query.is_empty());
+    assert_eq!(retry.citation.len(), 1);
+    assert_eq!(titles(&retry), ["Imaginary lanterns"]);
+    assert_eq!(retry.screen.preview.unwrap().text, "(Vale, 2024)");
+    let typed = type_in(&mut picker, query);
+    assert_eq!(typed.citation.len(), 2);
+    assert_eq!(typed.screen.preview.unwrap().text, "(Fen, 2023; Vale, 2024)");
 }
 
 #[test]

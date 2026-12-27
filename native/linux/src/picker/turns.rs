@@ -94,15 +94,13 @@ impl Picker {
         if self.search_revision.get() != submitted {
             return;
         }
-        if restored {
-            // The engine put the citation back. Replaying the search could add another paper.
+        if clear && !restored {
+            self.search.set_text("");
+        } else {
+            // Replaying Type would undo removals or add a match to a restored citation.
             self.pending
                 .borrow_mut()
                 .push_front(Input::Ask(Turn::Recover(String::new())));
-        } else if clear {
-            self.search.set_text("");
-        } else {
-            self.search_changed();
         }
     }
 
@@ -923,7 +921,7 @@ impl Picker {
                             Ok((stream, Err(error))) if error.kind() == io::ErrorKind::InvalidInput => {
                                 if same_presentation {
                                     picker.receipt.show(&error.to_string(), false);
-                                    picker.search_changed();
+                                    picker.search_after_delivery(submitted_revision, false, false);
                                 }
                                 picker.resume_turns(stream);
                             }

@@ -622,6 +622,7 @@ fn return_saves_and_cites_the_reviewed_addition_and_offers_undo() {
 /// A looked-up paper in front of an open `.bib`: one card, one Return, one Undo.
 #[test]
 fn a_new_paper_is_saved_and_cited_by_one_return_as_the_card_showed_it() {
+    use crate::citations::SessionId;
     use crate::picker::{PickerOpening, PickerSession, read_format};
     use ibis_core::contract::{Language, LibraryKind, picker::*};
 
@@ -700,7 +701,15 @@ fn a_new_paper_is_saved_and_cited_by_one_return_as_the_card_showed_it() {
         let saved = session.act(&engine, enter(&shown, None)).unwrap();
         let preview = saved.screen.preview.as_ref().unwrap();
         assert_eq!(preview.text, cited);
-        assert_eq!(saved.deliver.as_ref().unwrap().ticket, preview.ticket);
+        let delivery = saved.deliver.as_ref().unwrap();
+        assert_eq!(delivery.ticket, preview.ticket);
+        let item = saved.highlight.as_ref().unwrap();
+        assert_eq!(item.library, ibis_sources::library_id(&path.canonicalize().unwrap()));
+        let prepared = engine
+            .citations()
+            .prepared(SessionId::PICKER, &delivery.ticket, &delivery.content_hash)
+            .unwrap();
+        assert_eq!(prepared.items(), std::slice::from_ref(item));
         let after = std::fs::read_to_string(&path).unwrap();
         assert!(after.starts_with(before) && after.contains("fen2025invented"));
         // A second press on the card's screen does nothing more.
