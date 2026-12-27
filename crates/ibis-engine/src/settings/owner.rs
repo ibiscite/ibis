@@ -776,6 +776,7 @@ impl Owner {
     pub(super) fn reset_all(&self) -> Result<(Settings, Option<u64>), SettingsError> {
         self.in_turn(|path| {
             let (saved, prior) = settings::transaction(path?, |saved| {
+                saved.device.edit_ai_access();
                 Ok::<_, SettingsError>(Resettable::default().replace(saved))
             })?;
             let reset = (prior != Resettable::default()).then(|| Reset::new(UndoableSettings::Reset(Box::new(prior))));

@@ -523,6 +523,9 @@ pub struct Device {
     pub attachment_text_once: Vec<ibis_core::contract::LibraryId>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub ai_grants: BTreeMap<String, agent_access::AppGrants>,
+    /// Shared by local processes. A revision of access settings, never a grant.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ai_access_revision: Option<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub attachment_text_grants:
         BTreeMap<ibis_core::contract::LibraryId, ibis_core::contract::settings::SettingsGrantAttribution>,
@@ -1001,7 +1004,7 @@ fn parse_bytes(path: &Path, primary: io::Result<Vec<u8>>) -> Loaded {
                 .and_then(|text| parse(&text));
             let from_backup = backup.is_ok();
             let mut problem = Some(problem);
-            let settings = backup.unwrap_or_else(|error| {
+            let mut settings = backup.unwrap_or_else(|error| {
                 if primary_read == PrimaryRead::Missing {
                     let absent = matches!(&error, SettingsError::Unreadable(e) if e.kind() == io::ErrorKind::NotFound)
                         && fs::symlink_metadata(&backup_path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
@@ -1009,6 +1012,8 @@ fn parse_bytes(path: &Path, primary: io::Result<Vec<u8>>) -> Loaded {
                 }
                 Settings::default()
             });
+            // Repair must never bring back an open cancelled after this backup.
+            settings.device.ai_access_revision = None;
             Loaded {
                 settings,
                 problem,
