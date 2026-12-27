@@ -98,7 +98,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             self?.homeWindow?.store.open(file, checkOnline: true)
         }
         panel.checkClipboardCitations = { [weak self] in self?.checkClipboardCitations() }
-        store.needsPasteAccess = { PermissionHelper.shared.showAtPaste() }
+        store.needsPasteAccess = { PermissionHelper.shared.requestOnce() }
         store.didDeliver = { [weak self] in
             guard let self else { return }
             if store.smallSurprises { statusMenu.dip() }

@@ -746,6 +746,7 @@ settings-updates-channel-line = Stable gets tested releases; Nightly gets the ne
 settings-updates-channel-description = Stable gets tested releases; Nightly gets the newest changes. Switching to Stable keeps your version until a newer Stable release comes out.
 settings-updates-channel-stable = Stable
 settings-updates-channel-nightly = Nightly
+welcome-paste-permission = When you finish, macOS may ask to let Ibis control apps or your entire Mac. Turn this off to copy only.
 settings-paste-access-line =
     { $platform ->
         [macos] Lets Ibis press ⌘V in the app you came from.
@@ -3294,6 +3295,7 @@ picker-allow-paste = Turn On Pasting…
 picker-native-secure-input-shortcut = Secure Keyboard Entry is on. The shortcut may be unavailable.
 picker-native-access-title = Allow { $app } to paste
 picker-native-access-why = { $app } needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.
+picker-native-access-override = { $app } checks the active window and presses ⌘V. In System Settings, open Privacy & Security → System & App Protection Override and review which apps it can control. You can also paste manually with ⌘V.
 picker-native-access-readd = If { $app } is already on, select it in the list, click the minus button (−), then add it again.
 picker-native-move-earlier = Move Earlier
 picker-native-repeat-reference = Cite This Reference Again

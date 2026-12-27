@@ -2080,7 +2080,14 @@ fn onboarding(platform: Platform) -> Onboarding {
         ],
         ready: [
             Some(shortcut_row(platform)),
-            Some(paste_access_row(platform)),
+            Some(match platform {
+                // Finishing setup requests the system permission only when paste is on.
+                Platform::MacOS => Row {
+                    help_line: "welcome-paste-permission",
+                    ..paste_row(platform)
+                },
+                _ => paste_access_row(platform),
+            }),
             Some(login_row()),
         ]
         .into_iter()
@@ -3048,10 +3055,12 @@ mod tests {
             assert_eq!(writer.setup[0].id, RowId::ConnectionLibreOffice);
             let ready: Vec<_> = welcome.ready.iter().map(|row| row.id).collect();
             assert!(ready.contains(&RowId::LoginItem));
-            assert_eq!(
-                ready.contains(&RowId::PasteAccess),
-                !matches!(platform, Platform::Windows)
-            );
+            assert_eq!(ready.contains(&RowId::PasteAccess), matches!(platform, Platform::Linux));
+            assert_eq!(ready.contains(&RowId::Paste), matches!(platform, Platform::MacOS));
+            if let Some(paste) = welcome.ready.iter().find(|row| row.id == RowId::Paste) {
+                assert!(matches!(paste.control, Control::Toggle { default: true }));
+                assert_eq!(paste.help_line, "welcome-paste-permission");
+            }
             assert_eq!(
                 declaration.search("Google Docs")[0],
                 Hit {

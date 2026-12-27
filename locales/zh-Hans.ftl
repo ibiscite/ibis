@@ -721,6 +721,7 @@ picker-allow-paste = 打开粘贴…
 picker-native-secure-input-shortcut = “安全键盘输入”已打开。快捷键可能不可用。
 picker-native-access-title = 允许 { $app } 粘贴
 picker-native-access-why = { $app } 需要辅助功能权限，才能在你来自的应用中按 ⌘V。它绝不会读取你输入的内容。
+picker-native-access-override = { $app } 会检查当前窗口并按下 ⌘V。请在“系统设置”中打开“隐私与安全性”→“覆盖系统与 App 保护”，查看它可以控制哪些 App。你也可以按 ⌘V 手动粘贴。
 picker-native-access-readd = 如果 { $app } 已开启，请在列表中选中它，点按减号按钮（−），然后重新添加。
 picker-native-move-earlier = 前移
 picker-native-main-menu = 主菜单
@@ -981,6 +982,7 @@ settings-updates-install = 安装并重新启动
 settings-updates-automatic = 让 Ibis 保持最新
 settings-updates-automatic-line = 在你不使用 Ibis 时安装新版本。
 settings-updates-automatic-description = 在你不使用 Ibis 时安装新版本。关闭此选项后，新版本会等到你选择“重新启动以更新”时再安装。
+welcome-paste-permission = 完成设置时，macOS 可能会询问是否允许 Ibis 控制部分 App 或整台 Mac。关闭此选项则只复制。
 settings-paste-access-line =
     { $platform ->
         [macos] 允许 Ibis 在你来自的应用中按 ⌘V。

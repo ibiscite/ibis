@@ -541,6 +541,7 @@ settings-updates-install = Instalar y volver a abrir
 settings-updates-automatic = Mantener Ibis actualizado
 settings-updates-automatic-line = Instala una nueva versión mientras no estás usando Ibis.
 settings-updates-automatic-description = Instala las versiones nuevas mientras no usas Ibis. Si desactivas esta opción, la versión quedará pendiente hasta que elijas «Reiniciar para actualizar».
+welcome-paste-permission = Al terminar, macOS puede pedir permiso para que Ibis controle apps o todo el Mac. Desactiva esta opción para solo copiar.
 settings-paste-access-line =
     { $platform ->
         [macos] Permite a Ibis pulsar ⌘V en la app anterior.
@@ -2069,6 +2070,7 @@ picker-allow-paste = Activar el pegado…
 picker-native-secure-input-shortcut = “Entrada de teclado segura” está activada. Es posible que el atajo no funcione.
 picker-native-access-title = Permitir que { $app } pegue
 picker-native-access-why = { $app } necesita permiso de Accesibilidad para pulsar ⌘V en la app desde la que lo abriste. Nunca lee lo que escribes.
+picker-native-access-override = { $app } comprueba la ventana activa y pulsa ⌘V. En Ajustes del Sistema, abre Privacidad y seguridad → Anulación de la protección del sistema y las apps y revisa qué apps puede controlar. También puedes pegar manualmente con ⌘V.
 picker-native-access-readd = Si { $app } ya está activado, selecciónalo en la lista, haz clic en el botón menos (−) y vuelve a añadirlo.
 picker-native-move-earlier = Mover a una posición anterior
 picker-native-main-menu = Menú principal

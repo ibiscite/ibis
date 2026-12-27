@@ -532,6 +532,7 @@ settings-updates-install = インストールして開き直す
 settings-updates-automatic = Ibisを最新の状態に保つ
 settings-updates-automatic-line = Ibisを使っていないときに新しいバージョンをインストールします。
 settings-updates-automatic-description = Ibisを使っていないときに新しいバージョンをインストールします。オフの場合は、「再起動してアップデート」を選ぶまでインストールしません。
+welcome-paste-permission = 完了時に、アプリまたは Mac 全体の操作を Ibis に許可するか macOS が尋ねることがあります。コピーだけにするにはオフにします。
 settings-paste-access-line =
     { $platform ->
         [macos] 元のアプリで Ibis が ⌘V を押せるようにします。
@@ -2010,6 +2011,7 @@ picker-allow-paste = ペーストをオンにする…
 picker-native-secure-input-shortcut = 「セキュアキーボード入力」がオンになっています。ショートカットを使用できない場合があります。
 picker-native-access-title = { $app } にペーストを許可
 picker-native-access-why = { $app } が元のアプリで ⌘V を押すには、アクセシビリティへのアクセスが必要です。入力した内容は読み取りません。
+picker-native-access-override = { $app } はアクティブなウインドウを確認し、⌘V を押します。システム設定の「プライバシーとセキュリティ」→「システムとアプリの保護のオーバーライド」で、操作を許可するアプリを確認してください。⌘V で手動でペーストすることもできます。
 picker-native-access-readd = { $app } がすでにオンの場合は、リストで選択し、マイナスボタン（−）をクリックしてから、もう一度追加してください。
 picker-native-move-earlier = 前に移動
 picker-native-main-menu = メインメニュー
