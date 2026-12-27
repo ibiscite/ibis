@@ -311,6 +311,19 @@ def local_checks(ibis, library, root, env, settings, clients, standalone):
         modern = Stdio(stack.enter_context(process(server, root, env, **launch)), modern=True)
         rows = exercise(modern, settings, library, "Invented violet moons")
         results["Ibis stdio"] = rows
+        # A build with only the underlying tools can pass the row checks.
+        # Require the published prompt too, even with file reading turned off.
+        with check(rows, "Discover and request the evidence table after revocation"):
+            settings.write_text(json.dumps({"schema_version": 2, "online_actions": False}))
+            prompts, _ = modern.call("prompts/list")
+            assert "evidence-table" in {p["name"] for p in prompts["prompts"]}, "Missing evidence-table prompt"
+            arguments = {"question": 'Compare both observations of "30".', "sources": "wick2024"}
+            prompt, _ = modern.call("prompts/get", name="evidence-table", arguments=arguments)
+            message, = prompt["messages"]
+            text = message["content"]["text"]
+            assert message["role"] == "user" and json.loads(text.splitlines()[1]) == arguments
+            assert all(term in text for term in ("unit", "quote", "pdf_page", "cite_page", "unverified"))
+            assert "tides.pdf" not in text and not any(sentence in text for sentence in MEASUREMENTS)
         if clients:
             settings.write_text(consent)
             codex = Codex(stack, server, root, env)
