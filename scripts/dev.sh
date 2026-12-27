@@ -107,20 +107,25 @@ if [[ $command == check ]]; then
         cargo fmt --all --check
       fi
       if [[ $suite == after-replies ]]; then
-        # Partition all default members, including new crates and binaries.
-        # Quick check alone handles Clippy and the early reply capture.
+        # Limit Cargo as well as Nextest on the two integration jobs. Other
+        # crates also have a test named "all", so match the full binary id.
+        # Quick check covers everything else, including new test programs.
         part=${IBIS_TEST_PART:-all}
+        cli='binary_id(=ibis::all)'
+        daemon='binary_id(=ibis::daemon)'
         case "$part" in
           all)         selection='' ;;
-          rust)        selection='not package(=ibis)' ;;
-          rust-cli)    selection='package(=ibis) and not binary(=daemon)' ;;
-          rust-daemon) selection='package(=ibis) and binary(=daemon)' ;;
+          rust)        selection="not ($cli or $daemon)" ;;
+          rust-cli)    selection=$cli ;;
+          rust-daemon) selection=$daemon ;;
           *) echo "Unknown Rust test part: $part" >&2; exit 2 ;;
         esac
-        if [[ $part == all || $part == rust ]]; then
-          serial cargo clippy --all-targets --locked -- -D warnings
-        fi
         set -- -E "!$replies${selection:+ and ($selection)}" "$@"
+        case "$part" in
+          rust-cli)    set -- --test all "$@" ;;
+          rust-daemon) set -- --test daemon "$@" ;;
+          *) serial cargo clippy --all-targets --locked -- -D warnings ;;
+        esac
       elif [[ $suite == replies ]]; then
         set -- --fail-fast -E "$replies"
       elif [[ $suite == rust ]]; then

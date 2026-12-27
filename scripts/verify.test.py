@@ -58,15 +58,15 @@ class Selection(unittest.TestCase):
             self.assertEqual(check("replies"), [fmt, f"nextest run --locked --fail-fast -E {replies}"])
             self.assertEqual(check("after-replies", "--profile", "quick"),
                              [lint, f"{tests} -E !{replies} --profile quick"])
-            for part, selection in (
-                ("rust", "not package(=ibis)"),
-                ("rust-cli", "package(=ibis) and not binary(=daemon)"),
-                ("rust-daemon", "package(=ibis) and binary(=daemon)"),
+            for part, target, selection in (
+                ("rust", "", "not (binary_id(=ibis::all) or binary_id(=ibis::daemon))"),
+                ("rust-cli", "--test all ", "binary_id(=ibis::all)"),
+                ("rust-daemon", "--test daemon ", "binary_id(=ibis::daemon)"),
             ):
                 env["IBIS_TEST_PART"] = part
                 self.assertEqual(check("after-replies", "--profile", "quick"),
                                  ([lint] if part == "rust" else []) +
-                                 [f"{tests} -E !{replies} and ({selection}) --profile quick"])
+                                 [f"{tests} {target}-E !{replies} and ({selection}) --profile quick"])
             self.assertEqual(check(), [fmt, lint, tests])
 
     def test_slow_tests_run_only_for_their_area(self):
