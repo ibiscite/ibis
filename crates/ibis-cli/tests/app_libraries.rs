@@ -108,7 +108,7 @@ fn the_library_chosen_in_the_app_is_read_when_none_is_named() {
 }
 
 /// Refreshes from the library as the Writer add-on does, answering for the document.
-fn writer(home: &Home, prefs: &str, fields: &Value) -> (Value, Value) {
+fn refresh(child: &mut std::process::Child, prefs: &str, fields: &Value) -> (Value, Value) {
     use ibis_engine::protocol::{read_response_frame, write_frame};
     let properties: Vec<_> = prefs
         .as_bytes()
@@ -116,14 +116,9 @@ fn writer(home: &Home, prefs: &str, fields: &Value) -> (Value, Value) {
         .enumerate()
         .map(|(at, piece)| json!([format!("ZOTERO_PREF_{}", at + 1), std::str::from_utf8(piece).unwrap()]))
         .collect();
-    let mut child = home
-        .command(&["libreoffice", "edit", "refresh-library"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut input = child.stdin.take().unwrap();
-    let mut output = std::io::BufReader::new(child.stdout.take().unwrap());
+    let input = child.stdin.as_mut().unwrap();
+    let mut output = std::io::BufReader::new(child.stdout.as_mut().unwrap());
+    write_frame(input, &json!({"command": "refresh-library"})).unwrap();
     let mut written = json!([]);
     loop {
         let asked = read_response_frame(&mut output).unwrap().unwrap();
@@ -137,14 +132,9 @@ fn writer(home: &Home, prefs: &str, fields: &Value) -> (Value, Value) {
                 json!([])
             }
             Some(other) => panic!("unexpected {other}"),
-            None => {
-                // Ibis waits for no answer now, or the test fails here instead of hanging.
-                drop(input);
-                child.wait().unwrap();
-                return (asked, written);
-            }
+            None => return (asked, written),
         };
-        write_frame(&mut input, &json!({ "result": result })).unwrap();
+        write_frame(input, &json!({ "result": result })).unwrap();
     }
 }
 
@@ -157,6 +147,43 @@ fn a_manuscript_is_checked_against_the_library_chosen_in_the_app() {
     std::fs::write(&draft, "See [@lee2024].\n").unwrap();
     let (status, out, err) = home.run(&["check", draft.to_str().unwrap()]);
     assert_eq!(status, 0, "{out}{err}");
+}
+
+#[test]
+fn writer_file_events_still_work_before_restarting_after_an_update() {
+    use ibis_engine::protocol::{read_response_frame, write_frame};
+    let home = Home::new();
+    let citation = r#"ZOTERO_ITEM CSL_CITATION {"citationID":"island"}"#;
+    let mut code = format!("{citation} RNDisland");
+    for event in ["to-word", "to-writer"] {
+        let mut helper = home
+            .command(&["libreoffice", "edit", event])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut output = std::io::BufReader::new(helper.stdout.take().unwrap());
+        // An already running add-on expects the helper to speak first.
+        let read = read_response_frame(&mut output).unwrap().unwrap();
+        assert_eq!(read["action"], "read");
+        let field = json!({"id":"one","at":0,"note":0,"code":code,"text":"(Vale, 2024)"});
+        let input = helper.stdin.as_mut().unwrap();
+        write_frame(input, &json!({"result":{"properties":[], "fields":[field]}})).unwrap();
+        let write = read_response_frame(&mut output).unwrap().unwrap();
+        assert_eq!(write["action"], "write");
+        let edit = &write["edits"][0];
+        assert_eq!(edit["text"], "(Vale, 2024)");
+        code = edit["code"].as_str().unwrap().to_owned();
+        if event == "to-word" {
+            assert_eq!(code.trim(), format!("ADDIN {citation}"));
+        } else {
+            assert!(code.starts_with(&format!("{citation} RND")));
+        }
+        write_frame(input, &json!({"result":[]})).unwrap();
+        let answer = read_response_frame(&mut output).unwrap().unwrap();
+        assert!(answer["done"].is_object(), "{answer}");
+        assert!(helper.wait().unwrap().success());
+    }
 }
 
 #[test]
@@ -183,21 +210,32 @@ fn a_document_keeps_its_newer_details_when_the_library_cannot_be_read_again() {
     let document = field(&reply["data"]["edits"][0]);
     assert!(document.to_string().contains("2024"), "{document}");
 
+    let mut helper = home
+        .command(&["libreoffice", "edit"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let (answer, edits) = refresh(&mut helper, prefs, &document);
+    assert!(answer["done"].is_object(), "{answer}");
+    assert_eq!(edits, json!([]));
+
     // The source has a correction that only this document has seen.
     std::fs::write(&library, BIB.replace("2024}", "2031}")).unwrap();
-    let (answer, edits) = writer(&home, prefs, &document);
+    let (answer, edits) = refresh(&mut helper, prefs, &document);
     assert!(
         answer["done"].is_object() && answer["done"].get("outdated").is_none(),
         "{answer}"
     );
     assert!(edits[0]["text"].as_str().unwrap().contains("2031"), "{edits}");
     let document = field(&edits[0]);
-    assert_eq!(writer(&home, prefs, &document).1, json!([]));
+    assert_eq!(refresh(&mut helper, prefs, &document).1, json!([]));
 
     std::fs::rename(&library, library.with_extension("moved")).unwrap();
-    let (answer, edits) = writer(&home, prefs, &document);
+    let (answer, edits) = refresh(&mut helper, prefs, &document);
     assert_eq!(answer["done"]["outdated"], true, "{answer}");
     assert_eq!(edits, json!([]), "the saved copy is older than the document");
+    assert!(helper.wait().unwrap().success());
 }
 
 #[test]
