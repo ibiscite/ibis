@@ -544,9 +544,8 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
         $evidence.details = [bool]($details -and -not $details.Current.IsOffscreen)
         $preview = Find-Id 'CitationPreviewButton'
         if ($preview -and -not $preview.Current.IsOffscreen) {
-            # With several references the card shows a count badge, silent to screen readers (raw
-            # view), and its name ends with the engine's count label in the reading language, such as
-            # ", 2 chosen". The count comes from the badge's digits, so it holds in any language.
+            # The English check sees "2" with a highlighted addition and "2 chosen" once confirmed.
+            # Only strip the exact visible badge from the end of the card's accessible name.
             $name = $preview.Current.Name
             $raw = [System.Windows.Automation.CacheRequest]::new()
             $raw.TreeFilter = [System.Windows.Automation.Automation]::RawViewCondition
@@ -559,10 +558,11 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             } finally { $scope.Dispose() }
             $count = 0
             if ($badge -and -not $badge.Cached.IsOffscreen -and
-                [int]::TryParse($badge.Cached.Name, [System.Globalization.NumberStyles]::Integer,
-                    [System.Globalization.CultureInfo]::CurrentCulture, [ref]$count) -and $count -gt 1) {
-                $evidence.references = $count
-                $name = $name -creplace '(?s), [^,]*$', ''
+                $badge.Cached.Name -cmatch '\A([1-9][0-9]*)(?: chosen)?\z' -and
+                [int]::TryParse($Matches[1], [ref]$count) -and
+                $name.EndsWith(', ' + $badge.Cached.Name, [StringComparison]::Ordinal)) {
+                if ($count -gt 1) { $evidence.references = $count }
+                $name = $name.Substring(0, $name.Length - $badge.Cached.Name.Length - 2)
             }
             # Fluent wraps the citation variable in a bidirectional isolate.
             # A citation that is being drawn anew has no place for a moment.
