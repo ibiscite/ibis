@@ -181,6 +181,14 @@ class HelperTest(unittest.TestCase):
     def insert(self):
         self.assertIsNone(self.session["run"](self.writer, "insert", "a" * 32)[1])
 
+    def test_refresh_uses_the_insert_helper_without_its_token(self):
+        self.assertIsNone(self.session["run"](self.writer, "refresh")[1])
+        self.start.assert_called_once()
+        self.assertEqual(self.start.call_args.args[0], [str(self.program), "libreoffice", "edit"])
+        writes = self.helper.stdin.write.call_args_list
+        requests = [json.loads(call.args[0].split(b"\r\n\r\n")[1]) for call in writes]
+        self.assertEqual(requests, [{"command": "insert", "token": "a" * 32}, {"command": "refresh"}])
+
     def test_replaced_executable_retires_the_old_process(self):
         self.program.write_bytes(b"updated")
         self.insert()
@@ -193,6 +201,31 @@ class HelperTest(unittest.TestCase):
             self.assertEqual(self.session["run"](self.writer, "insert", "a" * 32)[1], "no-ibis")
         self.assertFalse(self.session["idle"])
         self.helper.wait.assert_called_once()
+
+    def test_save_retries_once_when_the_insert_helper_ends_before_its_first_frame(self):
+        fresh = self.start.return_value = Mock()
+        self.session["frames"] = Mock(side_effect=[iter([]), iter([{"done": {"written": 1}}])])
+        done, failed = self.session["run"](self.writer, "to-word")
+        self.assertIsNone(failed)
+        self.assertEqual(done["written"], 1)
+        self.assertEqual(self.start.call_count, 2)
+        self.helper.wait.assert_called_once()
+        self.assertEqual(fresh.stdin.write.call_args, self.helper.stdin.write.call_args)
+
+    def test_a_retry_that_cannot_claim_the_same_insert_token_is_not_silent(self):
+        fresh = self.start.return_value = Mock()
+        self.session["frames"] = Mock(side_effect=[iter([]), iter([{"failed": "no-citation"}])])
+        self.assertEqual(self.session["run"](self.writer, "insert", "b" * 32), (None, "unfinished"))
+        self.assertEqual(fresh.stdin.write.call_args, self.helper.stdin.write.call_args)
+        self.writer.placeholder.assert_not_called()
+
+    def test_no_retry_when_the_helper_ends_after_one_frame(self):
+        self.session["frames"] = lambda stream: iter([{"action": "read"}])
+        self.writer.read.return_value = {}
+        self.assertEqual(self.session["run"](self.writer, "to-word"), (None, "failed"))
+        self.writer.read.assert_called_once()
+        self.start.assert_called_once()
+        self.assertFalse(self.session["idle"])
 
     def test_no_replay_after_a_writer_action(self):
         self.session["frames"] = lambda stream: iter([{"action": "placeholder"}])
@@ -415,6 +448,27 @@ class StoppedEditTest(unittest.TestCase):
         self.assertIn("Valley", second.fields[0][0])
         self.assertEqual(len(self.addon["idle"]), 1)
         self.assertIsNotNone(helper.poll())
+
+    def test_another_window_can_refresh_while_the_style_dialog_is_open(self):
+        first, second = Paper(), Paper()
+        for paper, book in [(first, "Island"), (second, "Bay")]:
+            paper.fields.clear()
+            self.insert(paper, book)
+        busy = self.addon["idle"][0][1]
+
+        def writer(paper):
+            return Mock(wraps=paper, document=paper, selected=None, beside=None, placeholder=None, remove=None)
+
+        def dialog(selected, **_):
+            self.assertFalse(self.addon["idle"])
+            self.assertIsNone(self.addon["run"](writer(second), "refresh")[1])
+            return selected
+
+        with patch("subprocess.Popen", wraps=subprocess.Popen) as start:
+            self.assertIsNone(self.addon["run"](writer(first), "restyle", dialog=dialog)[1])
+            start.assert_called_once()
+        self.assertIsNotNone(busy.poll())
+        self.assertIsNone(self.addon["idle"][0][1].poll())
 
     def test_insertions_share_one_helper_until_it_stops(self):
         paper = Paper()

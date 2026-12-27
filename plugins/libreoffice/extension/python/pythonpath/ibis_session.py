@@ -6,6 +6,7 @@ to read the document, place an empty field, write fields or take one out.
 Everything one command changes is one step in Edit › Undo."""
 
 from contextlib import nullcontext, suppress
+from itertools import chain
 import json
 import os
 import secrets
@@ -222,7 +223,7 @@ class Step(unohelper.Base, XUndoManagerListener):
     enteredContext = enteredHiddenContext = leftHiddenContext = cancelledContext = disposing = other
 
 
-def run(writer, command, *args, title="", moved=None, **asked):
+def run(writer, command, token=None, *, title="", moved=None, **asked):
     """The outcome, or the key or message that says what stopped the command.
     `moved` hears how much is written, out of how much; `asked` answers the
     questions a command from the menu may have."""
@@ -242,15 +243,18 @@ def run(writer, command, *args, title="", moved=None, **asked):
         return None, "no-ibis"
     done, failed = None, None
     step = None
+    request = {"command": command}
+    if command == "insert":
+        request["token"] = token
 
     def start():
         return subprocess.Popen(
-            [ibis, "libreoffice", "edit", command], stdin=subprocess.PIPE,
+            [ibis, "libreoffice", "edit"], stdin=subprocess.PIPE,
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **hidden())
 
     try:
-        key = executable(ibis) if command == "insert" else None
-        borrowed = borrow(key) if key else None
+        key = executable(ibis)
+        borrowed = borrow(key)
         process = borrowed or start()
     except OSError:
         borrow(None)
@@ -262,21 +266,27 @@ def run(writer, command, *args, title="", moved=None, **asked):
         timer.start()
         return timer
 
+    def begin():
+        send(process, request)
+        replies = frames(process.stdout)
+        return chain([next(replies)], replies)
+
+    retried = False
     watchdog = wait()
     try:
-        if key:
-            try:
-                send(process, args[0])
-            except OSError:
-                if not borrowed:
-                    raise
-                # Only the first write can be repeated, with the same single-use token.
-                watchdog.cancel()
-                finish(process)
-                process = start()
-                watchdog = wait()
-                send(process, args[0])
-        for message in frames(process.stdout):
+        try:
+            messages = begin()
+        except (OSError, StopIteration):
+            if not borrowed:
+                raise
+            # The pipe can accept the request just before the helper dies.
+            watchdog.cancel()
+            finish(process)
+            process = start()
+            watchdog = wait()
+            retried = True
+            messages = begin()
+        for message in messages:
             watchdog.cancel()  # The person may take their time with a question.
             if "moved" in message:
                 if moved is not None:
@@ -300,6 +310,9 @@ def run(writer, command, *args, title="", moved=None, **asked):
                 send(process, reply)
             elif "failed" in message:
                 failed = message["failed"]
+                # The first helper may have claimed the token before it died.
+                if retried and failed == "no-citation":
+                    failed = "unfinished"
                 break
             elif "done" in message:
                 done = {**message["done"], "corrected": message.get("corrected")}
@@ -315,7 +328,7 @@ def run(writer, command, *args, title="", moved=None, **asked):
         watchdog.cancel()
         if step:
             failed = step.end(failed)
-        if not key or failed or not park(key, process):
+        if failed or not park(key, process):
             finish(process)
     return done, failed
 
