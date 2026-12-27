@@ -1317,7 +1317,6 @@ impl<'a> Connection<'a> {
             self.read_library(selection.as_ref(), request.reload, whole)?
         };
         let mut opening = Opening {
-            document_format: self.active_document.as_ref().map(|offer| offer.format),
             document_notice: if self.memory_only_draft || editor.is_some() || corrects {
                 None
             } else {

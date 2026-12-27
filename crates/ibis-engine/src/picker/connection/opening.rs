@@ -6,7 +6,6 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Opening {
     pub(super) language: Language,
-    pub(super) document_format: Option<&'static str>,
     pub(super) document_notice: Option<String>,
     pub(super) presentation: Option<PickerPresentation>,
     pub(super) reload: bool,
@@ -126,6 +125,15 @@ impl<'a> Connection<'a> {
         let presentation = opening.presentation.clone().unwrap_or_default();
         let history_document = self.history_document.clone();
         let explicit = self.selection.as_ref().is_some_and(|selection| selection.explicit);
+        // Only confirmation applies the suggested format. A reload keeps
+        // the current choice, including a return to the saved default.
+        let document_format = self.active_document.as_ref().and_then(|document| {
+            if opening.reload {
+                self.session.document_format()
+            } else {
+                Some(document.format)
+            }
+        });
         let (session, engine) = (&mut self.session, &self.engine);
         let mut result = crate::picker::open_result(
             &self.settings,
@@ -144,7 +152,7 @@ impl<'a> Connection<'a> {
                 pending.writer_ready = writer_ready;
                 pending.corrects = corrects;
                 pending.history_document = history_document;
-                pending.document_format = opening.document_format;
+                pending.document_format = document_format;
                 pending.explicit_library = explicit;
                 pending.cited = cited;
                 pending.history_epoch = epoch;

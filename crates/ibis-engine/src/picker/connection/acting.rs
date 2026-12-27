@@ -323,6 +323,10 @@ impl<'a> Connection<'a> {
         }
         let owner = self.owner();
         let scope = crate::picker::read_format(&owner, self.target.as_ref(), self.site.as_ref())?;
+        // Reading back the same settings makes no choice for the manuscript.
+        if self.active_document.is_some() && self.session.scope() == Some(&scope) {
+            return Ok(self.session.refresh(&self.engine));
+        }
         Ok(self.set_scope(scope))
     }
 
@@ -388,7 +392,7 @@ impl<'a> Connection<'a> {
         if self.session.app_reference_list().is_some() {
             self.history().enabled(&self.settings);
         }
-        if self.session.scope() != Some(&scope) {
+        if self.active_document.is_some() || self.session.scope() != Some(&scope) {
             self.engine.citations().invalidate(SessionId::PICKER);
         }
         let state = self.session.set_scope(&self.engine, scope);

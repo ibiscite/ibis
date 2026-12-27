@@ -1310,9 +1310,9 @@ impl PickerSession {
 
     fn replace_scope(&mut self, scope: PickerFormatScope) {
         self.held_return = None;
-        if self.scope.as_ref() != Some(&scope) {
-            self.opening.document_format = None;
-        }
+        // Making the saved format the default again still replaces the
+        // format offered by the manuscript, even if the settings are identical.
+        self.opening.document_format = None;
         self.scope = Some(scope);
         self.held = None;
         self.rendered = None;
@@ -1835,7 +1835,8 @@ impl PickerSession {
                 if !known {
                     return Err(ErrorCode::BadInput.into());
                 }
-                if self.held != id {
+                let use_saved = id.is_none() && self.opening.document_format.take().is_some();
+                if self.held != id || use_saved {
                     self.held = id;
                     self.redo = None;
                     self.retain_supported_forms();

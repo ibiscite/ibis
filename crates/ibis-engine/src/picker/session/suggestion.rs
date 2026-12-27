@@ -209,7 +209,11 @@ impl PickerSession {
     }
 
     pub(in crate::picker) fn can_reload_document(&self) -> bool {
-        self.local_picker() && self.opening.document_format.is_some() && self.revision > self.closed_at
+        self.local_picker() && self.revision > self.closed_at
+    }
+
+    pub(in crate::picker) fn document_format(&self) -> Option<&'static str> {
+        self.opening.document_format
     }
 
     pub(in crate::picker) fn can_offer_document(&self) -> bool {

@@ -325,11 +325,9 @@ fn a_different_document_in_the_same_app_cannot_take_the_confirmation_or_reload()
     }
 }
 
-#[test]
-fn the_confirmed_format_only_overrides_a_remembered_app_format_for_this_opening() {
-    let rig = Switching::new();
+fn latex_over_pandoc(rig: &Switching) -> (Switcher<'_>, Value) {
     let mut picker = rig.picker();
-    let open = json!({"language":"en-US","app":"org.example.Ink","resume":true,"summoned":false});
+    let mut open = json!({"language":"en-US","app":"org.example.Ink","resume":true,"summoned":false});
     picker.call(ShellMethod::Open, open.clone());
     let app = picker.picker.target.clone().unwrap();
     picker
@@ -345,6 +343,62 @@ fn the_confirmed_format_only_overrides_a_remembered_app_format_for_this_opening(
     let shown = offer(&mut picker, &rig.file("draft.tex", r"\bibliography{refs}"));
     assert!(shows_command(&shown));
     assert_eq!(accept(&mut picker, &shown).effect, Some(PickerEffect::ReopenLibrary {}));
-    assert_eq!(picker.open_with(open).1.state.format.as_deref(), Some("cite"));
+    assert_eq!(picker.open_with(open.clone()).1.state.format.as_deref(), Some("cite"));
     assert_eq!(settings::load(&rig.settings).settings.app_output(&app), Some("pandoc"));
+    open["reload"] = json!(true);
+    (picker, open)
+}
+
+#[test]
+fn making_an_existing_or_new_default_overrides_the_document_format_and_survives_reload() {
+    for (choice, text, add_to_shelf) in [("pandoc", "[@atlas]", false), ("typst", "@atlas", true)] {
+        let rig = Switching::new();
+        let (mut picker, reload) = latex_over_pandoc(&rig);
+        let read = picker.call(ShellMethod::Format, json!({}));
+        assert_eq!(read["format"], "cite");
+        assert_eq!(read["format_scope"]["format"], "pandoc");
+        let found = type_in(&mut picker, "Atlas");
+        assert_eq!(found.screen.preview.unwrap().text, r"\cite{atlas}");
+        if add_to_shelf {
+            picker.act(add());
+        }
+        let chosen: PickerState = serde_json::from_value(picker.call(
+            ShellMethod::ChangeFormat,
+            json!({"action":"remember","format":choice,"expected":read["format_scope"]}),
+        ))
+        .unwrap();
+        assert_eq!(chosen.format.as_deref(), Some(choice));
+        assert!(!chosen.format_held);
+        assert_eq!(chosen.screen.preview.unwrap().text, text);
+
+        let reopened = picker.open_with(reload).1;
+        assert_eq!(reopened.libraries[0].name, "refs.bib");
+        assert_eq!(reopened.state.format.as_deref(), Some(choice));
+        assert!(!reopened.state.format_held);
+        assert_eq!(titles(&reopened.state).len(), usize::from(add_to_shelf));
+        assert_eq!(deliver(&mut picker, &reopened.state), text);
+    }
+}
+
+#[test]
+fn reload_respects_both_a_one_time_choice_and_a_return_to_the_saved_format() {
+    let rig = Switching::new();
+    let (mut picker, reload) = latex_over_pandoc(&rig);
+    type_in(&mut picker, "Atlas");
+    picker.act(add());
+    picker.act(PickerIntent::UseFormat {
+        id: Some("typst".into()),
+    });
+    assert_eq!(picker.call(ShellMethod::Format, json!({}))["format"], "typst");
+    let once = picker.open_with(reload.clone()).1;
+    assert_eq!(once.libraries[0].name, "refs.bib");
+    assert!(once.state.format_held);
+    assert_eq!(once.state.screen.preview.unwrap().text, "@atlas");
+    let usual = picker.act(PickerIntent::UseFormat { id: None });
+    assert!(!usual.format_held);
+    assert_eq!(usual.format.as_deref(), Some("pandoc"));
+    let reopened = picker.open_with(reload).1;
+    assert_eq!(reopened.libraries[0].name, "refs.bib");
+    assert_eq!(titles(&reopened.state), ["Island Atlas"]);
+    assert_eq!(deliver(&mut picker, &reopened.state), "[@atlas]");
 }
