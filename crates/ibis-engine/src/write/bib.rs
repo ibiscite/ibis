@@ -165,6 +165,12 @@ fn creation(path: &Path, FileIdentity(volume, index, detail): FileIdentity, afte
     token(path, &format!("\0created:{volume}:{index}:{detail}"), after)
 }
 
+/// Undo can stop between restoring the old list and retiring its backup.
+/// A later extraction with identical text must not bring that list back.
+pub(super) fn extracted(text: &Fingerprint, file: &Fingerprint) -> Fingerprint {
+    Fingerprint::of_bytes(&[text.as_str().as_bytes(), b"\0extracted", file.as_str().as_bytes()].concat())
+}
+
 /// Replace `before` with `after` in `target`, keeping a backup, while the
 /// file still holds `before`. The caller holds the store's writer lock. The
 /// token returned undoes exactly this replacement with [`undo`].
@@ -187,7 +193,7 @@ pub(super) fn replace_while(
     check: impl FnOnce() -> Result<(), WriteError>,
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
-    let backup = store.replace_library(target, before.as_bytes(), after.as_bytes(), None, || {
+    let backup = store.replace_library(target, before.as_bytes(), after.as_bytes(), None, |_| {
         check()?;
         Ok(check_write(target, before, cancel)?)
     })?;
@@ -204,7 +210,7 @@ pub(super) fn put_back(
     cancel: &Cancellation,
     stands: &dyn Fn() -> Result<(), WriteProblem>,
 ) -> Result<(), WriteError> {
-    store.replace_library(target, current.as_bytes(), before.as_bytes(), Some(backup), || {
+    store.replace_library(target, current.as_bytes(), before.as_bytes(), Some(backup), |_| {
         stands()?;
         Ok(check_write(target, current, cancel)?)
     })?;
@@ -244,7 +250,7 @@ pub(crate) fn undo_while(
 ) -> Result<Vec<String>, WriteError> {
     let _lock = store.lock()?;
     #[cfg(windows)]
-    let current = {
+    let (current, named) = {
         let name = path.to_owned();
         let (file, text) = ibis_sources::inspect_io(move || {
             // The same opaque token can also name a backup. Restoring one
@@ -268,12 +274,16 @@ pub(crate) fn undo_while(
             ibis_os::checked_file::remove_opened(file).map_err(|_| WriteProblem::NotWritten)?;
             return Ok(Vec::new());
         }
-        text
+        (text, named)
     };
     #[cfg(not(windows))]
-    let current = read(path)?;
+    let (current, named) = {
+        let text = read(path)?;
+        let named = created(path, path, &text).ok();
+        (text, named)
+    };
     #[cfg(not(windows))]
-    if created(path, path, &current).as_ref() == Ok(expected) {
+    if named.as_ref() == Some(expected) {
         check_write(&target(Chosen::saved(path))?, &current, cancel)?;
         if created(path, path, &current)? != *expected {
             return Err(WriteProblem::Changed.into());
@@ -284,19 +294,35 @@ pub(crate) fn undo_while(
         return Ok(Vec::new());
     }
     let target = target(Chosen::saved(path))?;
-    let (backup, before, files_too) = store.replaced_by(&target, |backup, before| {
+    enum Change {
+        Text,
+        Renamed,
+        Extracted,
+    }
+    let (backup, before, change) = store.replaced_by(&target, |backup, before| {
         let text = token(backup, before, &current);
         if text == *expected {
-            return Some(false);
+            return Some(Change::Text);
         }
-        (super::files::token(&text) == *expected).then_some(true)
+        if super::files::token(&text) == *expected {
+            return Some(Change::Renamed);
+        }
+        (extracted(&text, named.as_ref()?) == *expected).then_some(Change::Extracted)
     })?;
+    let files_too = matches!(change, Change::Renamed);
     let renamed = if files_too {
         super::files::reversed(path, &backup, cancel)?
     } else {
         Vec::new()
     };
-    let write = || put_back(store, &target, &current, &backup, &before, cancel, stands);
+    let unchanged = || {
+        stands()?;
+        if matches!(change, Change::Extracted) && created(path, path, &current).ok() != named {
+            return Err(WriteProblem::Changed);
+        }
+        Ok(())
+    };
+    let write = || put_back(store, &target, &current, &backup, &before, cancel, &unchanged);
     super::files::rename_and(store, path, renamed, write, |()| None)?;
     Ok(if files_too {
         Vec::new()

@@ -120,6 +120,11 @@ impl AtomicFile {
 pub struct StoredFile(AtomicFile);
 
 impl StoredFile {
+    /// The file that will take the destination's name on replacement.
+    pub fn staged_path(&self) -> &Path {
+        &self.0.temporary.path
+    }
+
     /// Like [`AtomicFile::replace`], without waiting for the disk again.
     pub fn replace(self) -> io::Result<()> {
         let path = self.0.path.clone();

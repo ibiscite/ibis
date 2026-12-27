@@ -201,13 +201,73 @@ fn an_undo_in_a_bib_file() {
             let said = String::from_utf8(done.stdout).unwrap();
             said.split_whitespace().last().unwrap().to_owned()
         },
-        save: |home, token, mut command| {
-            command.args(["bib", "undo"]).arg(bib(home)).arg(token);
-            run(command)
-        },
+        save: undo_bib,
         look: |home| std::fs::read_to_string(bib(home)).unwrap(),
     }
     .holds();
+}
+
+fn undo_bib(home: &Home, token: &str, mut command: Command) -> Answer {
+    command.args(["bib", "undo"]).arg(bib(home)).arg(token);
+    run(command)
+}
+
+fn extract(home: &Home) -> String {
+    let source = home.0.path().join("library.bib");
+    let draft = home.0.path().join("draft.tex");
+    std::fs::write(&source, "@book{vale,title={Invented Atlas}}\n").unwrap();
+    std::fs::write(&draft, "\\cite{vale}\n").unwrap();
+    let output = alone(home)
+        .args(["--json", "bib", "export", "--from"])
+        .arg(source)
+        .arg("--document")
+        .arg(draft)
+        .arg("--to")
+        .arg(bib(home))
+        .arg("--yes")
+        .output()
+        .unwrap();
+    let said: Value = serde_json::from_slice(&output.stdout).unwrap();
+    said["data"]["undo"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{said}"))
+        .to_owned()
+}
+
+/// Once Undo has put the old list back, the same extraction is a new change.
+#[test]
+fn an_extraction_repeated_after_its_undo_stopped() {
+    if !ibis_engine::test_support::has_program("strace") {
+        return;
+    }
+    let original = "@book{fen,title={Invented Beacon}}\n";
+    let mut restored = 0;
+    for call in ["fsync", "unlink"] {
+        for step in 1.. {
+            let home = Home::new();
+            std::fs::write(bib(&home), original).unwrap();
+            let first = extract(&home);
+            let extracted = text(&home);
+            assert!(extracted.contains("vale") && !extracted.contains("fen"));
+            if undo_bib(&home, &first, stopping(&home, (CRASH, call), step)) != Answer::Gone {
+                break;
+            }
+            if text(&home) == extracted {
+                assert_eq!(undo_bib(&home, &first, alone(&home)), Answer::Saved, "{call} {step}");
+            } else {
+                restored += 1;
+                assert_eq!(text(&home), original);
+                let second = extract(&home);
+                assert_eq!(text(&home), extracted);
+                let retry = undo_bib(&home, &first, alone(&home));
+                assert_eq!(text(&home), extracted, "{call} {step}: {retry:?}");
+                assert!(matches!(retry, Answer::Refused(_)));
+                assert_eq!(undo_bib(&home, &second, alone(&home)), Answer::Saved);
+            }
+            assert_eq!(text(&home), original);
+        }
+    }
+    assert!(restored > 0, "no undo stopped after restoring the old list");
 }
 
 fn obsidian(home: &Home, mut command: Command, action: &str) -> Command {

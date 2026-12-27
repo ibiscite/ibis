@@ -226,6 +226,12 @@ fn clash_label(label: tools::Label) -> String {
     parts.join(", ")
 }
 
+enum Output {
+    Edit,
+    Extract,
+    Create,
+}
+
 /// What a change would write, and what to say about it.
 #[derive(Default)]
 struct Plan {
@@ -931,7 +937,8 @@ impl Engine {
                     skipped,
                     ..Plan::default()
                 };
-                self.finish(&to, &before, plan, apply.as_ref(), !exists, cancel)
+                let output = if exists { Output::Extract } else { Output::Create };
+                self.finish(&to, &before, plan, apply.as_ref(), output, cancel)
             }
             BibRequest::Fix { path, apply, .. }
             | BibRequest::Replace { path, apply, .. }
@@ -951,7 +958,7 @@ impl Engine {
                 {
                     return Ok(refused(WriteProblem::Damaged.into()));
                 }
-                self.finish(&path, &before, plan, apply.as_ref(), false, cancel)
+                self.finish(&path, &before, plan, apply.as_ref(), Output::Edit, cancel)
             }
         }
     }
@@ -1136,9 +1143,10 @@ impl Engine {
         before: &str,
         plan: Plan,
         apply: Option<&Fingerprint>,
-        create: bool,
+        output: Output,
         cancel: &Cancellation,
     ) -> Result<BibResult, EngineError> {
+        let create = matches!(output, Output::Create);
         let confirm = if create {
             // An absent file is a different revision from an empty file.
             Fingerprint::of_bytes(confirm(path, before, &plan.after).as_str().as_bytes())
@@ -1231,7 +1239,7 @@ impl Engine {
         };
         let written = self
             .project_store()
-            .and_then(|store| write(&store, path, before, &after, create, alongside, cancel));
+            .and_then(|store| write(&store, path, before, &after, output, alongside, cancel));
         match written {
             Ok(undo) => {
                 change.undo = undo;
@@ -1298,7 +1306,7 @@ fn write(
     path: &Path,
     before: &str,
     after: &str,
-    create: bool,
+    output: Output,
     alongside: Alongside<'_>,
     cancel: &Cancellation,
 ) -> Result<Option<Fingerprint>, WriteError> {
@@ -1309,22 +1317,30 @@ fn write(
     };
     let _lock = store.lock()?;
     cancel.check().map_err(|_| WriteProblem::Cancelled)?;
-    if create {
+    let known = |object: &Path| -> std::io::Result<_> {
+        // A Windows drive without file IDs can still save, but cannot prove
+        // which file Undo would delete or replace.
+        let undo = bib::created(path, object, after).ok();
+        if undo.is_none() && !cfg!(windows) {
+            return Err(std::io::ErrorKind::NotFound.into());
+        }
+        Ok(undo)
+    };
+    if matches!(output, Output::Create) {
         new_target(path)?;
         let staged =
             ibis_os::atomic_file::AtomicFile::new(path, after.as_bytes()).map_err(|_| WriteProblem::NotWritten)?;
-        let known = |object: &Path| {
-            // A Windows drive without file IDs can still save, but cannot prove
-            // which file Undo would delete.
-            let undo = bib::created(path, object, after).ok();
-            if undo.is_none() && !cfg!(windows) {
-                return Err(std::io::ErrorKind::NotFound.into());
-            }
-            Ok(undo)
-        };
         return Ok(staged.create_known(known).map_err(|_| WriteProblem::NotWritten)?);
     }
     let target = bib::target(Chosen::saved(path))?;
+    if matches!(output, Output::Extract) {
+        let mut file = None;
+        let backup = store.replace_library(&target, before.as_bytes(), after.as_bytes(), None, |staged| {
+            file = known(staged).map_err(|_| WriteProblem::NotWritten)?;
+            Ok(bib::check_write(&target, before, cancel)?)
+        })?;
+        return Ok(file.map(|file| bib::extracted(&bib::token(&backup, before, after), &file)));
+    }
     match alongside {
         Alongside::Added(keys) => bib::append_while(store, &target, before, after, keys, || Ok(()), cancel),
         Alongside::Renamed([]) => bib::replace(store, &target, before, after, cancel),
@@ -1806,7 +1822,7 @@ mod tests {
             .windows(2)
             .zip(alongside)
             .map(|(pair, alongside)| {
-                write(&store, &path, &pair[0], &pair[1], false, alongside, &cancel)
+                write(&store, &path, &pair[0], &pair[1], Output::Edit, alongside, &cancel)
                     .unwrap_or_else(|error| panic!("{error:?}"))
                     .expect("a replacement has a backup")
             })
@@ -1904,7 +1920,7 @@ mod tests {
             refused(engine.bib(&request(Some(token.clone())), &cancel).unwrap());
             refused(
                 engine
-                    .finish(&path, before, plan, Some(&token), false, &cancel)
+                    .finish(&path, before, plan, Some(&token), Output::Edit, &cancel)
                     .unwrap(),
             );
             assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
@@ -2117,13 +2133,16 @@ mod tests {
             path: to.clone(),
             token: applied.undo.unwrap_or_else(|| panic!("no undo")),
         };
-        let original = to.with_extension("original");
-        std::fs::rename(&to, &original).unwrap();
-        std::fs::copy(&original, &to).unwrap();
-        assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Refused { .. })));
-        assert_eq!(std::fs::read_to_string(&to).unwrap(), written);
-        std::fs::remove_file(&to).unwrap();
-        std::fs::rename(original, &to).unwrap();
+        let spares_copy = |undo: &BibRequest| {
+            let original = to.with_extension("original");
+            std::fs::rename(&to, &original).unwrap();
+            std::fs::copy(&original, &to).unwrap();
+            assert!(matches!(engine.bib(undo, &cancel), Ok(BibResult::Refused { .. })));
+            assert_eq!(std::fs::read_to_string(&to).unwrap(), written);
+            std::fs::remove_file(&to).unwrap();
+            std::fs::rename(original, &to).unwrap();
+        };
+        spares_copy(&undo);
         // Exercise a changed creation time even when NTFS tunnelling is off.
         #[cfg(windows)]
         {
@@ -2148,6 +2167,19 @@ mod tests {
         }
         assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone { .. })));
         assert!(!to.exists());
+
+        // An extraction over an existing list has a backup. That Undo must
+        // recognize the file it would replace just as exactly as one it deletes.
+        std::fs::write(&to, FILE).unwrap();
+        let preview = change(engine.bib(&extract(None), &cancel).unwrap());
+        let applied = change(engine.bib(&extract(Some(preview.changes.confirm)), &cancel).unwrap());
+        let undo = BibRequest::Undo {
+            path: to.clone(),
+            token: applied.undo.unwrap(),
+        };
+        spares_copy(&undo);
+        assert!(matches!(engine.bib(&undo, &cancel), Ok(BibResult::Undone { .. })));
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), FILE);
     }
 
     #[test]

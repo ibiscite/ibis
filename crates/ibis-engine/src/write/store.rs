@@ -213,7 +213,7 @@ impl Proposals {
         before: &[u8],
         after: &[u8],
         undone: Option<&Path>,
-        check: impl FnOnce() -> Result<(), WriteError>,
+        check: impl FnOnce(&Path) -> Result<(), WriteError>,
     ) -> Result<PathBuf, WriteError> {
         if after.len() as u64 > ibis_sources::MAX_LIBRARY_BYTES {
             return Err(WriteProblem::TooLarge.into());
@@ -225,7 +225,7 @@ impl Proposals {
         AtomicFile::new(&backup, before)
             .and_then(AtomicFile::create)
             .map_err(|_| WriteProblem::BackupFailed)?;
-        if let Err(problem) = check() {
+        if let Err(problem) = check(staged.staged_path()) {
             let _ = fs::remove_file(&backup);
             return Err(problem);
         }
