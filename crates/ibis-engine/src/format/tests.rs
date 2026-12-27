@@ -52,6 +52,48 @@ fn with_nothing_chosen_each_kind_of_app_gets_its_suggestion() {
 }
 
 #[test]
+fn anywhere_changes_only_the_fallback_for_unlisted_desktop_apps() {
+    let mut settings = Settings::default();
+    settings.portable.output = Some("ieee".into());
+    settings.portable.key_output = Some("typst".into());
+    let editor = app(Linux, "org.gnome.TextEditor");
+    assert_eq!(said(&settings, Some(&editor)), ("typst".into(), FormatFrom::Yours));
+    settings.device.documents_for_unlisted_apps = true;
+    for target in [
+        &editor,
+        &app(Macos, "org.example.notes"),
+        &app(Windows, "notes-example.exe"),
+    ] {
+        assert_eq!(
+            at(&settings, target, None),
+            ("ieee".into(), FormatFrom::Yours, FormatKind::Documents)
+        );
+    }
+    for target in [
+        app(Linux, "obsidian"),
+        app(Macos, "com.microsoft.vscode"),
+        app(Windows, "texstudio.exe"),
+    ] {
+        assert_eq!(
+            at(&settings, &target, None),
+            ("typst".into(), FormatFrom::Yours, FormatKind::Keys)
+        );
+    }
+
+    // An unlisted app still accepts a format explicitly requested by CLI or MCP.
+    let keys = outputs::find("pandoc").unwrap().output.clone();
+    assert_eq!(choose_with(&settings, Some(&editor), Some(&keys)).output, keys);
+    settings.remember_app_output(&editor, "cite".into());
+    assert_eq!(said(&settings, Some(&editor)), ("cite".into(), FormatFrom::App));
+    let project = crate::settings::writings::create(&mut settings, "Draft".into(), keys, None).unwrap();
+    settings
+        .device
+        .writing_apps
+        .insert(crate::app_context::app_key(&editor), project.name);
+    assert_eq!(said(&settings, Some(&editor)), ("pandoc".into(), FormatFrom::Writing));
+}
+
+#[test]
 fn an_apps_own_format_beats_yours_whatever_its_kind() {
     let obsidian = app(Macos, "md.obsidian");
     let mut settings = Settings {

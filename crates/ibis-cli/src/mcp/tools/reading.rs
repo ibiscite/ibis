@@ -31,8 +31,9 @@ pub(super) const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "index_pdfs",
-        description: "Prepare the local PDFs of a reference in the background, including scan recognition where available. Poll index_status for progress.",
+        description: "Prepare the local PDFs of a reference in the background, including scan recognition where available. Use attachments later to check which files are readable.",
         input: show_input,
+        output: index_output,
         ..action::<methods::IndexPdfs>("Queue PDF indexing", Some(index_pdfs))
     },
     Tool {
@@ -226,6 +227,19 @@ fn outline_output() -> Value {
             "source_health": health_output(false)
         },
         "required": ["ref", "attachments", "provenance", "source_health"]
+    })
+}
+
+fn index_output() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "queued": {"type": "integer", "minimum": 0},
+            "already_queued_or_indexed": {"type": "integer", "minimum": 0},
+            "unavailable": {"type": "integer", "minimum": 0},
+            "message": {"type": "string"}
+        },
+        "required": ["queued", "already_queued_or_indexed", "unavailable", "message"]
     })
 }
 
@@ -424,9 +438,13 @@ fn index_pdfs(
             },
             cancel,
         )?;
-        let mut data = json!(answer.data);
-        data["message"] = json!(answer.text);
-        Ok(data)
+        // Only the receipt is for this reference. Progress covers the person's entire queue.
+        Ok(json!({
+            "queued": answer.data.queued,
+            "already_queued_or_indexed": answer.data.already_queued_or_indexed,
+            "unavailable": answer.data.unavailable,
+            "message": answer.text.unwrap_or_default()
+        }))
     })
 }
 

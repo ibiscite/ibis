@@ -94,9 +94,10 @@ pub(crate) fn set_format_pin(owner: &Owner, format: String, pinned: bool) -> Res
 
 #[test]
 fn browsing_a_pin_keeps_the_current_style_first_and_unique() {
-    let saved = Settings::default();
+    let mut saved = Settings::default();
+    saved.portable.pinned_styles = vec!["ieee".into(), "apa".into()];
     let lang = Language::English;
-    let choices = menu_choices(lang, None, None, &[], &["ieee".into(), "apa".into()]);
+    let choices = menu_choices(lang, None, None, &[], &saved);
     let menu = menu(
         lang,
         &PickerFormatMenuRequest {
@@ -123,7 +124,7 @@ fn browsing_a_pin_keeps_the_current_style_first_and_unique() {
 
 /// The groups that rank before the bundled catalogue in the format menu.
 pub(super) struct PickerFormatChoices {
-    suggested: Option<String>,
+    suggested: &'static str,
     pinned: Vec<String>,
     pinned_label: String,
     recent: Vec<String>,
@@ -137,12 +138,13 @@ pub(super) fn menu_choices(
     app: Option<&AppId>,
     site: Option<&AppId>,
     recent: &[String],
-    pinned: &[String],
+    saved: &Settings,
 ) -> PickerFormatChoices {
-    let suggested = format::usual_at(&Settings::default(), app, site).id;
+    let pinned = &saved.portable.pinned_styles;
+    let suggested = format::suggestion_at(saved, app, site);
     let recent = recent
         .iter()
-        .filter(|id| Some(*id) != suggested.as_ref() && !pinned.contains(id))
+        .filter(|id| id.as_str() != suggested && !pinned.contains(id))
         .take(3)
         .cloned()
         .collect();
@@ -197,7 +199,7 @@ pub(super) fn menu(
             (1, index)
         } else if let Some(index) = choices.recent.iter().position(|recent| recent == id) {
             (2, index)
-        } else if choices.suggested.as_deref() == Some(id) {
+        } else if choices.suggested == id {
             (3, 0)
         } else {
             (4, 0)
@@ -385,6 +387,18 @@ pub fn change_format(
 }
 
 #[test]
+fn anywhere_suggests_a_style_in_the_format_menu() {
+    let mut saved = Settings::default();
+    saved.device.documents_for_unlisted_apps = true;
+    let editor = AppId {
+        system: ibis_core::destination::System::Linux,
+        id: "gnome-text-editor".into(),
+    };
+    let choices = menu_choices(Language::English, Some(&editor), None, &[], &saved);
+    assert_eq!(choices.suggested, "apa");
+}
+
+#[test]
 fn chooser_names_the_app_default_and_one_time_choice() {
     let saved = Settings::default();
     let lang = Language::English;
@@ -398,7 +412,7 @@ fn chooser_names_the_app_default_and_one_time_choice() {
                 revision: 1,
                 selection: None,
             },
-            menu_choices(lang, None, None, &[], &[]),
+            menu_choices(lang, None, None, &[], &saved),
             &scope,
             Some("apa"),
             &saved,
@@ -436,7 +450,7 @@ fn chooser_opens_on_the_current_style_before_key_formats() {
             revision: 1,
             selection: None,
         },
-        menu_choices(lang, None, None, &[], &[]),
+        menu_choices(lang, None, None, &[], &saved),
         &for_destination(&saved, None, None),
         Some("apa"),
         &saved,

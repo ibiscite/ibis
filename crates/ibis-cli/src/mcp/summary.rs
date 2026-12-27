@@ -35,7 +35,7 @@ pub(super) fn text(tool: &str, answer: &mut Value) -> String {
         "styles" => styles(data),
         "libraries" => libraries(data, &mut guidance),
         "check" => check(data, &mut guidance),
-        "verify" | "index_status" | "index_pdfs" => data
+        "verify" | "index_pdfs" => data
             .get("message")
             .and_then(Value::as_str)
             .map(|text| text.lines().map(line).collect())
@@ -558,6 +558,7 @@ fn outline(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
                 _ => "text, pages not known: read with offset".to_owned(),
             },
             Some("not-indexed") => "no text: Zotero has not indexed it".to_owned(),
+            Some("indexing") => "Ibis is preparing this PDF’s text. Try attachments again later.".to_owned(),
             Some("no-file") => "no text: a link".to_owned(),
             Some("too-large") => "no text: too large to read".to_owned(),
             Some("missing") => "no text: the file is missing".to_owned(),

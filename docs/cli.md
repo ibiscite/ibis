@@ -349,7 +349,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `read` | `read` |
 | `find` | `find` |
 | `index` | `index_pdfs` |
-| `index-status` | `index_status` |
+| `index-status` | — |
 | `quote` | `quote` |
 | `highlights` | `highlights` |
 | `page-image` | `page_image` |
@@ -358,6 +358,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `fields` | — |
 | `placement` | — |
 | `clues` | — |
+| `typed-citations` | — |
 | `styles` | `styles` |
 | `outputs` | — |
 
@@ -1142,6 +1143,31 @@ exact origin printed by the test deployment. It listens only on
 `http://127.0.0.1:37478`. The app answers pairing notices on standard input.
 Closing the pipe ends the server. The connection stays until it is
 disconnected in the sidebar or in Settings.
+
+### Finding citations that are only text
+
+Run `ibis call typed-citations --stdin` or use RPC with a document's
+paragraphs, its reference list included. Pass Word's `prefs` to compare entries
+in the document's style and language. Without preferences, `style` defaults to APA.
+
+```json
+{"paragraphs":["Marshes move (Rivera, 2021, p. 4).","Rivera, A. (2021). Marsh maps. Journal of Invented Places."]}
+```
+
+The reply's `citations` follow the document's order. Each has `paragraph`
+(counted from 0), `text`, `cite` (the part a citation takes the place of, only
+the brackets in `Rivera (2021)`), `nth` (how many times the paragraph has
+`cite` before it) and `references`. Each year has its own reference, even when
+several share the same authors. Each reference has `candidates` like a clue's,
+and `prefix`, `locator` and `suppress_author` where the text gives them.
+When the works must differ, the citation's `distinct` array suggests a candidate
+index for each reference, counted from zero. A null entry leaves the choice open.
+
+Only the document's own reference list can settle a match, including a letter
+after the year. Ibis checks the names and initials in order, or the whole
+title for an anonymous work. A reference that needs review has a `doubt` of
+`unread`, `several`, `no-list`, `not-listed`, `spelling`, `letter`, `page-or-year`,
+`differs`, `ambiguous`, `quoted` or `not-in-library`.
 
 ### Resolving typed citation clues
 
@@ -2026,7 +2052,8 @@ Set up Ibis for me: https://ibiscite.org/setup
 over stdio. Reading tools change nothing; the tools that add or propose are
 listed under [Adding references](#adding-references) and below. A tool is named
 as its command is: `bib_check` is `ibis bib check`, `attachments` is
-`ibis attachments`, `index_status` is `ibis index-status`.
+`ibis attachments`. The personal `ibis index-status` command reports progress
+across all libraries. AI apps cannot see this queue.
 
 | Tool | Input and result |
 | --- | --- |
@@ -2038,16 +2065,15 @@ as its command is: `bib_check` is `ibis bib check`, `attachments` is
 | `bib_check` | The absolute `path` of a saved `.bib` file; at most 200 findings, each with its `code`, `line`, `key` and `field`, and `more`. The file is never changed. |
 | `styles` | Optional `query`, `limit` and `offset`; matching styles and total; without a `query` also the locales. |
 | `verify` | Citations or a reference list as `text`, optionally `online` to look up its DOI, arXiv number, PubMed ID or ISBN; each checked against the library, with a `message` and never an added reference. |
-| `index_status` | No input; queued, ready and failed PDF text jobs and scan-recognition progress. |
 | `attachments` | `ref`; the reference's attachments, each with an `id` for `read`, `find` and `quote` and whether its text can be read. |
 | `read` | `attachment`, optional `first_page`, `last_page` and `offset`; at most 5 pages or 32 KiB, each with `pdf_page` and `cite_page`, and `next`. |
 | `find` | `attachment` and `query`; up to 10 passages, each with `pdf_page`, `cite_page` and the matched words in `quote`. `complete` says whether there are more matches. `notice` names pages left out of the search. |
-| `index_pdfs` | `ref`; queues the reference's local PDFs for background text indexing, read through `index_status`. |
+| `index_pdfs` | Takes a `ref` and queues its local PDFs for text indexing. Reports `queued`, `already_queued_or_indexed` and `unavailable` for that reference alone. Use `attachments` later to check each file’s text availability. |
 | `quote` | `attachment` and `quote`, with optional `pdf_page`, `page` and `style`. Returns the quote, its pages, a notice and paste-ready `text` when the printed page is known or the person supplied it in `page`. |
 | `page_image` | `attachment`, `pdf_page` and optional `width` (200 to 1600 pixels, 800 by default); the page as a PNG image, for figures, tables, equations and scans. Listed only where Ibis can draw pages; on Linux that takes Poppler. |
 | `attachment_file` | `attachment`; the attachment's whole file, of any type and at most 16 MiB, as an embedded resource with its media type and a name made from its title. |
 
-`attachments`, `read`, `find`, `quote`, `page_image` and `attachment_file` are listed only when the person lets AI apps
+`attachments`, `read`, `find`, `index_pdfs`, `quote`, `page_image` and `attachment_file` are listed only when the person lets AI apps
 read attachments from an open library, and they answer only for such a
 library. The same choice covers text, page images and whole files, and no
 answer holds a path or file location. The choice is per library, off by default, and kept in the app's
@@ -2065,7 +2091,7 @@ The `ibis attachments`,
 `ibis read`, `ibis find` and `ibis quote` commands do not need this choice.
 
 Search is the door to the library. With it off, an app keeps only the tools
-that work on what it sends itself, such as `lookup`, and `index_status`. It
+that work on what it sends itself, such as `lookup`. It
 can't add, propose, or read a PDF or highlights either, because those answers would tell which
 references exist.
 

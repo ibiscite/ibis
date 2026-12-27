@@ -280,10 +280,12 @@ fn affix_correction(field: &Field) -> Option<(FieldSet, &str)> {
     Some((FieldSet::Correct { cites, unsorted }, piece))
 }
 
-fn kept_reason(properties: &Value, text: &str) -> Option<KeptReason> {
+fn kept_reason(properties: &Value, text: &str, new: bool) -> Option<KeptReason> {
     if properties["dontUpdate"] == true {
         Some(KeptReason::DontUpdate)
-    } else if properties["plainCitation"].as_str().is_some_and(|plain| plain != text)
+    } else if properties["plainCitation"]
+        .as_str()
+        .map_or(!new && !text.is_empty(), |plain| plain != text)
         || properties["custom"].as_str().is_some_and(|custom| !custom.is_empty())
     {
         Some(KeptReason::Edited)
@@ -387,7 +389,7 @@ impl Field {
         });
         if self.held {
             review.issues.push("held");
-        } else if let Some(reason) = json.get("properties").and_then(|props| kept_reason(props, &self.text)) {
+        } else if let Some(reason) = kept_reason(json.get("properties").unwrap_or(&Value::Null), &self.text, false) {
             review.issues.push(if reason == KeptReason::Edited {
                 "manual"
             } else {
@@ -1241,7 +1243,7 @@ fn refresh(
                 } else if field.held {
                     Some(KeptReason::Held)
                 } else {
-                    kept_reason(&old, &field.text)
+                    kept_reason(&old, &field.text, new)
                 };
                 if defer || kept_as.is_some() {
                     if let Some(reason) = kept_as {

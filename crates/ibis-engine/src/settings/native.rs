@@ -399,6 +399,7 @@ pub fn change_settings(
                     // Show the key unless the person chose otherwise.
                     settings.portable.row_citekey.get_or_insert(true);
                 }
+                settings.device.documents_for_unlisted_apps = place == WritingPlace::Anywhere;
             })?;
             return result(&saved, owner.path(), opened);
         }
@@ -1940,6 +1941,7 @@ mod tests {
     fn welcome_saves_the_place_and_practice_once_even_without_a_library() {
         for (place, output, practiced) in [
             (WritingPlace::Word, None, true),
+            (WritingPlace::Anywhere, None, false),
             (WritingPlace::Latex, Some("cite"), false),
             (WritingPlace::Markdown, Some("pandoc"), true),
         ] {
@@ -1957,6 +1959,10 @@ mod tests {
             assert!(!finish(place, practiced).first_run);
             let saved = owner.read().settings;
             assert_eq!(saved.device.picker_notices.welcome_practiced, Some(practiced));
+            assert_eq!(
+                saved.device.documents_for_unlisted_apps,
+                place == WritingPlace::Anywhere
+            );
             assert_eq!(saved.portable.key_output.as_deref(), output);
             assert_eq!(saved.portable.output, None);
             assert_eq!(saved.portable.row_citekey(), output.is_some());
@@ -1968,8 +1974,35 @@ mod tests {
                 output.is_some()
             );
             finish(WritingPlace::Latex, !practiced);
+            finish(WritingPlace::Anywhere, !practiced);
             assert_eq!(owner.read().settings, saved);
         }
+    }
+
+    #[test]
+    fn anywhere_uses_the_document_style_in_gnome_text_editor() {
+        use ibis_core::destination::{AppId, FormatKind, System};
+        let directory = tempfile::tempdir().unwrap();
+        let owner = Owner::open(directory.path().join("settings.json"));
+        let editor = AppId {
+            system: System::Linux,
+            id: "gnome-text-editor".into(),
+        };
+        let scope = || crate::picker::read_format(&owner, Some(&editor), None).unwrap();
+        assert_eq!(scope().format.as_deref(), Some("pandoc"));
+        let change = |request| change_settings(request, &owner, None, |_, _| unreachable!()).unwrap();
+        change(SettingsChangeRequest::FinishWelcome {
+            place: WritingPlace::Anywhere,
+            practiced: true,
+        });
+        assert_eq!(scope().format.as_deref(), Some("apa"));
+        change(SettingsChangeRequest::SetDefaultFormat {
+            format: Some("ieee".into()),
+        });
+        let chosen = scope();
+        assert_eq!(chosen.kind, FormatKind::Documents);
+        assert_eq!(chosen.format.as_deref(), Some("ieee"));
+        assert_eq!(chosen.usual_format, chosen.format);
     }
 
     #[test]

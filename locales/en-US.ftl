@@ -4090,6 +4090,54 @@ word-pane-unlink-confirm = Unlink
 word-pane-unlinked = The citations and bibliography are now plain text.
 word-pane-clue-help = While you write, type a placeholder like { $example }. Find Placeholders shows what each one matches, and Cite All turns them into citations.
 word-pane-find = Find Placeholders
+word-pane-typed-help = Did the citations come back as plain text? Find Citations makes them work again, in styles with author and year.
+word-pane-find-typed = Find Citations
+# The heading over the citations that are ticked.
+word-pane-typed-sure = Settled by this document’s reference list
+# The heading over the citations that only the person can decide.
+word-pane-typed-look = Please look
+word-pane-typed-include = Repair { $text }
+word-pane-typed-repair = Repair { $count }
+word-pane-typed-none = No citations with author and year found as plain text.
+word-pane-typed-doubt-unread = Ibis can’t read this one, so it stays as text.
+word-pane-typed-doubt-several = This author has several works from this year. Which one is it?
+word-pane-typed-doubt-no-list = This document has no reference list Ibis can read. Is this the work?
+word-pane-typed-doubt-spelling = The name is spelled differently in your library. Is this the work?
+word-pane-typed-doubt-letter = Ibis can’t confirm the letter after the year. Is this the work?
+word-pane-typed-doubt-page-or-year = This number could be a page or another year. Check the works and pages.
+word-pane-typed-doubt-not-listed = This document’s reference list doesn’t have it. Is this the work?
+word-pane-typed-doubt-differs = Your library has other details than this document’s reference list. Is this the work?
+word-pane-typed-doubt-ambiguous = This could be a date or part of the sentence. Is it a citation?
+word-pane-typed-doubt-quoted = This is inside a quotation. Should it become a live citation?
+word-pane-typed-doubt-not-in-library = Not in your library. Add it, then find the citations again.
+word-pane-typed-lost = Ibis can’t tell where Word has this one, so it stays as text.
+word-pane-typed-formatted = This citation stays as text because replacing it could remove its formatting.
+word-pane-typed-revised = This paragraph has tracked changes, so the citation stays as text.
+word-pane-typed-annotated = This citation has a comment or bookmark, so it stays as text.
+word-pane-typed-locked = This citation is in a locked content control, so it stays as text.
+word-pane-typed-protected = Ibis left { $text } as text to protect a comment, bookmark, tracked change or locked content control.
+word-pane-typed-changed-record = Ibis left { $text } as text because a work changed after you reviewed it.
+word-pane-typed-partial = Word stopped during repair. Some citations may have been repaired. Use Undo in Word to reverse those changes.
+word-pane-typed-rescan = Ibis couldn’t check the remaining text. Choose Find Citations again.
+word-pane-typed-no-changes = No other citations or reference lists will change.
+word-pane-typed-changes =
+    { $count ->
+        [one] Repair will update { $count } other citation or reference list.
+       *[other] Repair will update { $count } other citations or reference lists.
+    }
+word-pane-typed-recheck = Nothing changed. Check the new count before you repair again.
+# $text is a citation as the style writes it, such as (Fen, 2021).
+word-pane-typed-says = Your text will say { $text }
+word-pane-typed-other =
+    { $count ->
+        [one] Nothing changed yet: { $count } citation would read differently. Look at it, then repair again.
+       *[other] Nothing changed yet: { $count } citations would read differently. Look at them, then repair again.
+    }
+word-pane-typed-repaired =
+    { $count ->
+        [one] { $count } citation works again. The old reference list is still plain text.
+       *[other] { $count } citations work again. The old reference list is still plain text.
+    }
 word-pane-pick = Pick Another Match
 word-pane-hide-matches = Hide Matches
 word-pane-include = Include { $clue } in Cite All
@@ -4120,6 +4168,9 @@ word-pane-action-citation-changed = The selected citation changed. Read the cita
 word-pane-action-placeholder-changed = The document changed after placing the new field. Run it again.
 word-pane-action-style-placement = Choose a style that keeps citations in the same place, in the text or in notes.
 word-pane-action-clues-changed = The document changed. Find Placeholders again.
+word-pane-action-typed-changed = The document changed. Find Citations again.
+word-pane-action-typed-work-changed = A work has changed since you saw it. Nothing was written. Find Citations again.
+word-pane-action-typed-notes = This style puts citations in notes. Choose a style with author and year to repair citations in the text.
 word-pane-action-field-missing = Word didn’t keep the new field.
 word-pane-action-clues-not-formatted = Ibis didn’t format every selected placeholder.
 # Diagnostics for the English command-line Word adapters.

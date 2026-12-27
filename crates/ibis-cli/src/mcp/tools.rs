@@ -121,11 +121,6 @@ const TOOLS: &[Tool] = &[
         description: "Check citations, a reference list or your own answer's references before relying on them: each is matched against the user's library, then with online against DOI registries (and with search, by title on Crossref and OpenAlex), and every matched DOI is checked for retractions. Not found means no source Ibis may ask knows it, not that it is fake. A row with problems needs review. Never adds a reference.",
         ..action::<methods::Verify>("Check citations", None)
     },
-    Tool {
-        name: "index_status",
-        description: "Check queued, ready and failed PDF text jobs and progress recognizing scanned pages.",
-        ..action::<methods::IndexStatus>("Show PDF indexing progress", None)
-    },
 ];
 
 mod checking;
@@ -437,7 +432,7 @@ fn grants<'a>(
             Answer::Adds(_) | Answer::Lists(_) | Answer::ProposesOutput(_) => AgentAccess::Search,
         };
         // Search is the door to the library. Without it an app gets only the
-        // tools that work on what it sends itself, and the index's progress.
+        // tools that work on what it sends itself.
         match access {
             AgentAccess::Online => {
                 (*online)?;
@@ -450,7 +445,6 @@ fn grants<'a>(
                     }
                 }
             }
-            AgentAccess::IndexStatus => {}
             _ if !search => return Err(Refusal::bad(ToolProblem::SearchDisabled, &[])),
             AgentAccess::Attachments | AgentAccess::Highlights if !*reading => {
                 return Err(Refusal::bad(ToolProblem::AttachmentText, &[]));
@@ -639,7 +633,7 @@ pub(super) fn tool_error(
 fn reach(engine: &Engine, searches: bool, tool: &Tool, arguments: &Value) -> Result<Engine, Refusal> {
     let online = matches!(tool.answer, Answer::Action(method, _)
         if method.action().and_then(|id| id.spec().agent) == Some(AgentAccess::Online));
-    // `permissions` refuses the other tools without search, except the progress of the index.
+    // `permissions` refuses the other tools without search.
     if !online || searches {
         return Ok(engine.for_ai_app());
     }
@@ -695,10 +689,8 @@ fn answer(
                 return Ok((result.data, text));
             }
             let mut data = result.data;
-            if matches!(method, Method::Verify | Method::IndexStatus) {
-                data["message"] = json!(result.text);
-            }
             if method == Method::Verify {
+                data["message"] = json!(result.text);
                 data["provenance"] = json!(PROVENANCE);
                 let health: SourceHealth = serde_json::from_value(data["source_health"].clone())
                     .map_err(|_| EngineError::new(ErrorCode::Internal))?;

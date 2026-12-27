@@ -397,6 +397,78 @@ fn quote_returns_the_match_and_cites_a_confirmed_printed_page_with_permission() 
 }
 
 #[test]
+fn pdf_indexing_reports_only_the_requested_reference_to_ai_apps() {
+    let directory = ibis_engine::test_support::scratch().unwrap();
+    let root = directory.path();
+    // Keep both jobs waiting, independent of the PDF reader installed here.
+    let queue = root.join("index");
+    std::fs::create_dir(&queue).unwrap();
+    let worker = ibis_os::atomic_file::open_private(&queue.join("worker.lock")).unwrap();
+    worker.try_lock().unwrap();
+    let reader = ibis_sources::pdf::PdfReader::new(env!("CARGO_BIN_EXE_ibis").into()).with_index(queue, None);
+    let engine = Engine::new().unwrap().without_file_watches().with_pdf_reader(reader);
+    let cancel = Cancellation::default();
+    let open = |key: &str| {
+        let path = root.join(format!("{key}.bib"));
+        std::fs::write(
+            &path,
+            format!("@book{{{key},title={{Invented {key}}},file={{{key}.pdf}}}}"),
+        )
+        .unwrap();
+        std::fs::write(root.join(format!("{key}.pdf")), b"%PDF-1.7\n").unwrap();
+        engine.open_file_id(&path, &cancel).unwrap()
+    };
+    open("private");
+    let allowed = open("shared");
+    let mut session = mcp::Session::default().with_formats(settings(root, json!([allowed])));
+    let personal = engine
+        .dispatch(
+            Method::IndexPdfs,
+            &json!({"item":{"by":"key","value":"private"}}),
+            &cancel,
+        )
+        .unwrap();
+    assert_eq!(personal.data["progress"]["waiting"], 1);
+    let status = call(&engine, &mut session, "index_status", json!({}));
+    assert_eq!(status["error"]["code"], -32602, "{status}");
+    let list = mcp::handle(&engine, &mut session, &modern(1, "tools/list", json!({}))).unwrap();
+    let tools = list["result"]["tools"].as_array().unwrap();
+    assert!(!tools.iter().any(|tool| tool["name"] == "index_status"));
+    let index = tools.iter().find(|tool| tool["name"] == "index_pdfs").unwrap();
+    let schema = &index["outputSchema"]["oneOf"][0];
+    assert!(schema["properties"].get("progress").is_none());
+    assert_eq!(
+        schema["required"],
+        json!(["queued", "already_queued_or_indexed", "unavailable", "message"])
+    );
+
+    let denied = call(&engine, &mut session, "index_pdfs", json!({"ref":"private"}));
+    assert!(
+        denied["result"]["content"].to_string().contains("AI Apps › Read files"),
+        "{denied}"
+    );
+    let reply = call(&engine, &mut session, "index_pdfs", json!({"ref":"shared"}));
+    let message = "PDFs · 1 queued, 0 already queued or indexed, 0 unavailable.";
+    assert_eq!(reply["result"]["content"][0]["text"], message, "{reply}");
+    assert_eq!(
+        reply["result"]["structuredContent"],
+        json!({"queued":1, "already_queued_or_indexed":0, "unavailable":0, "message":message})
+    );
+    let files = call(&engine, &mut session, "attachments", json!({"ref":"shared"}));
+    assert_eq!(
+        files["result"]["structuredContent"]["attachments"][0]["text"],
+        "indexing"
+    );
+    assert!(
+        files["result"]["content"]
+            .to_string()
+            .contains("Try attachments again later")
+    );
+    let status = engine.dispatch(Method::IndexStatus, &json!({}), &cancel).unwrap();
+    assert_eq!(status.data["waiting"], 2);
+}
+
+#[test]
 fn switched_off_pdfs_give_the_same_notice_for_one_or_many_on_hits_and_misses() {
     let notices = |files: &str, count: usize| {
         let home = ibis_engine::test_support::scratch().unwrap();
