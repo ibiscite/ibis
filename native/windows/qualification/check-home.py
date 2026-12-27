@@ -470,9 +470,18 @@ def journey(app, env, step):
                      "Add in My Library")
                 look(picture(home))
                 # Share is reachable without More. The first answer already has a bibliography.
-                wait(process, lambda: read(home, action="HomeReviewControl",
-                                           reviewQuery={"id": "LibraryShare", "focus": True}).get("focused"),
-                     "Share beside the Library commands")
+                def share_focus():
+                    return read(home, action="HomeReviewControl", reviewQuery={"id": "LibraryShare", "focus": True}).get("focused")
+
+                try:
+                    wait(process, share_focus, "Share beside the Library commands")
+                except AssertionError:
+                    if process.poll() is None:
+                        for control in ("LibraryCommands", "LibraryShare", "LibrarySummary"):
+                            state = read(home, action="HomeReviewControl", reviewQuery={"id": control})
+                            print(control, "missing or offscreen" if not state else "disabled" if state.get("disabled")
+                                  else "focused" if state.get("focused") else "enabled", state.get("name", ""))
+                    raise
                 press(home, check.ENTER)
                 wait(process, lambda: read(home, action="HomeReviewControl",
                                            reviewQuery={"id": "SharePreview", "scrolled": True}).get("name"),
