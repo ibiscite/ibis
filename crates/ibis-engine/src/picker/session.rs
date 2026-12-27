@@ -1829,7 +1829,7 @@ impl PickerSession {
         Ok(found)
     }
 
-    fn install_search(&mut self, engine: &Engine, found: PickerSearchResult) {
+    fn install_search(&mut self, engine: &Engine, mut found: PickerSearchResult) {
         self.clear_commands();
         // New words select the first match. A reload keeps the row already on screen.
         let same = self.searched.as_ref().is_none_or(|words| *words == found.words);
