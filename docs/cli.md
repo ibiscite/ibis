@@ -40,7 +40,21 @@ writes a CS1 template (`{{cite journal}}`, `{{cite book}}`, `{{cite news}}` and
 the rest) with each author as `|last1=` and `|first1=`; `wikipedia-ref` wraps
 it in a named `<ref>` to reuse with `<ref name="…" />`; and `wikipedia-sfn`
 writes a short footnote such as `{{sfn|García|2021|p=12}}`, with the cited
-page, for articles that keep their full citations in a bibliography. In search, paste a DOI, PMID,
+page, for articles that keep their full citations in a bibliography.
+
+Choose **Wikipedia Cite Q** in the picker or use `--format wikipedia-cite-q`
+to write `{{Cite Q|Q999900001}}` for a reference with a known Wikidata item.
+Wikidata lookups keep the resolved item ID even when the work has its own
+website. In CSL-JSON, supply it as `"wikidata": "Q999900001"`. Ibis saves it
+as `wikidata = {Q999900001}` in BibTeX or BibLaTeX and as a single
+`Wikidata: Q999900001` line in Zotero’s Extra field. A chapter needs its own ID.
+
+Cite Q works offline. It never takes an ID from a citation key, URL or note.
+If the library already has the work, Ibis uses that record without changing it.
+For a missing, malformed or ambiguous ID, use `wikipedia` or correct the ID
+in the library.
+
+In search, paste a DOI, PMID,
 PMCID, arXiv ID, ISBN, RFC number, US/EP/WO patent number or public URL. Ibis
 finds matching records in the library and prints public links for unmatched
 identifiers without contacting the resolver. JSON includes these in
@@ -2259,6 +2273,10 @@ for you to try again.
 | `add_reference` | `identifier` (DOI, arXiv, ISBN or PubMed), optional CSL-JSON `fields` and the `library` id from `libraries` when several can be added to. Returns an addition ID and status. |
 | `project_append` | An existing `ref` and one of the `projects` from `libraries`. Returns an addition ID and status. |
 | `additions` | No input; what became of the connected app’s recent additions. |
+
+If a proposal includes a `wikidata` field, a catalogue match on another
+identifier alone leaves the supplied record unverified for review. Zotero
+additions with a Wikidata ID require an item type that supports Extra.
 
 MCP and the desktop app use one journal. `ibis proposals list` lists requests,
 `ibis proposals show ID` displays a request or receipt, and `ibis proposals
