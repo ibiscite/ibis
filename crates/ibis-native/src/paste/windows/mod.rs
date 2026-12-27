@@ -9,6 +9,8 @@ use winsafe::{self as w, co};
 use super::capture::{Front, SelectedText, Selection};
 use super::keys::{PasteEvent, PasteKeys};
 use super::queries::{PasswordQueries, QueryWorker, display_name};
+#[cfg(debug_assertions)]
+use super::tickets::diagnosis;
 use super::tickets::{TicketDesk, deliver_ticket};
 use super::{Captured, Delivered, DeliveryTicket, LastTarget, key_release_failed};
 use ibis_core::destination::{AppPaste, CopyReason};
@@ -289,7 +291,31 @@ pub fn deliver_copy(host: &impl Host, setting: impl Fn() -> Option<bool>, ticket
     let Some(ticket) = ticket else {
         return Delivered::copied(CopyReason::PasteUnavailable);
     };
-    deliver_ticket(&desk, &ticket, setting)
+    let result = deliver_ticket(&desk, &ticket, setting);
+    #[cfg(debug_assertions)]
+    if result == Delivered::copied(CopyReason::TargetChanged) {
+        record_refusal();
+    }
+    result
+}
+
+// Only after delivery, outside the input locks. The matches check clears
+// this file alongside NativePaste's .result before each Return.
+#[cfg(debug_assertions)]
+fn record_refusal() {
+    use std::io::Write;
+    let Some(root) = std::env::var_os("IBIS_TEST_ROOT") else {
+        return;
+    };
+    let gate = std::path::PathBuf::from(root).join("home").join("matches-handoff");
+    if ibis_os::paths::test_profile()
+        && gate.is_absolute()
+        && std::env::var_os("IBIS_CHECK_HANDOFF").as_deref() == Some(gate.as_os_str())
+        && let Ok(mut file) = std::fs::File::create_new(gate.with_extension("guard"))
+    {
+        let (stage, guard) = diagnosis::last();
+        let _ = write!(file, "{stage} {guard}");
+    }
 }
 
 struct Win<'a, H> {
@@ -396,11 +422,27 @@ impl<H: Host> TicketDesk for Win<'_, H> {
     /// has the clipboard open, so the paste waits for the keyboard and the
     /// clipboard to be free as it waits for the window.
     fn frontmost(&self) -> Option<Front> {
-        let window = w::HWND::GetForegroundWindow()?;
-        if keys_held() || !clipboard_free(&window) {
+        let Some(window) = w::HWND::GetForegroundWindow() else {
+            #[cfg(debug_assertions)]
+            diagnosis::guard("foreground");
+            return None;
+        };
+        if keys_held() {
+            #[cfg(debug_assertions)]
+            diagnosis::guard("keys");
             return None;
         }
-        front(&window, false)
+        if !clipboard_free(&window) {
+            #[cfg(debug_assertions)]
+            diagnosis::guard("clipboard-busy");
+            return None;
+        }
+        let app = front(&window, false);
+        #[cfg(debug_assertions)]
+        if app.is_none() {
+            diagnosis::guard("process");
+        }
+        app
     }
 
     fn secure_field(&self, pid: i32) -> Option<bool> {
