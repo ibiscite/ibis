@@ -4,6 +4,7 @@ import contextlib
 import io
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -99,6 +100,24 @@ class Selection(unittest.TestCase):
             self.assertIn("sleep 987", said.getvalue())
             left = subprocess.run(["ps", "-o", "stat=", "-p", child.read_text().strip()], capture_output=True, text=True).stdout
         self.assertIn(left.strip()[:1], ("", "Z"))
+
+    def test_planning_and_pushing_do_not_fetch_test_tools(self):
+        with tempfile.TemporaryDirectory() as folder:
+            scripts = Path(folder) / "scripts"
+            scripts.mkdir()
+            (scripts / "dev.sh").write_bytes((verify.ROOT / "scripts/dev.sh").read_bytes())
+            (scripts / "verify.py").write_text("", encoding="utf-8")
+            (scripts / "pdfium.json").write_text('{"build": "123"}', encoding="utf-8")
+            (scripts / "pdfium.py").write_text("open('fetched', 'w').close()", encoding="utf-8")
+            env = dict(os.environ, CI="1", IBIS_PDFIUM="", CARGO_TARGET_DIR="target", PYTHON=sys.executable)
+
+            def run(*args):
+                subprocess.run(["bash", "scripts/dev.sh", "verify", *args], cwd=folder, env=env, check=True)
+                return (Path(folder) / "fetched").exists()
+
+            for option in ("--dry-run", "--needs-macos", "--push"):
+                self.assertFalse(run("HEAD", option), option)
+            self.assertTrue(run("--quick"))
 
     def test_long_values_are_shown_where_they_differ(self):
         same = "a" * 900
