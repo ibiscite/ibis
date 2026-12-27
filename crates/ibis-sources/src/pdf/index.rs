@@ -56,6 +56,8 @@ impl State {
 #[derive(Clone)]
 pub struct PdfIndex(Arc<Queue>);
 
+type CachedRead = (PdfStamp, Result<PdfDocument, Refusal>);
+
 struct Queue {
     root: PathBuf,
     reader: PdfReader,
@@ -144,7 +146,7 @@ impl PdfIndex {
         &self,
         path: &Path,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
-    ) -> Result<Option<Result<PdfDocument, Refusal>>, Refusal> {
+    ) -> Result<Option<CachedRead>, Refusal> {
         if !self.0.root.is_dir() {
             return Ok(None);
         }
@@ -156,11 +158,12 @@ impl PdfIndex {
         if job.file != path || job.stamp != stamp {
             return Ok(None);
         }
-        Ok(match job.state {
+        let cached = match job.state {
             State::Ready => self.0.document(&entry).filter(valid).map(Ok),
             State::Failed(reason) => Some(Err(reason)),
             State::Waiting | State::Ocr { .. } => Some(Err(Refusal::Indexing)),
-        })
+        };
+        Ok(cached.map(|answer| (stamp, answer)))
     }
 
     fn wake(&self) {
@@ -296,13 +299,17 @@ impl Queue {
         let partial = entry.with_extension("partial");
         let mut document = match read::<PdfDocument>(&partial, MAX_ANSWER_BYTES) {
             Some(document) if self.reader.ocr.is_some() => document,
-            _ => match self.reader.read_uncached(&job.file, false, Arc::new(|| false)) {
+            _ => match self
+                .reader
+                .read_uncached(&job.file, false, Arc::new(|| false), &mut None)
+            {
                 Ok(document) => {
                     current()?;
                     return self.save(&entry.with_extension("text"), &document);
                 }
                 Err(Refusal::NoText) if self.reader.ocr.is_some() => {
-                    self.reader.read_uncached(&job.file, true, Arc::new(|| false))?
+                    self.reader
+                        .read_uncached(&job.file, true, Arc::new(|| false), &mut None)?
                 }
                 Err(refusal) => return Err(refusal),
             },
@@ -434,7 +441,13 @@ mod tests {
                 .enqueue(&pdf, Arc::new(move || stop.load(Ordering::Acquire))),
             Ok(true)
         );
-        assert_eq!(reader.read(&pdf, false, Arc::new(|| false)), Err(Refusal::Indexing));
+        let stamp = LocalPdf::open(&pdf, Arc::new(|| false)).unwrap().stamp();
+        let mut observed = None;
+        assert_eq!(
+            reader.read_stamped(&pdf, false, Arc::new(|| false), &mut observed),
+            Err(Refusal::Indexing)
+        );
+        assert_eq!(observed, Some(stamp));
         cancelled.store(true, Ordering::Release);
         drop(reader);
         let reopened = PdfReader::new(extractor).with_index(queue, None);
@@ -446,8 +459,12 @@ mod tests {
         }
         assert_eq!(reopened.index().unwrap().progress().ready, 1);
         assert_eq!(
-            reopened.read(&pdf, false, Arc::new(|| false)).unwrap().text,
+            reopened
+                .read_stamped(&pdf, false, Arc::new(|| false), &mut observed)
+                .unwrap()
+                .text,
             Some(vec!["Invented paper".into()])
         );
+        assert_eq!(observed, Some(stamp));
     }
 }

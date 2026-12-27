@@ -6,7 +6,7 @@
     reason = "This module owns the page image cache. Original PDFs use the reader's bounded source reads."
 )]
 
-use super::{Ask, PdfInput, PdfReader, Refusal, whole};
+use super::{Ask, PdfInput, PdfReader, PdfStamp, Refusal, whole};
 use ibis_core::contract::Fingerprint;
 use ibis_os::atomic_file::AtomicFile;
 use std::fs;
@@ -42,13 +42,15 @@ impl std::fmt::Debug for PageImage {
 
 impl PdfReader {
     /// Page `page`, from 1, of the PDF at `path`, `width` pixels wide.
+    /// Return none if the snapshot is no longer the PDF the reader verified.
     pub fn page_image(
         &self,
         path: &Path,
+        expected: PdfStamp,
         page: u32,
         width: u32,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
-    ) -> Result<PageImage, Refusal> {
+    ) -> Result<Option<PageImage>, Refusal> {
         use crate::zotero_local::closed::with_local_file;
         if self.ocr.is_none() {
             return Err(Refusal::Unavailable);
@@ -60,16 +62,19 @@ impl PdfReader {
         let started = Instant::now();
         let deadline = self.deadline;
         let stop = cancelled.clone();
-        let bytes = with_local_file(path, cancelled.clone(), self.deadline, move |mut file| {
-            whole(&mut file, &|| stop() || started.elapsed() >= deadline).map(|(_, bytes)| bytes)
+        let (stamp, bytes) = with_local_file(path, cancelled.clone(), self.deadline, move |mut file| {
+            whole(&mut file, &|| stop() || started.elapsed() >= deadline)
         })?
         .ok_or(Refusal::Missing)??;
+        if stamp != expected {
+            return Ok(None);
+        }
         let kept = self.images.as_ref().map(|root| {
             let content = Fingerprint::of_bytes(&bytes);
             root.join(format!("{}-{page}-{width}.png", content.as_str()))
         });
         if let Some(image) = kept.as_deref().and_then(|kept| cached(kept, width, &*cancelled)) {
-            return Ok(image);
+            return Ok(Some(image));
         }
         let png = self.run_raw(
             PdfInput::Snapshot(Arc::new(bytes)),
@@ -81,7 +86,7 @@ impl PdfReader {
         if let Some(kept) = kept {
             keep(&kept, &image.png);
         }
-        Ok(image)
+        Ok(Some(image))
     }
 }
 
@@ -195,23 +200,34 @@ mod tests {
             .with_index(scratch.join("index"), Some(helper.clone()))
             .with_page_images(images.clone());
 
-        let drawn = reader.page_image(&pdf, 3, 9000, Arc::new(|| false)).unwrap();
+        let stamp = crate::pdf::LocalPdf::open(&pdf, Arc::new(|| false)).unwrap().stamp();
+        let drawn = reader
+            .page_image(&pdf, stamp, 3, 9000, Arc::new(|| false))
+            .unwrap()
+            .unwrap();
         assert_eq!((drawn.width, drawn.height, &drawn.png), (1600, 2070, &image));
         assert_eq!(fs::read_dir(&images).unwrap().count(), 1);
         // A second ask is answered from the cache, without the helper.
         fs::remove_file(&helper).unwrap();
-        assert_eq!(reader.page_image(&pdf, 3, 1600, Arc::new(|| false)), Ok(drawn));
         assert_eq!(
-            reader.page_image(&pdf, 4, 1600, Arc::new(|| false)),
+            reader.page_image(&pdf, stamp, 3, 1600, Arc::new(|| false)),
+            Ok(Some(drawn))
+        );
+        assert_eq!(
+            reader.page_image(&pdf, stamp, 4, 1600, Arc::new(|| false)),
             Err(Refusal::Unavailable)
         );
+        // Even identical bytes (a cache hit) cannot stand in for the selected file.
+        fs::rename(&pdf, scratch.join("original.pdf")).unwrap();
+        fs::write(&pdf, b"%PDF-1.7\ninvented\n").unwrap();
+        assert_eq!(reader.page_image(&pdf, stamp, 3, 1600, Arc::new(|| false)), Ok(None));
         let small = png(800, 1).unwrap();
         assert_eq!(checked(small.clone(), 1600, &|| false), Err(Refusal::Damaged));
         assert_eq!(checked(b"not a png".to_vec(), 800, &|| false), Err(Refusal::Damaged));
         assert_eq!(checked(small[..33].to_vec(), 800, &|| false), Err(Refusal::Damaged));
         assert_eq!(checked(small, 800, &|| true), Err(Refusal::TimedOut));
         assert_eq!(
-            PdfReader::new(scratch.join("unused")).page_image(&pdf, 1, 800, Arc::new(|| false)),
+            PdfReader::new(scratch.join("unused")).page_image(&pdf, stamp, 1, 800, Arc::new(|| false)),
             Err(Refusal::Unavailable)
         );
     }

@@ -14,7 +14,7 @@
 use super::*;
 use crate::request::{FindInRequest, OutlineRequest, ReadRequest};
 use ibis_core::search::PageWords;
-use ibis_sources::pdf::{PdfReader, Refusal};
+use ibis_sources::pdf::{PdfReader, PdfStamp, Refusal};
 use ibis_sources::reading::{Body, DocumentText, SourceAttachment, TextState};
 
 mod owner;
@@ -389,16 +389,19 @@ impl Engine {
             // One text too large to read, or one file outside the library's
             // folders, leaves the others to list.
             let mut outside = false;
-            let text = match self.text(&owner, &parent, &attachment, cancel) {
-                Err(failure) if failure.code == ErrorCode::ResourceLimit => None,
+            let (text, stamp) = match self.text(&owner, &parent, &attachment, cancel) {
+                Err(failure) if failure.code == ErrorCode::ResourceLimit => (None, None),
                 Err(failure) if failure.reason == Some(ErrorReason::AttachmentOutsideLibrary) => {
                     outside = true;
-                    None
+                    (None, None)
                 }
-                text => Some(text?),
+                result => {
+                    let (text, stamp) = result?;
+                    (Some(text), stamp)
+                }
             };
             let cite_pages_known = matches!(&text, Some(TextState::Text(text)) if text.cite_pages.is_some());
-            let id = attachment_id(&parent, &attachment, &revision, text.as_ref());
+            let id = attachment_id(&parent, &attachment, &revision, text.as_ref(), stamp);
             let (availability, pages, pages_with_text, pages_known) = match &text {
                 None if outside => (TextAvailability::OutsideLibrary, None, None, false),
                 None => (TextAvailability::TooLarge, None, None, false),
@@ -507,7 +510,7 @@ impl Engine {
         let mut results = vec![(Vec::new(), Vec::new()); quotes.len()];
         for listed in files {
             cancel.check()?;
-            let text = match self.text(&owner, parent, &listed, cancel) {
+            let (text, _) = match self.text(&owner, parent, &listed, cancel) {
                 Err(failure)
                     if failure.code == ErrorCode::ResourceLimit
                         || failure.reason == Some(ErrorReason::AttachmentOutsideLibrary) =>
@@ -681,8 +684,8 @@ impl Engine {
         parent: &SnapshotObject,
         attachment: &SourceAttachment,
         cancel: &Cancellation,
-    ) -> Result<TextState, EngineError> {
-        let mut text = match owner {
+    ) -> Result<(TextState, Option<PdfStamp>), EngineError> {
+        let (mut text, stamp) = match owner {
             Owner::Zotero(reading, port, source) => reading
                 .text(
                     &mut ibis_sources::zotero_source::LocalZotero::on_port(*port),
@@ -696,20 +699,22 @@ impl Engine {
                     },
                 )
                 .map_err(sources::zotero_error),
-            _ if attachment.link_only => Ok(TextState::NoFile),
+            _ if attachment.link_only => Ok((TextState::NoFile, None)),
             Owner::File(library) => match self.pdf.as_ref().filter(|_| attachment.is_pdf()) {
                 Some(reader) => file_text(reader, library, parent, attachment, self.outside_library(), cancel),
                 None => match ReadableKind::of(&attachment.media_type) {
-                    Some(kind) => self.other_file_text(kind, library, parent, attachment, cancel),
-                    None => Ok(TextState::NotYet),
+                    Some(kind) => self
+                        .other_file_text(kind, library, parent, attachment, cancel)
+                        .map(|text| (text, None)),
+                    None => Ok((TextState::NotYet, None)),
                 },
             },
-            Owner::Snapshot => Ok(TextState::NotYet),
+            Owner::Snapshot => Ok((TextState::NotYet, None)),
         }?;
         if let TextState::Text(text) = &mut text {
             restrict_printed_pages(parent, text);
         }
-        Ok(text)
+        Ok((text, stamp))
     }
 
     /// The text of the attachment an id names, refused when there is none.
@@ -766,18 +771,19 @@ impl Engine {
         let library = &parent.object.id().library;
         let revision = library_revision(&state, library)?;
         cancel.check()?;
-        let text = self.text(&owner, &parent, &listed, cancel)?;
+        let (text, stamp) = self.text(&owner, &parent, &listed, cancel)?;
         // The library changed while this read ran: the id is stale.
         if revision != library_revision(&*self.state()?, library)? {
             return Err(error(ErrorCode::NotFound));
         }
-        let current = attachment_id(&parent, &listed, &revision, Some(&text)) == attachment;
+        let current = attachment_id(&parent, &listed, &revision, Some(&text), stamp) == attachment;
         Ok(FoundAttachment {
             state,
             parent,
             owner,
             listed,
             text,
+            stamp,
             current,
         })
     }
@@ -847,6 +853,7 @@ pub(super) struct FoundAttachment {
     owner: Owner,
     listed: SourceAttachment,
     text: TextState,
+    stamp: Option<PdfStamp>,
     current: bool,
 }
 
@@ -944,7 +951,7 @@ fn file_text(
     attachment: &SourceAttachment,
     outside_library: bool,
     cancel: &Cancellation,
-) -> Result<TextState, EngineError> {
+) -> Result<(TextState, Option<PdfStamp>), EngineError> {
     let file = file_attachment(library, parent, attachment, outside_library, cancel)?;
     cancel.check()?;
     let cancelled = cancel.clone();
@@ -952,7 +959,7 @@ fn file_text(
         Some(file) => {
             ibis_sources::reading::text_of(None, Some((reader, &file)), Arc::new(move || cancelled.is_cancelled()))
         }
-        None => TextState::Refused(Refusal::Missing),
+        None => (TextState::Refused(Refusal::Missing), None),
     };
     cancel.check()?;
     Ok(text)
@@ -1113,6 +1120,7 @@ fn attachment_id(
     attachment: &SourceAttachment,
     revision: &Fingerprint,
     text: Option<&TextState>,
+    stamp: Option<PdfStamp>,
 ) -> String {
     let reference = parent.object.id().opaque_reference();
     let slot = attachment_slot(parent, attachment, revision);
@@ -1123,6 +1131,12 @@ fn attachment_id(
         Some(TextState::NotIndexed) => Fingerprint::of_bytes(b"not-indexed"),
         Some(TextState::NotYet) => Fingerprint::of_bytes(b"not-yet"),
         Some(TextState::Refused(refusal)) => Fingerprint::of_bytes(format!("refused:{refusal:?}").as_bytes()),
+    };
+    // Scans can have identical refusals and Zotero can supply text alone.
+    // Bind the id to the PDF whenever we observed one.
+    let check = match stamp {
+        Some(stamp) => Fingerprint::of_bytes(format!("{}:{}", check.as_str(), stamp.fingerprint().as_str()).as_bytes()),
+        None => check,
     };
     format!(
         "{ID_MARK}{}.{slot}.{}",

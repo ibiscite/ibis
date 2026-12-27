@@ -511,6 +511,66 @@ fn quoting(labels: &str, pages: &[&str]) -> (Engine, tempfile::TempDir, String) 
 
 #[cfg(unix)]
 #[test]
+fn a_page_image_rejects_a_pdf_swapped_while_the_extractor_reads_the_original() {
+    use std::fs;
+    let (engine, directory, attachment) = quoting(r#"["7"]"#, &["Invented lantern."]);
+    let root = directory.path();
+    let program = root.join("invented-ibis");
+    let engine = engine.with_pdf_reader(
+        PdfReader::new(program.clone()).with_index(root.join("index"), Some(root.join("unused-helper"))),
+    );
+    // Same size, modification time and extractor answer, different file.
+    let modified = fs::metadata(root.join("atlas.pdf")).unwrap().modified().unwrap();
+    let replacement = root.join("replacement.pdf");
+    fs::write(&replacement, "%PDF-1.6\n").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&replacement)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    let extractor = fs::read_to_string(&program).unwrap();
+    fs::write(
+        &program,
+        extractor.replace(
+            "cat >/dev/null",
+            r#"
+        cat >/dev/null
+        cd "${0%/*}" || exit 1
+        if [ -f replacement.pdf ]; then mv replacement.pdf atlas.pdf || exit 1; fi
+    "#,
+        ),
+    )
+    .unwrap();
+    let request = crate::request::PageImageRequest {
+        attachment,
+        pdf_page: 1,
+        width: None,
+    };
+    let result = engine.page_image(&request, &Cancellation::default());
+    assert!(!replacement.exists());
+    assert_eq!(result.err().map(|e| e.code), Some(ErrorCode::NotFound));
+    assert_ne!(outline(&engine, "atlas").unwrap().attachments[0].id, request.attachment);
+}
+
+#[cfg(unix)]
+#[test]
+fn scans_with_the_same_no_text_answer_have_distinct_attachment_ids() {
+    let (engine, directory, _) = quoting(r#"["7"]"#, &["Invented lantern."]);
+    std::fs::write(
+        directory.path().join("invented-ibis"),
+        "#!/bin/sh\ncat >/dev/null\nprintf '{\"refused\":\"no-text\"}'\n",
+    )
+    .unwrap();
+    let scan = || outline(&engine, "atlas").unwrap().attachments.remove(0);
+    let original = scan();
+    assert_eq!(original.text, TextAvailability::NoText);
+    std::fs::write(directory.path().join("atlas.pdf"), "%PDF-1.7\nnew scan\n").unwrap();
+    assert_ne!(original.id, scan().id);
+}
+
+#[cfg(unix)]
+#[test]
 fn a_quote_refuses_a_pdf_replaced_between_selection_and_snapshot() {
     use crate::preview::PreviewError;
     let (engine, directory, attachment) = quoting(r#"["7"]"#, &["Invented lantern."]);
