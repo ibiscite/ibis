@@ -1275,21 +1275,6 @@ fn pieces(typed: &str) -> Vec<&str> {
     }
 }
 
-/// That a library holds twice what a pasted DOI or key names. The same paper in
-/// two libraries, such as Zotero and a project's file, is no fault.
-fn held_twice(result: &crate::service::SearchResult, language: Language) -> Option<String> {
-    let repeated = &result.list.as_ref()?.repeated;
-    let records = || result.hits.iter().filter_map(|hit| hit.item.object.as_record());
-    let twice = records().filter(|one| repeated.contains(&one.id)).find(|one| {
-        let paper = Description::of(&one.csl);
-        records()
-            .take_while(|other| other.id != one.id)
-            .any(|other| other.id.library == one.id.library && Description::of(&other.csl).likely(&paper))
-    })?;
-    let title = twice.summary().title.unwrap_or_default();
-    Some(crate::catalogue::say(language, "home-twice", &[("title", &title)]))
-}
-
 /// A coverage note can last as long as a scanned page is in the library.
 /// Keep the warning about this particular query in front of it.
 fn search_hint(result: &mut crate::service::SearchResult, language: Language) -> Option<String> {
@@ -1311,6 +1296,21 @@ fn search_hint(result: &mut crate::service::SearchResult, language: Language) ->
         (Some(warning), Some(line)) => Some(format!("{warning} · {line}")),
         (warning, line) => warning.or(line),
     }
+}
+
+/// That a library holds twice what a pasted DOI or key names. The same paper in
+/// two libraries, such as Zotero and a project's file, is no fault.
+fn held_twice(result: &crate::service::SearchResult, language: Language) -> Option<String> {
+    let repeated = &result.list.as_ref()?.repeated;
+    let records = || result.hits.iter().filter_map(|hit| hit.item.object.as_record());
+    let twice = records().filter(|one| repeated.contains(&one.id)).find(|one| {
+        let paper = Description::of(&one.csl);
+        records()
+            .take_while(|other| other.id != one.id)
+            .any(|other| other.id.library == one.id.library && Description::of(&other.csl).likely(&paper))
+    })?;
+    let title = twice.summary().title.unwrap_or_default();
+    Some(crate::catalogue::say(language, "home-twice", &[("title", &title)]))
 }
 
 /// One search as typed: `;` separates references, and each reads its own
