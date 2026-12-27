@@ -410,12 +410,12 @@ async function locateTyped(context, ask, edits, original) {
     // Disambiguation can rewrite even a live citation the search missed.
     // Read only results we would replace, in the last batch before writing.
     const rewritten = new Set(edits.filter((edit) => !edit.code_only).map(({ id }) => id));
-    const live = found.fields.filter(({ id, field }) => rewritten.has(id) && !isBibliography(field))
-      .map(({ result }) => ({ result, xml: result.getOoxml() }));
+    const live = found.fields.filter(({ id }) => rewritten.has(id))
+      .map(({ result }) => ({ result, clean: protection(result), xml: result.getOoxml() }));
     await checkFields(context, found.fields, snapshot(found), "actionTypedChanged");
     if (!editable()) throw notEditable(context.document.activeWindow);
     if (paragraphs.items.length !== texts.length || paragraphs.items.some(({ text }, i) => text !== texts[i])
-      || live.some(({ result, xml }) => !xml.value || localFormatting(xml.value, result.text)?.length !== 0)
+      || live.some(({ result, clean, xml }) => !clean() || !xml.value || localFormatting(xml.value, result.text)?.length !== 0)
       || probes.some((probe, i) => probe && probe.range.text !== citations[i].cite)) {
       throw new WordActionError("actionTypedChanged");
     }

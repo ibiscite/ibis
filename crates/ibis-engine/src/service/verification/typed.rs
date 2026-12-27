@@ -315,7 +315,10 @@ fn entry(text: &str) -> Option<Listed<'_>> {
     // the preceding work. Keep the label and publisher with that work.
     if let Some((label, last)) = before.rsplit_once(char::is_whitespace)
         && !label.trim_end().ends_with(',')
-        && matches!(last.to_ascii_lowercase().as_str(), "edition" | "edition." | "ed.")
+        && matches!(
+            last.to_ascii_lowercase().as_str(),
+            "edition" | "edition." | "ed." | "translation" | "translation." | "trans."
+        )
     {
         return None;
     }
@@ -1381,9 +1384,14 @@ impl Named<'_> {
                 else {
                     return false;
                 };
-                other.given.is_empty()
-                    && !other.spelling.split_whitespace().any(names_a_group)
-                    && name.initials_match(&given_names(given), true)
+                if other.spelling.split_whitespace().any(names_a_group) {
+                    return false;
+                }
+                // A leading initial may already have been parsed separately
+                // from the remaining name in "B. Marie Lake".
+                let mut possible = other.given.clone();
+                possible.extend(given_names(given));
+                name.initials_match(&possible, true)
             })
     }
 
@@ -1800,6 +1808,7 @@ mod tests {
         for tail in [
             "Revised edition (2001). Other Press.",
             "Second ed. (2001). Other Press.",
+            "English translation (2001). Other Press.",
         ] {
             let found = with_library(&["(Hollow, 1998)", title, tail], REVIEW);
             assert_eq!(found[0].references[0].doubt, Some(Differs), "{tail}");
@@ -2238,6 +2247,7 @@ mod tests {
         for (author, doubt) in [
             ("Bea Lake", Some(Several)),
             ("Bea Clare Lake", Some(Several)),
+            ("B. Marie Lake", Some(Several)),
             ("Institute for Lake", None),
             ("Blake", None),
         ] {

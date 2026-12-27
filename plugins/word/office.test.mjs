@@ -1237,6 +1237,21 @@ test("the Vale preview counts the other citation and the live list before Repair
   assert.deepEqual(await doc.read(), before);
   assert.equal(live.result.runs[1].font.bold, true);
   live.result.runs = plain;
+  const list = citedFields(word).find(({ code }) => code.includes("ZOTERO_BIBL"));
+  for (const field of [live, list]) {
+    for (const anchor of ["bookmark", "comment"]) {
+      field[anchor] = true;
+      await assert.rejects(repairTyped(doc, scan, selected, ask, "apa", preview.count), { word: "actionTypedChanged" });
+      assert.deepEqual(await doc.read(), before);
+      delete field[anchor];
+    }
+  }
+  const original = list.result.runs;
+  list.result.runs = original.map((run) => ({ ...run, font: { ...run.font, bold: true } }));
+  await assert.rejects(repairTyped(doc, scan, selected, ask, "apa", preview.count), { word: "actionTypedChanged" });
+  assert.deepEqual(await doc.read(), before);
+  assert.equal(list.result.runs[0].font.bold, true);
+  list.result.runs = original;
   assert.deepEqual(await repairTyped(doc, scan, selected, ask, "apa", preview.count), { repaired: 1 });
   assert.equal((await citations(doc))[0].text, "(M. Vale, 2024)");
 });
