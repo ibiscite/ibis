@@ -65,7 +65,11 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
             case .finish:
                 guard !model.busy, let place = setup.place, let state = setup.state else { return }
                 model.apply(.finishWelcome(place: place.writing, practiced: state.practiced)) { [weak self] in
-                    self?.finished()
+                    guard let self else { return }
+                    let ask = state.firstRun && window?.isVisible == true && model.saved?.firstRun == false
+                        && model.saved?.preferences.paste == true && ReviewState.requested == nil && !OwnPreferences.forTests
+                    finished()
+                    PermissionHelper.shared.requestOnce(ifEnabled: ask)
                 }
             }
         }

@@ -610,7 +610,11 @@ struct SettingsRowView: View {
 
     @ViewBuilder private func label(_ line: String) -> some View {
         Text(title).macTextStyle(.body)
-        if !line.isEmpty { Text(line).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(supportingInk) }
+        if !line.isEmpty {
+            Text(line).macTextStyle(.subheadline)
+                .lineLimit(!offersReset && row.id == .paste ? nil : 2)
+                .foregroundStyle(supportingInk)
+        }
     }
 
     private var isOn: Binding<Bool>? {

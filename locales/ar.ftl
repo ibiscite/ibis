@@ -812,6 +812,7 @@ picker-allow-paste = فعّل اللصق…
 picker-native-secure-input-shortcut = إدخال لوحة المفاتيح الآمن مفعّل. قد لا يعمل الاختصار.
 picker-native-access-title = اسمح لـ { $app } باللصق
 picker-native-access-why = يحتاج { $app } إلى إذن تسهيلات الاستخدام ليضغط ⌘V في التطبيق الذي أتيت منه. لا يقرأ أبدًا ما تكتبه.
+picker-native-access-override = يتحقق { $app } من النافذة النشطة ويضغط على ⌘V. في إعدادات النظام، افتح الخصوصية والأمن ← تجاوز حماية النظام والتطبيقات وراجع التطبيقات التي يمكنه التحكم فيها. يمكنك أيضًا اللصق يدويًا بالضغط على ⌘V.
 picker-native-access-readd = إذا كان { $app } مفعّلًا بالفعل، فحدّده في القائمة وانقر على زر الطرح (−)، ثم أضفه من جديد.
 picker-native-move-earlier = انقل إلى الأمام
 picker-native-main-menu = القائمة الرئيسية
@@ -1096,6 +1097,7 @@ settings-updates-install = ثبّت وأعد التشغيل
 settings-updates-automatic = أبقِ Ibis محدّثًا
 settings-updates-automatic-line = يثبّت إصدارًا جديدًا حين لا تستخدم Ibis.
 settings-updates-automatic-description = يثبّت إصدارًا جديدًا حين لا تستخدم Ibis. حين يكون هذا معطّلًا، ينتظر الإصدار الجديد حتى تختار «أعد التشغيل للتحديث».
+welcome-paste-permission = عند الانتهاء قد يطلب macOS السماح لـ Ibis بالتحكم في التطبيقات أو جهاز Mac بالكامل. أوقف هذا الخيار للنسخ فقط.
 settings-paste-access-line =
     { $platform ->
         [macos] يتيح لـ Ibis ضغط ⌘V في التطبيق الذي أتيت منه.
