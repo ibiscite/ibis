@@ -662,16 +662,20 @@ impl Engine {
     /// Whether a reference in `library` states this identifier. An ISBN can be
     /// a chapter's, so it doesn't settle which work it is.
     fn holds(&self, library: &LibraryId, identifier: &str) -> bool {
-        let Some(id) = identifier::parse_lookup(identifier).filter(|id| id.kind != "isbn") else {
+        let Some(id) = identifier::parse_asked(identifier).filter(|id| id.kind != "isbn") else {
             return false;
         };
+        let work = id.of_work();
+        let version = identifier::arxiv_version_asked(&id);
         self.snapshot().is_ok_and(|snapshot| {
             let own = snapshot
                 .objects()
                 .iter()
                 .filter(|row| row.object.id().library == *library);
-            own.filter_map(|row| row.object.as_record())
-                .any(|record| identifiers(record).contains(&id))
+            own.filter_map(|row| row.object.as_record()).any(|record| {
+                let held = Identity::of(record);
+                held.ids.contains(&work) && (held.version == version || article_doi(&id))
+            })
         })
     }
 
@@ -1294,6 +1298,10 @@ fn identifiers(record: &Record) -> Vec<identifier::Identifier> {
     ids
 }
 
+fn article_doi(id: &identifier::Identifier) -> bool {
+    id.kind == "doi" && identifier::arxiv_from_doi(&id.value).is_none()
+}
+
 fn resolve(
     engine: &Engine,
     fields: Map<String, Value>,
@@ -1301,9 +1309,31 @@ fn resolve(
     cancel: &Cancellation,
 ) -> Result<(Map<String, Value>, Option<Unverified>), WriteError> {
     let identity = Identity::new(&fields);
-    let id = explicit
+    let mut id = explicit
         .map(identifier::parse_asked)
         .unwrap_or_else(|| identity.ids.iter().find(|id| authority(id)).cloned());
+    if let Some(version) = &identity.version
+        && let Some(article) = identity
+            .ids
+            .iter()
+            .find(|id| id.kind == "doi" && !identifier::version_of_doi(version, &id.value))
+    {
+        if explicit.is_some() && id.as_ref() != Some(article) {
+            return Ok((fields, Some(Unverified::NoMatch)));
+        }
+        id = Some(article.clone());
+    } else if let Some(version) = &identity.version {
+        let named = identifier::Identifier::new("arxiv", version.clone());
+        if explicit.is_some()
+            && id
+                .as_ref()
+                .and_then(identifier::arxiv_asked)
+                .is_none_or(|asked| asked != *version && asked != named.of_work().value)
+        {
+            return Ok((fields, Some(Unverified::NoMatch)));
+        }
+        id = Some(named);
+    }
     let id_given = id.is_some();
     let reason = match id {
         None => Unverified::NoIdentifier,
@@ -1344,6 +1374,7 @@ fn resolve(
 
 #[derive(Clone)]
 pub(crate) struct Identity {
+    version: Option<String>,
     ids: Vec<identifier::Identifier>,
     title: String,
     author: Option<String>,
@@ -1369,9 +1400,31 @@ fn filing(of: &impl std::hash::Hash) -> u64 {
     std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default().hash_one(of)
 }
 
+fn version_in_fields<'a>(get: impl Fn(&str) -> Option<&'a Value>) -> Option<String> {
+    // BibTeX maps an article's number to the CSL issue.
+    ["number", "issue", "URL", "DOI", "archive_location", "note"]
+        .into_iter()
+        .filter_map(|field| get(field)?.as_str())
+        .flat_map(str::lines)
+        .filter_map(identifier::parse_asked)
+        .find_map(|id| identifier::arxiv_version_asked(&id))
+}
+
+pub(crate) fn record_version(record: &Record) -> Option<String> {
+    record
+        .identifiers
+        .iter()
+        .find_map(identifier::arxiv_version_asked)
+        .or_else(|| version_in_fields(|field| record.csl.get(field)))
+}
+
 impl Identity {
     pub(crate) fn of(record: &Record) -> Self {
-        Self::read(|field| record.csl.get(field), identifiers(record))
+        let mut identity = Self::read(|field| record.csl.get(field), identifiers(record));
+        if let Some(version) = record.identifiers.iter().find_map(identifier::arxiv_version_asked) {
+            identity.version = Some(version);
+        }
+        identity
     }
 
     fn new(fields: &Map<String, Value>) -> Self {
@@ -1395,7 +1448,12 @@ impl Identity {
             .and_then(Value::as_str)
             .map(norm);
         let year = ibis_core::summary::issued_year(get("issued")).map(|year| year.to_string());
+        let version = ids
+            .iter()
+            .find(|id| id.kind == "arxiv")
+            .and_then(|_| version_in_fields(&get));
         Self {
+            version,
             ids,
             title: get("title").and_then(Value::as_str).map(norm).unwrap_or_default(),
             author,
@@ -1503,6 +1561,22 @@ impl Identity {
     }
 
     pub(crate) fn matches(&self, other: &Self) -> bool {
+        match (&self.version, &other.version) {
+            (Some(_), None) | (None, Some(_)) => {
+                // The published article can also list a particular preprint.
+                self.ids.iter().any(|id| article_doi(id) && other.ids.contains(id))
+            }
+            _ => self.version == other.version && self.same_work(other),
+        }
+    }
+
+    /// PDFs often state only a work DOI. Suggest all possible versions, but
+    /// never suggest a version that contradicts one the PDF actually names.
+    pub(crate) fn possible_pdf_owner(&self, held: &Self, version: Option<&str>) -> bool {
+        (version.is_none() || version == held.version.as_deref()) && self.same_work(held)
+    }
+
+    fn same_work(&self, other: &Self) -> bool {
         let title = !self.title.is_empty() && self.title == other.title;
         self.ids.iter().any(|id| {
             authority(id) && (id.kind != "isbn" || self.book && other.book || title) && other.ids.contains(id)
@@ -1522,15 +1596,25 @@ impl Identity {
     }
 }
 
-/// The record among `objects` that is the same work as the CSL `fields`, by
-/// the one duplicate rule, so a lookup can say whether the person already has it.
+/// The exact work to cite, or a warning if only a different version is held.
 pub(crate) fn held<'a>(
     objects: impl IntoIterator<Item = &'a std::sync::Arc<ibis_core::contract::SnapshotObject>>,
     fields: &Map<String, Value>,
-) -> Option<Box<Record>> {
-    existing(objects, &Identity::new(fields), &Cancellation::default())
-        .ok()
-        .flatten()
+) -> (Option<ibis_core::contract::ItemRef>, bool) {
+    let wanted = Identity::new(fields);
+    let mut another_version = false;
+    for object in objects {
+        if let Some(record) = object.object.as_record() {
+            let held = Identity::of(record);
+            if wanted.same_work(&held) {
+                if wanted.matches(&held) {
+                    return (Some(record.id.clone()), false);
+                }
+                another_version = true;
+            }
+        }
+    }
+    (None, another_version)
 }
 
 /// The one duplicate rule: the first record among `objects` that is the
