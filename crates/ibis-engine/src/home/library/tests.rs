@@ -2030,6 +2030,34 @@ fn attaching_a_pdf_in_parts_does_not_give_a_chapter_its_books_new_file() {
 }
 
 #[test]
+fn attaching_a_pdf_to_a_chapter_never_masks_an_inherited_file() {
+    let before = r#"@book{moon, title={Invented moon}, file="papers/" # "scan.pdf"}
+@inbook{tides, title={Invented tides}, crossref={moon}}
+@xdata{volume, crossref={moon}}
+@inbook{waves, title={Invented waves}, xdata={volume}}
+@inbook{unknown, title={Invented shore}, crossref={missing}}
+@book{reef, title={Invented reef}}
+@inbook{coral, title={Invented coral}, crossref={reef}}"#;
+    let mut page = Page::new(before);
+    pdf(&page.path("papers/scan.pdf"));
+    let new = pdf(&page.path("new.pdf"));
+    let rows = page.all().rows;
+    for key in ["tides", "waves", "unknown", "coral"] {
+        let row = rows.iter().find(|row| row.key == key).unwrap();
+        assert_eq!(row.has_pdf, matches!(key, "tides" | "waves"), "{key}");
+        let result = page.work.change_library(attach_pdf(row, new.clone()));
+        if key == "coral" {
+            result.unwrap();
+            assert!(page.text().contains("file = {new.pdf}"));
+            page.take_back();
+        } else {
+            assert!(result.is_err(), "{key}");
+        }
+        assert_eq!(page.text(), before, "{key}");
+    }
+}
+
+#[test]
 fn attaching_a_pdf_refuses_an_ambiguous_or_shared_file_in_parts() {
     for before in [
         r#"@book{moon, title={Invented moon}, File = {other.pdf}, file = "papers/" # "old.pdf"}"#,

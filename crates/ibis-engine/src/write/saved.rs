@@ -225,14 +225,15 @@ impl crate::Engine {
         if existing.iter().any(chosen) {
             return Ok(None);
         }
+        let literal = entry.literal("file");
+        if !matches!(literal, Some(Ok(_))) && tools::file_is_inherited(&bibliography, entry) != Some(false) {
+            return Err(WriteProblem::Invalid.into());
+        }
         let named = named(&base, &pdf).ok_or(WriteProblem::Invalid)?;
-        let after = if matches!(entry.literal("file"), Some(Err(_))) {
+        let after = if matches!(literal, Some(Err(_))) {
             // Keep the original expression, including comments between parts.
             // Only append to a list whose local files we can account for.
-            if identity.is_none()
-                || existing.iter().any(|token| token.path.is_none())
-                || tools::file_is_inherited(&bibliography, key) != Some(false)
-            {
+            if identity.is_none() || existing.iter().any(|token| token.path.is_none()) {
                 return Err(WriteProblem::Invalid.into());
             }
             for other in bibliography.entries().iter().filter(|other| other.key != key) {

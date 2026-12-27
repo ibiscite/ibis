@@ -438,21 +438,36 @@ fn parse(text: &str) -> Result<Parsed<'_>, MergeProblem> {
     })
 }
 
-/// Would clearing this entry's `file` change another reference's attachments?
+/// Does this entry inherit an attachment, or pass its own file to a child?
 /// An explicit file on a child wins, even when it is empty.
-pub fn file_is_inherited(file: &BibFile<'_>, key: &str) -> Option<bool> {
+pub fn file_is_inherited(file: &BibFile<'_>, entry: &Entry<'_>) -> Option<bool> {
+    let linked = |e: &Entry<'_>| e.has("crossref") || e.has("xdata");
+    let own = entry.has("file");
     let mut children = file
         .entries()
         .iter()
-        .filter(|entry| entry.kind != "xdata" && !entry.has("file") && (entry.has("crossref") || entry.has("xdata")))
+        .filter(|child| child.kind != "xdata" && !child.has("file") && linked(child))
         .peekable();
-    if children.peek().is_none() {
+    if (!own && !linked(entry)) || (own && children.peek().is_none()) {
         return Some(false);
     }
     let Parsed { entries, macros, .. } = parse(file.text()).ok()?;
     let budget = Budget::for_input(file.text().len());
     let resolver = Resolver::new(macros, &entries, &budget);
-    let parent = resolver.find(key)?;
+    let selected = resolver.find(&entry.key)?;
+    if !own {
+        // Writing the first local field would mask the entire inherited list.
+        let resolved = resolver.resolve(selected);
+        if budget.exhausted()
+            || resolved
+                .problems
+                .iter()
+                .any(|problem| matches!(problem.field, Some("file" | "crossref" | "xdata")))
+        {
+            return None;
+        }
+        return Some(attachment_field(&resolved.fields).is_some());
+    }
     let empty = Field {
         name: "file".into(),
         parts: vec![Part::Text("".into())],
@@ -460,7 +475,7 @@ pub fn file_is_inherited(file: &BibFile<'_>, key: &str) -> Option<bool> {
     for child in children {
         let i = resolver.find(&child.key)?;
         let current = attachment_field(&resolver.resolve(i).fields);
-        let cleared = attachment_field(&resolver.resolve_with(i, Some((parent, &empty))).fields);
+        let cleared = attachment_field(&resolver.resolve_with(i, Some((selected, &empty))).fields);
         if budget.exhausted() {
             return None;
         }
