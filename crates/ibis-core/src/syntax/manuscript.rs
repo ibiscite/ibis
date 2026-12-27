@@ -971,6 +971,8 @@ fn latex(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Man
         }
         let place = places.at(start);
         if unclosed {
+            // Nothing after this citation is scanned, including later inputs.
+            out.unresolved_includes = true;
             out.problems.push(ScanFinding {
                 place,
                 kind: ScanProblem::Unclosed,
@@ -1069,6 +1071,7 @@ fn lex_typst(text: &str, work: &mut Work<'_>) -> Option<Typst> {
     let mut code = Vec::new();
     let mut code_from: Option<usize> = None;
     let mut unresolved_includes = false;
+    let mut control_flow = false;
     let mut stack: Vec<Mode> = Vec::new();
     let in_code = |stack: &[Mode]| matches!(stack.last(), Some(Mode::Code { .. }));
     let mut at = 0;
@@ -1199,6 +1202,7 @@ fn lex_typst(text: &str, work: &mut Work<'_>) -> Option<Typst> {
                     .unwrap_or(text.len() - next);
                 let name = &text[next..next + name_len];
                 unresolved_includes |= name == "import";
+                control_flow |= matches!(name, "if" | "for" | "while" | "context");
                 if TYPST_LINE.contains(&name) {
                     stack.push(Mode::Code { parens: 0, line: true });
                 } else if text[next + name_len..].starts_with('(') || (name.is_empty() && text[next..].starts_with('{'))
@@ -1229,8 +1233,16 @@ fn lex_typst(text: &str, work: &mut Work<'_>) -> Option<Typst> {
         code.push(from..text.len());
     }
     work.check().ok()?;
+    let masked = into_text(bytes);
+    // An unmarked include in a conditional or loop can depend on its bindings.
+    // Keep scanning the content for citations even when we cannot follow the path.
+    if control_flow {
+        unresolved_includes |= masked
+            .split(|c| !label_char(c))
+            .any(|word| matches!(word, "include" | "import"));
+    }
     Some(Typst {
-        masked: into_text(bytes),
+        masked,
         code,
         unresolved_includes,
     })

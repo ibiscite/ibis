@@ -2572,7 +2572,7 @@ fn share_protects_the_document_and_its_bibliographies() {
     // The draft can change while the save dialog is open. Protect both sets of inputs.
     let later = f.path("later.bib");
     fs::write(&later, LIBRARY).unwrap();
-    fs::write(&paper, "---\nbibliography: later.bib\n---\n[@lantern2026]").unwrap();
+    fs::write(&paper, "---\n\"bibliography\": later.bib\n---\n[@lantern2026]").unwrap();
     for file in files {
         for kept in [&refs, &more, &paper, &later] {
             let before = fs::read(kept).unwrap();
@@ -3039,6 +3039,9 @@ fn export_protects_existing_bibliographies_for_computed_includes() {
     for (name, text) in [
         ("paper.tex", r"\input{\chapters/sources} \cite{lantern2026}"),
         ("paper.tex", r"\import{chapters/}{sources} \cite{lantern2026}"),
+        ("paper.tex", r"\cite{lantern2026} \cite{unfinished \input{sources}"),
+        ("paper.typ", "#if true { include \"one.typ\" }\n@lantern2026"),
+        ("paper.typ", "#for ch in chapters { include ch }\n@lantern2026"),
         ("paper.typ", "#include filename\n@lantern2026"),
         ("paper.typ", "#{ include \"chapter.typ\" }\n@lantern2026"),
         ("paper.typ", "#import \"template.typ\": article\n@lantern2026"),

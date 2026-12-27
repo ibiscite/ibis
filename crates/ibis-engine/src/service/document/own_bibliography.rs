@@ -228,9 +228,12 @@ fn front_matter(text: &str) -> Vec<Result<String, String>> {
     let mut names = Vec::new();
     let mut lines = lines.take(end).peekable();
     while let Some(line) = lines.next() {
-        let Some(value) = line.strip_prefix("bibliography:") else {
+        let Some((key, value)) = line.split_once(':') else {
             continue;
         };
+        if !matches!(key.trim_end(), "bibliography" | "'bibliography'" | "\"bibliography\"") {
+            continue;
+        }
         if !names.is_empty() {
             return vec![Err(bibliography_label(line))];
         }
@@ -304,6 +307,13 @@ mod tests {
         for item in ["-\n  b.bib", "-\tb.bib"] {
             let text = format!("---\ntitle: [\nbibliography:\n- a.bib\n{item}\n---");
             assert_eq!(front_matter(&text), ["a.bib", "b.bib"]);
+        }
+    }
+
+    #[test]
+    fn manuscript_guard_reads_quoted_bibliography_keys() {
+        for key in ["'bibliography'", "\"bibliography\"", "bibliography "] {
+            assert_eq!(front_matter(&format!("---\n{key}: refs.bib\n---")), ["refs.bib"]);
         }
     }
 
