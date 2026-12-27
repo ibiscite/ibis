@@ -20,6 +20,7 @@ struct WritingPlaceMark: View {
             } else {
                 Image(systemName: "doc.richtext").imageScale(.large)
             }
+        case .libreOffice: Image(systemName: "doc.text").imageScale(.large)
         // Google's logo is its trademark: a generic symbol stands for it.
         case .googleDocs: Image(systemName: "globe").imageScale(.large)
         case .anywhere: Image(systemName: "ellipsis.circle").imageScale(.large)

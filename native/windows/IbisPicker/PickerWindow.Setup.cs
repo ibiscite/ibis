@@ -8,6 +8,7 @@ namespace IbisPicker;
 public sealed partial class PickerWindow
 {
     private WelcomeWindow? welcomeWindow;
+    private readonly WelcomeSession welcomeSession = new();
     private bool offeredWelcome;
     private SettingsWindow? settingsWindow;
     private CancellationTokenSource? libraryWatch;
@@ -33,7 +34,7 @@ public sealed partial class PickerWindow
             // Welcome's practice pages: the real shortcut opens the practice picker over sample papers.
             if (fromShortcut && welcome.WaitingForShortcut)
             {
-                WelcomePractice();
+                welcome.PracticeFromShortcut();
             }
             else
                 BringForward(welcome, forceForeground);
@@ -80,7 +81,7 @@ public sealed partial class PickerWindow
                 if (query is null && !offeredWelcome && !fromShortcut && state.FirstRun)
                 {
                     OpenIbisWindow();
-                    ShowWelcome(forceForeground);
+                    ShowWelcome(forceForeground, firstRun: state.FirstRun);
                 }
                 else if (query is null)
                 {
@@ -136,7 +137,7 @@ public sealed partial class PickerWindow
             SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(window));
     }
 
-    private void ShowWelcome(bool fromShortcut)
+    private void ShowWelcome(bool fromShortcut, bool firstRun = false)
     {
         if (AppWindow.IsVisible)
             HidePopup();
@@ -147,13 +148,20 @@ public sealed partial class PickerWindow
         }
 
         offeredWelcome = true;
-        var window = new WelcomeWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost,
+        var window = new WelcomeWindow(welcomeSession, firstRun, SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost,
             EnableWelcomeShortcut, WelcomePractice);
         window.Rows.ZoteroWeb = () => ShowLibraryDetail(new SettingsDetailTargetZoteroWeb());
         welcomeWindow = window;
+        window.Activated += (_, change) =>
+        {
+            if (change.WindowActivationState != WindowActivationState.Deactivated && practiceOwner == window)
+                HidePopup();
+        };
         ApplyAppearance(window);
         window.Closed += (_, _) =>
         {
+            if (practiceOwner == window)
+                HidePopup();
             welcomeWindow = null;
             UpdateLibraryWatch();
             // Skipping the practice page must not leave the shortcut off.
@@ -370,7 +378,7 @@ public sealed partial class PickerWindow
 
     private void LibrarySettingsChanged()
     {
-        if (!opening && !choosingLibraryFile && AppWindow.IsVisible &&
+        if (!Practicing && !opening && !choosingLibraryFile && AppWindow.IsVisible &&
             settingsReadProblem is null && openedLibrary is { File: { } file } opened &&
             savedSettings?.Libraries.FirstOrDefault() is { } saved && saved.File == file &&
             saved.Missing != (opened.Condition == PickerLibraryCondition.Missing))
@@ -573,7 +581,12 @@ public sealed partial class PickerWindow
 
     private void SubmitSettingsChange(SettingsRows origin, SettingsChangeRequest request)
     {
-        if (request is (SettingsChangeRequestSet or SettingsChangeRequestUseRecommended or SettingsChangeRequestChooseWritingPlaces or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetKey or SettingsChangeRequestSetAppDelivery or
+        if (request is SettingsChangeRequestFinishWelcome && !EnsureEngine())
+        {
+            origin.Complete(request, SettingsDeclaration.Text("disconnected"));
+            return;
+        }
+        if (request is (SettingsChangeRequestSet or SettingsChangeRequestUseRecommended or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetKey or SettingsChangeRequestSetAppDelivery or
             SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset or SettingsChangeRequestClearHistory)
             && ReferenceEquals(settingsWindow?.Rows, origin))
             preferencesChanged = true;
@@ -851,7 +864,7 @@ public sealed partial class PickerWindow
         {
             return refusal.Error.Text;
         }
-        if (request is SettingsChangeRequestPauseAi or SettingsChangeRequestSet or SettingsChangeRequestChooseWritingPlaces or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetKey or
+        if (request is SettingsChangeRequestPauseAi or SettingsChangeRequestSet or SettingsChangeRequestFinishWelcome or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetKey or
             SettingsChangeRequestSetShortcut or SettingsChangeRequestSetAppDelivery or
             SettingsChangeRequestResetAll or SettingsChangeRequestUndoReset or SettingsChangeRequestClearHistory || closing.IsCancellationRequested)
             return null;

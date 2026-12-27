@@ -396,6 +396,13 @@ public sealed partial class IbisWindow
     /// <summary>The app a list was cited into, so a copy takes the shape it takes there.</summary>
     private string? ListApp => libraryView?.Lists.FirstOrDefault(list => Equals(list.Id, libraryQuery.List))?.App;
 
+    // WinUI can keep the child's disabled state if it was set while its bar
+    // was disabled. Apply the current list state again as the bar comes back.
+    private void RefreshLibraryShare()
+    {
+        if (!busy) LibraryShare.IsEnabled = libraryView is { } view && (LibraryRows.SelectedItems.Count > 0 || view.Total > 0);
+    }
+
     private void DrawSelection()
     {
         if (libraryView is not { } view || model is not { } loaded) return;
@@ -413,7 +420,7 @@ public sealed partial class IbisWindow
         }.Where(part => part is not null));
 
         LibraryShare.Label = w.Share;
-        LibraryShare.IsEnabled = ids.Length > 0 || view.Total > 0;
+        RefreshLibraryShare();
         LibraryCite.Label = w.Cite;
         LibraryOpen.Label = w.Open;
         LibraryDetails.Label = w.Details;

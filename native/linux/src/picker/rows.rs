@@ -335,26 +335,27 @@ pub(crate) fn display_markup(display: &DisplayTree, text: &str) -> Option<String
     {
         return None;
     }
-    Some(
-        runs()
-            .map(|run| {
-                let mut markup = glib::markup_escape_text(&run.text).to_string();
-                for (on, open, close) in [
-                    (run.italic, "<i>", "</i>"),
-                    (run.bold, "<b>", "</b>"),
-                    (run.underline, "<u>", "</u>"),
-                    (run.small_caps, "<span font_variant=\"small-caps\">", "</span>"),
-                    (run.script == Script::Superscript, "<sup>", "</sup>"),
-                    (run.script == Script::Subscript, "<sub>", "</sub>"),
-                ] {
-                    if on {
-                        markup = format!("{open}{markup}{close}");
-                    }
-                }
-                markup
-            })
-            .collect(),
-    )
+    Some(runs_markup(runs()))
+}
+
+pub(crate) fn runs_markup<'a>(runs: impl Iterator<Item = &'a ibis_core::contract::citation::DisplayRun>) -> String {
+    runs.map(|run| {
+        let mut markup = glib::markup_escape_text(&run.text).to_string();
+        for (on, open, close) in [
+            (run.italic, "<i>", "</i>"),
+            (run.bold, "<b>", "</b>"),
+            (run.underline, "<u>", "</u>"),
+            (run.small_caps, "<span font_variant=\"small-caps\">", "</span>"),
+            (run.script == Script::Superscript, "<sup>", "</sup>"),
+            (run.script == Script::Subscript, "<sub>", "</sub>"),
+        ] {
+            if on {
+                markup = format!("{open}{markup}{close}");
+            }
+        }
+        markup
+    })
+    .collect()
 }
 
 pub(super) fn restored_selection(previous: &[PickerEntry], entries: &[PickerEntry], index: usize) -> usize {

@@ -6,7 +6,7 @@ mod search;
 pub mod updates;
 mod welcome;
 
-pub use welcome::{Welcome, WelcomeAction};
+pub use welcome::Welcome;
 
 use crate::Compositor;
 use crate::engine::absolute_filename;

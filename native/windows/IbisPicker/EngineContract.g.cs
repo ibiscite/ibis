@@ -18,7 +18,7 @@ internal sealed class EngineMethod<TParams, TReply>(string name, bool resend, in
 }
 
 [JsonConverter(typeof(ActionIdConverter))]
-public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, PageImage, Pack, ExportBib, Fields, Placement, Clues, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewGoTo, PreviewSelect, PreviewAct, PreviewPlace, PreviewHighlights, PreviewClose, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, PickerProjectDecide, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeRecord, HomeBrowse, HomeOverview, HomeSaveShare, HomeStart }
+public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, PageImage, Pack, ExportBib, Fields, Placement, Clues, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerPracticePaper, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewGoTo, PreviewSelect, PreviewAct, PreviewPlace, PreviewHighlights, PreviewClose, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, PickerProjectDecide, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeRecord, HomeBrowse, HomeOverview, HomeSaveShare, HomeStart }
 
 internal sealed class ActionIdConverter : JsonConverter<ActionId>
 {
@@ -67,6 +67,7 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         "library/open" => ActionId.LibraryOpen,
         "picker/practice-open" => ActionId.PickerPracticeOpen,
         "picker/practice" => ActionId.PickerPractice,
+        "picker/practice-paper" => ActionId.PickerPracticePaper,
         "picker/format" => ActionId.PickerFormat,
         "picker/format-menu" => ActionId.PickerFormatMenu,
         "picker/format-preview" => ActionId.PickerFormatPreview,
@@ -163,6 +164,7 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         ActionId.LibraryOpen => "library/open",
         ActionId.PickerPracticeOpen => "picker/practice-open",
         ActionId.PickerPractice => "picker/practice",
+        ActionId.PickerPracticePaper => "picker/practice-paper",
         ActionId.PickerFormat => "picker/format",
         ActionId.PickerFormatMenu => "picker/format-menu",
         ActionId.PickerFormatPreview => "picker/format-preview",
@@ -244,6 +246,9 @@ internal static class EngineMethods
     /// <summary>The practice's typing, moves and completion.</summary>
     internal static EngineMethod<PickerPracticeRequest, PickerPracticeResult> PickerPractice { get; } =
         new(ActionIdConverter.Wire(ActionId.PickerPractice), false, 20000, EngineContractJson.Default.PickerPracticeRequest, EngineContractJson.Default.PickerPracticeResult);
+    /// <summary>The practice sheet's citations and reference list in one output.</summary>
+    internal static EngineMethod<PickerPracticePaperRequest, PickerPracticePaper> PickerPracticePaper { get; } =
+        new(ActionIdConverter.Wire(ActionId.PickerPracticePaper), true, 10000, EngineContractJson.Default.PickerPracticePaperRequest, EngineContractJson.Default.PickerPracticePaper);
     /// <summary>One intent to the picker session.</summary>
     internal static EngineMethod<PickerIntent, PickerState> PickerAct { get; } =
         new("picker/act", false, 20000, EngineContractJson.Default.PickerIntent, EngineContractJson.Default.PickerState);
@@ -397,6 +402,9 @@ internal static class EngineMethods
     /// <summary>Export portable settings to a file chosen by the person.</summary>
     internal static EngineMethod<SettingsBackupRequest, SettingsBackupResult> SettingsExport { get; } =
         new(ActionIdConverter.Wire(ActionId.SettingsExport), false, 20000, EngineContractJson.Default.SettingsBackupRequest, EngineContractJson.Default.SettingsBackupResult);
+    /// <summary>Advance the introduction without changing any settings.</summary>
+    internal static EngineMethod<WelcomeRequest, WelcomeResult> WelcomeStep { get; } =
+        new("welcome/step", true, 10000, EngineContractJson.Default.WelcomeRequest, EngineContractJson.Default.WelcomeResult);
     /// <summary>Cite a public DOI from Welcome using the person's online setting.</summary>
     internal static EngineMethod<WelcomeLookupRequest, WelcomeLookupResult> WelcomeLookup { get; } =
         new(ActionIdConverter.Wire(ActionId.WelcomeLookup), true, 10000, EngineContractJson.Default.WelcomeLookupRequest, EngineContractJson.Default.WelcomeLookupResult);
@@ -428,7 +436,7 @@ internal static class EngineMethods
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, 20000, EngineContractJson.Default.HomeJobRequest, EngineContractJson.Default.HomeJobState);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/place", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/go-to", "preview/select", "preview/act", "preview/link", "preview/place", "preview/highlights", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "write/lookup", "picker/delivery-receipt", "bib/run", "picker/project-undo", "picker/project-decide", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/record", "home/browse", "home/overview", "home/save-share", "home/start", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/practice-paper", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/place", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/go-to", "preview/select", "preview/act", "preview/link", "preview/place", "preview/highlights", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "write/lookup", "picker/delivery-receipt", "bib/run", "picker/project-undo", "picker/project-decide", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/step", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/record", "home/browse", "home/overview", "home/save-share", "home/start", "home/cancel"];
 }
 
 /// <summary>How long a shell waits for a command that is no picker method, in milliseconds.</summary>
@@ -495,6 +503,8 @@ internal static class EngineRequests
         client.CallAsync(EngineMethods.PickerPracticeOpen, request, cancellation);
     internal static Task<PickerPracticeResult> PickerPracticeAsync(this PickerEngine client, PickerPracticeRequest request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.PickerPractice, request, cancellation);
+    internal static Task<PickerPracticePaper> PickerPracticePaperAsync(this PickerEngine client, PickerPracticePaperRequest request, CancellationToken cancellation) =>
+        client.CallAsync(EngineMethods.PickerPracticePaper, request, cancellation);
     internal static Task<PickerState> PickerActAsync(this PickerEngine client, PickerIntent request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.PickerAct, request, cancellation);
     internal static Task<PickerState> PickerFormatAsync(this PickerEngine client, PickerFormatRequest request, CancellationToken cancellation) =>
@@ -561,6 +571,8 @@ internal static class EngineRequests
         client.CallAsync(EngineMethods.SettingsImport, request, cancellation);
     internal static Task<SettingsBackupResult> SettingsExportAsync(this PickerEngine client, SettingsBackupRequest request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.SettingsExport, request, cancellation);
+    internal static Task<WelcomeResult> WelcomeStepAsync(this PickerEngine client, WelcomeRequest request, CancellationToken cancellation) =>
+        client.CallAsync(EngineMethods.WelcomeStep, request, cancellation);
     internal static Task<WelcomeLookupResult> WelcomeLookupAsync(this PickerEngine client, WelcomeLookupRequest request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.WelcomeLookup, request, cancellation);
     internal static Task<DiagnosticsReport> DiagnosticsReportAsync(this PickerEngine client, DiagnosticsRequest request, CancellationToken cancellation) =>
@@ -702,6 +714,8 @@ public sealed partial record DeliveryReceipt
 [JsonSerializable(typeof(PickerPlace))]
 [JsonSerializable(typeof(PickerPlaceRequest))]
 [JsonSerializable(typeof(PickerPracticeOpenRequest))]
+[JsonSerializable(typeof(PickerPracticePaper))]
+[JsonSerializable(typeof(PickerPracticePaperRequest))]
 [JsonSerializable(typeof(PickerPracticeRequest))]
 [JsonSerializable(typeof(PickerPracticeResult))]
 [JsonSerializable(typeof(PickerState))]
@@ -758,6 +772,8 @@ public sealed partial record DeliveryReceipt
 [JsonSerializable(typeof(WatchRequest))]
 [JsonSerializable(typeof(WelcomeLookupRequest))]
 [JsonSerializable(typeof(WelcomeLookupResult))]
+[JsonSerializable(typeof(WelcomeRequest))]
+[JsonSerializable(typeof(WelcomeResult))]
 [JsonSerializable(typeof(WriteLookup))]
 [JsonSerializable(typeof(WriteResolution))]
 internal sealed partial class EngineContractJson : JsonSerializerContext;
@@ -1226,6 +1242,17 @@ internal sealed class CitationFormConverter : JsonConverter<CitationForm>
     public override void Write(Utf8JsonWriter writer, CitationForm value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+public sealed partial record CitationItem(
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("annotation")] ItemRef? Annotation = null,
+    [property: JsonPropertyName("expected_annotation_cite")] string? ExpectedAnnotationCite = null,
+    [property: JsonPropertyName("expected_cite")] string? ExpectedCite = null,
+    [property: JsonPropertyName("form")] CitationForm? Form = null,
+    [property: JsonPropertyName("locator")] Locator? Locator = null,
+    [property: JsonPropertyName("prefix")] TextRun[]? Prefix = null,
+    [property: JsonPropertyName("suffix")] TextRun[]? Suffix = null,
+    [property: JsonPropertyName("suppress_author")] bool? SuppressAuthor = null);
 
 public sealed partial record CitationReview(
     [property: JsonPropertyName("copy"), JsonRequired] CitationCopy Copy,
@@ -1698,6 +1725,10 @@ public sealed partial record DisplayRun(
 
 public sealed partial record DisplayTree(
     [property: JsonPropertyName("nodes"), JsonRequired] DisplayNode[] Nodes);
+
+public sealed partial record DocumentEntry(
+    [property: JsonPropertyName("content"), JsonRequired] DisplayRun[] Content,
+    [property: JsonPropertyName("margin"), JsonRequired] DisplayRun[] Margin);
 
 [JsonConverter(typeof(DropPlaceConverter))]
 public enum DropPlace { Picker, Library, Window }
@@ -3705,6 +3736,72 @@ internal sealed class NoticePromptConverter : JsonConverter<NoticePrompt>
         writer.WriteStringValue(Wire(value));
 }
 
+[JsonConverter(typeof(OnboardingMomentIdConverter))]
+public enum OnboardingMomentId { Cite, Page, Style, Library, Ready }
+
+internal sealed class OnboardingMomentIdConverter : JsonConverter<OnboardingMomentId>
+{
+    internal static OnboardingMomentId? Parse(string? wire) => wire switch
+    {
+        "cite" => OnboardingMomentId.Cite,
+        "page" => OnboardingMomentId.Page,
+        "style" => OnboardingMomentId.Style,
+        "library" => OnboardingMomentId.Library,
+        "ready" => OnboardingMomentId.Ready,
+        _ => null,
+    };
+
+    internal static string Wire(OnboardingMomentId value) => value switch
+    {
+        OnboardingMomentId.Cite => "cite",
+        OnboardingMomentId.Page => "page",
+        OnboardingMomentId.Style => "style",
+        OnboardingMomentId.Library => "library",
+        OnboardingMomentId.Ready => "ready",
+        _ => throw new JsonException($"Unknown OnboardingMomentId {value}"),
+    };
+
+    public override OnboardingMomentId Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown OnboardingMomentId");
+
+    public override void Write(Utf8JsonWriter writer, OnboardingMomentId value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
+[JsonConverter(typeof(OnboardingPlaceIdConverter))]
+public enum OnboardingPlaceId { GoogleDocs, Word, Latex, Markdown, Anywhere, LibreOffice }
+
+internal sealed class OnboardingPlaceIdConverter : JsonConverter<OnboardingPlaceId>
+{
+    internal static OnboardingPlaceId? Parse(string? wire) => wire switch
+    {
+        "google-docs" => OnboardingPlaceId.GoogleDocs,
+        "word" => OnboardingPlaceId.Word,
+        "latex" => OnboardingPlaceId.Latex,
+        "markdown" => OnboardingPlaceId.Markdown,
+        "anywhere" => OnboardingPlaceId.Anywhere,
+        "libre-office" => OnboardingPlaceId.LibreOffice,
+        _ => null,
+    };
+
+    internal static string Wire(OnboardingPlaceId value) => value switch
+    {
+        OnboardingPlaceId.GoogleDocs => "google-docs",
+        OnboardingPlaceId.Word => "word",
+        OnboardingPlaceId.Latex => "latex",
+        OnboardingPlaceId.Markdown => "markdown",
+        OnboardingPlaceId.Anywhere => "anywhere",
+        OnboardingPlaceId.LibreOffice => "libre-office",
+        _ => throw new JsonException($"Unknown OnboardingPlaceId {value}"),
+    };
+
+    public override OnboardingPlaceId Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown OnboardingPlaceId");
+
+    public override void Write(Utf8JsonWriter writer, OnboardingPlaceId value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 [JsonConverter(typeof(OnlineServiceConverter))]
 public enum OnlineService { ClinicalTrials, FederalRegister, CourtListener, Crossref, Pubmed, Arxiv, OpenLibrary, Openalex, Wikidata, Wayback, Websites, Unpaywall, Orcid }
 
@@ -4991,7 +5088,17 @@ public sealed partial record PickerPlaceRequest(
     [property: JsonPropertyName("width")] ulong? Width = null);
 
 public sealed partial record PickerPracticeOpenRequest(
-    [property: JsonPropertyName("language"), JsonRequired] Language Language);
+    [property: JsonPropertyName("language"), JsonRequired] Language Language,
+    [property: JsonPropertyName("output")] string? Output = null,
+    [property: JsonPropertyName("words")] string? Words = null);
+
+public sealed partial record PickerPracticePaper(
+    [property: JsonPropertyName("citations"), JsonRequired] string[] Citations,
+    [property: JsonPropertyName("references"), JsonRequired] DocumentEntry[] References);
+
+public sealed partial record PickerPracticePaperRequest(
+    [property: JsonPropertyName("citations"), JsonRequired] CitationItem[][] Citations,
+    [property: JsonPropertyName("output"), JsonRequired] string Output);
 
 public sealed partial record PickerPracticePreview(
     [property: JsonPropertyName("display"), JsonRequired] DisplayTree Display,
@@ -5001,6 +5108,7 @@ public sealed partial record PickerPracticePreview(
 [JsonDerivedType(typeof(PickerPracticeRequestType), "type")]
 [JsonDerivedType(typeof(PickerPracticeRequestMove), "move")]
 [JsonDerivedType(typeof(PickerPracticeRequestHighlight), "highlight")]
+[JsonDerivedType(typeof(PickerPracticeRequestCommand), "command")]
 [JsonDerivedType(typeof(PickerPracticeRequestAdd), "add")]
 [JsonDerivedType(typeof(PickerPracticeRequestComplete), "complete")]
 public abstract partial record PickerPracticeRequest;
@@ -5010,10 +5118,13 @@ public sealed partial record PickerPracticeRequestMove(
     [property: JsonPropertyName("step"), JsonRequired] long Step) : PickerPracticeRequest;
 public sealed partial record PickerPracticeRequestHighlight(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerPracticeRequest;
+public sealed partial record PickerPracticeRequestCommand(
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerPracticeRequest;
 public sealed partial record PickerPracticeRequestAdd : PickerPracticeRequest;
 public sealed partial record PickerPracticeRequestComplete : PickerPracticeRequest;
 
 public sealed partial record PickerPracticeResult(
+    [property: JsonPropertyName("cited"), JsonRequired] CitationItem[] Cited,
     [property: JsonPropertyName("state"), JsonRequired] PickerState State,
     [property: JsonPropertyName("completed")] string? Completed = null,
     [property: JsonPropertyName("preview")] PickerPracticePreview? Preview = null);
@@ -5639,6 +5750,34 @@ public sealed partial record Place(
     [property: JsonPropertyName("column"), JsonRequired] ulong Column,
     [property: JsonPropertyName("line"), JsonRequired] ulong Line,
     [property: JsonPropertyName("aside")] bool? Aside = null);
+
+[JsonConverter(typeof(PracticeProgressConverter))]
+public enum PracticeProgress { Opened, Typed, Submitted }
+
+internal sealed class PracticeProgressConverter : JsonConverter<PracticeProgress>
+{
+    internal static PracticeProgress? Parse(string? wire) => wire switch
+    {
+        "opened" => PracticeProgress.Opened,
+        "typed" => PracticeProgress.Typed,
+        "submitted" => PracticeProgress.Submitted,
+        _ => null,
+    };
+
+    internal static string Wire(PracticeProgress value) => value switch
+    {
+        PracticeProgress.Opened => "opened",
+        PracticeProgress.Typed => "typed",
+        PracticeProgress.Submitted => "submitted",
+        _ => throw new JsonException($"Unknown PracticeProgress {value}"),
+    };
+
+    public override PracticeProgress Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown PracticeProgress");
+
+    public override void Write(Utf8JsonWriter writer, PracticeProgress value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
 
 [JsonConverter(typeof(PreferenceValueConverter))]
 public abstract partial record PreferenceValue;
@@ -6706,7 +6845,7 @@ public sealed partial record SettingsCatalogueResult(
 [JsonDerivedType(typeof(SettingsChangeRequestInstallCli), "install-cli")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetDefaultFormat), "set-default-format")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetDefaultKeyFormat), "set-default-key-format")]
-[JsonDerivedType(typeof(SettingsChangeRequestChooseWritingPlaces), "choose-writing-places")]
+[JsonDerivedType(typeof(SettingsChangeRequestFinishWelcome), "finish-welcome")]
 [JsonDerivedType(typeof(SettingsChangeRequestUseRecommended), "use-recommended")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetCitationLocale), "set-citation-locale")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetAppFormat), "set-app-format")]
@@ -6808,8 +6947,9 @@ public sealed partial record SettingsChangeRequestSetDefaultFormat(
     [property: JsonPropertyName("format")] string? Format = null) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetDefaultKeyFormat(
     [property: JsonPropertyName("format")] string? Format = null) : SettingsChangeRequest;
-public sealed partial record SettingsChangeRequestChooseWritingPlaces(
-    [property: JsonPropertyName("places"), JsonRequired] WritingPlace[] Places) : SettingsChangeRequest;
+public sealed partial record SettingsChangeRequestFinishWelcome(
+    [property: JsonPropertyName("place"), JsonRequired] WritingPlace Place,
+    [property: JsonPropertyName("practiced"), JsonRequired] bool Practiced) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestUseRecommended(
     [property: JsonPropertyName("login"), JsonRequired] bool Login,
     [property: JsonPropertyName("on"), JsonRequired] bool On) : SettingsChangeRequest;
@@ -7990,6 +8130,12 @@ public sealed partial record SystemReferenceChanged(
     [property: JsonPropertyName("completed"), JsonRequired] bool Completed,
     [property: JsonPropertyName("review")] CitationReview? Review = null);
 
+public sealed partial record TextRun(
+    [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("bold")] bool? Bold = null,
+    [property: JsonPropertyName("italic")] bool? Italic = null,
+    [property: JsonPropertyName("script")] Script? Script = null);
+
 [JsonConverter(typeof(TextSizeConverter))]
 public enum TextSize { Smaller, Default, Larger }
 
@@ -8176,11 +8322,103 @@ public sealed partial record WarningCount(
 public sealed partial record WatchRequest(
     [property: JsonPropertyName("after"), JsonRequired] ulong After);
 
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(WelcomeActionStart), "start")]
+[JsonDerivedType(typeof(WelcomeActionQuestion), "question")]
+[JsonDerivedType(typeof(WelcomeActionChoose), "choose")]
+[JsonDerivedType(typeof(WelcomeActionNext), "next")]
+[JsonDerivedType(typeof(WelcomeActionSkip), "skip")]
+[JsonDerivedType(typeof(WelcomeActionBack), "back")]
+[JsonDerivedType(typeof(WelcomeActionOpened), "opened")]
+[JsonDerivedType(typeof(WelcomeActionTyped), "typed")]
+[JsonDerivedType(typeof(WelcomeActionCancelPractice), "cancel-practice")]
+[JsonDerivedType(typeof(WelcomeActionLand), "land")]
+[JsonDerivedType(typeof(WelcomeActionStyle), "style")]
+[JsonDerivedType(typeof(WelcomeActionShow), "show")]
+public abstract partial record WelcomeAction;
+public sealed partial record WelcomeActionStart(
+    [property: JsonPropertyName("first_run"), JsonRequired] bool FirstRun,
+    [property: JsonPropertyName("question"), JsonRequired] bool Question) : WelcomeAction;
+public sealed partial record WelcomeActionQuestion : WelcomeAction;
+public sealed partial record WelcomeActionChoose(
+    [property: JsonPropertyName("place"), JsonRequired] OnboardingPlaceId Place) : WelcomeAction;
+public sealed partial record WelcomeActionNext : WelcomeAction;
+public sealed partial record WelcomeActionSkip : WelcomeAction;
+public sealed partial record WelcomeActionBack : WelcomeAction;
+public sealed partial record WelcomeActionOpened : WelcomeAction;
+public sealed partial record WelcomeActionTyped : WelcomeAction;
+public sealed partial record WelcomeActionCancelPractice : WelcomeAction;
+public sealed partial record WelcomeActionLand(
+    [property: JsonPropertyName("items"), JsonRequired] CitationItem[] Items,
+    [property: JsonPropertyName("text"), JsonRequired] string Text) : WelcomeAction;
+public sealed partial record WelcomeActionStyle(
+    [property: JsonPropertyName("output"), JsonRequired] string Output) : WelcomeAction;
+public sealed partial record WelcomeActionShow(
+    [property: JsonPropertyName("moment"), JsonRequired] OnboardingMomentId Moment) : WelcomeAction;
+
+public sealed partial record WelcomeCitation(
+    [property: JsonPropertyName("items"), JsonRequired] CitationItem[] Items,
+    [property: JsonPropertyName("moment"), JsonRequired] OnboardingMomentId Moment,
+    [property: JsonPropertyName("output"), JsonRequired] string Output,
+    [property: JsonPropertyName("text"), JsonRequired] string Text);
+
+[JsonConverter(typeof(WelcomeEffectConverter))]
+public enum WelcomeEffect { None, Practice, Finish, Close }
+
+internal sealed class WelcomeEffectConverter : JsonConverter<WelcomeEffect>
+{
+    internal static WelcomeEffect? Parse(string? wire) => wire switch
+    {
+        "none" => WelcomeEffect.None,
+        "practice" => WelcomeEffect.Practice,
+        "finish" => WelcomeEffect.Finish,
+        "close" => WelcomeEffect.Close,
+        _ => null,
+    };
+
+    internal static string Wire(WelcomeEffect value) => value switch
+    {
+        WelcomeEffect.None => "none",
+        WelcomeEffect.Practice => "practice",
+        WelcomeEffect.Finish => "finish",
+        WelcomeEffect.Close => "close",
+        _ => throw new JsonException($"Unknown WelcomeEffect {value}"),
+    };
+
+    public override WelcomeEffect Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown WelcomeEffect");
+
+    public override void Write(Utf8JsonWriter writer, WelcomeEffect value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 public sealed partial record WelcomeLookupRequest(
     [property: JsonPropertyName("doi"), JsonRequired] string Doi);
 
 public sealed partial record WelcomeLookupResult(
     [property: JsonPropertyName("citation"), JsonRequired] string Citation);
+
+public sealed partial record WelcomeRequest(
+    [property: JsonPropertyName("action"), JsonRequired] WelcomeAction Action,
+    [property: JsonPropertyName("state")] WelcomeState? State = null);
+
+public sealed partial record WelcomeResult(
+    [property: JsonPropertyName("effect"), JsonRequired] WelcomeEffect Effect,
+    [property: JsonPropertyName("state"), JsonRequired] WelcomeState State);
+
+public sealed partial record WelcomeState(
+    [property: JsonPropertyName("cited"), JsonRequired] WelcomeCitation[] Cited,
+    [property: JsonPropertyName("first_run"), JsonRequired] bool FirstRun,
+    [property: JsonPropertyName("history"), JsonRequired] OnboardingMomentId[] History,
+    [property: JsonPropertyName("landed"), JsonRequired] bool Landed,
+    [property: JsonPropertyName("moment"), JsonRequired] OnboardingMomentId Moment,
+    [property: JsonPropertyName("opening"), JsonRequired] bool Opening,
+    [property: JsonPropertyName("output"), JsonRequired] string Output,
+    [property: JsonPropertyName("practiced"), JsonRequired] bool Practiced,
+    [property: JsonPropertyName("question"), JsonRequired] bool Question,
+    [property: JsonPropertyName("style"), JsonRequired] string Style,
+    [property: JsonPropertyName("instruction")] PracticeProgress? Instruction = null,
+    [property: JsonPropertyName("place")] OnboardingPlaceId? Place = null);
 
 public sealed partial record WordCopies(
     [property: JsonPropertyName("add_in_files"), JsonRequired] string[] AddInFiles,
@@ -8392,7 +8630,7 @@ internal sealed class WriteTargetConverter : JsonConverter<WriteTarget>
 }
 
 [JsonConverter(typeof(WritingPlaceConverter))]
-public enum WritingPlace { Latex, Markdown, Word, GoogleDocs, Anywhere }
+public enum WritingPlace { Latex, Markdown, Word, LibreOffice, GoogleDocs, Anywhere }
 
 internal sealed class WritingPlaceConverter : JsonConverter<WritingPlace>
 {
@@ -8401,6 +8639,7 @@ internal sealed class WritingPlaceConverter : JsonConverter<WritingPlace>
         "latex" => WritingPlace.Latex,
         "markdown" => WritingPlace.Markdown,
         "word" => WritingPlace.Word,
+        "libre-office" => WritingPlace.LibreOffice,
         "google-docs" => WritingPlace.GoogleDocs,
         "anywhere" => WritingPlace.Anywhere,
         _ => null,
@@ -8411,6 +8650,7 @@ internal sealed class WritingPlaceConverter : JsonConverter<WritingPlace>
         WritingPlace.Latex => "latex",
         WritingPlace.Markdown => "markdown",
         WritingPlace.Word => "word",
+        WritingPlace.LibreOffice => "libre-office",
         WritingPlace.GoogleDocs => "google-docs",
         WritingPlace.Anywhere => "anywhere",
         _ => throw new JsonException($"Unknown WritingPlace {value}"),

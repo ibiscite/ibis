@@ -438,7 +438,8 @@ impl Picker {
         let hint = state
             .reads_as
             .as_deref()
-            .filter(|text| Some(*text) != notice.as_deref());
+            .filter(|text| Some(*text) != notice.as_deref())
+            .or(state.screen.empty_search_hint.as_deref());
         if self.hint.text() != hint.unwrap_or_default() {
             self.hint.set_text(hint.unwrap_or_default());
             self.hint.set_visible(hint.is_some());
