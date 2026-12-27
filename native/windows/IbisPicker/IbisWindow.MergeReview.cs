@@ -199,11 +199,6 @@ public sealed partial class IbisWindow
             await shown;
         }
         if (saved is null || source != libraryGeneration) return;
-        ClearLibraryReport();
         await LibraryChangedAsync(client, saved);
-        if (source != libraryGeneration) return;
-        LibraryStatus.Text = "";
-        receipt = saved.Undo is { } undo ? new MergeUndo(undo) : null;
-        ShowReceipt(saved.Message);
     }
 }

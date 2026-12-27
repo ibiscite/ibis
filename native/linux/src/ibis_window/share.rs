@@ -85,6 +85,19 @@ impl Selection {
 const LEFT_OUT_HEIGHT: i32 = 96;
 
 impl Home {
+    pub(super) fn dismiss_library_share(&self) {
+        let sheet = self.sheet.borrow().clone();
+        if let Some(sheet) = sheet
+            && matches!(
+                sheet.source,
+                HomePackSource::Shown { .. } | HomePackSource::Selection { .. }
+            )
+        {
+            self.sheet.take();
+            sheet.dialog.force_close();
+        }
+    }
+
     pub(super) fn show_pending_share(self: &Rc<Self>) {
         if self.busy.get() || self.model.borrow().is_none() {
             return;

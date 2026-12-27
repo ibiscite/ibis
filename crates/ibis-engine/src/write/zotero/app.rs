@@ -350,7 +350,7 @@ fn journey(engine: &Engine, settings: &Path, root: &str, indexed: impl Fn(&str))
         .add_works(settings, &destination, |_| Ok(vec![work(&paper, true)]), &cancel)
         .unwrap();
     assert_eq!((saved.added, saved.without_pdf), (1, 0), "{:?}", saved.stopped);
-    let item = saved.item.unwrap();
+    let item = saved.items.into_iter().next().unwrap();
 
     // The same paper is there now.
     let again = engine.add_works(settings, &destination, |_| Ok(vec![work(&paper, false)]), &cancel);

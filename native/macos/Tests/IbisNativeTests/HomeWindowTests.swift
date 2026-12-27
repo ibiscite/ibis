@@ -20,10 +20,21 @@ final class HomeWindowTests: XCTestCase {
         let window = try XCTUnwrap(controller.window)
         XCTAssertGreaterThanOrEqual(window.frame.width, 720)
         XCTAssertGreaterThanOrEqual(window.frame.height, 480)
+        window.setContentSize(NSSize(width: 900, height: 600))
+        try await eventually {
+            store.librarySearch != nil && store.library != nil && !store.libraryLoading &&
+                store.overview?.kind.isEmpty == false && window.title == store.overview?.name
+        }
+        let toolbar = try XCTUnwrap(window.toolbar)
+        let visible = try XCTUnwrap(toolbar.visibleItems)
+        // AppKit can hide the divider when the sidebar is collapsed.
+        let hidden = toolbar.items.filter { !visible.contains($0) && !($0 is NSTrackingSeparatorToolbarItem) }
+        XCTAssertTrue(hidden.isEmpty, "Hidden controls: \(hidden)")
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(store.librarySearch).frame.width, 110)
         let sections = try XCTUnwrap(store.model?.sections)
         XCTAssertEqual(sections.first?.section, .library)
-        let library = try XCTUnwrap(sections.first?.title)
-        try await eventually { window.title == library }
+        let library = try XCTUnwrap(store.overview?.name)
+        XCTAssertFalse(library.isEmpty)
         XCTAssertEqual(sections.map(\.section), [.library, .thisDocument])
         // What an AI app added is a list of the Library, not a page.
         store.show(.addedByAi)
@@ -51,7 +62,7 @@ final class HomeWindowTests: XCTestCase {
         let blank = try await store.recordForm(draft: nil)
         store.changeLibrary(.save(draft: RecordDraft(itemType: blank.itemType,
             people: [RecordPerson(name: .person(family: "Fen", given: "Rin"), role: .author)],
-            values: [RecordValue(id: "title", value: title), RecordValue(id: "issued", value: "2025")])))
+            values: [RecordValue(id: "title", value: title), RecordValue(id: "issued", value: "2025")]), library: store.overview?.destination))
         try await eventually { !store.busy && store.library?.selected?.title == title }
         let row = try XCTUnwrap(store.library?.selected)
 
@@ -77,6 +88,13 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertEqual(store.librarySelection, row.item)
     }
 
+    func testLibraryAndImportUseTheSameBackThreshold() {
+        XCTAssertTrue(MacLayout.needsBack(720 - MacLayout.homeSidebarWidth.lowerBound, large: false))
+        XCTAssertFalse(MacLayout.needsBack(900 - MacLayout.homeSidebarWidth.lowerBound, large: false))
+        XCTAssertTrue(MacLayout.needsBack(672, large: true))
+        XCTAssertFalse(MacLayout.needsBack(1300 - MacLayout.homeSidebarWidth.lowerBound, large: true))
+    }
+
     @MainActor
     func testLibraryFiltersFollowEachChange() async throws {
         let fixture = try Fixture()
@@ -91,15 +109,17 @@ final class HomeWindowTests: XCTestCase {
         store.setLibraryFilter(\.sort, to: .title)
         try await eventually { !store.libraryLoading && store.library?.query.sort == .title }
         XCTAssertEqual(store.library?.query.query, "Quillfeather")
+        XCTAssertFalse(store.filterValue.isEmpty)
         XCTAssertEqual(store.libraryRows.count, 0)
 
         store.clearFilters()
         try await eventually { !store.libraryLoading && !store.libraryRows.isEmpty }
         XCTAssertEqual(store.library?.query.query, "")
+        XCTAssertTrue(store.filterValue.isEmpty)
     }
 
     @MainActor
-    func testSelectAllShowsEveryReferenceItChoosesAndANewerClickWins() async throws {
+    func testDroppedListShowsMergeDetailsOnDemand() async throws {
         let fixture = try Fixture()
         _ = try fixture.identifyDaemon()
         let shelf = try fixture.shelf()
@@ -123,9 +143,32 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertTrue(store.merge?.lines.first?.details?.joined().contains("Invented parcel") == true)
         store.applyMerge(try XCTUnwrap(store.merge))
         try await eventually { !store.busy && !store.libraryLoading && store.library?.total == 320 }
-        XCTAssertEqual(store.libraryRows.count, 300)
+        XCTAssertTrue(store.chosen.isEmpty)
+    }
+
+    @MainActor
+    func testSelectAllShowsEveryReferenceItChoosesAndANewerClickWins() async throws {
+        let fixture = try Fixture()
+        _ = try fixture.identifyDaemon()
+        let shelf = try fixture.shelf()
+        let store = HomeStore(engine: fixture.client(), libraryFile: shelf, openPicker: {},
+                              useLibrary: { _ in }, dropPDF: { _ in })
+        defer { store.close() }
+        await store.load()
+        try await eventually { store.library != nil }
+        let file = fixture.root.appendingPathComponent("Invented parcels.bib")
+        try (0..<320).map { "@book{p\($0), title = {Invented parcel \($0)}, year = {2025}}\n" }.joined()
+            .write(to: file, atomically: true, encoding: .utf8)
+        store.select(.library)
+        store.changeLibrary(.readIntake(paths: [file.path], text: ""))
+        try await eventually { store.intake != nil && !store.busy }
+        let review = try XCTUnwrap(store.intake)
+        store.changeLibrary(.saveIntake(picks: review.rows.indices.map(UInt64.init), revision: review.revision))
+        try await eventually { !store.busy && !store.libraryLoading && store.library?.total == 320 }
+        XCTAssertEqual(store.libraryRows.count, 320)
+        XCTAssertEqual(store.chosen, Set(store.libraryRows.map(\.item)))
         // A row that moves onto the next page while the library grows is shown once.
-        XCTAssertEqual(HomeStore.appending(Array(store.libraryRows.suffix(2)), to: store.libraryRows).count, 300)
+        XCTAssertEqual(HomeStore.appending(Array(store.libraryRows.suffix(2)), to: store.libraryRows).count, 320)
 
         store.selectAllLibraryItems()
         let clicked = try XCTUnwrap(store.libraryRows.first?.item)
@@ -136,6 +179,21 @@ final class HomeWindowTests: XCTestCase {
         store.selectAllLibraryItems()
         try await eventually { !store.libraryLoading && store.chosen.count == 320 }
         XCTAssertEqual(Set(store.libraryRows.map(\.item)), store.chosen)
+
+        store.setLibraryFilter(\.query, to: "parcel 319")
+        try await eventually { !store.libraryLoading && store.library?.total == 1 }
+        store.selectAllLibraryItems()
+        try await eventually { !store.libraryLoading && store.chosen.count == 1 }
+        store.toggleReferencePane()
+        XCTAssertEqual(store.library?.selected?.item, store.chosen.first)
+        XCTAssertFalse(try XCTUnwrap(store.library?.selected).details.isEmpty)
+
+        store.libraryNotice = .init(text: "Missing PDF", problem: true)
+        store.libraryNotice = nil
+        store.libraryNotice = .init(text: "Copied")
+        XCTAssertEqual(store.libraryAnnouncement, "Missing PDF")
+        store.dismissLibraryNotice()
+        XCTAssertNil(store.libraryNotice)
     }
 
     @MainActor
@@ -188,7 +246,7 @@ final class HomeWindowTests: XCTestCase {
     }
 
     @MainActor
-    func testMergeSheetKeepsTheCurrentSelectionAndUsesTheWindowReceipt() async throws {
+    func testMergeSheetKeepsTheCurrentSelectionAndUsesLibraryUndo() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
         let fixture = try Fixture()
@@ -230,12 +288,16 @@ final class HomeWindowTests: XCTestCase {
         let again = try XCTUnwrap(store.merge)
         XCTAssertTrue(again.canApply)
         store.applyMerge(again)
-        try await eventually { store.busy || store.receipt != nil }
+        try await eventually { store.busy || store.libraryNotice?.change != nil }
         store.applyMerge(again)
-        try await eventually { !store.busy && store.receipt != nil && controller.window?.attachedSheet == nil }
+        try await eventually {
+            !store.busy && !store.libraryLoading && controller.window?.attachedSheet == nil
+                && store.libraryNotice?.change != nil && store.library?.undo?.change == store.libraryNotice?.change
+        }
+        XCTAssertNil(store.receipt)
         XCTAssertTrue(try String(contentsOf: shelf, encoding: .utf8).contains("mist"))
-        store.undoReceipt()
-        try await eventually { !store.busy && store.receipt == nil }
+        store.libraryUndo()
+        try await eventually { !store.busy && !store.libraryLoading && store.library?.undo == nil }
         XCTAssertTrue(try Data(contentsOf: shelf).isEmpty)
     }
 
@@ -293,7 +355,7 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertEqual(requests.count, 1)
 
         held.continuation.yield(HomeJobState(cancellable: false, id: 42, openedDocument: nil,
-                                            result: .libraryChanged(item: nil, message: "", undo: nil), running: false, status: ""))
+                                            result: .libraryChanged(items: [], message: "", problem: false, undo: nil), running: false, status: ""))
         held.continuation.finish()
         try await eventually { requests.count == 2 && !store.busy }
         XCTAssertEqual(requests.last?.work, .libraryChange(change: .dropFiles(paths: [fixture.library.path])))
@@ -332,7 +394,7 @@ final class HomeWindowTests: XCTestCase {
         try await eventually(details: "Opening should check the document and render its bibliography.",
                              observed: store.messages[.thisDocument]) { !store.busy && store.bibliography != nil }
         XCTAssertEqual(requests, [.openDocument(path: manuscript.path),
-                                  .reviewBibliography(items: store.shownItems, style: nil)])
+                                  .reviewBibliography(items: store.shownItems, style: nil, view: nil)])
         XCTAssertEqual(store.sidebarDocuments.first, manuscript)
         XCTAssertEqual(remembered, [manuscript])
         try await eventually { window.title == manuscript.lastPathComponent && store.librarySearch?.isEnabled == false }
@@ -545,7 +607,8 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertNotEqual(store.reports[.library]?.fixes, fixes, "A new check makes a new offer.")
         store.applyReview(review)
         store.applyReview(review)
-        try await eventually { store.receipt != nil && !store.busy }
+        try await eventually { store.library?.undo != nil && !store.busy }
+        XCTAssertNil(store.receipt)
         let window = try XCTUnwrap(controller.window)
         let find = try keyEvent("f", key: UInt16(kVK_ANSI_F), flags: .command, to: window)
         XCTAssertTrue(window.performKeyEquivalent(with: find))
@@ -567,16 +630,16 @@ final class HomeWindowTests: XCTestCase {
         window.sendEvent(escape)
         try await eventually { store.librarySearch?.hasFocus == false }
         XCTAssertFalse(store.busy)
-        XCTAssertNotNil(store.receipt)
+        XCTAssertNotNil(store.library?.undo)
         // Someone else changed the file, so Undo is refused. It stays, and works once the file is as Ibis left it.
         let corrected = try Data(contentsOf: library)
         try (corrected + Data("\n% A note by hand\n".utf8)).write(to: library)
-        store.undoReceipt()
+        store.libraryUndo()
         try await eventually { store.messages[.library] != nil && !store.busy }
-        XCTAssertNotNil(store.receipt)
+        XCTAssertNotNil(store.library?.undo)
         try corrected.write(to: library)
-        store.undoReceipt()
-        try await eventually { store.receipt == nil && !store.busy }
+        store.libraryUndo()
+        try await eventually { store.library?.undo == nil && !store.busy }
     }
 
     func testCitedListsADeliveryByDocumentAndHonorsTheHistorySwitch() async throws {
@@ -625,9 +688,9 @@ final class HomeWindowTests: XCTestCase {
     }
 
     private func browse(_ list: HomeLibraryListId, on home: EngineClient) async throws -> HomeLibraryView {
-        let query = HomeLibraryQuery(list: list, offset: 0, pdf: nil, query: "", selected: nil, sort: nil,
+        let query = HomeLibraryQuery(list: list, offset: 0, pdf: nil, query: "", revision: nil, selected: nil, sort: nil,
                                      source: nil, year: nil)
-        return try await home.requestHomeBrowse(.init(language: .enUS, query: query, selectAll: nil))
+        return try await home.requestHomeBrowse(.init(language: .enUS, query: query, selectAll: nil, selection: nil))
     }
 
     private func completed(_ work: HomeWork, on home: EngineClient, fixture: Fixture) async throws -> HomeJobState {

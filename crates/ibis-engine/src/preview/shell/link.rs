@@ -126,10 +126,19 @@ pub struct Task {
 }
 
 pub(super) enum Operation {
-    Prepare { restore_only: bool },
+    Prepare {
+        restore_only: bool,
+    },
     Search(Box<Dialog>, String),
     Save(links::Answers, links::Choice),
-    Cite(Box<CitationRequest>, Option<String>, Binding, Made, Option<String>),
+    Cite(
+        Box<CitationRequest>,
+        Option<String>,
+        Binding,
+        Made,
+        Option<String>,
+        Box<Act>,
+    ),
 }
 
 impl Task {
@@ -187,7 +196,7 @@ impl Task {
                 dialog.search(engine, &doc, query, cancel)?;
                 return Ok(PreviewResult::Link(dialog));
             }
-            Operation::Cite(request, quote, binding, made, notice) => {
+            Operation::Cite(request, quote, binding, made, notice, act) => {
                 let cited = &request.items[0];
                 let same = |row: SnapshotObject| {
                     *row.object.id() == cited.item && Some(&row.fingerprints.cite) == cited.expected_cite.as_ref()
@@ -202,7 +211,7 @@ impl Task {
                 if !holds {
                     return Ok(PreviewResult::NoLink);
                 }
-                let reply = copy_citation(engine, &request, quote, notice, cancel)?;
+                let reply = copy_citation(engine, &request, quote, notice, &act, cancel)?;
                 let _guard = delivery(engine, &binding.item)?;
                 check_snapshot(&doc.source)?;
                 return Ok(PreviewResult::Cited(Box::new(reply), made));

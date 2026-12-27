@@ -203,6 +203,7 @@ impl People {
 impl Home {
     pub(super) fn new_reference(self: &Rc<Self>) {
         let dialog = adw::Dialog::builder().content_width(560).content_height(700).build();
+        self.library.form_destination.replace(self.overview.borrow().clone());
         self.load_record(&dialog, None);
         dialog.present(Some(&self.window));
     }
@@ -220,11 +221,16 @@ impl Home {
         let form = Rc::new(form);
         let w = &form.words;
         dialog.set_title(&w.heading);
+
         let view = adw::ToolbarView::new();
         let header = adw::HeaderBar::builder()
             .show_start_title_buttons(false)
             .show_end_title_buttons(false)
             .build();
+        let source = self.library.form_destination.borrow();
+        if let Some(current) = source.as_ref() {
+            header.set_title_widget(Some(&adw::WindowTitle::new(&w.heading, &current.name)));
+        }
         let cancel = button(&w.cancel, false);
         cancel.connect_clicked(glib::clone!(
             #[weak]
@@ -341,6 +347,7 @@ impl Home {
                 home.load_record(&dialog, Some(draft(kind.selected())));
             }
         ));
+        let library = source.as_ref().and_then(|o| o.destination.clone());
         save.connect_clicked(glib::clone!(
             #[weak(rename_to=home)]
             self,
@@ -351,7 +358,11 @@ impl Home {
             move |_| {
                 dialog.set_sensitive(false);
                 let draft = draft(kind.selected());
-                home.save_from(dialog, error.clone(), HomeLibraryChange::Save { draft });
+                let change = HomeLibraryChange::Save {
+                    draft,
+                    library: library.clone(),
+                };
+                home.save_from(dialog, error.clone(), change);
             }
         ));
         // Without this the keyboard starts on Cancel, and a typed space closes the form.

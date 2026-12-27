@@ -17,13 +17,28 @@ public sealed partial class IbisWindow
     {
         libraryGeneration++;
         mergeDialog?.Hide();
-        if (receipt is MergeUndo)
-        {
-            receipt = null;
-            ChangeReceipt.IsOpen = false;
-        }
+        intakeDialog?.Hide();
+        libraryShareDialog?.Hide();
         overview = null;
         libraryView = null;
+        // A new query also retires delayed inspector, selection and Share requests.
+        var list = libraryQuery.List is HomeLibraryListIdCitedIn ? null : libraryQuery.List;
+        libraryQuery = new(0, "", list, Sort: libraryQuery.Sort);
+        pendingSearch = null;
+        pendingQuery = null;
+        LibrarySearch.Text = fieldSearch = "";
+        libraryEntries = [];
+        LibraryRows.ItemsSource = libraryEntries;
+        libraryDetails.Children.Clear();
+        libraryPane = LibraryPaneKind.None;
+        ClearLibraryReport();
+        LayoutLibraryBrowser();
+        LibrarySummary.Text = "";
+        LibraryFilter.Flyout = LibraryAdd.Flyout = null;
+        LibraryDetails.IsChecked = false;
+        LibraryStatus.IsOpen = false;
+        LibraryStatus.ActionButton = null;
+        LibraryShare.IsEnabled = LibraryCite.IsEnabled = LibraryDetails.IsEnabled = false;
         LibraryCommands.IsOpen = false;
         LibraryCommands.SecondaryCommands.Clear();
         // Welcome can change the source while the initial Library read is still in flight.
@@ -101,8 +116,9 @@ public sealed partial class IbisWindow
         if (previous?.Path != overview.Path || previous?.Name != overview.Name || overview.Problem is not null)
             ClearLibraryReport();
 
-        LibraryProblem.Message = overview.Problem ?? "";
-        LibraryProblem.IsOpen = overview.Problem is not null;
+        LibraryTitle.Text = overview.Kind.Length == 0 ? model!.Words.Library : overview.Name;
+        if (overview.Problem is { } problem) ShowProblem(problem);
+        else if (previous?.Problem == Problem.Title) Problem.IsOpen = false;
         DrawSelection();
         if (overview.ReadAgainMs is { } wait)
             _ = ReadLibraryAgainAsync(client, wait);
@@ -113,8 +129,11 @@ public sealed partial class IbisWindow
         if (overview is not { } source)
             return;
         ClearLibraryReport();
+        var generation = libraryGeneration;
         var result = await JobAsync(client, new HomeWorkCheckLibrary(), source.Path);
+        if (generation != libraryGeneration) return;
         await ReadOverviewAsync(client);
+        if (generation != libraryGeneration) return;
         if (result is not HomeResultReport { Report: var report } || overview is not { Problem: null } current ||
             current.Path != source.Path || current.Name != source.Name)
             return;

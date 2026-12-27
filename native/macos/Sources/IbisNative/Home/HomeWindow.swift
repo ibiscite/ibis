@@ -45,6 +45,19 @@ final class HomeWindow: NSWindowController, NSWindowDelegate {
             field.focus()
             return field.hasFocus
         }
+        window.libraryKey = { [weak store] key in
+            guard let store, store.section == .library, !store.busy else { return false }
+            switch key {
+            case "a":
+                if store.library?.canSelectAll == true { store.selectAllLibraryItems() }
+            case "i" where store.librarySelection != nil || store.libraryPane != nil: store.toggleReferencePane()
+            case "r": store.refresh()
+            case "z" where store.library?.undo != nil:
+                store.libraryUndo()
+            default: return false
+            }
+            return true
+        }
         window.delegate = self
         store.window = window
     }
@@ -97,6 +110,7 @@ final class HomeWindow: NSWindowController, NSWindowDelegate {
 
 @MainActor
 private final class HomeKeyWindow: NSWindow {
+    var libraryKey: ((String) -> Bool)?
     var findReferences: (() -> Bool)?
     var pasteIntake: (() -> Bool)?
     var selectSection: ((Int) -> Bool)?
@@ -107,6 +121,7 @@ private final class HomeKeyWindow: NSWindow {
            let key = event.charactersIgnoringModifiers {
             // Leave Undo to the Edit menu while typing, ahead of SwiftUI's receipt shortcut.
             if key == "z", firstResponder is NSTextView { return false }
+            if !(firstResponder is NSTextView), libraryKey?(key) == true { return true }
             if key == "f", findReferences?() == true { return true }
             if key == "v", !(firstResponder is NSTextView), pasteIntake?() == true { return true }
             if let section = Int(key), selectSection?(section - 1) == true { return true }
@@ -115,26 +130,11 @@ private final class HomeKeyWindow: NSWindow {
     }
 }
 
-/// The toolbar's style menu: the bibliography and finished copy use this style.
-private struct HomeStyleChoice: View {
-    @ObservedObject var store: HomeStore
-
-    var body: some View {
-        if let words = store.model?.words {
-            CitationFormatChoice(label: words.citationStyle, prompt: words.searchStyles,
-                                 defaultLabel: words.defaultStyle, selection: $store.style,
-                                 search: store.citationStyles, compact: true)
-        } else {
-            // Holds the item's place, so the toolbar measures it before the words arrive.
-            ProgressView().controlSize(.small)
-        }
-    }
-}
-
 /// The Ibis window: the sidebar, the selected document or list, and the
 /// toolbar. The window title names what is shown, once; the subtitle says
 /// how it stands.
 private struct HomeRoot: View {
+    @State private var choosingStyle = false
     @State private var addingRecord = false
     @State private var columns = NavigationSplitViewVisibility.all
     @ObservedObject var store: HomeStore
@@ -153,8 +153,14 @@ private struct HomeRoot: View {
         .foldsSidebar($columns, below: MacLayout.homeSidebarWidth.lowerBound + MacLayout.homeListMinimum
             + (store.section == .library && store.libraryPane != nil ? MacLayout.homeDetailsMinimum : 0))
         .toolbar { toolbar }
+        .onChange(of: subtitle) {
+            if store.section == .library, !subtitle.isEmpty { NoticeHUD.announce(subtitle) }
+        }
+        .onChange(of: store.libraryAnnouncement) {
+            if store.section == .library, let message = store.libraryAnnouncement { NoticeHUD.announce(message) }
+        }
         .sheet(isPresented: $addingRecord) {
-            if let library = store.library { RecordFields(store: store, cancel: library.words.cancel) }
+            if let model = store.model { RecordFields(store: store, cancel: model.words.cancel) }
         }
     }
 
@@ -162,11 +168,16 @@ private struct HomeRoot: View {
         if store.section == .thisDocument {
             return store.document?.name ?? PickerWords.text(.app)
         }
+        if let name = store.overview?.name, store.overview?.kind.isEmpty == false { return name }
         return store.model?.sections.first { $0.section == store.section }?.title ?? PickerWords.text(.app)
     }
 
     private var subtitle: String {
-        if store.section == .library { return store.library?.matches ?? "" }
+        if store.section == .library, let library = store.library {
+            let count = store.chosen.isEmpty ? library.matches :
+                library.selectionLabel.replacingOccurrences(of: "%n", with: String(store.chosen.count))
+            return [count, library.scope, library.note ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        }
         guard store.section == .thisDocument, store.document != nil else { return "" }
         return store.reports[.thisDocument]?.message ?? ""
     }
@@ -179,25 +190,46 @@ private struct HomeRoot: View {
         let words = store.model?.words
         // A bridged searchable field has no independent disabled state in Documents.
         ToolbarItem(placement: .principal) {
-            NativeTextField(text: store.libraryFilters.query, placeholder: PickerWords.text(.search),
-                            style: .search, register: { store.librarySearch = $0 }, command: { selector in
-                guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
-                if store.libraryFilters.query.isEmpty { store.window?.makeFirstResponder(nil) }
-                else { store.setLibraryFilter(\.query, to: "") }
-                return true
-            }, change: { query in
-                if store.section == .library, query != store.libraryFilters.query {
-                    store.setLibraryFilter(\.query, to: query)
-                }
-            })
-            .frame(minWidth: 110, idealWidth: 180, maxWidth: 250)
+            HStack(spacing: 0) {
+                ViewThatFits(in: .horizontal) {
+                    Button(words?.share ?? "", systemImage: "square.and.arrow.up", action: store.shareShown)
+                        .labelStyle(.iconOnly).fixedSize().padding(.trailing, DesignTokens.gapRelated).help(words?.share ?? "")
+                        .disabled(store.libraryRows.isEmpty || store.libraryLoading || store.busy || store.libraryReadError != nil)
+                    Color.clear.frame(width: 0, height: 0)
+                }.layoutPriority(1)
+                NativeTextField(text: store.libraryFilters.query, placeholder: PickerWords.text(.search),
+                                style: .search, register: { store.librarySearch = $0 }, command: { selector in
+                    guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+                    if store.libraryFilters.query.isEmpty { store.window?.makeFirstResponder(nil) }
+                    else { store.clearFilters() }
+                    return true
+                }, change: { query in
+                    if store.section == .library, query != store.libraryFilters.query {
+                        if query.isEmpty { store.clearFilters() } else { store.setLibraryFilter(\.query, to: query) }
+                    }
+                })
+                .frame(minWidth: 110, maxWidth: .infinity)
+            }
+            .frame(minWidth: 110, idealWidth: 200, maxWidth: 250)
             .disabled(store.section != .library)
         }
         .visibilityPriority(.high)
         ToolbarItem(placement: .primaryAction) {
+            let filter = store.library?.words.filter ?? ""
+            Menu {
+                if let library = store.library { LibraryFiltersMenu(store: store, library: library) }
+            } label: {
+                Label(filter, systemImage: "line.3.horizontal.decrease")
+            }
+            .help(filter)
+            .accessibilityValue(Text(store.filterValue))
+            .menuIndicator(.hidden)
+            .disabled(store.section != .library || store.library == nil)
+        }
+        ToolbarItem(placement: .primaryAction) {
             Menu {
                 if let library = store.library, let words {
-                    Button(library.words.add) { addingRecord = true }.disabled(!library.canAdd)
+                    Button(words.addReference) { addingRecord = true }.disabled(!library.canAdd)
                     Button(words.startReferences) { store.startReferences?(NSApp.keyWindow) }
                     Button(words.pasteToAdd) { store.openAddReference() }.disabled(!library.canAdd)
                     Button(library.words.importFiles, action: store.chooseLibraryFiles).disabled(!library.canAdd)
@@ -211,35 +243,11 @@ private struct HomeRoot: View {
         }
         .visibilityPriority(.high)
         ToolbarItem(placement: .primaryAction) {
-            HomeStyleChoice(store: store).disabled(store.busy || words == nil || store.shownItems.isEmpty)
+            let cite = store.library?.words.cite ?? ""
+            Button(cite, systemImage: "document.on.document") { store.copy(store.selectedItems, app: store.listApp) }
+                .help(cite)
+                .disabled(store.section != .library || store.chosen.isEmpty || store.busy || store.libraryLoading)
         }
-        .visibilityPriority(.low)
-        // Keep Add and the style apart from actions on the shown list.
-        ToolbarSpacer(.fixed, placement: .primaryAction)
-        // With less room the style leaves first, then Copy and Refresh. The rest stays in sight.
-        ToolbarItem(placement: .primaryAction) {
-            let check = document?.checkAction
-            let refresh = check?.label ?? words?.refresh ?? ""
-            Button(refresh, systemImage: "arrow.clockwise") {
-                if let check { store.perform(check) } else { store.refresh() }
-            }
-            .help(check?.help ?? refresh)
-            .disabled(store.busy || words == nil || (store.section == .thisDocument && check == nil))
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Button(words?.copyBibliography ?? "", systemImage: "document.on.document", action: store.copyBibliography)
-                .help(words?.copyBibliography ?? "")
-                .disabled(store.busy || store.shownItems.isEmpty
-                          || (store.section == .thisDocument && store.bibliography == nil))
-        }
-        ToolbarItem(placement: .primaryAction) {
-            Button(words?.share ?? "", systemImage: "square.and.arrow.up", action: store.shareShown)
-                .help(words?.share ?? "")
-                .disabled(store.busy || (store.section == .library
-                    ? store.libraryLoading || store.libraryReadError != nil || (store.chosen.isEmpty && store.libraryRows.isEmpty)
-                    : store.reports[.thisDocument]?.tools?.pack == nil))
-        }
-        .visibilityPriority(.high)
         ToolbarItem(placement: .primaryAction) {
             Button(store.library?.words.details ?? "", systemImage: "info.circle", action: store.toggleReferencePane)
                 .help(store.library?.words.details ?? "")
@@ -249,17 +257,52 @@ private struct HomeRoot: View {
         ToolbarItem(placement: .primaryAction) {
             Menu {
                 if let document, let words {
+                    HomeListActions(store: store, words: words, choosingStyle: $choosingStyle)
                     HomeDocumentActions(store: store, document: document, words: words)
+                    if let check = document.checkAction {
+                        Divider()
+                        HomeActionButton(store: store, action: check)
+                    }
                 } else if store.section == .library, let library = store.library {
-                    HomeLibraryActions(store: store, library: library)
+                    HomeLibraryActions(store: store, library: library, choosingStyle: $choosingStyle)
                 }
             } label: {
                 Label(PickerWords.text(.actionsTitle), systemImage: "ellipsis.circle")
+            }
+            .menuIndicator(.hidden)
+            .popover(isPresented: $choosingStyle) {
+                if let words {
+                    CitationStyleSearch(prompt: words.searchStyles, defaultLabel: words.defaultStyle,
+                                        selection: $store.style, search: store.citationStyles, choosing: $choosingStyle)
+                }
             }
             .help(PickerWords.text(.actionsTitle))
             .disabled(store.busy || (document == nil && (store.section != .library || store.library == nil)))
         }
         .visibilityPriority(.high)
+    }
+}
+
+struct HomeListActions: View {
+    @ObservedObject var store: HomeStore
+    let words: HomeWords
+    @Binding var choosingStyle: Bool
+
+    var body: some View {
+        let library = store.section == .library
+        let empty = library ? store.libraryRows.isEmpty || store.libraryLoading : store.shownItems.isEmpty
+        Button(words.copyBibliography, action: store.copyBibliography)
+            .disabled(empty || (!library && store.bibliography == nil))
+        Button([words.citationStyle, store.style?.label].compactMap { $0 }.joined(separator: " · ")) {
+            choosingStyle = true
+        }
+        Button(words.share, action: store.shareShown)
+            .disabled(library ? empty || store.libraryReadError != nil : store.reports[.thisDocument]?.tools?.pack == nil)
+        if library {
+            Menu(words.exportReferences) {
+                HomeExportOptions(choices: store.model?.exports ?? []) { store.exportReferences(store.selectedItems, choice: $0) }
+            }.disabled(empty)
+        }
     }
 }
 

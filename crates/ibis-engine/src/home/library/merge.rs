@@ -56,7 +56,15 @@ fn writable(path: &Path) -> bool {
 
 impl Work {
     pub(super) fn merge_library(&self) -> Result<PathBuf, String> {
-        match self.adds_to().map_err(|error| self.words.problem(error.into()))? {
+        let library = self
+            .engine
+            .add_library()
+            .ok_or_else(|| self.words.get("home-merge-bib"))?;
+        match self
+            .engine
+            .add_destination(&self.settings, Some(&library))
+            .map_err(|error| self.words.problem(error.into()))?
+        {
             Destination::Bibtex { file, .. } if bibliography(&file.path) => Ok(file.path),
             _ => Err(self.words.get("home-merge-bib")),
         }
@@ -341,7 +349,8 @@ impl Work {
         };
         HomeResult::LibraryChanged {
             message,
-            item: None,
+            items: vec![],
+            problem: !change.not_written.is_empty(),
             undo: (!change.undos.is_empty()).then(|| self.merged(selection.path, change.undos)),
         }
     }
@@ -484,6 +493,8 @@ impl Work {
             cancel: words.get("home-cancel"),
         };
         selection.view = Some(Box::new(view.clone()));
+        // A newly displayed review replaces the earlier one, including an import.
+        self.intake.recover_lock().take();
         *self.merge.recover_lock() = Some(selection);
         Ok(HomeResult::Merge { review: Box::new(view) })
     }

@@ -93,6 +93,7 @@ impl Home {
             self.bibliographies.borrow_mut()[slot(section)] = None;
             self.run_in(
                 HomeWork::ReviewBibliography {
+                    view: None,
                     items,
                     style: self.style(section),
                 },
@@ -157,12 +158,14 @@ impl Home {
             line.append(
                 &self.export_menu(actions, words, "document", &tools.exports, move |home, export| {
                     let (path, format, style) = (path.clone(), export.format, home.style(section));
-                    home.save(filename(&export.file), move |destination, replace| HomeWork::ExportDocument {
-                        path,
-                        format,
-                        destination,
-                        style,
-                        replace,
+                    home.save(filename(&export.file), move |destination, replace| {
+                        HomeWork::ExportDocument {
+                            path,
+                            format,
+                            destination,
+                            style,
+                            replace,
+                        }
                     });
                 }),
             );
@@ -186,12 +189,16 @@ impl Home {
 
     pub(super) fn export_references(self: &Rc<Self>, items: Vec<ItemRef>, export: &HomeExport) {
         let (format, style) = (export.format, self.style(self.section.get()));
-        self.save(filename(&export.file), move |destination, replace| HomeWork::ExportReferences {
-            items,
-            format,
-            destination,
-            style,
-            replace,
+        let view = items.is_empty().then(|| self.library.listed()).flatten();
+        self.save(filename(&export.file), move |destination, replace| {
+            HomeWork::ExportReferences {
+                view,
+                items,
+                format,
+                destination,
+                style,
+                replace,
+            }
         });
     }
 }

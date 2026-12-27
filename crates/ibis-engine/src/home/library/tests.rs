@@ -59,8 +59,14 @@ impl Page {
     fn text(&self) -> String {
         std::fs::read_to_string(self.path("library.bib")).unwrap()
     }
-    fn browse(&mut self, query: HomeLibraryQuery, all: bool) -> Result<HomeLibraryView, EngineError> {
+    fn browse(
+        &mut self,
+        query: HomeLibraryQuery,
+        all: bool,
+        selection: Option<Vec<ItemRef>>,
+    ) -> Result<HomeLibraryView, EngineError> {
         let request = HomeBrowseRequest {
+            selection,
             query,
             select_all: all.then_some(true),
             language: Language::English,
@@ -72,10 +78,16 @@ impl Page {
         self.session.browse.read(request, beside)
     }
     fn read(&mut self, query: HomeLibraryQuery) -> HomeLibraryView {
-        self.browse(query, false).unwrap()
+        self.browse(query, false, None).unwrap()
     }
     fn all(&mut self) -> HomeLibraryView {
         self.read(Default::default())
+    }
+    fn details(&mut self, item: ItemRef) -> HomeLibraryRow {
+        self.browse(Default::default(), false, Some(vec![item]))
+            .unwrap()
+            .selected
+            .unwrap()
     }
     fn key(&mut self, title: &str) -> String {
         let rows = self.all().rows;
@@ -89,12 +101,18 @@ impl Page {
     fn change(&self, change: HomeLibraryChange) -> HomeResult {
         self.work.change_library(change).unwrap()
     }
+    fn manual(&self, draft: RecordDraft) -> HomeLibraryChange {
+        let library = self.work.engine.add_library();
+        Save { library, draft }
+    }
     fn save(&self, draft: RecordDraft) {
-        let result = self.change(Save { draft });
-        assert!(matches!(result, HomeResult::LibraryChanged { .. }));
+        assert!(matches!(
+            self.change(self.manual(draft)),
+            HomeResult::LibraryChanged { .. }
+        ));
     }
     fn rejected(&self, draft: RecordDraft) -> RecordForm {
-        let HomeResult::RecordProblems { form } = self.change(Save { draft }) else {
+        let HomeResult::RecordProblems { form } = self.change(self.manual(draft)) else {
             panic!("expected the form")
         };
         *form
@@ -110,6 +128,15 @@ impl Page {
         };
         review
     }
+    fn look_up(&self, review: &IntakeReview, picks: Vec<usize>) -> IntakeReview {
+        let revision = review.revision;
+        let titles = vec![];
+        self.review(LookUpIntake {
+            revision,
+            picks,
+            titles,
+        })
+    }
     fn pasted(&self, text: &str) -> IntakeReview {
         self.review(ReadIntake {
             paths: vec![],
@@ -122,6 +149,22 @@ impl Page {
             text: String::new(),
         })
     }
+}
+
+fn attach_pdf(row: &HomeLibraryRow, path: String) -> HomeLibraryChange {
+    AttachPdf {
+        item: row.item.clone(),
+        title: row.title.clone(),
+        author: row.author.clone(),
+        year: row.year.clone(),
+        path,
+    }
+}
+
+fn pick(review: &IntakeReview, rows: &[usize]) -> HomeLibraryChange {
+    let revision = review.revision;
+    let picks = rows.to_vec();
+    SaveIntake { revision, picks }
 }
 
 /// Saves what the review starts with ticked, as pressing Save at once does.
@@ -248,6 +291,46 @@ fn a_pdf_listed_in_the_file_shows_filters_and_opens() {
 }
 
 #[test]
+fn rows_keep_the_year_and_distinguish_titles_that_differ_after_the_visible_lines() {
+    let prefix = "Invented journeys in very distant places ".repeat(5);
+    let mut page = Page::new(&format!(
+        "@article{{north,title={{{prefix}north}},author={{{prefix}}},journal={{First}},year=2025}}\n\
+         @article{{south,title={{{prefix}south}},author={{{prefix}}},journal={{Second}},year=2025}}\n\
+         @article{{east,title={{{prefix}east}},author={{{prefix}}},journal={{First}},year=2026}}"
+    ));
+    for row in page.all().rows {
+        assert!(row.metadata.starts_with(&row.year));
+        assert_eq!(
+            row.metadata.contains(&format!("Citation key: {}", row.key)),
+            row.year == "2025"
+        );
+    }
+}
+
+#[test]
+fn only_lookalikes_in_the_current_list_need_keys() {
+    let mut page = Page::new(
+        "@article{a,title={Invented lamp},journal={Reeds},year=2024}\n\
+         @article{b,title={Invented lamp},journal={Reeds},year=2024}\n\
+         @article{c,title={Invented lamp},journal={Tides},year=2024}",
+    );
+    let view = page.all();
+    for row in view.rows {
+        assert_eq!(row.metadata.contains("Citation key"), row.key != "c");
+        assert!(row.metadata.contains(if row.key == "c" { "Tides" } else { "Reeds" }));
+    }
+    let narrowed = page.read(HomeLibraryQuery {
+        year: Some("2024".into()),
+        ..Default::default()
+    });
+    assert!(narrowed.scope.contains("2024"));
+    assert_eq!(
+        crate::catalogue::unmarked(&narrowed.selection_label.replace("%n", "2")),
+        "2 of 3 selected"
+    );
+}
+
+#[test]
 fn source_and_year_filter_and_a_missing_file_is_visible() {
     let mut page = Page::new(
         "@book{lantern,title={Invented lamp},year={2024},url={https://example.org/lamp}}\n\
@@ -283,11 +366,7 @@ fn a_reference_says_where_to_change_it() {
     let mut page = Page::new("@book{lantern,title={Invented lamp}}");
     let row = page.all().rows.remove(0);
     assert!(row.edit.is_none(), "only the details offer it");
-    let selected = page.read(HomeLibraryQuery {
-        selected: Some(row.item),
-        ..Default::default()
-    });
-    let edit = selected.selected.unwrap().edit.unwrap();
+    let edit = page.details(row.item).edit.unwrap();
     let file = page.path("library.bib").display().to_string();
     assert_eq!(json!(edit.target), json!({"command":"reveal","path":file}));
 }
@@ -301,15 +380,26 @@ fn details_give_the_access_date_and_no_number_of_the_source() {
             "accessed":{"date-parts":[[2026,3,9]]}}]"#,
     );
     let item = page.all().rows.remove(0).item;
-    let view = page.read(HomeLibraryQuery {
-        selected: Some(item),
-        ..Default::default()
-    });
-    let details = json!(view.selected.unwrap());
+    let details = json!(page.details(item));
     let shown = details.to_string();
     assert!(shown.contains("2026"), "{shown}");
     assert!(!shown.contains(r#""label":"id""#), "{shown}");
     assert!(!shown.contains("date-parts"), "{shown}");
+}
+
+#[test]
+fn a_form_stays_with_the_library_it_named() {
+    let mut first = Page::new("");
+    let other = Page::new("");
+    let form = Save {
+        library: first.overview().destination,
+        draft: draft(&[("title", "Invented reed")]),
+    };
+    let HomeResult::RecordProblems { form } = other.change(form) else {
+        panic!("saved to a different library")
+    };
+    assert!(form.problem.is_some());
+    assert_eq!(other.text(), "");
 }
 
 /// Nobody can add to a format Ibis only reads.
@@ -410,6 +500,28 @@ fn every_kind_of_file_the_import_dialog_offers_is_imported() {
 }
 
 #[test]
+fn refresh_finds_selected_works_that_moved_to_another_page() {
+    let mut page = Page::new("@book{a,title={A}}\n@book{z,title={Z}}");
+    let chosen = page.all().rows.into_iter().map(|r| r.item).collect::<Vec<_>>();
+    let extra: String = (0..301).map(|i| format!("@book{{b{i},title={{B{i}}}}}\n")).collect();
+    std::fs::write(page.path("library.bib"), page.text() + "\n" + &extra).unwrap();
+    page.overview();
+    let query = HomeLibraryQuery {
+        sort: Some(HomeLibrarySort::Title),
+        ..Default::default()
+    };
+    let view = page.browse(query, false, Some(chosen)).unwrap();
+    assert_eq!(view.positions, [0, 302]);
+    assert_eq!(view.selection.len(), 2);
+    let query = HomeLibraryQuery {
+        query: "B300".into(),
+        ..Default::default()
+    };
+    let singleton = page.browse(query, true, None).unwrap();
+    assert_eq!(singleton.selected.unwrap().item, singleton.selection[0]);
+}
+
+#[test]
 fn select_all_crosses_page_boundaries_and_never_silently_truncates() {
     let bib: String = (0..=SELECTION_LIMIT)
         .map(|i| {
@@ -423,11 +535,15 @@ fn select_all_crosses_page_boundaries_and_never_silently_truncates() {
         year: Some("2020".into()),
         ..Default::default()
     };
-    let view = page.browse(query, true).unwrap();
+    let view = page.browse(query, true, None).unwrap();
+    assert!(view.limit.is_none());
     assert_eq!(view.selection.len(), PAGE_ROWS + 1);
     let shown: Vec<_> = view.rows.into_iter().map(|row| row.item).collect();
     assert_eq!(shown, view.selection, "the list shows every reference Select All chose");
-    assert!(page.browse(Default::default(), true).is_err());
+    let list = page.all();
+    assert_eq!(list.total, SELECTION_LIMIT + 1);
+    assert!(list.limit.unwrap().contains("references"));
+    assert!(page.browse(Default::default(), true, None).is_err());
 }
 
 #[test]
@@ -455,11 +571,11 @@ fn a_new_reference_goes_into_the_file_and_undo_takes_it_out() {
         name,
     })
     .collect();
-    let HomeResult::LibraryChanged { item, undo, .. } = page.change(Save { draft: d }) else {
+    let HomeResult::LibraryChanged { items, undo, .. } = page.change(page.manual(d)) else {
         panic!()
     };
     let view = page.read(HomeLibraryQuery {
-        selected: item,
+        selected: items.into_iter().next(),
         ..Default::default()
     });
     assert_eq!(view.total, 2);
@@ -490,12 +606,32 @@ fn undo_leaves_what_was_edited_since() {
 }
 
 #[test]
+fn a_tidy_receipt_follows_the_chosen_file_only() {
+    let mut page = Page::new("");
+    let mut other = Page::new("");
+    let chosen = Chosen::file(&page.path("library.bib")).unwrap();
+    let token = ibis_core::contract::Fingerprint::of_bytes(b"invented change");
+    adding::changed_file(&page.work.last, page.work.words, &chosen, &token, false);
+    other.session.browse.last = page.work.last.clone();
+    assert!(other.all().undo.is_none());
+    assert_eq!(page.all().undo.unwrap().change, token);
+}
+
+#[test]
 fn undo_takes_back_the_change_it_names_and_no_newer_one() {
     let mut page = Page::new("");
     page.save(draft(&[("title", "Invented tide")]));
     let first = page.all().undo.unwrap();
+    assert!(first.label.contains("library"));
+    let mut other = Page::named("other.bib", "");
+    other.work.last = page.work.last.clone();
+    other.session.browse.last = page.work.last.clone();
+    assert!(other.all().undo.is_none());
+    let undo = Undo { change: first.change };
+    assert!(other.work.change_library(undo.clone()).is_err());
+    assert_eq!(page.all().total, 1);
     page.save(draft(&[("title", "Invented shore")]));
-    assert!(page.work.change_library(Undo { change: first.change }).is_err());
+    assert!(page.work.change_library(undo).is_err());
     assert_eq!(page.all().total, 2);
     page.take_back();
     assert_eq!(page.all().rows[0].title, "Invented tide");
@@ -528,11 +664,7 @@ fn the_form_names_every_problem_and_gives_back_what_was_typed() {
     };
     page.save(fixed);
     let item = page.all().rows.remove(0).item;
-    let selected = page.read(HomeLibraryQuery {
-        selected: Some(item),
-        ..Default::default()
-    });
-    let details = selected.selected.unwrap().details;
+    let details = page.details(item).details;
     assert!(
         details
             .iter()
@@ -603,7 +735,7 @@ fn the_library_says_how_many_entries_it_left_out() {
 fn intake_saves_a_whole_library_and_knows_it_the_second_time() {
     let mut page = Page::new("");
     let path = page.path("whole.bib");
-    let mut text: String = (0..1200)
+    let mut text: String = (0..2599)
         .map(|i| format!("@book{{k{i},title={{Invented volume {i}}},year=1999,doi={{10.5555/{i}}}}}\n"))
         .collect();
     // Another work under a key the file already used is a row like any other.
@@ -612,15 +744,31 @@ fn intake_saves_a_whole_library_and_knows_it_the_second_time() {
     let open = page.files(&[&path]);
     assert_eq!(open.rows.len(), 1001);
     let words = page.work.words;
-    let summary = words.counted("intake-summary", &[("new", 1201), ("held", 0), ("unread", 0)]);
-    assert_eq!(open.message.as_deref(), Some(summary.as_str()));
+    assert_eq!(open.rows[0].heading, words.get("intake-new"));
+    assert_eq!(open.rows.iter().map(|row| row.weight).sum::<usize>(), 2600);
+    assert_eq!(open.message.as_ref().unwrap().matches("whole.bib").count(), 1);
+    assert!(!open.message.as_ref().unwrap().contains("Couldn’t read"));
     let rest = open.rows.last().unwrap();
-    assert_eq!(rest.title, words.counted("intake-rest", &[("count", 201)]));
-    page.change(ticked(&open));
-    assert_eq!(page.all().total, 1201);
+    assert_eq!(rest.weight, 1600);
+    assert_eq!(rest.title, words.counted("intake-rest", &[("count", 1600)]));
+    assert!(matches!(
+        page.change(ticked(&open)),
+        HomeResult::LibraryChanged {
+            items,
+            problem: false,
+            ..
+        } if items.is_empty()
+    ));
+    assert_eq!(page.all().total, 2600);
 
     let again = page.files(&[&path]);
-    assert!(again.rows.iter().all(|row| row.state == IntakeState::Blocked));
+    assert!(
+        again
+            .rows
+            .iter()
+            .all(|row| row.state == IntakeState::Blocked && row.weight == 0)
+    );
+    assert!(!again.rows[0].comparison.is_empty());
     // Neither the row for the rest nor a hidden one can be picked then.
     for pick in [0, 1000, 1001] {
         let (revision, picks) = (again.revision, vec![pick]);
@@ -630,7 +778,26 @@ fn intake_saves_a_whole_library_and_knows_it_the_second_time() {
     let one = "@book{k9999,title={Invented last volume},year=1999}";
     std::fs::write(&path, std::fs::read_to_string(&path).unwrap() + one).unwrap();
     page.change(ticked(&page.files(&[&path])));
-    assert_eq!(page.all().total, 1202);
+    assert_eq!(page.all().total, 2601);
+}
+
+#[test]
+fn the_rest_never_includes_an_unlisted_decision() {
+    let held: String = (0..1001)
+        .map(|i| format!("@book{{h{i},title={{Invented tide {i}}}}}\n"))
+        .collect();
+    let mut page = Page::new(&held);
+    let mut incoming: String = (0..1001)
+        .map(|i| format!("@book{{n{i},title={{Invented tide {i}}},year=2021}}\n"))
+        .collect();
+    incoming.push_str("@book{only,title={Invented harbour}}");
+    let path = page.path("editions.bib");
+    std::fs::write(&path, incoming).unwrap();
+    let review = page.files(&[&path]);
+    assert_eq!(review.rows.last().unwrap().weight, 1);
+    page.change(ticked(&review));
+    assert_eq!(page.all().total, 1002);
+    assert_eq!(page.record("only").summary().title.as_deref(), Some("Invented harbour"));
 }
 
 /// Two papers can share a title, authors and year. The DOI says which is meant.
@@ -653,10 +820,14 @@ fn intake_lets_the_person_add_an_edition_of_a_saved_book() {
     let open = page.pasted(editions);
     assert_eq!(open.rows.len(), 2);
     assert!(open.rows.iter().all(|row| row.state == IntakeState::Available));
-    page.change(SaveIntake {
-        revision: open.revision,
-        picks: vec![1],
-    });
+    assert!(
+        open.rows
+            .iter()
+            .all(|row| row.comparison.iter().any(|field| field.value == "k"))
+    );
+    assert_eq!(open.rows[0].heading, "Needs review");
+    assert!(open.rows[1].heading.is_empty());
+    page.change(pick(&open, &[1]));
     assert_eq!(page.all().total, 2);
     assert_eq!(page.key("Invented tides").len(), 1);
 }
@@ -759,12 +930,13 @@ fn intake_says_on_the_reference_that_its_pdf_is_missing() {
     );
     assert!(review.rows[0].reason.contains("PDF"), "{said}");
     let message = review.message.unwrap();
-    assert!(message.contains("read: 0") && message.contains("open: 1"), "{message}");
+    assert!(!message.contains("read: 0") && message.contains("open: 1"), "{message}");
 }
 
 #[test]
 fn intake_recognizes_the_attached_file_even_under_another_name() {
     let mut page = Page::new("@book{moon,title={Invented moon},file={moon.pdf}}\n");
+    page.settings(json!({"online_actions":false}));
     read_papers(page.dir.path(), &mut page.work);
     let original = PathBuf::from(paper(page.dir.path(), "moon", "Other metadata", "10.5555/moon"));
     let other = page.path("copy.pdf");
@@ -775,15 +947,11 @@ fn intake_recognizes_the_attached_file_even_under_another_name() {
         assert!(row.state == IntakeState::Available);
         assert!(row.reason.contains("Invented moon"), "{}", row.reason);
         assert_eq!(row.existing.as_ref(), Some(&page.record("moon").id));
+        let review = page.look_up(&review, vec![0]);
+        assert!(review.rows[0].state == IntakeState::Selected);
         if path == page.path("copy.pdf") {
             assert!(
-                matches!(
-                    page.change(SaveIntake {
-                        revision: review.revision,
-                        picks: vec![0]
-                    }),
-                    HomeResult::LibraryChanged { .. }
-                ),
+                matches!(page.change(pick(&review, &[0])), HomeResult::LibraryChanged { .. }),
                 "{}",
                 page.text()
             );
@@ -792,7 +960,7 @@ fn intake_recognizes_the_attached_file_even_under_another_name() {
     }
 }
 
-/// The PDFs go beside the library, under its own entry, and Undo takes both.
+/// Undo removes the entries and leaves their PDFs beside the library.
 #[test]
 #[cfg(unix)]
 fn intake_attaches_pdfs_and_undo_takes_them_away() {
@@ -867,11 +1035,12 @@ fn intake_mixes_sources_reviews_without_writing_and_undoes_once() {
     let first = proposed(&page);
     assert_eq!(first.rows.len(), 6, "{}", json!(first.rows));
     assert!(first.rows[5].state == IntakeState::Blocked);
-    assert!(first.message.unwrap().contains("New: 5"));
+    assert!(crate::catalogue::unmarked(&first.message.unwrap()).contains("5 new"));
     assert_eq!(page.text(), before);
-    let HomeResult::LibraryChanged { message, .. } = page.change(ticked(&proposed(&page))) else {
+    let HomeResult::LibraryChanged { message, items, .. } = page.change(ticked(&proposed(&page))) else {
         panic!()
     };
+    assert_eq!(items.len(), 5);
     assert_eq!(message, page.work.words.counted("intake-saved", &[("count", 5)]));
     let view = page.all();
     assert_eq!(view.total, 6);
@@ -898,22 +1067,21 @@ fn intake_reads_one_work_once_and_keeps_two_that_disagree_apart() {
     let years: BTreeSet<_> = page.all().rows.into_iter().map(|row| row.year).collect();
     assert_eq!(years.len(), 2);
 
-    // The same identifier with another title: both are shown, one starts unticked.
-    let twice = page.pasted(
+    // Neither conflicting paper can disappear behind the last checkbox.
+    let mut entries: String = (0..999)
+        .map(|i| format!("@book{{b{i},title={{Invented ordinary {i}}}}}\n"))
+        .collect();
+    entries.push_str(
         "@article{e,title={Invented Shores},eprinttype={arxiv},eprint={2301.12345}}\n\
          @article{f,title={Invented Harbors},eprinttype={arxiv},eprint={2301.12345}}",
     );
-    let repeat = twice
-        .rows
-        .iter()
-        .position(|row| row.state == IntakeState::Available)
-        .unwrap();
-    assert_eq!(twice.rows[repeat].title, "Invented Harbors");
-    assert!(twice.rows[1 - repeat].state == IntakeState::Selected);
-    page.change(SaveIntake {
-        revision: twice.revision,
-        picks: vec![repeat],
-    });
+    let file = page.path("pair.bib");
+    std::fs::write(&file, entries).unwrap();
+    let twice = page.files(&[&file]);
+    assert_eq!(&titles(&twice)[..2], ["Invented Shores", "Invented Harbors"]);
+    assert!(twice.rows[..2].iter().all(|row| row.state == IntakeState::Available));
+    assert_eq!(twice.rows.last().unwrap().weight, 1);
+    page.change(pick(&twice, &[1]));
     assert_eq!(page.all().total, 3);
     // The number is kept as the page it names.
     assert_eq!(field(&page.record("f"), "URL"), "https://arxiv.org/abs/2301.12345");
@@ -937,6 +1105,17 @@ fn intake_keeps_a_review_when_something_else_changes() {
     let again = page.review(ticked(&open));
     assert!(again.message.is_some());
     assert_eq!(page.text().matches("10.5555/marsh").count(), 1);
+}
+
+#[test]
+fn replacing_the_edition_requires_another_decision() {
+    let page = Page::new("@book{old,title={Invented tides},publisher={Reed}}");
+    let review = page.pasted("@book{new,title={Invented tides},year=2022}");
+    let replacement = "@book{old,title={Invented tides},publisher={Rush}}";
+    std::fs::write(page.path("library.bib"), replacement).unwrap();
+    let again = page.review(pick(&review, &[0]));
+    assert_eq!(page.text(), replacement);
+    assert!(again.rows[0].state == IntakeState::Available);
 }
 
 /// A file that needs mending first takes nothing, and says so.
@@ -981,10 +1160,7 @@ fn intake_changed_file_saves_nothing_then_refreshes() {
     }
     let review = page.files(&[&paths[0], &paths[1]]);
     std::fs::write(&paths[1], "@book{k1,title={Invented 2}}").unwrap();
-    let save = |review: &IntakeReview| SaveIntake {
-        revision: review.revision,
-        picks: vec![0, 1],
-    };
+    let save = |review: &IntakeReview| pick(review, &[0, 1]);
     let review = page.review(save(&review));
     assert!(review.message.is_some());
     assert_eq!(review.rows[1].title, "Invented 2");
@@ -1031,10 +1207,7 @@ fn intake_keeps_every_decision_when_it_is_read_again() {
     assert!(open.rows[0].state == IntakeState::Available);
     // The first ticked by hand, the second left out.
     std::fs::write(&file, format!("{entries}\n@book{{d,title={{Invented hills}}}}")).unwrap();
-    let again = page.review(SaveIntake {
-        revision: open.revision,
-        picks: vec![0, 2],
-    });
+    let again = page.review(pick(&open, &[0, 2]));
     let states: Vec<_> = again
         .rows
         .iter()
@@ -1149,10 +1322,7 @@ fn a_pasted_link_shows_in_its_row_before_it_is_sent() {
     assert!(first.look_up.is_some());
     let at = first.rows.iter().position(|row| row.title.contains(link)).unwrap();
 
-    page.review(LookUpIntake {
-        revision: first.revision,
-        picks: vec![at],
-    });
+    page.look_up(&first, vec![at]);
     let asked = requests.try_iter().collect::<Vec<_>>().join("\n");
     assert!(asked.contains("tides?token=private"), "{asked}");
 }
@@ -1191,10 +1361,7 @@ fn a_lookup_sends_only_the_ticked_rows() {
     assert!(reeds(&first), "{}", json!(first.rows));
     assert_eq!((picks.len(), first.rows.len()), (2, 5));
 
-    let again = page.review(LookUpIntake {
-        revision: first.revision,
-        picks,
-    });
+    let again = page.look_up(&first, picks);
     let asked = requests.try_iter().collect::<Vec<_>>().join("\n");
     assert!(asked.contains("title+has+open"), "{asked}");
     assert!(asked.contains("open-paper"), "{asked}");
@@ -1230,12 +1397,8 @@ fn a_lookup_sends_nothing_unticked_changed_or_alike() {
     );
     assert_eq!(first.look_up.as_deref(), Some("Try Again"));
     assert_eq!(first.rows.len(), 4, "{}", json!(first.rows));
-    let look_up = |review: &IntakeReview, picks| {
-        let revision = review.revision;
-        page.review(LookUpIntake { revision, picks })
-    };
 
-    let none = look_up(&first, vec![]);
+    let none = page.look_up(&first, vec![]);
     assert_eq!(asked(), "");
     assert!(none.look_up.is_some());
 
@@ -1244,7 +1407,7 @@ fn a_lookup_sends_nothing_unticked_changed_or_alike() {
         let holds = |row: &IntakeRow| json!(row.details).to_string().contains(holds);
         review.rows.iter().position(holds).unwrap()
     };
-    let one = look_up(&none, vec![row(&none, "10.5555/second")]);
+    let one = page.look_up(&none, vec![row(&none, "10.5555/second")]);
     let sent = asked();
     assert!(sent.contains("second"), "{sent}");
     assert!(
@@ -1255,7 +1418,7 @@ fn a_lookup_sends_nothing_unticked_changed_or_alike() {
     // The person was never shown what the file holds now.
     let third = row(&one, "10.5555/third");
     paper(page.dir.path(), "third", "A private invented third", "10.5555/private");
-    let changed = look_up(&one, vec![third]);
+    let changed = page.look_up(&one, vec![third]);
     assert_eq!(asked(), "");
     assert!(changed.message.as_ref().is_some_and(|text| text.contains("changed")));
     assert!(changed.look_up.is_some());
@@ -1263,20 +1426,10 @@ fn a_lookup_sends_nothing_unticked_changed_or_alike() {
     // Saving asks nothing, also when it has to show the review again.
     let private = row(&changed, "10.5555/private");
     let unknown = row(&changed, "10.5555/unknown");
-    assert!(
-        page.work
-            .change_library(SaveIntake {
-                revision: changed.revision,
-                picks: vec![unknown]
-            })
-            .is_err()
-    );
+    assert!(page.work.change_library(pick(&changed, &[unknown])).is_err());
     assert_eq!(asked(), "");
     paper(page.dir.path(), "third", "Another invented third", "10.5555/another");
-    let again = page.review(SaveIntake {
-        revision: changed.revision,
-        picks: vec![private],
-    });
+    let again = page.review(pick(&changed, &[private]));
     assert_eq!(asked(), "");
     assert!(titles(&again).contains(&"Another invented third"));
 }
@@ -1303,19 +1456,15 @@ fn a_tick_stays_with_the_file_it_was_given_to() {
         };
         let shown = page.review(given);
         assert_eq!(shown.rows.len(), 2, "{}", json!(shown.rows));
-        let look_up = |review: &IntakeReview, picks| {
-            let revision = review.revision;
-            page.review(LookUpIntake { revision, picks })
-        };
         let holds = |row: &IntakeRow| json!(row.details).to_string().contains("second.pdf");
         let ticked = shown.rows.iter().position(holds).unwrap();
         std::fs::remove_file(&paths[1]).unwrap();
-        let left = look_up(&shown, vec![ticked]);
+        let left = page.look_up(&shown, vec![ticked]);
         let ticked = left.rows.iter().enumerate();
         let ticked = ticked.filter(|(_, row)| row.state == IntakeState::Selected);
         let ticked: Vec<_> = ticked.map(|(index, _)| index).collect();
         assert_eq!(json!(ticked), json!([]), "{}", json!(left.rows));
-        look_up(&left, ticked);
+        page.look_up(&left, ticked);
         let sent = requests.try_iter().collect::<Vec<_>>().join("\n");
         assert_eq!(sent, "", "{}", json!(left.rows));
     }
@@ -1377,6 +1526,56 @@ fn a_pdf_that_says_no_title_asks_for_one_and_keeps_its_file() {
 }
 
 #[test]
+fn scan_titles_follow_the_file_contents_and_duplicate_names_show_the_folder() {
+    let mut page = Page::new("");
+    page.settings(json!({"online_actions":false}));
+    read_papers(page.dir.path(), &mut page.work);
+    let scan = |folder: &str, journal: &str| {
+        let dir = page.path(folder).join("papers");
+        std::fs::create_dir_all(&dir).unwrap();
+        paper_that_says(
+            &dir,
+            "scan",
+            "",
+            ibis_sources::pdf::Stated {
+                container: Some(journal.into()),
+                ..Default::default()
+            },
+        )
+    };
+    let shown = page.review(ReadIntake {
+        paths: vec![scan("West", "Invented tides"), scan("East", "Invented hills")],
+        text: String::new(),
+    });
+    let index = |review: &IntakeReview, folder: &str| {
+        let expected = Path::new(folder).join("papers").join("scan.pdf");
+        review
+            .rows
+            .iter()
+            .position(|row| {
+                row.details
+                    .iter()
+                    .any(|field| field.value == expected.to_string_lossy())
+            })
+            .unwrap()
+    };
+    let mut titles = vec![String::new(); 2];
+    titles[index(&shown, "West")] = "Old draft".into();
+    titles[index(&shown, "East")] = "Keep this draft".into();
+    scan("West", "Invented shore");
+    let again = page.review(LookUpIntake {
+        revision: shown.revision,
+        picks: vec![0, 1],
+        titles,
+    });
+    let replaced = &again.rows[index(&again, "West")];
+    assert!(replaced.draft.is_empty() && replaced.state == IntakeState::Available);
+    let same = &again.rows[index(&again, "East")];
+    assert_eq!(same.draft, "Keep this draft");
+    assert!(same.state == IntakeState::Selected);
+}
+
+#[test]
 fn a_title_the_person_typed_stands_when_the_paper_is_found_online() {
     let mut page = Page::new("");
     let (http, _requests) = catalogue();
@@ -1393,10 +1592,7 @@ fn a_title_the_person_typed_stands_when_the_paper_is_found_online() {
         picks: vec![0],
         titles: vec!["My own name for it".into()],
     });
-    let found = page.review(LookUpIntake {
-        revision: titled.revision,
-        picks: vec![0],
-    });
+    let found = page.look_up(&titled, vec![0]);
     assert_eq!(found.rows[0].title, "My own name for it");
     assert!(
         json!(found.rows[0].details).to_string().contains("Book"),
@@ -1415,16 +1611,16 @@ fn intake_offline_keeps_what_was_given_and_reads_a_case_here() {
     let off = |row: &IntakeRow| row.reason.contains("Online actions are off");
     assert!(all.rows.iter().all(off), "{}", json!(all.rows));
     assert!(all.rows.iter().all(|row| row.reason.contains("Not looked up yet")));
-    assert!(
-        page.work
-            .change_library(SaveIntake {
-                revision: all.revision,
-                picks: vec![0]
-            })
-            .is_err()
-    );
+    assert!(page.work.change_library(pick(&all, &[0])).is_err());
     assert_eq!(page.text(), "");
     assert!(all.rows.iter().all(|row| row.title_prompt.is_some()));
+    let name = all.rows[0].title.clone();
+    let all = page.review(LookUpIntake {
+        revision: all.revision,
+        picks: vec![1],
+        titles: vec!["Invented draft".into()],
+    });
+    assert!(all.rows.iter().any(|r| r.title == name && r.draft == "Invented draft"));
     assert!(
         page.work
             .change_library(ReviewTitles {
@@ -1444,10 +1640,7 @@ fn intake_offline_keeps_what_was_given_and_reads_a_case_here() {
         .iter()
         .position(|row| row.title == "Invented tides")
         .unwrap();
-    page.change(SaveIntake {
-        revision: titled.revision,
-        picks: vec![index],
-    });
+    page.change(pick(&titled, &[index]));
     assert!(page.text().contains("Invented tides"));
     let case = page.pasted("Reed v. Marsh, 410 U.S. 113 (1973)");
     assert!(!off(&case.rows[0]), "{}", json!(case.rows));
@@ -1461,10 +1654,7 @@ fn a_pasted_reference_is_read_into_its_parts_and_met_in_the_library() {
     let pasted = "Vale, A., & Fen, B. (2024). Lanterns at dusk. Invented Shore, 7(2), 14–24.";
     let first = page.pasted(pasted);
     assert_eq!(first.rows[0].title, "Lanterns at dusk");
-    page.change(SaveIntake {
-        revision: first.revision,
-        picks: vec![0],
-    });
+    page.change(pick(&first, &[0]));
     let text = page.text();
     for part in [
         "{Lanterns at dusk}",
@@ -1542,13 +1732,7 @@ fn a_pdf_is_named_in_its_entry_where_it_is_and_undo_only_takes_out_the_name() {
         let path = pdf(&path);
         let item = page.all().rows.into_iter().find(|row| row.key == "moon").unwrap();
         assert!(item.can_attach && !item.has_pdf);
-        let attach = || AttachPdf {
-            item: item.item.clone(),
-            title: item.title.clone(),
-            author: item.author.clone(),
-            year: item.year.clone(),
-            path: path.clone(),
-        };
+        let attach = || attach_pdf(&item, path.clone());
         page.change(attach());
         let text = page.text();
         if let Some(written) = written {
@@ -1563,13 +1747,13 @@ fn a_pdf_is_named_in_its_entry_where_it_is_and_undo_only_takes_out_the_name() {
         assert_eq!(page.text(), text);
         let undo = page.all().undo.unwrap();
         let HomeResult::LibraryChanged {
-            message, item: stays, ..
+            message, items: stays, ..
         } = page.change(Undo { change: undo.change })
         else {
             panic!("expected the change")
         };
         // The reference stays open, and the words say what was undone.
-        assert_eq!(stays, Some(item.item.clone()));
+        assert_eq!(stays, std::slice::from_ref(&item.item));
         assert!(
             message.contains("Moon") && message.ends_with("no longer attached."),
             "{message}"
@@ -1582,28 +1766,12 @@ fn a_pdf_is_named_in_its_entry_where_it_is_and_undo_only_takes_out_the_name() {
 #[test]
 fn only_a_pdf_that_is_there_is_attached() {
     let mut page = Page::new("@book{moon,title={Invented moon}}\n");
-    let HomeLibraryRow {
-        item,
-        title,
-        author,
-        year,
-        ..
-    } = page.all().rows.remove(0);
+    let row = page.all().rows.remove(0);
     let text = page.path("moon.txt");
     std::fs::write(&text, "notes").unwrap();
     for path in [page.path("gone.pdf"), text, page.path("")] {
         let path = path.to_str().unwrap().to_owned();
-        assert!(
-            page.work
-                .change_library(AttachPdf {
-                    item: item.clone(),
-                    title: title.clone(),
-                    author: author.clone(),
-                    year: year.clone(),
-                    path
-                })
-                .is_err()
-        );
+        assert!(page.work.change_library(attach_pdf(&row, path)).is_err());
     }
     assert_eq!(page.text(), "@book{moon,title={Invented moon}}\n");
 }
@@ -1768,14 +1936,7 @@ fn a_pdf_is_never_attached_to_another_work_that_got_the_key() {
         let row = page.all().rows.remove(0);
         // Another program saves the file while the person chooses the PDF.
         std::fs::write(page.path("library.bib"), after).unwrap();
-        let attach = AttachPdf {
-            item: row.item,
-            title: row.title,
-            author: row.author,
-            year: row.year,
-            path,
-        };
-        assert!(page.work.change_library(attach).is_err());
+        assert!(page.work.change_library(attach_pdf(&row, path)).is_err());
         assert_eq!(page.text(), after);
     }
 }
@@ -1787,25 +1948,9 @@ fn attaching_a_pdf_keeps_a_file_field_written_in_parts() {
     );
     pdf(&page.path("papers/old.pdf"));
     let path = pdf(&page.path("papers/new.pdf"));
-    let HomeLibraryRow {
-        item,
-        title,
-        author,
-        year,
-        ..
-    } = page.all().rows.remove(0);
+    let row = page.all().rows.remove(0);
     let before = page.text();
-    assert!(
-        page.work
-            .change_library(AttachPdf {
-                item,
-                title,
-                author,
-                year,
-                path
-            })
-            .is_err()
-    );
+    assert!(page.work.change_library(attach_pdf(&row, path)).is_err());
     assert_eq!(page.text(), before);
 }
 
@@ -1925,6 +2070,35 @@ fn unread_pdf_explains_an_empty_library_search() {
         ..Default::default()
     });
     assert!(result.matches.contains("reading switched off"), "{}", result.matches);
+}
+
+#[test]
+fn import_and_merge_can_only_apply_the_current_review() {
+    let page = Page::new("");
+    let file = page.path("incoming.bib");
+    std::fs::write(&file, "@book{mist,title={Invented Mist}}").unwrap();
+    let first = page.files(&[&file]);
+    let HomeResult::Merge { review } = page.change(DropFiles {
+        paths: vec![file.display().to_string()],
+    }) else {
+        panic!("expected a merge");
+    };
+    assert!(review.can_apply);
+    assert!(page.work.change_library(ticked(&first)).is_err());
+    let latest = page.files(&[&file]);
+    assert!(
+        page.work
+            .change_library(ApplyMerge {
+                revision: review.revision
+            })
+            .is_err()
+    );
+    assert_eq!(page.text(), "");
+    assert!(matches!(
+        page.change(ticked(&latest)),
+        HomeResult::LibraryChanged { .. }
+    ));
+    assert!(page.work.change_library(ticked(&latest)).is_err());
 }
 
 #[test]
@@ -2070,10 +2244,7 @@ fn chosen_short_words_never_turn_into_the_first_work() {
     page.work.engine.online_test_http = Some(Arc::new(server.http()));
     page.settings(json!({"online_actions":true,"online_services":["openalex"]}));
     let first = page.pasted("lanterns");
-    let again = page.review(LookUpIntake {
-        revision: first.revision,
-        picks: vec![0],
-    });
+    let again = page.look_up(&first, vec![0]);
     assert_eq!(titles(&again), ["lanterns"]);
 }
 

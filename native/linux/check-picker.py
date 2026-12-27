@@ -1146,6 +1146,15 @@ class LibraryPage:
     def press(self, name):
         if name == say("home-attach-pdf"):
             key("Return")  # The chosen reference's details have its commands.
+        if name == say("picker-undo"):
+            # The toast goes away after a refusal. The menu still names the file to undo.
+            click(self.window, say("picker-native-main-menu"))
+            prefix = say("home-local-undo-file", file="")
+            label = wait(lambda: next((plain(node.name) for node in walk(self.window)
+                                       if node.getRole() == pyatspi.ROLE_MENU_ITEM and plain(node.name).startswith(prefix)
+                                       and node.getState().contains(pyatspi.STATE_SHOWING)), None),
+                         "the menu did not offer to undo the file change")
+            return click(self.window, label, item=True)
         click(self.window, name)
 
     def menu(self, button, *entries):
@@ -1220,7 +1229,7 @@ class LibraryPage:
         self.fill(say("picker-search-label"), words)
 
     def sort(self, by):
-        self.menu(say("home-local-sort"), by)
+        self.menu(say("home-local-filter"), say("home-local-sort"), by)
 
     def order(self, *titles):
         wait(lambda: [title for row in self.rows() for title in titles if row.startswith(f"{title}\n")] == [*titles],
@@ -1272,13 +1281,17 @@ class LibraryPage:
             os.kill(engine, signal.SIGCONT)
 
     def counted(self, number):
-        # Only several references have a count. One is the row that is chosen.
-        wait(lambda: self.shown(str(number)) if number > 1 else not self.shown(say("home-cancel")) and
-             len([row for row in self.rows().values() if row.getState().contains(pyatspi.STATE_SELECTED)]) == 1,
+        wait(lambda: any(plain(node.name).startswith(f"{number} of ") for node in walk(self.window) if node.name),
              f"the commands were not for {number} references")
 
     def undo(self, button):
         self.tool(button)
+        # Both PDF notices stay until dismissed and otherwise hide later save confirmations.
+        notices = (say("picker-online-undone"), say("home-pdf-detached", file="tide.pdf"))
+        alert = wait(lambda: next((node for node in walk(self.window) if node.getRole() == pyatspi.ROLE_ALERT
+                                   and any(plain(child.name).startswith(notices) for child in walk(node))), None),
+                     "the Library did not report what happened to the PDF after Undo")
+        click(alert, "Dismiss")
 
     def said(self, message):
         wait(lambda: self.shown(message), f"the Library did not say {message}")
