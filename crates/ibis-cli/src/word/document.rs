@@ -245,20 +245,20 @@ impl Snapshot {
         Some(answer)
     }
 
-    /// What a write must find unchanged: the preferences, and each field's
-    /// id, code, text and note, but not where it sits.
+    /// A range can become unreadable or partly revised without changing its
+    /// code or text. Its position alone can change without invalidating a write.
     fn shape(&self) -> Shape<'_> {
         (
             &self.prefs,
             self.fields
                 .iter()
-                .map(|field| (field.id.as_str(), field.code.as_str(), field.text.as_str(), field.note))
+                .map(|f| (f.id.as_str(), f.code.as_str(), f.text.as_str(), f.note, f.held))
                 .collect(),
         )
     }
 }
 
-type Shape<'a> = (&'a Option<String>, Vec<(&'a str, &'a str, &'a str, u32)>);
+type Shape<'a> = (&'a Option<String>, Vec<(&'a str, &'a str, &'a str, u32, bool)>);
 
 fn writer_suffix<'a>(now: &'a str, bare: &str) -> Option<&'a str> {
     let suffix = now.strip_prefix(bare)?.strip_prefix(' ')?;

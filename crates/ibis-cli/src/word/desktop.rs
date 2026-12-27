@@ -1067,8 +1067,9 @@ on editableDocument(argv)
     if read only of d or protection type of d is not no document protection then error number 9002
     return d
   end tell
-end editableDocument
+end editableDocument"#;
 
+    const MOVE_HELPERS: &str = r#"
 on noteOf(d, kind, j)
   tell application "Microsoft Word"
     if kind is "n" then return footnote (j as integer) of d
@@ -1849,7 +1850,7 @@ end writeField{index}"#
             for (key, value) in pieces {
                 args.extend([key.clone(), value.clone()]);
             }
-            let mut source = format!("{PLAIN}{BOUND_DOCUMENT}{WRITE_PREFS}{}", font_handler()?);
+            let mut source = format!("{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{WRITE_PREFS}{}", font_handler()?);
             let mut checks = String::new();
             let mut calls = String::new();
             for (index, edit) in edits.iter().enumerate() {
@@ -1888,12 +1889,8 @@ on run argv
   set body to read argsFile as «class utf8»
   set AppleScript's text item delimiters to ASCII character 0
   set argv to text items of body
-  set {docName, expectedPath, expectedWindow, prefCount} to items 1 thru 4 of argv
-  tell application "Microsoft Word"
-    set d to active document
-    if name of d is not docName or (id of active window as text) is not expectedWindow then error number -128
-    my checkBoundDocument(d, expectedPath)
-  end tell
+  set d to my editableDocument(argv)
+  set prefCount to item 4 of argv
   my applyFields(d, argv)
   -- Last, because Undo does not bring the preferences back.
   if (prefCount as integer) > 0 then my writePreferences(d, items 5 thru ((prefCount as integer) + 4) of argv)
@@ -1923,7 +1920,7 @@ end run"#,
                 args.extend(ids.iter().flat_map(|ids| moves::asked(ids)));
                 let reply = self.on_document(
                     SCRIPT_TIMEOUT,
-                    &format!("{PLAIN}{BOUND_DOCUMENT}{BOOKMARKS}{EDITABLE}{PLACES}"),
+                    &format!("{PLAIN}{BOUND_DOCUMENT}{BOOKMARKS}{EDITABLE}{MOVE_HELPERS}{PLACES}"),
                     &args,
                     ScriptKind::Read,
                 )?;
@@ -1948,7 +1945,8 @@ end run"#,
                         word.on_document(
                             time_for(citations.sum()),
                             &format!(
-                                "{PLAIN}{BOUND_DOCUMENT}{BOOKMARKS}{EDITABLE}{CONVERT}{CHECK_COPIES}{INSERT_FIELD}"
+                                "{PLAIN}{BOUND_DOCUMENT}{BOOKMARKS}{EDITABLE}{MOVE_HELPERS}\
+                                 {CONVERT}{CHECK_COPIES}{INSERT_FIELD}"
                             ),
                             &args,
                             ScriptKind::Change,

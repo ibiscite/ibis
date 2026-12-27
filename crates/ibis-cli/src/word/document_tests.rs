@@ -30,6 +30,8 @@ struct Paper {
     writer_suffix: Option<&'static str>,
     /// Something changes the document after this many reads.
     meddle_after: Option<usize>,
+    /// Word stops answering revision queries for the first field after this many reads.
+    hold_after: Option<usize>,
     reads: usize,
     insertions: usize,
     /// Headings placed above new bibliographies.
@@ -117,6 +119,7 @@ impl Document for Paper {
             self.cite_by_hand();
             self.meddle_after = None;
         }
+        let hold_first = self.hold_after.is_some_and(|after| self.reads > after);
         let fields = self
             .fields
             .iter()
@@ -132,7 +135,7 @@ impl Document for Paper {
                 code: code.clone(),
                 text: text.clone(),
                 fixed: false,
-                held: self.held.get(index).copied().unwrap_or(false),
+                held: (index == 0 && hold_first) || self.held.get(index).copied().unwrap_or(false),
             })
             .collect();
         Ok(Snapshot {
@@ -625,6 +628,27 @@ fn cited(engine: &Engine) -> Paper {
 const NOTES: Option<&str> = Some("chicago-notes-bibliography");
 /// More places to stop than a small restyle has.
 const MOST_STOPS: usize = 50;
+
+#[test]
+fn a_citation_first_held_on_the_final_read_stops_the_write() {
+    let engine = engine();
+    let mut paper = cited(&engine);
+    let before = paper.fields.clone();
+    let prefs = paper.pieces.clone();
+    paper.written.clear();
+    paper.hold_after = Some(paper.reads + 1);
+    let restyle = |paper: &mut Paper| run(paper, Command::Refresh, Some("nature"), true, &mut ask(&engine));
+    assert_eq!(restyle(&mut paper), Err(Problem::Changed));
+    assert!(paper.written.is_empty());
+    assert_eq!(paper.fields, before);
+    assert_eq!(paper.pieces, prefs);
+
+    // On retry the engine knows to leave this result alone and can restyle the other one.
+    let result = restyle(&mut paper).unwrap();
+    assert!(matches!(result, Outcome::Written { held: 1, .. }));
+    assert_eq!(paper.fields[0].1, before[0].1);
+    assert_ne!(paper.fields[1].1, before[1].1);
+}
 
 #[test]
 fn a_restyle_that_loses_the_engine_leaves_the_document_as_it_was() {
