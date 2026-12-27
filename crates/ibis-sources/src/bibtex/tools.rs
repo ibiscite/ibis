@@ -787,7 +787,7 @@ mod tests {
     use super::*;
 
     fn merge(ours: &BibFile<'_>, theirs: &BibFile<'_>) -> Result<Merged, MergeProblem> {
-        super::merge(ours, theirs, |_| Default::default())
+        super::merge(ours, theirs, None, |_| Default::default())
     }
 
     fn added(merged: &Merged) -> Vec<&str> {

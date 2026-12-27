@@ -53,7 +53,9 @@ public sealed partial class IbisWindow
         var before = libraryQuery;
         var request = query ?? before;
         if (all) request = request with { Selected = null };
+        var sourceGeneration = libraryGeneration;
         var view = await client.HomeBrowseAsync(new(client.InterfaceLanguage, request, all), closing.Token);
+        if (sourceGeneration != libraryGeneration) return;
         if (view.Selected is { } current) selected.Add(current.Item);
         else if (selected.Count == 1) selected.Clear();
         var entries = new ObservableCollection<LibraryEntry>(view.Rows.Select(row => new LibraryEntry(row, view)));
@@ -71,6 +73,7 @@ public sealed partial class IbisWindow
         }
 
         closing.Token.ThrowIfCancellationRequested();
+        if (sourceGeneration != libraryGeneration) return;
         // A review waits for its answer, whatever the list shows.
         if (libraryPane == LibraryPaneKind.Reference ? view.Selected is null : !retain && inlinePreview is null) libraryPane = LibraryPaneKind.None;
         libraryView = view;
@@ -650,9 +653,16 @@ public sealed partial class IbisWindow
 
     private async Task LibraryChangedAsync(PickerEngine client, HomeResultLibraryChanged changed)
     {
+        if (receipt is MergeUndo)
+        {
+            receipt = null;
+            ChangeReceipt.IsOpen = false;
+        }
+        var source = libraryGeneration;
         LibraryStatus.Text = changed.Message;
         // The overview reads the changed file again, and the list shows what it read.
         await ReadOverviewAsync(client);
-        await ReadLibraryBrowseAsync(client, libraryQuery with { Selected = changed.Item }, retain: false);
+        if (source == libraryGeneration)
+            await ReadLibraryBrowseAsync(client, libraryQuery with { Selected = changed.Item }, retain: false);
     }
 }
