@@ -827,29 +827,43 @@ async function checkFields(context, entries, original, error = "actionDocumentCh
   return clean;
 }
 
+// A tracked deletion can leave the same words visible. Check before giving
+// up the original and again before taking back a failed copy.
+function intactCopy({ field, result, code }, text) {
+  const clean = protection(result);
+  return () => field.code.trim() === code.trim() && result.text === text && clean();
+}
+
 // Only the handles returned by this insertion can identify its copies.
-// Reload after a failed sync. The result itself may be what Word got wrong.
+// A failed insertion batch cannot vouch for a result other than the one requested.
 async function removeCopies(context, copies) {
   reloadFields(copies);
   context.document.load("changeTrackingMode");
   for (const copy of copies) {
-    copy.clean = protection(copy.result);
-    copy.space?.load("text");
+    copy.clean = intactCopy(copy, copy.written ?? copy.text);
+    if (copy.space) {
+      copy.space.load("text");
+      const plain = protection(copy.space);
+      const next = copy.space.compareLocationWith(copy.placed);
+      copy.removeSpace = () => plain() && copy.space.text === copy.before && next.value === "AdjacentBefore";
+    }
     if (!copy.note) continue;
     const { body, reference } = copy.note;
+    reference.load("text");
     body.load("text");
     const lists = [body.fields, body.inlinePictures, body.tables];
     for (const list of lists) list.load("items");
     const mark = protection(reference), plain = protection(body.getRange());
-    copy.alone = () => mark() && plain() && lists[0].items.length === 1 && !lists[1].items.length
-      && !lists[2].items.length && body.text.replace(/^\u0002\s?/, "") === copy.result.text;
+    copy.alone = () => mark() && reference.text === NOTE_MARK && plain() && lists[0].items.length === 1
+      && !lists[1].items.length && !lists[2].items.length && body.text.replace(/^\u0002 ?/, "") === copy.result.text;
   }
   await context.sync();
-  const ours = copies.filter(({ field, code, clean }) => field.code.trim() === code.trim() && clean());
+  const ours = copies.filter((copy) => copy.clean());
+  if (!ours.length) return !copies.length;
   await untracked(context, context.document.changeTrackingMode, () => {
-    for (const { field, note, alone, space, before } of ours) {
+    for (const { field, note, alone, space, removeSpace } of ours) {
       (alone?.() ? note : field).delete();
-      if (space && space.text === before) space.delete();
+      if (removeSpace?.()) space.delete();
     }
   });
   return ours.length === copies.length;
@@ -873,6 +887,9 @@ async function convert(context, steps, measured, original) {
     made.field.result.insertText(result.text, "Replace");
     entry.copy = { ...made, result: made.field.result, code, text: result.text, ...extra };
     copies.push(entry.copy);
+    // Read in the insertion batch itself. A later read could already include
+    // someone's edit, indistinguishable then from a mistake by Word.
+    entry.copy.delivered = entry.copy.result.getReviewedText("Current");
     return made.placed;
   };
   const mode = context.document.changeTrackingMode;
@@ -897,6 +914,10 @@ async function convert(context, steps, measured, original) {
   try {
     await untracked(context, mode, insert);
     const checks = items.map((item) => source(item, true));
+    for (const copy of copies) {
+      copy.written = reviewed(copy.delivered);
+      checks.push(intactCopy(copy, copy.text));
+    }
     for (const { item } of plan) {
       if (item.holder) {
         // Compare whole inserted ranges, including field delimiters. Only
@@ -905,7 +926,7 @@ async function convert(context, steps, measured, original) {
         for (const { copy } of [...item.entries].reverse()) {
           if (copy.space) {
             copy.space.load("text");
-            checks.push(() => copy.space.text === copy.before);
+            checks.push(protection(copy.space), () => copy.space.text === copy.before);
           }
           for (const part of [copy.placed, copy.space].filter(Boolean)) {
             const location = part.compareLocationWith(next);
@@ -919,14 +940,14 @@ async function convert(context, steps, measured, original) {
         const location = end.compareLocationWith(item.note.reference.getRange("Start"));
         const fields = item.note.body.fields;
         fields.load("items");
-        checks.push(() => location.value === "Equal" && fields.items.length === 1);
+        checks.push(protection(item.note.reference), protection(item.note.body.getRange()),
+          () => location.value === "Equal" && fields.items.length === 1);
       }
     }
     reloadFields(copies);
     context.document.load("changeTrackingMode");
     await checkFields(context, items.flatMap(({ entries }) => entries), original, "actionHalfway");
-    if (context.document.changeTrackingMode !== mode || !checks.every((check) => check())
-        || copies.some(({ field, result, code, text }) => field.code.trim() !== code.trim() || result.text !== text)) {
+    if (context.document.changeTrackingMode !== mode || !checks.every((check) => check())) {
       throw new WordActionError("actionHalfway");
     }
   } catch (error) {

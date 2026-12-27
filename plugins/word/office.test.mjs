@@ -215,6 +215,7 @@ function placed(story, item) {
     return placed(story, piece);
   };
   return {
+    ...protection(item),
     owner: item,
     load() {},
     get text() { return item.text; },
@@ -1900,8 +1901,8 @@ test("a correction follows Vale when a preceding note goes and never edits Fen a
   await assert.rejects(revise(), { word: "actionCitationChanged" });
 });
 
-test("a sentence or picture added during the copy and a bad destination all spare the source", async () => {
-  for (const change of ["sentence", "picture", "copy", "source", "mark", "sync"]) {
+test("a sentence or picture added during the copy and a failed verification all spare the source", async () => {
+  for (const change of ["sentence", "picture", "source", "mark", "sync"]) {
     const { word, note, field } = await wind();
     let copied = false;
     word.context.sync = async () => {
@@ -1914,7 +1915,6 @@ test("a sentence or picture added during the copy and a bad destination all spar
       copied = true;
       if (change === "sentence") note.notes.push(new TextRange(note.notes, "See map 4."));
       if (change === "picture") note.body.inlinePictures.items.push({});
-      if (change === "copy") target.result.insertText("Wrong", "Replace");
       if (change === "source") field.result.insertText("Different", "Replace");
       if (change === "mark") note.reference.text += target.result.text;
     };
@@ -1922,6 +1922,73 @@ test("a sentence or picture added during the copy and a bad destination all spar
     assert.ok(copied && word.main.includes(note) && note.notes.includes(field), change);
     assert.equal(word.main.length, 2, change);
     assert.deepEqual(citedFields(word), [field], change);
+  }
+});
+
+test("cleanup takes back a wrong result Word delivered only while it is unchanged", async (t) => {
+  const papers = [await wind(), await wind()];
+  const insert = Result.prototype.insertText;
+  t.mock.method(Result.prototype, "insertText", function (text, where) {
+    return insert.call(this, "Wrong", where);
+  });
+  for (const [index, { word, note, field }] of papers.entries()) {
+    let copy, space;
+    word.context.sync = async () => {
+      const target = word.main.find((item) => item instanceof Field);
+      if (!target) return;
+      if (copy && index) insert.call(target.result, "By hand", "Replace");
+      copy = target;
+      space = word.main[word.main.indexOf(copy) - 1];
+    };
+    await assert.rejects(restyle(word, "apa"), { word: index ? "actionCopiesLeft" : "actionHalfway" });
+    assert.ok(word.main.includes(note) && note.notes.includes(field));
+    assert.equal(word.main.includes(copy), Boolean(index));
+    assert.equal(word.main.includes(space), Boolean(index));
+    if (index) assert.equal(copy.result.text, "By hand");
+  }
+});
+
+test("an edit to a copied field survives even when the insertion sync fails", async () => {
+  for (const fail of [false, true]) {
+    const { word, note, field } = await wind();
+    let copy;
+    word.context.sync = async () => {
+      const target = word.main.find((item) => item instanceof Field);
+      if (!target || copy) return;
+      copy = target;
+      copy.result.insertText("By hand", "Replace");
+      if (fail) throw new Error("Word busy");
+    };
+    await assert.rejects(restyle(word, "apa"), { word: "actionCopiesLeft" });
+    assert.ok(word.main.includes(note) && note.notes.includes(field));
+    assert.ok(word.main.includes(copy));
+    assert.equal(copy.result.text, "By hand");
+    assert.equal(word.main[word.main.indexOf(copy) - 1].text, " ");
+  }
+});
+
+test("cleanup leaves a revised field and its space, and spares a changed or revised space", async () => {
+  for (const change of ["field", "deleted", "space", "words", "detached"]) {
+    const { word, note } = await wind();
+    word.context.document.changeTrackingMode = "TrackMineOnly";
+    let copy, space;
+    word.context.sync = async () => {
+      const target = word.main.find((item) => item instanceof Field);
+      if (!target || copy) return;
+      copy = target;
+      space = word.main[word.main.indexOf(copy) - 1];
+      if (change === "field") copy.revised = true;
+      if (change === "deleted") copy.deleted = true;
+      if (change === "space") space.revised = true;
+      if (change === "words") space.text = " more ";
+      if (change === "detached") word.main.splice(word.main.indexOf(copy), 0, new TextRange(word.main, "more"));
+    };
+    const keep = change === "field" || change === "deleted";
+    await assert.rejects(restyle(word, "apa"), { word: keep ? "actionCopiesLeft" : "actionHalfway" });
+    assert.ok(word.main.includes(note), change);
+    assert.ok(word.main.includes(space), change);
+    assert.equal(word.main.includes(copy), keep);
+    assert.equal(word.context.document.changeTrackingMode, "TrackMineOnly");
   }
 });
 
@@ -1938,7 +2005,7 @@ test("words between the copy and its note mark stop the move and survive cleanup
   assert.deepEqual(citedFields(word), [field]);
 });
 
-test("cleanup removes new notes only while they contain just our copies", async () => {
+test("cleanup keeps an edited copy and its note, but removes the other untouched copy", async () => {
   const word = await cited();
   const originals = citedFields(word);
   let changed;
@@ -1946,13 +2013,36 @@ test("cleanup removes new notes only while they contain just our copies", async 
     const note = word.main.find((item) => item.notes);
     if (!note || changed) return;
     changed = note;
-    note.notes[0].result.insertText("Wrong", "Replace");
+    note.notes[0].result.insertText("By hand", "Replace");
     note.notes.push(new TextRange(note.notes, "See map 4."));
   };
-  await assert.rejects(restyle(word, NOTES.style), { word: "actionHalfway" });
-  assert.deepEqual(citedFields(word), originals);
+  await assert.rejects(restyle(word, NOTES.style), { word: "actionCopiesLeft" });
+  assert.ok(originals.every((field) => word.main.includes(field)));
   assert.deepEqual(word.main.filter((item) => item.notes), [changed]);
-  assert.equal(changed.notes[0].text, "See map 4.");
+  assert.equal(changed.notes[0].result.text, "By hand");
+  assert.equal(changed.notes[1].text, "See map 4.");
+});
+
+test("cleanup removes only the untouched field if someone adds to its note or reference", async () => {
+  for (const change of ["sentence", "reference", "revision", "deleted mark"]) {
+    const word = await cited();
+    const originals = citedFields(word);
+    let changed;
+    word.context.sync = async () => {
+      const note = word.main.find((item) => item.notes);
+      if (!note || changed) return;
+      changed = note;
+      if (change === "sentence") note.notes.push(new TextRange(note.notes, "See map 4."));
+      if (change === "reference") note.reference.text += "Gale";
+      if (change === "revision") note.notes.revised = true;
+      else if (change === "deleted mark") note.deleted = true;
+      else throw new Error("Verification failed");
+    };
+    await assert.rejects(restyle(word, NOTES.style), { word: "actionHalfway" });
+    assert.deepEqual(citedFields(word), originals);
+    assert.ok(word.main.includes(changed), change);
+    if (change === "sentence") assert.equal(changed.notes[0].text, "See map 4.");
+  }
 });
 
 test("cleanup warns if a copy cannot be identified or removed", async () => {
@@ -1963,7 +2053,7 @@ test("cleanup warns if a copy cannot be identified or removed", async () => {
       if (!copy) return;
       if (risk === "changed code") copy.code = " ADDIN OTHER ";
       else {
-        copy.result.insertText("Wrong", "Replace");
+        note.body.inlinePictures.items.push({});
         copy.delete = () => { throw new Error("Word busy"); };
       }
     };
