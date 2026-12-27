@@ -49,6 +49,7 @@ for (const [style, notes] of [["apa", false], ["chicago-notes-bibliography", tru
     t.after(() => rm(folder, { recursive: true, force: true }));
     const config = join(folder, "ibis-config");
     await mkdir(config);
+    await writeFile(join(config, ".ibis-test-profile"), "", { flag: "wx" });
     const bib = join(folder, "invented.bib");
     const draft = join(folder, "invented draft.txt");
     const document = join(folder, "invented draft.odt");

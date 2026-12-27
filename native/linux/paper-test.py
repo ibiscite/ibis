@@ -50,6 +50,7 @@ class Desk:
     def __init__(self, build, out, source, style):
         self.build, self.out, self.source = build, out, source
         self.home = Path(tempfile.mkdtemp(prefix="ibis-paper-"))
+        (self.home / ".ibis-test-profile").touch(exist_ok=False)
         (self.home / "run").mkdir(mode=0o700)
         self.settings = self.home / "com.ibiscite.ibis.nightly"
         self.settings.mkdir()

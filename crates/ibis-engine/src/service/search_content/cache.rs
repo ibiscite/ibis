@@ -264,6 +264,7 @@ mod tests {
     fn processes_share_the_bound_and_purge_invalidates_old_writers() {
         let dir = tempfile::tempdir().unwrap();
         if std::env::var_os("IBIS_CACHE_CHILD").is_none() {
+            crate::test_support::mark_test_profile(dir.path()).unwrap();
             let start = |child: &str| {
                 let test = concat!(
                     "service::search_content::cache::tests::",

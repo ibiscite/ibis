@@ -22,6 +22,8 @@ plist="$installed/Contents/Info.plist"
 test "$(plutil -extract CFBundleIdentifier raw -o - "$plist")" = "$IDENTIFIER"
 test "$(plutil -extract CFBundleExecutable raw -o - "$plist")" = IbisNative
 export IBIS_CONFIG_DIR="$scratch/profile"
+mkdir "$IBIS_CONFIG_DIR"
+touch "$IBIS_CONFIG_DIR/.ibis-test-profile"
 test "$("$installed/Contents/MacOS/ibis" --version)" = "ibis $IBIS_VERSION"
 "$installed/Contents/MacOS/ibis" search garcia --file fixtures/bibtex/fidelity.bib
 "$installed/Contents/MacOS/ibis" cite accents2021 --file fixtures/bibtex/fidelity.bib --style apa
