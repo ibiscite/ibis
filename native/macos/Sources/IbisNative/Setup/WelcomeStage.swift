@@ -12,6 +12,7 @@ enum WelcomeLayout {
     static let barInset: CGFloat = 7
     static let buttonInset: CGFloat = 18
     static let dockInset: CGFloat = 6
+    static let dockItemHeight: CGFloat = 58
     static let dockItemRadius: CGFloat = 20
     static let dockRadius = dockItemRadius + dockInset
     static let titleTop: CGFloat = 34
@@ -22,7 +23,7 @@ enum WelcomeLayout {
 /// The introduction's opening: a shelf of papers, one key, and the same paper landing in the
 /// shape each place needs. Everything is a function of the time, so it can stop and go anywhere.
 struct WelcomeStage: View {
-    static var pages: [OnboardingPlace] { SettingsDeclaration.onboarding.places }
+    private static var pages: [OnboardingPlace] { SettingsDeclaration.onboarding.places }
     private static var words: OnboardingOpening { SettingsDeclaration.onboarding.opening }
     static let press = 5.2
     static let end = 13.8
@@ -31,13 +32,11 @@ struct WelcomeStage: View {
 
     let time: Double
     let shortcut: String
-    let hovered: OnboardingPlaceId?
-    /// The page the dock points at comes to the middle.
-    let focus: OnboardingPlaceId?
+    let focus: OnboardingPlaceId
+    let dockHeight: CGFloat
     let firstSample: Bool
     @State private var sampleLanded = false
     let choose: (OnboardingPlace) -> Void
-    let hover: (OnboardingPlaceId?) -> Void
     /// Where each page holds its citation, from the middle of the page.
     @State private var slots: [OnboardingPlaceId: CGPoint] = [:]
     @Environment(\.colorScheme) private var scheme
@@ -85,7 +84,7 @@ struct WelcomeStage: View {
     /// The page in the middle of the window.
     private var middle: Double {
         let travelled = (1...3).reduce(1.0) { $0 + both(departs($1), departs($1) + 0.62) }
-        let rest = focus.flatMap { id in Self.pages.firstIndex { $0.id == id } }.map(Double.init) ?? 1.5
+        let rest = Self.pages.firstIndex { $0.id == focus }.map(Double.init) ?? travelled
         return travelled + (rest - travelled) * overview
     }
 
@@ -177,42 +176,37 @@ struct WelcomeStage: View {
 
     /// The pages run on under the floating controls.
     private static func pageY(_ size: CGSize) -> CGFloat { 216 + PlacePage.size.height / 2 }
-    /// To choose from, the pages stand whole between the question and the dock.
-    private static func rest(_ size: CGSize) -> CGFloat {
-        max(0, min(0.7, (size.height - 282) / PlacePage.size.height, (size.width - 32) / PlacePage.size.width))
-    }
-    private static func restY(_ size: CGSize) -> CGFloat { (150 + size.height - 108) / 2 }
 
-    /// Where a place's page lies when the person chooses it, for the page that grows out of it.
-    static func frame(of place: OnboardingPlaceId, focus: OnboardingPlaceId?, in size: CGSize) -> CGRect? {
-        guard let index = pages.firstIndex(where: { $0.id == place }) else { return nil }
-        let middle = focus.flatMap { id in pages.firstIndex { $0.id == id } }.map(Double.init) ?? 1.5
-        let away = Double(index) - middle, zoom = rest(size)
-        let page = CGSize(width: PlacePage.size.width * zoom, height: PlacePage.size.height * zoom)
-        return CGRect(x: size.width / 2 + away * (PlacePage.size.width + 44) * zoom - page.width / 2,
-                      y: restY(size) - page.height / 2, width: page.width, height: page.height)
+    /// The desk grows from this frame. In short windows, crop the placeholder
+    /// lines below the sentence so the type stays at reading size.
+    static func sampleFrame(in size: CGSize, dockHeight: CGFloat) -> CGRect {
+        let top: CGFloat = 162
+        let bottom = size.height - WelcomeLayout.barBottom - dockHeight - DesignTokens.gapPage
+        let width = max(0, min(600, size.width - 2 * DesignTokens.gapPage))
+        let height = max(0, min(PlacePage.size.height, bottom - top))
+        return CGRect(x: (size.width - width) / 2, y: (top + bottom - height) / 2, width: width, height: height)
     }
 
     private func strip(_ size: CGSize) -> some View {
         let enters = both(Self.press + 1.85, Self.press + 2.85)
-        let zoom = mix(1, Self.rest(size), overview)
-        let pitch = (PlacePage.size.width + 44) * zoom
+        let sample = Self.sampleFrame(in: size, dockHeight: dockHeight)
+        let page = CGSize(width: mix(PlacePage.size.width, sample.width, overview),
+                          height: mix(PlacePage.size.height, sample.height, overview))
         return ForEach(Array(Self.pages.enumerated()), id: \.offset) { index, place in
-            let away = Double(index) - middle
-            let lifted = overview == 1 && hovered == place.id
-            PlacePage(place: place, landed: landed(index))
-                .onPreferenceChange(CitationSlot.self) { [$slots] in $slots.wrappedValue[place.id] = $0 }
-                .scaleEffect(zoom * (1 - min(1, abs(away)) * 0.06 * (1 - overview)) * (lifted ? 1.06 : 1))
-                .shadow(color: .black.opacity(scheme == .dark ? 0.4 : 0.14), radius: lifted ? 26 : 16, y: lifted ? 14 : 8)
-                .opacity(enters)
-                .position(x: size.width / 2 + away * pitch + (1 - enters) * size.width * 0.7,
-                          y: mix(Self.pageY(size), Self.restY(size), overview))
-                .animation(reduceMotion ? nil : .spring(duration: 0.3), value: lifted)
-                .onHover { hover($0 ? place.id : nil) }
-                .onTapGesture { choose(place) }
-                .allowsHitTesting(overview == 1)
-                // The dock below names the same places.
-                .accessibilityHidden(true)
+            if overview < 1 || place.id == focus {
+                let away = Double(index) - middle
+                PlacePage(place: place, landed: landed(index), page: page, overview: overview)
+                    .onPreferenceChange(CitationSlot.self) { [$slots] in $slots.wrappedValue[place.id] = $0 }
+                    .scaleEffect(1 - min(1, abs(away)) * 0.06 * (1 - overview))
+                    .shadow(color: .black.opacity(scheme == .dark ? 0.4 : 0.14), radius: 16, y: 8)
+                    .opacity(enters * (place.id == focus ? 1 : 1 - overview))
+                    .position(x: sample.midX + away * (page.width + 44) + (1 - enters) * size.width * 0.7,
+                              y: mix(Self.pageY(size), sample.midY, overview))
+                    .onTapGesture { choose(place) }
+                    .allowsHitTesting(overview == 1)
+                    // The dock below names the same places and reads the example.
+                    .accessibilityHidden(true)
+            }
         }
     }
 
@@ -256,10 +250,11 @@ struct WelcomeStage: View {
 
 private struct StageCitation: View {
     let place: OnboardingPlace
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         Text(verbatim: place.citation)
-            .font(place.font)
+            .font(place.font(at: textSize))
             .fixedSize()
     }
 }
@@ -276,12 +271,17 @@ extension OnboardingPlace {
         }
     }
 
-    var font: Font {
-        switch id {
-        case .latex, .markdown: .system(size: 17, design: .monospaced)
-        case .googleDocs, .anywhere: .system(size: 19)
-        case .word, .libreOffice: .system(size: 20, design: .serif)
+    func font(at size: DynamicTypeSize) -> Font {
+        let points: CGFloat = switch id {
+        case .latex, .markdown: 17
+        case .googleDocs, .anywhere: 19
+        case .word, .libreOffice: 20
         }
+        return .system(size: points + (size > .large ? 2 : size < .large ? -2 : 0), design: design)
+    }
+
+    var sample: CitedWords.Line {
+        .init(sentence: CitedWords.first, citation: citation, current: true)
     }
 
     @MainActor @ViewBuilder
@@ -302,6 +302,9 @@ private struct PlacePage: View {
     let place: OnboardingPlace
     /// 0 waits for the citation, 1 holds it.
     let landed: Double
+    let page: CGSize
+    let overview: Double
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.colorScheme) private var scheme
 
     private var night: Bool { place.id == .latex }
@@ -310,9 +313,9 @@ private struct PlacePage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PlaceBar(place: place)
-            words.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            Color.clear.overlay(alignment: .topLeading) { words.fixedSize(horizontal: false, vertical: true) }
         }
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(width: page.width, height: page.height)
         .background(PlaceBar.paper(place, scheme))
         .clipShape(.rect(cornerRadius: WelcomeLayout.thumbnailRadius, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: WelcomeLayout.thumbnailRadius, style: .continuous).strokeBorder(.separator) }
@@ -322,7 +325,7 @@ private struct PlacePage: View {
                     shown.layout.cited.map { CGPoint(x: proxy[shown.origin].x + $0.midX, y: proxy[shown.origin].y + $0.midY) }
                 }.first
                 Color.clear.preference(key: CitationSlot.self, value: slot.map {
-                    CGPoint(x: $0.x - Self.size.width / 2, y: $0.y - Self.size.height / 2)
+                    CGPoint(x: $0.x - page.width / 2, y: $0.y - page.height / 2)
                 } ?? .zero)
             }
         }
@@ -339,14 +342,16 @@ private struct PlacePage: View {
                 .font(.system(size: 11, design: .monospaced)).foregroundStyle(.tertiary).padding(.leading, DesignTokens.gapPage).padding(.top, WelcomeLayout.paperTop)
             }
             VStack(alignment: .leading, spacing: 0) {
-                PlaceHeading(place: place).frame(height: 92, alignment: .topLeading)
-                CitedWords.text([.init(sentence: CitedWords.first, citation: place.citation, current: true)])
+                PlaceHeading(place: place)
+                    .frame(minHeight: 92 - (place.id == .anywhere ? 24 : 44) * overview, alignment: .topLeading)
+                CitedWords.text([place.sample])
                     .textRenderer(LandingInk(strength: place.id == .latex ? 0.38 : 0.16, shown: landed))
-                    .font(place.font)
+                    .font(place.font(at: textSize))
                     .lineSpacing(8)
-                    .frame(width: 392, alignment: .topLeading)
+                    .frame(width: max(0, page.width - 88), alignment: .topLeading)
                     .fixedSize(horizontal: false, vertical: true)
-                StageLines(widths: [0.98, 0.9, 0.96, 0.82, 0.94, 0.5, 0.97, 0.88, 0.92, 0.7]).padding(.top, WelcomeLayout.paperTop)
+                StageLines(widths: [0.98, 0.9, 0.96, 0.82, 0.94, 0.5, 0.97, 0.88, 0.92, 0.7], width: max(0, page.width - 108))
+                    .padding(.top, WelcomeLayout.paperTop)
             }
             .padding(.leading, left)
             .padding(.top, place.id == .anywhere ? 18 : 30)
@@ -522,10 +527,10 @@ struct GrowsFrom: ViewModifier {
                 let frame = proxy.frame(in: .named("stage"))
                 let scale = from.map { $0.width / max(1, frame.width) } ?? 1
                 return content
-                    .scaleEffect(scale, anchor: .topLeading)
-                    .offset(x: from.map { $0.minX - frame.minX } ?? 0, y: from.map { $0.minY - frame.minY } ?? 0)
+                    .scaleEffect(scale, anchor: .top)
+                    .offset(x: from.map { $0.midX - frame.midX } ?? 0, y: from.map { $0.minY - frame.minY } ?? 0)
             }
-            .opacity(visible || source == nil ? 1 : 0)
+            .opacity(visible || source == nil || reduceMotion ? 1 : 0)
             .onAppear {
                 withAnimation(.easeOut(duration: 0.12)) { visible = true }
                 withAnimation(.spring(duration: 0.6, bounce: 0.16)) { arrived = true }

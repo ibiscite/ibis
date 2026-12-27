@@ -316,9 +316,8 @@ private struct WelcomeView: View {
     @FocusState private var choosesStyle: Bool
     @FocusState private var focusedPlace: OnboardingPlaceId?
     @State private var showsMore = false
-    @State private var hovered: OnboardingPlaceId?
-    /// The page in the middle follows keyboard focus. Hover only lifts a page.
-    @State private var focus: OnboardingPlaceId?
+    @State private var lastFocus: OnboardingPlaceId?
+    @State private var dockHeight = WelcomeLayout.dockItemHeight + 2 * WelcomeLayout.dockInset
     @State private var stageSize = MacLayout.welcomeSize
     @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 28
     @Namespace private var glass
@@ -333,6 +332,9 @@ private struct WelcomeView: View {
     private var declaration: Onboarding { SettingsDeclaration.onboarding }
     private func text(_ id: String) -> String { SettingsDeclaration.text(id) }
     private var onPaper: Bool { ![.library, .ready].contains(setup.step) }
+    private var focus: OnboardingPlaceId {
+        focusedPlace ?? lastFocus ?? setup.place?.id ?? declaration.opening.samplePlace
+    }
     private var choosing: Bool { reduceMotion || voiceOver || setup.sceneTime == WelcomeStage.end }
     private func motion(_ duration: Double, bounce: Double = 0.2) -> Animation? {
         reduceMotion ? nil : .spring(duration: duration, bounce: bounce)
@@ -354,10 +356,7 @@ private struct WelcomeView: View {
             .onPreferenceChange(AnchorFrames.self) { setup.reviewAnchors = $0 }
             .onAppear { shortcuts.enableRegistration() }
             .onChange(of: setup.opening) { _, opening in
-                if opening {
-                    focus = setup.place?.id
-                    hovered = nil
-                }
+                if !opening { lastFocus = nil }
             }
             .task(id: [String(setup.dips), setup.place?.id.rawValue ?? ""]) { await formatSheet() }
     }
@@ -374,9 +373,9 @@ private struct WelcomeView: View {
                     let run = min(WelcomeStage.end, context.date.timeIntervalSince(setup.sceneStart))
                     WelcomeStage(time: choosing ? WelcomeStage.end : setup.sceneTime ?? run,
                                  shortcut: shortcuts.active?.label ?? text(declaration.shortcut.label),
-                                 hovered: hovered, focus: focus ?? setup.place?.id ?? declaration.opening.samplePlace,
+                                 focus: focus, dockHeight: dockHeight,
                                  firstSample: setup.firstTime == true && setup.place == nil && !voiceOver,
-                                 choose: choose, hover: { hovered = $0 })
+                                 choose: choose)
                         .onChange(of: run >= WelcomeStage.end) { _, ended in
                             if ended, setup.sceneTime == nil { setup.send(.question) }
                         }
@@ -438,7 +437,7 @@ private struct WelcomeView: View {
                 .overlay { RoundedRectangle(cornerRadius: WelcomeLayout.paperRadius, style: .continuous).strokeBorder(.separator) }
                 .shadow(color: .black.opacity(scheme == .dark ? 0.4 : 0.14), radius: 26, y: 14)
                 .modifier(GrowsFrom(setup.step == .cite && !setup.landed
-                    ? WelcomeStage.frame(of: place.id, focus: focus, in: stageSize) : nil))
+                    ? WelcomeStage.sampleFrame(in: stageSize, dockHeight: dockHeight) : nil))
                 .padding(.top, DesignTokens.gapPage)
                 .padding(.bottom, -Self.runsOn)
             } else {
@@ -480,16 +479,21 @@ private struct WelcomeView: View {
     }
 
     private var dock: some View {
-        HStack(spacing: DesignTokens.gapTight) {
+        let count = CGFloat(declaration.places.count)
+        let space = stageSize.width - 2 * (DesignTokens.gapPage + WelcomeLayout.dockInset) - (count - 1) * DesignTokens.gapTight
+        return HStack(alignment: .top, spacing: DesignTokens.gapTight) {
             ForEach(declaration.places, id: \.id) { place in
-                let marked = (focusedPlace ?? focus) == place.id
+                let marked = focus == place.id
                 Button { choose(place) } label: {
                     VStack(spacing: DesignTokens.gapTight) {
                         place.mark(30).accessibilityHidden(true)
-                        Text(text(place.title)).font(.caption).lineLimit(2).multilineTextAlignment(.center)
+                        Text(text(place.title)).macTextStyle(.callout)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .frame(width: min(104, (stageSize.width - 48) / CGFloat(declaration.places.count)))
-                    .frame(minHeight: 58)
+                    .padding(.top, DesignTokens.gapTight)
+                    .frame(width: max(0, min(112, space / count)))
+                    .frame(minHeight: WelcomeLayout.dockItemHeight, alignment: .top)
                     .background(marked ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: .rect(cornerRadius: WelcomeLayout.dockItemRadius))
                     .overlay {
                         if showBorders || contrast == .increased {
@@ -502,38 +506,29 @@ private struct WelcomeView: View {
                 .buttonStyle(.plain)
                 .focusable()
                 .focused($focusedPlace, equals: place.id)
-                .accessibilityValue(Text(verbatim: place.citation))
-                .onHover { inside in
-                    if inside { hovered = place.id }
-                    else if hovered == place.id { hovered = nil }
-                }
+                .accessibilityValue(Text(verbatim: marked ? place.sample.spoken : place.citation))
             }
         }
         .padding(WelcomeLayout.dockInset)
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: WelcomeLayout.dockRadius))
         .glassEffectID("bar", in: glass)
-        // The arrows go through the pages, and Return opens the one in the middle.
-        .onAppear {
-            hovered = nil
-            focusedPlace = setup.place?.id ?? declaration.opening.samplePlace
-        }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { dockHeight = $0 }
+        // The example, highlight and Return always follow the same keyboard choice.
+        .onAppear { focusedPlace = setup.place?.id ?? declaration.opening.samplePlace }
         .onMoveCommand { direction in
             guard direction == .left || direction == .right else { return }
             let places = declaration.places.map(\.id)
-            let at = places.firstIndex(of: focusedPlace ?? focus ?? places[0]) ?? 0
+            let at = places.firstIndex(of: focus) ?? 0
             let forward = (direction == .right) == (self.direction == .leftToRight)
-            hovered = nil
             focusedPlace = places[min(places.count - 1, max(0, at + (forward ? 1 : -1)))]
         }
         .onKeyPress(.return) {
-            guard let place = declaration.places.first(where: { $0.id == (focusedPlace ?? focus) }) else { return .ignored }
+            guard let place = declaration.places.first(where: { $0.id == focus }) else { return .ignored }
             choose(place)
             return .handled
         }
         .onChange(of: focusedPlace) { _, place in
-            guard let place else { return }
-            hovered = nil
-            withAnimation(motion(0.4)) { focus = place }
+            if let place { lastFocus = place }
         }
     }
 

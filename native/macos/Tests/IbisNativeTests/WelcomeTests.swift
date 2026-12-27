@@ -105,7 +105,7 @@ final class WelcomeTests: XCTestCase {
     }
 
     @MainActor
-    func testOpeningResumesAndPagesFitAboveTheDock() throws {
+    func testOpeningResumesAndSampleFitsAboveTheDock() throws {
         let fixture = try Fixture()
         let setup = WelcomeSetup(engine: fixture.client())
         setup.sceneTime = 5
@@ -113,11 +113,14 @@ final class WelcomeTests: XCTestCase {
         setup.pause()
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(setup.sceneTime), 5)
         for size in [MacLayout.welcomeSize, CGSize(width: 760, height: 540)] {
-            for place in WelcomeStage.pages {
-                let page = try XCTUnwrap(WelcomeStage.frame(of: place.id, focus: place.id, in: size))
+            // A translated title can add a line to the dock.
+            for height in [CGFloat(70), 92] {
+                let page = WelcomeStage.sampleFrame(in: size, dockHeight: height)
                 XCTAssertTrue(CGRect(origin: .zero, size: size).contains(page))
+                XCTAssertEqual(page.midX, size.width / 2)
+                XCTAssertGreaterThanOrEqual(page.width, 480)
                 XCTAssertGreaterThan(page.minY, 150)
-                XCTAssertLessThan(page.maxY, size.height - 100)
+                XCTAssertLessThan(page.maxY, size.height - WelcomeLayout.barBottom - height)
             }
         }
     }
