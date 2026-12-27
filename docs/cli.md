@@ -358,6 +358,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `fields` | — |
 | `placement` | — |
 | `clues` | — |
+| `typed-citations` | — |
 | `styles` | `styles` |
 | `outputs` | — |
 
@@ -1142,6 +1143,31 @@ exact origin printed by the test deployment. It listens only on
 `http://127.0.0.1:37478`. The app answers pairing notices on standard input.
 Closing the pipe ends the server. The connection stays until it is
 disconnected in the sidebar or in Settings.
+
+### Finding citations that are only text
+
+Run `ibis call typed-citations --stdin` or use RPC with a document's
+paragraphs, its reference list included. Pass Word's `prefs` to compare entries
+in the document's style and language. Without preferences, `style` defaults to APA.
+
+```json
+{"paragraphs":["Marshes move (Rivera, 2021, p. 4).","Rivera, A. (2021). Marsh maps. Journal of Invented Places."]}
+```
+
+The reply's `citations` follow the document's order. Each has `paragraph`
+(counted from 0), `text`, `cite` (the part a citation takes the place of, only
+the brackets in `Rivera (2021)`), `nth` (how many times the paragraph has
+`cite` before it) and `references`. Each year has its own reference, even when
+several share the same authors. Each reference has `candidates` like a clue's,
+and `prefix`, `locator` and `suppress_author` where the text gives them.
+When the works must differ, the citation's `distinct` array suggests a candidate
+index for each reference, counted from zero. A null entry leaves the choice open.
+
+Only the document's own reference list can settle a match, including a letter
+after the year. Ibis checks the names and initials in order, or the whole
+title for an anonymous work. A reference that needs review has a `doubt` of
+`unread`, `several`, `no-list`, `not-listed`, `spelling`, `letter`, `page-or-year`,
+`differs`, `ambiguous`, `quoted` or `not-in-library`.
 
 ### Resolving typed citation clues
 

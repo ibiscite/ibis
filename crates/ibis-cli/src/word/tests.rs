@@ -466,6 +466,27 @@ fn a_change_stream_requires_the_pane_origin_framing_and_own_session() {
 }
 
 #[test]
+fn the_pane_reads_a_book_larger_than_a_stdio_frame() {
+    let engine = Engine::new().unwrap().without_file_watches();
+    let libraries = Libraries::local(&engine);
+    let mut paragraphs = vec!["The shore moves a little every winter. ".repeat(40); 700];
+    paragraphs.push("Harbours grow (Fen, 2021).".into());
+    let body = json!({"method":"typed-citations","params":{"paragraphs":paragraphs}}).to_string();
+    assert!(body.len() > protocol::MAX_REQUEST_BYTES);
+    let request = format!(
+        "POST /rpc HTTP/1.1\r\nHost: localhost:{PORT}\r\nOrigin: https://localhost:{PORT}\r\n\
+        Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let (_, reply) = response(&mut request.as_bytes(), PORT, &libraries, &mut None)
+        .map_err(|error| error.kind)
+        .unwrap()
+        .unwrap();
+    let reply: Value = serde_json::from_slice(&reply).unwrap();
+    assert_eq!(reply["data"]["citations"][0]["paragraph"], 700);
+}
+
+#[test]
 fn rpc_and_subscriptions_require_the_pane_origin_and_current_server() {
     let engine = Engine::new().unwrap().without_file_watches();
     let libraries = Libraries::local(&engine);

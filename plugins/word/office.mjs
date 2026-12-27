@@ -6,7 +6,7 @@
 //
 // A field is `b<n>` (the nth field of the main text), `n<note>.<n>` (in a
 // footnote) or `e<note>.<n>` (in an endnote), counted from 1 as Word counts.
-import { checkUnchanged, editText, isBibliography, joinPrefs, PLACEHOLDER, PREF, prefPieces, WordActionError } from "./client.mjs";
+import { changedWords, checkUnchanged, editText, isBibliography, joinPrefs, PLACEHOLDER, PREF, prefPieces, scanStale, typedEdits, WordActionError } from "./client.mjs";
 
 // Word for Windows gives a new Addin field no result, so text written into it
 // lands after the field. A field from Open XML keeps an empty result to fill.
@@ -296,7 +296,7 @@ async function locateClues(context, writing = false) {
   });
   if (writing) reloadFields(found.fields);
   await context.sync();
-  const clues = probes.filter(({ fields }) => fields.every((place) => precedes(place) || follows(place)))
+  const clues = probes.filter(outsideFields)
     .map(({ range, story, index, query, fields, notes, otherBefore }) => ({
       range, query, text: range.text, story,
       key: [
@@ -307,12 +307,162 @@ async function locateClues(context, writing = false) {
       ],
       footnotes: notes.filter((place, at) => precedes(place) && found.notes[at].kind === "n").length,
     })).sort(order);
-  // Word objects and document text stay in this adapter.
-  const content = JSON.stringify([stories.map(({ body }) => body.text), snapshot(found),
-    clues.map(({ key, text }) => [key, text])]);
+  return { found, clues, revision: await revisionOf(stories.map(({ body }) => body.text), found, clues) };
+}
+
+const outsideFields = ({ fields }) => fields.every((place) => precedes(place) || follows(place));
+
+// Word objects and document text stay in this adapter.
+async function revisionOf(texts, found, clues, places) {
+  const content = JSON.stringify([texts, snapshot(found), places, clues.map((clue) => clue && [clue.key, clue.text])]);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(content));
-  const revision = Array.from(new Uint8Array(digest)).join(".");
-  return { found, clues, revision };
+  return Array.from(new Uint8Array(digest)).join(".");
+}
+
+// Word's search reads `^` as the start of a code.
+const literal = (text) => text.replaceAll("^", "^^");
+
+const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const PLACEHOLDERS = { tab: "\t", noBreakHyphen: "\u001e", softHyphen: "\u001f", br: "\v" };
+
+function textRuns(xml) {
+  const body = xml.match(/<w:body\b[^>]*>([\s\S]*)<\/w:body>/)?.[1] ?? "";
+  return [...body.matchAll(/<w:r(?:\s[^>]*)?>([\s\S]*?)<\/w:r>/g)].flatMap(([, run]) => {
+    const look = run.match(/<w:rPr\b[^>]*>([\s\S]*?)<\/w:rPr>/)?.[1] ?? "";
+    const text = [...run.replace(/<w:rPr\b[^>]*>[\s\S]*?<\/w:rPr>/, "")
+      .matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>|<w:(tab|noBreakHyphen|softHyphen|br)\b[^>]*>/g)]
+      .map(([, words, mark]) => (mark ? PLACEHOLDERS[mark] : words.replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi,
+        (whole, decimal, hex, name) => (name ? ENTITIES[name] ?? whole : String.fromCodePoint(decimal ? Number(decimal) : parseInt(hex, 16))))))
+      .join("");
+    return text ? [{ text, look }] : [];
+  });
+}
+
+// Direct formatting is lost even when every run has it. Deleted text
+// may occupy no visible characters, so a revision makes offsets unsafe.
+function localFormatting(xml, text) {
+  if (/<w:(?:ins|del|delText|moveFrom|moveTo|rPrChange|pPrChange)\b/.test(xml)) return "revised";
+  const paragraph = xml.match(/<w:pPr\b[^>]*>([\s\S]*?)<\/w:pPr>/)?.[1];
+  if (paragraph && /<w:rPr\b[^>]*>[\s\S]*?<w:(?:b|i|bCs|iCs)\b/.test(paragraph)) return [{ start: 0, end: text.length }];
+  const runs = textRuns(xml);
+  if (runs.map((run) => run.text).join("") !== text) return null;
+  let end = 0;
+  return runs.flatMap(({ text, look }) => {
+    const start = end;
+    end += text.length;
+    const direct = look.replace(/<w:(?:lang|noProof)\b[^>]*\/>/g, "").trim();
+    if (!direct) return [];
+    const italic = /^<w:i(?:\s+w:val="(?:true|1|on)")?\s*\/>(?:\s*<w:iCs\s*\/>)?$/.test(direct);
+    return [{ start, end, italic }];
+  });
+}
+
+/**
+ * Where the main text has each citation that is only text, as the engine's
+ * `typed-citations` names them from `paragraphs`. Null for one within a field,
+ * which is live already, and for one `lost`: Word doesn't find it as often as
+ * the text has it, so it can't be told from another.
+ */
+async function locateTyped(context, ask, edits, original) {
+  const preview = !edits && original;
+  const found = await locate(context);
+  const paragraphs = found.body.paragraphs;
+  paragraphs.load("items/text");
+  await context.sync();
+  const texts = paragraphs.items.map(({ text }) => text);
+  const citations = await ask(texts, found.prefs);
+  const controls = !preview && found.body.getContentControls();
+  if (controls) controls.load("items/cannotEdit,items/cannotDelete");
+  const hits = citations.map(({ paragraph, cite }) => {
+    if (!paragraphs.items[paragraph]) throw new WordActionError("actionTypedChanged");
+    const hits = paragraphs.items[paragraph].search(literal(cite), { matchCase: true });
+    hits.load("items/text");
+    return hits;
+  });
+  await context.sync();
+  const local = found.all.filter(({ story }) => story === found.body);
+  const looks = new Map();
+  const locks = controls ? controls.items.filter((c) => c.cannotEdit || c.cannotDelete).map((c) => c.getRange()) : [];
+  const probes = citations.map(({ paragraph, cite, nth }, at) => {
+    // Word takes a straight quote for a curly one.
+    const same = hits[at].items.filter((range) => range.text === cite);
+    if (same.length !== texts[paragraph].split(cite).length - 1) return null;
+    const range = same[nth];
+    if (!range) return null;
+    if (!preview && !looks.has(paragraph)) looks.set(paragraph, paragraphs.items[paragraph].getOoxml());
+    return {
+      bookmarks: !preview && range.getBookmarks(true, true),
+      comments: !preview && range.getComments().load("items"),
+      changes: !preview && globalThis.Office?.context?.requirements?.isSetSupported("WordApi", "1.6")
+        && range.getTrackedChanges().load("items"),
+      locks: locks.map((lock) => lock.compareLocationWith(range)),
+      range, fields: local.map(({ result }) => result.compareLocationWith(range)),
+      notes: found.notes.map(({ reference }) => reference.compareLocationWith(range)),
+    };
+  });
+  if (edits) {
+    // Search and formatting took separate batches. A range can move or
+    // acquire new text while the earlier paragraph snapshot stays cached.
+    const editable = loadEditable(context);
+    context.document.load("changeTrackingMode");
+    paragraphs.load("items/text");
+    for (const probe of probes) probe?.range.load("text");
+    // Disambiguation can rewrite even a live citation the search missed.
+    // Read only results we would replace, in the last batch before writing.
+    const rewritten = new Set(edits.filter((edit) => !edit.code_only).map(({ id }) => id));
+    const live = found.fields.filter(({ id }) => rewritten.has(id))
+      .map(({ result }) => ({ result, clean: protection(result), xml: result.getOoxml() }));
+    await checkFields(context, found.fields, snapshot(found), "actionTypedChanged");
+    if (!editable()) throw notEditable(context.document.activeWindow);
+    if (paragraphs.items.length !== texts.length || paragraphs.items.some(({ text }, i) => text !== texts[i])
+      || live.some(({ result, clean, xml }) => !clean() || !xml.value || localFormatting(xml.value, result.text)?.length !== 0)
+      || probes.some((probe, i) => probe && probe.range.text !== citations[i].cite)) {
+      throw new WordActionError("actionTypedChanged");
+    }
+    found.tracking = context.document.changeTrackingMode;
+  } else await context.sync();
+  for (const [paragraph, xml] of looks) looks.set(paragraph, localFormatting(xml.value, texts[paragraph]));
+  const story = { body: found.body, number: 0 };
+  const places = probes.map((probe, index) => {
+    if (!probe) return "lost";
+    if (!outsideFields(probe)) return "live";
+    if (preview) return preview[index];
+    if (probe.locks.some((p) => !precedes(p) && !follows(p) && p.value !== "Unrelated")) return "locked";
+    if (probe.bookmarks.value.length || probe.comments.items.length) return "annotated";
+    if (probe.changes && probe.changes.items.length) return "revised";
+    const { paragraph, cite, nth } = citations[index];
+    const spans = looks.get(paragraph);
+    if (!spans) return "lost";
+    if (spans === "revised") return spans;
+    let from = 0;
+    for (let i = 0; i <= nth; i++) from = texts[paragraph].indexOf(cite, i ? from + cite.length : 0);
+    const direct = spans.filter(({ start, end }) => start < from + cite.length && end > from);
+    if (!direct.length) return "text";
+    // Only a whole anonymous title can carry its own italics into the field.
+    // The rendered runs are checked again at preview and write.
+    const refs = citations[index].references;
+    const choices = refs?.length === 1 && refs[0].candidates;
+    const record = choices?.length === 1 && choices[0].record;
+    const title = record && !(record.author ?? record.editor)?.length && record.title;
+    if (title && cite.startsWith("(") && cite[title.length + 1] === ","
+      && cite.slice(1, title.length + 1).toLowerCase() === title.toLowerCase()
+      && direct[0].start === from + 1 && direct.at(-1).end === from + title.length + 1
+      && direct.every(({ italic, start }, i) => italic && (!i || direct[i - 1].end === start))) return "italic";
+    return "formatted";
+  });
+  // Newly protected ranges are excluded separately. Keep checking every
+  // position and the rest of the document against the original scan.
+  const compared = places.map((place, i) => original && protectedPlace(place) ? original[i] : place);
+  const clues = probes.map((probe, index) => {
+    if (!["text", "italic"].includes(compared[index])) return null;
+    const { range, fields, notes } = probe;
+    return {
+      range, text: citations[index].cite, story,
+      key: [notes.filter(precedes).length, 0, 2 * fields.filter(precedes).length, index],
+      footnotes: notes.filter((place, at) => precedes(place) && found.notes[at].kind === "n").length,
+    };
+  });
+  return { found, clues, citations, places, revision: await revisionOf(texts, found, clues, compared) };
 }
 
 // Word gives inserted text the look of the text it replaces or follows, so a
@@ -435,6 +585,12 @@ function writeEdits(context, found, answer, byId, newById, decided, track) {
   // Word's Undo does not bring the preferences back, so each citation says what it is written in.
   if (answer.prefs !== found.prefs) writePrefs(found, answer.prefs);
 }
+
+// Placeholders, or the typed citations a scan found, where they are now.
+const protectedPlace = (place) => ["annotated", "revised", "locked"].includes(place);
+const relocate = (context, { citations, places }, edits) => citations
+  ? locateTyped(context, async () => citations, edits, places)
+  : locateClues(context, Boolean(edits));
 
 function plan(found, clues, selected, notes) {
   const replacements = selected.map(({ index }) => {
@@ -1007,23 +1163,50 @@ export function document(context, placement) {
       const { clues, revision } = await locateClues(context);
       return { clues: clues.map(({ query, text }) => ({ query, text })), revision };
     },
+    /** The citations that are only text, by the engine's `lookup` of the paragraphs. */
+    async typed(lookup) {
+      const { citations, places, revision } = await locateTyped(context, lookup);
+      return { citations, places, revision };
+    },
+    /** What the style would write for `selected`, with nothing written. */
+    async tryClues(scan, selected, notes, format) {
+      const current = await relocate(context, scan);
+      if (current.revision !== scan.revision) throw scanStale(scan);
+      return format(plan(current.found, current.clues, selected, notes));
+    },
     async replaceClues(scan, selected, notes, format) {
-      const current = await locateClues(context);
+      const current = await relocate(context, scan);
       const check = ({ revision }) => {
-        if (revision !== scan.revision) throw new WordActionError("actionCluesChanged");
+        if (revision !== scan.revision) throw scanStale(scan);
       };
       check(current);
       const ordered = plan(current.found, current.clues, selected, notes);
       const answer = await format(ordered);
+      // The library may have changed since the preview. Check the very
+      // edits we will write before queuing any changes in Word.
+      if (scan.citations) {
+        const changes = changedWords(selected, typedEdits(selected, answer, scan), scan.count ?? 0);
+        if (changes) return changes;
+      }
       const fonts = await ownFonts(context, selected.map(({ index }) => current.clues[index].range));
-      const now = await locateClues(context, true);
+      const now = await relocate(context, scan, answer.edits);
       check(now);
+      if (scan.citations) {
+        const skipped = selected.filter(({ index }) => protectedPlace(now.places[index]));
+        if (skipped.length) return { skipped: skipped.map(({ index }) => index) };
+      }
       const ready = plan(now.found, now.clues, selected, notes);
       if (!ready.replacements.every(({ id }) => answer.edits.some((edit) => edit.id === id && edit.expect === PLACEHOLDER))) {
         throw new WordActionError("actionCluesNotFormatted");
       }
       ready.replacements.forEach((replacement, at) => Object.assign(replacement, { font: fonts[at] }));
-      return writeAll(context, now.found, snapshot(now.found), answer, ready.replacements);
+      let started = false;
+      try {
+        return await writeAll(context, now.found, snapshot(now.found), answer, ready.replacements, () => { started = true; });
+      } catch (error) {
+        if (error?.word === "actionTracking" || !scan.citations || !started) throw error;
+        return { partial: true };
+      }
     },
     async placeholder(insert, target, original, beginWrite) {
       const { id, made } = await placeholder(context, placement, insert, target, original, beginWrite);

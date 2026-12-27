@@ -61,12 +61,29 @@ pub struct ClueCandidate {
     pub title: Option<String>,
     pub authors: Vec<String>,
     pub year: Option<String>,
+    /// Venue, DOI and the picker's library name when choosing between works.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 impl ClueCandidate {
-    pub(super) fn of(record: &Record) -> Self {
-        let summary = RecordSummary::citable(&CitableFields::for_shared_file(record.csl.to_map()));
+    pub(super) fn of(record: &Record, alternative: Option<&Engine>) -> Self {
+        let fields = CitableFields::for_shared_file(record.csl.to_map());
+        let summary = RecordSummary::citable(&fields);
+        let detail = alternative.map(|engine| {
+            let library = engine.picker_library_name(&record.id.library);
+            [
+                summary.container.as_deref(),
+                fields.doi().map(|doi| doi.identifier()),
+                library.as_deref(),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ")
+        });
         Self {
+            detail,
             item: record.id.clone(),
             key: record.citation_key().ok().flatten().map(str::to_owned),
             title: summary.title,
@@ -156,7 +173,7 @@ pub(super) fn match_reference(state: &State, text: &str, cancel: &Cancellation) 
             let LibraryObject::Record(record) = &hit.item.object else {
                 return None;
             };
-            Some(ClueCandidate::of(record))
+            Some(ClueCandidate::of(record, None))
         })
         .collect();
     Ok(ClueReference {

@@ -22,13 +22,15 @@ before(async () => {
   folder = await mkdtemp(join(tmpdir(), "ibis-word-pane-"));
   await writeFile(join(folder, "refs.bib"), `@book{vale2024, author = {Vale, Avery}, title = {Lanterns of the North}, year = {2024}, publisher = {Imaginary Press}}
 @article{fen2023, author = {Fen, Rowan}, title = {Clouds over invented hills}, journal = {Journal of Made-up Weather}, year = {2023}, volume = {4}, pages = {1--9}}
+@article{moss2020x, author = {Moss, Tern}, title = {Invented mirrors}, journal = {Journal of Invented Places}, year = {2020}}
+@article{moss2020y, author = {Moss, Tern}, title = {Invented lanterns}, journal = {Journal of Invented Places}, year = {2020}}
 `);
   execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes",
     "-keyout", join(folder, "localhost-key.pem"), "-out", join(folder, "localhost.pem"), "-days", "2",
     "-subj", "/CN=Ibis Word localhost", "-addext", "subjectAltName=DNS:localhost"], { stdio: "ignore" });
   // The picker opens the app's own library, in a profile of its own.
   const config = join(folder, "profile");
-  const profile = join(config, "com.ibiscite.ibis.nightly");
+  const profile = join(config, process.platform === "darwin" ? "com.ibiscite.ibis.native" : "com.ibiscite.ibis.nightly");
   await mkdir(profile, { recursive: true });
   await writeFile(join(config, ".ibis-test-profile"), "", { flag: "wx" });
   await writeFile(join(profile, "settings.json"), JSON.stringify({ schema_version: 2, library: { bibtex: join(folder, "refs.bib") } }));
@@ -45,7 +47,7 @@ before(async () => {
     deepEqual(a, b) { if (JSON.stringify(a) !== JSON.stringify(b)) throw Error("not equal"); },
     match(a, b) { if (!b.test(a)) throw Error("no match"); },
   });
-  ${source.slice(source.indexOf("class Result {"), source.indexOf("function confirm(found"))}
+  ${source.slice(source.indexOf("function runXml("), source.indexOf("function confirm(found"))}
   const word = window.word = new Word();
   window.Field = Field;
   window.Word = { run: (work) => work(word.context) };
@@ -258,6 +260,60 @@ test("a restyle says when the new style prints no pages", { skip }, async () => 
   await cite(page, "vale lanterns p. 7");
   await restyle(page, "nature");
   assert.match(await status(page), /^warning: The document now uses .*doesn’t print the pages/);
+});
+
+test("a placeholder without a match can't be ticked", { skip }, async () => {
+  const page = await pane();
+  await page.evaluate(() => ["[cite: Vale lanterns]", "[cite: nothing like this]"].forEach((text) => word.type(text)));
+  await page.locator("#tab-clues").click();
+  await page.locator("#find").click();
+  await idle(page);
+  const boxes = page.locator("#clue-results fluent-checkbox");
+  await boxes.nth(1).click({ force: true });
+  assert.deepEqual(await boxes.evaluateAll((all) => all.map((box) => [box.disabled, box.checked])), [[false, true], [true, false]]);
+});
+
+test("citations that are only text come back in one list: the sure ones with one press, the others after a look", { skip }, async () => {
+  const page = await pane();
+  await page.setViewportSize({ width: 320, height: 720 });
+  const body = ["Clouds (Fen, 2023, p. 4) and lamps (Vale, 2024).", "Glass (Moss, 2020b) and reeds (Harrow, 2018)."];
+  await page.evaluate((texts) => texts.forEach((text) => word.paragraph(text)), [...body, "References",
+    "Fen, R. (2023). Clouds over invented hills. Journal of Made-up Weather, 4, 1–9.",
+    "Harrow, J. (2018). A paper nobody has. Journal of Invented Places.",
+    "Moss, T. (2020a). Invented lanterns. Journal of Invented Places.",
+    "Moss, T. (2020b). Invented mirrors. Journal of Invented Places.",
+    "Vale, A. (2024). Lanterns of the North. Imaginary Press."]);
+  const paragraphs = () => page.evaluate(() => word.context.document.body.paragraphs.items.slice(0, 2).map(({ text }) => text.replaceAll("\u00a0", " ")));
+  const rows = () => page.locator("#clue-results > li").allInnerTexts();
+  const ticks = () => page.locator("#clue-results fluent-checkbox").evaluateAll((boxes) => boxes.map((box) => box.disabled ? "off" : box.checked));
+  await page.locator("#tab-clues").click();
+  await page.locator("#find-typed").click();
+  await idle(page);
+  assert.deepEqual(await ticks(), [true, true, false, "off"]);
+  assert.equal(await page.locator("#cite-all").innerText(), "Repair 2");
+  const shown = (await rows()).join("\n");
+  assert.match(shown, /Settled by this document’s reference list[^]*Please look[^]*Moss, 2020b[^]*Invented mirrors[^]*Your text will say .?\(Moss, 2020\)[^]*Harrow, 2018[^]*Not in your library/);
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, "typed.png") });
+
+  await page.locator("#cite-all").click();
+  await idle(page);
+  assert.equal(await status(page), "info: 2 citations work again. The old reference list is still plain text.");
+  assert.deepEqual(await paragraphs(), body);
+  assert.equal(await page.evaluate(() => word.main.filter((item) => item instanceof Field).length), 2);
+
+  // Alone, the last one needs no letter, and the row says so before anything is written.
+  assert.deepEqual(await ticks(), [false, "off"]);
+  await page.locator("#clue-results fluent-checkbox").first().click();
+  await page.waitForFunction(() => !document.querySelector("#cite-all").disabled);
+  await page.locator("#cite-all").click();
+  await idle(page);
+  assert.match(await status(page), /Nothing changed yet: 1 citation would read differently/);
+  assert.match((await rows()).join("\n"), /Your text will say .?\(Moss, 2020\)/);
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, "typed-says.png") });
+  assert.deepEqual(await paragraphs(), body);
+  await page.locator("#cite-all").click();
+  await idle(page);
+  assert.deepEqual(await paragraphs(), [body[0], "Glass (Moss, 2020) and reeds (Harrow, 2018)."]);
 });
 
 test("a citation in the text gets another reference, words around one, and loses one", { skip }, async () => {

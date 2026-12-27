@@ -17,6 +17,13 @@ export function served(command, options) {
         if (rest.length < end) return;
         const answer = JSON.parse(rest.subarray(head + 4, end));
         rest = rest.subarray(end);
+        // A frame rejected before parsing has no request id. None of the
+        // pending calls can safely claim that reply.
+        if (!waiting.has(answer.id)) {
+          for (const { reject } of waiting.values()) reject(new WordActionError("actionEngineInvalidReply"));
+          waiting.clear();
+          continue;
+        }
         const { resolve, reject } = waiting.get(answer.id);
         waiting.delete(answer.id);
         if (answer.error) reject(new WordActionError("actionEngineFailed", { reason: answer.error.data?.code ?? "unknown" }));
