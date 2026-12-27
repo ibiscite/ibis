@@ -91,6 +91,10 @@ def wait(lock):
     return min(4, free // (3 * GIB))
 
 
+def target_dir(cwd):
+    return (cwd / os.environ.get("CARGO_TARGET_DIR", os.environ.get("CARGO_BUILD_TARGET_DIR", "target"))).resolve()
+
+
 @contextmanager
 def keep_target(cwd=Path(".")):
     """Sweep must spare the binaries until the last test has finished."""
@@ -98,7 +102,7 @@ def keep_target(cwd=Path(".")):
         yield
         return
     QUEUE.mkdir(parents=True, exist_ok=True)
-    target = (cwd / os.environ.get("CARGO_TARGET_DIR", "target")).resolve()
+    target = target_dir(cwd)
     with tempfile.NamedTemporaryFile("w", dir=QUEUE, prefix="target-", encoding="utf-8", newline="\n") as note:
         if "IBIS_HOST_TARGET" in os.environ:
             # The container runs as root. The host's sweep reads the note.
@@ -154,8 +158,11 @@ def nextest_selection(command, cwd):
     if command[:3] != ["cargo", "nextest", "run"] or "--locked" not in command:
         return None
     # Another checkout can replace a shared target's executables between phases.
-    target = (cwd / os.environ.get("CARGO_TARGET_DIR", "target")).resolve()
-    if target != (cwd / "target").resolve():
+    target = target_dir(cwd)
+    if target != cwd.resolve() / "target" or (cwd / "target").is_symlink():
+        return None
+    # Custom target triples and separate build directories need nextest's own discovery.
+    if "CARGO_BUILD_TARGET" in os.environ or "CARGO_BUILD_BUILD_DIR" in os.environ:
         return None
     build, run = [], []
     args = iter(command[3:])
@@ -186,7 +193,8 @@ def run_nextest(selection, finish, **options):
         binaries = ["--binaries-metadata", str(Path(folder) / "binaries.json")]
         with turn() as env:
             for command, path in (
-                (["cargo", "metadata", "--locked", "--format-version", "1", "--all-features"], metadata[1]),
+                (["cargo", "metadata", "--locked", "--format-version", "1", "--all-features",
+                  "--filter-platform", "host-tuple"], metadata[1]),
                 (["cargo", "nextest", "list", "--list-type", "binaries-only", "--message-format", "json",
                   *metadata, *build], binaries[1]),
             ):

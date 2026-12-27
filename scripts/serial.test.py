@@ -27,7 +27,7 @@ class Builds(unittest.TestCase):
         env = mock.patch.dict(os.environ, HOME=str(self.home), CARGO_TARGET_DIR=str(self.target))
         env.start()
         self.addCleanup(env.stop)
-        for name in ("CI", "IBIS_BUILD_TURN", "CARGO_BUILD_JOBS"):
+        for name in ("CI", "IBIS_BUILD_TURN", "CARGO_BUILD_JOBS", "CARGO_BUILD_TARGET", "CARGO_BUILD_BUILD_DIR"):
             os.environ.pop(name, None)
         queue = mock.patch.multiple(build_turn, QUEUE=self.home / ".cache/ibis-build",
                                     available=lambda: 8 * build_turn.GIB)
@@ -156,6 +156,7 @@ with build_turn.keep_target(), build_turn.turn():
             self.assertEqual(build_turn.run(args, finish), 13)
             self.assertEqual(len(calls), 3)
             self.assertEqual(calls[0][:2], ["cargo", "metadata"])
+            self.assertEqual(calls[0][-2:], ["--filter-platform", "host-tuple"])
             self.assertEqual(calls[1][:3], ["cargo", "nextest", "list"])
             self.assertIn("ibis", calls[1])
             self.assertNotIn("--test-threads", calls[1])
@@ -188,6 +189,21 @@ with build_turn.keep_target(), build_turn.turn():
         with mock.patch.dict(os.environ, CARGO_TARGET_DIR=str(Path.cwd() / "target")):
             for custom in (["--no-run"], ["--profile", "quick"], ["--", "--skip", "slow"], ["-E"]):
                 self.assertIsNone(build_turn.nextest_selection(args + custom, Path.cwd()))
+
+    def test_custom_targets_and_linked_build_folders_are_not_private(self):
+        command = ["cargo", "nextest", "run", "--locked"]
+        with mock.patch.dict(os.environ, CARGO_BUILD_TARGET_DIR=str(self.target)):
+            del os.environ["CARGO_TARGET_DIR"]
+            self.assertIsNone(build_turn.nextest_selection(command, self.home))
+            with build_turn.keep_target(self.home):
+                self.assertTrue(self.needed(self.target))
+        with mock.patch.dict(os.environ, CARGO_TARGET_DIR=str(self.home / "target")):
+            for name in ("CARGO_BUILD_TARGET", "CARGO_BUILD_BUILD_DIR"):
+                with mock.patch.dict(os.environ, {name: "custom"}):
+                    self.assertIsNone(build_turn.nextest_selection(command, self.home))
+            if os.name != "nt":
+                (self.home / "target").symlink_to(self.target, target_is_directory=True)
+                self.assertIsNone(build_turn.nextest_selection(command, self.home))
 
     def test_only_local_compilation_takes_the_turn(self):
         fixes, steps, _ = verify.plan(["Cargo.lock", "scripts/gen.mjs"], "linux", quick=True)
