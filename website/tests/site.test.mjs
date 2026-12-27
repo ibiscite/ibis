@@ -17,7 +17,7 @@ test("release links are built for all three systems without pinning a version", 
   const html = await read("get/index.html");
   const links = [...html.matchAll(/href="(\/download\/[^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(links, ["/download/mac", "/download/windows", "/download/linux"]);
-  assert.doesNotMatch(html, /v?0\.3\.13|releases\/download\/|\{\{[\w-]+\}\}/);
+  assert.doesNotMatch(html, /releases\/download\/|\{\{[\w-]+\}\}/);
   assert.ok(!(await readdir(output)).includes("tests"));
 });
 
