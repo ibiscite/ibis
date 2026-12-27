@@ -2273,7 +2273,8 @@ public sealed partial record HomeBatch(
 public sealed partial record HomeBrowseRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language,
     [property: JsonPropertyName("query"), JsonRequired] HomeLibraryQuery Query,
-    [property: JsonPropertyName("select_all")] bool? SelectAll = null);
+    [property: JsonPropertyName("select_all")] bool? SelectAll = null,
+    [property: JsonPropertyName("selection")] ItemRef[]? Selection = null);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "action", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(HomeChangeOffered), "offered")]
@@ -2452,7 +2453,8 @@ public sealed partial record HomeJobState(
 [JsonDerivedType(typeof(HomeLibraryChangeSaveIntake), "save-intake")]
 public abstract partial record HomeLibraryChange;
 public sealed partial record HomeLibraryChangeSave(
-    [property: JsonPropertyName("draft"), JsonRequired] RecordDraft Draft) : HomeLibraryChange;
+    [property: JsonPropertyName("draft"), JsonRequired] RecordDraft Draft,
+    [property: JsonPropertyName("library")] string? Library = null) : HomeLibraryChange;
 public sealed partial record HomeLibraryChangeUndo(
     [property: JsonPropertyName("change"), JsonRequired] string Change) : HomeLibraryChange;
 public sealed partial record HomeLibraryChangeAttachPdf(
@@ -2481,7 +2483,8 @@ public sealed partial record HomeLibraryChangeReadIntake(
     [property: JsonPropertyName("text"), JsonRequired] string Text) : HomeLibraryChange;
 public sealed partial record HomeLibraryChangeLookUpIntake(
     [property: JsonPropertyName("picks"), JsonRequired] ulong[] Picks,
-    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision) : HomeLibraryChange;
+    [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
+    [property: JsonPropertyName("titles"), JsonRequired] string[] Titles) : HomeLibraryChange;
 public sealed partial record HomeLibraryChangeReviewTitles(
     [property: JsonPropertyName("picks"), JsonRequired] ulong[] Picks,
     [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
@@ -2514,7 +2517,7 @@ public sealed partial record HomeLibraryOverview(
     [property: JsonPropertyName("kind"), JsonRequired] string Kind,
     [property: JsonPropertyName("name"), JsonRequired] string Name,
     [property: JsonPropertyName("rows_changed"), JsonRequired] bool RowsChanged,
-    [property: JsonPropertyName("bibliography")] string? Bibliography = null,
+    [property: JsonPropertyName("destination")] string? Destination = null,
     [property: JsonPropertyName("path")] string? Path = null,
     [property: JsonPropertyName("problem")] string? Problem = null,
     [property: JsonPropertyName("read_again_ms")] ulong? ReadAgainMs = null,
@@ -2551,6 +2554,7 @@ public sealed partial record HomeLibraryQuery(
     [property: JsonPropertyName("query"), JsonRequired] string Query,
     [property: JsonPropertyName("list")] HomeLibraryListId? List = null,
     [property: JsonPropertyName("pdf")] HomeLibraryPdf? Pdf = null,
+    [property: JsonPropertyName("revision")] ulong? Revision = null,
     [property: JsonPropertyName("selected")] ItemRef? Selected = null,
     [property: JsonPropertyName("sort")] HomeLibrarySort? Sort = null,
     [property: JsonPropertyName("source")] string? Source = null,
@@ -2568,9 +2572,9 @@ public sealed partial record HomeLibraryRow(
     [property: JsonPropertyName("has_pdf"), JsonRequired] bool HasPdf,
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
     [property: JsonPropertyName("key"), JsonRequired] string Key,
-    [property: JsonPropertyName("sources"), JsonRequired] string[] Sources,
+    [property: JsonPropertyName("metadata"), JsonRequired] string Metadata,
+    [property: JsonPropertyName("show_key"), JsonRequired] bool ShowKey,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
-    [property: JsonPropertyName("venue"), JsonRequired] string Venue,
     [property: JsonPropertyName("year"), JsonRequired] string Year,
     [property: JsonPropertyName("edit")] HomeAction? Edit = null,
     [property: JsonPropertyName("to_review")] HomeLibraryReview? ToReview = null);
@@ -2628,9 +2632,12 @@ public sealed partial record HomeLibraryView(
     [property: JsonPropertyName("knows_pdfs"), JsonRequired] bool KnowsPdfs,
     [property: JsonPropertyName("lists"), JsonRequired] HomeLibraryList[] Lists,
     [property: JsonPropertyName("matches"), JsonRequired] string Matches,
+    [property: JsonPropertyName("positions"), JsonRequired] ulong[] Positions,
     [property: JsonPropertyName("query"), JsonRequired] HomeLibraryQuery Query,
     [property: JsonPropertyName("rows"), JsonRequired] HomeLibraryRow[] Rows,
+    [property: JsonPropertyName("scope"), JsonRequired] string Scope,
     [property: JsonPropertyName("selection"), JsonRequired] ItemRef[] Selection,
+    [property: JsonPropertyName("selection_label"), JsonRequired] string SelectionLabel,
     [property: JsonPropertyName("sort"), JsonRequired] HomeLibrarySort Sort,
     [property: JsonPropertyName("sorts"), JsonRequired] HomeLibrarySortRow[] Sorts,
     [property: JsonPropertyName("sources"), JsonRequired] HomeLibrarySource[] Sources,
@@ -2638,39 +2645,30 @@ public sealed partial record HomeLibraryView(
     [property: JsonPropertyName("words"), JsonRequired] HomeLibraryWords Words,
     [property: JsonPropertyName("years"), JsonRequired] string[] Years,
     [property: JsonPropertyName("keep_all")] AiAdditionDecision? KeepAll = null,
+    [property: JsonPropertyName("limit")] string? Limit = null,
     [property: JsonPropertyName("note")] string? Note = null,
     [property: JsonPropertyName("selected")] HomeLibraryRow? Selected = null,
     [property: JsonPropertyName("undo")] HomeLibraryUndo? Undo = null);
 
 public sealed partial record HomeLibraryWords(
-    [property: JsonPropertyName("add"), JsonRequired] string Add,
     [property: JsonPropertyName("add_menu"), JsonRequired] string AddMenu,
     [property: JsonPropertyName("all"), JsonRequired] string All,
     [property: JsonPropertyName("attach_pdf"), JsonRequired] string AttachPdf,
-    [property: JsonPropertyName("author"), JsonRequired] string Author,
     [property: JsonPropertyName("back"), JsonRequired] string Back,
-    [property: JsonPropertyName("cancel"), JsonRequired] string Cancel,
     [property: JsonPropertyName("check_results"), JsonRequired] string CheckResults,
     [property: JsonPropertyName("cite"), JsonRequired] string Cite,
     [property: JsonPropertyName("clear_filters"), JsonRequired] string ClearFilters,
     [property: JsonPropertyName("details"), JsonRequired] string Details,
-    [property: JsonPropertyName("documents"), JsonRequired] string Documents,
-    [property: JsonPropertyName("empty"), JsonRequired] string Empty,
-    [property: JsonPropertyName("export"), JsonRequired] string Export,
     [property: JsonPropertyName("files"), JsonRequired] string Files,
     [property: JsonPropertyName("filter"), JsonRequired] string Filter,
     [property: JsonPropertyName("import_files"), JsonRequired] string ImportFiles,
-    [property: JsonPropertyName("open"), JsonRequired] string Open,
     [property: JsonPropertyName("pdf"), JsonRequired] string Pdf,
-    [property: JsonPropertyName("refresh"), JsonRequired] string Refresh,
     [property: JsonPropertyName("search"), JsonRequired] string Search,
     [property: JsonPropertyName("select_all"), JsonRequired] string SelectAll,
-    [property: JsonPropertyName("share"), JsonRequired] string Share,
     [property: JsonPropertyName("show"), JsonRequired] string Show,
     [property: JsonPropertyName("sort"), JsonRequired] string Sort,
     [property: JsonPropertyName("source"), JsonRequired] string Source,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
-    [property: JsonPropertyName("venue"), JsonRequired] string Venue,
     [property: JsonPropertyName("with_pdf"), JsonRequired] string WithPdf,
     [property: JsonPropertyName("without_pdf"), JsonRequired] string WithoutPdf,
     [property: JsonPropertyName("year"), JsonRequired] string Year);
@@ -2860,8 +2858,9 @@ public sealed partial record HomeResultIntake(
 public sealed partial record HomeResultRecordProblems(
     [property: JsonPropertyName("form"), JsonRequired] RecordForm Form) : HomeResult;
 public sealed partial record HomeResultLibraryChanged(
+    [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items,
     [property: JsonPropertyName("message"), JsonRequired] string Message,
-    [property: JsonPropertyName("item")] ItemRef? Item = null,
+    [property: JsonPropertyName("problem"), JsonRequired] bool Problem,
     [property: JsonPropertyName("undo")] HomeLibraryUndo? Undo = null) : HomeResult;
 
 public sealed partial record HomeReview(
@@ -3184,7 +3183,8 @@ public sealed partial record HomeWorkCopyCitation(
     [property: JsonPropertyName("app")] string? App = null) : HomeWork;
 public sealed partial record HomeWorkReviewBibliography(
     [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items,
-    [property: JsonPropertyName("style")] string? Style = null) : HomeWork;
+    [property: JsonPropertyName("style")] string? Style = null,
+    [property: JsonPropertyName("view")] HomeLibraryQuery? View = null) : HomeWork;
 public sealed partial record HomeWorkOpenReference(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : HomeWork;
 public sealed partial record HomeWorkExportReferences(
@@ -3192,7 +3192,8 @@ public sealed partial record HomeWorkExportReferences(
     [property: JsonPropertyName("format"), JsonRequired] HomeExportFormat Format,
     [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items,
     [property: JsonPropertyName("replace"), JsonRequired] bool Replace,
-    [property: JsonPropertyName("style")] string? Style = null) : HomeWork;
+    [property: JsonPropertyName("style")] string? Style = null,
+    [property: JsonPropertyName("view")] HomeLibraryQuery? View = null) : HomeWork;
 public sealed partial record HomeWorkPrepareShare(
     [property: JsonPropertyName("choice"), JsonRequired] HomeShareChoice Choice,
     [property: JsonPropertyName("source"), JsonRequired] HomePackSource Source) : HomeWork;
@@ -3215,17 +3216,25 @@ public sealed partial record HomeWorkUndoRename(
     [property: JsonPropertyName("token"), JsonRequired] string Token) : HomeWork;
 
 public sealed partial record IntakeReview(
+    [property: JsonPropertyName("incoming"), JsonRequired] string Incoming,
+    [property: JsonPropertyName("limit"), JsonRequired] ulong Limit,
+    [property: JsonPropertyName("limit_message"), JsonRequired] string LimitMessage,
     [property: JsonPropertyName("revision"), JsonRequired] ulong Revision,
     [property: JsonPropertyName("rows"), JsonRequired] IntakeRow[] Rows,
     [property: JsonPropertyName("save"), JsonRequired] string Save,
+    [property: JsonPropertyName("save_count"), JsonRequired] string SaveCount,
     [property: JsonPropertyName("look_up")] string? LookUp = null,
     [property: JsonPropertyName("message")] string? Message = null);
 
 public sealed partial record IntakeRow(
+    [property: JsonPropertyName("comparison"), JsonRequired] RecordProperty[] Comparison,
     [property: JsonPropertyName("details"), JsonRequired] RecordProperty[] Details,
+    [property: JsonPropertyName("draft"), JsonRequired] string Draft,
+    [property: JsonPropertyName("heading"), JsonRequired] string Heading,
     [property: JsonPropertyName("reason"), JsonRequired] string Reason,
     [property: JsonPropertyName("state"), JsonRequired] IntakeState State,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("weight"), JsonRequired] ulong Weight,
     [property: JsonPropertyName("existing")] ItemRef? Existing = null,
     [property: JsonPropertyName("title_prompt")] string? TitlePrompt = null);
 
@@ -5812,7 +5821,9 @@ public sealed partial record PreviewWireActRequest(
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
     [property: JsonPropertyName("page")] ulong? Page = null,
     [property: JsonPropertyName("pages")] PreviewWirePageField? Pages = null,
+    [property: JsonPropertyName("preview")] bool? Preview = null,
     [property: JsonPropertyName("print_pages")] ulong[]? PrintPages = null,
+    [property: JsonPropertyName("revision")] string? Revision = null,
     [property: JsonPropertyName("selection")] ulong? Selection = null);
 
 [JsonConverter(typeof(PreviewWireActionConverter))]
@@ -6005,6 +6016,7 @@ public sealed partial record PreviewWireHits(
     [property: JsonPropertyName("done"), JsonRequired] bool Done,
     [property: JsonPropertyName("hits"), JsonRequired] PreviewWireHit[] Hits,
     [property: JsonPropertyName("searched_pages"), JsonRequired] ulong SearchedPages,
+    [property: JsonPropertyName("incomplete")] string? Incomplete = null,
     [property: JsonPropertyName("notice")] string? Notice = null);
 
 public sealed partial record PreviewWireJobRequest(
@@ -6132,6 +6144,7 @@ public sealed partial record PreviewWireReleaseRequest(
 [JsonDerivedType(typeof(PreviewWireReplyText), "text")]
 [JsonDerivedType(typeof(PreviewWireReplyHighlights), "highlights")]
 [JsonDerivedType(typeof(PreviewWireReplySelection), "selection")]
+[JsonDerivedType(typeof(PreviewWireReplyCitation), "citation")]
 [JsonDerivedType(typeof(PreviewWireReplyEffect), "effect")]
 [JsonDerivedType(typeof(PreviewWireReplyKeys), "keys")]
 [JsonDerivedType(typeof(PreviewWireReplyWords), "words")]
@@ -6153,6 +6166,7 @@ public abstract partial record PreviewWireReply
         Func<PreviewWireReplyText, T> onText,
         Func<PreviewWireReplyHighlights, T> onHighlights,
         Func<PreviewWireReplySelection, T> onSelection,
+        Func<PreviewWireReplyCitation, T> onCitation,
         Func<PreviewWireReplyEffect, T> onEffect,
         Func<PreviewWireReplyKeys, T> onKeys,
         Func<PreviewWireReplyWords, T> onWords) => this switch
@@ -6172,6 +6186,7 @@ public abstract partial record PreviewWireReply
         PreviewWireReplyText value => onText(value),
         PreviewWireReplyHighlights value => onHighlights(value),
         PreviewWireReplySelection value => onSelection(value),
+        PreviewWireReplyCitation value => onCitation(value),
         PreviewWireReplyEffect value => onEffect(value),
         PreviewWireReplyKeys value => onKeys(value),
         PreviewWireReplyWords value => onWords(value),
@@ -6217,6 +6232,10 @@ public sealed partial record PreviewWireReplyHighlights(
     [property: JsonPropertyName("value"), JsonRequired] PreviewWireHighlights Value) : PreviewWireReply;
 public sealed partial record PreviewWireReplySelection(
     [property: JsonPropertyName("value"), JsonRequired] PreviewWireSelection Value) : PreviewWireReply;
+public sealed partial record PreviewWireReplyCitation(
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("revision"), JsonRequired] string Revision,
+    [property: JsonPropertyName("text"), JsonRequired] string Text) : PreviewWireReply;
 public sealed partial record PreviewWireReplyEffect(
     [property: JsonPropertyName("relabeled"), JsonRequired] PreviewWirePageReply[] Relabeled,
     [property: JsonPropertyName("value"), JsonRequired] PreviewWireEffect Value,

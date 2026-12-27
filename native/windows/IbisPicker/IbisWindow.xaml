@@ -62,8 +62,9 @@
                     <AppBarButton x:Name="DocumentShare" Icon="Share" IsEnabled="False" Click="DocumentShareClicked" />
                 </CommandBar>
             </StackPanel>
-            <!-- A closed bar still counts as a child, so each one leaves the page to take no space. -->
-            <StackPanel Grid.Row="1" Spacing="{StaticResource GapRelated}">
+            <StackPanel x:Name="Notices" Grid.Row="2" Canvas.ZIndex="1" VerticalAlignment="Bottom"
+                        SizeChanged="NoticesChanged" Spacing="{StaticResource GapRelated}">
+                <InfoBar x:Name="LibraryStatus" Visibility="{x:Bind LibraryStatus.IsOpen, Mode=OneWay}" Severity="Success" AutomationProperties.LiveSetting="Polite" />
                 <InfoBar x:Name="SaveReceipt" Visibility="{x:Bind SaveReceipt.IsOpen, Mode=OneWay}" Severity="Success" AutomationProperties.LiveSetting="Polite" />
                 <InfoBar x:Name="ShareReceipt" Visibility="{x:Bind ShareReceipt.IsOpen, Mode=OneWay}" Severity="Success" AutomationProperties.LiveSetting="Polite" />
                 <InfoBar x:Name="ChangeReceipt" Visibility="{x:Bind ChangeReceipt.IsOpen, Mode=OneWay}" Severity="Success" AutomationProperties.LiveSetting="Polite">
@@ -90,22 +91,31 @@
             </StackPanel>
             <Grid x:Name="LibraryHeader" Visibility="Collapsed" ColumnSpacing="{StaticResource GapGroup}">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" MaxWidth="230" />
                     <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel>
-                    <TextBlock x:Name="LibraryTitle" Style="{ThemeResource TitleTextBlockStyle}"
+                    <TextBlock x:Name="LibraryTitle" TextTrimming="CharacterEllipsis" Style="{ThemeResource TitleTextBlockStyle}"
                                AutomationProperties.HeadingLevel="Level1" />
-                    <TextBlock x:Name="LibrarySummary" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    <TextBlock x:Name="LibrarySummary" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                AutomationProperties.LiveSetting="Polite" />
                 </StackPanel>
+                    <AutoSuggestBox Grid.Column="1" x:Name="LibrarySearch" MaxWidth="300" MinWidth="110" HorizontalAlignment="Stretch" QueryIcon="Find" VerticalAlignment="Center"
+                                    TextChanged="LibrarySearchChanged">
+                        <AutoSuggestBox.TextBoxStyle>
+                            <Style TargetType="TextBox">
+                                <Setter Property="IsSpellCheckEnabled" Value="False" />
+                            </Style>
+                        </AutoSuggestBox.TextBoxStyle>
+                    </AutoSuggestBox>
                 <!-- The same commands all the time: what does not apply is disabled, so nothing moves. -->
-                <CommandBar x:Name="LibraryCommands" Grid.Column="1" DefaultLabelPosition="Right" VerticalAlignment="Top"
+                <CommandBar x:Name="LibraryCommands" Grid.Column="2" DefaultLabelPosition="Collapsed" VerticalAlignment="Top"
                             IsDynamicOverflowEnabled="True" Background="Transparent">
+                    <AppBarButton x:Name="LibraryFilter" Icon="Filter" />
                     <AppBarButton x:Name="LibraryAdd" Icon="Add" />
                     <AppBarButton x:Name="LibraryCite" Icon="Copy" DynamicOverflowOrder="3" Click="LibraryCiteClicked" />
                     <AppBarButton x:Name="LibraryShare" Icon="Share" DynamicOverflowOrder="4" IsEnabled="False" Click="LibraryShareClicked" />
-                    <AppBarButton x:Name="LibraryOpen" Icon="OpenFile" DynamicOverflowOrder="1" Click="LibraryOpenClicked" />
                     <AppBarToggleButton x:Name="LibraryDetails" DynamicOverflowOrder="2" Click="LibraryDetailsClicked">
                         <!-- Open details show themselves; the button only stays pressed. -->
                         <AppBarToggleButton.Resources>
@@ -155,7 +165,7 @@
                     </StackPanel>
                 </ListView.Header>
                 <ListView.Footer>
-                    <StackPanel Spacing="{StaticResource GapRelated}">
+                    <StackPanel x:Name="ReportFooter" Spacing="{StaticResource GapRelated}">
                         <StackPanel x:Name="Citations" Spacing="{StaticResource GapRelated}" />
                         <StackPanel x:Name="DocumentBibliography" Spacing="{StaticResource GapRelated}" Visibility="Collapsed" />
                     </StackPanel>
@@ -188,56 +198,7 @@
             </ListView>
             <Grid x:Name="LibraryBrowser" Grid.Row="2" Visibility="Collapsed" RowSpacing="{StaticResource GapRelated}"
                   SizeChanged="LibrarySizeChanged">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                </Grid.RowDefinitions>
-                <Grid x:Name="LibraryTools" ColumnSpacing="{StaticResource GapGroup}" RowSpacing="{StaticResource GapRelated}">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-                    <AutoSuggestBox x:Name="LibrarySearch" QueryIcon="Find" VerticalAlignment="Center"
-                                    TextChanged="LibrarySearchChanged">
-                        <AutoSuggestBox.TextBoxStyle>
-                            <Style TargetType="TextBox">
-                                <Setter Property="IsSpellCheckEnabled" Value="False" />
-                            </Style>
-                        </AutoSuggestBox.TextBoxStyle>
-                    </AutoSuggestBox>
-                    <local:PickerFooter x:Name="LibraryChoices" Grid.Column="1">
-                        <TextBlock x:Name="LibraryShowLabel" VerticalAlignment="Center"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <ComboBox x:Name="LibraryShow" MaxWidth="240" SelectionChanged="LibraryShowChanged">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate x:DataType="local:LibraryListChoice">
-                                    <TextBlock Text="{x:Bind Title}" TextTrimming="CharacterEllipsis" />
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
-                        <DropDownButton x:Name="LibraryFilter" />
-                        <DropDownButton x:Name="LibrarySort" />
-                    </local:PickerFooter>
-                </Grid>
-                <StackPanel x:Name="LibraryNotes" Grid.Row="1" Spacing="{StaticResource GapRelated}">
-                    <InfoBar x:Name="LibraryProblem" Visibility="{x:Bind LibraryProblem.IsOpen, Mode=OneWay}" Severity="Warning" IsClosable="False" />
-                    <TextBlock x:Name="LibraryStatus" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
-                    <Grid x:Name="LibraryListNote" ColumnSpacing="{StaticResource GapGroup}" Visibility="Collapsed">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock x:Name="LibraryNote" TextWrapping="Wrap" VerticalAlignment="Center"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <Button x:Name="LibraryKeepAll" Grid.Column="1" Click="KeepAllClicked" />
-                    </Grid>
-                </StackPanel>
-                <Grid x:Name="LibraryBody" Grid.Row="2">
+                <Grid x:Name="LibraryBody">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition x:Name="LibraryPaneColumn" Width="Auto" />
@@ -245,6 +206,7 @@
                     <ListView x:Name="LibraryRows" SelectionMode="Extended" SelectionChanged="LibrarySelectionChanged"
                               ContainerContentChanging="LibraryRowChanging" DoubleTapped="LibraryRowTapped" PreviewKeyDown="LibraryKeyDown"
                               ContextRequested="LibraryMenuRequested">
+                        <ListView.Footer><Border x:Name="ListClearance" /></ListView.Footer>
                         <ListView.ItemContainerStyle>
                             <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
                                 <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -254,8 +216,8 @@
                         <ListView.ItemTemplate>
                             <DataTemplate x:DataType="local:LibraryEntry">
                                 <StackPanel Padding="{StaticResource GapRelatedVerticalInset}" Spacing="{StaticResource GapTight}">
-                                    <TextBlock Text="{x:Bind Row.Title}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
-                                    <TextBlock Text="{x:Bind Metadata}" TextTrimming="CharacterEllipsis"
+                                    <TextBlock Text="{x:Bind Row.Title}" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{x:Bind Metadata}" TextWrapping="Wrap" MaxLines="{x:Bind MetadataLines}" TextTrimming="CharacterEllipsis"
                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                     <StackPanel Visibility="{x:Bind ReviewVisibility}" Spacing="{StaticResource GapRelated}">
                                         <TextBlock Text="{x:Bind ReviewDetail}" TextWrapping="Wrap"

@@ -842,6 +842,16 @@ impl Work {
             self.shown.library(source.as_ref());
         }
         self.verify(&mut work, source.as_ref())?;
+        if let ReviewBibliography {
+            items, view: Some(_), ..
+        }
+        | ExportReferences {
+            items, view: Some(_), ..
+        } = &mut work
+            && items.is_empty()
+        {
+            *items = self.listed()?;
+        }
         match work {
             LibraryChange { change } => self.change_library(change),
             ChooseDocument { path } => Ok(HomeResult::Document {
@@ -878,7 +888,7 @@ impl Work {
                 self.finish(path.clone(), to, style, saved)
             }),
             CopyCitation { items, app } => self.copy(items, app, saved),
-            ReviewBibliography { items, style } => self.bibliography(items, style, saved),
+            ReviewBibliography { items, style, .. } => self.bibliography(items, style, saved),
             OpenReference { item } => self.open_reference(item),
             ExportReferences {
                 items,
@@ -886,6 +896,7 @@ impl Work {
                 destination,
                 style,
                 replace,
+                ..
             } => self.save(destination, replace, source.as_ref(), None, |to| {
                 self.export_references(items, format, to, style, saved)
             }),

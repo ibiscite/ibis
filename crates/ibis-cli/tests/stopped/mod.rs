@@ -288,17 +288,19 @@ fn change(home: &Home, mut command: Command, change: &Value) -> Answer {
     answer.unwrap_or(Answer::Gone)
 }
 
-fn draft(title: &str) -> Value {
-    json!({"action":"save","draft":{"item_type":"book",
+fn draft(title: &str, library: &Value) -> Value {
+    json!({"action":"save","library":library,"draft":{"item_type":"book",
         "people":[{"role":"author","name":{"kind":"person","family":"Vale","given":"Ada"}}],
         "values":[{"id":"title","value":title},{"id":"issued","value":"2026"}]}})
 }
 
 /// The .bib that Ibis has chosen, with one reference in it.
-fn choose(home: &Home) {
+fn choose(home: &Home) -> PrivateEngine {
     std::fs::write(bib(home), BIB).unwrap();
     let chosen = json!({"operation":"choose-file","file":bib(home)});
-    PrivateEngine::start(home).call("settings/change", chosen);
+    let mut window = PrivateEngine::start(home);
+    window.call("settings/change", chosen);
+    window
 }
 
 fn text(home: &Home) -> String {
@@ -313,8 +315,12 @@ fn make(home: &Home, given: &str, command: Command) -> Answer {
 fn a_new_reference_in_the_chosen_file() {
     Save {
         arrange: |home| {
-            choose(home);
-            draft("Invented Beacon").to_string()
+            let mut window = choose(home);
+            let overview = window.call("home/overview", json!({"language":"en-US"}));
+            window.close();
+            let destination = &overview["destination"];
+            assert!(destination.is_string(), "{overview}");
+            draft("Invented Beacon", destination).to_string()
         },
         save: make,
         look: text,
@@ -326,7 +332,7 @@ fn a_new_reference_in_the_chosen_file() {
 fn a_file_imported_into_the_chosen_file() {
     Save {
         arrange: |home| {
-            choose(home);
+            choose(home).close();
             let import = home.0.path().join("import.bib");
             std::fs::write(&import, "@book{beacon,title={Invented Beacon},year={2026}}\n").unwrap();
             json!({"action":"read-intake","paths":[import],"text":""}).to_string()

@@ -2,6 +2,10 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using IbisPicker;
 
+var menuQuery = new HomeLibraryQuery(0, "");
+if (menuQuery.IsCurrent(menuQuery with { }) || !menuQuery.IsCurrent(menuQuery))
+    throw new Exception("A refreshed list invalidates the open Library menu.");
+
 var cold = await CheckActivation();
 if (args is ["--activation"])
     return;
@@ -515,6 +519,14 @@ static async Task CheckReaderSelection()
         if ((await share).Ready || await passage.ForAction() != (true, clear ? (ulong?)null : 8UL))
             throw new Exception("A late selection displaced the current one.");
     }
+    var failed = new TaskCompletionSource<WinPreviewSelection?>();
+    passage.Start(point, end, PreviewWireSelectionMode.Text, () => failed.Task);
+    var stale = passage.ForAction();
+    passage.Clear();
+    failed.SetResult(null);
+    if ((await stale).Ready || await passage.ForAction() != (true, (ulong?)null))
+        throw new Exception("A late failure displaced the cleared selection.");
+
     var pending = new TaskCompletionSource<WinPreviewSelection?>();
     passage.Start(point with { Page = 3 }, end with { Page = 3 }, PreviewWireSelectionMode.Text, () => pending.Task);
     var waiting = passage.ForAction();
@@ -644,6 +656,18 @@ static void CheckReplacementConsent()
         File.AppendAllText(path, "F");
         if (retry?.Confirm(token) != (other, true) || attempts != 2)
             throw new Exception("Lost the replacement approved in the reopened dialog.");
+
+        var generation = 0;
+        var source = generation;
+        var switched = SaveDestination.Choose((previous, overwrite) =>
+        {
+            if (previous is not null) generation++;
+            overwrite(path);
+            return path;
+        });
+        File.AppendAllText(path, "G");
+        if (switched?.Confirm(token, () => source == generation) is not null || generation != 1)
+            throw new Exception("An export followed a library switch in the reopened dialog.");
 
         attempts = 0;
         var vanished = SaveDestination.Choose((previous, overwrite) =>

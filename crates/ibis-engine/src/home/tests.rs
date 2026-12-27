@@ -90,6 +90,7 @@ impl Fixture {
             .browse
             .read(
                 HomeBrowseRequest {
+                    selection: None,
                     query: Default::default(),
                     select_all: None,
                     language: Language::English,
@@ -907,6 +908,7 @@ fn exporting_a_cited_reference_without_a_key_explains_the_refusal_before_writing
     let destination = fixture.path("references.bib");
     let job = fixture.run(HomeWork::ExportReferences {
         replace: false,
+        view: None,
         items: vec![item],
         format: HomeExportFormat::Bibtex,
         style: None,
@@ -1151,7 +1153,8 @@ fn check_library_shows_the_broken_line_before_offering_changes() {
     assert!(report.fixes.is_none(), "a damaged file can't preview fixes");
     assert!(report.findings.iter().any(|f| crate::catalogue::unmarked(&f.text).contains("line 2")
         && matches!(&f.action, Some(HomeAction {target: HomeTarget::OpenDocument {path}, ..}) if path == fixture.library.to_str().unwrap())));
-    assert_eq!(report.message, "No changes to suggest, 2 other findings.");
+    assert_eq!(report.message, "No changes to suggest, 1 other finding.");
+    assert!(report.note.as_deref().unwrap().contains("One entry can’t be read"));
 }
 
 #[test]
@@ -1226,6 +1229,7 @@ fn library_copy_keeps_the_numbered_style() {
         app: None,
     });
     let entry = fixture.run(HomeWork::ReviewBibliography {
+        view: None,
         items,
         style: Some("nature".into()),
     });
@@ -1588,6 +1592,7 @@ fn undo_of_a_corrected_key_outlives_the_window() {
         let library = json!({"language":language, "library_file":fixture.library});
         turn(window, ShellMethod::HomeOverview, library);
         let request = HomeBrowseRequest {
+            selection: None,
             select_all: None,
             language,
             query: HomeLibraryQuery::default(),
@@ -2271,6 +2276,7 @@ fn report_controls_follow_the_scan_and_export_in_citation_order() {
             });
             fixture.report(HomeWork::ExportReferences {
                 replace: false,
+                view: None,
                 items: tools.items.clone(),
                 format: cited.format,
                 destination: selection.clone(),
@@ -2368,8 +2374,9 @@ fn a_change_saved_as_cancel_arrives_is_reported_as_saved() {
     let state = finish(
         1,
         Ok(HomeResult::LibraryChanged {
+            problem: false,
             message: "Undo".into(),
-            item: None,
+            items: vec![],
             undo: None,
         }),
     );
@@ -2425,6 +2432,7 @@ fn jobs_refuse_a_different_work_at_the_same_key() {
         copy,
         HomeWork::ExportReferences {
             replace: false,
+            view: None,
             items: items.clone(),
             destination: destination.clone(),
             style: None,
@@ -2815,6 +2823,33 @@ fn share_withholds_missing_links_and_pdfs_until_this_review_is_accepted() {
 }
 
 #[test]
+fn a_whole_list_export_cannot_cross_a_library_switch() {
+    let mut f = Fixture::new();
+    let first = f.rows().query;
+    f.library = f.library.with_file_name("other.bib");
+    fs::write(&f.library, "@book{other,title={Invented hillside}}").unwrap();
+    let current = f.rows().query;
+    assert_ne!(first.revision, current.revision);
+    let destination = f.path("export.bib");
+    fs::write(&destination, "Earlier export").unwrap();
+    let export = |query| HomeWork::ExportReferences {
+        replace: true,
+        items: vec![],
+        view: Some(query),
+        format: HomeExportFormat::Bibtex,
+        style: None,
+        destination: destination.clone(),
+    };
+    for stale in [first, HomeLibraryQuery::default()] {
+        let job = f.run(export(stale));
+        assert!(job.result.is_none(), "{}", job.status);
+        assert_eq!(fs::read_to_string(&destination).unwrap(), "Earlier export");
+    }
+    f.report(export(current));
+    assert!(fs::read_to_string(&destination).unwrap().contains("Invented hillside"));
+}
+
+#[test]
 fn share_uses_the_whole_filtered_list_in_its_shown_order() {
     let mut f = Fixture::new();
     let mut bib = LIBRARY.to_owned();
@@ -2835,7 +2870,8 @@ fn share_uses_the_whole_filtered_list_in_its_shown_order() {
         .browse
         .read(
             HomeBrowseRequest {
-                query: query.clone(),
+                selection: None,
+                query,
                 language: Language::English,
                 select_all: None,
             },
@@ -2846,6 +2882,16 @@ fn share_uses_the_whole_filtered_list_in_its_shown_order() {
         )
         .unwrap();
     assert!(view.rows.len() < 310);
+    let query = view.query;
+    let list = f.run(HomeWork::ReviewBibliography {
+        items: vec![],
+        style: None,
+        view: Some(query.clone()),
+    });
+    let Some(HomeResult::Bibliography { text, .. }) = list.result else {
+        panic!("{}", list.status)
+    };
+    assert!(text.contains("Tides 309"));
     fs::write(&f.library, format!("{bib}@book{{more,title={{Tides 000a}}}}")).unwrap();
     let share = prepare(
         &mut f,
@@ -2913,11 +2959,9 @@ fn home_refuses_an_unseen_reference_and_never_truncates_a_large_list() {
         .map(|n| format!("@book{{key{n},title={{Invented book {n}}}}}\n"))
         .collect();
     fs::write(&f.library, bib).unwrap();
-    f.rows();
+    let query = f.rows().query;
     let job = f.run(HomeWork::PrepareShare {
-        source: HomePackSource::Shown {
-            query: Default::default(),
-        },
+        source: HomePackSource::Shown { query },
         choice: Default::default(),
     });
     assert!(
@@ -3963,6 +4007,7 @@ fn a_file_is_replaced_only_when_the_person_agreed_and_never_the_one_ibis_reads()
     let out = f.path("out.bib");
     let before = fs::read(&f.library).unwrap();
     let export = |to: String, replace| HomeWork::ExportReferences {
+        view: None,
         items: vec![item.clone()],
         format: HomeExportFormat::Bibtex,
         style: None,

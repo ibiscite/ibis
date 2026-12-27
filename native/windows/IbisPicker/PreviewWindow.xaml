@@ -23,8 +23,15 @@
         <TitleBar x:Name="Chrome" />
         <StackPanel Grid.Row="1" Spacing="{StaticResource GapRelated}" Margin="{StaticResource PickerFormatsInset}">
             <TextBlock x:Name="ReferenceTitle" Style="{ThemeResource SubtitleTextBlockStyle}"
-                       AutomationProperties.HeadingLevel="Level1" TextWrapping="Wrap" />
-            <TextBlock x:Name="ReferenceByline" TextWrapping="Wrap" />
+                       AutomationProperties.HeadingLevel="Level1" TextTrimming="CharacterEllipsis" />
+            <Grid x:Name="ReferenceByline" HorizontalAlignment="Left" ColumnSpacing="{StaticResource GapTight}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="ReferenceAuthors" TextTrimming="CharacterEllipsis" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <TextBlock x:Name="ReferenceYear" Grid.Column="1" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Grid>
             <InfoBar x:Name="Notice" IsClosable="True" />
             <StackPanel x:Name="PageField" Spacing="{StaticResource GapRelated}" Visibility="Collapsed" />
             <CommandBar x:Name="Toolbar" IsDynamicOverflowEnabled="True" DefaultLabelPosition="Right" OverflowButtonVisibility="Auto"
@@ -42,20 +49,30 @@
             <TextBox x:Name="FindField" MinWidth="0" TextChanged="FindChanged" />
             <Button Grid.Column="1" x:Name="PreviousMatch" Click="PreviousMatchClicked"><FontIcon Glyph="&#xE70E;" /></Button>
             <Button Grid.Column="2" x:Name="NextMatch" Click="NextMatchClicked"><FontIcon Glyph="&#xE70D;" /></Button>
-            <TextBlock Grid.Column="3" x:Name="MatchCount" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+            <StackPanel Grid.Column="3" Orientation="Horizontal">
+                <ProgressRing x:Name="FindProgress" IsActive="False" Width="20" Height="20" />
+                <TextBlock x:Name="MatchCount" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+            </StackPanel>
             <Button Grid.Column="4" x:Name="CloseFind" Click="CloseFindClicked"><SymbolIcon Symbol="Cancel" /></Button>
         </Grid>
         <Grid Grid.Row="3">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Grid x:Name="Sidebar" Width="220" Padding="{StaticResource GapRelatedHorizontalInset}" RowSpacing="{StaticResource GapTight}">
+            <Grid Grid.RowSpan="2" x:Name="Sidebar" Width="220" Padding="{StaticResource GapRelatedHorizontalInset}" RowSpacing="{StaticResource GapTight}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <ComboBox x:Name="SidebarMode" HorizontalAlignment="Stretch" SelectionChanged="SidebarModeChanged" />
+                <TextBlock Grid.Row="2" x:Name="Inferred" TextWrapping="Wrap" Margin="{StaticResource PreviewHintInset}"
+                           Style="{ThemeResource CaptionTextBlockStyle}" Visibility="Collapsed" />
+                <ComboBox x:Name="SidebarMode" HorizontalAlignment="Left" SelectionChanged="SidebarModeChanged" />
                 <ListView x:Name="SidebarItems" Grid.Row="1" IsItemClickEnabled="True" ItemClick="SidebarItemClicked"
                           SelectionMode="None" ItemTemplate="{StaticResource PreviewNavigationTemplate}"
                           ContainerContentChanging="SidebarRowChanging" />
@@ -72,6 +89,32 @@
                         PointerReleased="SelectionFinished" PointerCaptureLost="SelectionCancelled"
                         ContextRequested="SelectionContext" />
             </ScrollViewer>
+            <Grid x:Name="Footer" Grid.Row="1" Grid.Column="1" MinHeight="52" Padding="{StaticResource PreviewFooterInset}" ColumnSpacing="{StaticResource GapRelated}"
+                  BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                  Visibility="Collapsed">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="Citation" FontSize="15" VerticalAlignment="Center" IsTextSelectionEnabled="True"
+                           TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
+                <Grid Grid.Column="1" x:Name="SecondaryAction" HorizontalAlignment="Left" VerticalAlignment="Center">
+                    <HyperlinkButton x:Name="Quotation" Opacity="0" IsTabStop="False" IsHitTestVisible="False"
+                                     AutomationProperties.AccessibilityView="Raw" />
+                    <HyperlinkButton x:Name="since" Visibility="Collapsed" MaxWidth="{Binding ActualWidth, ElementName=Quotation}" />
+                </Grid>
+                <StackPanel Grid.Column="2" x:Name="CitationControls" Orientation="Horizontal" Spacing="{StaticResource GapRelated}"
+                            HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <TextBlock x:Name="PageLabel" VerticalAlignment="Center" />
+                    <TextBox x:Name="pages" Width="90" MaxLength="128" VerticalAlignment="Center" />
+                    <Button x:Name="CiteButton" MinHeight="32" Style="{ThemeResource AccentButtonStyle}" />
+                </StackPanel>
+            </Grid>
             <StackPanel Grid.Column="1" x:Name="EmptyState" VerticalAlignment="Center" HorizontalAlignment="Center"
                         Margin="{StaticResource GapPageInset}" Spacing="{StaticResource GapGroup}">
                 <TextBlock x:Name="Problem" TextAlignment="Center" TextWrapping="Wrap"
