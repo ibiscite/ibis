@@ -2947,17 +2947,15 @@ fn the_very_words_a_lookup_sends_show_before_anyone_presses() {
     // The words that name a work, at most six.
     let words = "zebras northern marsh return invented quiet";
     let doi = "10.5555/zzz.never.matched";
+    let registry = "Crossref and DataCite, OpenAlex, doi.org, api.crossref.org, data.crosscite.org, api.datacite.org";
+    let by_title = format!("{registry}, arXiv");
     for (typed, sent, to) in [
         (long.to_owned(), words, "OpenAlex"),
         // A search's own places and tags stay here.
         (format!("{long} #private in:Secret"), words, "OpenAlex"),
-        (doi.to_owned(), doi, "Crossref and DataCite"),
+        (doi.to_owned(), doi, registry),
         // An identifier goes in its plain form, without the address it was copied as.
-        (
-            format!("https://doi.org/{}", doi.to_uppercase()),
-            doi,
-            "Crossref and DataCite",
-        ),
+        (format!("https://doi.org/{}", doi.to_uppercase()), doi, registry),
         (
             "ISBN 978-0-306-40615-7".to_owned(),
             "9780306406157",
@@ -2966,7 +2964,7 @@ fn the_very_words_a_lookup_sends_show_before_anyone_presses() {
         (
             "Vale, M., & Okafor, T. (2020). Zebras of the quiet marsh. Journal of Invented Birds, 4, 1-9.".to_owned(),
             "Zebras of the quiet marsh vale 2020",
-            "Crossref and DataCite, OpenAlex",
+            &by_title,
         ),
     ] {
         let missed = act(&mut picker, &engine, json!({"intent":"type","query":typed}));

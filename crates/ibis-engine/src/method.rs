@@ -599,7 +599,7 @@ rows! {
             facts: [],
         }
         /// Check every DOI and ISBN of a library or .bib file and suggest fixes, without writing them.
-        CheckIdentifiers "check-identifiers": CheckOnlineRequest => Suggestions {
+        CheckIdentifiers "check-identifiers": CheckIdentifiersRequest => Suggestions {
             action: CheckIdentifiers,
             agent: Online,
             deadline: Document,

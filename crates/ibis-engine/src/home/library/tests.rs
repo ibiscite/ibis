@@ -2224,3 +2224,29 @@ fn a_bib_folder_or_another_destination_still_gets_import() {
         ));
     }
 }
+
+#[test]
+fn chosen_short_words_never_turn_into_the_first_work() {
+    let mut page = Page::new("");
+    let server = crate::online::tests::Server::new();
+    page.work.engine.online_test_http = Some(Arc::new(server.http()));
+    page.settings(json!({"online_actions":true,"online_services":["openalex"]}));
+    let first = page.pasted("lanterns");
+    let again = page.review(LookUpIntake {
+        revision: first.revision,
+        picks: vec![0],
+    });
+    assert_eq!(titles(&again), ["lanterns"]);
+}
+
+#[test]
+fn chosen_link_waits_in_its_intake_row() {
+    let mut page = Page::new("");
+    let server = crate::online::tests::Server::new();
+    page.work.engine.online_test_http = Some(Arc::new(server.http()));
+    page.settings(json!({"online_actions":true,"online_services":["crossref"]}));
+    let link = "https://press.example/10.5555/lamp/privatepass?token=quiet#memo";
+    let first = page.pasted(link);
+    assert!(first.rows[0].reason.contains("privatepass?token=quiet"));
+    assert!(!first.rows[0].reason.contains("#memo"));
+}

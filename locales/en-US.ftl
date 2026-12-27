@@ -2310,6 +2310,7 @@ picker-online-cancel-save = Cancel
 picker-online-cite-existing = Cite Existing
 picker-online-held = Already in { $library }
 picker-online-held-unnamed = Already in your library
+picker-online-other-version = Another version is in your library
 picker-online-not-held = Not in your libraries yet
 picker-online-choose = Found online. Choose the one you mean.
 picker-online-saved-bibtex = Reference saved to BibTeX.

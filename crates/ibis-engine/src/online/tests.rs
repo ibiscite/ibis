@@ -16,7 +16,7 @@ struct Request {
     body: Vec<u8>,
 }
 
-struct Server {
+pub(crate) struct Server {
     url: Url,
     requests: Arc<Mutex<Vec<Request>>>,
 }
@@ -24,10 +24,14 @@ struct Server {
 // Exercise ureq's HTTP framing, headers and response readers without TCP,
 // a polling server thread or a race between the last response and shutdown.
 #[derive(Debug, Clone)]
-struct Fixture(Weak<Mutex<Vec<Request>>>);
+struct Fixture {
+    requests: Weak<Mutex<Vec<Request>>>,
+    switch_off: Option<std::path::PathBuf>,
+}
 
 #[derive(Debug)]
 struct Exchange {
+    switch_off: Option<std::path::PathBuf>,
     requests: Arc<Mutex<Vec<Request>>>,
     buffers: LazyBuffers,
     sent: Vec<u8>,
@@ -39,7 +43,8 @@ impl<In: Transport> Connector<In> for Fixture {
         assert!(previous.is_none());
         assert_eq!(details.uri.host(), Some("127.0.0.1"));
         Ok(Some(Exchange {
-            requests: self.0.upgrade().ok_or(ureq::Error::ConnectionFailed)?,
+            switch_off: self.switch_off.clone(),
+            requests: self.requests.upgrade().ok_or(ureq::Error::ConnectionFailed)?,
             buffers: LazyBuffers::new(4 << 20, 8192),
             sent: Vec::new(),
         }))
@@ -63,6 +68,9 @@ impl Transport for Exchange {
         let mut reply = Vec::new();
         let request = serve(&self.sent, &mut reply);
         self.requests.lock().unwrap().push(request);
+        if let Some(path) = self.switch_off.take() {
+            std::fs::write(path, r#"{"online_actions":false}"#).unwrap();
+        }
         self.sent.clear();
         self.buffers.input_append_buf()[..reply.len()].copy_from_slice(&reply);
         self.buffers.input_appended(reply.len());
@@ -75,15 +83,22 @@ impl Transport for Exchange {
 }
 
 impl Server {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             url: Url::parse("http://127.0.0.1:41119/").unwrap(),
             requests: Arc::default(),
         }
     }
 
+    pub(crate) fn http(&self) -> Http {
+        Http::fixture(self.url.clone(), self.connector())
+    }
+
     fn connector(&self) -> Fixture {
-        Fixture(Arc::downgrade(&self.requests))
+        Fixture {
+            requests: Arc::downgrade(&self.requests),
+            switch_off: None,
+        }
     }
 
     fn engine(&self, folder: &std::path::Path, enabled: bool) -> Engine {
@@ -102,7 +117,7 @@ impl Server {
             .without_file_watches()
             .with_documents_in_process()
             .with_online_settings(settings);
-        engine.online_test_http = Some(Arc::new(Http::fixture(self.url.clone(), self.connector())));
+        engine.online_test_http = Some(Arc::new(self.http()));
         engine
     }
 
@@ -262,14 +277,34 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
         "/10.5555/lanterns" => (
             "200 OK",
             "",
-            r#"{"type":"journal-article","title":["The invented lantern trial"],"author":[{"family":"Fen","given":"Rui"}],"issued":{"date-parts":[[2025]]},"container-title":"Invented Signals","DOI":"10.5555/lanterns"}"#,
+            r#"{"type":"journal-article","title":["The invented lantern trial"],"author":[{"family":"Fen","given":"Rui"}],"issued":{"date-parts":[[2025]]},"container-title":"Invented Signals","volume":"3","page":"1-9","DOI":"10.5555/lanterns"}"#,
+        ),
+        "/10.5555/group" => (
+            "200 OK",
+            "",
+            r#"{"type":"journal-article","title":"Invented harbour","author":[{"literal":"Lantern and Beacon Group"}],"issued":{"date-parts":[[2025]]},"DOI":"10.5555/group"}"#,
+        ),
+        "/10.5555/family" => (
+            "200 OK",
+            "",
+            r#"{"type":"journal-article","title":"Invented beacon study","author":[{"family":"Fen"}],"issued":{"date-parts":[[2025]]},"DOI":"10.5555/family"}"#,
         ),
         "/10.5555/beacon" => (
             "200 OK",
             "",
-            r#"{"type":"journal-article","title":["Invented beacon study"],"author":[{"family":"Fen","given":"Rui"}],"issued":{"date-parts":[[2025]]},"container-title":"Invented Signals","DOI":"10.5555/beacon"}"#,
+            r#"{"type":"journal-article","title":["Invented beacon study"],"author":[{"family":"Fen","given":"Rui"}],"issued":{"date-parts":[[2025]]},"container-title":"Invented Signals","volume":"3","page":"1-9","DOI":"10.5555/beacon"}"#,
+        ),
+        "/10.5555/range" => (
+            "200 OK",
+            "",
+            r#"{"type":"journal-article","title":["Invented range"],"author":[{"family":"Fen","given":"Rui"}],"issued":{"date-parts":[[2025]]},"container-title":"Invented Signals","volume":"3","issue":"2","page":"345-358","DOI":"10.5555/range"}"#,
         ),
         "/10.5555/paused" => ("503 Service Unavailable", "", ""),
+        "/api/query" if target.contains("2601.00003") => (
+            "200 OK",
+            "",
+            r#"<feed><entry><id>https://arxiv.org/abs/2601.00003v3</id><title>Invented tides</title><author><name>Bo Vale</name></author></entry></feed>"#,
+        ),
         "/api/query" if target.contains("2601.00005v2") => ("503 Service Unavailable", "", ""),
         "/api/query" if target.contains("2601.00005") => (
             "200 OK",
@@ -320,7 +355,7 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
         "/works" if target.contains("search=Invented+mirrors") => (
             "200 OK",
             "",
-            r#"{"results":[{"id":"https://openalex.org/W1","title":"Invented mirrors"},{"id":"https://openalex.org/W2","title":"Invented mirrors"}]}"#,
+            r#"{"results":[{"id":"https://openalex.org/W1","title":"Invented mirrors","authorships":[{"author":{"display_name":"Rui Fen"}}]},{"id":"https://openalex.org/W2","title":"Invented mirrors","authorships":[{"author":{"display_name":"Rui Fen"}}]}]}"#,
         ),
         "/works" if target.contains("search=") => (
             "200 OK",
@@ -335,11 +370,16 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
             r#"{"message":{"items":[{"type":"book-chapter","title":["Invented first chapter"],"ISBN":["9780000000422"]},{"type":"monograph","title":["Invented Lantern Atlas"],"ISBN":["9780000000422"],"author":[{"family":"Fen"}],"issued":{"date-parts":[[2025]]}}]}}"#,
         ),
         "/lit/ctxp/v1/pubmed/" if target.contains("id=7654321") => ("503 Unavailable", "", ""),
+        "/lit/ctxp/v1/pubmed/" if target.contains("id=4321123") => (
+            "200 OK",
+            "",
+            r#"{"type":"article-journal","title":"Invented lantern use","PMID":"4321123","DOI":"10.5555/lantern-use","issued":{"date-parts":[[2025]]},"author":[{"family":"Vale","given":"Bo"}]}"#,
+        ),
         // Like NCBI: a bare `application/json` is refused, a wildcard is served.
         "/lit/ctxp/v1/pubmed/" if headers.contains("accept: application/json, */*") => (
             "200 OK",
             "",
-            r#"{"type":"article-journal","title":"Invented lantern use","PMID":"1234567"}"#,
+            r#"{"type":"article-journal","title":"Invented lantern use","PMID":"1234567","issued":{"date-parts":[[2025]]},"author":[{"family":"Vale","given":"Bo"}]}"#,
         ),
         "/lit/ctxp/v1/pubmed/" => ("406 Not Acceptable", "", ""),
         "/entrez/eutils/esummary.fcgi" => (
@@ -358,6 +398,16 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
             r#"{"message":{"update-to":[{"type":"retraction","updated":{"DOI":"10.5555/lanterns"}}]}}"#,
         ),
         "/works/10.5555/rate" | "/10.5555/busy" => ("429 Too Many Requests", "", ""),
+        "/works" if target.contains("query.bibliographic=Invented+shore") => (
+            "200 OK",
+            "",
+            r#"{"message":{"items":[{"DOI":"10.5555/beacon","title":["Invented shore"],"issued":{"date-parts":[[2025]]}}]}}"#,
+        ),
+        "/works" if target.contains("query.bibliographic=Invented+marsh") => (
+            "200 OK",
+            "",
+            r#"{"message":{"items":[{"DOI":"10.5555/beacon","title":["Invented marsh"],"issued":{"date-parts":[[2025]]},"author":[{"family":"Moss"}]}]}}"#,
+        ),
         "/works" if target.contains("query.bibliographic=Invented+pause") => {
             ("429 Too Many Requests", "Retry-After: 120\r\n", "")
         }
@@ -372,7 +422,7 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
         "/works" if target.contains("query.bibliographic=Invented+beacon") => (
             "200 OK",
             "",
-            r#"{"message":{"items":[{"DOI":"10.5555/beacon","title":["Invented Beacon Study"],"issued":{"date-parts":[[2025]]}},{"DOI":"10.5555/other","title":["Invented beacon study"],"issued":{"date-parts":[[2019]]}}]}}"#,
+            r#"{"message":{"items":[{"DOI":"10.5555/beacon","title":["Invented Beacon Study"],"author":[{"family":"Fen","given":"Rui"}],"issued":{"date-parts":[[2025]]}},{"DOI":"10.5555/other","title":["Invented beacon study"],"issued":{"date-parts":[[2019]]}}]}}"#,
         ),
         "/works" if target.contains("query.bibliographic=") => ("200 OK", "", r#"{"message":{"items":[]}}"#),
         "/api/handles/10.5555/lanterns" => ("200 OK", "", r#"{"responseCode":1}"#),
@@ -682,6 +732,16 @@ fn a_new_paper_is_saved_and_cited_by_one_return_as_the_card_showed_it() {
 }
 
 /// Text from another app, or Add Reference: what leaves shows first, and one press sends it.
+fn press_lookup(state: &ibis_core::contract::picker::PickerState) -> ibis_core::contract::picker::PickerIntent {
+    let action = state
+        .screen
+        .actions
+        .iter()
+        .find(|action| action.id == ibis_core::contract::picker::PickerActionId::LookupOnline)
+        .unwrap();
+    *action.intent.clone().unwrap()
+}
+
 #[test]
 fn text_from_elsewhere_waits_for_a_picker_press_even_for_identifiers() {
     use ibis_core::contract::picker::*;
@@ -695,15 +755,6 @@ fn text_from_elsewhere_waits_for_a_picker_press_even_for_identifiers() {
     let open = || over_a_file(&path, |_| {}, &engine);
     let asked = || std::mem::take(&mut *server.requests.lock().unwrap());
     let look_up = |text: &str| PickerIntent::LookupText { text: text.into() };
-    let press = |state: &PickerState| {
-        let lookup = state
-            .screen
-            .actions
-            .iter()
-            .find(|action| action.id == PickerActionId::LookupOnline);
-        *lookup.unwrap().intent.clone().unwrap()
-    };
-
     // A paper here matches too: it shows, and the message holds the line and the button.
     let mut session = open();
     let shown = session.act(&engine, look_up("Invented mirrors")).unwrap();
@@ -715,7 +766,7 @@ fn text_from_elsewhere_waits_for_a_picker_press_even_for_identifiers() {
     );
     assert_eq!(notice.command, Some(PickerActionId::LookupOnline));
     assert!(asked().is_empty());
-    let found = session.act(&engine, press(&shown)).unwrap();
+    let found = session.act(&engine, press_lookup(&shown)).unwrap();
     assert_eq!(found.screen.sections[0].rows[0].title, "Invented mirrors");
     assert!(!asked().is_empty());
 
@@ -730,7 +781,7 @@ fn text_from_elsewhere_waits_for_a_picker_press_even_for_identifiers() {
     // Another request from outside cannot press the button.
     let repeated = session.act(&engine, look_up(private)).unwrap();
     assert!(asked().is_empty());
-    session.act(&engine, press(&repeated)).unwrap();
+    session.act(&engine, press_lookup(&repeated)).unwrap();
     let sent = asked();
     assert!(!sent.is_empty() && !format!("{sent:?}").contains("Secret"), "{sent:?}");
 
@@ -746,11 +797,21 @@ fn text_from_elsewhere_waits_for_a_picker_press_even_for_identifiers() {
     let identifier = "10.5555/lanterns";
     session.act(&engine, look_up(identifier)).unwrap();
     assert!(asked().is_empty());
-    let repeated = session.act(&engine, look_up(identifier)).unwrap();
+    session.act(&engine, look_up(identifier)).unwrap();
     assert!(asked().is_empty());
-    session.act(&engine, press(&shown)).unwrap();
+    session.act(&engine, press_lookup(&shown)).unwrap();
     assert!(asked().is_empty(), "a press on the old address cannot send the DOI");
-    let doi = session.act(&engine, press(&repeated)).unwrap();
+    let waiting = session
+        .act(
+            &engine,
+            PickerIntent::Online {
+                command: PickerActionId::LookupOnline,
+                sends: None,
+            },
+        )
+        .unwrap();
+    assert!(asked().is_empty(), "an outside identifier waits for its own disclosure");
+    let doi = session.act(&engine, press_lookup(&waiting)).unwrap();
     assert!(doi.screen.addition.is_some() && !asked().is_empty());
     let entry = session
         .act(&engine, look_up("@book{atlas, title={Invented Atlas}}"))
@@ -920,7 +981,7 @@ fn a_lookup_goes_only_after_its_own_line_was_on_screen() {
     };
     let state = session.act(&engine, add).unwrap();
     assert!(!asked());
-    assert_eq!(state.screen.lookup_sends.as_deref(), Some(text));
+    assert_eq!(state.screen.lookup_sends, crate::online::sent(text));
     let state = session.act(&engine, *lookup(older).intent.unwrap()).unwrap();
     assert!(!asked());
     let now = lookup(state);
@@ -1446,6 +1507,10 @@ fn pasted_formats_share_the_local_lookup_path() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), true);
+    let preprint = "@misc{third,title={The invented beacon trial},eprint={2601.00001v3},archivePrefix={arXiv}}";
+    let result = dispatch(&engine, Method::Lookup, json!({"identifier":preprint}));
+    assert_eq!(result["record"]["number"], "arXiv:2601.00001v3");
+    assert_eq!(result["record"]["DOI"], "10.48550/arxiv.2601.00001");
     for text in [
         "@article{lantern, title={Invented lantern designs}, author={Fen, Rui}, year={2026}, doi={10.5555/lantern}}",
         "TY  - JOUR\nTI  - Invented lantern designs\nAU  - Fen, Rui\nPY  - 2026\nDO  - 10.5555/lantern\nER  -",
@@ -2137,7 +2202,7 @@ fn the_picker_palette_keeps_the_online_input_and_result_until_search_resumes() {
             )
             .unwrap();
         assert!(state.effect.is_none());
-        assert_eq!(state.screen.lookup_sends.as_deref(), Some("lantern"));
+        assert_eq!(state.screen.lookup_sends, crate::online::sent("lantern"));
     }
     assert_eq!(server.requests.lock().unwrap().len(), 1);
 }
@@ -2262,7 +2327,9 @@ fn identifier_and_name_reviews_suggest_changes_without_writing_them() {
     std::fs::write(&path, bib).unwrap();
     let target = json!({"target":{"scope":"bib","path":path}});
 
-    let review = dispatch(&engine, Method::CheckIdentifiers, target.clone());
+    let mut check = target.clone();
+    check["search_titles"] = json!(true);
+    let review = dispatch(&engine, Method::CheckIdentifiers, check);
     let problems: Vec<_> = review["issues"]
         .as_array()
         .unwrap()
@@ -2607,7 +2674,7 @@ fn a_check_of_identifiers_says_which_titles_it_held_back_and_which_failed() {
         "@book{a, year=2024, title={drafts/Ada/private.pdf}}\n@book{b, year=2024, title={Invented pause}}",
     )
     .unwrap();
-    let target = json!({"target":{"scope":"bib","path":path}});
+    let target = json!({"target":{"scope":"bib","path":path},"search_titles":true});
     let reply = engine
         .dispatch(Method::CheckIdentifiers, &target, &Cancellation::default())
         .unwrap();
@@ -2982,7 +3049,7 @@ fn no_way_of_using_a_row_takes_a_work_nobody_chose() {
             let mut session = over_a_file(&path, |_| {}, &engine);
             let mut act = |intent: Value| session.act(&engine, serde_json::from_value(intent).unwrap());
             act(json!({"intent":"lookup-text","text":"Invented open lanterns"})).unwrap();
-            let press = json!({"intent":"online","command":"lookup-online","sends":"Invented open lanterns"});
+            let press = json!({"intent":"online","command":"lookup-online","sends":crate::online::sent("Invented open lanterns")});
             let mut found = act(press).unwrap();
             let rows = &found.screen.sections[0].rows;
             assert_eq!(rows.len(), 2, "{way}");
@@ -3011,7 +3078,9 @@ fn no_way_of_using_a_row_takes_a_work_nobody_chose() {
         let mut session = over_a_file(&path, |_| {}, &engine);
         let mut act = |intent: Value| session.act(&engine, serde_json::from_value(intent).unwrap()).unwrap();
         act(json!({"intent":"lookup-text","text":"Invented open lanterns"}));
-        let found = act(json!({"intent":"online","command":"lookup-online","sends":"Invented open lanterns"}));
+        let found = act(
+            json!({"intent":"online","command":"lookup-online","sends":crate::online::sent("Invented open lanterns")}),
+        );
         let item = found.screen.sections[0].rows[at].id.clone();
         for item in [Some(item), None] {
             let request = PickerDragRequest {
@@ -3492,10 +3561,20 @@ fn legal_terms_in_titles_allow_lookup() {
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), true);
     let lookup = |text: &str| engine.dispatch(Method::Lookup, &json!({"identifier":text}), &Cancellation::default());
-    let reference = "Fen, R. (2025). Reading Vale v. Dune. Invented Signals, 3, 1-9. https://doi.org/10.5555/law";
-    assert_eq!(lookup(reference).unwrap().data["record"]["DOI"], "10.5555/law");
-    let statute = "Fen, R. (2025). Reading 12 U.S.C. § 345. Invented Signals, 3, 1-9. https://doi.org/10.5555/statute";
-    assert_eq!(lookup(statute).unwrap().data["record"]["DOI"], "10.5555/statute");
+    for (title, doi) in [
+        ("Reading Vale v. Dune", "10.5555/law"),
+        ("Reading 12 U.S.C. § 345", "10.5555/statute"),
+    ] {
+        let exact = format!("Fen, R. (2025). {title}. https://doi.org/{doi}");
+        assert_eq!(lookup(&exact).unwrap().data["record"]["DOI"], doi);
+
+        // Neither registry record includes the journal, volume or pages.
+        let reference = format!("Fen, R. (2025). {title}. Invented Signals, 3, 1-9. https://doi.org/{doi}");
+        let offered = lookup(&reference).unwrap().data;
+        assert!(offered["record"].is_null());
+        assert_eq!(offered["choices"].as_array().unwrap().len(), 1);
+        assert_eq!(offered["choices"][0]["record"]["DOI"], doi);
+    }
 
     for title in ["Open lanterns under § 230", "Invented open lanterns v. mirrors"] {
         lookup(title).unwrap();
@@ -3805,7 +3884,7 @@ fn a_version_arxiv_did_not_answer_for_is_never_said_to_be_found() {
 /// The line before a lookup names every identifier the lookup may ask about.
 #[test]
 fn a_pasted_reference_shows_each_identifier_it_may_send() {
-    let shown = |text: &str| crate::online::sent(text);
+    let shown = |text: &str| super::lookup_input::leaves(text).map(|(query, _)| query);
     let text = "Vale, B. (2025). Invented lantern use. https://doi.org/10.5555/beacon PMID:1234567";
     assert_eq!(shown(text).as_deref(), Some("10.5555/beacon, 1234567"));
     assert_eq!(shown("arXiv:2601.00005v2").as_deref(), Some("2601.00005v2"));
@@ -3835,4 +3914,714 @@ fn a_pasted_reference_with_a_wrong_doi_is_found_by_its_next_identifier() {
             "/lit/ctxp/v1/pubmed/?id=1234567&format=csl"
         ]
     );
+}
+
+#[test]
+fn a_matching_pmid_with_its_own_doi_requires_a_choice() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let text = "Vale, B. (2025). Invented lantern use. https://doi.org/10.5555/beacon PMID:4321123";
+    let found = dispatch(&engine, Method::Lookup, json!({"identifier":text}));
+    assert!(found["record"].is_null());
+    assert_eq!(found["choices"][0]["record"]["DOI"], "10.5555/lantern-use");
+    let wrong = text.replace("Vale, B.", "Moss, B.");
+    let error = engine
+        .dispatch(Method::Lookup, &json!({"identifier":wrong}), &Cancellation::default())
+        .unwrap_err();
+    assert_eq!(error.reason, Some(ErrorReason::OnlineNotFound));
+}
+
+#[test]
+fn chosen_verification_sends_the_doi_alone() {
+    let (_, requests, _) =
+        checked_online("Fen, R. (2025). Invented beacon study. https://press.example/10.5555/beacon?token=quiet#memo");
+    assert_eq!(requests, ["/10.5555/beacon", "/works/10.5555/beacon"]);
+}
+
+#[test]
+fn verification_sends_only_the_doi_in_a_protocol_relative_address() {
+    for link in [
+        "localhost/?doi=10.5555/beacon&token=quiet",
+        "localhost/view?doi=10.5555/beacon&token=quiet",
+        "localhost/#10.5555/beacon?token=quiet",
+        "10.0.0.1/10.5555/beacon?token=quiet",
+        "127.0.0.1/#ref=10.5555/beacon?token=quiet",
+    ] {
+        let (_, sent, _) = checked_online(&format!("Fen, R. (2025). Invented beacon study. {link}"));
+        assert!(sent.is_empty(), "{sent:?}");
+    }
+    for link in [
+        "//press.example/10.5555/beacon?token=quiet#memo",
+        "[paper](//press.example/10.5555/beacon?token=quiet)",
+        r#"href="//press.example/10.5555/beacon?token=quiet""#,
+        "URL:press.example/10.5555/beacon?token=quiet",
+    ] {
+        let (_, sent, _) = checked_online(&format!("Fen, R. (2025). Invented beacon study. {link}"));
+        assert_eq!(sent, ["/10.5555/beacon", "/works/10.5555/beacon"], "{link}");
+    }
+}
+
+#[test]
+fn a_page_prefix_cannot_hide_conflicting_pages() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let lookup = |pages: &str| {
+        let text = format!("Fen, R. (2025). Invented beacon study. Invented Signals, 3, {pages}. doi:10.5555/beacon");
+        engine.dispatch(Method::Lookup, &json!({"identifier":text}), &Cancellation::default())
+    };
+    for pages in ["pp. 14–19", "p. 14"] {
+        assert_eq!(lookup(pages).unwrap_err().reason, Some(ErrorReason::OnlineNotFound));
+    }
+    assert_eq!(lookup("pp. 1–9").unwrap().data["record"]["DOI"], "10.5555/beacon");
+    let unclear = lookup("article no. 19").unwrap().data;
+    assert!(unclear["record"].is_null());
+    assert_eq!(unclear["choices"][0]["record"]["DOI"], "10.5555/beacon");
+}
+
+#[test]
+fn a_pasted_publication_keeps_labels_and_abbreviations() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let short = "Fen, R. (2025). Invented range. Invented Signals, vol. 3, no. 2, pp. 345-58. doi:10.5555/range";
+    let result = dispatch(&engine, Method::Lookup, json!({"identifier": short}));
+    assert_eq!(result["record"]["DOI"], "10.5555/range");
+    let first = short.replace("pp. 345-58", "p. 345");
+    let result = dispatch(&engine, Method::Lookup, json!({"identifier": first}));
+    assert!(result["record"].is_null());
+    assert_eq!(result["choices"][0]["record"]["DOI"], "10.5555/range");
+    let lookup = |details: &str| {
+        let text = format!("Fen, R. (2025). Invented beacon study. {details}. doi:10.5555/beacon");
+        engine.dispatch(Method::Lookup, &json!({"identifier":text}), &Cancellation::default())
+    };
+    for bad in [
+        "Invented Signals, vol. 3, pp. 14-19",
+        "Invented Signals, vol. 3, no. 2, pp. 14-19",
+        "Inv. Signals, 3, 14-19",
+    ] {
+        assert_eq!(
+            lookup(bad).unwrap_err().reason,
+            Some(ErrorReason::OnlineNotFound),
+            "{bad}"
+        );
+    }
+    for unclear in [
+        "Inv. Signals, 3, 1-9",
+        "The Invented Signals, 3, 1-9",
+        "Invented Signals, vol. 4, 3, 1–9",
+        "Invented Signals 3 (2025) 1–9",
+        "Invented Signals, 3(2–3), 14-19",
+        "Invented Signals 3:14-19",
+        "In A. Vale (Ed.), Invented Handbook (pp. 1-9)",
+    ] {
+        let data = lookup(unclear).unwrap().data;
+        assert!(data["record"].is_null(), "{unclear}");
+        assert_eq!(data["choices"][0]["record"]["DOI"], "10.5555/beacon");
+    }
+}
+
+#[test]
+fn verification_does_not_confirm_an_earlier_draft_by_its_work_doi() {
+    use crate::service::verification::VerificationStatus;
+    let text = "Fen, R. (2026). The invented beacon trial. doi:10.48550/arxiv.2601.00001 arXiv:2601.00001v3";
+    let (rows, sent, _) = checked_online(text);
+    assert_eq!(sent, ["/api/query?id_list=2601.00001v3"]);
+    assert_ne!(rows[0].status, VerificationStatus::FoundOnline);
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), false);
+    let path = folder.path().join("draft.bib");
+    std::fs::write(
+        &path,
+        "@article{first,title={The invented beacon trial},doi={10.48550/arxiv.2601.00001},number={arXiv:2601.00001v1}}",
+    )
+    .unwrap();
+    let cancel = Cancellation::default();
+    engine.open_file(&path, &cancel).unwrap();
+    let request = crate::VerifyRequest {
+        text: text.into(),
+        online: false,
+        search: false,
+        related: None,
+    };
+    let row = &engine.verify(&request, &cancel).unwrap().value.citations[0];
+    assert_ne!(row.status, VerificationStatus::FoundInLibrary);
+    assert!(row.key.is_none());
+    let path = folder.path().join("preprints.bib");
+    std::fs::write(
+        &path,
+        "@misc{third,title={The invented beacon trial},eprint={2601.00001v3},archivePrefix={arXiv}}",
+    )
+    .unwrap();
+    engine.open_file(&path, &cancel).unwrap();
+    let row = &engine.verify(&request, &cancel).unwrap().value.citations[0];
+    assert_eq!(row.status, VerificationStatus::FoundInLibrary);
+    assert_eq!(row.key.as_deref(), Some("third"));
+}
+
+#[test]
+fn a_pasted_journal_doi_is_not_replaced_by_a_versioned_preprint() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let text = "Fen, R. (2025). Invented beacon study. doi:10.5555/beacon arXiv:2601.00001v3";
+    assert_eq!(lookup_input::leaves(text).unwrap().0, "10.5555/beacon");
+    let result = dispatch(&engine, Method::Lookup, json!({"identifier":text}));
+    assert_eq!(result["record"]["DOI"], "10.5555/beacon");
+    let sent = server.requests.lock().unwrap();
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].line.starts_with("GET /10.5555/beacon "));
+}
+
+#[test]
+fn a_pasted_arxiv_version_takes_precedence_over_the_work_doi() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let text = "Fen, R. (2026). The invented beacon trial. doi:10.48550/arxiv.2601.00001 arXiv:2601.00001v3";
+    assert_eq!(lookup_input::leaves(text).unwrap().0, "2601.00001v3");
+    let result = engine.dispatch(Method::Lookup, &json!({"identifier":text}), &Cancellation::default());
+    assert_eq!(result.unwrap_err().code, ErrorCode::NotFound);
+    let sent = std::mem::take(&mut *server.requests.lock().unwrap());
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].line.starts_with("GET /api/query?id_list=2601.00001v3 "));
+    let exact = "Vale, B. (2026). Invented preprint. doi:10.48550/arxiv.9999.12345 arXiv:9999.12345v2";
+    let result = dispatch(&engine, Method::Lookup, json!({"identifier":exact}));
+    assert_eq!(result["record"]["number"], "arXiv:9999.12345v2");
+}
+
+#[test]
+fn chosen_author_must_be_present_in_a_search() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let request = crate::VerifyRequest {
+        text: "Moss, T. (2025). Invented shore.".into(),
+        online: true,
+        search: true,
+        related: None,
+    };
+    let checked = engine.verify(&request, &Cancellation::default()).unwrap();
+    assert!(checked.value.citations[0].doi.is_none());
+}
+
+#[test]
+fn chosen_reference_must_match_the_final_record() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    for text in [
+        "Moss, T. (2025). Invented marsh.",
+        "Fen, T. (2025). Invented beacon study. doi:10.5555/beacon",
+        "Fen, R. (2025). Invented beacon study. Other Journal, 3. doi:10.5555/beacon",
+        "Fen, R. (2025). Invented beacon study. Invented Signals, 3, 10-12. doi:10.5555/beacon",
+        "Fen, R. (2025). Invented beacon study. Invented Signals, 3(2), 10-12. doi:10.5555/beacon",
+        "Fen, R. (2023). Invented beacon study. doi:10.5555/beacon",
+        "Moss, T. (2025). Invented beacon study.",
+    ] {
+        let error = engine
+            .dispatch(Method::Lookup, &json!({"identifier":text}), &Cancellation::default())
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::NotFound);
+    }
+}
+
+#[test]
+fn chosen_publisher_path_waits_and_shows_the_address() {
+    use ibis_core::contract::picker::*;
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let path = folder.path().join("invented.bib");
+    std::fs::write(&path, "@book{atlas,title={Quiet atlas}}").unwrap();
+    engine.open_file(&path, &Cancellation::default()).unwrap();
+    let mut session = over_a_file(&path, |_| {}, &engine);
+    let link = "https://press.example/10.5555/lamp/privatepass";
+    let shown = session
+        .act(&engine, PickerIntent::LookupText { text: link.into() })
+        .unwrap();
+    assert!(server.requests.lock().unwrap().is_empty());
+    assert!(shown.screen.lookup_line.unwrap().contains(link));
+}
+
+#[test]
+fn chosen_identifiers_only_never_searches_titles() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let path = folder.path().join("refs.bib");
+    std::fs::write(
+        &path,
+        "@book{a,year=2024,title={Quiet draft}}\n@book{b,doi={10.5555/lanterns},title={Invented lamps}}",
+    )
+    .unwrap();
+    let target = json!({"target":{"scope":"bib","path":path}});
+    dispatch(&engine, Method::CheckIdentifiers, target);
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].line.contains("10.5555/lanterns"));
+}
+
+#[cfg(unix)]
+#[test]
+fn chosen_pdf_must_have_the_title_of_a_printed_identifier() {
+    use std::os::unix::fs::PermissionsExt;
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let home = folder.path().canonicalize().unwrap();
+    let program = home.join("invented-ibis");
+    let engine = server
+        .engine(&home, true)
+        .with_pdf_reader(ibis_sources::pdf::PdfReader::new(program.clone()));
+    let pdf = home.join("Invented beacon study.pdf");
+    std::fs::write(&pdf, b"%PDF-1.7\ninvented\n").unwrap();
+    for title in [Some("灯台の研究"), None, Some("Invented beacon study")] {
+        let said = ibis_sources::pdf::Said {
+            pages: 1,
+            info: ibis_sources::pdf::Stated {
+                title: title.map(String::from),
+                ..Default::default()
+            },
+            xmp: Default::default(),
+            text: vec!["https://press.example/10.5555/beacon?token=quiet#memo".into()],
+        };
+        let answer = serde_json::to_string(&ibis_sources::pdf::Answer::Details(Box::new(said))).unwrap();
+        std::fs::write(&program, format!("#!/bin/sh\ncat >/dev/null\necho '{answer}'\n")).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let result = dispatch(&engine, Method::Lookup, json!({"pdf":pdf}));
+        let record = &result["record"];
+        assert_eq!(record["title"], title.unwrap_or("Invented beacon study"));
+        assert_eq!(record["DOI"].is_string(), title == Some("Invented beacon study"));
+    }
+    assert!(
+        server
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|r| !r.line.contains("quiet"))
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn pdf_versions_exclude_the_only_held_draft_even_when_printed() {
+    use ibis_sources::pdf;
+    use std::os::unix::fs::PermissionsExt;
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let home = folder.path().canonicalize().unwrap();
+    let program = home.join("invented-ibis");
+    let engine = server
+        .engine(&home, true)
+        .with_pdf_reader(pdf::PdfReader::new(program.clone()));
+    let path = home.join("invented.pdf");
+    std::fs::write(&path, b"%PDF-1.7\ninvented\n").unwrap();
+    let bib = home.join("draft.bib");
+    std::fs::write(
+        &bib,
+        "@article{first,title={Invented preprint},doi={10.48550/arxiv.9999.12345},number={arXiv:9999.12345v1}}",
+    )
+    .unwrap();
+    let cancel = Cancellation::default();
+    engine.open_file(&bib, &cancel).unwrap();
+    let number = "arXiv:9999.12345v2";
+    for (metadata, title) in [
+        (Some(number), "Invented preprint"),
+        (None, "Invented preprint"),
+        (None, "Other paper"),
+        (Some("10.48550/arxiv.9999.12345"), "Invented preprint"),
+        (Some("arXiv:9999.12345"), "Invented preprint"),
+        (Some("10.48550/arxiv.9999.12345"), "Other paper"),
+    ] {
+        let mut said = pdf::Said {
+            pages: 1,
+            info: pdf::Stated {
+                title: Some(title.into()),
+                ..Default::default()
+            },
+            xmp: Default::default(),
+            text: Vec::new(),
+        };
+        if let Some(id) = metadata {
+            said.info.identifiers.push(id.into());
+        }
+        if metadata != Some(number) {
+            said.text.push(number.into());
+        }
+        let details = pdf::checked_details(said.clone()).unwrap();
+        let paper = crate::service::reading::Said::new(Some(&details));
+        assert!(
+            engine
+                .pdf_owners(&path, || None, Some(&paper), &cancel)
+                .unwrap()
+                .all
+                .is_empty()
+        );
+        let answer = serde_json::to_string(&pdf::Answer::Details(Box::new(said))).unwrap();
+        std::fs::write(&program, format!("#!/bin/sh\ncat >/dev/null\necho '{answer}'\n")).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let result = dispatch(&engine, Method::Lookup, json!({"pdf":path}));
+        assert_eq!(result["record"]["title"], title);
+        assert_eq!(
+            result["record"]["number"].as_str(),
+            (title == "Invented preprint").then_some(number)
+        );
+        let sent = std::mem::take(&mut *server.requests.lock().unwrap());
+        assert_eq!(sent.len(), 1);
+        assert!(sent[0].line.starts_with("GET /api/query?id_list=9999.12345v2 "));
+    }
+}
+
+#[test]
+fn chosen_arxiv_version_stays_in_the_picker() {
+    use ibis_core::contract::picker::*;
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let path = folder.path().join("invented.bib");
+    std::fs::write(
+        &path,
+        "@article{earlier,title={Earlier draft},doi={10.48550/arxiv.9999.12345},number={arXiv:9999.12345v1}}",
+    )
+    .unwrap();
+    engine.open_file(&path, &Cancellation::default()).unwrap();
+    let mut session = over_a_file(&path, |_| {}, &engine);
+    let shown = session
+        .act(
+            &engine,
+            PickerIntent::LookupText {
+                text: "arxiv:9999.12345v2".into(),
+            },
+        )
+        .unwrap();
+    assert!(server.requests.lock().unwrap().is_empty());
+    let shown = session.act(&engine, press_lookup(&shown)).unwrap();
+    let section = &shown.screen.sections[0];
+    assert_eq!(section.rows[0].title, "Invented preprint");
+    assert!(section.title.as_ref().unwrap().contains("version"));
+    let addition = shown.screen.addition.unwrap();
+    assert!(addition.existing.is_none());
+    assert!(addition.review.is_some());
+    let enter = serde_json::from_value(json!({"intent":"enter","run_action":true,"shown":shown.revision})).unwrap();
+    let saved = session.act(&engine, enter).unwrap();
+    assert!(saved.deliver.is_some());
+    let bib = std::fs::read_to_string(&path).unwrap();
+    assert!(bib.contains("9999.12345v1") && bib.contains("9999.12345v2"), "{bib}");
+    assert!(saved.screen.preview.unwrap().text.contains("Vale"));
+}
+
+#[test]
+fn chosen_doi_discloses_the_redirect_fallback() {
+    use ibis_core::contract::Language;
+    let line = say_sent(Language::English, "picker-online-sends", "10.5555/other-registry", &[]).unwrap();
+    assert!(line.contains("Crossref") && line.contains("OpenAlex"), "{line}");
+    for (text, hosts) in [
+        (
+            "github:invented/lantern",
+            ["api.github.com", "raw.githubusercontent.com"],
+        ),
+        ("https://youtu.be/lantern#memo", ["youtu.be", "www.youtube.com"]),
+        ("zenodo:1234566", ["zenodo.org", "OpenAlex"]),
+        ("arxiv:9999.12345", ["arXiv", "OpenAlex"]),
+    ] {
+        let line = say_sent(Language::English, "picker-online-sends", text, &[]).unwrap();
+        assert!(hosts.iter().all(|host| line.contains(host)), "{line}");
+    }
+}
+
+#[test]
+fn chosen_permissions_are_checked_again_before_sending() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let cancel = Cancellation::default();
+    let http = engine.online_http(&cancel).unwrap();
+    let settings = folder.path().join("settings.json");
+    let url = http.endpoint("https://doi.org/10.5555/beacon").unwrap();
+    std::fs::write(&settings, r#"{"online_actions":true,"online_services":["openalex"]}"#).unwrap();
+    assert!(http.get(&url, CSL).is_err());
+    std::fs::write(&settings, r#"{"online_actions":false}"#).unwrap();
+    assert!(http.page(&url, CSL).is_err());
+    assert!(server.requests.lock().unwrap().is_empty());
+}
+
+#[test]
+fn chosen_email_is_read_again_for_a_batch() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let cancel = Cancellation::default();
+    let ready = unpaywall_ready(&engine, &cancel).unwrap();
+    std::fs::write(
+        folder.path().join("settings.json"),
+        r#"{"online_actions":true,"online_services":["unpaywall"],"unpaywall_email":"next@example.org"}"#,
+    )
+    .unwrap();
+    open_access_checks(&engine, ready, vec!["10.5555/lanterns".into()], &cancel).unwrap();
+    let requests = server.requests.lock().unwrap();
+    assert!(requests[0].line.contains("next%40example.org"), "{requests:?}");
+}
+
+#[test]
+fn chosen_consent_is_for_the_host_as_well_as_the_text() {
+    use ibis_core::contract::picker::*;
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), false);
+    let path = folder.path().join("invented.bib");
+    std::fs::write(&path, "@book{atlas,title={Quiet atlas}}").unwrap();
+    engine.open_file(&path, &Cancellation::default()).unwrap();
+    let mut session = over_a_file(&path, |_| {}, &engine);
+    let ask = |text: &str| PickerIntent::LookupText { text: text.into() };
+    let first = session.act(&engine, ask("pypi:lamp")).unwrap();
+    let action = first
+        .screen
+        .actions
+        .iter()
+        .find(|a| a.id == PickerActionId::EnableOnlineLookup)
+        .unwrap();
+    let old = action.intent.as_deref().unwrap().clone();
+    let next = session.act(&engine, ask("npm:lamp")).unwrap();
+    // The connection enables online actions before passing an accepted press to the session.
+    std::fs::write(folder.path().join("settings.json"), r#"{"online_actions":true}"#).unwrap();
+    let after = session.act(&engine, old).unwrap();
+    assert_eq!(after.screen.notice.unwrap().text, next.screen.notice.unwrap().text);
+    assert!(server.requests.lock().unwrap().is_empty());
+}
+
+#[test]
+fn chosen_offline_mid_request_stops_even_a_registry_redirect() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let mut engine = server.engine(folder.path(), true);
+    let mut fixture = server.connector();
+    fixture.switch_off = Some(folder.path().join("settings.json"));
+    engine.online_test_http = Some(Arc::new(Http::fixture(server.url.clone(), fixture)));
+    let result = engine.dispatch(
+        Method::Lookup,
+        &json!({"identifier":"10.5555/alias"}),
+        &Cancellation::default(),
+    );
+    assert_eq!(result.unwrap_err().reason, Some(ErrorReason::OnlineActionsOff));
+    assert_eq!(server.requests.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn switching_off_during_a_link_check_stops_the_redirect() {
+    crate::resting::wake();
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let mut engine = server.engine(folder.path(), true);
+    let mut fixture = server.connector();
+    fixture.switch_off = Some(folder.path().join("settings.json"));
+    engine.online_test_http = Some(Arc::new(Http::fixture(server.url.clone(), fixture)));
+    let result = dispatch(
+        &engine,
+        Method::DeadLinkCheck,
+        json!({"target":{"scope":"one","value":server.url("redirect")}}),
+    );
+    assert_eq!(result["checks"][0]["status"], "could-not-check");
+    let sent = server.requests.lock().unwrap();
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].line.starts_with("HEAD /redirect "));
+}
+
+#[test]
+fn review_online_close_references_still_offer_the_paper() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let mut missing = Vec::new();
+    for (text, doi, ask) in [
+        (
+            "Fén, Ruí (2025). Invented beacon study. doi:10.5555/beacon",
+            "10.5555/beacon",
+            false,
+        ),
+        (
+            "Fen (2025). Invented beacon study. doi:10.5555/beacon",
+            "10.5555/beacon",
+            false,
+        ),
+        ("Fen et al. (2025). Invented beacon study.", "10.5555/beacon", false),
+        ("Fen, R. et al. (2025). Invented beacon study.", "10.5555/beacon", false),
+        (
+            "Lantern and Beacon Group (2025). Invented harbour. doi:10.5555/group",
+            "10.5555/group",
+            false,
+        ),
+        (
+            "Fen, R. (2025). Invented beacon study. doi:10.5555/family",
+            "10.5555/family",
+            true,
+        ),
+        (
+            "Fen, R. (2025). Invented beacon study: A survey.",
+            "10.5555/beacon",
+            true,
+        ),
+        (
+            "Fen, R. (2024). Invented beacon study. doi:10.5555/beacon",
+            "10.5555/beacon",
+            true,
+        ),
+        ("Fen, R. (2024). Invented beacon study.", "10.5555/beacon", true),
+        (
+            "Fen, R. (2025). Invented beacon study. Invented Signals, 3(2), 1-9. doi:10.5555/beacon",
+            "10.5555/beacon",
+            true,
+        ),
+    ] {
+        let found = engine.dispatch(Method::Lookup, &json!({"identifier": text}), &Cancellation::default());
+        if !found.is_ok_and(|answer| {
+            let data = answer.data;
+            (!ask && data["record"]["DOI"] == doi)
+                || (data["record"].is_null() && data["choices"][0]["record"]["DOI"] == doi)
+        }) {
+            missing.push(text);
+        }
+    }
+    assert!(missing.is_empty(), "{missing:#?}");
+}
+
+#[test]
+fn review_online_wrong_pages_cannot_be_added_with_yes() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let mut taken = Vec::new();
+    for text in [
+        "Fen, Rui (2025). Invented beacon study. Invented Signals, 3, 14-19. doi:10.5555/beacon",
+        "Fen, R. (2025). Invented beacon study. Invented Signals, 3, 14-19. https://press.example/10.5555/beacon",
+        "Fen et al. (2025). Invented beacon study. Invented Signals, 3, 14-19.",
+    ] {
+        if engine
+            .dispatch(Method::Lookup, &json!({"identifier":text}), &Cancellation::default())
+            .is_ok_and(|answer| !answer.data["record"].is_null())
+        {
+            taken.push(text);
+        }
+    }
+    assert!(taken.is_empty(), "{taken:#?}");
+}
+
+#[test]
+fn review_online_an_old_lookup_button_does_not_send_a_new_identifier() {
+    use ibis_core::contract::picker::*;
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let path = folder.path().join("invented.bib");
+    std::fs::write(&path, "@book{atlas,title={Quiet atlas}}").unwrap();
+    engine.open_file(&path, &Cancellation::default()).unwrap();
+    let mut session = over_a_file(&path, |_| {}, &engine);
+    let type_text = |query: &str| PickerIntent::Type { query: query.into() };
+    let old = session.act(&engine, type_text("pypi:lamp")).unwrap();
+    let enter = serde_json::from_value(json!({"intent":"enter","run_action":true,"shown":old.revision})).unwrap();
+    let new = session.act(&engine, type_text("npm:lamp")).unwrap();
+    session.act(&engine, enter).unwrap();
+    assert!(server.requests.lock().unwrap().is_empty());
+    session.act(&engine, press_lookup(&old)).unwrap();
+    assert!(server.requests.lock().unwrap().is_empty());
+    session.act(&engine, press_lookup(&new)).unwrap();
+    assert_eq!(server.requests.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_pdf_without_a_version_suggests_each_possible_arxiv_owner() {
+    use crate::service::reading::{Because, Said};
+    use ibis_sources::pdf;
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), false);
+    let details = pdf::checked_details(pdf::Said {
+        pages: 1,
+        info: pdf::Stated {
+            title: Some("Invented tides".into()),
+            doi: Some("10.48550/arxiv.2601.00003".into()),
+            ..Default::default()
+        },
+        xmp: Default::default(),
+        text: Vec::new(),
+    })
+    .unwrap();
+    let said = Said::new(Some(&details));
+    let cancel = Cancellation::default();
+    let path = folder.path().join("invented.pdf");
+    std::fs::write(&path, b"%PDF-1.4\nInvented tides\n%%EOF\n").unwrap();
+    for version in 1..=2 {
+        let bib = folder.path().join(format!("draft-{version}.bib"));
+        std::fs::write(&bib, format!("@article{{draft{version},title={{Invented tides}},doi={{10.48550/arxiv.2601.00003}},number={{arXiv:2601.00003v{version}}}}}")).unwrap();
+        engine.open_file(&bib, &cancel).unwrap();
+        let owners = engine.pdf_owners(&path, || None, Some(&said), &cancel).unwrap();
+        assert_eq!(owners.all.len(), version);
+        assert!(owners.all.iter().all(|owner| owner.because == Because::Identifier));
+        assert!(owners.certain().is_none());
+    }
+}
+
+#[test]
+fn review_online_only_the_requested_preprint_is_held() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let mut wrong = Vec::new();
+    for (asked, number, doi, expected) in [
+        ("v3", "arXiv:2601.00003v3", "10.48550/arxiv.2601.00003", true),
+        ("v3", "arXiv:2601.00003", "10.48550/arxiv.2601.00003", false),
+        ("", "arXiv:2601.00003v1", "10.48550/arxiv.2601.00003", false),
+        ("v3", "3", "10.5555/tides", false),
+        ("", "3", "10.5555/tides", false),
+    ] {
+        let result = dispatch(
+            &engine,
+            Method::Lookup,
+            json!({"identifier":format!("arXiv:2601.00003{asked}")}),
+        );
+        let library = lookup_snapshot(&json!({"id":"tides","type":"article-journal","title":"Invented tides",
+                                               "number":number,"DOI":doi}))
+        .unwrap();
+        let (item, _) = crate::write::held(library.objects(), result["record"].as_object().unwrap());
+        if item.is_some() != expected {
+            wrong.push((asked, number, doi));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+#[test]
+fn review_online_notice_names_the_resolver_and_registry_hosts() {
+    use ibis_core::contract::Language;
+    for text in ["10.5555/alias", "Fen, R. (2025). Invented beacon study."] {
+        let line = say_sent(Language::English, "picker-online-sends", text, &[]).unwrap();
+        for host in ["doi.org", "data.crosscite.org"] {
+            assert!(line.contains(host), "{line}");
+        }
+    }
+}
+
+#[test]
+fn review_online_switching_off_stops_fallbacks_and_second_pages() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    for input in [
+        "Invented mirrors",
+        "pmid:7654321",
+        "pypi:lantern-tower",
+        "https://youtu.be/lantern#quiet",
+        "10.5555/unsafe",
+        "arxiv:2601.00005v2",
+    ] {
+        let mut engine = server.engine(folder.path(), true);
+        let mut fixture = server.connector();
+        fixture.switch_off = Some(folder.path().join("settings.json"));
+        engine.online_test_http = Some(Arc::new(Http::fixture(server.url.clone(), fixture)));
+        let _ = engine.dispatch(Method::Lookup, &json!({"identifier":input}), &Cancellation::default());
+        let sent = std::mem::take(&mut *server.requests.lock().unwrap());
+        assert_eq!(sent.len(), 1, "{input} {sent:?}");
+        assert!(!sent[0].line.contains("quiet"));
+    }
 }

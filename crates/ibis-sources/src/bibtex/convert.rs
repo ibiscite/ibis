@@ -376,7 +376,7 @@ pub(crate) fn convert(
         warnings: vec![],
         identifiers: eprints
             .iter()
-            .filter_map(|id| ibis_core::identifier::parse_query(id))
+            .filter_map(|id| ibis_core::identifier::parse_asked(id))
             .collect(),
     }
 }

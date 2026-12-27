@@ -2,6 +2,7 @@
 //! records, and find the one work a single pasted reference names.
 mod cases;
 use super::{Cancellation, DispatchResult, Engine, health};
+use crate::online::lookup_input::Found;
 use crate::online::{self, RetractionStatus, UpdateKind, WorkUpdate};
 use ibis_core::contract::settings::OnlineService;
 use ibis_core::contract::system_actions::{
@@ -11,7 +12,9 @@ use ibis_core::contract::{
     CitationKeySource, EngineError, ErrorCode, ErrorReason, ExitCode, Language, LocatorTerm, Record, TextKind,
     usable_citation_key,
 };
-use ibis_core::identifier::{Identifier, arxiv_doi, dois_in, identifiers_in, of_record, public_doi, record_doi};
+use ibis_core::identifier::{
+    Identifier, arxiv_doi, arxiv_version_asked, dois_in, identifiers_in, of_record, public_doi, record_doi,
+};
 use ibis_core::search::{normalize, year_letter};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -168,11 +171,12 @@ struct Evidence<'a> {
     line: usize,
     shown: &'a str,
     key: Option<&'a str>,
-    /// All that the text gives, as it gives them.
+    /// Identifiers that can answer for the work the text names.
     ids: Vec<Identifier>,
     /// The first of them that is a DOI.
     doi: Option<String>,
     author: Option<String>,
+    given: Option<&'a str>,
     coauthors: Vec<String>,
     journal: Option<String>,
     year: Option<u16>,
@@ -189,8 +193,21 @@ struct Evidence<'a> {
 }
 
 impl Evidence<'_> {
-    fn identified(ids: Vec<Identifier>) -> Self {
+    fn identified(mut ids: Vec<Identifier>) -> Self {
         let doi = ids.iter().find(|id| id.kind == "doi").map(|id| id.value.clone());
+        // Checking, lookup and the consent line must all ask for the same work.
+        // An article can also point to a preprint. Only its own work DOI
+        // gives way to an explicitly named arXiv version.
+        if let Some(version) = ids.iter().find_map(arxiv_version_asked) {
+            if let Some(article) = ids
+                .iter()
+                .find(|id| id.kind == "doi" && !ibis_core::identifier::version_of_doi(&version, &id.value))
+            {
+                ids = vec![article.clone()];
+            } else {
+                ids = vec![Identifier::new("arxiv", version)];
+            }
+        }
         Self {
             ids,
             doi,
@@ -414,6 +431,15 @@ impl<'a> Metadata<'a> {
         evidence
             .title
             .is_some_and(|title| Some(title_words(title)) == self.title || self.matches_variant(evidence))
+    }
+
+    fn differs_by_subtitle(&self, item: &Evidence<'_>) -> bool {
+        let main = |title: &str| title.split_once(':').map(|(main, _)| title_words(main));
+        let Some((written, found)) = item.title.zip(self.written_title) else {
+            return false;
+        };
+        main(written).is_some_and(|title| Some(&title) == self.title.as_ref())
+            || main(found).is_some_and(|title| title == title_words(written))
     }
 
     fn matches_variant(&self, evidence: &Evidence<'_>) -> bool {
@@ -669,6 +695,7 @@ impl Engine {
         let mut pending = Vec::new();
         for item in evidence {
             cancel.check()?;
+            let version = item.ids.iter().find_map(arxiv_version_asked);
             let mut result = VerifiedCitation::new(&item);
             let (mut unknown, mut untried) = (false, false);
             let mut best = (0, 0);
@@ -716,6 +743,18 @@ impl Engine {
                     .collect();
                 for (record, metadata, known) in &records {
                     cancel.check()?;
+                    let exact_version = if let Some(version) = &version {
+                        if !ids.iter().any(|id| known.contains(id)) {
+                            continue;
+                        }
+                        match crate::write::record_version(record) {
+                            Some(held) if held != *version => continue,
+                            Some(_) => true,
+                            None => false,
+                        }
+                    } else {
+                        false
+                    };
                     let author_matches = metadata.matches_author(&item);
                     let names_match =
                         author_matches && item.coauthors.iter().all(|name| metadata.coauthors.contains(name));
@@ -726,14 +765,17 @@ impl Engine {
                             .zip(metadata.year)
                             .is_some_and(|(given, actual)| given != actual);
                     }
-                    let rank = if item.reporter.is_some()
+                    let rank = if exact_version {
+                        5
+                    } else if item.reporter.is_some()
                         && record.csl["type"] == "legal_case"
                         && online::legal::matches_reporter(
                             item.reporter.as_deref(),
                             &record.csl["volume"],
                             &record.csl["container-title"],
                             &record.csl["page"],
-                        ) {
+                        )
+                    {
                         4
                     } else if ids.iter().any(|id| known.contains(id)) {
                         3
@@ -784,7 +826,9 @@ impl Engine {
                 result.doi.clone_from(&metadata.doi);
                 result.problems = metadata.problems(&item);
                 result.fix = metadata.corrections(&request.text, &item, &result.problems);
-                if let Ok(Some(key)) = record.citation_key()
+                if version.is_some() && best.0 != 5 {
+                    result.problems.push(VerificationProblem::VersionNotChecked);
+                } else if let Ok(Some(key)) = record.citation_key()
                     && snapshot.unique_key_owner(key).is_some()
                 {
                     result.key = Some(key.into());
@@ -893,6 +937,7 @@ impl Engine {
                 result.problems.extend(trouble);
             }
             if let Some(http) = searcher
+                && version.is_none()
                 && let Some(title) = item.title
                 && result.status == VerificationStatus::NotFound
                 && result.problems.is_empty()
@@ -901,7 +946,7 @@ impl Engine {
                 if searches < MAX_SEARCHES {
                     searches += 1;
                     // Only the DOI is kept here; the record is for a pasted reference.
-                    let _ = self.search_title(http, title, &item, &request.text, &mut result, cancel)?;
+                    let _ = Self::search_title(http, title, &item, &request.text, &mut result, false, cancel)?;
                 } else {
                     result.problems.push(VerificationProblem::LimitReached);
                 }
@@ -941,23 +986,22 @@ impl Engine {
 
 impl Engine {
     /// Find a reference with no usable identifier by its title. Only a work
-    /// with the same title, and the same first author when both name one,
+    /// with the same title, and the same first author when the reference names one,
     /// counts. Year, journal and coauthors can distinguish same-title works.
     fn search_title(
-        &self,
         http: &online::http::Http,
         title: &str,
         item: &Evidence<'_>,
         text: &str,
         result: &mut VerifiedCitation,
+        offer: bool,
         cancel: &Cancellation,
     ) -> Result<Option<Value>, EngineError> {
-        let wanted = title_words(title);
         let query = search_words(title, item);
         let accept = |record: &Value| {
             let found = Metadata::read(|field| record.get(field), None);
-            (found.title.as_ref() == Some(&wanted) || found.matches_variant(item))
-                && (item.author.is_none() || found.author.is_none() || found.matches_author(item))
+            (found.matches_title(item) || offer && found.differs_by_subtitle(item))
+                && (item.author.is_none() || found.matches_author(item))
         };
         let mut asked = Vec::new();
         // Works that only share a title, such as reposts of a famous paper,
@@ -1184,7 +1228,9 @@ fn one_reference(text: &str) -> Option<String> {
     let rest = numbered(&line).map_or(line.as_str(), |(_, rest)| rest);
     let item = reference(rest)?;
     let (author, ..) = author_year(rest, None)?;
-    let listed = author.contains(',') || [" et al", " and ", " & "].iter().any(|word| author.contains(word));
+    let listed = ibis_core::model::names_a_group(author)
+        || author.contains(',')
+        || [" et al", " and ", " & "].iter().any(|word| author.contains(word));
     let titled = item
         .title
         .is_some_and(|title| title_words(title).chars().filter(|c| c.is_alphabetic()).count() >= 3);
@@ -1224,6 +1270,19 @@ pub(crate) fn written_record(text: &str) -> Option<serde_json::Map<String, Value
     let title = item.title?;
     let (before, .., tail) = author_year(&line, None)?;
     let (_, rest) = tail.strip_prefix(").")?.split_once(title)?;
+    let authors = written_authors(before)?;
+    let mut fields = publication(rest, false)?;
+    let mut put = |field: &str, value: Value| fields.insert(field.into(), value);
+    put("title", title.into());
+    put("author", authors.into());
+    put("issued", serde_json::json!({"date-parts": [[item.year?]]}));
+    if let Some(doi) = item.doi {
+        put("DOI", doi.into());
+    }
+    Some(fields)
+}
+
+fn written_authors(before: &str) -> Option<Vec<Value>> {
     let initial = |c: char| c.is_uppercase() || matches!(c, '.' | ' ' | '-');
     let names = before.replace(" & ", " , ").replace(" and ", " , ");
     let names: Vec<_> = names
@@ -1231,7 +1290,7 @@ pub(crate) fn written_record(text: &str) -> Option<serde_json::Map<String, Value
         .map(str::trim)
         .filter(|name| !name.is_empty())
         .collect();
-    let authors = names
+    names
         .chunks(2)
         .map(|name| match name {
             [family, given] if author_name(family).is_some() && given.ends_with('.') && given.chars().all(initial) => {
@@ -1239,27 +1298,44 @@ pub(crate) fn written_record(text: &str) -> Option<serde_json::Map<String, Value
             }
             _ => None,
         })
-        .collect::<Option<Vec<_>>>()?;
+        .collect()
+}
+
+fn after_label<'a>(text: &'a str, label: &str) -> Option<&'a str> {
+    let text = text.trim();
+    text.get(..label.len())?
+        .eq_ignore_ascii_case(label)
+        .then(|| text[label.len()..].trim_start())
+}
+
+fn publication(rest: &str, lookup: bool) -> Option<serde_json::Map<String, Value>> {
     let rest = rest
         .split_whitespace()
-        .filter(|word| *word != "doi:" && public_doi(word.trim_end_matches('.')).is_none())
+        .filter(|word| {
+            if *word == "doi:" {
+                return false;
+            }
+            match ibis_core::identifier::parse_asked(word)
+                .as_ref()
+                .map(|id| id.kind.as_str())
+            {
+                Some("doi") => false,
+                Some("arxiv") if lookup => false,
+                Some("pmid") if lookup && word.contains(':') => false,
+                _ => true,
+            }
+        })
         .collect::<Vec<_>>()
         .join(" ");
     let rest = rest.trim_matches(['.', '"', '”', '*', ' ']);
     let mut fields = serde_json::Map::new();
     let mut put = |field: &str, value: Value| fields.insert(field.into(), value);
     put("type", "document".into());
-    put("title", title.into());
-    put("author", authors.into());
-    put("issued", serde_json::json!({"date-parts": [[item.year?]]}));
-    if let Some(doi) = item.doi {
-        put("DOI", doi.into());
-    }
     if !rest.is_empty() {
         // Without a volume the words may be a publisher's.
         let digits = |text: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_digit());
         let volume = |text: &str| -> Option<(String, Option<String>)> {
-            let text = text.trim().replace('*', "");
+            let text = after_label(text, "vol.").unwrap_or(text.trim()).replace('*', "");
             let (volume, issue) = match text.strip_suffix(')').and_then(|text| text.split_once('(')) {
                 Some((volume, issue)) => (volume.trim().to_owned(), Some(issue.to_owned())),
                 None => (text, None),
@@ -1267,14 +1343,21 @@ pub(crate) fn written_record(text: &str) -> Option<serde_json::Map<String, Value
             (digits(&volume) && issue.as_deref().is_none_or(digits)).then_some((volume, issue))
         };
         let (head, last) = rest.rsplit_once(',')?;
-        let (journal, (volume, issue), pages) = match (volume(last), head.rsplit_once(',')) {
-            (_, Some((journal, middle))) if volume(middle).is_some() => (journal, volume(middle)?, Some(last.trim())),
-            (Some(last), _) => (head, last, None),
-            _ => return None,
+        let (journal, (volume, issue), pages) = match head.rsplit_once(',') {
+            Some((left, middle))
+                if let Some(issue) = after_label(middle, "no.")
+                    && digits(issue) =>
+            {
+                let (journal, number) = left.rsplit_once(',')?;
+                let (volume, None) = volume(number)? else { return None };
+                (journal, (volume, Some(issue.to_owned())), Some(last.trim()))
+            }
+            Some((journal, middle)) if volume(middle).is_some() => (journal, volume(middle)?, Some(last.trim())),
+            _ => (head, volume(last)?, None),
         };
         // More than a journal: the end of a title, or a volume before pages
         // such as `14, 18`.
-        if journal.contains(|c: char| c.is_ascii_digit() || matches!(c, '.' | '?' | '!')) {
+        if journal.contains(|c: char| matches!(c, '?' | '!') || !lookup && (c.is_ascii_digit() || c == '.')) {
             return None;
         }
         put("type", "article-journal".into());
@@ -1287,6 +1370,9 @@ pub(crate) fn written_record(text: &str) -> Option<serde_json::Map<String, Value
             put("issue", issue.into());
         }
         if let Some(pages) = pages {
+            let pages = after_label(pages, "pp.")
+                .or_else(|| after_label(pages, "p."))
+                .unwrap_or(pages);
             let page = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '–');
             if !pages.chars().all(page) || !pages.contains(|c: char| c.is_ascii_digit()) {
                 return None;
@@ -1304,54 +1390,169 @@ fn search_words(title: &str, item: &Evidence<'_>) -> String {
     words.trim().to_owned()
 }
 
-/// The identifiers `pasted_reference` asks about, one after another until one fits.
-fn asked<'a>(item: &'a Evidence<'_>) -> impl Iterator<Item = &'a Identifier> {
-    (item.ids.iter()).filter(|id| registry(id).is_some() && id.kind != "isbn")
+/// Identifiers that the single-reference lookup can resolve.
+fn asked(item: &Evidence<'_>) -> Vec<Identifier> {
+    item.ids
+        .iter()
+        .filter(|id| registry(id).is_some() && id.kind != "isbn")
+        .cloned()
+        .collect()
 }
 
 /// What `pasted_reference` can send for `text`: every identifier it may ask about, or
 /// the words of its search. `None` when that isn't a reference or its title may not leave.
-pub(crate) fn sent_for_reference(text: &str) -> Option<String> {
+pub(crate) fn sent_for_reference(text: &str) -> Option<(String, Vec<Identifier>)> {
     let line = one_reference(text)?;
     let item = reference(&line)?;
-    let ids: Vec<_> = asked(&item).map(|id| id.value.as_str()).collect();
-    if !ids.is_empty() {
-        return Some(ids.join(", "));
-    }
-    let title = item.title.filter(|title| online::may_leave(title).is_ok())?;
-    Some(search_words(title, &item))
+    let ids = asked(&item);
+    let query = if ids.is_empty() {
+        let title = item.title.filter(|title| online::may_leave(title).is_ok())?;
+        search_words(title, &item)
+    } else {
+        ids.iter().map(|id| id.value.as_str()).collect::<Vec<_>>().join(", ")
+    };
+    Some((query, ids))
 }
 
-/// The work one pasted reference names, as a record to review before
-/// saving: the DOI it gives, when that DOI's work has its title and first
-/// author; otherwise the one work Crossref or OpenAlex holds with its
-/// title, first author and year. Several or none is not found, never a
-/// guess. `None` when the text is not a reference.
+/// A registry may omit publication details. Keep checking after a gap, since
+/// a later field can still rule out the work.
+fn publication_complete(
+    found: &Metadata<'_>,
+    record: &Value,
+    fields: Option<&serde_json::Map<String, Value>>,
+) -> Result<bool, EngineError> {
+    // An empty tail parses as a document. An unreadable tail needs a choice.
+    let Some(fields) = fields else { return Ok(false) };
+    let mut complete = true;
+    if let Some(title) = fields.get("container-title").and_then(Value::as_str) {
+        let journal = title_words(title);
+        match &found.journal {
+            Some(other) if *other == journal => {}
+            Some(other) if ibis_core::same_paper::abbreviated_container(&journal, other) => complete = false,
+            // A second volume may have been parsed as part of the journal.
+            Some(other)
+                if title
+                    .split_once(',')
+                    .is_some_and(|(first, _)| title_words(first) == *other) =>
+            {
+                complete = false
+            }
+            None => complete = false,
+            _ => return Err(online::not_found()),
+        }
+    }
+    for field in ["volume", "issue", "page"] {
+        let Some(value) = fields.get(field).and_then(Value::as_str) else {
+            continue;
+        };
+        match &record[field] {
+            Value::Null => complete = false,
+            Value::String(s) if s == value => {}
+            Value::String(s) if field == "page" => {
+                let written = ibis_core::same_paper::pages(value);
+                let returned = ibis_core::same_paper::pages(s);
+                if written != returned {
+                    if written.first() != returned.first() || written.len().min(returned.len()) != 1 {
+                        return Err(online::not_found());
+                    }
+                    complete = false;
+                }
+            }
+            Value::Number(n) if n.to_string() == value => {}
+            _ => return Err(online::not_found()),
+        }
+    }
+    Ok(complete)
+}
+
+fn matches_coauthors(record: &Value, authors: &[Value]) -> bool {
+    authors.iter().enumerate().skip(1).all(|(at, name)| {
+        let other = &record["author"][at];
+        normalize(name["family"].as_str().unwrap_or_default())
+            == normalize(other["family"].as_str().unwrap_or_default())
+            && online::initials_of(
+                name["given"].as_str().unwrap_or_default(),
+                other["given"].as_str().unwrap_or_default(),
+            )
+    })
+}
+
+/// Only an exact match may be saved without choosing from the results.
 pub(crate) fn pasted_reference(
     engine: &Engine,
     text: &str,
     cancel: &Cancellation,
-) -> Option<Result<Value, EngineError>> {
+) -> Option<Result<Found, EngineError>> {
     let line = one_reference(text)?;
     let item = reference(&line)?;
+    let (before, .., tail) = author_year(&line, None)?;
+    let authors = written_authors(before);
+    let details = tail
+        .split_once(item.title?)
+        .and_then(|(_, rest)| publication(rest, true));
     let not_found = || EngineError::because(ErrorCode::NotFound, ErrorReason::OnlineNotFound);
-    let disagrees = |problems: &[VerificationProblem]| {
-        problems.iter().any(|problem| {
-            matches!(
-                problem,
-                VerificationProblem::TitleMismatch | VerificationProblem::AuthorMismatch
-            )
-        })
+    let fit = |record: Value, asked: Option<&Identifier>| {
+        let mut conflicts = false;
+        if let Some((written, returned)) = item.doi.as_ref().zip(record["DOI"].as_str().and_then(public_doi))
+            && *written != returned
+            && !item.ids.iter().filter_map(arxiv_version_asked).any(|v| {
+                ibis_core::identifier::version_of_doi(&v, written)
+                    && ibis_core::identifier::version_of_doi(&v, &returned)
+            })
+        {
+            // A verified PMID can identify a misprinted DOI. A person must
+            // decide whether to take the correction, even if every detail fits.
+            if !asked.is_some_and(|id| id.kind == "pmid" && record["PMID"] == id.value) {
+                return Err(not_found());
+            }
+            conflicts = true;
+        }
+        // A work DOI alone does not establish which draft arXiv returned.
+        if item.ids.iter().filter_map(arxiv_version_asked).any(|version| {
+            record["number"].as_str().and_then(ibis_core::identifier::parse_asked)
+                != Some(Identifier::new("arxiv", version))
+        }) {
+            return Err(not_found());
+        }
+        let found = Metadata::read(|field| record.get(field), None);
+        let exact_title = found.matches_title(&item);
+        let given = record["author"][0]["given"].as_str().unwrap_or_default();
+        if !found.matches_author(&item)
+            || !(exact_title || found.differs_by_subtitle(&item))
+            || !item.year.zip(found.year).is_some_and(|(a, b)| a.abs_diff(b) <= 1)
+            || !item.coauthors.iter().all(|name| found.coauthors.contains(name))
+            || item
+                .given
+                .is_some_and(|name| !given.is_empty() && !online::initials_of(&normalize(name), &normalize(given)))
+            || authors.as_ref().is_some_and(|names| !matches_coauthors(&record, names))
+        {
+            return Err(not_found());
+        }
+        let complete = publication_complete(&found, &record, details.as_ref())?;
+        if !conflicts
+            && complete
+            && exact_title
+            && item.year == found.year
+            && (item.given.is_none() || !given.is_empty())
+        {
+            Ok(Found::Named(record, None))
+        } else {
+            Ok(Found::Offered(vec![online::find::Work {
+                record,
+                open_pdf: None,
+                cited: 0,
+            }]))
+        }
     };
     Some((|| {
         let mut missing = None;
         for id in asked(&item) {
-            let error = match online::lookup_record(engine, id, cancel) {
+            let error = match online::lookup_record(engine, &id, cancel) {
                 Ok(record) => {
-                    let doi = record["DOI"].as_str().and_then(public_doi);
-                    // A DOI on someone else's work is a typo; saving that work would be wrong.
-                    if !disagrees(&Metadata::read(|field| record.get(field), doi).problems(&item)) {
-                        return Ok(record);
+                    if (id.kind != "doi" || record["DOI"].as_str().and_then(public_doi).as_ref() == Some(&id.value))
+                        && let Ok(found) = fit(record, Some(&id))
+                    {
+                        return Ok(found);
                     }
                     not_found()
                 }
@@ -1373,30 +1574,29 @@ pub(crate) fn pasted_reference(
         online::may_leave(title)?;
         let http = engine.online_http(cancel)?;
         let mut result = VerifiedCitation::new(&item);
-        let found = engine.search_title(&http, title, &item, &line, &mut result, cancel)?;
+        let found = Engine::search_title(&http, title, &item, &line, &mut result, true, cancel)?;
         if result.problems.contains(&VerificationProblem::OnlineUnavailable) {
             return Err(EngineError::because(
                 ErrorCode::SourceUnavailable,
                 ErrorReason::OnlineOffline,
             ));
         }
-        let found = found.filter(|_| {
-            result.status == VerificationStatus::FoundOnline
-                && !disagrees(&result.problems)
-                && !result.problems.contains(&VerificationProblem::YearMismatch)
-        });
         let found = found.ok_or_else(not_found)?;
         // The DOI's registry has the fullest record; OpenAlex's own record
         // serves when that registry is off or unreachable, or there is no DOI.
         let from_openalex = result.source == Some(VerificationSource::Openalex);
-        match result.doi {
-            Some(doi) => match online::lookup_record(engine, &Identifier::new("doi", doi), cancel) {
+        let record = match &result.doi {
+            Some(doi) => match online::lookup_record(engine, &Identifier::new("doi", doi.clone()), cancel) {
                 Err(error) if from_openalex && error.code != ErrorCode::Cancelled => Ok(found),
                 looked_up => looked_up,
             },
             None if from_openalex => Ok(found),
             None => Err(not_found()),
+        }?;
+        if record["DOI"].as_str().and_then(public_doi) != result.doi {
+            return Err(not_found());
         }
+        fit(record, None)
     })())
 }
 
@@ -1662,12 +1862,19 @@ fn reference(text: &str) -> Option<Evidence<'_>> {
             })
             .find(|word| public_doi(word).as_ref() == Some(doi))
     });
+    let before = without_et_al(before);
+    let group = !before.contains(',') && ibis_core::model::names_a_group(before);
     Some(Evidence {
         written_doi,
         written_year: Some(written_year),
         letter: year_letter(text),
-        author: Some(author_name(before)?),
-        coauthors: coauthors(before),
+        author: Some(if group { normalize(before) } else { author_name(before)? }),
+        given: before
+            .split(',')
+            .nth(1)
+            .map(str::trim)
+            .filter(|name| !name.is_empty() && name.chars().all(|c| c.is_alphabetic() || matches!(c, '.' | ' ' | '-'))),
+        coauthors: if group { Vec::new() } else { coauthors(before) },
         journal: rest
             .split([',', ';'])
             .next()

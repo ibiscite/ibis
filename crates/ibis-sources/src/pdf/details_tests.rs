@@ -258,6 +258,6 @@ fn identifiers_can_be_printed_on_the_second_page() {
     answer.text[1] = "arXiv:9999.12345v2 [cs.DL]\nDOI:10.5555/invented".into();
     let details = checked_details(answer).unwrap();
     assert_eq!(details.arxiv, None);
-    assert_eq!(details.page_arxiv.as_deref(), Some("9999.12345"));
+    assert_eq!(details.page_arxiv.as_deref(), Some("9999.12345v2"));
     assert_eq!(details.page_doi.as_deref(), Some("10.5555/invented"));
 }

@@ -1798,8 +1798,12 @@ fn a_dropped_pdf_is_reviewed_saved_citable_and_undone_in_one_picker_connection()
         let action = actions.find(|action| action["id"] == "enable-online-lookup").unwrap();
         action["intent"].clone()
     };
+    let package = enable(&engine.call("picker/act", ask("pypi:lamp")));
+    let other = engine.call("picker/act", ask("npm:lamp"));
+    let held = engine.call("picker/act", package);
+    assert_eq!(held["screen"]["notice"], other["screen"]["notice"]);
     let older = enable(&engine.call("picker/act", ask("invented marsh lanterns")));
-    assert_eq!(older["sends"], "invented marsh lanterns");
+    assert!(older["sends"].as_str().unwrap().contains("invented marsh lanterns"));
     let private = engine.call("picker/act", ask("a private diary"));
     let kept = engine.call("picker/act", older);
     assert_eq!(kept["screen"]["notice"], private["screen"]["notice"]);
