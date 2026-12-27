@@ -1886,8 +1886,7 @@ fn selection_action(id: u64, action: Action) -> Value {
     serde_json::to_value(act).unwrap()
 }
 
-#[test]
-fn a_page_answer_resumes_only_the_requested_quotation() {
+fn quotation_shell() -> (Fixture, Shell) {
     let f = Fixture::new("@book{a,title={Invented Tides},author={Vale, Ada},year={2020},file={loose.pdf}}");
     let mut view = f.view();
     let target = PreviewTarget::Item {
@@ -1900,7 +1899,28 @@ fn a_page_answer_resumes_only_the_requested_quotation() {
     info.revision = revision;
     view.labels = Some(vec![]);
     view.offset = Some(10);
-    let mut shell = selection_shell(&f, view);
+    let shell = selection_shell(&f, view);
+    (f, shell)
+}
+
+#[test]
+fn answering_a_page_does_not_confirm_a_similar_passage() {
+    let (f, mut shell) = quotation_shell();
+    let view = &mut shell.views.get_mut(&1).unwrap().1;
+    view.similar = true;
+    view.selection = None;
+    for action in ["cite", "resume"] {
+        let params = serde_json::json!({"doc":1,"action":action,"page":2,"pages":{"text":"12"}});
+        let reply = shell.call(ShellMethod::PreviewAct, params, f.context()).unwrap();
+        assert!(matches!(reply, Reply::Effect { value: Effect::Page { problem }, .. }
+            if problem == word("preview-similar-passage", &[])));
+    }
+    assert!(shell.views[&1].1.confirmed.is_empty());
+}
+
+#[test]
+fn a_page_answer_resumes_only_the_requested_quotation() {
+    let (f, mut shell) = quotation_shell();
     let call = |shell: &mut Shell, action: &str, page: u32, text: &str| {
         let params = serde_json::json!({
             "doc":1,"action":action,"page":page,"selection":9,"pages":{"text":text,"filled":""}

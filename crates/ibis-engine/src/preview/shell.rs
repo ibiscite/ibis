@@ -1864,7 +1864,7 @@ impl View {
                 || (selection.is_none_or(|s| s.text.trim().is_empty())
                     && !matches!((&act.action, &typed), (Action::Cite, Some(None)))))
         {
-            return ready(refused("preview-similar-passage"));
+            return ready(self.ask_page(&act, page, "preview-similar-passage"));
         }
         if typed.is_none() && selection.is_none() && self.unplaced == Some(page) {
             return ready(self.ask_page(&act, page, "preview-passage-unplaced"));
