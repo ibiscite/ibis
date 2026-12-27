@@ -11,20 +11,40 @@ use ibis_os::atomic_file::AtomicFile;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// Kept beside the staged files, never inside a pack. A document may change
+/// while the save dialog is open, so protect both the old and the new inputs.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(super) struct Origin {
+    document: PathBuf,
+    files: Vec<PathBuf>,
+    unread: bool,
+}
+
+impl Origin {
+    pub(super) fn read(engine: &Engine, document: &Path, cancel: &Cancellation) -> Result<Self, EngineError> {
+        let (files, unread) = engine.document_inputs(document, cancel)?;
+        Ok(Self {
+            document: document.to_owned(),
+            files,
+            unread,
+        })
+    }
+}
+
 /// Where a file may be replaced: no library, no project's file and not the document itself.
 fn replaceable(
     engine: &Engine,
     library: Option<&LibrarySetting>,
     document: Option<&Path>,
+    original: Option<&Origin>,
     destination: &Path,
     cancel: &Cancellation,
 ) -> Result<PathBuf, EngineError> {
     let path = replaceable_path(destination)?;
-    let (mut own, failed) = match document {
-        Some(document) => crate::bibliography_files(document, cancel)?,
+    let (own, unread) = match document {
+        Some(document) => engine.document_inputs(document, cancel)?,
         None => Default::default(),
     };
-    own.extend(failed.into_iter().flatten());
     let library = match library {
         Some(LibrarySetting::Bibtex(file)) => Some(file.as_path()),
         _ => None,
@@ -32,8 +52,20 @@ fn replaceable(
     let read = library
         .into_iter()
         .chain(document)
-        .chain(own.iter().map(PathBuf::as_path));
-    if engine.chose(&path) || read.into_iter().any(|file| same_file(file, &path)) {
+        .chain(own.iter().map(PathBuf::as_path))
+        .chain(
+            original
+                .into_iter()
+                .flat_map(|origin| origin.files.iter().map(PathBuf::as_path)),
+        );
+    let uncertain = (unread || original.is_some_and(|origin| origin.unread))
+        && path.extension().is_some_and(|ext| {
+            ["bib", "json", "yaml", "yml", "ris"]
+                .iter()
+                .any(|name| ext.eq_ignore_ascii_case(name))
+        })
+        && path.is_file();
+    if uncertain || engine.chose(&path) || read.into_iter().any(|file| same_file(file, &path)) {
         return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::DestinationInUse));
     }
     Ok(path)
@@ -58,6 +90,7 @@ impl Work {
             &self.engine,
             library,
             document,
+            None,
             absolute(&destination, self.words)?,
             &self.cancel,
         )
@@ -89,18 +122,33 @@ pub(crate) fn save_share(request: HomeSaveShareRequest, engine: &Engine, setting
     let words = Words(request.language);
     let saved = || -> Result<(), EngineError> {
         let bad = || EngineError::from(ErrorCode::BadInput);
-        let root = super::references::clear_old_packs().map_err(|_| bad())?;
+        let root = super::references::clear_old_packs()
+            .and_then(fs::canonicalize)
+            .map_err(|_| bad())?;
         let source = fs::canonicalize(&request.path).map_err(|_| bad())?;
-        if !source.is_file() || !source.starts_with(root.canonicalize().map_err(|_| bad())?) {
+        let staged = source.strip_prefix(&root).map_err(|_| bad())?;
+        let origin = root
+            .join(staged.iter().next().ok_or_else(bad)?)
+            .join(super::references::ORIGIN);
+        if !source.is_file() || same_file(&source, &origin) {
             return Err(bad());
         }
         let destination = Path::new(&request.destination);
         let bytes = fs::read(&source).map_err(not_created)?;
         let path = if request.replace {
+            let original: Option<Origin> =
+                serde_json::from_slice(&fs::read(origin).map_err(|_| bad())?).map_err(|_| bad())?;
             let loaded = settings::load(settings);
             let defaults = settings::Settings::default();
             let library = library_source(request.library_file.clone(), loaded.cites().unwrap_or(&defaults))?;
-            replaceable(engine, library.as_ref(), None, destination, &Cancellation::default())?
+            replaceable(
+                engine,
+                library.as_ref(),
+                original.as_ref().map(|origin| origin.document.as_path()),
+                original.as_ref(),
+                destination,
+                &Cancellation::default(),
+            )?
         } else {
             destination_path(destination)?
         };

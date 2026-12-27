@@ -39,6 +39,84 @@ pub(crate) struct Bibliography {
 }
 
 impl crate::Engine {
+    /// Includes can name more inputs even though their citations were not checked.
+    pub(crate) fn document_inputs(
+        &self,
+        document: &Path,
+        cancel: &Cancellation,
+    ) -> Result<(Vec<PathBuf>, bool), EngineError> {
+        let Some(kind) = TextKind::of(document) else {
+            return Ok(Default::default());
+        };
+        let root = document.parent().unwrap_or(Path::new(""));
+        let mut files = Vec::new();
+        let mut unread = false;
+        let mut pending = vec![document.to_owned()];
+        let mut seen = std::collections::BTreeSet::new();
+        let mut left = MAX_TEXT_BYTES;
+        let stop = super::stop(cancel);
+        while let Some(path) = pending.pop() {
+            cancel.check()?;
+            if !seen.insert(path.clone()) {
+                continue;
+            }
+            if seen.len() > 64 {
+                unread = true;
+                break;
+            }
+            let text = ibis_sources::document::read_text(&path, left as u64, stop.clone());
+            cancel.check()?;
+            let Ok(text) = text else {
+                if path == document {
+                    return Err(EngineError::because(
+                        ErrorCode::BadInput,
+                        ErrorReason::DocumentCitations,
+                    ));
+                }
+                unread = true;
+                continue;
+            };
+            left -= text.len();
+            let folder = if kind == TextKind::Typst {
+                path.parent().unwrap_or(root)
+            } else {
+                root
+            };
+            for name in named_from(kind, &text, folder, root) {
+                let Ok(file) = name else {
+                    unread = true;
+                    continue;
+                };
+                // The typesetter may find it through a different search path.
+                unread |= !ibis_sources::is_file(&file, &|| cancel.is_cancelled()).unwrap_or(false);
+                files.push(file);
+            }
+            let scan = self
+                .documents
+                .as_ref()
+                .and_then(|reader| reader.scan_text(kind, &text, &*stop).ok());
+            cancel.check()?;
+            let Some(scan) = scan else {
+                unread = true;
+                continue;
+            };
+            unread |= !scan.complete() || scan.unresolved_includes;
+            for name in scan.unread_files {
+                let mut include = if kind == TextKind::Typst && name.starts_with('/') {
+                    root.join(name.trim_start_matches('/'))
+                } else {
+                    folder.join(name)
+                };
+                if kind == TextKind::Latex && include.extension().is_none() {
+                    include.set_extension("tex");
+                }
+                files.push(include.clone());
+                pending.push(include);
+            }
+        }
+        Ok((files, unread))
+    }
+
     /// Exporting or sharing still needs the whole bibliography.
     pub(crate) fn own_bibliography_engine(
         &self,
@@ -100,6 +178,10 @@ fn read_names(document: &Path, cancel: &Cancellation) -> Result<Vec<Bibliography
 
 /// Resolve the names as written. Never probe a path supplied by an AI app.
 pub(super) fn named(kind: TextKind, text: &str, folder: &Path) -> Vec<BibliographyName> {
+    named_from(kind, text, folder, folder)
+}
+
+fn named_from(kind: TextKind, text: &str, folder: &Path, root: &Path) -> Vec<BibliographyName> {
     let names = match kind {
         TextKind::Latex => latex_bibliography(text),
         TextKind::Markdown | TextKind::Quarto => front_matter(text),
@@ -126,7 +208,7 @@ pub(super) fn named(kind: TextKind, text: &str, folder: &Path) -> Vec<Bibliograp
                         _ => return Err(bibliography_label(&name)),
                     }
                 }
-                return Ok(folder.join(relative));
+                return Ok(if rooted { root } else { folder }.join(relative));
             }
             Ok(folder.join(name))
         })
@@ -146,9 +228,12 @@ fn front_matter(text: &str) -> Vec<Result<String, String>> {
     let mut names = Vec::new();
     let mut lines = lines.take(end).peekable();
     while let Some(line) = lines.next() {
-        let Some(value) = line.strip_prefix("bibliography:") else {
+        let Some((key, value)) = line.split_once(':') else {
             continue;
         };
+        if !matches!(key.trim_end(), "bibliography" | "'bibliography'" | "\"bibliography\"") {
+            continue;
+        }
         if !names.is_empty() {
             return vec![Err(bibliography_label(line))];
         }
@@ -222,6 +307,13 @@ mod tests {
         for item in ["-\n  b.bib", "-\tb.bib"] {
             let text = format!("---\ntitle: [\nbibliography:\n- a.bib\n{item}\n---");
             assert_eq!(front_matter(&text), ["a.bib", "b.bib"]);
+        }
+    }
+
+    #[test]
+    fn manuscript_guard_reads_quoted_bibliography_keys() {
+        for key in ["'bibliography'", "\"bibliography\"", "bibliography "] {
+            assert_eq!(front_matter(&format!("---\n{key}: refs.bib\n---")), ["refs.bib"]);
         }
     }
 
