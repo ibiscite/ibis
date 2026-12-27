@@ -62,7 +62,7 @@ pub(crate) struct PackReview {
     pub html: Option<String>,
 }
 
-/// A desktop pack can wait for approval after the scan has finished.
+/// A desktop export can wait for approval after the scan has finished.
 /// Keep only the identities of its inputs. Never rebuild it under an old approval.
 pub(crate) struct PackedDocument {
     pub path: PathBuf,
@@ -117,6 +117,44 @@ fn review_files(
 }
 
 impl PackedDocument {
+    /// A single-file export uses the same library publication as the preview.
+    /// Resolve the keys in the manuscript's scope, as the save check will.
+    pub(crate) fn for_export(
+        engine: &Engine,
+        path: &Path,
+        fingerprint: &Fingerprint,
+        items: &[ItemRef],
+        missing: usize,
+        previous: Option<&Self>,
+        cancel: &Cancellation,
+    ) -> Result<Self, EngineError> {
+        let mut unresolved = Vec::new();
+        let scanned = engine.pack_manuscript(path, cancel, Some(&mut unresolved))?;
+        if scanned.fingerprint.as_ref() != Some(fingerprint)
+            || scanned.found().iter().map(|found| &found.item).ne(items)
+            || unresolved.len() != missing
+        {
+            return Err(error(ErrorCode::BadInput));
+        }
+        let snapshot = scanned.state.index.snapshot();
+        let mut records = Vec::with_capacity(items.len());
+        for item in items {
+            let row = snapshot.get(item).ok_or(ErrorCode::NotFound)?;
+            records.push((item.clone(), row.fingerprints.full.clone()));
+        }
+        let document = Self {
+            path: path.to_owned(),
+            fingerprint: fingerprint.clone(),
+            records,
+            unresolved,
+            files: None,
+        };
+        if previous.is_some_and(|old| !document.agrees(old)) {
+            return Err(error(ErrorCode::BadInput));
+        }
+        Ok(document)
+    }
+
     pub(crate) fn includes_files(&self) -> bool {
         self.files.is_some()
     }

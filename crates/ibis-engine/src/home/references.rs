@@ -13,8 +13,6 @@ use ibis_os::atomic_file::AtomicFile;
 use std::path::{Path, PathBuf};
 use std::{fs, io, time::Duration};
 
-pub(super) const ORIGIN: &str = ".origin";
-
 /// Removes staged packs older than a day and returns their folder, which it does not create.
 pub(crate) fn clear_old_packs() -> io::Result<PathBuf> {
     let root = crate::identity::cache_dir()
@@ -188,15 +186,21 @@ impl Work {
             .map(|path| super::saving::Origin::read(&self.engine, path, &self.cancel))
             .transpose()
             .map_err(|error| self.words.error(error))?;
+        let origin = origin.map(std::sync::Arc::new);
+        self.progress.update(|job, _| job.origin = origin);
         clear_old_packs()
             .and_then(|root| {
                 ibis_os::paths::private_folder(&root)?;
-                let stage = tempfile::Builder::new().prefix("ibis-pack-").tempdir_in(root)?;
-                fs::write(stage.path().join(ORIGIN), serde_json::to_vec(&origin)?)?;
-                Ok(stage)
+                tempfile::Builder::new().prefix("ibis-pack-").tempdir_in(root)
             })
             .map_err(|_| self.words.get("picker-native-request-failed"))
     }
+
+    pub(super) fn remember_document(&self, document: crate::service::PackedDocument) {
+        let reviewed = std::sync::Arc::new(document);
+        self.progress.update(|job, _| job.reviewed = Some(reviewed));
+    }
+
     pub(super) fn stage_pack(
         &self,
         source: HomePackSource,
@@ -209,7 +213,7 @@ impl Work {
             .as_deref()
             .and_then(std::path::Path::file_stem)
             .and_then(|name| name.to_str())
-            .filter(|name| !matches!(*name, "." | "..") && !(choice.folder && name.eq_ignore_ascii_case(ORIGIN)))
+            .filter(|name| !matches!(*name, "." | ".."))
             .map_or_else(|| self.words.get("home-references-filename"), str::to_owned);
         if !choice.folder {
             filename.push_str(".zip");
@@ -261,9 +265,9 @@ impl Work {
                 }
             })?
             .value;
+        self.remember_pack(&path, choice.folder, &pack.files)?;
         if let Some(doc) = review.document {
-            self.progress
-                .update(|job, _| job.reviewed = Some(std::sync::Arc::new(doc)));
+            self.remember_document(doc);
         }
         let mut exclusions = Vec::new();
         for key in review.unresolved {

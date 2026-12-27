@@ -236,6 +236,9 @@ struct Job {
     withheld: Option<HomeResult>,
     upload: Option<crate::service::UploadPlan>,
     reviewed: Option<Arc<crate::service::PackedDocument>>,
+    /// Captured before review, even when exclusions delay the handoff.
+    origin: Option<Arc<saving::Origin>>,
+    staged: std::collections::BTreeMap<String, Arc<saving::Staged>>,
     /// A native handoff belongs to the sheet that released these paths.
     released: Vec<String>,
     library_file: Option<String>,
@@ -286,6 +289,8 @@ impl Job {
             withheld: None,
             upload: None,
             reviewed: None,
+            origin: None,
+            staged: Default::default(),
             released: Vec::new(),
             library_file: None,
             state: Arc::new(HomeJobState {
@@ -478,6 +483,8 @@ impl Session {
         {
             // The sheet stays open after an upload. Save still refers to the
             // same reviewed files, even though the upload confirmation is spent.
+            job.origin = prior.origin.take();
+            job.staged = std::mem::take(&mut prior.staged);
             job.released = std::mem::take(&mut prior.released);
             job.reviewed = prior.reviewed.take();
             job.library_file = prior.library_file.take();
@@ -765,6 +772,13 @@ impl Work {
         let saved = loaded.cites().unwrap_or(&defaults);
         let mut work = request.work;
         let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
+        // Save must protect the library used for this preview even if Settings changes.
+        if matches!(work, PrepareShare { .. } | Share { .. })
+            && let Some(settings::LibrarySetting::Bibtex(file)) = &source
+        {
+            let path = file.to_string_lossy().into_owned();
+            self.progress.update(|job, _| job.library_file = Some(path));
+        }
         if !matches!(work, ChooseDocument { .. }) && !matches!(target, Some(Target::Archive { .. })) {
             self.phase("home-loading-library")?;
             let profile = saved.device.zotero_profile.as_deref();

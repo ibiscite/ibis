@@ -1,4 +1,7 @@
 //! Saving over a file the person agreed to replace, and never over what Ibis reads.
+mod staged;
+pub(super) use staged::Staged;
+
 use super::document::absolute;
 use super::{Session, Words, Work, library_source};
 use crate::service::{destination_path, place_copy, replaceable_path, same_file, seen};
@@ -13,9 +16,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-/// Kept beside the staged files, never inside a pack. A document may change
-/// while the save dialog is open, so protect both the old and the new inputs.
-#[derive(serde::Serialize, serde::Deserialize)]
+/// Keep the original inputs on the session, outside the files being shared.
 pub(super) struct Origin {
     document: PathBuf,
     files: Vec<PathBuf>,
@@ -24,7 +25,19 @@ pub(super) struct Origin {
 
 impl Origin {
     pub(super) fn read(engine: &Engine, document: &Path, cancel: &Cancellation) -> Result<Self, EngineError> {
-        let (files, unread) = engine.document_inputs(document, cancel)?;
+        let (mut files, mut unread) = engine.document_inputs(document, cancel)?;
+        // Retain the old targets as well as the names. An enclosing directory
+        // can point elsewhere by the time the Save dialog returns.
+        let mut resolved = Vec::new();
+        for file in files.iter().map(PathBuf::as_path).chain([document]) {
+            cancel.check()?;
+            match file.canonicalize() {
+                Ok(path) if path != file => resolved.push(path),
+                Ok(_) => (),
+                Err(_) => unread = true,
+            }
+        }
+        files.extend(resolved);
         Ok(Self {
             document: document.to_owned(),
             files,
@@ -132,27 +145,32 @@ impl Session {
     ) -> HomeSaveShareResult {
         let words = Words(request.language);
         let review = self.state.recover_lock().last.as_ref().and_then(|job| {
-            (!job.state.running && job.released.contains(&request.path))
-                .then(|| (job.reviewed.clone(), job.library_file.clone()))
+            if job.state.running || !job.released.contains(&request.path) {
+                return None;
+            }
+            let staged = job.staged.get(&request.path)?.clone();
+            Some((
+                job.reviewed.clone(),
+                job.library_file.clone(),
+                job.origin.clone(),
+                staged,
+            ))
         });
         let save = || -> Result<(), String> {
-            let (doc, library_file) = review.ok_or_else(|| words.get("home-report-changed"))?;
+            let changed = || words.get("home-report-changed");
+            let (doc, library_file, original, staged) = review.ok_or_else(changed)?;
             let error = |e| words.error(e);
             let bad = || error(ErrorCode::BadInput.into());
-            let root = super::references::clear_old_packs()
-                .and_then(fs::canonicalize)
-                .map_err(|_| bad())?;
-            let source = fs::canonicalize(&request.path).map_err(|_| bad())?;
-            let staged = source.strip_prefix(&root).map_err(|_| bad())?;
-            let origin = root
-                .join(staged.iter().next().ok_or_else(bad)?)
-                .join(super::references::ORIGIN);
-            if same_file(&source, &origin) || !(source.is_file() || source.is_dir()) {
-                return Err(bad());
-            }
+            let root = super::references::clear_old_packs().map_err(|_| bad())?;
+            let source = Path::new(&request.path);
+            let stage = source
+                .parent()
+                .filter(|path| path.parent() == Some(&root))
+                .ok_or_else(bad)?;
+            staged::check_directory(stage).map_err(|_| changed())?;
             // Remember what the person agreed to replace before checking the manuscript.
             let target = if let Some(destination) = request.destination.as_deref() {
-                if !source.is_file() {
+                if staged.is_folder() {
                     return Err(bad());
                 }
                 let destination = Path::new(destination);
@@ -164,8 +182,14 @@ impl Session {
                         loaded.cites().unwrap_or(&defaults),
                     )
                     .map_err(error)?;
-                    let original: Option<Origin> =
-                        serde_json::from_slice(&fs::read(origin).map_err(|_| bad())?).map_err(|_| bad())?;
+                    if let Some(LibrarySetting::Bibtex(current)) = loaded.cites().unwrap_or(&defaults).chosen()
+                        && same_file(current, destination)
+                    {
+                        return Err(error(EngineError::because(
+                            ErrorCode::BadInput,
+                            ErrorReason::DestinationInUse,
+                        )));
+                    }
                     let document = original
                         .as_ref()
                         .map(|origin| origin.document.as_path())
@@ -174,7 +198,7 @@ impl Session {
                         engine,
                         library.as_ref(),
                         document,
-                        original.as_ref(),
+                        original.as_deref(),
                         destination,
                         &Cancellation::default(),
                     )
@@ -199,9 +223,13 @@ impl Session {
                     .ok_or_else(|| error(ErrorCode::TimedOut.into()))
             };
             in_time()?;
+            // Only the bytes verified here can reach Save As. Native delivery checks
+            // the same contents as late as possible before returning the path.
+            let checked = staged.verify(source, target.is_some(), || Instant::now() >= until);
+            in_time()?;
+            let bytes = checked.map_err(|_| changed())?;
             if let Some((path, there)) = target {
                 let file_error = |e| error(not_created(e));
-                let bytes = fs::read(source).map_err(file_error)?;
                 let stored = AtomicFile::export(&path, &bytes)
                     .and_then(AtomicFile::stored)
                     .map_err(file_error)?;

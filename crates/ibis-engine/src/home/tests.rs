@@ -2574,9 +2574,16 @@ fn share_protects_the_document_and_its_bibliographies() {
         if let Some(file) = previous.take() {
             assert!(save(&f.jobs, &file, None).unwrap().contains("out of date"));
         }
+        let files = share.handoff.unwrap().files;
+        assert!(!files.is_empty());
+        assert_eq!(save(&f.jobs, &files[0], None), None);
         // The draft can change while the save dialog is open. Protect both sets of inputs.
         fs::write(&paper, "---\n\"bibliography\": later.bib\n---\n[@lantern2026]").unwrap();
-        for file in share.handoff.unwrap().files {
+        for file in files {
+            let fresh = f.path("stale-export.bib");
+            assert!(save(&f.jobs, &file, None).is_some());
+            assert!(save(&f.jobs, &file, Some(&fresh)).is_some());
+            assert!(!Path::new(&fresh).exists());
             for kept in [&refs, &more, &paper, &later] {
                 let before = fs::read(kept).unwrap();
                 let problem = save(&f.jobs, &file, Some(kept)).unwrap();
@@ -2593,6 +2600,32 @@ fn share_protects_the_document_and_its_bibliographies() {
     let file = &share.handoff.unwrap().files[0];
     assert_eq!(save(&f.jobs, file, None), None);
     assert_eq!(save(&f.jobs, file, Some(&refs)), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn share_keeps_the_original_bibliography_when_its_folder_is_redirected() {
+    use std::os::unix::fs::symlink;
+    let f = Fixture::new();
+    let engine = Fixture::engine().unwrap();
+    let paper = f.path("paper.md");
+    let alias = f.path("references");
+    for dir in ["first", "second"] {
+        fs::create_dir(f.path(dir)).unwrap();
+        fs::write(f.path(&format!("{dir}/refs.bib")), LIBRARY).unwrap();
+    }
+    symlink("first", &alias).unwrap();
+    fs::write(&paper, "---\nbibliography: references/refs.bib\n---\n[@lantern2026]").unwrap();
+    let original = saving::Origin::read(&engine, Path::new(&paper), &Cancellation::default()).unwrap();
+    fs::remove_file(&alias).unwrap();
+    symlink("second", &alias).unwrap();
+    let first = PathBuf::from(f.path("first/refs.bib"));
+    assert!(
+        original
+            .files
+            .iter()
+            .any(|path| crate::service::same_file(path, &first))
+    );
 }
 
 #[test]

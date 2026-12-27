@@ -233,6 +233,17 @@ impl Work {
                         .push(words.counted("home-share-unresolved", &[("count", checked.unresolved)]));
                 }
                 items = checked.items();
+                let reviewed = crate::service::PackedDocument::for_export(
+                    &self.engine,
+                    path,
+                    &checked.fingerprint,
+                    &items,
+                    checked.unresolved,
+                    checked.pack.as_deref(),
+                    &self.cancel,
+                )
+                .map_err(|_| words.get("home-document-changed"))?;
+                self.remember_document(reviewed);
             }
             count = items.len();
             if count == 0 {
@@ -320,6 +331,7 @@ impl Work {
         let mut add = |label: String, filename: String, contents: &str| -> Result<(), String> {
             let path = stage.path().join(&filename);
             std::fs::write(&path, contents).map_err(|_| words.get("picker-native-request-failed"))?;
+            self.remember_file(&path, contents.as_bytes());
             handoff.files.push(HomeShareFile {
                 label,
                 filename,
