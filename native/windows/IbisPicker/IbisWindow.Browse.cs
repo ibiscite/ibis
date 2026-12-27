@@ -457,8 +457,9 @@ public sealed partial class IbisWindow
 
     private Task CopyBibliographyAsync(ItemRef[] items) => RunAsync(async client =>
     {
+        var source = libraryGeneration;
         if (await JobAsync(client, new HomeWorkReviewBibliography(items, libraryStyle, items.Length == 0 ? libraryQuery : null)) is HomeResultBibliography list &&
-            CopyText(list.Text, list.Html, list.Rtf))
+            source == libraryGeneration && CopyText(list.Text, list.Html, list.Rtf))
             ShowLibraryStatus(SettingsDeclaration.Text("bibliographyCopied"));
     });
 
@@ -473,7 +474,7 @@ public sealed partial class IbisWindow
         HomePackSource source = items.Length == 0
             ? new HomePackSourceShown(libraryQuery)
             : new HomePackSourceSelection(items);
-        ShowShare(source, null, libraryStyle);
+        ShowShare(source, null, libraryStyle, libraryGeneration);
         return Task.CompletedTask;
     }
 
@@ -572,7 +573,9 @@ public sealed partial class IbisWindow
         if (busy) return;
         try
         {
-            if (LibraryFilePicker.Pick(this, ["pdf"], null, button: words.AttachPdf.TrimEnd('…')) is { } path)
+            var source = libraryGeneration;
+            if (LibraryFilePicker.Pick(this, ["pdf"], null, button: words.AttachPdf.TrimEnd('…')) is { } path
+                && source == libraryGeneration)
                 await ChangeLibraryAsync(new HomeLibraryChangeAttachPdf(row.Author, row.Item, path, row.Title, row.Year));
         }
         catch (Exception error) when (PickerWindow.IsShellError(error)) { ShowProblem(SettingsDeclaration.Text("requestFailed")); }
@@ -603,7 +606,8 @@ public sealed partial class IbisWindow
 
     private async Task ImportLibraryAsync(HomeLibraryWords words, bool folder)
     {
-        if (!busy && PickIntakeFiles(words, folder) is { Length: > 0 } paths)
+        var source = libraryGeneration;
+        if (!busy && PickIntakeFiles(words, folder) is { Length: > 0 } paths && source == libraryGeneration)
             await RunAsync(client => IntakeReviewAsync(client, paths, ""));
     }
 

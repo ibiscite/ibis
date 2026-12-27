@@ -440,6 +440,7 @@ public sealed partial class IbisWindow : Window
     private void AddExports(IList<MenuFlyoutItemBase> menu, HomeExport[] choices, ItemRef[]? items)
     {
         var query = items is null ? null : libraryQuery;
+        int? source = items is null ? null : libraryGeneration;
         foreach (var choice in choices)
         {
             var item = new MenuFlyoutItem { Text = choice.Label };
@@ -447,23 +448,24 @@ public sealed partial class IbisWindow : Window
                 await WhenFreeAsync(() => SaveAsync(choice.File, choice.Label, (path, replace) => items is null
                     ? new HomeWorkExportDocument(path, choice.Format, tools!.Path, Replace: replace, Style: StyleId(DocumentStyle))
                     : new HomeWorkExportReferences(path, choice.Format, items, Replace: replace, Style: libraryStyle,
-                        View: items.Length == 0 ? query : null)), query, items is { Length: 0 }));
+                        View: items.Length == 0 ? query : null), source), query, items is { Length: 0 }));
             menu.Add(item);
         }
     }
 
-    private async Task SaveAsync(HomeSave file, string label, Func<string, bool, HomeWork> request)
+    private async Task SaveAsync(HomeSave file, string label, Func<string, bool, HomeWork> request, int? source = null)
     {
-        if (model is null || busy || closing.IsCancellationRequested)
+        bool IsCurrent() => source is null || source == libraryGeneration;
+        if (model is null || busy || closing.IsCancellationRequested || !IsCurrent())
             return;
         try
         {
-            if (LibraryFilePicker.SaveExport(this, file, label) is not { } destination)
+            if (LibraryFilePicker.SaveExport(this, file, label) is not { } destination || !IsCurrent())
                 return;
             await RunAsync(async client =>
             {
                 await client.EnsureSubscribedAsync(closing.Token);
-                if (destination.Confirm(closing.Token) is not { } target)
+                if (destination.Confirm(closing.Token, IsCurrent) is not { } target)
                     return;
                 if (await JobAsync(client, request(target.Path, target.Replace)) is not HomeResultReport result)
                     return;
@@ -686,6 +688,11 @@ public sealed partial class IbisWindow : Window
     private async Task<HomeResult?> JobAsync(PickerEngine client, HomeWork work, string? libraryFile = null)
     {
         var token = closing.Token;
+        var source = libraryGeneration;
+        bool Switched() => source != libraryGeneration && work is HomeWorkLibraryChange or HomeWorkExportReferences
+            or HomeWorkReviewBibliography { View: not null } or HomeWorkCopyCitation or HomeWorkOpenReference or HomeWorkCheckLibrary;
+        await client.EnsureSubscribedAsync(token);
+        if (Switched()) return null;
         using var cancel = new CancellationTokenSource();
         cancelJob = cancel;
         if (work is HomeWorkCheckDocument or HomeWorkCheckDocumentLocal or HomeWorkUndoRename)
@@ -703,11 +710,10 @@ public sealed partial class IbisWindow : Window
             canCancel = state.Cancellable;
             RefreshControls();
         }
-        var source = libraryGeneration;
         var job = await client.RunHomeAsync(work, token, libraryFile, Draw, cancel.Token);
         cancelJob = null;
+        if (Switched()) return null;
         Draw(job);
-        if (source != libraryGeneration && work is HomeWorkLibraryChange) return null;
         if (job.Result is null)
             ShowProblem(job.Status);
         // The new report takes the place of the one its action came from.

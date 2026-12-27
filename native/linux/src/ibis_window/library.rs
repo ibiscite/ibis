@@ -185,6 +185,7 @@ impl Home {
             .set(self.library.source_generation.get() + 1);
         self.library.pending.take();
         self.dismiss_merge();
+        self.dismiss_library_share();
         if let Some(dialog) = self.library.intake.take() {
             dialog.force_close();
         }
@@ -223,18 +224,22 @@ impl Home {
         crate::drops::accept(
             &self.window,
             move || {
-                let page = place.upgrade()?.section.get();
+                let home = place.upgrade()?;
+                let page = home.section.get();
                 let place = if page == HomeSection::Library {
                     DropPlace::Library
                 } else {
                     DropPlace::Window
                 };
-                Some((place, page))
+                Some((place, (page, home.library.source_generation.get())))
             },
-            move |page, answer| {
+            move |(page, source), answer| {
                 let Some(home) = used.upgrade().filter(|home| home.window.is_visible()) else {
                     return;
                 };
+                if page == HomeSection::Library && source != home.library.source_generation.get() {
+                    return;
+                }
                 let refused = match answer {
                     Ok(DroppedFiles::Import { paths }) => {
                         return home.queue_files(HomeLibraryChange::DropFiles { paths });
@@ -1326,11 +1331,16 @@ impl Home {
         let Some(model) = model.as_ref() else {
             return (main, rest, actions);
         };
+        let generation = self.library.source_generation.get();
         let command = |menu: &gio::Menu, id: &str, label: &str, run: Run| {
             if let Some(limit) = view.limit.clone().filter(|_| items.is_empty()) {
                 self.action(&actions, id, move |home| home.toast_message(&limit, None, 0));
             } else {
-                self.action(&actions, id, run);
+                self.action(&actions, id, move |home| {
+                    if generation == home.library.source_generation.get() {
+                        run(home);
+                    }
+                });
             }
             menu.append(Some(label), Some(&format!("refs.{id}")));
         };
@@ -1712,8 +1722,12 @@ impl Home {
 
     fn choose_import(self: &Rc<Self>, prompt: &str, extensions: &[String]) {
         let weak = Rc::downgrade(self);
+        let source = self.library.source_generation.get();
         self.pick_files(prompt, extensions, move |paths| {
-            if let Some(home) = weak.upgrade() {
+            if let Some(home) = weak.upgrade()
+                && source == home.library.source_generation.get()
+                && home.window.is_visible()
+            {
                 home.import_paths(paths);
             }
         });
@@ -1728,10 +1742,13 @@ impl Home {
             .default_filter(&crate::settings::files_named(&["pdf"]))
             .build();
         let home = Rc::downgrade(self);
+        let source = self.library.source_generation.get();
         let (item, title) = (row.item.clone(), row.title.clone());
         let (author, year) = (row.author.clone(), row.year.clone());
         dialog.open(Some(&self.window), gio::Cancellable::NONE, move |chosen| {
             if let Some(home) = home.upgrade()
+                && source == home.library.source_generation.get()
+                && home.window.is_visible()
                 && let Some(path) = chosen.ok().and_then(crate::local_path)
             {
                 home.change_library(HomeLibraryChange::AttachPdf {

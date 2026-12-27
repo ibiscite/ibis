@@ -657,6 +657,18 @@ static void CheckReplacementConsent()
         if (retry?.Confirm(token) != (other, true) || attempts != 2)
             throw new Exception("Lost the replacement approved in the reopened dialog.");
 
+        var generation = 0;
+        var source = generation;
+        var switched = SaveDestination.Choose((previous, overwrite) =>
+        {
+            if (previous is not null) generation++;
+            overwrite(path);
+            return path;
+        });
+        File.AppendAllText(path, "G");
+        if (switched?.Confirm(token, () => source == generation) is not null || generation != 1)
+            throw new Exception("An export followed a library switch in the reopened dialog.");
+
         attempts = 0;
         var vanished = SaveDestination.Choose((previous, overwrite) =>
         {

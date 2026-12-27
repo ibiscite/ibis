@@ -760,6 +760,7 @@ impl Home {
         let dialog = gtk::FileDialog::builder().initial_name(name).build();
         let home = self.clone();
         let generation = self.generation.get();
+        let source = self.library.source_generation.get();
         let section = self.section.get();
         dialog.save(Some(&self.window), gio::Cancellable::NONE, move |chosen| {
             if generation == home.generation.get()
@@ -767,7 +768,7 @@ impl Home {
             {
                 // The system asked before it gave the name of a file that is there.
                 let replace = std::path::Path::new(&path).exists();
-                home.run_in(work(path, replace), section);
+                home.run_from(work(path, replace), section, source);
             }
         });
     }
@@ -928,16 +929,40 @@ impl Home {
     }
 
     fn run_in(self: &Rc<Self>, work: HomeWork, destination: HomeSection) {
-        let source = self.library.source_generation.get();
+        self.run_from(work, destination, self.library.source_generation.get());
+    }
+
+    // A save dialog or a list read may outlive the library whose rows the command uses.
+    fn run_from(self: &Rc<Self>, work: HomeWork, destination: HomeSection, source: u64) {
+        let uses_library = match &work {
+            HomeWork::LibraryChange { .. }
+            | HomeWork::CheckLibrary {}
+            | HomeWork::ExportReferences { .. }
+            | HomeWork::CopyCitation { .. }
+            | HomeWork::ReviewBibliography { view: Some(_), .. }
+            | HomeWork::Share {
+                source: HomePackSource::Shown { .. } | HomePackSource::Selection { .. },
+                ..
+            }
+            | HomeWork::PrepareShare {
+                source: HomePackSource::Shown { .. } | HomePackSource::Selection { .. },
+                ..
+            } => true,
+            HomeWork::ReviewBibliography { .. } | HomeWork::OpenReference { .. } | HomeWork::Offered { .. } => {
+                destination == HomeSection::Library
+            }
+            _ => false,
+        };
+        if uses_library && source != self.library.source_generation.get() {
+            if !self.busy.get() {
+                self.resume_list();
+            }
+            return;
+        }
         if self.model.borrow().is_none()
             || self.after_reading(|| {
                 let work = work.clone();
-                Box::new(move |home| {
-                    if source == home.library.source_generation.get() || !matches!(work, HomeWork::LibraryChange { .. })
-                    {
-                        home.run_in(work.clone(), destination);
-                    }
-                })
+                Box::new(move |home| home.run_from(work.clone(), destination, source))
             })
         {
             return;
@@ -968,20 +993,15 @@ impl Home {
             if generation != home.generation.get() {
                 return;
             }
-            let switched =
-                || source != home.library.source_generation.get() && matches!(work, HomeWork::LibraryChange { .. });
-            if switched() {
-                home.library.saving.take();
-                home.end(destination);
-                return;
-            }
-            let answer = home.run_job(library, work.clone(), generation).await;
+            let answer = home
+                .run_job(library, work.clone(), generation, uses_library.then_some(source))
+                .await;
             if generation != home.generation.get() {
                 return;
             }
             home.library.reading.set(false);
             home.cancel_job.take();
-            if switched() {
+            if uses_library && source != home.library.source_generation.get() {
                 // Undo remains on the originating library in the engine.
                 home.library.saving.take();
                 home.end(destination);
@@ -1016,10 +1036,14 @@ impl Home {
         library: Option<String>,
         work: HomeWork,
         generation: u64,
+        source: Option<u64>,
     ) -> io::Result<HomeJobState> {
         use futures_util::{FutureExt, select_biased};
 
         let _turn = self.wait_turn().await?;
+        if source.is_some_and(|source| source != self.library.source_generation.get()) {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
         let mut job = self.ask(move |stream| stream.home_start(library, work)).await?;
         let (send, cancel) = oneshot::channel();
         let mut cancel = cancel.fuse();
@@ -1933,6 +1957,20 @@ mod tests {
             matches!(change, HomeLibraryChange::Save { draft, .. } if draft.values[0].value == "Invented reference")
         );
         home.next.take();
+        // A whole-list export left waiting for a read must not follow an identical query to another library.
+        let export = HomeWork::ExportReferences {
+            view: Some(Default::default()),
+            items: vec![],
+            format: ibis_core::contract::home::HomeExportFormat::Bibtex,
+            destination: "invented.bib".into(),
+            style: None,
+            replace: false,
+        };
+        home.run_in(export, HomeSection::Library);
+        let deferred = home.next.take().unwrap();
+        home.forget_library();
+        deferred(&home);
+        assert!(home.next.borrow().is_none());
         home.library.reading.set(false);
         form.force_close();
         home.busy.set(false);

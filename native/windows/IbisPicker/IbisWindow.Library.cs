@@ -18,6 +18,7 @@ public sealed partial class IbisWindow
         libraryGeneration++;
         mergeDialog?.Hide();
         intakeDialog?.Hide();
+        libraryShareDialog?.Hide();
         overview = null;
         libraryView = null;
         // A new query also retires delayed inspector, selection and Share requests.
