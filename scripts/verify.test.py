@@ -3,6 +3,7 @@
 import contextlib
 import io
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -55,6 +56,33 @@ class Selection(unittest.TestCase):
         self.assertTrue(ran(pane, "plugins::google_docs"))
         self.assertFalse(ran(pane, "plugins::libreoffice"))
         self.assertNotIn(") - (", verify.tests(["Cargo.lock"], quick=False))
+
+    def test_live_writer_groups_follow_the_addon_and_its_harness(self):
+        names = ["plugins::writer_leaves_what_a_person_wrote_alone",
+                 "plugins::writer_leaves_what_a_person_wrote_alone_second_group"]
+
+        def groups(part):
+            patterns = re.findall(r"test\(/([^/]+)/\)", part)
+            return [name for name in names if any(re.search(pattern, name) for pattern in patterns)]
+
+        for path in ("plugins/libreoffice/writer_live.test.mjs", "plugins/libreoffice/writer_live_test.py",
+                     "plugins/libreoffice/extension/python/ibis.py", "crates/ibis-cli/tests/plugins.rs",
+                     "crates/ibis-cli/src/libreoffice.rs", "crates/ibis-cli/src/word/document.rs",
+                     "crates/ibis-engine/src/libreoffice.rs", "crates/ibis-engine/src/service/document/fields.rs",
+                     "crates/ibis-engine/src/protocol.rs", "crates/ibis-csl/src/lib.rs",
+                     "crates/ibis-core/src/citable.rs", "crates/ibis-core/src/citable/text.rs",
+                     "crates/ibis-os/src/paths.rs", "crates/ibis-cli/Cargo.toml"):
+            for quick in (False, True):
+                with self.subTest(path=path, quick=quick):
+                    chosen, _, left = verify.tests([path], quick).partition(") - (")
+                    self.assertEqual(groups(chosen), names)
+                    self.assertEqual(groups(left), [])
+        for path in ("crates/ibis-engine/src/write/bib.rs", "crates/ibis-cli/tests/records.rs"):
+            with self.subTest(path=path):
+                chosen, _, left = verify.tests([path], quick=False).partition(") - (")
+                self.assertIn("rdeps(", chosen)
+                self.assertEqual(groups(chosen), [])
+                self.assertEqual(groups(left), names)
 
     def test_quick_runs_the_tests_beside_the_change(self):
         quick = verify.tests(["crates/ibis-engine/src/write/bib.rs", "crates/ibis-cli/tests/records.rs"], quick=True)
