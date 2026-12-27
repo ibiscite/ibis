@@ -3,6 +3,8 @@ use super::*;
 /// A quotation found on one verified physical page of the reference's PDF.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct QuoteResult {
+    /// Reopen this version of the attachment at `pdf_page` with `read` or `page_image`.
+    pub attachment: String,
     /// The same work as Find, even when the printed page is unknown.
     pub citekey: Option<String>,
     /// The PDF's wording and case, with whitespace, ligatures and line-end hyphenation normalized.
@@ -99,6 +101,7 @@ impl Engine {
         };
         let notice = crate::catalogue::text(message, None, &args).ok_or_else(|| error(ErrorCode::Internal))?;
         let value = QuoteResult {
+            attachment: request.attachment.clone(),
             citekey: passage_key(&state, &parent),
             quote,
             pdf_page,
