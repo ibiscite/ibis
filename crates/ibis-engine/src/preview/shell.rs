@@ -65,6 +65,7 @@ struct Pending {
     job: PreviewJob,
     doc: u64,
     reply: ReplyTo,
+    attempt: Option<u64>,
     selection: Option<(u64, Fingerprint)>,
 }
 
@@ -95,6 +96,10 @@ struct View {
     adds_to_picker: bool,
     /// A citation that waits for the reference chosen in the link dialog.
     after_link: Option<Act>,
+    /// The action that asked for a printed page, independent of live citation previews.
+    after_page: Option<Act>,
+    /// A late label or link lookup must not replace a newer question.
+    attempt: u64,
     /// Pages as the window last heard of them.
     served: BTreeMap<u32, PreviewPageReply>,
     /// Whether a page may show another number than the window last heard.
@@ -399,6 +404,7 @@ impl Shell {
                 if !(1..=count).contains(&place.page) {
                     return Err(ErrorCode::BadInput.into());
                 }
+                view.after_page.take_if(|act| act.page != Some(place.page));
                 view.place = Some(PreviewPlace {
                     page: place.page,
                     y: place.y.unwrap_or_default().max(0),
@@ -450,6 +456,7 @@ impl Shell {
                 (PreviewWork::Shown, ReplyTo::GoTo(printed.to_owned()))
             }
             ShellMethod::PreviewSelect => {
+                view.new_attempt();
                 view.selection = None;
                 view.selection_unresolved = true;
                 self.cancel_selection(doc);
@@ -490,12 +497,31 @@ impl Shell {
                     return Err(ErrorCode::BadInput.into());
                 }
                 if matches!(act.action, Action::Resume) {
-                    act = info
-                        .source
-                        .reference
-                        .as_ref()
-                        .and_then(|_| view.after_link.take())
-                        .ok_or(ErrorCode::NotFound)?;
+                    // Answering the page field and closing the link sheet are distinct continuations.
+                    if act.pages.is_some() {
+                        let mut pending = view.after_page.take().ok_or(ErrorCode::NotFound)?;
+                        if act.page != pending.page || act.selection != view.selection.as_ref().map(|s| s.id) {
+                            return Err(ErrorCode::NotFound.into());
+                        }
+                        pending.pages = act.pages;
+                        act = pending;
+                    } else {
+                        act = info
+                            .source
+                            .reference
+                            .as_ref()
+                            .and_then(|_| view.after_link.take())
+                            .ok_or(ErrorCode::NotFound)?;
+                    }
+                } else if act.preview != Some(true) {
+                    view.new_attempt();
+                    // Edits on another page cannot answer a question about this passage.
+                    if matches!(act.action, Action::Cite | Action::CopyWithCitation)
+                        && let (Some(page), Some(selection)) = (act.page, &view.selection)
+                        && !(selection.first..=selection.last).contains(&page)
+                    {
+                        act.pages = None;
+                    }
                 }
                 if let Some(id) = act.selection {
                     view.require_selection(id)?;
@@ -746,6 +772,13 @@ impl Shell {
 
     fn start(&mut self, doc: u64, work: PreviewWork, reply: ReplyTo) -> Result<Reply, EngineError> {
         let (view, state) = self.views.get(&doc).ok_or(ErrorCode::NotFound)?;
+        let attempt = match &reply {
+            ReplyTo::Cite(Action::CopyWithCitation, _) => Some(state.attempt),
+            ReplyTo::Act(act) | ReplyTo::Link(act) if act.action.cites() && act.preview != Some(true) => {
+                Some(state.attempt)
+            }
+            _ => None,
+        };
         let selected = match &reply {
             ReplyTo::ShareRegion(id) => Some(*id),
             ReplyTo::Act(act) | ReplyTo::Link(act) => act.selection,
@@ -792,6 +825,7 @@ impl Shell {
                 job,
                 doc,
                 reply,
+                attempt,
                 selection,
             },
         );
@@ -915,6 +949,9 @@ impl Shell {
             && view.missing_selection(*action)
         {
             return Ok(failed_action("pdf-selection-required"));
+        }
+        if pending.attempt.is_some_and(|attempt| attempt != view.attempt) {
+            return Ok(Reply::Cancelled {});
         }
         if let Err(error) = result {
             let word = match (&pending.reply, error) {
@@ -1209,6 +1246,12 @@ impl PreviewSource {
 }
 
 impl View {
+    fn new_attempt(&mut self) {
+        self.attempt += 1;
+        self.after_page = None;
+        self.after_link = None;
+    }
+
     fn missing_selection(&self, action: Action) -> bool {
         (self.selection.is_some() || self.selection_unresolved)
             && matches!(
@@ -1641,6 +1684,25 @@ impl View {
         }
     }
 
+    fn ask_page(&mut self, act: &Act, page: u32, problem: &str) -> Reply {
+        if act.preview != Some(true) {
+            self.after_page = Some(Act {
+                page: Some(page),
+                ..act.clone()
+            });
+        }
+        let selected = self.selection.as_ref().filter(|s| {
+            matches!(act.action, Action::Cite | Action::CopyWithCitation) && !(s.first..=s.last).contains(&page)
+        });
+        Reply::Effect {
+            value: Effect::Page {
+                problem: word(problem, &[]),
+            },
+            relabeled: Vec::new(),
+            selected: selected.map(|s| s.pages.clone()),
+        }
+    }
+
     fn action(&mut self, act: Act, cx: &mut Context<'_>) -> Result<link::Turn, EngineError> {
         self.catch_up(cx);
         let ready = |reply| Ok(link::Turn::Ready(reply));
@@ -1724,11 +1786,11 @@ impl View {
             Some(typed) => match read_field(LocatorTerm::Page, typed) {
                 // A quotation is found again by its page, not by a chapter.
                 Ok(pages) if !quotes || pages.term == LocatorTerm::Page => Some(Some(pages)),
-                _ => return ready(refused("preview-page-not-citable")),
+                _ => return ready(self.ask_page(&act, page, "preview-page-not-citable")),
             },
         };
         if typed.is_none() && selection.is_none() && self.unplaced == Some(page) {
-            return ready(refused("preview-passage-unplaced"));
+            return ready(self.ask_page(&act, page, "preview-passage-unplaced"));
         }
         let learned = typed
             .iter()
@@ -1751,7 +1813,7 @@ impl View {
         // Only a person can say that a citation has no page, and a quotation needs one.
         let alone = matches!(act.action, Action::Cite | Action::CitePage) && matches!(typed, Some(None));
         if locator.is_none() && !alone {
-            return ready(refused("reader-printed-tip"));
+            return ready(self.ask_page(&act, page, "reader-printed-tip"));
         }
         self.authorize(cx.engine)?;
         let notice = typed
@@ -1883,13 +1945,6 @@ fn spans(label: &str) -> bool {
     label
         .split_once('-')
         .is_some_and(|(from, to)| kind(from).is_some() && kind(from) == kind(to))
-}
-
-/// The page field needs another value.
-fn refused(problem: &str) -> Reply {
-    effect(Effect::Page {
-        problem: word(problem, &[]),
-    })
 }
 
 fn staged_file(result: Result<PathBuf, EngineError>) -> Result<Reply, EngineError> {

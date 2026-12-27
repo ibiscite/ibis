@@ -320,19 +320,35 @@ impl Page {
         self.overlay.queue_draw();
     }
 
-    /// Reports each drag or click with how many presses it began with.
-    pub fn connect_selection(&self, select: impl Fn((i32, i32), (i32, i32), i32, gdk::ModifierType) + 'static) {
+    pub fn connect_selection(
+        &self,
+        begin: impl Fn() -> Option<u64> + 'static,
+        select: impl Fn(u64, Option<PageRange>, i32, gdk::ModifierType) + 'static,
+    ) {
         let presses = Rc::new(Cell::new(1));
         let clicks = gtk::GestureClick::builder().button(gdk::BUTTON_PRIMARY).build();
         let count = presses.clone();
         clicks.connect_pressed(move |_, times, _, _| count.set(times));
         self.canvas.add_controller(clicks);
         let gesture = gtk::GestureDrag::builder().button(gdk::BUTTON_PRIMARY).build();
+        let turn = Rc::new(Cell::new(None));
+        let started = turn.clone();
+        gesture.connect_drag_begin(move |_, _, _| started.set(begin()));
+        let cancelled = turn.clone();
+        let select = Rc::new(select);
+        let cancel = select.clone();
+        gesture.connect_cancel(move |_, _| {
+            if let Some(id) = cancelled.take() {
+                cancel(id, None, 1, gdk::ModifierType::empty());
+            }
+        });
         let page_width = f64::from(self.info.width);
         let page_height = f64::from(self.info.height);
         gesture.connect_drag_end(move |gesture, dx, dy| {
-            let Some((x, y)) = gesture.start_point() else { return };
-            let Some(canvas) = gesture.widget() else { return };
+            let Some(id) = turn.take() else { return };
+            let (Some((x, y)), Some(canvas)) = (gesture.start_point(), gesture.widget()) else {
+                return select(id, None, 1, gdk::ModifierType::empty());
+            };
             let point = |x: f64, y: f64| {
                 (
                     (x * page_width / f64::from(canvas.width().max(1))).clamp(0.0, page_width) as i32,
@@ -340,7 +356,12 @@ impl Page {
                 )
             };
             let times = presses.replace(1);
-            select(point(x, y), point(x + dx, y + dy), times, gesture.current_event_state());
+            select(
+                id,
+                Some((point(x, y), point(x + dx, y + dy))),
+                times,
+                gesture.current_event_state(),
+            );
         });
         self.canvas.add_controller(gesture);
     }

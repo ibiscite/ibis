@@ -216,9 +216,8 @@ final class PreviewReaderTests: XCTestCase {
     }
 
     @MainActor
-    func testTheReaderShowsOneRunningHeadAndTheCitationForTheEditedPage() async throws {
+    private func tidalReader(_ fixture: Fixture) throws -> PreviewReader {
         guard ProcessInfo.processInfo.environment["IBIS_PDFIUM"] != nil else { throw XCTSkip("No PDFium here.") }
-        let fixture = try Fixture()
         let papers = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("../../../../fixtures/native-macos").standardizedFileURL
         for name in ["Tidal Notebook.bib", "tidal-notebook.pdf"] {
@@ -226,9 +225,59 @@ final class PreviewReaderTests: XCTestCase {
                                              to: fixture.root.appendingPathComponent(name))
         }
         try fixture.identifyDaemon()
-        let reader = PreviewReader(client: PreviewClient(engine: fixture.client()),
+        return PreviewReader(client: PreviewClient(engine: fixture.client()),
             request: PreviewOpenRequest(target: .item(attachment: nil, item: .key(value: "tidal-notebook")),
                                         libraryFile: fixture.root.appendingPathComponent("Tidal Notebook.bib").path))
+    }
+
+    @MainActor
+    func testPageAnswerCopiesTheSelectedWordsAndTheCorrectedCitationOnce() async throws {
+        let fixture = try Fixture()
+        let reader = try tidalReader(fixture)
+        var copies: [String] = []
+        reader.writeCopy = { text, _, _ in
+            copies.append(text)
+            return true
+        }
+        reader.open()
+        defer { reader.close() }
+        try await eventually(observed: reader.correction) { reader.canSubmit }
+        let page = reader.current.page
+        reader.setSelection(PreviewCanvasDrag(from: .init(page: page, point: CGPoint(x: 60, y: 60)),
+                                              to: .init(page: page, point: CGPoint(x: 500, y: 700)), mode: .text))
+        try await eventually(observed: reader.status) { reader.selection != nil }
+        let words = try XCTUnwrap(reader.selection).text.trimmingCharacters(in: .whitespacesAndNewlines)
+        XCTAssertFalse(words.isEmpty)
+        reader.pages = ""
+        reader.act(.copyWithCitation)
+        try await eventually(observed: reader.status) { reader.pagesWanted > 0 }
+        XCTAssertTrue(copies.isEmpty)
+        reader.pages = "52"
+        try await eventually(observed: reader.correction) { reader.citation?.contains("52") == true }
+        reader.submitPages()
+        reader.submitPages()
+        try await eventually(observed: reader.status) { !copies.isEmpty }
+        XCTAssertEqual(copies.count, 1)
+        let copied = try XCTUnwrap(copies.first)
+        XCTAssertTrue(copied.hasPrefix("“\(words)” "), copied)
+        XCTAssertTrue(copied.contains("Lee") && copied.contains("52"), copied)
+
+        // The gesture can change between Return and the asynchronous action.
+        let previous = reader.pagesWanted
+        reader.pages = ""
+        reader.act(.copyWithCitation)
+        try await eventually(observed: reader.status) { reader.pagesWanted > previous }
+        reader.pages = "53"
+        reader.submitPages()
+        reader.setSelection(nil)
+        try await eventually(observed: reader.correction) { reader.canSubmit && reader.selection == nil }
+        XCTAssertEqual(copies.count, 1)
+    }
+
+    @MainActor
+    func testTheReaderShowsOneRunningHeadAndTheCitationForTheEditedPage() async throws {
+        let fixture = try Fixture()
+        let reader = try tidalReader(fixture)
         reader.open()
         defer { reader.close() }
         try await eventually(observed: reader.correction) { reader.canSubmit && reader.outlineInferred }
@@ -255,18 +304,8 @@ final class PreviewReaderTests: XCTestCase {
     /// Share pressed before the engine has read the passage sends the passage, never the whole PDF.
     @MainActor
     func testShareWaitsForThePassageJustSelected() async throws {
-        guard ProcessInfo.processInfo.environment["IBIS_PDFIUM"] != nil else { throw XCTSkip("No PDFium here.") }
         let fixture = try Fixture()
-        let papers = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("../../../../fixtures/native-macos").standardizedFileURL
-        for name in ["Tidal Notebook.bib", "tidal-notebook.pdf"] {
-            try FileManager.default.copyItem(at: papers.appendingPathComponent(name),
-                                             to: fixture.root.appendingPathComponent(name))
-        }
-        try fixture.identifyDaemon()
-        let reader = PreviewReader(client: PreviewClient(engine: fixture.client()),
-            request: PreviewOpenRequest(target: .item(attachment: nil, item: .key(value: "tidal-notebook")),
-                                        libraryFile: fixture.root.appendingPathComponent("Tidal Notebook.bib").path))
+        let reader = try tidalReader(fixture)
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 400, height: 400), styleMask: [], backing: .buffered, defer: true)
         let shared = PreviewSharedFiles()
         reader.window = window
@@ -362,6 +401,13 @@ final class PreviewReaderTests: XCTestCase {
         XCTAssertEqual(reader.back, [first.openAt])
         XCTAssertEqual(reader.query, "archipelago")
         XCTAssertTrue(reader.showFind)
+        reader.setSelection(PreviewCanvasDrag(from: .init(page: 1, point: .zero),
+                                              to: .init(page: 1, point: CGPoint(x: 60, y: 60)), mode: .text))
+        reader.pages = "31"
+        expansion.asksPage = true
+        reader.applyOpen(expansion, find: nil, reopening: true)
+        XCTAssertTrue(reader.canCite)
+        XCTAssertEqual(reader.pages, "")
     }
 
     @MainActor

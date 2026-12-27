@@ -181,8 +181,13 @@ public sealed partial class PreviewWindow
         }
         else if (typing && args.Key == VirtualKey.Enter && !control && !alt && CanCite)
         {
-            if (!args.KeyStatus.WasKeyDown)
-                _ = RunAction("cite");
+            if (!args.KeyStatus.WasKeyDown && pageSubmission is not { IsCompleted: false })
+            {
+                if (pagePrompt is { } prompt && (prompt.Navigation != navigationTurn || prompt.Selection != passage.Turn))
+                    DismissPages();
+                else
+                    pageSubmission = RunAction(pagePrompt is null ? "cite" : "resume");
+            }
         }
         else if (typing)
             return;
@@ -934,6 +939,10 @@ public sealed partial class PreviewWindow
         if (selectionRefused && action is ("copy" or "copy-with-citation" or "cite" or "share")
             || (selectionBlocked || selectionOrigin is not null) && action is "cite-through")
             return;
+        int attempt = ++actionTurn;
+        var answerField = action == "resume" && pagePrompt is not null ? PageInput : null;
+        DismissPages();
+        int navigation = navigationTurn;
         using var read = action == "read-page" ? CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token) : null;
         if (read is not null)
         {
@@ -950,9 +959,9 @@ public sealed partial class PreviewWindow
             bool onPassage = passage.OnPage(physical);
             bool primary = action == "cite" && (!requiresSelection || onPassage) && opened.Reference is not null;
             string? reviewed = citationRevision;
-            var field = asShown ? null : PageInput;
+            var field = action == "resume" ? answerField : asShown ? null : PageInput;
             string request = action;
-            ulong? selectionId = null;
+            ulong? selectionId = action == "resume" ? selection?.Id : null;
             // Without the passage these mean the page or the whole PDF, which is not what was asked.
             if (ofSelection)
             {
@@ -962,7 +971,7 @@ public sealed partial class PreviewWindow
                 if (turn != passage.Turn || !result.Ready || !opened.SameHandle(document) || token.IsCancellationRequested)
                     return;
                 selectionId = result.Id;
-                if (requiresSelection && selectionId is null) return;
+                if ((requiresSelection || action is "copy" or "copy-with-citation") && selectionId is null) return;
                 if (selectionId is not null && !onPassage)
                 {
                     // The field now shows this page. Cite Selection and quotations still belong to the passage.
@@ -980,6 +989,7 @@ public sealed partial class PreviewWindow
                     || request != CitationAction || token.IsCancellationRequested) return;
                 field = PageInput;
             }
+            if (attempt != actionTurn || navigation != navigationTurn) return;
             var reply = await engine.ActionReply(opened.Doc, request, physical, field, selectionId, token,
                 revision: primary ? citationRevision : null);
             if (token.IsCancellationRequested || !opened.SameHandle(document) || (ofSelection && turn != passage.Turn))
@@ -989,6 +999,9 @@ public sealed partial class PreviewWindow
                 RefreshCitation();
                 return;
             }
+            if (action is ("resume" or "copy-with-citation")
+                && (attempt != actionTurn || navigation != navigationTurn || turn != passage.Turn))
+                return;
             if (reply is PreviewWireReplyLinked linked && linked.Doc == opened.Doc)
             {
                 ApplyLink(opened, linked);
@@ -1013,7 +1026,8 @@ public sealed partial class PreviewWindow
                     else _ = ConfirmCopy();
                     break;
                 case PreviewWireEffectPage { Problem: var wanted }:
-                    AskPages(wanted, failed: true);
+                    if (attempt == actionTurn && navigation == navigationTurn && turn == passage.Turn)
+                        AskPages(wanted, failed: true, forSelection: request != "cite-page" && first.Selected is not null);
                     break;
                 case PreviewWireEffectAdded added:
                     refreshPicker?.Invoke();
