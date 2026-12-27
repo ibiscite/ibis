@@ -129,6 +129,9 @@
             "empty_message": {
               "type": "string"
             },
+            "guidance": {
+              "type": "string"
+            },
             "hits": {
               "items": {
                 "properties": {
@@ -221,6 +224,9 @@
               },
               "type": "array"
             },
+            "more_matches": {
+              "type": "boolean"
+            },
             "provenance": {
               "type": "string"
             },
@@ -238,6 +244,18 @@
             },
             "unread": {
               "items": {
+                "else": {
+                  "required": [
+                    "count"
+                  ]
+                },
+                "if": {
+                  "properties": {
+                    "reason": {
+                      "const": "switched-off"
+                    }
+                  }
+                },
                 "properties": {
                   "count": {
                     "type": "integer"
@@ -247,9 +265,15 @@
                   }
                 },
                 "required": [
-                  "reason",
-                  "count"
+                  "reason"
                 ],
+                "then": {
+                  "not": {
+                    "required": [
+                      "count"
+                    ]
+                  }
+                },
                 "type": "object"
               },
               "type": "array"

@@ -129,9 +129,23 @@ test("reject unverified pages and report refusals, including after reopening", a
   }
 });
 
+test("search shows the server’s PDF notice with or without matches", () => {
+  const { nodes, show } = host();
+  const unread = [{ reason: "switched-off" }];
+  const guidance = "This search skips PDFs in libraries where file reading is off. Check Settings › AI Apps › Read files.";
+  show({ hits: [{ ref: "atlas" }], complete: true, unread, guidance });
+  assert.ok(nodes.note.textContent.includes(guidance));
+  show({ hits: [{ ref: "atlas" }], complete: false, more_matches: true, unread, guidance });
+  assert.match(nodes.note.textContent, /More references/);
+  assert.ok(nodes.note.textContent.includes(guidance));
+  const empty_message = "No matches in what was searched. " + guidance;
+  show({ hits: [], complete: false, unread, empty_message });
+  assert.equal(nodes.note.textContent, empty_message);
+});
+
 test("search and cite still show server notices and the requested citation", async () => {
   const { nodes, messages, show, reply } = host();
-  show({ hits: [{ ref: "atlas" }], complete: false, library_notes: ["Library needs attention."] });
+  show({ hits: [{ ref: "atlas" }], complete: false, more_matches: true, library_notes: ["Library needs attention."] });
   assert.match(nodes.note.textContent, /More references/);
   assert.match(nodes.note.textContent, /Library needs attention/);
   nodes.hits.children[0].children[0].click();
