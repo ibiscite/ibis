@@ -1863,18 +1863,19 @@ fn before(page: u32, words: &[PreviewRect]) -> PreviewPlace {
 }
 
 pub(super) fn quote_hit(page: u32, text: &PageText, quote: &str, require_unique: bool) -> Option<PreviewHit> {
-    let words = PageWords::new(&text.text);
-    let hit = if require_unique {
-        words.unique_quote(quote)?
+    let (range, snippet) = if require_unique {
+        (PageWords::quote_on_pdf(&text.text, quote)?, quote.to_owned())
     } else {
-        words.matches(&PageWords::query(quote)).next()?
+        let words = PageWords::new(&text.text);
+        let hit = words.matches(&PageWords::query(quote)).next()?;
+        (hit.chars, hit.quote)
     };
-    let rects = text_rects(text, hit.chars.start, hit.chars.end);
+    let rects = text_rects(text, range.start, range.end);
     rects.first()?;
     Some(PreviewHit {
         place: before(page, &rects),
         rects,
-        snippet: hit.quote,
+        snippet,
     })
 }
 
@@ -2885,6 +2886,35 @@ mod tests {
         assert_eq!(selected.text, "αβ");
         assert_eq!(selected.rects[0].rects, [a, b]);
         assert_eq!(hit.rects, [a, b]);
+    }
+
+    #[test]
+    fn verified_quotes_count_expanded_letters_but_highlight_whole_pdf_characters() {
+        let hit = |content: &str, quote: &str| {
+            let text = PageText {
+                text: content.into(),
+                chars: content
+                    .chars()
+                    .enumerate()
+                    .map(|(n, _)| PreviewChar {
+                        rect: Some(PreviewRect {
+                            left: n as i32 * 1000,
+                            top: 0,
+                            right: n as i32 * 1000 + 1000,
+                            bottom: 1000,
+                        }),
+                        font_size: 12000,
+                    })
+                    .collect(),
+                runs: vec![],
+            };
+            quote_hit(1, &text, quote, true)
+        };
+        assert!(hit("ﬁ f", "f").is_none());
+        assert!(hit("ﬁ", "i").is_none());
+        let fish = hit("a ﬁsh", "fish").unwrap();
+        assert_eq!((fish.rects[0].left, fish.rects[0].right), (2000, 5000));
+        assert!(hit("1990\u{2}1995", "1990- 1995").is_some());
     }
 
     #[test]
