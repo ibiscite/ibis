@@ -1227,7 +1227,7 @@ impl Engine {
         let coverage = if hits.is_empty()
             || unread
                 .iter()
-                .any(|u| u.reason == UnreadReason::StillReading || u.count.is_none())
+                .any(|u| matches!(u.reason, UnreadReason::StillReading | UnreadReason::PartlyRead) || u.count.is_none())
         {
             unread_summary(&unread, crate::catalogue::language())
         } else {

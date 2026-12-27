@@ -714,7 +714,14 @@ impl Browse {
         // Not connected yet is no trouble to report.
         let problem = problem.clone().filter(|_| !*reading);
         let matches = if count > 0 {
-            words.counted("home-library-references", &[("count", count)])
+            let references = words.counted("home-library-references", &[("count", count)]);
+            if cache.unread.iter().any(|u| u.reason == crate::UnreadReason::PartlyRead)
+                && let Some(line) = crate::unread_summary(&cache.unread, words.0)
+            {
+                format!("{references} · {line}")
+            } else {
+                references
+            }
         } else if let Some(problem) = &problem {
             problem.clone()
         } else if *reading {

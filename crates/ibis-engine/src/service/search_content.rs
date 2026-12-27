@@ -171,12 +171,18 @@ impl FileLocation {
                     let key = read.key(id, agent);
                     self.read = Some(read);
                     let pages = pages.iter().map(String::as_str).collect::<Vec<_>>();
-                    let complete = content.add_pdf(parent.clone(), &key, &pages, Some(1), None);
-                    (!complete).then_some(if agent {
-                        UnreadReason::SearchLimit
-                    } else {
-                        UnreadReason::TooLarge
-                    })
+                    if !content.add_pdf(parent.clone(), &key, &pages, Some(1), None) {
+                        return Some(if agent {
+                            UnreadReason::SearchLimit
+                        } else {
+                            UnreadReason::TooLarge
+                        });
+                    }
+                    // The extractor keeps an empty slot for a scan or a page it couldn't open.
+                    pages
+                        .iter()
+                        .any(|page| !ibis_sources::reading::has_searchable_text(page))
+                        .then_some(UnreadReason::PartlyRead)
                 }
                 Err(reason) if agent => Some(refusal(reason)),
                 Err(Refusal::TooLarge) => Some(UnreadReason::TooLarge),
@@ -1914,13 +1920,44 @@ mod tests {
         assert_eq!(calls("/fulltext "), 300);
     }
 
+    fn check_partial_pdf(engine: &Engine) {
+        let search = |query: &str| {
+            let request = serde_json::from_value(json!({"query":query})).unwrap();
+            engine.command_search(&request, &Cancellation::default()).unwrap()
+        };
+        let hit = search("brass lantern");
+        assert_eq!(hit.hits.len(), 1);
+        assert_eq!(hit.unread, [one(UnreadReason::PartlyRead)]);
+        assert!(hit.hint.is_some());
+        let miss = search("periwinkle");
+        assert!(miss.hits.is_empty() && !miss.more_matches);
+        assert_eq!(miss.unread, hit.unread);
+        let line = no_matches_unread(&miss.unread, Language::English).unwrap();
+        assert!(line.contains("only partly read"), "{line}");
+    }
+
     #[test]
-    fn live_agent_search_reports_partial_pages() {
-        let server = sources::zotero_fixture::Server::new();
-        server.fulltext.lock().unwrap()["totalPages"] = json!(100);
-        let result = agent_search(&open_live(&server), 1);
-        assert_eq!(result.hits.len(), 1);
-        assert_eq!(result.unread, [one(UnreadReason::PartlyRead)]);
+    fn live_search_reports_partial_pages() {
+        for missing in [true, false] {
+            let server = sources::zotero_fixture::Server::new();
+            if missing {
+                server.fulltext.lock().unwrap()["totalPages"] = json!(100);
+            } else {
+                server.fulltext.lock().unwrap()["content"] = json!("Maps\u{c} — \u{c}Brass lantern");
+            }
+            let engine = open_live(&server);
+            check_partial_pdf(&engine);
+            let result = agent_search(&engine, 1);
+            assert_eq!(result.hits.len(), 1);
+            assert_eq!(result.unread, [one(UnreadReason::PartlyRead)]);
+        }
+    }
+
+    #[test]
+    fn closed_search_reports_partial_pages() {
+        let home = crate::test_support::scratch().unwrap();
+        let engine = open_closed_with_pages(home.path(), 0, Some("storage:book.pdf"), 100);
+        check_partial_pdf(&engine);
     }
 
     #[test]
@@ -1954,6 +1991,10 @@ mod tests {
     }
 
     fn open_closed(home: &Path, mode: i64, location: Option<&str>) -> Engine {
+        open_closed_with_pages(home, mode, location, 1)
+    }
+
+    fn open_closed_with_pages(home: &Path, mode: i64, location: Option<&str>, total: u32) -> Engine {
         let engine = sources::tests::invented_profiles(home, 0)().unwrap();
         let data = home.join("library");
         let db = rusqlite::Connection::open(data.join("zotero.sqlite")).unwrap();
@@ -1962,7 +2003,7 @@ mod tests {
             rusqlite::params![mode, location],
         )
         .unwrap();
-        db.execute_batch("INSERT INTO fulltextItems VALUES(14,1,1,13,13,1,1);")
+        db.execute("INSERT INTO fulltextItems VALUES(14,1,?1,13,13,1,1)", [total])
             .unwrap();
         drop(db);
         let folder = data.join("storage/FILE0001");
