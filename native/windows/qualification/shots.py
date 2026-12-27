@@ -152,12 +152,14 @@ def welcome_tour(driver, process, read, welcome, library, capture, *, shortcut=N
     button("Alternative", "welcome-skip")
     button("Next", "welcome-not-now", invoke=False)
     button("Back", "onboarding-back")
-    button("Next", "app-tray-open", invoke=False)
 
     for moment, query, preview, next_message in (
             ("Cite", "Shannon", "(Shannon, 1948)", "welcome-cite-next"),
             ("Page", "Turing 433", "(Turing, 1950, p. 433)", "onboarding-next")):
         if shortcut:
+            # The previous Next returns before the engine has opened the new
+            # practice step. Only then does Welcome accept the shortcut.
+            button("Next", "app-tray-open", invoke=False)
             press(welcome, *shortcut)
         else:
             button("Next", "app-tray-open")
