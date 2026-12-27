@@ -2043,6 +2043,49 @@ home-place-paragraph = Paragraph { $line }
 home-place-line = Line { $line }
 home-place-aside = In a note or text box
 home-review-changes = Review Changes
+home-merge = Merge Another List…
+home-merge-help = Choose which changes to take from another .bib file.
+home-merge-bib = Choose a .bib file to compare with yours.
+home-merge-same = That’s your list. Choose the other copy.
+home-merge-heading = Changes from { $other } to { $ours }
+home-merge-ended = This review has closed. Open the other list again.
+home-merge-changed = A file changed. Check the new list before you choose again.
+home-merge-empty = There’s nothing to add or change.
+home-merge-text-file = Choose their LaTeX, Markdown, Quarto or Typst file.
+home-merge-no-citations = There’s nothing to change in that text.
+home-merge-clash = { $key } names two papers
+home-merge-ours = Yours keeps { $key }: { $paper } ({ $where })
+home-merge-theirs = Theirs gets { $key }: { $paper } ({ $where })
+home-merge-line = { $file }, line { $line }
+home-merge-before = Before: { $text }
+home-merge-after = After: { $text }
+home-merge-back = Back to the list
+home-merge-apply = { $count ->
+        [one] Apply 1 change
+       *[other] Apply { $count } changes
+    }
+home-merge-text-only = { $citations ->
+        [one] Update 1 citation
+       *[other] Update { $citations } citations
+    }
+home-merge-apply-text = { $citations ->
+        [one] { home-merge-apply } and update 1 citation
+       *[other] { home-merge-apply } and update { $citations } citations
+    }
+home-merge-done-text = { $summary }. Updated their text too.
+home-merge-partial = Ibis updated { $list } but couldn’t change { $text }. Undo puts your list back.
+home-merge-undo = Undo Merge into { $file }
+home-merge-linked-file = Linked file
+home-merge-details = What this adds
+home-merge-key = { $key }: { $change }
+home-merge-titled = { $key } ({ $title }): { $change }
+home-merge-field = { $name }: { $value }
+home-merge-definitions = Definitions this paper needs
+home-merge-undo-partial = Ibis restored { $text } but couldn’t restore { $list }.
+home-merge-together-on = Ibis selected the linked papers together.
+home-merge-together-off = Ibis left out the linked papers together.
+home-merge-only-definitions = Their list has only definitions. Nothing’s changed.
+home-merge-read-only = Ibis can’t write to your list. Check its permissions.
 home-tidy-file = Tidy References File…
 home-rename-files = Rename Attached Files…
 home-free-pdfs = Get Free PDFs…
@@ -3643,6 +3686,8 @@ bib-merge-separate = One entry could describe several works. Ibis kept separate 
 cli-bib-key-conflict = More than one entry would use the key “{ $key }”. Nothing was written.
 cli-bib-choice-conflict = Can’t take “{ $choice }”.
 cli-bib-date-conflict = Taking “{ $choice }” would leave an invalid date. Use --take { $part } too. Nothing was written.
+bib-merge-changed-file = These changes would switch the attachment for { $key }. Leave out the parent link and try again.
+bib-merge-left-out-file = Ibis won’t link { $files }. A link could point to a different file in your folder.
 bib-merge-new = { $by } / New: { $title }
 bib-merge-added = { $by } / { $field } { $theirs } added{ $other }
 bib-merge-different = { $by } / { $field } { $ours }, theirs { $theirs }{ $other }
@@ -3668,6 +3713,7 @@ bib-merge-formatting = { $count ->
 bib-merge-clash = { $key } names two works. Yours ({ $ours }, { $first }) keeps { $key }. Theirs ({ $theirs }, { $second }) gets { $new }.
 bib-merge-two-incoming = Their file uses { $key } twice. The first work ({ $ours }, { $first }) keeps { $key }. The second ({ $theirs }, { $second }) gets { $new }.
 bib-merge-ambiguous = Their file uses { $key } more than once. Check which work their text cites before changing it.
+bib-merge-left-out-citation = { $place } cites { $key }. Their paper isn’t in your list. Select it before changing their text.
 bib-merge-still = Their text still says { $key } and would cite yours.
 bib-merge-missing-target = Your entry { $entry } already points to { $key }, which is missing. Their entry gets { $new }.
 bib-merge-rename = Their key { $key } becomes { $new }.

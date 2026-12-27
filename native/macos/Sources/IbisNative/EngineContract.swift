@@ -2246,6 +2246,12 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
     case save(draft: RecordDraft)
     case undo(change: Fingerprint)
     case attachPdf(author: String, item: ItemRef, path: String, title: String, year: String)
+    case dropFiles(paths: [String])
+    case readMerge(path: String)
+    case mergeDetails(id: UInt64, revision: UInt64)
+    case toggleMerge(id: UInt64, revision: UInt64)
+    case previewMergeText(path: String?, revision: UInt64)
+    case applyMerge(revision: UInt64)
     case readIntake(paths: [String], text: String)
     case lookUpIntake(picks: [UInt64], revision: UInt64)
     case reviewTitles(picks: [UInt64], revision: UInt64, titles: [String])
@@ -2261,9 +2267,10 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
         case title = "title"
         case year = "year"
         case paths = "paths"
+        case id = "id"
+        case revision = "revision"
         case text = "text"
         case picks = "picks"
-        case revision = "revision"
         case titles = "titles"
     }
 
@@ -2273,6 +2280,12 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
         case "save": self = .save(draft: try container.decode(RecordDraft.self, forKey: .draft))
         case "undo": self = .undo(change: try container.decode(Fingerprint.self, forKey: .change))
         case "attach-pdf": self = .attachPdf(author: try container.decode(String.self, forKey: .author), item: try container.decode(ItemRef.self, forKey: .item), path: try container.decode(String.self, forKey: .path), title: try container.decode(String.self, forKey: .title), year: try container.decode(String.self, forKey: .year))
+        case "drop-files": self = .dropFiles(paths: try container.decode([String].self, forKey: .paths))
+        case "read-merge": self = .readMerge(path: try container.decode(String.self, forKey: .path))
+        case "merge-details": self = .mergeDetails(id: try container.decode(UInt64.self, forKey: .id), revision: try container.decode(UInt64.self, forKey: .revision))
+        case "toggle-merge": self = .toggleMerge(id: try container.decode(UInt64.self, forKey: .id), revision: try container.decode(UInt64.self, forKey: .revision))
+        case "preview-merge-text": self = .previewMergeText(path: try container.decodeIfPresent(String.self, forKey: .path), revision: try container.decode(UInt64.self, forKey: .revision))
+        case "apply-merge": self = .applyMerge(revision: try container.decode(UInt64.self, forKey: .revision))
         case "read-intake": self = .readIntake(paths: try container.decode([String].self, forKey: .paths), text: try container.decode(String.self, forKey: .text))
         case "look-up-intake": self = .lookUpIntake(picks: try container.decode([UInt64].self, forKey: .picks), revision: try container.decode(UInt64.self, forKey: .revision))
         case "review-titles": self = .reviewTitles(picks: try container.decode([UInt64].self, forKey: .picks), revision: try container.decode(UInt64.self, forKey: .revision), titles: try container.decode([String].self, forKey: .titles))
@@ -2297,6 +2310,27 @@ enum HomeLibraryChange: Codable, Hashable, Sendable {
             try container.encode(path, forKey: .path)
             try container.encode(title, forKey: .title)
             try container.encode(year, forKey: .year)
+        case let .dropFiles(paths):
+            try container.encode("drop-files", forKey: .action)
+            try container.encode(paths, forKey: .paths)
+        case let .readMerge(path):
+            try container.encode("read-merge", forKey: .action)
+            try container.encode(path, forKey: .path)
+        case let .mergeDetails(id, revision):
+            try container.encode("merge-details", forKey: .action)
+            try container.encode(id, forKey: .id)
+            try container.encode(revision, forKey: .revision)
+        case let .toggleMerge(id, revision):
+            try container.encode("toggle-merge", forKey: .action)
+            try container.encode(id, forKey: .id)
+            try container.encode(revision, forKey: .revision)
+        case let .previewMergeText(path, revision):
+            try container.encode("preview-merge-text", forKey: .action)
+            try container.encodeIfPresent(path, forKey: .path)
+            try container.encode(revision, forKey: .revision)
+        case let .applyMerge(revision):
+            try container.encode("apply-merge", forKey: .action)
+            try container.encode(revision, forKey: .revision)
         case let .readIntake(paths, text):
             try container.encode("read-intake", forKey: .action)
             try container.encode(paths, forKey: .paths)
@@ -2582,6 +2616,71 @@ struct HomeLineChange: Codable, Hashable, Sendable {
     let before: String
 }
 
+struct HomeMergeClash: Codable, Hashable, Sendable {
+    let heading: String
+    let ours: String
+    let theirs: String
+}
+
+enum HomeMergeKind: String, Codable, Hashable, Sendable {
+    case new = "new"
+    case added = "added"
+    case different = "different"
+}
+
+struct HomeMergeLine: Codable, Hashable, Sendable {
+    let details: [String]?
+    let enabled: Bool
+    let id: UInt64
+    let kind: HomeMergeKind
+    let label: String
+    let taken: Bool
+}
+
+struct HomeMergePlace: Codable, Hashable, Sendable {
+    let after: String
+    let before: String
+    let location: String
+}
+
+struct HomeMergeView: Codable, Hashable, Sendable {
+    let apply: String
+    let back: String?
+    let canApply: Bool
+    let cancel: String
+    let chooseText: String?
+    let clashes: [HomeMergeClash]
+    let detailsLabel: String
+    let formatting: String?
+    let heading: String
+    let lines: [HomeMergeLine]
+    let message: String?
+    let notes: [String]
+    let onlyYours: [String]
+    let places: [HomeMergePlace]
+    let revision: UInt64
+    let textExtensions: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case apply = "apply"
+        case back = "back"
+        case canApply = "can_apply"
+        case cancel = "cancel"
+        case chooseText = "choose_text"
+        case clashes = "clashes"
+        case detailsLabel = "details_label"
+        case formatting = "formatting"
+        case heading = "heading"
+        case lines = "lines"
+        case message = "message"
+        case notes = "notes"
+        case onlyYours = "only_yours"
+        case places = "places"
+        case revision = "revision"
+        case textExtensions = "text_extensions"
+    }
+}
+
 struct HomeModel: Codable, Hashable, Sendable {
     let cloudFolders: [HomeCloudFolder]
     let documentExtensions: [String]
@@ -2730,6 +2829,7 @@ enum HomeResult: Codable, Hashable, Sendable {
     case bibliography(html: String?, rtf: String?, text: String)
     case open(uri: String)
     case read(item: ItemRef)
+    case merge(review: HomeMergeView)
     case intake(review: IntakeReview)
     case recordProblems(form: RecordForm)
     case libraryChanged(item: ItemRef?, message: String, undo: HomeLibraryUndo?)
@@ -2762,6 +2862,7 @@ enum HomeResult: Codable, Hashable, Sendable {
         case "bibliography": self = .bibliography(html: try container.decodeIfPresent(String.self, forKey: .html), rtf: try container.decodeIfPresent(String.self, forKey: .rtf), text: try container.decode(String.self, forKey: .text))
         case "open": self = .open(uri: try container.decode(String.self, forKey: .uri))
         case "read": self = .read(item: try container.decode(ItemRef.self, forKey: .item))
+        case "merge": self = .merge(review: try container.decode(HomeMergeView.self, forKey: .review))
         case "intake": self = .intake(review: try container.decode(IntakeReview.self, forKey: .review))
         case "record-problems": self = .recordProblems(form: try container.decode(RecordForm.self, forKey: .form))
         case "library-changed": self = .libraryChanged(item: try container.decodeIfPresent(ItemRef.self, forKey: .item), message: try container.decode(String.self, forKey: .message), undo: try container.decodeIfPresent(HomeLibraryUndo.self, forKey: .undo))
@@ -2801,6 +2902,9 @@ enum HomeResult: Codable, Hashable, Sendable {
         case let .read(item):
             try container.encode("read", forKey: .outcome)
             try container.encode(item, forKey: .item)
+        case let .merge(review):
+            try container.encode("merge", forKey: .outcome)
+            try container.encode(review, forKey: .review)
         case let .intake(review):
             try container.encode("intake", forKey: .outcome)
             try container.encode(review, forKey: .review)
@@ -3000,6 +3104,7 @@ struct HomeStartRequest: Codable, Hashable, Sendable {
 enum HomeTarget: Codable, Hashable, Sendable {
     case checkDocument(path: String)
     case checkLibrary
+    case merge(extensions: [String])
     case openDocument(path: String)
     case reveal(path: String)
     case openLink(url: String)
@@ -3009,6 +3114,7 @@ enum HomeTarget: Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case command = "command"
         case path = "path"
+        case extensions = "extensions"
         case url = "url"
         case clearsReport = "clears_report"
         case offer = "offer"
@@ -3020,6 +3126,7 @@ enum HomeTarget: Codable, Hashable, Sendable {
         switch try container.decode(String.self, forKey: .command) {
         case "check-document": self = .checkDocument(path: try container.decode(String.self, forKey: .path))
         case "check-library": self = .checkLibrary
+        case "merge": self = .merge(extensions: try container.decode([String].self, forKey: .extensions))
         case "open-document": self = .openDocument(path: try container.decode(String.self, forKey: .path))
         case "reveal": self = .reveal(path: try container.decode(String.self, forKey: .path))
         case "open-link": self = .openLink(url: try container.decode(String.self, forKey: .url))
@@ -3037,6 +3144,9 @@ enum HomeTarget: Codable, Hashable, Sendable {
             try container.encode(path, forKey: .path)
         case .checkLibrary:
             try container.encode("check-library", forKey: .command)
+        case let .merge(extensions):
+            try container.encode("merge", forKey: .command)
+            try container.encode(extensions, forKey: .extensions)
         case let .openDocument(path):
             try container.encode("open-document", forKey: .command)
             try container.encode(path, forKey: .path)

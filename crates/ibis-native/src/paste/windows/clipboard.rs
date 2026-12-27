@@ -429,13 +429,6 @@ mod tests {
     }
 
     #[test]
-    fn windows_clipboard_waits_for_a_reader_after_close() {
-        let start = std::time::Instant::now();
-        let open = || (start.elapsed().as_millis() >= 150).then_some(());
-        assert_eq!(wait_for_reader(open), Some(()));
-    }
-
-    #[test]
     fn a_reader_can_hold_the_clipboard_past_half_a_second_but_not_indefinitely() {
         let start = std::time::Instant::now();
         let open = || (start.elapsed().as_millis() >= 650).then_some(());

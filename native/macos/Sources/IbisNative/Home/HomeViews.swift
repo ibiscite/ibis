@@ -110,7 +110,10 @@ struct HomeContent: View {
         .dropDestination(for: String.self, isEnabled: store.section == .library && !store.busy) { strings, _ in
             store.changeLibrary(.readIntake(paths: [], text: strings.joined(separator: "\n")))
         }
-        .sheet(isPresented: $store.addingReference) {
+        .sheet(isPresented: $store.showingMerge, onDismiss: store.resumeFiles) {
+            MergeReviewSheet(store: store)
+        }
+        .sheet(isPresented: $store.addingReference, onDismiss: store.resumeFiles) {
             if let words = store.model?.words {
                 IntakeReviewSheet(store: store, words: words).id(store.intake?.revision)
             }
@@ -178,7 +181,7 @@ struct HomeStatusRows: View {
                 if let receipt = store.receipt {
                     LabeledContent {
                         HStack {
-                            Button(words.undo, action: store.undoReceipt)
+                            Button(receipt.undoLabel ?? words.undo, action: store.undoReceipt)
                                 .keyboardShortcut("z", modifiers: .command)
                             Button(PickerWords.text(.dismissNotice), systemImage: "xmark", action: store.dismissReceipt)
                                 .labelStyle(.iconOnly)

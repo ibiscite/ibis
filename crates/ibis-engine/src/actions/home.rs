@@ -18,6 +18,7 @@ impl Words {
             Add { .. } => ("home-review-changes", "home-fix-add"),
             Rename(_) => ("home-fix-rename", "home-fix-rename-help"),
             CheckLibrary => ("home-check-library", "home-check-library-help"),
+            Merge => ("home-merge", "home-merge-help"),
             TidyFile { .. } => ("home-tidy-file", "home-review-help"),
             RenameFiles { .. } => ("home-rename-files", "home-review-help"),
             FreePdfs { .. } => ("home-free-pdfs", "home-review-help"),

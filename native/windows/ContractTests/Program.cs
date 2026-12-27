@@ -272,6 +272,43 @@ try
         || await engine.BibRunAsync(review.Apply, token) is not HomeChangeResultApplied { Undo: { } undo }
         || await engine.BibRunAsync(undo, token) is not HomeChangeResultUndone)
         throw new Exception("Expected Preview, Applied and Undone replies.");
+    // The Library review and the receipt travel through the generated home jobs.
+    string mergeList = Path.Combine(home.FullName, "mine.bib");
+    string incomingList = Path.Combine(home.FullName, "other.bib");
+    string incomingText = Path.Combine(home.FullName, "their.md");
+    const string originalList = "@book{fen,title={Clouds},author={Fen, May},year=2023}";
+    File.WriteAllText(mergeList, originalList);
+    File.WriteAllText(incomingList, "@book{fen,title={Mist},author={Lee, Eva},year=2025}\n@book{extra,title={Reeds}}");
+    File.WriteAllText(incomingText, "[@fen]");
+    async Task<HomeResult?> LibraryJob(HomeLibraryChange change) =>
+        (await engine.RunHomeAsync(new HomeWorkLibraryChange(change), token, mergeList)).Result;
+    if (await LibraryJob(new HomeLibraryChangeDropFiles([incomingList])) is not HomeResultMerge { Review: var returned }
+        || returned.Clashes.Length != 1 || returned.ChooseText is null)
+        throw new Exception("The dropped list did not show the two papers.");
+    var extra = returned.Lines.Single(line => line.Label.Contains("Reeds"));
+    if (extra.Details is not { Length: 0 } || !extra.Label.Contains("extra")
+        || await LibraryJob(new HomeLibraryChangeMergeDetails(extra.Id, returned.Revision))
+            is not HomeResultMerge { Review: var expanded }
+        || expanded.Lines.Single(line => line.Id == extra.Id).Details?.Any(text => text.Contains("Reeds")) != true)
+        throw new Exception("The new paper must show its fields on request.");
+    if (await LibraryJob(new HomeLibraryChangeToggleMerge(extra.Id, expanded.Revision))
+            is not HomeResultMerge { Review: var chosen }
+        || chosen.Lines.Single(line => line.Id == extra.Id).Taken
+        || await LibraryJob(new HomeLibraryChangePreviewMergeText(chosen.Revision, incomingText))
+            is not HomeResultMerge { Review: var proposal }
+        || proposal.Places.Length != 1 || !proposal.CanApply || proposal.Back is null
+        || File.ReadAllText(incomingText) != "[@fen]" || File.ReadAllText(mergeList) != originalList)
+        throw new Exception("The text must be previewed before either file changes.");
+    if (await LibraryJob(new HomeLibraryChangeApplyMerge(proposal.Revision))
+            is not HomeResultLibraryChanged { Undo: { } mergeUndo }
+        || !mergeUndo.Label.Contains("mine.bib")
+        || File.ReadAllText(incomingText) != "[@fena]" || File.ReadAllText(mergeList).Contains("Reeds")
+        || (await engine.RunHomeAsync(new HomeWorkLibraryChange(new HomeLibraryChangeUndo(mergeUndo.Change)),
+            token, library)).Result is not null
+        || File.ReadAllText(incomingText) != "[@fena]"
+        || await LibraryJob(new HomeLibraryChangeUndo(mergeUndo.Change)) is not HomeResultLibraryChanged
+        || File.ReadAllText(incomingText) != "[@fen]" || File.ReadAllText(mergeList) != originalList)
+        throw new Exception("The Library receipt must undo the chosen changes.");
     engine.Dispose();
     if (File.ReadAllBytes(pack.Path).Length == 0)
         throw new Exception("The delayed recipient lost its staged pack.");

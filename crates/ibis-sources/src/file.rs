@@ -1007,10 +1007,13 @@ pub(crate) fn attachment_path(
             // A name typed on one system can reach another composed
             // differently: `é` as one character or as `e` and an accent.
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                match other_composition(&path).and_then(|other| Some((canonical_attachment_path(&other).ok()?, other)))
-                {
-                    Some((resolved, other)) => (other, resolved),
-                    None => return Ok(None),
+                let Some(other) = other_composition(&path) else {
+                    return Ok(None);
+                };
+                match canonical_attachment_path(&other) {
+                    Ok(resolved) => (other, resolved),
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                    Err(_) => return Err(SourceError::Unavailable),
                 }
             }
             // The attachment's own failure: never worded as the library file's.
@@ -1023,6 +1026,22 @@ pub(crate) fn attachment_path(
         // checks every component without following them.
         Ok(Some(path))
     })
+}
+
+/// Resolve both names just as when opening an attachment. Only a confirmed
+/// absence here or an identical file makes the relative link safe to copy.
+pub(crate) fn can_copy_link(ours: &Path, theirs: &Path, relative: &str) -> bool {
+    let at = |base: &Path| attachment_path(base, Path::new(relative), false);
+    let here = match at(ours) {
+        Ok(None) => return true,
+        Ok(Some(path)) => path,
+        Err(_) => return false,
+    };
+    let Ok(Some(there)) = at(theirs) else { return false };
+    matches!(
+        crate::zotero_local::closed::same_local_file(&here, &there, Arc::new(|| false), crate::document::READ_BUDGET),
+        Ok(Some(true))
+    )
 }
 
 /// `path` composed the other way (NFD when it is NFC, otherwise NFC), when
