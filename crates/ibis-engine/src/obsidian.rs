@@ -286,7 +286,7 @@ fn chosen() -> Vec<PathBuf> {
 
 /// Read, change and save that list as one step, so two Ibis processes keep each other's vaults.
 fn change_chosen(change: impl FnOnce(&mut Vec<PathBuf>)) -> Result<(), Error> {
-    use ibis_os::atomic_file::{lock_within, open_private};
+    use ibis_os::atomic_file::{FileLock, open_private};
     let failed = || {
         Error::new(
             ErrorCode::SourceUnavailable,
@@ -298,7 +298,7 @@ fn change_chosen(change: impl FnOnce(&mut Vec<PathBuf>)) -> Result<(), Error> {
         fs::create_dir_all(folder).map_err(|_| failed())?;
     }
     let lock = open_private(&path.with_extension("json.lock")).map_err(|_| failed())?;
-    lock_within(&lock, std::time::Duration::from_secs(5)).map_err(|_| failed())?;
+    let _lock = FileLock::acquire(lock, std::time::Duration::from_secs(5)).map_err(|_| failed())?;
     let before = chosen();
     let mut vaults = before.clone();
     change(&mut vaults);
