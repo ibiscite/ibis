@@ -453,7 +453,14 @@ function Assert-EditableResult($code, $result, $expected) {
   if ($null -eq $items -or $count -isnot [int] -or $count -lt 0) { throw 'Cannot read revisions.' }
   if (!$count) { return }
   $list = Read-RevisionPositions $items $count
-  if ((Test-Held $result $list) -or (Test-Tracked (Field-Range $code $result) $deletion $list)) {
+  # Test the positions we validated, without asking Word to read them twice.
+  $begin = $code.Start
+  $lo = $result.Start
+  $hi = $result.End
+  if ($begin -isnot [int] -or $lo -isnot [int] -or $hi -isnot [int] -or
+      $begin -lt 1 -or $lo -lt $begin -or $hi -lt $lo) { throw 'Missing field position.' }
+  $whole = @{ Start = $begin - 1; End = $hi + 1 }
+  if ((Test-Held @{ Start = $lo; End = $hi } $list) -or (Test-Tracked $whole $deletion $list)) {
     throw 'A citation was revised during the write.'
   }
 }

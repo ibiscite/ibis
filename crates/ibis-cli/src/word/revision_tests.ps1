@@ -497,7 +497,7 @@ function Test-LiveRevisions {
   $span = [pscustomobject]@{ Start = 0; End = 0 }
   $span | Add-Member ScriptMethod SetRange { param($a, $b) $this.Start = $a; $this.End = $b }
   $edit = @{ id = 'b1'; expect = 'A'; code = 'B'; oldText = 'Vale'; text = 'Fen' }
-  foreach ($risk in 'partial', 'deleted', 'afterCode', 'inserted', 'noCount', 'noType', 'noRange', 'noStart', 'incomplete') {
+  foreach ($risk in 'partial', 'deleted', 'afterCode', 'inserted', 'noCount', 'noType', 'noRange', 'noStart', 'incomplete', 'noEnd') {
     $result = @{ Text = 'Vale'; Start = 4; End = 8; Font = @{}; Revisions = @() }
     $code = [pscustomobject]@{ Value = 'A'; Start = 2; Duplicate = $span }
     $code | Add-Member ScriptProperty Text { $this.Value } {
@@ -508,6 +508,10 @@ function Test-LiveRevisions {
     $index = @{ b1 = @{ field = @{ Code = $code; Result = $result }; item = $item } }
     if (!(Test-EditsCurrent $index @($edit))) { throw 'Unexpected preflight failure' }
     switch ($risk) {
+      noEnd {
+        $result.End = $null
+        $result.Revisions = @(@{ Type = 1; Range = @{ Start = 5; End = 7 } })
+      }
       noCount { $result.Revisions = [pscustomobject]@{ Count = $null } }
       noType { $result.Revisions = @(@{ Type = $null; Range = @{ Start = 5; End = 7 } }) }
       noRange { $result.Revisions = @(@{ Type = 1; Range = $null }) }
@@ -520,6 +524,7 @@ function Test-LiveRevisions {
     $failed = $false
     try { Write-Edits $index @($edit) } catch {
       $reason = switch ($risk) {
+        noEnd { 'Missing field position.' }
         noCount { 'Cannot read revisions.' }
         incomplete { 'Incomplete revision list.' }
         { $_ -in 'noType', 'noRange', 'noStart' } { 'Missing revision position.' }
