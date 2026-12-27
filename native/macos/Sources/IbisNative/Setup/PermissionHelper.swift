@@ -73,7 +73,7 @@ final class PermissionHelper {
         ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String
         ?? PickerWords.text(.app)
 
-    private static var usesProtectionOverride: Bool {
+    private nonisolated static var usesProtectionOverride: Bool {
         if #available(macOS 27.3, *) { return true }
         return false
     }
