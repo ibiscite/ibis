@@ -15,6 +15,7 @@ internal sealed class WelcomeSession
 {
     internal WelcomeState? State;
     internal int Scene;
+    internal bool ShownSample;
 }
 
 public sealed partial class WelcomeWindow : Window
@@ -166,6 +167,7 @@ public sealed partial class WelcomeWindow : Window
         {
             session.State = null;
             session.Scene = 0;
+            session.ShownSample = false;
             if (!Rows.IsClosed)
                 Close();
         }
@@ -212,7 +214,10 @@ public sealed partial class WelcomeWindow : Window
             Styles.Items.Clear();
             AutomationProperties.SetName(Styles, Heading.Text);
             foreach (var option in Place.Styles)
-                Styles.Items.Add(new ComboBoxItem { Content = Text(option.Title), Tag = option.Output });
+                Styles.Items.Add(new ComboBoxItem
+                {
+                    Content = Text(option.Title), Tag = option.Output, IsEnabled = papers.ContainsKey(option.Output),
+                });
         }
         if (style)
             Styles.SelectedItem = Styles.Items.OfType<ComboBoxItem>().First(item => (string)item.Tag == State.Output);
@@ -259,8 +264,14 @@ public sealed partial class WelcomeWindow : Window
 
     private void Fit()
     {
-        if (!loaded || State.Opening)
+        if (!loaded)
             return;
+        if (State.Opening)
+        {
+            if (State.Question)
+                FitDock();
+            return;
+        }
         bool setup = Setup.Visibility == Visibility.Visible;
         bool beside = setup && Layout.ActualWidth >= 840 * ReadingScale;
         Sheet.Visibility = Show(!setup || beside);
@@ -315,10 +326,10 @@ public sealed partial class WelcomeWindow : Window
     private void Skip(object sender, RoutedEventArgs args) => Step(new WelcomeActionSkip());
     private void GoNext(object sender, RoutedEventArgs args)
     {
-        if (loaded && (State.Opening || Next.IsEnabled))
-            Step(new WelcomeActionNext());
-        else
+        if (!loaded)
             Begin();
+        else if (State.Opening || Next.IsEnabled)
+            Step(new WelcomeActionNext());
     }
 
     private void StyleChanged(object sender, SelectionChangedEventArgs args)
@@ -338,7 +349,8 @@ public sealed partial class WelcomeWindow : Window
         }
         else if (loaded && State.Opening && State.Question)
             NavigateDock(args);
-        else if (args.Key == VirtualKey.Enter && FocusManager.GetFocusedElement(Layout.XamlRoot) is null or ScrollViewer)
+        else if (args.Key == VirtualKey.Enter && (Styles.FocusState != FocusState.Unfocused ||
+            FocusManager.GetFocusedElement(Layout.XamlRoot) is null or ScrollViewer))
         {
             args.Handled = true;
             GoNext(sender, args);

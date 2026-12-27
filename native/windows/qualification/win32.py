@@ -155,6 +155,7 @@ class Windows:
             pixels = round(height * dpi / 96) if height is not None else rect.bottom - rect.top
             if not self.user32.SetWindowPos(window, None, 0, 0, round(width * dpi / 96), pixels, flags):
                 raise ctypes.WinError(ctypes.get_last_error())
+            return (rect.right - rect.left) * 96 / dpi, (rect.bottom - rect.top) * 96 / dpi
         finally:
             self.user32.SetThreadDpiAwarenessContext(previous)
 

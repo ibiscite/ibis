@@ -1,6 +1,5 @@
 #if DEBUG
 using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
 
 namespace IbisPicker;
 
@@ -16,9 +15,16 @@ public sealed partial class WelcomeWindow
 
         var state = new WelcomeState([], true, [], false, OnboardingMomentId.Cite, true, "apa", false, true, "apa");
         var welcome = Open();
-        welcome.Present(new(WelcomeEffect.None, state), new WelcomeActionQuestion());
-        if (welcome.Dock.Children.Count != Words.Places.Length || welcome.Stage.Visibility != Visibility.Visible)
-            throw new InvalidOperationException("Every practice page needs a button in the dock.");
+        welcome.Present(new(WelcomeEffect.None, state), new WelcomeActionStart(true, false));
+        if (welcome.Dock.Children.Count != Words.Places.Length || welcome.Stage.Visibility != Visibility.Collapsed ||
+            welcome.PageScroll.Visibility != Visibility.Visible || welcome.Sheet.Child is null ||
+            !session.ShownSample || state.Practiced || state.Cited.Length != 0)
+            throw new InvalidOperationException("First run must offer every place immediately, with one sample and no practice.");
+
+        welcome.Highlight(1);
+        welcome.PreviewPage(2);
+        if (welcome.selected != 1 || welcome.previewed != 2 || session.State != state)
+            throw new InvalidOperationException("Pointing at another sheet must not move keyboard focus.");
 
         state = state with { Opening = false, Question = false, Place = OnboardingPlaceId.Latex,
             Instruction = PracticeProgress.Opened, Style = "cite", Output = "cite" };

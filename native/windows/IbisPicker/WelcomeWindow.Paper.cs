@@ -1,7 +1,6 @@
 using Microsoft.UI.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
-using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
@@ -42,22 +41,54 @@ public sealed partial class WelcomeWindow
         return text;
     }
 
-    // The preview in the dock, the practice page and its finished paper share the same typesetting.
-    private StackPanel Document(OnboardingPlace place, bool sample = false, bool small = false)
+    // The sample is already complete and available to automation. Fade in only the
+    // citation's ink once, without a picker turn, focus change or announcement.
+    private static void LandSample(object sender, RoutedEventArgs args)
+    {
+        var sentence = (TextBlock)sender;
+        sentence.Loaded -= LandSample;
+        if (sentence.Foreground is not SolidColorBrush ink || new Windows.UI.ViewManagement.AccessibilitySettings().HighContrast)
+            return;
+        var citation = sentence.Inlines.OfType<Run>().ElementAt(1);
+        var brush = new SolidColorBrush(ink.Color);
+        citation.Foreground = brush;
+        var fade = new ColorAnimation
+        {
+            From = ink.Color with { A = 0 }, To = ink.Color,
+            Duration = new Duration(TimeSpan.FromMilliseconds(220)),
+        };
+        Storyboard.SetTarget(fade, brush);
+        Storyboard.SetTargetProperty(fade, "Color");
+        var landing = new Storyboard { Children = { fade } };
+        landing.Completed += (_, _) => citation.ClearValue(TextElement.ForegroundProperty);
+        landing.Begin();
+    }
+
+    private StackPanel Document(OnboardingPlace place, bool sample = false, bool small = false, bool land = false)
     {
         bool style = !sample && State.Moment == OnboardingMomentId.Style;
         bool finished = style && place.Finished is not null && State.Output != place.Output;
         string document = Text(finished ? place.Finished! : place.Document);
-        var face = new FontFamily(finished ? "Cambria" : place.Id switch
+        var face = finished ? new FontFamily("Cambria") : place.Id switch
         {
-            OnboardingPlaceId.Word or OnboardingPlaceId.LibreOffice => "Cambria",
-            OnboardingPlaceId.Latex or OnboardingPlaceId.Markdown => "Consolas",
-            OnboardingPlaceId.GoogleDocs or OnboardingPlaceId.Anywhere => "Segoe UI",
-        });
-        double scale = sample ? 1 : TypeScale;
+            OnboardingPlaceId.Word or OnboardingPlaceId.LibreOffice => new FontFamily("Cambria"),
+            OnboardingPlaceId.Latex or OnboardingPlaceId.Markdown => new FontFamily("Consolas"),
+            OnboardingPlaceId.GoogleDocs or OnboardingPlaceId.Anywhere => Line.FontFamily,
+        };
+        double scale = TypeScale;
         var page = Stack(small ? DesignTokens.GapRelated : DesignTokens.GapSection);
         var title = Label(document, (small ? 14 : 16) * scale);
-        page.Children.Add(title);
+        var app = Quiet(Text(place.Title));
+        app.FontSize = (small ? 12 : 14) * scale;
+        app.TextAlignment = TextAlignment.End;
+        app.VerticalAlignment = VerticalAlignment.Center;
+        var header = new Grid { ColumnSpacing = DesignTokens.GapRelated };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star) });
+        Grid.SetColumn(app, 1);
+        header.Children.Add(title);
+        header.Children.Add(app);
+        page.Children.Add(header);
         var mail = Words.Opening.Mail;
         if (!finished && place.Id == OnboardingPlaceId.Anywhere)
         {
@@ -72,7 +103,11 @@ public sealed partial class WelcomeWindow
         var sentences = Words.Moments.Where(m => m.Sentence is not null);
         if (sample)
         {
-            page.Children.Add(Sentence(sentences.First().Sentence!, place.Citation, face, small ? 15 : 21));
+            var sampleLine = Sentence(sentences.First().Sentence!, place.Citation, face, (small ? 15 : 21) * scale);
+            AutomationProperties.SetAutomationId(sampleLine, "SampleSentence");
+            if (land)
+                sampleLine.Loaded += LandSample;
+            page.Children.Add(sampleLine);
             return page;
         }
         papers.TryGetValue(State.Output, out var paper);
@@ -120,11 +155,6 @@ public sealed partial class WelcomeWindow
         bool beside = Setup.Visibility == Visibility.Visible;
         Sheet.MinHeight = beside ? 0 : 330;
         Sheet.Child = Document(Place, sample: beside && State.Cited.Length == 0, small: beside);
-        if (!Still && action is WelcomeActionChoose)
-        {
-            var animation = ConnectedAnimationService.GetForCurrentView().GetAnimation("WelcomePage");
-            animation?.TryStart(Sheet);
-        }
         if (State.Cited.Length > 0 && action is not WelcomeActionStyle)
             _ = FormatPaper(++revision);
     }
@@ -140,10 +170,14 @@ public sealed partial class WelcomeWindow
                 continue;
             try
             {
-                var paper = await client!.PickerPracticePaperAsync(new(citations, style.Output), closing.Token);
+                if (client is not { } engine)
+                    return;
+                var paper = await engine.PickerPracticePaperAsync(new(citations, style.Output), closing.Token);
                 if (Rows.IsClosed || revision != request || State.Opening)
                     return;
                 papers[style.Output] = paper;
+                foreach (var item in Styles.Items.OfType<ComboBoxItem>().Where(item => (string)item.Tag == style.Output))
+                    item.IsEnabled = true;
                 if (State.Output == style.Output)
                     Sheet.Child = Document(Place, small: Setup.Visibility == Visibility.Visible);
             }

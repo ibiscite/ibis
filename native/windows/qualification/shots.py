@@ -143,6 +143,8 @@ def welcome_tour(driver, process, read, welcome, library, capture, *, shortcut=N
         wait(process, lambda: part in find("Sentence" + moment).get("name", ""), f"{part} on the page")
 
     button("PlaceWord", "settings-welcome-writing-word", invoke=False)
+    wait(process, lambda: find("PlaceGoogleDocs", focus=True).get("focused"), "first writing choice")
+    wait(process, lambda: "(Shannon, 1948)" in find("SampleSentence").get("name", ""), "one sample page")
     capture("welcome")
     button("PlaceWord", "settings-welcome-writing-word")
     button("Next", "app-tray-open", invoke=False)
@@ -164,7 +166,11 @@ def welcome_tour(driver, process, read, welcome, library, capture, *, shortcut=N
         require(picker)
         driver.text(query)
         wait(process, lambda: read(picker).get("preview") == preview, "sample preview")
-        press(picker, check.ENTER, runs=True)
+        if shortcut:
+            press(picker, check.ENTER, runs=True)
+        else:
+            wait(process, lambda: read(picker, action="PracticeOnPage", reviewQuery={
+                "button": say("picker-native-practice-confirm"), "preview": preview}).get("ready"), "Practice Citation")
         wait(process, lambda: picker not in driver.windows() and driver.foreground() == welcome, "return to Welcome")
         sentence(moment, preview)
         capture("welcome-landed" if moment == "Cite" else "welcome-page")
@@ -263,13 +269,23 @@ def capture(executable, scenario, theme, output, module, driver, document):
 
             if identifier == "welcome":
                 window = show_window(driver, process, "Welcome to Ibis")
+
                 def picture(name):
                     if driver.owner(window) != process.pid:
                         raise check.Refused("Welcome closed before capture")
                     capture_window(window, process.pid, output / theme / f"{name}.png")
-                    driver.resize(window, 560, 460)
+                    original = driver.resize(window, 560, 460)
                     capture_window(window, process.pid, output / theme / f"{name}-small.png")
-                    driver.resize(window, 916, 636)
+                    if name == "welcome":
+                        press(0x28)  # Down moves to the first button on the second row.
+                        wait(process, lambda: read(window, action="HomeReviewControl", reviewQuery={
+                            "id": "PlaceMarkdown"}).get("focused"), "Markdown below Google Docs")
+                        wait(process, lambda: "[@shannon1948]" in read(window, action="HomeReviewControl",
+                            reviewQuery={"id": "SampleSentence"}).get("name", ""), "Markdown sample")
+                    if name in ("welcome-style", "welcome-ieee"):
+                        wait(process, lambda: read(window, action="WelcomeReferences").get("ready"), "reference list")
+                        capture_window(window, process.pid, output / theme / f"{name}-scrolled.png")
+                    driver.resize(window, *original)
 
                 welcome_tour(driver, process, read, window, Path(environment["HOME"]) / "Lanterns.bib", picture)
                 return
@@ -349,7 +365,7 @@ def main():
     check.require_picker_closed()
     module = check.load_driver()
     driver = module.Windows()
-    with review_document() as document:
+    with check.native_check.desktop_lock(), review_document() as document:
         for scenario in [*REVIEW["scenarios"], {"id": "preview-link"}]:
             if scenario["id"] in SUPPORTED and (not args.only or scenario["id"] in args.only):
                 for theme in ("light", "dark"):

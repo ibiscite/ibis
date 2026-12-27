@@ -12,7 +12,7 @@ namespace IbisPicker;
 public sealed partial class WelcomeWindow
 {
     private readonly DispatcherTimer openingTimer = new();
-    private readonly List<Border> pages = [];
+    private int previewed = -1;
     private int selected;
 
     [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW")]
@@ -26,14 +26,23 @@ public sealed partial class WelcomeWindow
     {
         openingTimer.Stop();
         openingTimer.Tick -= NextScene;
-        Stage.Visibility = Visibility.Visible;
-        PageScroll.Visibility = Back.Visibility = Instruction.Visibility = Styles.Visibility = Next.Visibility =
+        Stage.Visibility = Show(!State.Question);
+        PageScroll.Visibility = Show(State.Question);
+        Back.Visibility = Instruction.Visibility = Styles.Visibility = Next.Visibility =
             Line.Visibility = Visibility.Collapsed;
         Dock.Visibility = Show(State.Question);
         Bar.Visibility = Alternative.Visibility = Show(!State.Question);
         if (State.Question)
         {
             Heading.Text = Text(Words.Opening.Question);
+            Stage.Child = null;
+            Sheet.Visibility = Visibility.Visible;
+            Sheet.MinHeight = 224;
+            Setup.Visibility = Visibility.Collapsed;
+            Beside.Width = new GridLength(1, GridUnitType.Star);
+            Controls.Width = GridLength.Auto;
+            Desk.ColumnSpacing = 0;
+            PageScroll.ChangeView(null, 0, null, disableAnimation: true);
             DrawDock();
             return;
         }
@@ -116,48 +125,68 @@ public sealed partial class WelcomeWindow
     private void DrawDock()
     {
         Dock.Children.Clear();
-        pages.Clear();
-        var tiles = Tiles(3, (Words.Places.Length + 2) / 3);
+        Dock.ColumnDefinitions.Clear();
+        previewed = -1;
         foreach (var (index, place) in Words.Places.Index())
         {
-            var page = new Border
+            var button = new Button
             {
-                Width = 262, MinHeight = 178, Padding = new Thickness(DesignTokens.GapSection),
-                Child = Document(place, sample: true, small: true),
+                Content = Text(place.Title), ContentTemplate = (DataTemplate)Layout.Resources["WelcomeActionLabel"],
+                HorizontalAlignment = HorizontalAlignment.Stretch, FontSize = 14 * TypeScale,
             };
-            page.PointerEntered += (_, _) => Highlight(index);
-            page.Tapped += (_, _) => Choose(index);
-            pages.Add(page);
-            AddTile(tiles, index, page);
-            var button = new Button { Content = Text(place.Title), ContentTemplate = Layout.Resources["WelcomeActionLabel"] as DataTemplate };
             AutomationProperties.SetAutomationId(button, $"Place{place.Id}");
             AutomationProperties.SetHelpText(button, $"{Text(place.Document)}. {place.Citation}");
-            button.PointerEntered += (_, _) => Highlight(index);
+            button.PointerEntered += (_, _) => PreviewPage(index);
+            button.PointerExited += (_, _) => PreviewPage(selected);
             button.GotFocus += (_, _) => Highlight(index);
             button.Click += (_, _) => Choose(index);
             Dock.Children.Add(button);
         }
-        Stage.Child = tiles;
+        FitDock();
         Highlight(Math.Max(0, Array.FindIndex(Words.Places, p => p.Id == State.Place)));
         FocusAfterLayout((Button)Dock.Children[selected]);
+    }
+
+    private void FitDock()
+    {
+        int columns = Layout.ActualWidth >= 780 * ReadingScale ? Words.Places.Length : 3;
+        if (Dock.ColumnDefinitions.Count == columns)
+            return;
+        Dock.ColumnDefinitions.Clear();
+        Dock.RowDefinitions.Clear();
+        for (int i = 0; i < columns; i++)
+            Dock.ColumnDefinitions.Add(new ColumnDefinition());
+        for (int i = 0; i < Dock.Children.Count; i++)
+        {
+            if (i % columns == 0)
+                Dock.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var button = (Button)Dock.Children[i];
+            Grid.SetRow(button, i / columns);
+            Grid.SetColumn(button, i % columns);
+        }
+    }
+
+    // Pointing previews a different sheet. Arrow keys and Return still belong to
+    // the focused button, even if the pointer rests on another page.
+    private void PreviewPage(int index)
+    {
+        if (previewed == index || !State.Opening || !State.Question)
+            return;
+        previewed = index;
+        bool land = State.FirstRun && !session.ShownSample && !Still;
+        session.ShownSample = true;
+        Sheet.Child = Document(Words.Places[index], sample: true, land: land);
     }
 
     private void Highlight(int index)
     {
         selected = index;
-        for (int i = 0; i < pages.Count; i++)
-        {
-            pages[i].Style = Look(i == index ? "SelectedPaper" : "Paper");
+        PreviewPage(index);
+        for (int i = 0; i < Dock.Children.Count; i++)
             ((Button)Dock.Children[i]).Style = (Style)Application.Current.Resources[i == index ? "AccentButtonStyle" : "SubtleButtonStyle"];
-        }
     }
 
-    private void Choose(int index)
-    {
-        if (!Still && !navigating)
-            ConnectedAnimationService.GetForCurrentView().PrepareToAnimate("WelcomePage", pages[index]);
-        Step(new WelcomeActionChoose(Words.Places[index].Id));
-    }
+    private void Choose(int index) => Step(new WelcomeActionChoose(Words.Places[index].Id));
 
     private void NavigateDock(KeyRoutedEventArgs args)
     {
@@ -166,13 +195,14 @@ public sealed partial class WelcomeWindow
         {
             VirtualKey.Left => -right,
             VirtualKey.Right => right,
-            VirtualKey.Up => -3,
-            VirtualKey.Down => 3,
+            VirtualKey.Up => Dock.RowDefinitions.Count == 1 ? -1 : -Dock.ColumnDefinitions.Count,
+            VirtualKey.Down => Dock.RowDefinitions.Count == 1 ? 1 : Dock.ColumnDefinitions.Count,
             _ => 0,
         };
         if (delta != 0)
         {
-            int index = (selected + delta + pages.Count) % pages.Count;
+            int index = (selected + delta + Dock.Children.Count) % Dock.Children.Count;
+            Highlight(index);
             ((Button)Dock.Children[index]).Focus(FocusState.Keyboard);
             args.Handled = true;
         }

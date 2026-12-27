@@ -11,8 +11,7 @@
             </DataTemplate>
             <DataTemplate x:Key="WelcomeSentence">
                 <TextBlock TextWrapping="Wrap"
-                    ><Run /><Run Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                                 FontWeight="SemiBold" /><Run /></TextBlock>
+                    ><Run /><Run FontWeight="Bold" /><Run /></TextBlock>
             </DataTemplate>
             <Style x:Key="WelcomeQuiet" TargetType="TextBlock">
                 <Setter Property="TextWrapping" Value="Wrap" />
@@ -20,14 +19,10 @@
             </Style>
             <Style x:Key="Paper" TargetType="Border">
                 <Setter Property="CornerRadius" Value="{ThemeResource OverlayCornerRadius}" />
-                <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorSecondaryBrush}" />
+                <Setter Property="Background" Value="{ThemeResource SolidBackgroundFillColorQuarternaryBrush}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
                 <Setter Property="BorderThickness" Value="1" />
                 <Setter Property="Padding" Value="{StaticResource GapPageInset}" />
-            </Style>
-            <Style x:Key="SelectedPaper" TargetType="Border" BasedOn="{StaticResource Paper}">
-                <Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
-                <Setter Property="BorderThickness" Value="2" />
             </Style>
         </Grid.Resources>
         <Grid.RowDefinitions>
@@ -48,8 +43,8 @@
             <InfoBar x:Name="Status" Severity="Error" IsClosable="False" AutomationProperties.LiveSetting="Polite" />
         </StackPanel>
 
-        <!-- The opening is an illustration. The dock has a keyboard and screen reader
-             button for each page. After the choice the document is real, reflowing text. -->
+        <!-- Only the story in Help scales as an illustration. The sample and
+             practice share one reflowing document above the fixed controls. -->
         <Viewbox x:Name="Stage" Grid.Row="2" Margin="{StaticResource WelcomePageInset}"
                  StretchDirection="DownOnly" AutomationProperties.AccessibilityView="Raw" />
         <ScrollViewer x:Name="PageScroll" Grid.Row="2" Visibility="Collapsed"
@@ -75,7 +70,8 @@
                 BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
                 Margin="{StaticResource WelcomeFooterInset}" Padding="{StaticResource WelcomeCardInset}">
             <Grid>
-                <local:PickerFooter x:Name="Dock" HorizontalAlignment="Center" Visibility="Collapsed" />
+                <Grid x:Name="Dock" ColumnSpacing="{StaticResource GapRelated}" RowSpacing="{StaticResource GapRelated}"
+                      Visibility="Collapsed" />
                 <local:PickerFooter x:Name="Bar" Visibility="Collapsed">
                     <Button x:Name="Back" Click="GoBack" ContentTemplate="{StaticResource WelcomeActionLabel}" />
                     <TextBlock x:Name="Instruction" TextWrapping="Wrap" VerticalAlignment="Center"

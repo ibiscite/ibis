@@ -100,6 +100,29 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             return @{ name = $element.Current.Name -creplace '[\u2066-\u2069]', ''; focused = $element.Current.HasKeyboardFocus; checked = $checked; text = $text }
         }
 
+        if ($Action -ceq 'WelcomeReferences' -and $root.Current.Name -ceq 'Welcome to Ibis') {
+            $page = Find-Id 'PageScroll'
+            $scroll = $page.GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+            if ($scroll.Current.VerticallyScrollable) { $scroll.SetScrollPercent(-1, 100) }
+            $first = Find-Id 'Reference0'
+            $last = Find-Id 'Reference1'
+            $next = Find-Id 'Next'
+            return @{ ready = [bool]($first -and $last -and $next -and -not $first.Current.IsOffscreen -and
+                -not $last.Current.IsOffscreen -and -not $next.Current.IsOffscreen) }
+        }
+
+        if ($Action -ceq 'PracticeOnPage' -and $root.Current.Name -ceq 'Ibis Picker') {
+            # Gallery runs only invoke the sample action. Never press an ordinary delivery button.
+            $confirm = Find-Id 'CopyCitation'
+            $preview = Find-Id 'CitationPreviewButton'
+            if ($confirm -and $confirm.Current.IsEnabled -and -not $confirm.Current.IsOffscreen -and
+                $confirm.Current.Name -ceq $ReviewQuery.button -and $preview.Current.Name -ceq $ReviewQuery.preview) {
+                $confirm.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                return @{ ready = $true }
+            }
+            return @{ ready = $false }
+        }
+
         if ($Action -ceq 'HomeSelectDocuments' -and $root.Current.Name -ceq 'Ibis' -and -not $root.Current.IsOffscreen) {
             $item = Find-Id 'DocumentsItem'
             $selection = $null
