@@ -53,6 +53,20 @@ struct Cited {
     entries: Vec<(ItemRef, PickerDetails)>,
 }
 
+impl Cited {
+    /// Only the reviewed row may change identity. Two different papers can both render as [1].
+    fn saved_as(&self, reviewed: &ItemRef, saved: &ItemRef, state: &PickerState) -> bool {
+        state.highlight.as_ref() == Some(saved)
+            && self.entries.iter().any(|(id, _)| id == reviewed)
+            && self
+                .entries
+                .iter()
+                .map(|(id, details)| (if id == reviewed { saved } else { id }, details))
+                .eq(state.citation.iter().map(|entry| (&entry.row.id, &entry.details)))
+            && shown_citation(&state.screen).as_ref() == Some(&self.text)
+    }
+}
+
 impl Offer {
     fn of(state: &PickerState) -> Option<Self> {
         let screen = &state.screen;
@@ -435,14 +449,20 @@ impl PickerSession {
                 Some(Offer::Deliver(_)) => {}
                 Some(Offer::Confirm(confirm, cited)) => {
                     let editable = self.promises_editable;
+                    let reviewed = press.seen.as_ref().filter(|id| self.lookup_item(id));
                     self.confirm_lookup(engine, confirm)?;
                     let mut state = self.state(engine);
                     // It is cited only as it was shown. Otherwise it is saved, and the next Return cites.
                     if let Some(cited) = cited
-                        && self.online.saved()
-                        && shown_citation(&state.screen) == Some(cited.text)
+                        && let Some(reviewed) = reviewed
+                        && let Some(saved) = self.online.saved_item()
+                        && cited.saved_as(reviewed, saved, &state)
                         && self.promises_editable == editable
                     {
+                        let press = Press {
+                            seen: Some(saved.clone()),
+                            ..press
+                        };
                         self.delivery(&mut state, press, None);
                     }
                     self.retire_presses(&state);
@@ -627,18 +647,21 @@ impl PickerSession {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::picker::tests::{act, library, session, two_books};
+    use crate::picker::tests::{act, delivered, library, session, two_books};
     use serde_json::json;
+
+    fn locator(value: &str) -> Locator {
+        Locator {
+            term: ibis_core::contract::LocatorTerm::Page,
+            value: value.into(),
+        }
+    }
 
     fn propose(picker: &mut PickerSession, item: &ItemRef, page: Option<&str>) {
         let pages = &mut picker.found.as_mut().unwrap().evidence.pages;
         pages.remove(item);
         if let Some(page) = page {
-            let page = Locator {
-                term: ibis_core::contract::LocatorTerm::Page,
-                value: page.into(),
-            };
-            pages.insert(item.clone(), page);
+            pages.insert(item.clone(), locator(page));
         }
     }
 
@@ -859,6 +882,102 @@ mod tests {
         );
         assert_eq!(page(&sent), Some("40"));
         assert!(sent.deliver.is_some());
+    }
+
+    #[test]
+    fn a_clear_repeat_cites_the_page_typed_on_the_second_mention_at_once() {
+        let (_dir, engine) = two_books();
+        let mut picker = session(&engine, "apa");
+        let first = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+        let query = "lanterns; lanterns, p. 63";
+        let shown = act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        let sent = act(&mut picker, &engine, press(&first, false, false));
+        let citation = delivered(&engine, &sent);
+        assert_eq!(citation.items(), [first.highlight.unwrap()]);
+        assert!(shown.reads_as.unwrap().contains("63"));
+        assert_eq!(shown.screen.preview.unwrap().text, "(Vale, 2024, p. 63)");
+        assert_eq!(citation.result().text, "(Vale, 2024, p. 63)");
+    }
+
+    #[test]
+    fn a_page_typed_on_a_repeat_wins_over_the_first_mentions_proposal() {
+        let (_dir, engine) = two_books();
+        let mut picker = session(&engine, "apa");
+        let query = "lanterns; lanterns, p. 63;";
+        act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        picker.found.as_mut().unwrap().segments[0].proposed = Some(locator("42"));
+        let shown = picker.state(&engine);
+        let sent = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
+        assert_eq!(page(&shown), Some("63"));
+        assert_eq!(shown.screen.preview.unwrap().text, "(Vale, 2024, p. 63)");
+        assert_eq!(delivered(&engine, &sent).result().text, "(Vale, 2024, p. 63)");
+    }
+
+    fn add_suggested_page(engine: &Engine) -> PickerSession {
+        let mut picker = session(engine, "apa");
+        let typed = act(&mut picker, engine, json!({"intent":"type","query":"lanterns"}));
+        propose(&mut picker, &typed.highlight.unwrap(), Some("42"));
+        let shown = picker.state(engine);
+        let added = act(&mut picker, engine, json!({"intent":"add","shown":shown.revision}));
+        assert_eq!(page(&added), Some("42"));
+        picker
+    }
+
+    #[test]
+    fn seeing_a_suggested_page_still_allows_a_typed_page_to_replace_it() {
+        let (_dir, engine) = two_books();
+        let mut picker = add_suggested_page(&engine);
+        let shown = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns, p. 63"}));
+        assert_eq!(page(&shown), Some("63"));
+        let sent = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
+        assert_eq!(delivered(&engine, &sent).result().text, "(Vale, 2024, p. 63)");
+    }
+
+    #[test]
+    fn return_accepts_a_typed_page_equal_to_an_added_suggestion_before_redraw() {
+        let (_dir, engine) = two_books();
+        let mut picker = add_suggested_page(&engine);
+        act(&mut picker, &engine, json!({"intent":"type","query":"lanterns, p. 42"}));
+        let sent = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
+        assert_eq!(delivered(&engine, &sent).result().text, "(Vale, 2024, p. 42)");
+    }
+
+    #[test]
+    fn add_keeps_the_first_typed_page_after_a_trailing_semicolon() {
+        let (_dir, engine) = two_books();
+        let mut picker = add_suggested_page(&engine);
+        let query = "lanterns, p. 17; lanterns, p. 63;";
+        act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        let added = act(&mut picker, &engine, json!({"intent":"add"}));
+        assert!(added.query.is_empty());
+        assert_eq!(page(&added), Some("17"));
+        let sent = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
+        assert_eq!(delivered(&engine, &sent).result().text, "(Vale, 2024, p. 17)");
+    }
+
+    #[test]
+    fn typing_the_suggested_page_keeps_it_through_undo_and_draft_restore() {
+        let (_dir, engine) = two_books();
+        let mut picker = add_suggested_page(&engine);
+        act(&mut picker, &engine, json!({"intent":"type","query":"lanterns, p. 42"}));
+        let added = act(&mut picker, &engine, json!({"intent":"add"}));
+        assert_eq!(page(&added), Some("42"));
+        let saved = serde_json::to_string(&picker.draft()).unwrap();
+        let later =
+            |picker: &mut PickerSession| act(picker, &engine, json!({"intent":"type","query":"lanterns, p. 63"}));
+        let direct = later(&mut picker);
+        act(&mut picker, &engine, json!({"intent":"type","query":""}));
+        let item = &added.citation[0].row.id;
+        let removed = act(&mut picker, &engine, json!({"intent":"remove","item":item}));
+        assert!(removed.citation.is_empty());
+        let back = act(&mut picker, &engine, json!({"intent":"undo"}));
+        assert_eq!(page(&back), Some("42"));
+        let undone = later(&mut picker);
+
+        let mut picker = session(&engine, "apa");
+        picker.restore_citation(&engine, serde_json::from_str(&saved).unwrap());
+        let restored = later(&mut picker);
+        assert_eq!([page(&direct), page(&undone), page(&restored)], [Some("42"); 3]);
     }
 
     #[test]

@@ -447,30 +447,21 @@ impl<'a> Connection<'a> {
                 if request.desktop {
                     let dirty = self.ai_dirty.clone();
                     let wake = self.services.wake_changes.clone();
-                    self.ai_files = Some(
-                        watches::Files::new(
-                            move || {
-                                if !dirty.swap(true, Ordering::AcqRel) {
-                                    wake();
-                                }
-                            },
-                            true,
-                        )
-                        .map_err(|_| ErrorCode::SourceUnavailable)?,
-                    );
+                    self.ai_files = Some(watches::Files::additions(move || {
+                        if !dirty.swap(true, Ordering::AcqRel) {
+                            wake();
+                        }
+                    }));
                     self.editor_listener = Some(self.editors.attach(&changes));
                     owner.updates.listen(&owner, &changes);
                     owner.additions.listen(&changes, self.language);
                 }
                 let wake = self.services.wake_changes.clone();
                 let history = self.history();
-                if let Ok(mut files) = watches::Files::new(
-                    move || {
-                        history.dirty.store(true, Ordering::Release);
-                        wake();
-                    },
-                    false,
-                ) {
+                if let Some(mut files) = watches::Files::libraries(move || {
+                    history.dirty.store(true, Ordering::Release);
+                    wake();
+                }) {
                     files.bind([crate::recents::file(&self.settings)], false);
                     self._history_files = Some(files);
                 }
@@ -1059,7 +1050,7 @@ impl<'a> Connection<'a> {
         let mut paths: Vec<_> = chosen(&owner.view()).into_iter().collect();
         if self.library_files.is_none() {
             let signal = changes.clone();
-            self.library_files = watches::Files::new(move || signal.advance(), false).ok();
+            self.library_files = watches::Files::libraries(move || signal.advance());
             if let Some(files) = &mut self.library_files {
                 files.bind(paths.clone(), false);
             }

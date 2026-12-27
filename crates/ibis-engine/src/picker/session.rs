@@ -1,7 +1,9 @@
 //! The picker session: one per picker connection, owning everything a shell
 //! would otherwise keep a copy of. A shell sends intents and
 //! draws the state each reply carries; it keeps only windows, focus and keys.
-use super::{DRAFT_KEPT_FOR, PickerDraft, PickerResume, PickerSearchResult, preview, problem_status, search};
+use super::{
+    DRAFT_KEPT_FOR, PickerDraft, PickerResume, PickerSearchResult, PickerSegment, preview, problem_status, search,
+};
 use crate::catalogue;
 use crate::citations::SessionId;
 use crate::settings::LibraryUndo;
@@ -93,6 +95,19 @@ struct CachedPreview {
 pub(super) struct Typed {
     text: String,
     pub(super) picked: Option<Picked>,
+    removed: HashSet<ItemRef>,
+    details_owner: Option<ItemRef>,
+}
+
+impl Typed {
+    fn exclude(&mut self, item: &ItemRef) {
+        self.details_owner.get_or_insert_with(|| item.clone());
+        self.removed.insert(item.clone());
+    }
+
+    fn details_for(&self, item: &ItemRef) -> bool {
+        self.details_owner.as_ref().is_none_or(|owner| owner == item)
+    }
 }
 
 /// A row the person moved to, kept while the search holds the words that found it.
@@ -1321,6 +1336,11 @@ impl PickerSession {
                     // A shell that empties its field again as it closes has not typed anything.
                     if previous != self.query {
                         self.online.reset();
+                    } else if !self.query.is_empty() {
+                        for typing in &mut self.typed {
+                            typing.removed.clear();
+                            typing.details_owner = None;
+                        }
                     }
                     self.read_query &= !self.query.is_empty();
                     if !self.read_query
@@ -1431,7 +1451,9 @@ impl PickerSession {
                 let meant = target.filter(|id| rows.contains(id));
                 let known = meant.is_some() || shown.is_none();
                 let marked = self.palette_highlight.as_ref().or(self.highlight.as_ref());
-                if let Some(item) = meant.or_else(|| moved(&rows, marked, step)) {
+                if let Some(item) = meant.or_else(|| moved(&rows, marked, step))
+                    && (marked != Some(&item) || !self.removed(&item))
+                {
                     self.mark(item.clone());
                     self.unconfirmed = (!known).then_some((item, self.revision));
                 }
@@ -1498,6 +1520,7 @@ impl PickerSession {
                     self.clear_selection();
                     if let Some(typing) = self.typed.last_mut() {
                         typing.picked = None;
+                        typing.exclude(&item);
                     }
                 }
             }
@@ -1816,7 +1839,7 @@ impl PickerSession {
         Ok(found)
     }
 
-    fn install_search(&mut self, engine: &Engine, found: PickerSearchResult) {
+    fn install_search(&mut self, engine: &Engine, mut found: PickerSearchResult) {
         self.clear_commands();
         // New words select the first match. A reload keeps the row already on screen.
         let same = self.searched.as_ref().is_none_or(|words| *words == found.words);
@@ -1825,6 +1848,13 @@ impl PickerSession {
         }
         self.searched = Some(found.words.clone());
         let near = found.near;
+        let pieces = self.typed.iter().filter(|typing| !typing.text.trim().is_empty());
+        for (typing, segment) in pieces.zip(&mut found.segments) {
+            if segment.complete && segment.row.as_ref().is_some_and(|row| !typing.details_for(&row.id)) {
+                segment.locator = None;
+                segment.prefix = None;
+            }
+        }
         self.found = Some(found);
         self.list_cited(engine);
         // Only a paper chosen in this search can stay marked among suggestions.
@@ -1890,8 +1920,15 @@ impl PickerSession {
         self.palette_highlight = None;
         self.focused_occurrence = None;
         self.highlight = Some(item.clone());
+        for typing in &mut self.typed {
+            typing.removed.remove(&item);
+        }
         self.chosen = Some(item);
         self.keep_choice();
+    }
+
+    fn removed(&self, item: &ItemRef) -> bool {
+        self.typed.iter().any(|typing| typing.removed.contains(item))
     }
 
     /// Keep the chosen row with the words that found it, but not with a page behind them.
@@ -1938,6 +1975,7 @@ impl PickerSession {
             self.typed.push(Typed {
                 text: (*text).to_owned(),
                 picked: from.and_then(|from| edited.drain(..=from).next_back()?.picked),
+                ..Typed::default()
             });
         }
         self.typed.extend(after);
@@ -2089,7 +2127,10 @@ impl PickerSession {
         if self.blocked() || self.chooses_first(engine, None)? {
             return Ok(());
         }
-        let filled = self.typed_for_added();
+        let filled: Vec<_> = self
+            .typed_for_added()
+            .map(|(id, typed)| (id.clone(), typed.locator.is_some()))
+            .collect();
         let keep_order = self.pending_order();
         let repeated = self.marked_again().is_some();
         let (added, pending): (Vec<_>, Vec<_>) = self.pending().into_iter().partition(|entry| entry.added);
@@ -2098,15 +2139,15 @@ impl PickerSession {
             self.set_remark(crate::catalogue::say(self.language, "picker-online-save-to-stage", &[]));
             return Ok(());
         }
-        if pending.is_empty() {
-            let Some(id) = &self.highlight else {
+        if pending.is_empty() && filled.is_empty() {
+            let Some(id) = self
+                .highlight
+                .as_ref()
+                .filter(|id| self.added_index(id, None).is_some())
+            else {
                 return Ok(());
             };
-            if filled.is_empty()
-                && self.typed_details(id) != PickerDetails::default()
-                && self.added_index(id, None).is_some()
-                && self.can_repeat(self.format().as_deref())
-            {
+            if self.typed_details(id) != PickerDetails::default() && self.can_repeat(self.format().as_deref()) {
                 self.set_remark(crate::catalogue::say(
                     self.language,
                     "picker-reference-already-added",
@@ -2114,20 +2155,16 @@ impl PickerSession {
                 ));
                 return Ok(());
             }
-        }
-        if !pending.is_empty() || !filled.is_empty() {
+        } else {
             self.save_undo();
             self.keep_order = keep_order;
         }
         for (entry, shown) in self.added.iter_mut().zip(added) {
             entry.origin.read |= self.read_query && filled.iter().any(|(id, _)| id == &entry.row.id);
-            entry.details = shown.details;
-            if filled
-                .iter()
-                .any(|(id, typed)| *id == entry.row.id && typed.locator.is_some())
-            {
+            if filled.iter().any(|(id, page)| id == &entry.row.id && *page) {
                 entry.proposed = None;
             }
+            entry.details = shown.details;
         }
         for (row, details) in pending {
             if details.locator.is_some() && details.locator.as_ref() == self.proposed_page(&row.id) {
@@ -2200,9 +2237,15 @@ impl PickerSession {
         Some(inverse)
     }
 
-    /// The typed signal and locator belong to the highlighted reference.
+    /// A page or signal stays with a removed paper when the highlight moves.
+    fn typed_highlight(&self) -> Option<&ItemRef> {
+        self.highlight
+            .as_ref()
+            .filter(|item| self.typed.last().is_none_or(|typing| typing.details_for(item)))
+    }
+
     fn typed_details(&self, item: &ItemRef) -> PickerDetails {
-        if self.highlight.as_ref() != Some(item) {
+        if self.typed_highlight() != Some(item) {
             return PickerDetails::default();
         }
         let current = self
@@ -2217,58 +2260,47 @@ impl PickerSession {
         }
     }
 
-    /// Repeated segments cite a row once. The first locator typed for that
-    /// row wins over a proposal, even while the last segment is being typed.
-    fn typed_locator(&self, item: &ItemRef) -> Option<&Locator> {
-        self.found.as_ref()?.segments.iter().find_map(|segment| {
-            let locator = segment.locator.as_ref()?;
-            let target = if segment.complete {
-                &segment.row.as_ref()?.id
-            } else {
-                self.highlight.as_ref()?
-            };
-            (segment.list.is_none() && target == item).then_some(locator)
-        })
-    }
-
-    /// What was typed for a work that is in the citation already, as the work's own details allow.
-    fn typed_for_added(&self) -> Vec<(ItemRef, PickerDetails)> {
-        self.typed_again()
-            .filter(|(entry, typed)| self.has_room(entry, typed))
-            .map(|(entry, typed)| (entry.row.id.clone(), typed))
-            .collect()
-    }
-
-    /// Each work of the citation that was typed once more with a page or signal.
-    fn typed_again(&self) -> impl Iterator<Item = (&Added, PickerDetails)> {
-        let finished = self
-            .found
+    /// A finished segment names its row. An unfinished one follows the highlight.
+    fn typed_segments(&self) -> impl Iterator<Item = (&ItemRef, &PickerSegment)> {
+        self.found
             .iter()
             .flat_map(|found| &found.segments)
-            .filter(|segment| segment.complete && segment.list.is_none())
+            .filter(|segment| segment.list.is_none() && (segment.locator.is_some() || segment.prefix.is_some()))
             .filter_map(|segment| {
-                let details = PickerDetails {
-                    locator: segment.locator.clone(),
-                    prefix: segment.prefix.clone(),
-                    ..PickerDetails::default()
+                let item = if segment.complete {
+                    &segment.row.as_ref()?.id
+                } else {
+                    self.typed_highlight()?
                 };
-                Some((&segment.row.as_ref()?.id, details))
-            });
-        let typing = self.highlight.as_ref().map(|item| (item, self.typed_details(item)));
-        finished
-            .chain(typing)
-            .filter(|(_, typed)| *typed != PickerDetails::default())
-            .filter_map(|(item, typed)| Some((&self.added[self.added_index(item, None)?], typed)))
+                Some((item, segment))
+            })
+    }
+
+    /// Repeated mentions share the first page the person typed.
+    fn typed_locator(&self, item: &ItemRef) -> Option<&Locator> {
+        self.typed_segments()
+            .filter(|(id, _)| *id == item)
+            .find_map(|(_, segment)| segment.locator.as_ref())
+    }
+
+    fn typed_for_added(&self) -> impl Iterator<Item = (&ItemRef, &PickerSegment)> {
+        self.typed_segments()
+            .filter(|(id, typed)| self.added_index(id, None).is_some() && self.has_room(id, typed))
     }
 
     /// A typed page never replaces one the person gave, and never lands on one of two mentions.
-    fn has_room(&self, entry: &Added, typed: &PickerDetails) -> bool {
+    fn has_room(&self, item: &ItemRef, typed: &PickerSegment) -> bool {
+        if typed.locator.is_some() && typed.locator.as_ref() != self.typed_locator(item) {
+            return false;
+        }
+        let mut added = self.added.iter().filter(|entry| &entry.row.id == item);
+        let Some(entry) = added.next() else { return true };
         let own = &entry.details;
         let page = own
             .locator
             .as_ref()
             .filter(|page| entry.proposed.as_ref() != Some(*page));
-        self.added.iter().filter(|other| other.row.id == entry.row.id).count() == 1
+        added.next().is_none()
             && (typed.locator.is_none() || page.is_none() || page == typed.locator.as_ref())
             && (typed.prefix.is_none() || own.prefix.is_none() || own.prefix == typed.prefix)
     }
@@ -2291,16 +2323,15 @@ impl PickerSession {
     /// The page the row's highlight gives, unless a page was typed for it.
     fn proposed_page(&self, item: &ItemRef) -> Option<&Locator> {
         let found = self.found.as_ref()?;
+        if self.typed_locator(item).is_some() {
+            return None;
+        }
         if let Some(segment) = found.segments.iter().find(|segment| {
             segment.complete && segment.list.is_none() && segment.row.as_ref().is_some_and(|row| &row.id == item)
         }) {
-            return segment.proposed.as_ref().filter(|_| self.typed_locator(item).is_none());
+            return segment.proposed.as_ref();
         }
-        found
-            .evidence
-            .pages
-            .get(item)
-            .filter(|_| self.typed_details(item).locator.is_none())
+        found.evidence.pages.get(item)
     }
 
     fn cited_details(&self, item: &ItemRef) -> PickerDetails {
@@ -2332,6 +2363,11 @@ impl PickerSession {
                 .find(|added| Some(added.occurrence) == entry.edit_target.occurrence)?
                 .proposed
                 .as_ref()
+                .filter(|_| {
+                    !self
+                        .typed_for_added()
+                        .any(|(id, typed)| *id == entry.row.id && typed.locator.is_some())
+                })
         } else {
             self.proposed_page(&entry.row.id)
         };
@@ -2392,16 +2428,6 @@ impl PickerSession {
         let segments = self.found.iter().flat_map(|found| &found.segments);
         // A pasted list cites every reference it names, in order, wherever it was typed.
         for segment in segments.filter(|segment| segment.complete || segment.list.is_some()) {
-            let locator = segment
-                .locator
-                .as_ref()
-                .or_else(|| self.typed_locator(&segment.row.as_ref().filter(|_| segment.list.is_none())?.id))
-                .or(segment.proposed.as_ref());
-            let details = PickerDetails {
-                locator: locator.cloned(),
-                prefix: segment.prefix.clone(),
-                ..PickerDetails::default()
-            };
             for row in segment
                 .list
                 .iter()
@@ -2409,12 +2435,22 @@ impl PickerSession {
                 .chain(segment.row.as_ref().filter(|_| segment.complete))
             {
                 if !has(&entries, &row.id) {
-                    entries.push(proposed(entries.len(), row, details.clone()));
+                    let locator = if segment.list.is_some() {
+                        segment.locator.as_ref()
+                    } else {
+                        self.typed_locator(&row.id).or(segment.proposed.as_ref())
+                    };
+                    let details = PickerDetails {
+                        locator: locator.cloned(),
+                        prefix: segment.prefix.clone(),
+                        ..PickerDetails::default()
+                    };
+                    entries.push(proposed(entries.len(), row, details));
                 }
             }
         }
         for (id, typed) in self.typed_for_added() {
-            for entry in entries.iter_mut().filter(|entry| entry.row.id == id) {
+            for entry in entries.iter_mut().filter(|entry| &entry.row.id == id) {
                 entry.details.locator = typed.locator.clone().or(entry.details.locator.take());
                 entry.details.prefix = typed.prefix.clone().or(entry.details.prefix.take());
                 entry.locator_kind = locator_kind(&entry.row, &entry.details);
@@ -2440,23 +2476,30 @@ impl PickerSession {
                 .as_ref()
                 .and_then(|id| self.rows().find(|row| &row.id == id))
         {
-            let repeated = has(&entries, &row.id);
-            // The last segment can supply a page to an earlier row. It still
-            // needs a choice if the words fit several papers equally well.
-            if !repeated || self.typed_details(&row.id).locator.is_some() {
-                let best = self
-                    .found
-                    .as_ref()
-                    .and_then(|found| found.segments.last())
-                    .filter(|segment| !segment.complete)
-                    .and_then(|segment| segment.row.as_ref());
-                decided = !self.unconfirmed(&row.id)
-                    && (self.chosen.as_ref() == Some(&row.id) || best.is_some_and(|best| best.id == row.id));
-            }
-            if !repeated {
+            let best = self
+                .found
+                .as_ref()
+                .and_then(|found| found.segments.last())
+                .filter(|segment| !segment.complete)
+                .and_then(|segment| segment.row.as_ref());
+            decided = !self.unconfirmed(&row.id)
+                && (self.chosen.as_ref() == Some(&row.id) || best.is_some_and(|best| best.id == row.id));
+            if !has(&entries, &row.id) {
                 entries.push(proposed(entries.len(), row, self.cited_details(&row.id)));
             }
         }
+        let mut index = 0;
+        entries.retain_mut(|entry| {
+            if !entry.added && self.removed(&entry.row.id) {
+                if self.highlight.as_ref() == Some(&entry.row.id) {
+                    decided = true;
+                }
+                return false;
+            }
+            entry.edit_target.index = index;
+            index += 1;
+            true
+        });
         (entries, decided)
     }
 
@@ -2559,7 +2602,7 @@ impl PickerSession {
             .cloned()
             .collect();
         // A page the citation does not take must not read as if it did.
-        if self.typed_again().any(|(entry, typed)| !self.has_room(entry, &typed)) {
+        if self.typed_segments().any(|(id, typed)| !self.has_room(id, typed)) {
             let key = if self.can_repeat(self.format().as_deref()) {
                 "picker-reference-already-added"
             } else {
@@ -2621,6 +2664,19 @@ impl PickerSession {
     fn take_added(&mut self, index: usize) -> PickerUndo {
         let entry = self.added.remove(index);
         let row = &entry.row;
+        let pieces = self.typed.iter_mut().filter(|typing| !typing.text.trim().is_empty());
+        for (typing, segment) in pieces.zip(self.found.iter().flat_map(|found| &found.segments)) {
+            if segment.complete && segment.row.as_ref().is_some_and(|work| work.id == row.id)
+                || segment.list.iter().flatten().any(|work| work.id == row.id)
+            {
+                typing.exclude(&row.id);
+            }
+        }
+        if self.highlight.as_ref() == Some(&row.id)
+            && let Some(typing) = self.typed.last_mut()
+        {
+            typing.exclude(&row.id);
+        }
         let name = row.first_author.clone().unwrap_or_else(|| row.title.clone());
         let text = crate::catalogue::say(self.language, "undo-removed", &[("reference", &name)]);
         self.notices.set_removal(text, Instant::now());
@@ -3540,7 +3596,9 @@ impl PickerSession {
             screen.add_key = crate::keys::default_chords(PickerActionId::Toggle, crate::SYSTEM).pop();
             screen.can_add = !self.blocked()
                 && !self.marks_command()
-                && (entries.iter().any(|entry| !entry.added) || (highlight.is_some() && !self.query.trim().is_empty()));
+                && entries.iter().any(|entry| {
+                    !entry.added || (highlight.as_ref() == Some(&entry.row.id) && !self.query.trim().is_empty())
+                });
         }
         let added = entries.iter().filter(|entry| entry.added).count();
         let added_label = (added > 1)

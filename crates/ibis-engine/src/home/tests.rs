@@ -2596,6 +2596,14 @@ fn share_previews_the_staged_rendering_and_keeps_only_the_file_format() {
                 other => panic!("{other}"),
             }
         }
+        // The format is kept after the sheet has its answer, and the next sheet stops a late write.
+        if way == ReferenceFile {
+            let started = Instant::now();
+            while settings::load(&f.settings).settings.device.share_format != Some(HomeExportFormat::Ris) {
+                assert!(started.elapsed() < Duration::from_secs(20), "the format was not kept");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
     }
     let sheet = prepare(
         &mut f,

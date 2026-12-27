@@ -298,6 +298,22 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_clipboard_accepts_a_paste() {
+        if std::env::var_os("CI").is_none() && std::env::var_os("IBIS_TEST_CLIPBOARD").is_none() {
+            return;
+        }
+        let _alone = ONE_CLIPBOARD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        copy(&[]);
+        w::SetLastError(co::ERROR::ACCESS_DENIED);
+        let empty = ClipboardMark::pressed();
+        assert!(empty.ticket().is_some());
+        assert!(empty.same(&ClipboardMark::pressed()));
+        assert_eq!(empty.current(), Some(true));
+        cite_since(1, empty.clone());
+        assert!(!empty.same(&ClipboardMark::pressed()));
+    }
+
+    #[test]
     fn what_the_person_copied_comes_back_whole_or_the_citation_stays() {
         if std::env::var_os("CI").is_none() && std::env::var_os("IBIS_TEST_CLIPBOARD").is_none() {
             eprintln!("skipped: it would replace what is copied on this computer");
