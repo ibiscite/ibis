@@ -20,6 +20,16 @@ def ran(filter, test):
 
 
 class Selection(unittest.TestCase):
+    def test_stacked_pull_requests_run_app_checks_without_satisfying_main(self):
+        workflow = (verify.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        pull, push = workflow.split("  pull_request:\n", 1)[1].split("  push:\n", 1)
+        self.assertNotIn("branches", pull)
+        self.assertIn("synchronize", pull)
+        self.assertIn("branches: [main]", push.split("permissions:", 1)[0])
+        checks = workflow.split("  checks:\n", 1)[1].splitlines()[0]
+        self.assertIn("github.base_ref && github.base_ref != 'main' && 'Checks (stack)' || 'Checks'", checks)
+        self.assertIn("Checks (draft)", checks)
+
     @unittest.skipIf(os.name == "nt", "Quick check uses a POSIX cargo stand-in")
     def test_quick_check_runs_each_rust_test_once(self):
         workflow = (verify.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")

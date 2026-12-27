@@ -110,7 +110,9 @@ commands are in the [guide](../GUIDE.md).
 - About 20 jobs run at once, 5 of them on Macs. A Mac job that finds no free Mac is dropped
   after 15 minutes or more, and `Checks` passes with a warning.
 - After a push, wait a minute before marking a draft ready, or two runs meet on one commit.
-- A pull request with a merge conflict, or with another branch than main as its base, gets
-  no checks.
+- A website preview only builds the website. Look for `Checks` for the app, or
+  `Checks (stack)` when the base is another branch. A merge conflict prevents CI.
+  After changing the base, push the updated branch or reopen the pull request to test
+  the new merge. A change of base alone does not start CI.
 - Never delete the branch `updates`: installed apps look there for new versions.
 - A Nightly is started by hand and replaces the one before it.
