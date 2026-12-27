@@ -20,7 +20,7 @@ from gi.repository import GLib
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from native_check import Try, library, say, say_one, until
+from native_check import Try, library, say, say_one, say_variant, until
 
 
 def plain(name):
@@ -1382,17 +1382,18 @@ def showing_picker(desktop):
                  and named(node, say("picker-results"), pyatspi.ROLE_LIST)), None)
 
 
-def welcome_question(welcome):
-    """Reduced motion and a screen reader start directly at the question."""
+def welcome_question(welcome, *, replay=False):
+    """Only replay can show the story before asking where to write."""
     question = say("settings-welcome-writing-title")
     wait(lambda: named(welcome, question) or named(welcome, say("welcome-skip")), "Welcome did not begin")
     if not named(welcome, question):
+        assert replay, "first launch waited for the opening story"
         click(welcome, say("welcome-skip"))
     wait(lambda: named(welcome, question), "Welcome did not ask where to write")
 
 
-def welcome_library(welcome, place="settings-welcome-writing-word"):
-    welcome_question(welcome)
+def welcome_library(welcome, place="settings-welcome-writing-word", *, replay=False):
+    welcome_question(welcome, replay=replay)
     click(welcome, say(place))
     wait(lambda: named(welcome, say("app-tray-open")), "Welcome did not offer practice")
     click(welcome, say("welcome-skip"))
@@ -1416,7 +1417,8 @@ def welcome_style(welcome):
     styles = wait(lambda: next((node for node in walk(welcome) if node.getRole() == pyatspi.ROLE_COMBO_BOX
                                 and node.getState().contains(pyatspi.STATE_SENSITIVE)), None),
                   "no practice styles")
-    tab_to(styles, say("welcome-style-title"))
+    tab_to(next(node for node in walk(styles) if node.getRole() == pyatspi.ROLE_TOGGLE_BUTTON),
+           say("welcome-style-title"))
     key("space")
     wait(lambda: named(welcome, say("welcome-style-ieee")), "the style menu did not open")
     key("Down", "Return")
@@ -1448,14 +1450,26 @@ def first_run(binary, look):
 
                 welcome = welcome_frame()
                 welcome_question(welcome)
+                wait(lambda: showing(welcome, "Shannon, 1948"), "no opening example citation")
+                assert not showing_picker(desktop), "the example started practice"
                 look()
                 # Word is between the shared draft and LaTeX. Arrow keys change the
                 # sample, and Return chooses exactly the page on display.
                 tab_to(named(welcome, say("settings-welcome-writing-word"), pyatspi.ROLE_PUSH_BUTTON), "Word")
                 key("Right")
                 wait(lambda: showing(welcome, r"\cite{shannon1948}"), "the LaTeX page did not appear")
-                key("Left", "Return")
+                latex = named(welcome, say("welcome-place-latex"), pyatspi.ROLE_PUSH_BUTTON)
+                docs = named(welcome, say("settings-welcome-writing-google-docs"), pyatspi.ROLE_PUSH_BUTTON)
+                box = docs.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+                xid = output("xdotool", "getactivewindow")
+                output("xdotool", "mousemove", "--window", xid, str(box.x + box.width // 2), str(box.y + box.height // 2))
+                # The next keyboard move must still be from LaTeX to Word.
+                assert latex.getState().contains(pyatspi.STATE_FOCUSED), "hover moved keyboard focus"
+                key("Left")
+                wait(lambda: named(welcome, say("welcome-document-word")), "hover redirected the keyboard")
+                key("Return")
                 wait(lambda: named(welcome, say("app-tray-open")), "Welcome did not reach practice")
+                assert not named(welcome, say("welcome-cite-next")), "the example counted as practice"
                 click(welcome, say("welcome-skip"))
                 wait(lambda: named(welcome, say("welcome-not-now")), "Skip did not reach references")
                 take_way(welcome, say("choice-library-file"))
@@ -1506,7 +1520,7 @@ def first_run(binary, look):
                 welcome_style(welcome)
                 click(welcome, say("welcome-set-up"))
                 click(welcome, say("welcome-not-now"))
-                wait(lambda: named(welcome, say("general-login-label")), "Ready did not offer Open at Login")
+                wait(lambda: named(welcome, say_variant("general-login-label", "linux")), "Ready did not offer Open at Login")
                 close()
                 welcome = reopen()
                 wait(lambda: named(welcome, say("welcome-ready-title")), "closing Welcome lost Ready")
@@ -1517,7 +1531,7 @@ def first_run(binary, look):
                                 "Done did not save completed practice")
                 saved = settings.read_bytes()
                 welcome = reopen()
-                welcome_library(welcome, "welcome-place-latex")
+                welcome_library(welcome, "welcome-place-latex", replay=True)
                 click(welcome, say("welcome-not-now"))
                 click(welcome, say("settings-welcome-finish"))
                 wait(lambda: not welcome.getState().contains(pyatspi.STATE_SHOWING), "replay did not close")

@@ -894,7 +894,17 @@ impl Picker {
         self.choose_library.connect_clicked(glib::clone!(
             #[weak(rename_to = picker)]
             self,
-            move |_| picker.open_chooser(picker.locating.get())
+            move |_| {
+                if picker.welcome_practice.get()
+                    && let Some(view) = picker.welcome.get()
+                {
+                    picker.end_welcome_practice();
+                    view.use_library();
+                    picker.next();
+                } else {
+                    picker.open_chooser(picker.locating.get());
+                }
+            }
         ));
         self.add_reference.connect_clicked(glib::clone!(
             #[weak(rename_to = picker)]

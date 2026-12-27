@@ -19,39 +19,34 @@ impl Welcome {
             let id = place.id;
             let name = self.text(place.title);
             let content = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
-            content.append(&symbol_small(paper::icon(id)));
+            let icon = symbol_small(paper::icon(id));
+            self.wide_only(&icon);
+            content.append(&icon);
             let caption = label(name);
             caption.set_xalign(0.5);
             caption.set_justify(gtk::Justification::Center);
             content.append(&caption);
             let button = gtk::Button::builder()
-                .css_classes(["flat"])
+                .css_classes(["flat", "ibis-writing-place"])
                 .child(&content)
                 .receives_default(true)
                 .build();
             button.update_property(&[gtk::accessible::Property::Label(name)]);
             button.connect_clicked(glib::clone!(
-                #[weak(rename_to=view)]
+                #[weak(rename_to = view)]
                 self,
                 move |_| view.act(Action::Choose { place: id })
             ));
-            let hover = gtk::EventControllerMotion::new();
-            hover.connect_enter(glib::clone!(
-                #[weak]
-                button,
-                move |_, _, _| {
-                    button.grab_focus();
-                }
-            ));
-            button.add_controller(hover);
+            // Let GTK prelight on hover. The page follows keyboard focus,
+            // so moving the pointer cannot redirect Return or Orca.
             button.connect_has_focus_notify(glib::clone!(
-                #[weak(rename_to=view)]
+                #[weak(rename_to = view)]
                 self,
                 move |button| {
                     if button.has_focus()
                         && let Some(pages) = view.sheet.child().and_downcast::<gtk::Stack>()
                     {
-                        pages.set_visible_child_name(name_for(id));
+                        pages.set_visible_child_name(&format!("{id:?}"));
                     }
                 }
             ));
@@ -60,7 +55,7 @@ impl Welcome {
         let arrows = gtk::EventControllerKey::new();
         arrows.set_propagation_phase(gtk::PropagationPhase::Capture);
         arrows.connect_key_pressed(glib::clone!(
-            #[weak(rename_to=view)]
+            #[weak(rename_to = view)]
             self,
             #[upgrade_or]
             glib::Propagation::Proceed,
@@ -103,16 +98,18 @@ impl Welcome {
         self.title.set_text(self.text(spec.opening.question));
         self.window.set_default_widget(None::<&gtk::Widget>);
         let pages = gtk::Stack::builder().hhomogeneous(false).vhomogeneous(false).build();
-        if !self.skip_opening() {
+        let motion = !self.skip_opening();
+        if motion {
             pages.set_transition_type(gtk::StackTransitionType::Crossfade);
             pages.set_transition_duration(160);
         }
         let selected = state.place.unwrap_or(Place::Word);
         let mut button = self.dock.first_child();
         for place in &spec.places {
-            pages.add_named(&self.paper(place, None), Some(name_for(place.id)));
+            let landing = motion && state.first_run && state.place.is_none() && place.id == selected;
+            pages.add_named(&self.paper(place, None, landing), Some(&format!("{:?}", place.id)));
             if place.id == selected {
-                pages.set_visible_child_name(name_for(selected));
+                pages.set_visible_child_name(&format!("{selected:?}"));
                 if let Some(button) = &button {
                     button.grab_focus();
                 }
@@ -141,7 +138,7 @@ impl Welcome {
         if self.skip_opening() || index >= 3 + spec.places.len() {
             // A settings change can arrive on the first frame, during Start.
             glib::idle_add_local_once(glib::clone!(
-                #[weak(rename_to=view)]
+                #[weak(rename_to = view)]
                 self,
                 move || {
                     if view.state.borrow().as_ref().is_some_and(|s| s.opening && !s.question) {
@@ -191,12 +188,17 @@ impl Welcome {
                     card.append(&byline);
                     shelf.attach(&card, i as i32 % 2, i as i32 / 2, 1, 1);
                 }
-                frame.append(&shelf);
+                if index == 2 {
+                    let width = WELCOME_WIDTH * crate::layout_tokens::WELCOME_SIDE_PERCENT / 100;
+                    frame.append(&adw::Clamp::builder().maximum_size(width as i32).child(&shelf).build());
+                } else {
+                    frame.append(&shelf);
+                }
                 if index == 1 { words.kept } else { words.found }
             }
             _ => {
                 let place = &spec.places[index - 3];
-                frame.append(&self.paper(place, None));
+                frame.append(&self.paper(place, None, false));
                 words.everywhere
             }
         };
@@ -206,7 +208,7 @@ impl Welcome {
         self.timer.replace(Some(glib::timeout_add_local_once(
             Duration::from_millis(duration),
             glib::clone!(
-                #[weak(rename_to=view)]
+                #[weak(rename_to = view)]
                 self,
                 move || {
                     view.timer.take();
@@ -216,8 +218,4 @@ impl Welcome {
             ),
         )));
     }
-}
-
-fn name_for(place: Place) -> &'static str {
-    paper::icon(place)
 }

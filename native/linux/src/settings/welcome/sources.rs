@@ -168,7 +168,7 @@ impl Sources {
             self.current.set_subtitle(&saved.status);
             self.current.set_tooltip_text(saved.file.as_deref());
             if self.pending.get() {
-                view.window.announce(
+                view.title.announce(
                     &format!("{}. {}", saved.name, saved.status),
                     gtk::AccessibleAnnouncementPriority::Medium,
                 );

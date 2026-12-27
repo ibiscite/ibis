@@ -14,28 +14,72 @@ pub(super) fn icon(id: Place) -> &'static str {
     }
 }
 
-fn sentence(template: &str, citation: Option<&str>, current: bool) -> gtk::Label {
+fn sentence(template: &str, citation: Option<&str>, current: bool, landing: bool) -> gtk::Label {
     let label = label("");
     label.add_css_class("ibis-welcome-sentence");
     let (before, after) = template.split_once("{IBIS_VALUE}").unwrap_or((template, ""));
-    let escape = glib::markup_escape_text;
     if let Some(text) = citation {
-        let text = escape(text);
-        let ink = if current {
-            format!("<b>{text}</b>")
-        } else {
-            text.to_string()
-        };
-        label.set_markup(&format!("{}{}{}", escape(before), ink, escape(after)));
+        label.set_text(&format!("{before}{text}{after}"));
+        if current {
+            emphasize(&label, before.len() as u32, (before.len() + text.len()) as u32, landing);
+        }
     } else {
-        label.set_markup(&format!("{}<b>│</b>", escape(before.trim_end())));
+        label.set_text(&format!("{}│", before.trim_end()));
         label.update_property(&[gtk::accessible::Property::Label(before.trim_end())]);
     }
     label
 }
 
+/// The complete sentence is already present for assistive technology.
+/// On the first sample only, let the citation settle from accent to text ink.
+fn emphasize(label: &gtk::Label, start: u32, end: u32, landing: bool) {
+    use gtk::pango::{AttrColor, AttrInt, AttrList, Weight};
+    let mut weight = AttrInt::new_weight(Weight::Bold);
+    weight.set_start_index(start);
+    weight.set_end_index(end);
+    let normal = AttrList::new();
+    normal.insert(weight);
+    label.set_attributes(Some(&normal));
+    if !landing {
+        return;
+    }
+
+    let once = Cell::new(true);
+    label.connect_map(move |label| {
+        if !once.take() {
+            return;
+        }
+        let accent = adw::StyleManager::default().accent_color_rgba();
+        let ink = label.color();
+        let target = adw::CallbackAnimationTarget::new(glib::clone!(
+            #[weak]
+            label,
+            #[strong]
+            normal,
+            move |value| {
+                if value <= 0.001 {
+                    label.set_attributes(Some(&normal));
+                    return;
+                }
+                let mix = |a: f32, b: f32| ((a + (b - a) * value as f32) * f32::from(u16::MAX)) as u16;
+                let mut color = AttrColor::new_foreground(
+                    mix(ink.red(), accent.red()),
+                    mix(ink.green(), accent.green()),
+                    mix(ink.blue(), accent.blue()),
+                );
+                color.set_start_index(start);
+                color.set_end_index(end);
+                let attributes = normal.copy().unwrap();
+                attributes.insert(color);
+                label.set_attributes(Some(&attributes));
+            }
+        ));
+        adw::TimedAnimation::new(label, 0.65, 0.0, 240, target).play();
+    });
+}
+
 impl Welcome {
-    pub(super) fn paper(&self, place: &OnboardingPlace, state: Option<&WelcomeState>) -> gtk::Box {
+    pub(super) fn paper(&self, place: &OnboardingPlace, state: Option<&WelcomeState>, landing: bool) -> gtk::Box {
         let opening = &self.declaration.onboarding.opening;
         let finished = place
             .finished
@@ -51,6 +95,9 @@ impl Welcome {
         let body = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_GROUP);
         body.add_css_class("ibis-document");
         page.append(&body);
+        let heading_box = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
+        self.wide_only(&heading_box);
+        body.append(&heading_box);
         let name = match if finished.is_some() { Place::Word } else { place.id } {
             Place::Anywhere => {
                 let mail = &opening.mail;
@@ -60,9 +107,9 @@ impl Welcome {
                     field.add_css_class("dim-label");
                     row.append(&field);
                     row.append(&label(self.text(value)));
-                    body.append(&row);
+                    heading_box.append(&row);
                 }
-                body.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+                heading_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
                 None
             }
             Place::Word | Place::LibreOffice => {
@@ -82,7 +129,7 @@ impl Welcome {
         if let Some(name) = name {
             let heading = label(&name);
             heading.add_css_class("title-2");
-            body.append(&heading);
+            heading_box.append(&heading);
         }
 
         let papers = self.papers.borrow();
@@ -90,7 +137,7 @@ impl Welcome {
         for moment in &self.declaration.onboarding.moments {
             let Some(id) = moment.sentence else { continue };
             let Some(state) = state else {
-                body.append(&sentence(self.text(id), Some(&place.citation), true));
+                body.append(&sentence(self.text(id), Some(&place.citation), true, landing));
                 break;
             };
             let index = state.cited.iter().position(|line| line.moment == moment.id);
@@ -104,7 +151,7 @@ impl Welcome {
                     .and_then(|paper| paper.citations.get(i).map(String::as_str))
                     .or_else(|| (state.output == line.output).then_some(line.text.as_str()))
             });
-            body.append(&sentence(self.text(id), citation, current));
+            body.append(&sentence(self.text(id), citation, current, false));
         }
         if state.is_some_and(|s| s.moment == Moment::Style) {
             if let Some(paper) = formatted.filter(|paper| !paper.references.is_empty()) {
@@ -113,27 +160,29 @@ impl Welcome {
                 body.append(&heading);
                 for entry in &paper.references {
                     let row = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
-                    for runs in [&entry.margin, &entry.content]
-                        .into_iter()
-                        .filter(|runs| !runs.is_empty())
-                    {
-                        let text = label("");
-                        text.set_valign(gtk::Align::Start);
-                        text.set_markup(&runs_markup(runs.iter()));
-                        row.append(&text);
+                    if !entry.margin.is_empty() {
+                        let number = gtk::Label::new(None);
+                        number.set_valign(gtk::Align::Start);
+                        number.set_markup(&runs_markup(entry.margin.iter()));
+                        row.append(&number);
                     }
+                    let text = label("");
+                    text.set_markup(&runs_markup(entry.content.iter()));
+                    row.append(&text);
                     body.append(&row);
                 }
             }
         } else {
-            for width in [1.0, 0.91, 0.97, 0.62] {
+            let lines = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_GROUP);
+            self.wide_only(&lines);
+            body.append(&lines);
+            for inset in [0, design::GAP_PAGE, design::GAP_GROUP, 4 * design::GAP_PAGE] {
                 let line = gtk::Box::builder()
                     .accessible_role(gtk::AccessibleRole::Presentation)
                     .css_classes(["ibis-paper-line"])
                     .build();
-                let inset = adw::Clamp::builder().child(&line).build();
-                inset.set_margin_end(((1.0 - width) * 300.0) as i32);
-                body.append(&inset);
+                line.set_margin_end(inset);
+                lines.append(&line);
             }
         }
         page
@@ -190,7 +239,7 @@ impl Welcome {
 
     pub(super) fn show_paper(&self, state: &WelcomeState) {
         let place = self.place(state);
-        self.sheet.set_child(Some(&self.paper(place, Some(state))));
+        self.sheet.set_child(Some(&self.paper(place, Some(state), false)));
         self.styles.set_sensitive(
             place
                 .styles

@@ -62,6 +62,8 @@ impl Welcome {
             .transient_for(parent)
             .destroy_with_parent(true)
             .hide_on_close(true)
+            .width_request(360)
+            .height_request(320)
             .default_width(WELCOME_WIDTH as i32)
             .default_height(WELCOME_HEIGHT as i32)
             .build();
@@ -174,6 +176,31 @@ impl Welcome {
         toolbar.set_bottom_bar_style(adw::ToolbarStyle::Raised);
         window.set_content(Some(&toolbar));
 
+        // Keep the bar, type and keyboard focus in place. The short page
+        // drops decorative lines and the dock keeps the names of the apps.
+        use adw::BreakpointConditionLengthType::{MaxHeight, MaxWidth};
+        let compact = adw::Breakpoint::new(adw::BreakpointCondition::new_or(
+            adw::BreakpointCondition::new_length(MaxWidth, 560.0, adw::LengthUnit::Sp),
+            adw::BreakpointCondition::new_length(MaxHeight, 440.0, adw::LengthUnit::Sp),
+        ));
+        compact.add_setter(&body, "spacing", Some(&design::GAP_RELATED.to_value()));
+        compact.add_setter(&body, "margin-top", Some(&design::GAP_RELATED.to_value()));
+        compact.add_setter(&body, "margin-bottom", Some(&design::GAP_RELATED.to_value()));
+        window.connect_current_breakpoint_notify(glib::clone!(
+            #[weak]
+            title,
+            move |window| {
+                if window.current_breakpoint().is_some() {
+                    window.add_css_class("ibis-welcome-compact");
+                    title.set_css_classes(&["title-3"]);
+                } else {
+                    window.remove_css_class("ibis-welcome-compact");
+                    title.set_css_classes(&["title-1"]);
+                }
+            }
+        ));
+        window.add_breakpoint(compact);
+
         let view = Rc::new(Self {
             window,
             declaration,
@@ -247,6 +274,14 @@ impl Welcome {
             }
         ));
         view
+    }
+
+    fn wide_only(&self, widget: &impl IsA<gtk::Widget>) {
+        self.window
+            .bind_property("current-breakpoint", widget, "visible")
+            .transform_to(|_, compact: Option<adw::Breakpoint>| Some(compact.is_none()))
+            .sync_create()
+            .build();
     }
 
     fn text(&self, id: &str) -> &str {
@@ -346,7 +381,9 @@ impl Welcome {
         self.sources
             .group
             .set_visible(!state.opening && state.moment == Moment::Library);
-        self.ready.set_visible(!state.opening && state.moment == Moment::Ready);
+        if state.moment != Moment::Ready {
+            self.ready.set_visible(false);
+        }
         self.dock.set_visible(state.question);
         self.back.set_visible(!state.opening);
         self.styles.set_visible(!state.opening && state.moment == Moment::Style);
@@ -368,6 +405,7 @@ impl Welcome {
             for (id, row) in &self.setup {
                 row.set_visible(*id == place.id);
             }
+            self.ready.set_visible(true);
         }
         self.line.set_text(&line);
         self.line.set_visible(!line.is_empty());
@@ -402,7 +440,7 @@ impl Welcome {
             self.skip.set_label(self.text(skip));
         }
         self.next.set_label(self.text(if later {
-            moment.skip.unwrap()
+            moment.skip.unwrap_or(moment.next)
         } else {
             landed.map_or(moment.next, |done| done.next)
         }));
@@ -448,6 +486,8 @@ impl Welcome {
             .find(|i| i.event == PracticeProgress::Typed)?
             .key
             .clone();
+        // A delayed open must not follow Skip or Back into another moment.
+        self.bar.set_sensitive(false);
         Some(PickerPracticeOpenRequest {
             language: catalogue::language(),
             words,
@@ -468,13 +508,20 @@ impl Welcome {
         self.prompt(self.state.borrow().as_ref()?)
     }
 
+    pub fn use_library(self: &Rc<Self>) {
+        self.act(Action::Skip);
+    }
+
     pub fn cancel_practice(self: &Rc<Self>) {
+        self.bar.set_sensitive(true);
         if self.state.borrow().as_ref().is_some_and(|s| s.instruction.is_some()) {
             self.act(Action::CancelPractice);
         }
+        self.next.grab_focus();
     }
 
     pub fn practice_landed(self: &Rc<Self>, text: String, items: Vec<ibis_core::contract::CitationItem>) {
+        self.bar.set_sensitive(true);
         self.act(Action::Land {
             text: text.clone(),
             items,
@@ -483,7 +530,6 @@ impl Welcome {
         if let Some(state) = state.as_ref().filter(|s| s.landed)
             && let Some(id) = self.moment(state).sentence
         {
-            self.window.present();
             self.title.announce(
                 &self.text(id).replace("{IBIS_VALUE}", &text),
                 gtk::AccessibleAnnouncementPriority::Medium,
@@ -504,12 +550,19 @@ impl Welcome {
     pub fn paste_access(&self, enabled: bool, ready: bool) {
         if let Some(access) = &self.access {
             access.update(enabled, ready);
+            if !enabled {
+                access.row.set_visible(true);
+                access.button.set_visible(false);
+                access
+                    .row
+                    .set_subtitle(&crate::word_with("picker-paste-refusal", &[("reason", "paste-off")]));
+            }
         }
     }
 
     pub fn saved(self: &Rc<Self>, state: &SettingsResult) {
         self.sources.saved(self, state);
-        if !self.saving.get() {
+        if !self.saving.get() && self.sources.group.is_visible() {
             self.bar.set_sensitive(true);
         }
         if !self.is_visible() {

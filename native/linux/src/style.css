@@ -75,3 +75,11 @@ row.ibis-receipt { background-color: color-mix(in srgb, var(--success-bg-color) 
   background-color: color-mix(in srgb, currentColor 9%, transparent);
 }
 .ibis-welcome-bar { padding: var(--ibis-gap-group); }
+.ibis-writing-place:focus {
+  color: var(--accent-color);
+  background-color: color-mix(in srgb, var(--accent-bg-color) 12%, transparent);
+}
+.ibis-welcome-compact .ibis-document-bar { padding: var(--ibis-gap-related) var(--ibis-gap-group); }
+.ibis-welcome-compact .ibis-document { padding: var(--ibis-gap-group); }
+.ibis-welcome-compact .ibis-welcome-sentence { font-size: 1.1em; }
+.ibis-welcome-compact .ibis-welcome-bar { padding: var(--ibis-gap-related); }
