@@ -404,7 +404,8 @@ export async function afterRepair(message, rescan, failed) {
   try {
     await rescan();
     return message;
-  } catch {
+  } catch (error) {
+    if (error?.word === "actionTracking") throw error;
     return [message, failed].filter(Boolean).join(" ");
   }
 }

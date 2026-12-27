@@ -10,6 +10,11 @@ test("repair success survives a failed rescan", async () => {
   assert.equal(report, "2 repaired. Scan again.");
 });
 
+test("the rescan never hides a Track Changes warning", async () => {
+  const warning = Object.assign(new Error("Check Track Changes"), { word: "actionTracking" });
+  await assert.rejects(afterRepair("2 repaired.", async () => { throw warning; }, "Scan again."), warning);
+});
+
 function spreadsheet() {
   let ledger;
   const put = [];

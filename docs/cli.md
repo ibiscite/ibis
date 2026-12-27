@@ -1154,6 +1154,8 @@ the brackets in `Rivera (2021)`), `nth` (how many times the paragraph has
 `cite` before it) and `references`. Each year has its own reference, even when
 several share the same authors. Each reference has `candidates` like a clue's,
 and `prefix`, `locator` and `suppress_author` where the text gives them.
+When the works must differ, the citation's `distinct` array suggests a candidate
+index for each reference, counted from zero. A null entry leaves the choice open.
 
 Only the document's own reference list can settle a match, including a letter
 after the year. Ibis checks the names and initials in order, or the whole

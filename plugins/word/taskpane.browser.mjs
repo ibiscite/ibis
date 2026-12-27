@@ -47,7 +47,7 @@ before(async () => {
     deepEqual(a, b) { if (JSON.stringify(a) !== JSON.stringify(b)) throw Error("not equal"); },
     match(a, b) { if (!b.test(a)) throw Error("no match"); },
   });
-  ${source.slice(source.indexOf("class Result {"), source.indexOf("function confirm(found"))}
+  ${source.slice(source.indexOf("function protection(item)"), source.indexOf("function confirm(found"))}
   const word = window.word = new Word();
   window.Field = Field;
   window.Word = { run: (work) => work(word.context) };

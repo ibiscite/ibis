@@ -811,24 +811,15 @@ export async function findTyped(doc, lookup, ibis, newStyle) {
   return { scan, typed, count };
 }
 
-// A bracket can mention two different works with the same byline. Reserve
-// single matches first and leave a choice open if no unused work remains.
-export function typedReview(references) {
+// Only the engine chooses default works. A null suggestion must stay open.
+export function typedReview({ references, distinct }) {
   const doubts = [...new Set(references.map(({ doubt }) => doubt).filter(Boolean))];
-  const several = doubts.includes("several");
-  const picks = references.map(() => 0);
-  if (several || doubts.includes("no-list")) {
-    const used = new Set();
-    for (const i of [...references.keys()].sort((a, b) => references[a].candidates.length - references[b].candidates.length)) {
-      picks[i] = references[i].candidates.findIndex(({ item }) => !used.has(JSON.stringify(item)));
-      if (picks[i] >= 0) used.add(JSON.stringify(references[i].candidates[picks[i]].item));
-    }
-  }
-  return { picks, doubts: several ? doubts.filter((reason) => reason !== "no-list") : doubts };
+  const picks = references.map((_, i) => distinct ? distinct[i] ?? -1 : 0);
+  return { picks, doubts: doubts.includes("several") ? doubts.filter((reason) => reason !== "no-list") : doubts };
 }
 
 /** A typed citation with the work picked for each reference, as `citeClues` takes it. */
-export const chosen = ({ index, references }, picks = typedReview(references).picks) => ({
+export const chosen = ({ index, references, distinct }, picks = typedReview({ references, distinct }).picks) => ({
   index,
   records: references.map(({ candidates }, at) => candidates[picks[at] ?? 0].record),
   references: references.map(({ candidates, locator, prefix, suppress_author }, at) => ({
@@ -853,7 +844,7 @@ export function typedEdits(selected, answer, scan) {
   const words = new Map();
   for (const { index, records } of selected) {
     const edit = edits.get(`clue-${index}`);
-    if (!edit) throw new WordActionError("actionCluesNotFormatted");
+    if (!edit || edit.code_only || !editText(edit).trim()) throw new WordActionError("actionCluesNotFormatted");
     const items = citationData(edit)?.citationItems;
     if (!Array.isArray(items) || items.length !== records.length || items.some(({ itemData }, at) =>
       !records[at] || JSON.stringify(itemData) !== JSON.stringify(records[at]))) {

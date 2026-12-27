@@ -1815,9 +1815,9 @@ export function mountPane(page, office, word, host, platform) {
   // The typed citations the document's own list settles, then those to look at.
   function typedRows() {
     const group = (title, list) => list.length ? [element("li", "section-title", title), ...list.map((citation) => {
-      const { index, text, cite, references, place, sure, says = cite } = citation;
-      const { picks, doubts } = typedReview(references);
-      return clueRow(index, text, { references }, {
+      const { index, text, cite, place, sure, says = cite } = citation;
+      const { picks, doubts } = typedReview(citation);
+      return clueRow(index, text, citation, {
         cite, says, picks, label: words.typedInclude(text), checked: sure, disabled: place !== "text",
         notes: place === "text"
           ? doubts.map((doubt) => words.typedDoubts[doubt])
@@ -1842,7 +1842,7 @@ export function mountPane(page, office, word, host, platform) {
     countClues();
   }
 
-  function clueRow(index, clue, match, { label, checked, disabled = false, notes = [], cite, says, picks = match.references.map(() => 0) }) {
+  function clueRow(index, clue, match, { label, checked, disabled = false, notes = [], cite, says, picks = match.references?.map(() => 0) }) {
     const row = element("li", "clue");
     const meta = element("span", "row-meta", clue);
     meta.title = clue;
@@ -1859,10 +1859,11 @@ export function mountPane(page, office, word, host, platform) {
     include.toggleAttribute("disabled", off);
     include.checked = !off && checked;
     include.addEventListener("change", countClues);
-    // A typed citation is written only with the words its row shows.
+    // A background preview is not consent to change the person's words.
+    // Only a second press on Repair can accept new wording for this selection.
     const other = element("p", "clue-says");
-    const choice = { index, include, picks, references: match.references, says, show(text) {
-      choice.says = text;
+    const choice = { index, include, picks, references: match.references, show(text, reviewed = false) {
+      choice.says = reviewed ? text : cite;
       other.hidden = text === cite;
       other.textContent = other.hidden ? "" : words.typedSays(text);
     } };
@@ -1872,7 +1873,7 @@ export function mountPane(page, office, word, host, platform) {
     const summary = element("label");
     summary.htmlFor = include.id = `include-${index}`;
     function showPicks() {
-      if (cite && match.references.some(({ doubt }) => doubt === "several" || doubt === "no-list")) {
+      if (match.distinct) {
         const ids = match.references.map(({ candidates }, i) => JSON.stringify(candidates[picks[i]]?.item));
         const blocked = off || picks.includes(-1) || new Set(ids).size !== ids.length;
         include.toggleAttribute("disabled", blocked);
@@ -1917,9 +1918,9 @@ export function mountPane(page, office, word, host, platform) {
       head.append(disclosure);
       row.append(alternatives);
     }
-    match.references.forEach(({ query, candidates }, at) => {
+    match.references.forEach(({ query, text, candidates }, at) => {
       if (candidates.length < 2) return;
-      if (match.references.length > 1) alternatives.append(element("p", "row-meta", query));
+      if (match.references.length > 1) alternatives.append(element("p", "row-meta", query ?? text));
       const list = element("div", "alternative-list");
       const buttons = candidates.slice(0, 5).map((candidate, nth) => {
         const pick = button("subtle", null, () => {
@@ -1976,7 +1977,7 @@ export function mountPane(page, office, word, host, platform) {
       return fill(changed ? "typedChangedRecord" : "typedProtected", { text: found.scan.citations[index].text });
     });
     if (other) {
-      for (const choice of picked) if (other.has(choice.index)) choice.show(other.get(choice.index));
+      for (const choice of picked) if (other.has(choice.index)) choice.show(other.get(choice.index), true);
       if (count !== undefined) showChanges(count);
       tell([count !== undefined ? words.typedRecheck : words.typedOther(other.size), ...kept].join(" "));
       return;

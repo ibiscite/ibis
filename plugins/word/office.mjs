@@ -341,7 +341,7 @@ function textRuns(xml) {
 // Direct formatting is lost even when every run has it. Deleted text
 // may occupy no visible characters, so a revision makes offsets unsafe.
 function localFormatting(xml, text) {
-  if (/<w:(?:ins|del|delText|moveFrom|moveTo|rPrChange)\b/.test(xml)) return "revised";
+  if (/<w:(?:ins|del|delText|moveFrom|moveTo|rPrChange|pPrChange)\b/.test(xml)) return "revised";
   const paragraph = xml.match(/<w:pPr\b[^>]*>([\s\S]*?)<\/w:pPr>/)?.[1];
   if (paragraph && /<w:rPr\b[^>]*>[\s\S]*?<w:(?:b|i|bCs|iCs)\b/.test(paragraph)) return [{ start: 0, end: text.length }];
   const runs = textRuns(xml);
@@ -373,6 +373,7 @@ async function locateTyped(context, ask, writing = false, preview, original) {
   const controls = !preview && found.body.getContentControls();
   if (controls) controls.load("items/cannotEdit,items/cannotDelete");
   const hits = citations.map(({ paragraph, cite }) => {
+    if (!paragraphs.items[paragraph]) throw new WordActionError("actionTypedChanged");
     const hits = paragraphs.items[paragraph].search(literal(cite), { matchCase: true });
     hits.load("items/text");
     return hits;
@@ -398,8 +399,21 @@ async function locateTyped(context, ask, writing = false, preview, original) {
       notes: found.notes.map(({ reference }) => reference.compareLocationWith(range)),
     };
   });
-  if (writing) reloadFields(found.fields);
-  await context.sync();
+  if (writing) {
+    // Search and formatting took separate batches. A range can move or
+    // acquire new text while the earlier paragraph snapshot stays cached.
+    const editable = loadEditable(context);
+    context.document.load("changeTrackingMode");
+    paragraphs.load("items/text");
+    for (const probe of probes) probe?.range.load("text");
+    await checkFields(context, found.fields, snapshot(found), "actionTypedChanged");
+    if (!editable()) throw notEditable(context.document.activeWindow);
+    if (paragraphs.items.length !== texts.length || paragraphs.items.some(({ text }, i) => text !== texts[i])
+      || probes.some((probe, i) => probe && probe.range.text !== citations[i].cite)) {
+      throw new WordActionError("actionTypedChanged");
+    }
+    found.tracking = context.document.changeTrackingMode;
+  } else await context.sync();
   for (const [paragraph, xml] of looks) looks.set(paragraph, localFormatting(xml.value, texts[paragraph]));
   const story = { body: found.body, number: 0 };
   const places = probes.map((probe, index) => {
@@ -1183,7 +1197,7 @@ export function document(context, placement) {
       try {
         return await writeAll(context, now.found, snapshot(now.found), answer, ready.replacements, () => { started = true; });
       } catch (error) {
-        if (!scan.citations || !started) throw error;
+        if (error?.word === "actionTracking" || !scan.citations || !started) throw error;
         return { partial: true };
       }
     },

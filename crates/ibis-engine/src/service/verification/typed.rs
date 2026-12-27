@@ -49,6 +49,10 @@ pub struct TypedCitation {
     pub cite: String,
     /// How many times the paragraph has `cite` before this one.
     pub nth: usize,
+    /// When the references need distinct works, the suggested candidate index
+    /// for each, or null where a person still has to choose.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub distinct: Vec<Option<usize>>,
     pub references: Vec<TypedReference>,
 }
 
@@ -507,6 +511,7 @@ impl<'a> Known<'a> {
                         text: written.to_owned(),
                         cite: cite.to_owned(),
                         nth: text[..start].matches(cite).count(),
+                        distinct: distinct_choices(&references),
                         references,
                     });
                 }
@@ -1158,6 +1163,29 @@ fn people_agree(authors: &[serde_json::Value], written: &[Person]) -> bool {
         })
 }
 
+// A bracket can cite several works by the same author in the same year.
+// Reserve single matches first, without changing the ranking shown for each.
+fn distinct_choices(references: &[TypedReference]) -> Vec<Option<usize>> {
+    if references.len() < 2
+        || !references
+            .iter()
+            .any(|r| r.candidates.len() > 1 || matches!(r.doubt, Some(TypedDoubt::Several | TypedDoubt::NoList)))
+    {
+        return Vec::new();
+    }
+    let mut order: Vec<_> = (0..references.len()).collect();
+    order.sort_by_key(|&i| references[i].candidates.len());
+    let mut used = BTreeSet::new();
+    let mut picks = vec![None; references.len()];
+    for i in order {
+        picks[i] = references[i]
+            .candidates
+            .iter()
+            .position(|work| used.insert(&work.candidate.item));
+    }
+    picks
+}
+
 impl TypedReference {
     fn unread() -> Self {
         Self {
@@ -1628,6 +1656,7 @@ mod tests {
                 "(Okafor, 2031b)",
                 "(Vellum & Spindle, 2022)",
                 "(Piers, 2025)",
+                "(Okafor, 2031; Okafor, 2031a; Okafor, 2031)",
                 "Okafor, A. (2031a). Tide tables of an invented harbor.",
                 "Okafor, A. (2031b). Lamp keepers and their ledgers.",
                 "Vellum, O., & Spindle, I. (2022). Clockwork lamps and their keepers. Transactions of the Clockwork Shore.",
@@ -1642,7 +1671,14 @@ mod tests {
 @article{south,author={Piers, Jan},title={Sailing},journal={Journal of Seas},volume={1},year={2025},pages={11--19}}
 "#,
         );
-        assert_eq!(found.len(), 4);
+        assert_eq!(found.len(), 5);
+        // Reserve the settled entry even though it comes second. The third
+        // reference has no distinct suggestion left.
+        let group = &found[4];
+        assert_eq!(group.distinct[1], Some(0));
+        assert_eq!(group.distinct[2], None);
+        let other = &group.references[0].candidates[group.distinct[0].unwrap()];
+        assert_eq!(other.candidate.key.as_deref(), Some("lamps"));
         assert_eq!(told(&found[0])[0].0, "tides");
         assert_eq!(told(&found[1])[0].0, "lamps");
         for citation in &found[..2] {

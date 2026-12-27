@@ -95,7 +95,7 @@ const swapped = (item, page) => ({ cite: { item: { by: "id", value: item }, ...p
 // of fields and note references; the selection is a place in that list.
 // What Word exposes on a range, including hidden cross-reference bookmarks.
 function protection(item) {
-  const list = (items = []) => ({ load() {}, items });
+  const list = (items = []) => ({ load() { return this; }, items });
   return {
     getOoxml: () => ({ value: item.revised ? "<w:rPrChange/>" : "<w:r/>" }),
     getTrackedChanges: () => list(item.inserted || item.deleted || item.partly || item.revised ? [{}] : []),
@@ -360,6 +360,7 @@ function found(part, text, words) {
   const ranges = [];
   for (let from = text.indexOf(words); from >= 0; from = text.indexOf(words, from + words.length)) {
     ranges.push({
+      ...protection(part),
       getBookmarks: () => ({ value: part.bookmarks ?? [] }),
       getComments: () => ({ items: part.comments ?? [], load() { return this; } }),
       ...here(), load() {}, text: words, owner: part, compareLocationWith: (other) => relation(part.story, part, other.owner),
@@ -834,8 +835,10 @@ test("the two Okafor years get distinct suggestions and the stronger reason", ()
     { doubt: "several", candidates: [tides, lamps] },
     { doubt: "several", candidates: [tides, lamps] },
   ];
-  assert.deepEqual(typedReview(references), { picks: [0, 0, 1], doubts: ["several"] });
-  assert.deepEqual(chosen({ references }).references.map(({ item }) => item.value), ["weather", "tides", "lamps"]);
+  const citation = { references, distinct: [0, 1, 0] };
+  assert.deepEqual(typedReview(citation), { picks: [0, 1, 0], doubts: ["several"] });
+  assert.deepEqual(chosen(citation).references.map(({ item }) => item.value), ["weather", "lamps", "tides"]);
+  assert.deepEqual(typedReview({ references, distinct: [0, 1, null] }).picks, [0, 1, -1]);
 });
 
 // The field response for a repair, with the whole reviewed record.
@@ -893,9 +896,66 @@ test("locked content is never ticked and a write failure can mean a partial repa
   const { scan, typed } = await findTyped(doc, async () => ({ citations: rows }), ask, "apa");
   assert.deepEqual(typed.map(({ sure }) => sure), [false, true, true]);
   const selected = typed.slice(1).map((row) => ({ ...chosen(row), says: row.cite }));
-  word.context.sync = async () => { if (word.main.some(({ code }) => code)) throw new Error("Word stopped"); };
+  let stopped = false;
+  word.context.sync = async () => {
+    if (!stopped && word.main.some(({ code }) => code)) {
+      stopped = true;
+      throw new Error("Word stopped");
+    }
+  };
   assert.deepEqual(await repairTyped(doc, scan, selected, ask, "apa"), { partial: true });
   assert.equal(word.main[0].text, "(Fen, 2021)");
+});
+
+test("Repair never trades visible words for an empty or code-only field", async () => {
+  for (const invalid of [{ paragraphs: [[{ text: " " }]] }, { code_only: true }]) {
+    const { word, doc, scan, selected, ask } = await repairRows(1);
+    let previewed = false;
+    await assert.rejects(repairTyped(doc, scan, selected, async (params) => {
+      const answer = await ask(params);
+      if (answer.edits.length) {
+        if (previewed) Object.assign(answer.edits[0], invalid);
+        previewed = true;
+      }
+      return answer;
+    }, "apa"), { word: "actionCluesNotFormatted" });
+    assert.equal(word.main[0].text, "(Fen, 2021)");
+  }
+});
+
+test("Repair names Track Changes if Word cannot restore it after writing", async () => {
+  const { word, doc, scan, selected, ask } = await repairRows(1);
+  let mode = "TrackMineOnly";
+  Object.defineProperty(word.context.document, "changeTrackingMode", {
+    get: () => mode, set: (wanted) => { if (wanted === "Off") mode = wanted; },
+  });
+  await assert.rejects(repairTyped(doc, scan, selected, ask, "apa"), { word: "actionTracking" });
+  assert.ok(word.main[0].code);
+});
+
+test("Repair checks the whole paragraph again in the final Word batch", async () => {
+  const { word, doc, scan, selected, ask } = await repairRows(1);
+  // Editing unrelated prose leaves both the search hit and its Open XML intact.
+  const prose = word.paragraph("Original prose");
+  const current = await doc.typed(() => scan.citations);
+  word.context.sync = async () => {
+    if (word.main[0].reads === 3) prose.text = "Edited prose";
+  };
+  await assert.rejects(repairTyped(doc, current, selected, ask, "apa"), { word: "actionTypedChanged" });
+  assert.equal(word.main[0].text, "(Fen, 2021)");
+  assert.equal(word.main[1].text, "Edited prose");
+});
+
+test("Repair cannot write into a protected or inactive document", async () => {
+  for (const active of [false, true]) {
+    const { word, doc, scan, selected, ask } = await repairRows(1);
+    word.context.document.activeWindow.isActive = active;
+    word.context.document.isReadOnly = active;
+    await assert.rejects(repairTyped(doc, scan, selected, ask, "apa"), {
+      word: active ? "actionProtected" : "actionDocumentChanged",
+    });
+    assert.equal(word.main[0].text, "(Fen, 2021)");
+  }
 });
 
 test("the whole italic title of an anonymous book must come back in italics", async (t) => {
