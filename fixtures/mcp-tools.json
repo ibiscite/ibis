@@ -1205,68 +1205,6 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
-    "description": "Check queued, ready and failed PDF text jobs and progress recognizing scanned pages.",
-    "inputSchema": {
-      "additionalProperties": false,
-      "type": "object"
-    },
-    "name": "index_status",
-    "outputSchema": {
-      "oneOf": [
-        {
-          "properties": {
-            "failed": {
-              "type": "integer"
-            },
-            "guidance": {
-              "type": "string"
-            },
-            "ocr_page": {},
-            "ocr_pages": {},
-            "ready": {
-              "type": "integer"
-            },
-            "waiting": {
-              "type": "integer"
-            }
-          },
-          "required": [
-            "waiting",
-            "ready",
-            "failed"
-          ]
-        },
-        {
-          "properties": {
-            "error": {
-              "required": [
-                "code",
-                "message",
-                "recovery",
-                "focus"
-              ],
-              "type": "object"
-            }
-          },
-          "required": [
-            "error"
-          ]
-        }
-      ],
-      "type": "object"
-    },
-    "title": "Show PDF indexing progress"
-  },
-  {
-    "_meta": {
-      "anthropic/maxResultSizeChars": 262144
-    },
-    "annotations": {
-      "destructiveHint": false,
-      "idempotentHint": true,
-      "openWorldHint": false,
-      "readOnlyHint": true
-    },
     "description": "List a reference's attachments by ref, with the ids read, find and quote take and whether their text can be read.",
     "inputSchema": {
       "additionalProperties": false,
@@ -1627,7 +1565,7 @@
       "openWorldHint": false,
       "readOnlyHint": false
     },
-    "description": "Prepare the local PDFs of a reference in the background, including scan recognition where available. Poll index_status for progress.",
+    "description": "Prepare the local PDFs of a reference in the background, including scan recognition where available. Use attachments later to check which files are readable.",
     "inputSchema": {
       "additionalProperties": false,
       "properties": {
@@ -1647,16 +1585,21 @@
         {
           "properties": {
             "already_queued_or_indexed": {
+              "minimum": 0,
               "type": "integer"
             },
             "guidance": {
               "type": "string"
             },
-            "progress": {},
+            "message": {
+              "type": "string"
+            },
             "queued": {
+              "minimum": 0,
               "type": "integer"
             },
             "unavailable": {
+              "minimum": 0,
               "type": "integer"
             }
           },
@@ -1664,7 +1607,7 @@
             "queued",
             "already_queued_or_indexed",
             "unavailable",
-            "progress"
+            "message"
           ]
         },
         {

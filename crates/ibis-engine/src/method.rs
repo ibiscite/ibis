@@ -798,7 +798,6 @@ rows! {
         /// Get progress of the PDF text index on this computer.
         IndexStatus "index-status": OutputsRequest => IndexProgress {
             action: IndexStatus,
-            agent: IndexStatus,
             deadline: Read,
             answer: index_status_answer,
             reply: Reply::IndexStatus,
