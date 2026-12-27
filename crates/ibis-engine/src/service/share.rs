@@ -67,6 +67,7 @@ pub(crate) struct PackReview {
 pub(crate) struct PackedDocument {
     pub path: PathBuf,
     pub fingerprint: Fingerprint,
+    pack: bool,
     records: Vec<(ItemRef, Fingerprint)>,
     unresolved: Vec<String>,
     files: Option<Vec<Attachments<Arc<ReviewedFile>>>>,
@@ -129,7 +130,7 @@ impl PackedDocument {
         cancel: &Cancellation,
     ) -> Result<Self, EngineError> {
         let mut unresolved = Vec::new();
-        let scanned = engine.pack_manuscript(path, cancel, Some(&mut unresolved))?;
+        let scanned = engine.scan_for_share(path, cancel, Some(&mut unresolved), false)?;
         if scanned.fingerprint.as_ref() != Some(fingerprint)
             || scanned.found().iter().map(|found| &found.item).ne(items)
             || unresolved.len() != missing
@@ -145,6 +146,7 @@ impl PackedDocument {
         let document = Self {
             path: path.to_owned(),
             fingerprint: fingerprint.clone(),
+            pack: false,
             records,
             unresolved,
             files: None,
@@ -169,7 +171,7 @@ impl PackedDocument {
     /// Compare in citation order, including newly resolved and newly ambiguous keys.
     pub(crate) fn matches(&self, engine: &Engine, cancel: &Cancellation) -> Result<bool, EngineError> {
         let mut unresolved = Vec::new();
-        let scanned = engine.pack_manuscript(&self.path, cancel, Some(&mut unresolved))?;
+        let scanned = engine.scan_for_share(&self.path, cancel, Some(&mut unresolved), self.pack)?;
         if unresolved != self.unresolved {
             return Ok(false);
         }
@@ -490,6 +492,7 @@ impl Engine {
             if let Some(review) = review.as_deref_mut() {
                 review.document = Some(PackedDocument {
                     path: document.clone(),
+                    pack: true,
                     fingerprint: scanned.fingerprint.clone().ok_or(ErrorCode::BadInput)?,
                     records: Vec::new(),
                     unresolved: review.unresolved.clone(),

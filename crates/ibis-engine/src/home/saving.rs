@@ -46,6 +46,16 @@ impl Origin {
     }
 }
 
+/// Match the source loader, including the bibliography inside a folder library.
+pub(super) fn resolved_library(path: &Path) -> Result<PathBuf, EngineError> {
+    let path = path.to_owned();
+    ibis_sources::inspect_io(move || {
+        let file = ibis_sources::folder::library_file(&path);
+        file.canonicalize().unwrap_or(file)
+    })
+    .ok_or_else(|| ErrorCode::SourceUnavailable.into())
+}
+
 /// Where a file may be replaced: no library, no project's file and not the document itself.
 fn replaceable(
     engine: &Engine,
@@ -61,10 +71,11 @@ fn replaceable(
         None => Default::default(),
     };
     let library = match library {
-        Some(LibrarySetting::Bibtex(file)) => Some(file.as_path()),
+        Some(LibrarySetting::Bibtex(file)) => Some(resolved_library(file)?),
         _ => None,
     };
     let read = library
+        .as_deref()
         .into_iter()
         .chain(document)
         .chain(own.iter().map(PathBuf::as_path))
@@ -152,13 +163,14 @@ impl Session {
             Some((
                 job.reviewed.clone(),
                 job.library_file.clone(),
+                job.original_library.clone(),
                 job.origin.clone(),
                 staged,
             ))
         });
         let save = || -> Result<(), String> {
             let changed = || words.get("home-report-changed");
-            let (doc, library_file, original, staged) = review.ok_or_else(changed)?;
+            let (doc, library_file, original_library, original, staged) = review.ok_or_else(changed)?;
             let error = |e| words.error(e);
             let bad = || error(ErrorCode::BadInput.into());
             let root = super::references::clear_old_packs().map_err(|_| bad())?;
@@ -182,8 +194,14 @@ impl Session {
                         loaded.cites().unwrap_or(&defaults),
                     )
                     .map_err(error)?;
-                    if let Some(LibrarySetting::Bibtex(current)) = loaded.cites().unwrap_or(&defaults).chosen()
-                        && same_file(current, destination)
+                    let current = match loaded.cites().unwrap_or(&defaults).chosen() {
+                        Some(LibrarySetting::Bibtex(file)) => Some(resolved_library(file).map_err(error)?),
+                        _ => None,
+                    };
+                    if original_library
+                        .iter()
+                        .chain(current.iter())
+                        .any(|file| same_file(file, destination))
                     {
                         return Err(error(EngineError::because(
                             ErrorCode::BadInput,

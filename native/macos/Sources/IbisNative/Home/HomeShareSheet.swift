@@ -229,12 +229,13 @@ extension HomeStore {
     func shareFileDrag(_ file: HomeShareFile, sheet: UUID) -> NSItemProvider {
         guard let sharing, sharing.id == sheet, sharing.ready?.files.first == file else { return NSItemProvider() }
         let url = URL(fileURLWithPath: file.path)
-        guard sharing.way == .pack else { return NSItemProvider(contentsOf: url) ?? NSItemProvider() }
 
         // A recipient can ask for the file or its URL long after the drag begins. Check each request.
         let provider = NSItemProvider()
         provider.suggestedName = file.filename
-        let type: UTType = sharing.folder ? .folder : .zip
+        let type: UTType = sharing.way == .pack
+            ? (sharing.folder ? .folder : .zip)
+            : (UTType(filenameExtension: url.pathExtension) ?? .data)
         provider.registerFileRepresentation(forTypeIdentifier: type.identifier, fileOptions: [], visibility: .all) { completion in
             Task { @MainActor in
                 if await self.checkShareFile(file, sheet: sheet) { completion(url, false, nil) }

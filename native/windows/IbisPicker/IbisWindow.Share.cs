@@ -322,7 +322,7 @@ public sealed partial class IbisWindow
         {
             bool IsCurrent() => ReferenceEquals(ready, answer) && !closed && !closing.IsCancellationRequested;
 
-            // Without a destination the engine checks the pack just before Windows takes it.
+            // Without a destination the engine checks each file just before Windows takes it.
             async Task<bool> SaveOrValidate(HomeShareFile item, string? destination = null, bool replace = false)
             {
                 var result = await client.HomeSaveShareAsync(new(
@@ -344,7 +344,11 @@ public sealed partial class IbisWindow
                     SetSending(true);
                     var populate = await SystemSharePayloadAsync(answer, handoff);
                     if (!IsCurrent()) return;
-                    if (answer.Choice.Way == HomeShareAs.Pack && !await SaveOrValidate(handoff.Files.Single())) return;
+                    if (SharesFiles(answer))
+                    {
+                        foreach (var item in handoff.Files)
+                            if (!await SaveOrValidate(item)) return;
+                    }
                     if (!sharePresenter.Show(this, answer.Scope, populate)) throw new IOException();
                 }
                 else if (action == HomeShareMain.Copy)

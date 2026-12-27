@@ -238,6 +238,7 @@ struct Job {
     reviewed: Option<Arc<crate::service::PackedDocument>>,
     /// Captured before review, even when exclusions delay the handoff.
     origin: Option<Arc<saving::Origin>>,
+    original_library: Option<PathBuf>,
     staged: std::collections::BTreeMap<String, Arc<saving::Staged>>,
     /// A native handoff belongs to the sheet that released these paths.
     released: Vec<String>,
@@ -290,6 +291,7 @@ impl Job {
             upload: None,
             reviewed: None,
             origin: None,
+            original_library: None,
             staged: Default::default(),
             released: Vec::new(),
             library_file: None,
@@ -484,6 +486,7 @@ impl Session {
             // The sheet stays open after an upload. Save still refers to the
             // same reviewed files, even though the upload confirmation is spent.
             job.origin = prior.origin.take();
+            job.original_library = prior.original_library.take();
             job.staged = std::mem::take(&mut prior.staged);
             job.released = std::mem::take(&mut prior.released);
             job.reviewed = prior.reviewed.take();
@@ -776,8 +779,8 @@ impl Work {
         if matches!(work, PrepareShare { .. } | Share { .. })
             && let Some(settings::LibrarySetting::Bibtex(file)) = &source
         {
-            let path = file.to_string_lossy().into_owned();
-            self.progress.update(|job, _| job.library_file = Some(path));
+            let original = saving::resolved_library(file).map_err(|error| self.words.error(error))?;
+            self.progress.update(|job, _| job.original_library = Some(original));
         }
         if !matches!(work, ChooseDocument { .. }) && !matches!(target, Some(Target::Archive { .. })) {
             self.phase("home-loading-library")?;

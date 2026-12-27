@@ -2629,6 +2629,65 @@ fn share_keeps_the_original_bibliography_when_its_folder_is_redirected() {
 }
 
 #[test]
+fn share_reference_file_keeps_explicit_citations_alongside_nocite_all() {
+    let mut f = Fixture::new();
+    let paper = f.path("paper.tex");
+    fs::write(&paper, r"\cite{lantern2026}\nocite{*}").unwrap();
+    f.report(HomeWork::OpenDocument { path: paper.clone() });
+    let share = prepare(
+        &mut f,
+        HomePackSource::CheckedDocument { path: paper },
+        HomeShareChoice {
+            way: Some(HomeShareAs::ReferenceFile),
+            format: Some(HomeExportFormat::Bibtex),
+            ..Default::default()
+        },
+    );
+    let file = &share.handoff.unwrap().files[0];
+    assert!(fs::read_to_string(&file.path).unwrap().contains("lantern2026"));
+    let result = f.jobs.save_share(
+        HomeSaveShareRequest {
+            language: Language::English,
+            library_file: None,
+            path: file.path.clone(),
+            destination: None,
+            replace: false,
+        },
+        &Fixture::engine().unwrap(),
+        Fixture::engine,
+        &f.settings,
+        Instant::now() + Duration::from_secs(10),
+    );
+    assert_eq!(result.problem, None);
+}
+
+#[cfg(unix)]
+#[test]
+fn share_resolves_the_folder_library_before_its_parent_moves() {
+    use std::os::unix::fs::symlink;
+    let f = Fixture::new();
+    let alias = f.path("current");
+    for dir in ["original", "other"] {
+        fs::create_dir(f.path(dir)).unwrap();
+        fs::write(
+            Path::new(&f.path(dir)).join(ibis_sources::folder::LIBRARY_FILE),
+            LIBRARY,
+        )
+        .unwrap();
+    }
+    symlink("original", &alias).unwrap();
+    let library = saving::resolved_library(Path::new(&alias)).unwrap();
+    fs::remove_file(&alias).unwrap();
+    symlink("other", &alias).unwrap();
+    let original = PathBuf::from(f.path("original")).join(ibis_sources::folder::LIBRARY_FILE);
+    assert!(crate::service::same_file(&library, &original));
+    assert!(!crate::service::same_file(
+        &library,
+        &saving::resolved_library(Path::new(&alias)).unwrap()
+    ));
+}
+
+#[test]
 fn share_previews_the_staged_rendering_and_keeps_only_the_file_format() {
     use HomeShareAs::*;
     let mut f = Fixture::new();

@@ -50,6 +50,16 @@ final class HomeSharingTests: XCTestCase {
         XCTAssertEqual(try String(contentsOfFile: file.path, encoding: .utf8), home.sharing?.ready?.text)
         // The style chosen before is still there after a kind that has none.
         XCTAssertNotNil(home.sharing?.style)
+        let drag = home.shareFileDrag(file, sheet: try XCTUnwrap(home.sharing?.id))
+        try Data("Changed after preview".utf8).write(to: URL(fileURLWithPath: file.path))
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            drag.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, error in
+                XCTAssertNil(data)
+                XCTAssertNotNil(error)
+                continuation.resume()
+            }
+        }
+        XCTAssertNotNil(home.sharing?.problem)
     }
 
     @MainActor
