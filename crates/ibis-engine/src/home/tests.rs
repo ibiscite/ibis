@@ -2529,6 +2529,62 @@ fn prepare(f: &mut Fixture, source: HomePackSource, choice: HomeShareChoice) -> 
 }
 
 #[test]
+fn share_protects_the_document_and_its_bibliographies() {
+    let mut f = Fixture::new();
+    let paper = f.path("paper.md");
+    let refs = f.path("refs.bib");
+    let more = f.path("more.bib");
+    fs::write(&paper, "---\nbibliography: [refs.bib, more.bib]\n---\n[@lantern2026]").unwrap();
+    fs::write(&refs, format!("{LIBRARY}@book{{tide,title={{Tide tables}}}}")).unwrap();
+    fs::write(&more, "@book{coast,title={Coastal notes}}").unwrap();
+    f.report(HomeWork::OpenDocument { path: paper.clone() });
+    let engine = Fixture::engine().unwrap();
+    let settings = f.settings.clone();
+    let save = |file: &HomeShareFile, to: &str| {
+        save_share(
+            HomeSaveShareRequest {
+                language: Language::English,
+                library_file: None,
+                path: file.path.clone(),
+                destination: to.to_owned(),
+                replace: true,
+            },
+            &engine,
+            &settings,
+        )
+        .problem
+    };
+    let mut files = Vec::new();
+    for way in [HomeShareAs::ReferenceFile, HomeShareAs::Pack, HomeShareAs::Bibliography] {
+        let share = prepare(
+            &mut f,
+            HomePackSource::CheckedDocument { path: paper.clone() },
+            HomeShareChoice {
+                way: Some(way),
+                format: Some(HomeExportFormat::Bibtex),
+                ..Default::default()
+            },
+        );
+        files.extend(share.handoff.unwrap().files);
+    }
+    let items = vec![f.rows().rows[0].item.clone()];
+    let share = prepare(&mut f, HomePackSource::Selection { items }, Default::default());
+    // The draft can change while the save dialog is open. Protect both sets of inputs.
+    let later = f.path("later.bib");
+    fs::write(&later, LIBRARY).unwrap();
+    fs::write(&paper, "---\n\"bibliography\": later.bib\n---\n[@lantern2026]").unwrap();
+    for file in files {
+        for kept in [&refs, &more, &paper, &later] {
+            let before = fs::read(kept).unwrap();
+            let problem = save(&file, kept).unwrap();
+            assert!(problem.contains("Ibis reads this file itself"), "{problem}");
+            assert_eq!(fs::read(kept).unwrap(), before);
+        }
+    }
+    assert_eq!(save(&share.handoff.unwrap().files[0], &refs), None);
+}
+
+#[test]
 fn share_previews_the_staged_rendering_and_keeps_only_the_file_format() {
     use HomeShareAs::*;
     let mut f = Fixture::new();
@@ -2918,6 +2974,127 @@ fn a_file_is_replaced_only_when_the_person_agreed_and_never_the_one_ibis_reads()
         );
         assert_eq!(&fs::read(kept).unwrap(), &was);
     }
+}
+
+#[test]
+fn export_protects_the_bibliography_named_in_an_include() {
+    let mut f = Fixture::new();
+    let path = f.path("paper.tex");
+    let refs = f.path("refs.bib");
+    fs::write(&path, "\\input{sources}\n\\cite{lantern2026}").unwrap();
+    fs::write(f.path("sources.tex"), "\\bibliography{refs}").unwrap();
+    fs::write(&refs, LIBRARY).unwrap();
+    f.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    let export = |destination| HomeWork::ExportDocument {
+        path: path.clone(),
+        format: HomeExportFormat::Bibtex,
+        style: None,
+        destination,
+        replace: true,
+    };
+    let refused = f.run(export(refs.clone()));
+    assert!(
+        refused.status.contains("Ibis reads this file itself"),
+        "{}",
+        refused.status
+    );
+    assert_eq!(fs::read(&refs).unwrap(), LIBRARY.as_bytes());
+    let out = f.path("other.bib");
+    fs::write(&out, "Older list").unwrap();
+    assert_eq!(f.report(export(out.clone())).saved, Some(out));
+}
+
+#[test]
+fn export_protects_the_typst_root_bibliography_from_a_nested_chapter() {
+    let mut f = Fixture::new();
+    let path = f.path("paper.typ");
+    fs::create_dir(f.path("chapters")).unwrap();
+    fs::write(&path, "#include \"chapters/one.typ\"\n@lantern2026").unwrap();
+    fs::write(f.path("chapters/one.typ"), r#"#bibliography("/refs.bib")"#).unwrap();
+    let refs = f.path("refs.bib");
+    let other = f.path("chapters/refs.bib");
+    for file in [&refs, &other] {
+        fs::write(file, "Older list").unwrap();
+    }
+    f.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    let export = |destination| HomeWork::ExportDocument {
+        path: path.clone(),
+        format: HomeExportFormat::Bibtex,
+        style: None,
+        destination,
+        replace: true,
+    };
+    let refused = f.run(export(refs.clone()));
+    assert!(
+        refused.status.contains("Ibis reads this file itself"),
+        "{}",
+        refused.status
+    );
+    assert_eq!(fs::read(&refs).unwrap(), b"Older list");
+    assert_eq!(f.report(export(other.clone())).saved, Some(other));
+}
+
+#[test]
+fn export_protects_existing_bibliographies_for_computed_includes() {
+    for (name, text) in [
+        ("paper.tex", r"\input{\chapters/sources} \cite{lantern2026}"),
+        ("paper.tex", r"\import{chapters/}{sources} \cite{lantern2026}"),
+        ("paper.tex", r"\cite{lantern2026} \cite{unfinished \input{sources}"),
+        ("paper.typ", "#if true { include \"one.typ\" }\n@lantern2026"),
+        ("paper.typ", "#for ch in chapters { include ch }\n@lantern2026"),
+        ("paper.typ", "#include filename\n@lantern2026"),
+        ("paper.typ", "#{ include \"chapter.typ\" }\n@lantern2026"),
+        ("paper.typ", "#import \"template.typ\": article\n@lantern2026"),
+    ] {
+        let mut f = Fixture::new();
+        let path = f.path(name);
+        fs::write(&path, text).unwrap();
+        f.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+        let out = f.path("refs.bib");
+        fs::write(&out, "Older list").unwrap();
+        let refused = f.run(HomeWork::ExportDocument {
+            path,
+            format: HomeExportFormat::Bibtex,
+            style: None,
+            destination: out.clone(),
+            replace: true,
+        });
+        assert!(
+            refused.status.contains("Ibis reads this file itself"),
+            "{text}: {}",
+            refused.status
+        );
+        assert_eq!(fs::read(&out).unwrap(), b"Older list");
+    }
+}
+
+#[test]
+fn export_protects_existing_bibliographies_when_an_include_is_unread() {
+    let mut f = Fixture::new();
+    let path = f.path("paper.tex");
+    fs::write(&path, "\\input{sources}\n\\cite{lantern2026}").unwrap();
+    fs::write(f.path("sources.tex"), "\\input{missing}").unwrap();
+    f.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    let export = |destination| HomeWork::ExportDocument {
+        path: path.clone(),
+        format: HomeExportFormat::Bibtex,
+        style: None,
+        destination,
+        replace: true,
+    };
+    for name in ["refs.bib", "refs.JSON", "refs.yaml", "refs.yml", "refs.ris"] {
+        let out = f.path(name);
+        fs::write(&out, "Older list").unwrap();
+        let refused = f.run(export(out.clone()));
+        assert!(
+            refused.status.contains("Ibis reads this file itself"),
+            "{}",
+            refused.status
+        );
+        assert_eq!(fs::read(&out).unwrap(), b"Older list");
+    }
+    let new = f.path("new.bib");
+    assert_eq!(f.report(export(new.clone())).saved, Some(new));
 }
 
 #[test]

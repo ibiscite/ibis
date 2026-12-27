@@ -144,6 +144,9 @@ pub struct Manuscript {
     /// Files the manuscript includes that were not read.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unread_files: Vec<String>,
+    /// At least one include could not be reduced to a literal file name.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unresolved_includes: bool,
 }
 
 impl Manuscript {
