@@ -1711,6 +1711,8 @@ pub struct Onboarding {
 /// paper cited in every place the person may write. One line at a time.
 #[derive(Serialize, JsonSchema)]
 pub struct OnboardingOpening {
+    /// The first example has keyboard focus until a person chooses a place.
+    pub sample_place: OnboardingPlaceId,
     pub idea: &'static str,
     /// With the shortcut under it.
     pub kept: &'static str,
@@ -1981,6 +1983,7 @@ fn opening() -> OnboardingOpening {
         chosen: year == "1948",
     };
     OnboardingOpening {
+        sample_place: OnboardingPlaceId::Word,
         idea: "welcome-idea",
         kept: "welcome-kept",
         found: "welcome-found",
@@ -3040,6 +3043,8 @@ mod tests {
             }
             assert_eq!(welcome.opening.shelf.iter().filter(|paper| paper.chosen).count(), 1);
             assert_eq!(welcome.places.len(), 6);
+            assert_eq!(welcome.opening.sample_place, OnboardingPlaceId::Word);
+            assert!(welcome.places.iter().any(|p| p.id == welcome.opening.sample_place));
             for place in &welcome.places {
                 assert_eq!(place.styles[0].output, place.output, "{:?}", place.id);
                 assert!(

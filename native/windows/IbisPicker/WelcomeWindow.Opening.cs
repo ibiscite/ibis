@@ -143,7 +143,7 @@ public sealed partial class WelcomeWindow
             Dock.Children.Add(button);
         }
         FitDock();
-        Highlight(Math.Max(0, Array.FindIndex(Words.Places, p => p.Id == State.Place)));
+        Highlight(Math.Max(0, Array.FindIndex(Words.Places, p => p.Id == (State.Place ?? Words.Opening.SamplePlace))));
         FocusAfterLayout((Button)Dock.Children[selected]);
     }
 

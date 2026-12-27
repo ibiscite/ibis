@@ -103,7 +103,7 @@ impl Welcome {
             pages.set_transition_type(gtk::StackTransitionType::Crossfade);
             pages.set_transition_duration(160);
         }
-        let selected = state.place.unwrap_or(Place::Word);
+        let selected = state.place.unwrap_or(spec.opening.sample_place);
         let mut button = self.dock.first_child();
         for place in &spec.places {
             let landing = motion && state.first_run && state.place.is_none() && place.id == selected;

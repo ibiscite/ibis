@@ -217,7 +217,7 @@ struct WelcomeStage: View {
     }
 
     private func landed(_ index: Int) -> Double {
-        if firstSample, !reduceMotion, Self.pages[index].id == .word {
+        if firstSample, !reduceMotion, Self.pages[index].id == Self.words.samplePlace {
             return sampleLanded ? 1 : 0
         }
         let stop = index - 1

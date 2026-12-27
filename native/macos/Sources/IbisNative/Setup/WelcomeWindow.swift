@@ -374,7 +374,7 @@ private struct WelcomeView: View {
                     let run = min(WelcomeStage.end, context.date.timeIntervalSince(setup.sceneStart))
                     WelcomeStage(time: choosing ? WelcomeStage.end : setup.sceneTime ?? run,
                                  shortcut: shortcuts.active?.label ?? text(declaration.shortcut.label),
-                                 hovered: hovered, focus: focus ?? setup.place?.id ?? .word,
+                                 hovered: hovered, focus: focus ?? setup.place?.id ?? declaration.opening.samplePlace,
                                  firstSample: setup.firstTime == true && setup.place == nil && !voiceOver,
                                  choose: choose, hover: { hovered = $0 })
                         .onChange(of: run >= WelcomeStage.end) { _, ended in
@@ -515,7 +515,7 @@ private struct WelcomeView: View {
         // The arrows go through the pages, and Return opens the one in the middle.
         .onAppear {
             hovered = nil
-            focusedPlace = setup.place?.id ?? .word
+            focusedPlace = setup.place?.id ?? declaration.opening.samplePlace
         }
         .onMoveCommand { direction in
             guard direction == .left || direction == .right else { return }
