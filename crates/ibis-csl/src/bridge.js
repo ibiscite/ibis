@@ -336,11 +336,48 @@
       return result;
     } finally { observation = remember.observed = null; }
   };
+  // A local style can also be called "apa". Only the bundled rules are
+  // known to build the same entry before each format is applied. Repeated
+  // author substitution and column widths can depend on formatted output.
+  let apaXml;
+  const shareBibliography = (request, source, { opt }) => request.style === "apa"
+    && source === (apaXml ??= globalThis.__ibisApaXml?.())
+    && !opt["second-field-align"] && opt["subsequent-author-substitute"] === undefined;
+  // The serializers may read the same text and decorations. Numeric ranges,
+  // particles, offsets and locale switches mutate the tree or the registry.
+  const reusable = (blob) => blob?.strings && blob.num === undefined && !blob.strings.first_blob
+    && !blob.particle && !blob.new_locale
+    && (typeof blob.blobs === "string" || Array.isArray(blob.blobs) && blob.blobs.every(reusable));
   const serialize = CSL.Output.Queue.prototype.string;
+  const singleEntry = (result) => Array.isArray(result) && result.length === 1
+    && typeof result[0] === "string" && result[0] !== "";
+  const otherFormats = (capture, blobs) => {
+    const state = capture.engine;
+    const { mode } = state.opt, { decorate } = state.fun;
+    try {
+      // Only the text walk owns the entry and counts its cites.
+      observation = null;
+      for (const other of capture.also) {
+        state.opt.mode = other.format;
+        state.fun.decorate = other.decorate;
+        const entry = serialize.call(state.output, state, blobs);
+        if (!singleEntry(entry)) return null;
+        other.entries.push(entry[0]);
+      }
+      return capture.also;
+    } finally {
+      state.opt.mode = mode;
+      state.fun.decorate = decorate;
+      observation = capture;
+    }
+  };
   CSL.Output.Queue.prototype.string = function (state, blobs, parent) {
     const capture = observation;
     const owner = capture?.own && blobs.length === 1 ? capture.roots.get(blobs[0]) : undefined;
+    const entry = capture?.also && parent === undefined && state === capture.engine && this === state.output;
+    if (entry && (blobs.length !== 1 || blobs[0]?.levelname !== "bib_entry" || !reusable(blobs[0]))) capture.also = null;
     const result = serialize.call(this, state, blobs, parent);
+    if (entry && capture.also) capture.also = singleEntry(result) ? otherFormats(capture, blobs) : null;
     if (owner !== undefined) {
       const parts = typeof result === "string" ? [result] : result;
       if (!Array.isArray(parts)) throw unverified;
@@ -465,6 +502,7 @@
     return engine;
   };
   const oneLine = (text) => text.replace(/\s*\n\s*/g, " ").trim();
+  const entryLines = (entries) => entries.map(oneLine).join("\n");
   // Each bibliography entry ends its paragraph, the last too: Word gives an
   // unended last paragraph its document's own spacing and indent.
   const wrapRtf = (text, bibliography) => `{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0 Times New Roman;}}\\f0\n${bibliography ? text.split("\n").map((entry) => `${entry}\\par`).join("\n") : text}\n}`;
@@ -746,7 +784,8 @@
         engines.delete(key);
         engine.citation_sort.tokens = [];
       }
-      for (const format of includeRtf ? ["text", "html", "rtf"] : ["text", "html"]) {
+      const formats = includeRtf ? ["text", "html", "rtf"] : ["text", "html"];
+      for (const format of formats) {
         engine.setOutputFormat(format);
         const capture = observed(engine, format, request.bibliography ? "bibliography" : "citation", indices, format === "text");
         observation = capture;
@@ -756,13 +795,19 @@
           // citation, then leaves it for the bibliography. Without this, a note
           // style's entries depend on what this engine last cited: "(2026]".
           engine.output.checkNestedBrace = undefined;
+          if (format === "text" && shareBibliography(request, source, engine.bibliography)) {
+            capture.also = formats.slice(1).map((format) => ({ format, decorate: CSL.Mode(format), entries: [] }));
+          }
           const bibliography = engine.makeBibliography();
           if (!bibliography || bibliography[0].bibliography_errors.length) throw unverified;
+          if (capture.also && (bibliography[1].length !== expected.size
+              || capture.also.some(({ entries }) => entries.length !== expected.size))) capture.also = null;
           if (format === "text") outputs.text_parts = bibliography[1];
-          if (format === "html") {
+          if (format === "html" || capture.also) {
             // How the style lays entries out; the formatter writes it as Zotero does.
             const [layout] = bibliography;
-            outputs.layout = {
+            const destination = capture.also ? capture : outputs;
+            destination.layout = {
               hanging_indent: Boolean(layout.hangingindent),
               line_spacing: layout.linespacing,
               entry_spacing: layout.entryspacing,
@@ -770,7 +815,7 @@
               max_offset: layout.maxoffset,
             };
           }
-          output = bibliography[1].map(oneLine).join("\n");
+          output = entryLines(bibliography[1]);
           if (format === "text") {
             outputs.spans = [];
             bibliography[1].forEach((part, index) => {
@@ -797,6 +842,14 @@
         observation = null;
         if (capture.seen.size !== expected.size || [...expected].some(([id, count]) => capture.seen.get(id) !== count)) throw unverified;
         outputs[format] = format === "rtf" ? wrapRtf(output, request.bibliography) : output;
+        if (capture.also) {
+          outputs.layout = capture.layout;
+          for (const { format, entries } of capture.also) {
+            const value = entryLines(entries);
+            outputs[format] = format === "rtf" ? wrapRtf(value, true) : value;
+          }
+          break;
+        }
       }
       if (!request.bibliography) {
         // A style can print a locator for some types or forms only. The
