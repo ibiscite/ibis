@@ -332,7 +332,7 @@ fn edit(
         .flatten();
     #[cfg(target_os = "macos")]
     let mut word = desktop::Word::front(
-        target.or(style_window).map(PathBuf::as_path),
+        target.map(PathBuf::as_path),
         with_app
             .then(|| action.get_one::<String>("window-title").map(String::as_str))
             .flatten(),
@@ -432,12 +432,12 @@ fn edit(
     let mut dismissed = false;
     let outcome = match word.and_then(|mut word| {
         #[cfg(target_os = "macos")]
-        if style_window.is_some()
+        if let Some(path) = style_window
             && !from_library
             && !json
             && let Some(style) = &style
         {
-            let (outcome, offer) = document::restore::restyle(&mut word, style, &mut fields)?;
+            let (outcome, offer) = document::restore::restyle(&mut word, path, style, &mut fields)?;
             if let Some(offer) = offer {
                 // The picker's private pipe: one record separator offers a
                 // return. Only an explicit click sends R. EOF dismisses it.
