@@ -11,6 +11,9 @@ namespace IbisPicker;
 public sealed partial class WelcomeWindow
 {
     private readonly Dictionary<string, PickerPracticePaper> papers = [];
+    // The engine accepts two pending requests. Keep one available for
+    // navigation while the example is being formatted in several styles.
+    private readonly SemaphoreSlim formatting = new(1);
     private int revision;
 
     private static StackPanel Stack(double spacing, params UIElement[] children)
@@ -163,30 +166,40 @@ public sealed partial class WelcomeWindow
     // replace the sheet after a new citation, a different destination or a close.
     private async Task FormatPaper(int request)
     {
-        var citations = State.Cited.Select(c => c.Items).ToArray();
-        foreach (var style in Place.Styles.OrderByDescending(s => s.Output == State.Output))
+        await formatting.WaitAsync();
+        try
         {
-            if (papers.ContainsKey(style.Output))
-                continue;
-            try
+            if (Rows.IsClosed || revision != request || State.Opening)
+                return;
+            var citations = State.Cited.Select(c => c.Items).ToArray();
+            foreach (var style in Place.Styles.OrderByDescending(s => s.Output == State.Output))
             {
-                if (client is not { } engine)
-                    return;
-                var paper = await engine.PickerPracticePaperAsync(new(citations, style.Output), closing.Token);
-                if (Rows.IsClosed || revision != request || State.Opening)
-                    return;
-                papers[style.Output] = paper;
-                foreach (var item in Styles.Items.OfType<ComboBoxItem>().Where(item => (string)item.Tag == style.Output))
-                    item.IsEnabled = true;
-                if (State.Output == style.Output)
-                    Sheet.Child = Document(Place, small: Setup.Visibility == Visibility.Visible);
+                if (papers.ContainsKey(style.Output))
+                    continue;
+                try
+                {
+                    if (Rows.IsClosed || revision != request || State.Opening || client is not { } engine)
+                        return;
+                    var paper = await engine.PickerPracticePaperAsync(new(citations, style.Output), closing.Token);
+                    if (Rows.IsClosed || revision != request || State.Opening)
+                        return;
+                    papers[style.Output] = paper;
+                    foreach (var item in Styles.Items.OfType<ComboBoxItem>().Where(item => (string)item.Tag == style.Output))
+                        item.IsEnabled = true;
+                    if (State.Output == style.Output)
+                        Sheet.Child = Document(Place, small: Setup.Visibility == Visibility.Visible);
+                }
+                catch (Exception error) when (PickerWindow.IsEngineError(error))
+                {
+                    if (Rows.IsClosed || revision != request)
+                        return;
+                    Rows.ShowProblem(error is PickerRequestException refusal ? refusal.Error.Text : Text("requestFailed"));
+                }
             }
-            catch (Exception error) when (PickerWindow.IsEngineError(error))
-            {
-                if (Rows.IsClosed || revision != request)
-                    return;
-                Rows.ShowProblem(error is PickerRequestException refusal ? refusal.Error.Text : Text("requestFailed"));
-            }
+        }
+        finally
+        {
+            formatting.Release();
         }
     }
 }
