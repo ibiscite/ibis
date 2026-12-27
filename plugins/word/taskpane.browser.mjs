@@ -30,7 +30,7 @@ before(async () => {
     "-subj", "/CN=Ibis Word localhost", "-addext", "subjectAltName=DNS:localhost"], { stdio: "ignore" });
   // The picker opens the app's own library, in a profile of its own.
   const config = join(folder, "profile");
-  const profile = join(config, "com.ibiscite.ibis.nightly");
+  const profile = join(config, process.platform === "darwin" ? "com.ibiscite.ibis.native" : "com.ibiscite.ibis.nightly");
   await mkdir(profile, { recursive: true });
   await writeFile(join(config, ".ibis-test-profile"), "", { flag: "wx" });
   await writeFile(join(profile, "settings.json"), JSON.stringify({ schema_version: 2, library: { bibtex: join(folder, "refs.bib") } }));
@@ -47,7 +47,7 @@ before(async () => {
     deepEqual(a, b) { if (JSON.stringify(a) !== JSON.stringify(b)) throw Error("not equal"); },
     match(a, b) { if (!b.test(a)) throw Error("no match"); },
   });
-  ${source.slice(source.indexOf("function protection(item)"), source.indexOf("function confirm(found"))}
+  ${source.slice(source.indexOf("function runXml("), source.indexOf("function confirm(found"))}
   const word = window.word = new Word();
   window.Field = Field;
   window.Word = { run: (work) => work(word.context) };
@@ -292,7 +292,7 @@ test("citations that are only text come back in one list: the sure ones with one
   assert.deepEqual(await ticks(), [true, true, false, "off"]);
   assert.equal(await page.locator("#cite-all").innerText(), "Repair 2");
   const shown = (await rows()).join("\n");
-  assert.match(shown, /Settled by this document’s reference list[^]*Please look[^]*Moss, 2020b[^]*Which one is it\?[^]*Harrow, 2018[^]*Not in your library/);
+  assert.match(shown, /Settled by this document’s reference list[^]*Please look[^]*Moss, 2020b[^]*Invented mirrors[^]*Your text will say .?\(Moss, 2020\)[^]*Harrow, 2018[^]*Not in your library/);
   if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, "typed.png") });
 
   await page.locator("#cite-all").click();
@@ -304,6 +304,7 @@ test("citations that are only text come back in one list: the sure ones with one
   // Alone, the last one needs no letter, and the row says so before anything is written.
   assert.deepEqual(await ticks(), [false, "off"]);
   await page.locator("#clue-results fluent-checkbox").first().click();
+  await page.waitForFunction(() => !document.querySelector("#cite-all").disabled);
   await page.locator("#cite-all").click();
   await idle(page);
   assert.match(await status(page), /Nothing changed yet: 1 citation would read differently/);

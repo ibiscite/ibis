@@ -8,7 +8,7 @@ use super::{
 use crate::service::{Cancellation, clues::ClueCandidate, error};
 use ibis_core::contract::{ErrorCode, Locator, LocatorTerm};
 use ibis_core::locator::read_alone;
-use ibis_core::model::strip_markup;
+use ibis_core::model::{names_a_group, strip_markup};
 use ibis_core::shorthand::split_signal;
 use std::collections::BTreeMap;
 use unicode_normalization::UnicodeNormalization;
@@ -311,6 +311,14 @@ fn entry(text: &str) -> Option<Listed<'_>> {
             },
         )
     };
+    // In "Revised edition (2001). Other Press." the date belongs to
+    // the preceding work. Keep the label and publisher with that work.
+    if let Some((label, last)) = before.rsplit_once(char::is_whitespace)
+        && !label.trim_end().ends_with(',')
+        && matches!(last.to_ascii_lowercase().as_str(), "edition" | "edition." | "ed.")
+    {
+        return None;
+    }
     let head = before.trim_end_matches('.');
     let by = head
         .strip_suffix(" (Eds.)")
@@ -1360,11 +1368,23 @@ impl Named<'_> {
 
     fn matches_people(&self, people: &[Person]) -> bool {
         self.length_matches(people.len())
-            && self
-                .people
-                .iter()
-                .zip(people)
-                .all(|(name, other)| name.spelling == other.spelling && name.initials_match(&other.given, true))
+            && self.people.iter().zip(people).all(|(name, other)| {
+                if name.spelling == other.spelling {
+                    return name.initials_match(&other.given, true);
+                }
+                // "Bea Lake" may be a full name. Count it as a rival for
+                // Lake, but keep the whole byline as evidence for agrees().
+                let Some(given) = other
+                    .spelling
+                    .strip_suffix(&name.spelling)
+                    .and_then(|s| s.strip_suffix(' '))
+                else {
+                    return false;
+                };
+                other.given.is_empty()
+                    && !other.spelling.split_whitespace().any(names_a_group)
+                    && name.initials_match(&given_names(given), true)
+            })
     }
 
     fn matches_record(&self, record: &Record, exact: bool) -> bool {
@@ -1772,6 +1792,21 @@ mod tests {
             let found = with_library(&["(Brook, 2022)", &entry], &library);
             assert!(found[0].references[0].doubt.is_some(), "{title} vs {written}");
         }
+    }
+
+    #[test]
+    fn a_dated_edition_is_not_a_second_author() {
+        let title = "Hollow, B. (1998). Pilots and their promises.";
+        for tail in [
+            "Revised edition (2001). Other Press.",
+            "Second ed. (2001). Other Press.",
+        ] {
+            let found = with_library(&["(Hollow, 1998)", title, tail], REVIEW);
+            assert_eq!(found[0].references[0].doubt, Some(Differs), "{tail}");
+        }
+        let group = "Revised Edition Society (2001). Other maps.";
+        let found = with_library(&["(Hollow, 1998)", title, group], REVIEW);
+        assert_eq!(found[0].references[0].doubt, None);
     }
 
     #[test]
@@ -2193,6 +2228,22 @@ mod tests {
             "Lake, Beth Clare, & Bay, Sam",
         ] {
             assert!(lake(authors, "Journal B").is_some(), "{authors}");
+        }
+    }
+
+    #[test]
+    fn a_given_name_before_the_surname_cannot_hide_a_rival() {
+        let library = "@book{lake, author={Lake, Bea}, year={2023}, title={River walls}}";
+        let listed = "Lake, B. (2023). River walls.";
+        for (author, doubt) in [
+            ("Bea Lake", Some(Several)),
+            ("Bea Clare Lake", Some(Several)),
+            ("Institute for Lake", None),
+            ("Blake", None),
+        ] {
+            let rival = format!("{author} (2023). Coastal maps.");
+            let found = with_library(&["(Lake, 2023)", listed, &rival], library);
+            assert_eq!(told(&found[0]), [("lake".to_owned(), doubt)], "{author}");
         }
     }
 

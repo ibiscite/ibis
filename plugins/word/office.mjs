@@ -363,7 +363,8 @@ function localFormatting(xml, text) {
  * which is live already, and for one `lost`: Word doesn't find it as often as
  * the text has it, so it can't be told from another.
  */
-async function locateTyped(context, ask, writing = false, preview, original) {
+async function locateTyped(context, ask, edits, original) {
+  const preview = !edits && original;
   const found = await locate(context);
   const paragraphs = found.body.paragraphs;
   paragraphs.load("items/text");
@@ -399,16 +400,22 @@ async function locateTyped(context, ask, writing = false, preview, original) {
       notes: found.notes.map(({ reference }) => reference.compareLocationWith(range)),
     };
   });
-  if (writing) {
+  if (edits) {
     // Search and formatting took separate batches. A range can move or
     // acquire new text while the earlier paragraph snapshot stays cached.
     const editable = loadEditable(context);
     context.document.load("changeTrackingMode");
     paragraphs.load("items/text");
     for (const probe of probes) probe?.range.load("text");
+    // Disambiguation can rewrite even a live citation the search missed.
+    // Read only results we would replace, in the last batch before writing.
+    const rewritten = new Set(edits.filter((edit) => !edit.code_only).map(({ id }) => id));
+    const live = found.fields.filter(({ id, field }) => rewritten.has(id) && !isBibliography(field))
+      .map(({ result }) => ({ result, xml: result.getOoxml() }));
     await checkFields(context, found.fields, snapshot(found), "actionTypedChanged");
     if (!editable()) throw notEditable(context.document.activeWindow);
     if (paragraphs.items.length !== texts.length || paragraphs.items.some(({ text }, i) => text !== texts[i])
+      || live.some(({ result, xml }) => !xml.value || localFormatting(xml.value, result.text)?.length !== 0)
       || probes.some((probe, i) => probe && probe.range.text !== citations[i].cite)) {
       throw new WordActionError("actionTypedChanged");
     }
@@ -581,9 +588,9 @@ function writeEdits(context, found, answer, byId, newById, decided, track) {
 
 // Placeholders, or the typed citations a scan found, where they are now.
 const protectedPlace = (place) => ["annotated", "revised", "locked"].includes(place);
-const relocate = (context, { citations, places }, writing) => citations
-  ? locateTyped(context, async () => citations, writing, writing ? undefined : places, places)
-  : locateClues(context, writing);
+const relocate = (context, { citations, places }, edits) => citations
+  ? locateTyped(context, async () => citations, edits, places)
+  : locateClues(context, Boolean(edits));
 
 function plan(found, clues, selected, notes) {
   const replacements = selected.map(({ index }) => {
@@ -1182,7 +1189,7 @@ export function document(context, placement) {
         if (changes) return changes;
       }
       const fonts = await ownFonts(context, selected.map(({ index }) => current.clues[index].range));
-      const now = await relocate(context, scan, true);
+      const now = await relocate(context, scan, answer.edits);
       check(now);
       if (scan.citations) {
         const skipped = selected.filter(({ index }) => protectedPlace(now.places[index]));

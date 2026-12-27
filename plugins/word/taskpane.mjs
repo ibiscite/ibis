@@ -1859,7 +1859,7 @@ export function mountPane(page, office, word, host, platform) {
     include.toggleAttribute("disabled", off);
     include.checked = !off && checked;
     include.addEventListener("change", countClues);
-    // A background preview is not consent to change the person's words.
+    // Only an explicit Repair can authorize changes to the document.
     // Only a second press on Repair can accept new wording for this selection.
     const other = element("p", "clue-says");
     const choice = { index, include, picks, references: match.references, show(text, reviewed = false) {

@@ -93,11 +93,23 @@ const swapped = (item, page) => ({ cite: { item: { by: "id", value: item }, ...p
 
 // Word's object model, as far as office.mjs uses it. The main text is a list
 // of fields and note references; the selection is a place in that list.
+function runXml({ text, font }) {
+  const properties = font?.bold ? "<w:rPr><w:b/></w:rPr>" : "";
+  return `<w:r>${properties}<w:t>${text.replaceAll("&", "&amp;").replaceAll("<", "&lt;")}</w:t></w:r>`;
+}
+
+const partXml = (part) => part.look ?? (part.result ? part.result.runs.map(runXml).join("") : runXml(part));
+const paragraphXml = (runs) => ({ value: `<w:document><w:body><w:p>${runs}</w:p></w:body></w:document>` });
+
 // What Word exposes on a range, including hidden cross-reference bookmarks.
 function protection(item) {
   const list = (items = []) => ({ load() { return this; }, items });
   return {
-    getOoxml: () => ({ value: item.revised ? "<w:rPrChange/>" : "<w:r/>" }),
+    getOoxml() {
+      if (item.revised) return { value: "<w:rPrChange/>" };
+      if (!item.result) return { value: "<w:r/>" };
+      return paragraphXml(partXml(item));
+    },
     getTrackedChanges: () => list(item.inserted || item.deleted || item.partly || item.revised ? [{}] : []),
     getBookmarks: (hidden) => ({ value: hidden && item.bookmark ? [item.bookmark] : [] }),
     getComments: () => list(item.comment ? [{}] : []),
@@ -344,9 +356,9 @@ function lines(story) {
       getOoxml() {
         const runs = parts().map((part) => {
           part.reads = (part.reads ?? 0) + 1;
-          return part.look ?? `<w:r><w:t>${text(part).replaceAll("&", "&amp;").replaceAll("<", "&lt;")}</w:t></w:r>`;
+          return partXml(part);
         });
-        return { value: `<w:document><w:body><w:p>${runs.join("")}</w:p></w:body></w:document>` };
+        return paragraphXml(runs.join(""));
       },
       search: (words, options) => {
         assert.deepEqual(options, { matchCase: true });
@@ -1173,6 +1185,22 @@ test("Repair leaves handwritten words in a live bibliography without a digest", 
   assert.equal(count, 0);
 });
 
+test("Repair leaves bold in an unchanged live citation", async (t) => {
+  const { word, doc, ask, find } = await typedDocument(t, ["(Fen, 2021)", "(Fen, 2021)"]);
+  const repair = async () => {
+    const { scan, typed: [row] } = await find();
+    const selected = [{ ...chosen(row), says: row.cite }];
+    const { count } = await typedWords(doc, scan, selected, ask, "apa");
+    assert.deepEqual(await repairTyped(doc, scan, selected, ask, "apa", count), { repaired: 1 });
+  };
+  await repair();
+  const [live] = citedFields(word);
+  live.result.font.set({ bold: true });
+  await repair();
+  assert.equal(live.result.runs[0].font.bold, true);
+  assert.equal(citedFields(word).length, 2);
+});
+
 test("the Vale preview counts the other citation and the live list before Repair", async (t) => {
   const { word, doc, ask, find } = await typedDocument(t, ["Read (Vale, 2024).",
     "Vale, M. (2024). Lantern gardens and the rhythm of imaginary cities. Journal of Invented Landscapes.",
@@ -1200,6 +1228,15 @@ test("the Vale preview counts the other citation and the live list before Repair
   }, "apa", preview.count);
   assert.equal(changed.count, 1);
   assert.deepEqual(await doc.read(), before);
+  const [live] = citedFields(word);
+  const plain = live.result.runs;
+  live.result.runs = [
+    { text: "(", font: {} }, { text: "Vale", font: { bold: true } }, { text: ", 2024)", font: {} },
+  ];
+  await assert.rejects(repairTyped(doc, scan, selected, ask, "apa", preview.count), { word: "actionTypedChanged" });
+  assert.deepEqual(await doc.read(), before);
+  assert.equal(live.result.runs[1].font.bold, true);
+  live.result.runs = plain;
   assert.deepEqual(await repairTyped(doc, scan, selected, ask, "apa", preview.count), { repaired: 1 });
   assert.equal((await citations(doc))[0].text, "(M. Vale, 2024)");
 });
