@@ -849,11 +849,14 @@ fn a_verified_mcp_quote_opens_once_on_the_live_desktop() {
         ibis_sources::pdf::invented::invented_pdf(&["Cover", "An invented brass lantern."], None),
     )
     .unwrap();
-    let id = Engine::new()
-        .unwrap()
-        .without_file_watches()
-        .open_file_id(&library, &Cancellation::default())
-        .unwrap();
+    // Library IDs belong to the profile, so ask the daemon that will check the grant.
+    let _daemon = Process(spawn_copy(home.command().arg("daemon")));
+    let opened = rpc(
+        &mut home.connect(Path::new(IBIS)),
+        Method::Libraries,
+        &json!({"action":"open-file","path":library}),
+    );
+    let id = opened["result"]["libraries"][0]["id"].as_str().unwrap();
     let profile = home.config().join(PICKER_PROFILE);
     std::fs::create_dir_all(&profile).unwrap();
     let settings = profile.join("settings.json");
@@ -863,7 +866,6 @@ fn a_verified_mcp_quote_opens_once_on_the_live_desktop() {
     )
     .unwrap();
 
-    let _daemon = Process(spawn_copy(home.command().arg("daemon")));
     let mut desktop = PrivateEngine::start_with_mode(&home, "__picker_daemon");
     desktop.call("changes/subscribe", json!({"desktop":true}));
     let mut reader = PrivateEngine::start_with_mode(&home, "__picker_daemon");
