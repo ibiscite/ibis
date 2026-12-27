@@ -29,6 +29,33 @@ pub use jobs::{PreviewJob, PreviewResponse, PreviewSession, PreviewView};
 pub(crate) use links::told;
 pub(crate) use shell::{opening, said};
 
+/// A native text selection, in the same reading order and coordinates as a PDF drag.
+pub struct TranscriptSelection {
+    pub from: (i32, i32),
+    pub to: (i32, i32),
+    pub text: String,
+}
+
+fn glyph_center(rect: PreviewRect) -> (i32, i32) {
+    (rect.left.midpoint(rect.right), rect.top.midpoint(rect.bottom))
+}
+
+impl TranscriptSelection {
+    /// Offsets count Unicode scalars. Generated spaces and line breaks may have no boxes.
+    pub fn new(page: &PageText, range: std::ops::Range<usize>) -> Option<Self> {
+        let chars = page.chars.get(range.clone())?;
+        let mut bounds = chars.iter().filter_map(|c| c.rect.filter(|r| r.valid()));
+        let first = bounds.next()?;
+        let last = bounds.next_back().unwrap_or(first);
+        let text = ibis_core::search::PageWords::selection(&page.text, range);
+        (!text.is_empty()).then(|| Self {
+            from: glyph_center(first),
+            to: glyph_center(last),
+            text,
+        })
+    }
+}
+
 /// Manual widths are in logical points. A fitted page can already be outside
 /// the manual range, so reaching a limit must never reverse a zoom command.
 pub fn zoom_width(width: i32, page_millipoints: i32, factor: f64) -> i32 {

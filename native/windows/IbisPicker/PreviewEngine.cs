@@ -25,7 +25,7 @@ internal sealed class PreviewFailure(PreviewWireReplyFailure failure) : IOExcept
     internal PreviewWireReplyFailure Failure { get; } = failure;
 }
 
-internal sealed class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) : PreviewRequests
+internal class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) : PreviewRequests
 {
     protected override async Task<PreviewWireReply> Call<T>(EngineMethod<T, PreviewWireReply> method, T parameters,
         CancellationToken token)
