@@ -205,6 +205,43 @@ fn cite_pages_come_only_from_the_pdfs_labels() {
 }
 
 #[test]
+fn a_quote_marks_only_one_exact_passage_in_the_complete_text_read_returns() {
+    let request = ask(Some(1), Some(1), None);
+    let read = |raw: &str, request: &ReadRequest| {
+        let (pages, next) = read_pages(&paged(&[raw, "Another page."]), request).unwrap();
+        ReadResult {
+            attachment: request.attachment.clone(),
+            pages_known: true,
+            pages,
+            next,
+        }
+    };
+    let page = read("🌊 ﬁsh at low\r\ntide, oﬀ-\nshore.", &request);
+    assert_eq!(page.pages[0].text, "🌊 fish at low\ntide, off-\nshore.");
+    for (quote, shown) in [("fish", "fish"), ("low tide", "low\ntide"), ("offshore", "off-\nshore")] {
+        let range = page.quote_range(&request, quote).unwrap();
+        let chars: Vec<_> = page.pages[0].text.chars().collect();
+        assert_eq!(chars[range].iter().collect::<String>(), shown);
+    }
+    for (raw, quote) in [
+        ("low tide, low\ntide", "low tide"),
+        ("low tide, LOW TIDE", "low tide"),
+        ("Low tide", "low tide"),
+        ("ten ten ten", "ten ten"),
+        ("ﬁsh fish", "fish"),
+        ("ﬁ f", "f"),
+        ("high tide", "low tide"),
+    ] {
+        assert_eq!(read(raw, &request).quote_range(&request, quote), None, "{raw}");
+    }
+    let long = format!("low tide{}low tide", " ".repeat(MAX_READ_BYTES));
+    assert_eq!(read(&long, &request).quote_range(&request, "low tide"), None);
+    let tail = ask(Some(1), Some(1), Some(MAX_READ_BYTES));
+    assert_eq!(read(&long, &tail).quote_range(&tail, "low tide"), None);
+    assert_eq!(page.quote_range(&ask(Some(2), Some(2), None), "fish"), None);
+}
+
+#[test]
 fn a_read_stops_at_32_kib_and_continues_a_long_page_where_it_stopped() {
     let long = "é".repeat(MAX_READ_BYTES);
     let short = "a".repeat(MAX_READ_BYTES / 2 + 1);
