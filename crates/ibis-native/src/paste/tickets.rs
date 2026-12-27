@@ -5,6 +5,36 @@ use ibis_core::destination::CopyReason;
 use super::capture::Front;
 use super::{Delivered, DeliveryRequest, DeliveryTicket, Desk, PostResult, SafetyFailure, SafetyStamp, deliver};
 
+// One synchronous native paste per thread. Record the failing probe, never
+// sample the window or clipboard again to explain a refusal.
+#[cfg(debug_assertions)]
+pub(super) mod diagnosis {
+    use std::cell::Cell;
+
+    thread_local! {
+        static PROBE: Cell<(&'static str, &'static str)> = const { Cell::new(("prepare", "capture")) };
+    }
+
+    pub fn stage(name: &'static str) {
+        // A timeout explains the last unsuccessful poll. A fresh poll starts
+        // with the app comparison unless a more specific probe fails.
+        let guard = match name {
+            "readiness.timeout" => PROBE.get().1,
+            "prepare" => "capture",
+            _ => "app",
+        };
+        PROBE.set((name, guard));
+    }
+
+    pub fn guard(name: &'static str) {
+        PROBE.set((PROBE.get().0, name));
+    }
+
+    pub fn last() -> (&'static str, &'static str) {
+        PROBE.get()
+    }
+}
+
 /// Windows checks that can be exercised with fake HWNDs on every host.
 pub trait TicketDesk {
     type Window;
@@ -47,18 +77,31 @@ impl<D: TicketDesk> TicketDeskGuard<'_, D> {
             return Err(CopyReason::PasteUnavailable);
         }
         // A stale presentation is distinct from replaced or unreadable clipboard evidence.
-        if self.desk.generation() != self.ticket.target.presentation.wrapping_add(1) || !self.desk.picker_hidden() {
+        if self.desk.generation() != self.ticket.target.presentation.wrapping_add(1) {
+            #[cfg(debug_assertions)]
+            diagnosis::guard("generation");
+            return Err(CopyReason::TargetChanged);
+        }
+        if !self.desk.picker_hidden() {
+            #[cfg(debug_assertions)]
+            diagnosis::guard("picker");
             return Err(CopyReason::TargetChanged);
         }
         self.desk.check_clipboard(self.ticket.clipboard)
     }
 
     fn in_front(&self) -> bool {
-        self.ticket
+        let front = self
+            .ticket
             .target
             .window
             .as_ref()
-            .is_some_and(|window| self.desk.window_in_front(window))
+            .is_some_and(|window| self.desk.window_in_front(window));
+        #[cfg(debug_assertions)]
+        if !front {
+            diagnosis::guard("window");
+        }
+        front
     }
 
     fn target_in_front(&self, request: &DeliveryRequest) -> Result<(), CopyReason> {
@@ -100,6 +143,11 @@ impl<D: TicketDesk> TicketDeskGuard<'_, D> {
 impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
     type Window = D::Window;
 
+    #[cfg(debug_assertions)]
+    fn stage(&self, name: &'static str) {
+        diagnosis::stage(name);
+    }
+
     fn stamp(&self) -> SafetyStamp {
         self.desk.stamp()
     }
@@ -113,6 +161,8 @@ impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
         self.desk.app_choice(captured)
     }
     fn prepare(&self) -> Result<(), CopyReason> {
+        #[cfg(debug_assertions)]
+        diagnosis::stage("prepare");
         self.current()?;
         if self
             .ticket
