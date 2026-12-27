@@ -120,8 +120,14 @@ class LibraryPage:
 
     def undo(self, _button):
         self.bar("LibraryUndo")
+        # A PDF warning stays open and hides the next save confirmation.
+        notices = [say("picker-online-undone"), say("home-pdf-detached", file="tide.pdf")]
+        self.wait(lambda: self.read("HomeReviewControl", id="LibraryStatus", dismiss=notices).get("dismissed"),
+                  "the Library to report what happened to the PDF after Undo")
 
     def press(self, name):
+        if name == say("picker-undo"):
+            return self.bar("LibraryUndo")  # Available in More even after the first Undo was refused.
         if name == say("home-attach-pdf"):  # Every command of the Library is in the bar or in More, always.
             return self.act(name)
         self.wait(lambda: self.read("HomeReviewControl", name=name, focus=True).get("focused"), name)
