@@ -244,6 +244,24 @@ pub(crate) fn undo(
     })
 }
 
+/// Append cited entries under their chosen keys. The caller holds the writer
+/// lock, but may have read the library before taking it.
+pub(super) fn append_while(
+    store: &Proposals,
+    file: &Target,
+    before: &str,
+    after: &str,
+    keys: &[String],
+    check: impl FnOnce() -> Result<(), WriteError>,
+    cancel: &Cancellation,
+) -> Result<Fingerprint, WriteError> {
+    check_write(file, before, cancel)?;
+    let keys: Vec<_> = keys.iter().map(String::as_str).collect();
+    Adding::Batch(&keys).publish(store, file, before, after, || {
+        replace_while(store, file, before, after, check, cancel)
+    })
+}
+
 pub(super) enum Adding<'a> {
     One(&'a super::Proposal),
     Batch(&'a [&'a str]),
@@ -277,6 +295,17 @@ impl Adding<'_> {
             };
             if target.resolved != file.resolved || !reused {
                 continue;
+            }
+            // A batch can arrive before recovery. Replacing a completed Undo
+            // with a new guard would revive its receipt if this write stopped.
+            if old.undo_broke_off() {
+                store.recover_undo(&mut old)?;
+                if old.undoing.is_some() {
+                    return Err(WriteProblem::Changed.into());
+                }
+                if old.receipt.is_none() {
+                    continue;
+                }
             }
             match old.status {
                 // Recovery must not mistake the new entry for this unfinished write.

@@ -638,6 +638,77 @@ fn stopped_undo_of_an_absent_entry(recorded: bool) {
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
 }
 
+/// The journal at the point a batch is about to replace the library.
+fn stopped_batch(store: &Proposals, proposal: &Proposal, with: &str) -> Proposal {
+    let Destination::Bibtex { file, .. } = &proposal.target else {
+        panic!("a library")
+    };
+    let key = proposal.receipt.as_ref().unwrap().bibtex_key().unwrap();
+    let _lock = store.lock().unwrap();
+    let mut stopped = None;
+    let failed = bib::Adding::Batch(&[key]).publish(store, file, BIB, with, || {
+        stopped = Some(store.get(&proposal.id).unwrap());
+        Err(WriteProblem::NotWritten.into())
+    });
+    assert_eq!(failed.unwrap_err().kind(), WriteProblem::NotWritten);
+    stopped.unwrap()
+}
+
+#[test]
+fn a_stopped_batch_cannot_revive_an_undo_that_found_the_entry_gone() {
+    let fixture = Fixture::new();
+    let store = Proposals::beside(&fixture.settings);
+    let Ok(AddOutcome::Added { mut proposal, .. }) =
+        fixture.add_by_person(json!({"type":"book","title":"Invented Inlet"}))
+    else {
+        panic!("added")
+    };
+    let with = fs::read_to_string(&fixture.bib).unwrap();
+    fs::write(&fixture.bib, BIB).unwrap();
+    // Undo found the entry gone and stopped before its final decision.
+    proposal.undoing = Some(PendingUndo {
+        before: None,
+        after: Fingerprint::of_bytes(BIB.as_bytes()),
+    });
+    store.save(&proposal).unwrap();
+    let stopped = stopped_batch(&store, &proposal, &with);
+    store.save(&stopped).unwrap();
+    fixture.state();
+    // After recovery the person pastes the identical entry at its old offset.
+    fs::write(&fixture.bib, &with).unwrap();
+    let retry = fixture
+        .engine
+        .undo_addition(&fixture.settings, &proposal.id, &Cancellation::default());
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), with);
+    assert_eq!(retry.unwrap_err().kind(), WriteProblem::Decided);
+}
+
+#[test]
+fn a_batch_leaves_an_unresolved_undo_intact() {
+    let fixture = Fixture::new();
+    let store = Proposals::beside(&fixture.settings);
+    let Ok(AddOutcome::Added { mut proposal, .. }) =
+        fixture.add_by_person(json!({"type":"book","title":"Invented Isles"}))
+    else {
+        panic!("added")
+    };
+    let with = fs::read_to_string(&fixture.bib).unwrap();
+    proposal.undoing = Some(begun_undo(&proposal, &with, BIB));
+    let Destination::Bibtex { file, .. } = &mut proposal.target else {
+        panic!("a library")
+    };
+    // The old path to this same library can no longer be read.
+    let target = file.clone();
+    file.path = file.path.with_extension("away");
+    fs::write(&fixture.bib, BIB).unwrap();
+    let _lock = store.lock().unwrap();
+    store.save(&proposal).unwrap();
+    let key = proposal.receipt.as_ref().unwrap().bibtex_key().unwrap();
+    let result = bib::Adding::Batch(&[key]).publish(&store, &target, BIB, &with, || panic!("not safe to write"));
+    assert_eq!(result.unwrap_err().kind(), WriteProblem::Changed);
+    assert_eq!(store.get(&proposal.id).unwrap(), *proposal);
+}
+
 #[test]
 fn reusing_a_key_retires_its_old_receipt_only_when_the_file_is_replaced() {
     let fixture = Fixture::new();
@@ -646,25 +717,12 @@ fn reusing_a_key_retires_its_old_receipt_only_when_the_file_is_replaced() {
     else {
         panic!("added")
     };
-    let Destination::Bibtex { file, .. } = &proposal.target else {
-        panic!("a library")
-    };
-    let key = proposal.receipt.as_ref().unwrap().bibtex_key().unwrap();
     let with = fs::read_to_string(&fixture.bib).unwrap();
     fs::write(&fixture.bib, BIB).unwrap();
     let get = || store.get(&proposal.id).unwrap();
     // Capture what a stop on either side of the replacement would leave.
-    let mut pending = None;
-    {
-        let _lock = store.lock().unwrap();
-        let failed = bib::Adding::Batch(&[key]).publish(&store, file, BIB, &with, || {
-            pending = Some(get());
-            Err(WriteProblem::NotWritten.into())
-        });
-        assert_eq!(failed.unwrap_err().kind(), WriteProblem::NotWritten);
-        assert_eq!(get(), *proposal);
-    }
-    let pending = pending.unwrap();
+    let pending = stopped_batch(&store, &proposal, &with);
+    assert_eq!(get(), *proposal);
     assert!(pending.undoing.is_some());
     store.save(&pending).unwrap();
     fixture.state();
@@ -714,6 +772,67 @@ fn a_batch_retires_only_the_reused_key_in_the_same_library() {
     assert_eq!(store.get(&old.id).unwrap().status, Status::Undone);
     assert_eq!(store.get(&kept.id).unwrap(), *kept);
     assert_eq!(store.get(&elsewhere.id).unwrap(), *elsewhere);
+}
+
+#[test]
+fn appending_a_cited_entry_also_retires_the_old_addition() {
+    use crate::request::{BibRequest, CitedAs, ItemSelector};
+    use bibtools::BibResult;
+    let cancel = Cancellation::default();
+    let key = "ValeInlet";
+    for via_project in [true, false] {
+        let fixture = Fixture::new();
+        let path = fixture.bib.canonicalize().unwrap();
+        let source = path.with_file_name("source.bib");
+        fs::write(&source, "@book{ValeInlet,title={An Invented Inlet}}\n").unwrap();
+        let engine = Engine::new()
+            .unwrap()
+            .without_file_watches()
+            .with_online_settings(fixture.settings.clone());
+        engine.open_file(&source, &cancel).unwrap();
+        let item = ItemSelector::Key(key.into());
+        let record = engine.library_record(&item).unwrap();
+        let target = fixture.engine.add_destination(&fixture.settings, None).unwrap();
+        let mut first = Proposal::by_person(target, record.csl.to_map());
+        first.preferred_key = Some(key.into());
+        let Ok(AddOutcome::Added { proposal, .. }) =
+            fixture
+                .engine
+                .add(&fixture.settings, first, Review::None, None, &cancel)
+        else {
+            panic!("added")
+        };
+        let with = fs::read_to_string(&path).unwrap();
+        // The entry is gone and no Undo could be recorded.
+        fs::write(&path, BIB).unwrap();
+        if via_project {
+            let store = engine.project_store().unwrap();
+            let fresh = project::fresh(&path, None).unwrap();
+            project::append(&store, &fresh, &[&record], &|| true, &cancel)
+                .unwrap()
+                .unwrap();
+        } else {
+            let add = |apply| BibRequest::Add {
+                path: path.clone(),
+                entries: vec![CitedAs {
+                    key: key.into(),
+                    item: item.clone(),
+                }],
+                apply,
+            };
+            let BibResult::Preview(change) = engine.bib(&add(None), &cancel).unwrap() else {
+                panic!("preview")
+            };
+            assert!(matches!(
+                engine.bib(&add(Some(change.changes.confirm)), &cancel),
+                Ok(BibResult::Applied(_))
+            ));
+        }
+        assert_eq!(fs::read_to_string(&path).unwrap(), with);
+        let retry = engine.undo_addition(&fixture.settings, &proposal.id, &cancel);
+        assert_eq!(fs::read_to_string(&path).unwrap(), with);
+        assert_eq!(retry.unwrap_err().kind(), WriteProblem::Decided);
+    }
 }
 
 #[test]
