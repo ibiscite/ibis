@@ -34,6 +34,166 @@ fn settings(directory: &std::path::Path, chosen: Value) -> std::path::PathBuf {
 }
 
 #[test]
+fn exact_evidence_reopens_the_quoted_attachment_and_physical_page() {
+    use ibis_engine::preview::{PreviewError, PreviewPool, PreviewResult, PreviewTarget, PreviewWork};
+    use ibis_sources::pdf::invented::invented_pdf;
+
+    let directory = ibis_engine::test_support::scratch().unwrap();
+    let root = directory.path();
+    let claim = "Reed beds cut peak flow by half";
+    let contrary = "Reed beds did not cut peak flow by half";
+    std::fs::write(root.join("south.pdf"), invented_pdf(&[contrary], None)).unwrap();
+    std::fs::write(
+        root.join("north.pdf"),
+        invented_pdf(
+            &["East: flow rose. West: flow rose. Counts: ten ten ten.", claim],
+            Some(&[(0, Some("D"), "", 416)]),
+        ),
+    )
+    .unwrap();
+    std::fs::write(root.join("sealed.pdf"), invented_pdf(&["Unshared observations"], None)).unwrap();
+    let engine = Engine::new()
+        .unwrap()
+        .without_file_watches()
+        .with_pdf_reader(ibis_sources::pdf::PdfReader::new(env!("CARGO_BIN_EXE_ibis").into()));
+    let open = |name: &str, bib: &str| {
+        let path = root.join(name);
+        std::fs::write(&path, bib).unwrap();
+        engine.open_file_id(&path, &Cancellation::default()).unwrap()
+    };
+    let allowed = open(
+        "trials.bib",
+        concat!(
+            "@book{south, title={Marsh trial south}, author={Fox, Ada}, year={2025}, file={south.pdf}}\n",
+            "@book{north, title={Marsh trial north}, author={Lee, Ada}, year={2026}, file={Comparison:south.pdf:PDF;Results:north.pdf:PDF}}",
+        ),
+    );
+    open("other.bib", "@book{other, title={Marsh trial west}, file={sealed.pdf}}");
+    let mut session = mcp::Session::default().with_formats(settings(root, json!([allowed])));
+    let list = mcp::handle(&engine, &mut session, &modern(1, "tools/list", json!({}))).unwrap();
+    let tools = list["result"]["tools"].as_array().unwrap();
+    let find = tools.iter().find(|tool| tool["name"] == "find").unwrap();
+    assert!(find["description"].as_str().unwrap().contains("attachments"));
+    let fields = &find["outputSchema"]["oneOf"][0]["properties"]["passages"]["items"]["properties"];
+    assert_eq!(fields["pdf_page"]["minimum"], 1);
+    assert_eq!(fields["pdf_page_index"]["minimum"], 0);
+    let mut ask = |name, arguments| {
+        let reply = call(&engine, &mut session, name, arguments);
+        let wire = reply.to_string();
+        for private in [
+            "Unshared observations",
+            "sealed.pdf",
+            "north.pdf",
+            "south.pdf",
+            "file://",
+        ] {
+            assert!(!wire.contains(private), "{wire}");
+        }
+        reply["result"]["structuredContent"].clone()
+    };
+    let search = ask("search", json!({"query":"Marsh trial"}));
+    let attachments = |title: &str| {
+        let hit = search["hits"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|hit| hit["title"] == title)
+            .unwrap();
+        json!({"ref":hit["ref"]})
+    };
+    let denied = ask("attachments", attachments("Marsh trial west"));
+    assert_eq!(denied["error"]["code"], "invalid-attachment-text");
+    assert!(denied.get("attachments").is_none());
+
+    // A text match can also occur in a sentence that contradicts the claim.
+    let south = ask("attachments", attachments("Marsh trial south"));
+    let id = &south["attachments"][0]["id"];
+    let candidate = ask("find", json!({"attachment":id, "query":"cut peak flow by half"}));
+    assert_eq!(candidate["passages"][0]["text"], contrary);
+    assert_eq!(candidate["passages"][0]["cite_page"], Value::Null);
+    let missed = ask("find", json!({"attachment":id, "query":claim}));
+    assert_eq!(missed["passages"], json!([]));
+
+    let north = ask("attachments", attachments("Marsh trial north"));
+    let id = &north["attachments"][1]["id"];
+    let found = ask("find", json!({"attachment":id, "query":claim}));
+    let hit = &found["passages"][0];
+    assert_eq!(hit["pdf_page"], 2);
+    assert_eq!(hit["pdf_page_index"], 1);
+    assert_eq!(hit["cite_page"], "417");
+    let quoted = ask(
+        "quote",
+        json!({"attachment":found["attachment"], "pdf_page":hit["pdf_page"], "quote":hit["quote"]}),
+    );
+    assert_eq!(quoted["attachment"], *id);
+    assert_eq!(quoted["citekey"], "north");
+    assert_eq!(quoted["quote"], claim);
+    assert_eq!(quoted["pdf_page"], 2);
+    assert_eq!(quoted["cite_page"], "417");
+    assert_eq!(quoted["text"], format!("“{claim}” (Lee, 2026, p. 417)"));
+    let page = ask(
+        "read",
+        json!({"attachment":quoted["attachment"], "first_page":quoted["pdf_page"], "last_page":quoted["pdf_page"]}),
+    );
+    assert_eq!(page["pages"].as_array().unwrap().len(), 1);
+    assert_eq!(page["pages"][0]["text"].as_str().unwrap().trim(), claim);
+
+    if !ibis_engine::test_support::has_pdfium() {
+        return;
+    }
+    let pool = PreviewPool::new(env!("CARGO_BIN_EXE_ibis").into()).unwrap();
+    let mut reader = pool.session(&engine);
+    let view = reader.view().unwrap();
+    let mut open = |generation, work| {
+        let job = reader.start(view, generation, work).unwrap();
+        reader.finish(job).unwrap().result
+    };
+    let reopen = |pdf_page, quote: &str| PreviewWork::OpenQuote {
+        attachment: quoted["attachment"].as_str().unwrap().to_owned(),
+        pdf_page,
+        quote: quote.to_owned(),
+    };
+    let physical = serde_json::from_value(quoted["pdf_page"].clone()).unwrap();
+    let words = quoted["quote"].as_str().unwrap();
+    let PreviewResult::Opened(doc) = open(1, reopen(physical, words)).unwrap() else {
+        panic!()
+    };
+    assert_eq!(doc.source.selected.as_ref(), Some(&doc.source.attachments[1].id));
+    assert_eq!(doc.at, Some(2));
+    let marked = doc.hit.as_ref().unwrap();
+    assert_eq!(marked.place.page, 2);
+    assert_eq!(marked.snippet, claim);
+    assert_eq!(open(2, reopen(1, words)).err(), Some(PreviewError::Stale));
+
+    // Both experiments contain the same words. Only the longer quote selects one.
+    let repeated = ask("quote", json!({"attachment":id, "pdf_page":1, "quote":"flow rose"}));
+    let short = repeated["quote"].as_str().unwrap();
+    assert_eq!(open(3, reopen(1, short)).err(), Some(PreviewError::Stale));
+    assert_eq!(open(4, reopen(1, "ten ten")).err(), Some(PreviewError::Stale));
+    let PreviewResult::Opened(west) = open(5, reopen(1, "West: flow rose")).unwrap() else {
+        panic!()
+    };
+    assert_eq!(west.hit.as_ref().unwrap().snippet, "West: flow rose");
+
+    // The existing printed-page jump still marks the first occurrence.
+    let jump = PreviewWork::OpenConfigured {
+        target: PreviewTarget::File(root.join("north.pdf")),
+        printed: Some("416".into()),
+        quote: Some(short.into()),
+        passage: None,
+        library: None,
+        profile: None,
+    };
+    let PreviewResult::Opened(first) = open(6, jump).unwrap() else {
+        panic!()
+    };
+    assert_eq!(first.hit.as_ref().unwrap().snippet, short);
+    assert!(first.hit.as_ref().unwrap().rects[0].left < west.hit.as_ref().unwrap().rects[0].left);
+    std::fs::write(root.join("north.pdf"), invented_pdf(&["A changed trial", claim], None)).unwrap();
+    assert_eq!(open(7, reopen(physical, words)).err(), Some(PreviewError::Stale));
+}
+
+#[test]
 fn quote_returns_the_match_and_cites_a_confirmed_printed_page_with_permission() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
