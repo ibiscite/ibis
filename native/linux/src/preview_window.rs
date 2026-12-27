@@ -1466,13 +1466,29 @@ impl Reader {
             return;
         }
         let popover = gtk::PopoverMenu::from_model(Some(&self.command_menu()));
-        popover.set_parent(&self.scroll);
+        // A scrolled window redirects arrow-key focus to its content. Keep the
+        // menu beside it so Down and Return stay with the menu.
+        let Some(parent) = self.scroll.parent() else {
+            return;
+        };
+        let bounds = self.scroll.allocation();
+        let x = x + f64::from(bounds.x());
+        let y = y + f64::from(bounds.y());
+        popover.set_parent(&parent);
         popover.set_has_arrow(false);
         popover.set_halign(gtk::Align::Start);
         popover.set_pointing_to(Some(&gdk::Rectangle::new(x as i32, y as i32, 1, 1)));
         popover.connect_map(|menu| crate::name_menu_items(menu.upcast_ref()));
+        let focus = self
+            .window
+            .upgrade()
+            .and_then(|window| gtk::prelude::GtkWindowExt::focus(&window))
+            .map(|widget| widget.downgrade());
         // The chosen command runs after the menu closes, so it leaves on the next turn.
-        popover.connect_closed(|popover| {
+        popover.connect_closed(move |popover| {
+            if let Some(widget) = focus.as_ref().and_then(|widget| widget.upgrade()) {
+                widget.grab_focus();
+            }
             let popover = popover.clone();
             glib::idle_add_local_once(move || popover.unparent());
         });
