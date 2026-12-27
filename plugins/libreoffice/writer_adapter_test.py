@@ -233,6 +233,20 @@ class HelperTest(unittest.TestCase):
         self.helper.wait.assert_called_once()
         self.assertEqual(fresh.stdin.write.call_args, self.helper.stdin.write.call_args)
 
+    def test_save_retries_a_truncated_first_frame_only(self):
+        self.session["frames"] = self.frames
+        for partial in (b"Content-Len", b"Content-Length: 18\r\n\r", b'Content-Length: 18\r\n\r\n{"action":'):
+            with self.subTest(partial=partial):
+                borrowed = self.session["idle"][0][1]
+                borrowed.poll.return_value = None
+                borrowed.stdout = BytesIO(partial)
+                fresh = self.start.return_value = Mock()
+                fresh.stdout = BytesIO(b'Content-Length: 11\r\n\r\n{"done":{}}')
+                self.assertEqual(self.session["run"](self.writer, "to-word"), ({"corrected": None}, None))
+                self.assertIs(self.session["idle"][0][1], fresh)
+                self.assertEqual(fresh.stdin.write.call_args, borrowed.stdin.write.call_args)
+        self.writer.read.assert_not_called()
+
     def test_a_retry_that_cannot_claim_the_same_insert_token_is_not_silent(self):
         fresh = self.start.return_value = Mock()
         self.session["frames"] = Mock(side_effect=[iter([]), iter([{"failed": "no-citation"}])])
@@ -242,6 +256,15 @@ class HelperTest(unittest.TestCase):
 
     def test_no_retry_when_the_helper_ends_after_one_frame(self):
         self.session["frames"] = lambda stream: iter([{"action": "read"}])
+        self.writer.read.return_value = {}
+        self.assertEqual(self.session["run"](self.writer, "to-word"), (None, "failed"))
+        self.writer.read.assert_called_once()
+        self.start.assert_called_once()
+        self.assertFalse(self.session["idle"])
+
+    def test_a_truncated_reply_after_read_does_not_repeat_the_save(self):
+        self.session["frames"] = self.frames
+        self.helper.stdout = BytesIO(b'Content-Length: 17\r\n\r\n{"action":"read"}Content-Length: 11\r\n\r\n{"done"')
         self.writer.read.return_value = {}
         self.assertEqual(self.session["run"](self.writer, "to-word"), (None, "failed"))
         self.writer.read.assert_called_once()

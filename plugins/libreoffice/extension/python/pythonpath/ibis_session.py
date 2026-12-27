@@ -115,12 +115,20 @@ def watch_front(context, document):
 
 def frames(stream):
     while header := stream.readline(80):
-        if not header.startswith(b"Content-Length: ") or stream.read(2) != b"\r\n":
+        if not header.endswith(b"\n"):
+            raise EOFError
+        separator = stream.read(2)
+        if len(separator) != 2:
+            raise EOFError
+        if not header.startswith(b"Content-Length: ") or separator != b"\r\n":
             raise ValueError
         size = int(header.split(b":")[1])
         if not 0 < size <= MAX_FRAME:
             raise ValueError
-        yield json.loads(stream.read(size))
+        body = stream.read(size)
+        if len(body) != size:
+            raise EOFError
+        yield json.loads(body)
 
 
 def send(process, message):
@@ -276,7 +284,7 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
     try:
         try:
             messages = begin()
-        except (OSError, StopIteration):
+        except (OSError, EOFError, StopIteration):
             if not borrowed:
                 raise
             # The pipe can accept the request just before the helper dies.

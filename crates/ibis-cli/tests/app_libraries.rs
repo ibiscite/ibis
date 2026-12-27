@@ -150,6 +150,43 @@ fn a_manuscript_is_checked_against_the_library_chosen_in_the_app() {
 }
 
 #[test]
+fn writer_file_events_still_work_before_restarting_after_an_update() {
+    use ibis_engine::protocol::{read_response_frame, write_frame};
+    let home = Home::new();
+    let citation = r#"ZOTERO_ITEM CSL_CITATION {"citationID":"island"}"#;
+    let mut code = format!("{citation} RNDisland");
+    for event in ["to-word", "to-writer"] {
+        let mut helper = home
+            .command(&["libreoffice", "edit", event])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut output = std::io::BufReader::new(helper.stdout.take().unwrap());
+        // An already running add-on expects the helper to speak first.
+        let read = read_response_frame(&mut output).unwrap().unwrap();
+        assert_eq!(read["action"], "read");
+        let field = json!({"id":"one","at":0,"note":0,"code":code,"text":"(Vale, 2024)"});
+        let input = helper.stdin.as_mut().unwrap();
+        write_frame(input, &json!({"result":{"properties":[], "fields":[field]}})).unwrap();
+        let write = read_response_frame(&mut output).unwrap().unwrap();
+        assert_eq!(write["action"], "write");
+        let edit = &write["edits"][0];
+        assert_eq!(edit["text"], "(Vale, 2024)");
+        code = edit["code"].as_str().unwrap().to_owned();
+        if event == "to-word" {
+            assert_eq!(code.trim(), format!("ADDIN {citation}"));
+        } else {
+            assert!(code.starts_with(&format!("{citation} RND")));
+        }
+        write_frame(input, &json!({"result":[]})).unwrap();
+        let answer = read_response_frame(&mut output).unwrap().unwrap();
+        assert!(answer["done"].is_object(), "{answer}");
+        assert!(helper.wait().unwrap().success());
+    }
+}
+
+#[test]
 fn a_document_keeps_its_newer_details_when_the_library_cannot_be_read_again() {
     let home = Home::new();
     let library = home.library("refs.bib");

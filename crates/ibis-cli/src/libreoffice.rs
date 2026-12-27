@@ -32,7 +32,10 @@ pub(super) fn command() -> Command {
         .subcommand(
             Command::new("edit")
                 .about("Change the front Writer document; the Ibis add-on runs this")
-                .hide(true),
+                .hide(true)
+                // File events can still come from an open Writer while its add-on updates.
+                .subcommand(Command::new("to-word").about("Write live Word fields for this save"))
+                .subcommand(Command::new("to-writer").about("Read live fields from a Word file")),
         )
 }
 
@@ -55,10 +58,18 @@ pub(super) fn run(
             report(&status(), json, output)?;
             Ok(ExitCode::Ok)
         }
-        Some(("edit", _)) => {
+        Some(("edit", edit)) => {
             let output = RefCell::new(output);
             let bad_input = || EngineError::new(ErrorCode::BadInput);
-            while let Some(request) = protocol::read_frame(input).map_err(|_| bad_input())? {
+            let file_event = edit.subcommand_name();
+            loop {
+                let request = if let Some(command) = file_event {
+                    json!({"command": command})
+                } else if let Some(frame) = protocol::read_frame(input).map_err(|_| bad_input())? {
+                    frame
+                } else {
+                    break;
+                };
                 let name = request["command"].as_str().ok_or_else(bad_input)?;
                 let token = match (name, request.get("token")) {
                     ("insert", Some(Value::String(token))) => Some(token.as_str()),
@@ -80,6 +91,9 @@ pub(super) fn run(
                     .map_err(|_| EngineError::new(ErrorCode::Internal))?;
                 if answer.is_err() {
                     return Ok(ExitCode::Internal);
+                }
+                if file_event.is_some() {
+                    break;
                 }
             }
             Ok(ExitCode::Ok)
