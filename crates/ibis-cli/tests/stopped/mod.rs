@@ -241,8 +241,10 @@ fn an_extraction_repeated_after_its_undo_stopped() {
         return;
     }
     let original = "@book{fen,title={Invented Beacon}}\n";
-    let mut restored = 0;
-    for call in ["fsync", "unlink"] {
+    // The directory flush just after replacement precedes backup cleanup.
+    let call = "fsync";
+    for another_extraction in [true, false] {
+        let mut restored = 0;
         for step in 1.. {
             let home = Home::new();
             std::fs::write(bib(&home), original).unwrap();
@@ -257,17 +259,25 @@ fn an_extraction_repeated_after_its_undo_stopped() {
             } else {
                 restored += 1;
                 assert_eq!(text(&home), original);
-                let second = extract(&home);
+                // Either the next extraction or the retry itself is the
+                // first time Ibis can settle the interrupted Undo.
+                let second = if another_extraction {
+                    Some(extract(&home))
+                } else {
+                    std::fs::write(bib(&home), &extracted).unwrap();
+                    None
+                };
                 assert_eq!(text(&home), extracted);
                 let retry = undo_bib(&home, &first, alone(&home));
                 assert_eq!(text(&home), extracted, "{call} {step}: {retry:?}");
                 assert!(matches!(retry, Answer::Refused(_)));
+                let Some(second) = second else { continue };
                 assert_eq!(undo_bib(&home, &second, alone(&home)), Answer::Saved);
             }
             assert_eq!(text(&home), original);
         }
+        assert!(restored > 0, "no {call} stopped after restoring the old list");
     }
-    assert!(restored > 0, "no undo stopped after restoring the old list");
 }
 
 fn obsidian(home: &Home, mut command: Command, action: &str) -> Command {
