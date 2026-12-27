@@ -696,23 +696,28 @@ mod tests {
             library: engine.libraries().unwrap().libraries[0].id.clone(),
             key: "SYNTH001".into(),
         });
-        let attachment = engine
-            .outline(&OutlineRequest { item }, &cancel)
-            .unwrap()
-            .value
-            .attachments
-            .remove(0);
+        let outline = OutlineRequest { item };
+        let selected = || engine.outline(&outline, &cancel).unwrap().value.attachments.remove(0);
+        let attachment = selected();
         assert_eq!(attachment.text, TextAvailability::Available);
-        // The file arrives, but the extractor cannot verify it. The same
-        // indexed words are still available under the original id.
-        fs::write(root.join("library/storage/FILE0001/paper.pdf"), b"%PDF-1.7\n").unwrap();
+        // A later download requires a fresh id even when the extractor
+        // cannot start and the indexed text stays the same.
+        let bytes = ibis_sources::pdf::invented::invented_pdf(&["Brass lantern"], None);
+        fs::write(root.join("library/storage/FILE0001/paper.pdf"), &bytes).unwrap();
         let request = PageImageRequest {
             attachment: attachment.id,
             pdf_page: 1,
             width: None,
         };
         let failure = engine.page_image(&request, &cancel).err().unwrap();
-        assert_eq!(failure.reason, Some(ErrorReason::NoAttachmentText));
+        assert_eq!(failure.code, ErrorCode::NotFound);
+        let current = selected();
+        assert_ne!(current.id, request.attachment);
+        assert_eq!(current.text, TextAvailability::Available);
+        let sent = engine
+            .attachment_file(&current.id, bytes.len() as u64, &cancel)
+            .unwrap();
+        assert_eq!(sent.value.bytes, bytes.len() as u64);
     }
 
     #[test]

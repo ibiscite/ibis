@@ -1,6 +1,6 @@
 //! Raw live acquisition and immutable publication through the shared mapper.
-use crate::pdf::{LocalPdf, PdfReader, PdfStamp, Refusal};
-use crate::reading::{DocumentText, SourceAttachment, TextState};
+use crate::pdf::{LocalPdf, PdfRevision, Refusal};
+use crate::reading::{DocumentText, PdfRead, SourceAttachment, TextState};
 use crate::zotero_local::api::{Presence, Transport, TransportError, presence};
 use crate::zotero_local::bbt::{BbtError, BbtLibrary, KeyBudget, KeyScan, LiveBbt};
 use crate::zotero_local::closed;
@@ -1620,10 +1620,10 @@ impl ZoteroReading {
         transport: &mut impl Transport,
         parent: &ItemRef,
         attachment: &SourceAttachment,
-        pdf: Option<&PdfReader>,
+        pdf: Option<PdfRead<'_>>,
         outside_library: bool,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
-    ) -> Result<(TextState, Option<PdfStamp>), ZoteroError> {
+    ) -> Result<(TextState, Option<PdfRevision>), ZoteroError> {
         if cancelled() {
             return Err(ZoteroError::Closed(closed::ClosedError::Cancelled));
         }

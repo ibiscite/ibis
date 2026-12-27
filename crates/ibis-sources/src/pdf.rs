@@ -406,11 +406,20 @@ impl PdfReader {
         path: &Path,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Result<(PdfStamp, Vec<u8>), Refusal> {
+        Self::bounded_snapshot(path, MAX_FILE_BYTES, cancelled, DEADLINE)
+    }
+
+    fn bounded_snapshot(
+        path: &Path,
+        max_bytes: u64,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+        deadline: Duration,
+    ) -> Result<(PdfStamp, Vec<u8>), Refusal> {
         use crate::zotero_local::closed::with_local_file;
         let stop = cancelled.clone();
         let started = Instant::now();
-        with_local_file(path, cancelled, DEADLINE, move |mut file| {
-            whole(&mut file, &|| stop() || started.elapsed() >= DEADLINE)
+        with_local_file(path, cancelled, deadline, move |mut file| {
+            whole(&mut file, max_bytes, &|| stop() || started.elapsed() >= deadline)
         })?
         .ok_or(Refusal::Missing)?
     }
@@ -708,8 +717,11 @@ impl LocalPdf {
 }
 
 /// All of an open PDF's bytes, and its stamp, which held while they were read.
-fn whole(file: &mut std::fs::File, stop: &dyn Fn() -> bool) -> Result<(PdfStamp, Vec<u8>), Refusal> {
+fn whole(file: &mut std::fs::File, max_bytes: u64, stop: &dyn Fn() -> bool) -> Result<(PdfStamp, Vec<u8>), Refusal> {
     let before = stamp_of(file, true)?;
+    if before.bytes > max_bytes {
+        return Err(Refusal::TooLarge);
+    }
     let bytes = read_exact_size(file, before.bytes, stop)?;
     if stamp_of(file, true)? != before {
         return Err(Refusal::NotLocal);
@@ -738,6 +750,82 @@ fn read_exact_size(file: &mut std::fs::File, size: u64, stop: &dyn Fn() -> bool)
         return Err(Refusal::NotLocal);
     }
     Ok(bytes)
+}
+
+/// A selected attachment must still be the same file with the same contents.
+/// A stamp alone cannot detect edits that restore the modification time.
+#[derive(PartialEq, Eq)]
+pub struct PdfRevision {
+    stamp: PdfStamp,
+    content: Fingerprint,
+}
+
+impl std::fmt::Debug for PdfRevision {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PdfRevision { private }")
+    }
+}
+
+impl PdfRevision {
+    /// Stream the file once for an explicit attachment id, independently of
+    /// whether a text or label extractor is available.
+    pub(crate) fn read(path: &Path, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Result<Self, Refusal> {
+        use crate::zotero_local::closed::with_local_file;
+        let stop = cancelled.clone();
+        let started = Instant::now();
+        with_local_file(path, cancelled, DEADLINE, move |mut file| {
+            let stamp = stamp_of(&mut file, true)?;
+            let mut input = (&mut file).take(stamp.bytes);
+            let content = Self::digest(&mut input, &|| stop() || started.elapsed() >= DEADLINE)?;
+            if input.limit() != 0 || stamp_of(&mut file, true)? != stamp {
+                return Err(Refusal::NotLocal);
+            }
+            Ok(Self { stamp, content })
+        })?
+        .ok_or(Refusal::Missing)?
+    }
+
+    fn digest(input: impl Read, stop: &dyn Fn() -> bool) -> Result<Fingerprint, Refusal> {
+        Fingerprint::of_reader(input, stop).map_err(|error| match error.kind() {
+            std::io::ErrorKind::Interrupted => Refusal::TimedOut,
+            _ => Refusal::NotLocal,
+        })
+    }
+
+    pub(crate) fn stamp(&self) -> PdfStamp {
+        self.stamp
+    }
+
+    pub fn fingerprint(&self) -> Fingerprint {
+        Fingerprint::of_bytes(format!("{}:{}", self.stamp.fingerprint().as_str(), self.content.as_str()).as_bytes())
+    }
+
+    /// Freeze and verify the exact bytes for a page or whole-file response.
+    /// None means the selected attachment has since changed.
+    pub fn bytes(
+        &self,
+        path: &Path,
+        max_bytes: u64,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<Option<Vec<u8>>, Refusal> {
+        self.verified_bytes(path, max_bytes, cancelled, DEADLINE)
+    }
+
+    fn verified_bytes(
+        &self,
+        path: &Path,
+        max_bytes: u64,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+        deadline: Duration,
+    ) -> Result<Option<Vec<u8>>, Refusal> {
+        let started = Instant::now();
+        let (stamp, bytes) = PdfReader::bounded_snapshot(path, max_bytes, cancelled.clone(), deadline)?;
+        if stamp != self.stamp {
+            return Ok(None);
+        }
+        let content = Self::digest(bytes.as_slice(), &|| cancelled() || started.elapsed() >= deadline)?;
+        Ok((content == self.content).then_some(bytes))
+    }
 }
 
 /// Identity, size and modification time from a validated PDF handle.

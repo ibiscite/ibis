@@ -54,13 +54,13 @@ impl Engine {
             .ok_or_else(|| EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::PageImagesUnavailable))?;
         // Zotero's indexed words alone cannot identify a PDF.
         let unavailable = || EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NoAttachmentText);
-        let stamp = found.stamp.ok_or_else(unavailable)?;
+        let pdf = found.pdf.as_ref().ok_or_else(unavailable)?;
         let path = self.found_file(&found, cancel)?.ok_or_else(unavailable)?;
         let cancelled = cancel.clone();
         let image = reader
             .page_image(
                 &path,
-                stamp,
+                pdf,
                 request.pdf_page,
                 width,
                 Arc::new(move || cancelled.is_cancelled()),

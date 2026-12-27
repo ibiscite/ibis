@@ -510,8 +510,7 @@ fn quoting(labels: &str, pages: &[&str]) -> (Engine, tempfile::TempDir, String) 
 }
 
 #[cfg(unix)]
-#[test]
-fn a_page_image_rejects_a_pdf_swapped_while_the_extractor_reads_the_original() {
+fn swap_during_extraction() -> (Engine, tempfile::TempDir, String) {
     use std::fs;
     let (engine, directory, attachment) = quoting(r#"["7"]"#, &["Invented lantern."]);
     let root = directory.path();
@@ -542,31 +541,83 @@ fn a_page_image_rejects_a_pdf_swapped_while_the_extractor_reads_the_original() {
         ),
     )
     .unwrap();
+    (engine, directory, attachment)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_page_image_rejects_a_pdf_swapped_while_the_extractor_reads_the_original() {
+    let (engine, directory, attachment) = swap_during_extraction();
     let request = crate::request::PageImageRequest {
         attachment,
         pdf_page: 1,
         width: None,
     };
     let result = engine.page_image(&request, &Cancellation::default());
-    assert!(!replacement.exists());
+    assert!(!directory.path().join("replacement.pdf").exists());
     assert_eq!(result.err().map(|e| e.code), Some(ErrorCode::NotFound));
     assert_ne!(outline(&engine, "atlas").unwrap().attachments[0].id, request.attachment);
 }
 
 #[cfg(unix)]
 #[test]
+fn a_whole_pdf_rejects_a_replacement_after_the_attachment_check() {
+    let (engine, directory, attachment) = swap_during_extraction();
+    let result = engine.attachment_file(&attachment, 1024, &Cancellation::default());
+    assert!(!directory.path().join("replacement.pdf").exists());
+    assert_eq!(result.err().map(|e| e.code), Some(ErrorCode::NotFound));
+}
+
+#[cfg(unix)]
+#[test]
 fn scans_with_the_same_no_text_answer_have_distinct_attachment_ids() {
+    use std::fs;
     let (engine, directory, _) = quoting(r#"["7"]"#, &["Invented lantern."]);
     std::fs::write(
         directory.path().join("invented-ibis"),
         "#!/bin/sh\ncat >/dev/null\nprintf '{\"refused\":\"no-text\"}'\n",
     )
     .unwrap();
+    let path = directory.path().canonicalize().unwrap().join("atlas.pdf");
+    let mut bytes = ibis_sources::pdf::invented::invented_scan();
+    fs::write(&path, &bytes).unwrap();
+    let stamp = || {
+        ibis_sources::pdf::LocalPdf::open(&path, Arc::new(|| false))
+            .unwrap()
+            .stamp()
+    };
+    let before = stamp();
+    let modified = fs::metadata(&path).unwrap().modified().unwrap();
     let scan = || outline(&engine, "atlas").unwrap().attachments.remove(0);
     let original = scan();
     assert_eq!(original.text, TextAvailability::NoText);
-    std::fs::write(directory.path().join("atlas.pdf"), "%PDF-1.7\nnew scan\n").unwrap();
+    // Change the invented scan's single grayscale pixel in place.
+    let pixel = bytes.windows(8).position(|window| window == b"stream\nP").unwrap() + 7;
+    bytes[pixel] = 200;
+    fs::write(&path, &bytes).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(modified)
+        .unwrap();
+    assert_eq!(before, stamp());
     assert_ne!(original.id, scan().id);
+    let cancel = Cancellation::default();
+    assert_eq!(
+        engine
+            .attachment_file(&original.id, bytes.len() as u64, &cancel)
+            .err()
+            .map(|e| e.code),
+        Some(ErrorCode::NotFound)
+    );
+    assert_eq!(
+        engine
+            .attachment_file(&scan().id, bytes.len() as u64 - 1, &cancel)
+            .err()
+            .map(|e| e.code),
+        Some(ErrorCode::ResourceLimit)
+    );
 }
 
 #[cfg(unix)]

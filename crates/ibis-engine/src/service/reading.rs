@@ -14,8 +14,8 @@
 use super::*;
 use crate::request::{FindInRequest, OutlineRequest, ReadRequest};
 use ibis_core::search::PageWords;
-use ibis_sources::pdf::{PdfReader, PdfStamp, Refusal};
-use ibis_sources::reading::{Body, DocumentText, SourceAttachment, TextState};
+use ibis_sources::pdf::{PdfReader, PdfRevision, Refusal};
+use ibis_sources::reading::{Body, DocumentText, PdfRead, SourceAttachment, TextState};
 
 mod owner;
 mod preview;
@@ -389,19 +389,25 @@ impl Engine {
             // One text too large to read, or one file outside the library's
             // folders, leaves the others to list.
             let mut outside = false;
-            let (text, stamp) = match self.text(&owner, &parent, &attachment, cancel) {
+            let (text, pdf) = match self.text(
+                &owner,
+                &parent,
+                &attachment,
+                Some(PdfRead::Attachment(self.pdf.as_ref())),
+                cancel,
+            ) {
                 Err(failure) if failure.code == ErrorCode::ResourceLimit => (None, None),
                 Err(failure) if failure.reason == Some(ErrorReason::AttachmentOutsideLibrary) => {
                     outside = true;
                     (None, None)
                 }
                 result => {
-                    let (text, stamp) = result?;
-                    (Some(text), stamp)
+                    let (text, pdf) = result?;
+                    (Some(text), pdf)
                 }
             };
             let cite_pages_known = matches!(&text, Some(TextState::Text(text)) if text.cite_pages.is_some());
-            let id = attachment_id(&parent, &attachment, &revision, text.as_ref(), stamp);
+            let id = attachment_id(&parent, &attachment, &revision, text.as_ref(), pdf.as_ref());
             let (availability, pages, pages_with_text, pages_known) = match &text {
                 None if outside => (TextAvailability::OutsideLibrary, None, None, false),
                 None => (TextAvailability::TooLarge, None, None, false),
@@ -510,7 +516,7 @@ impl Engine {
         let mut results = vec![(Vec::new(), Vec::new()); quotes.len()];
         for listed in files {
             cancel.check()?;
-            let (text, _) = match self.text(&owner, parent, &listed, cancel) {
+            let (text, _) = match self.text(&owner, parent, &listed, self.pdf.as_ref().map(PdfRead::Search), cancel) {
                 Err(failure)
                     if failure.code == ErrorCode::ResourceLimit
                         || failure.reason == Some(ErrorReason::AttachmentOutsideLibrary) =>
@@ -683,15 +689,16 @@ impl Engine {
         owner: &Owner,
         parent: &SnapshotObject,
         attachment: &SourceAttachment,
+        pdf: Option<PdfRead<'_>>,
         cancel: &Cancellation,
-    ) -> Result<(TextState, Option<PdfStamp>), EngineError> {
-        let (mut text, stamp) = match owner {
+    ) -> Result<(TextState, Option<PdfRevision>), EngineError> {
+        let (mut text, pdf) = match owner {
             Owner::Zotero(reading, port, source) => reading
                 .text(
                     &mut ibis_sources::zotero_source::LocalZotero::on_port(*port),
                     source,
                     attachment,
-                    self.pdf.as_ref(),
+                    pdf,
                     self.outside_library(),
                     {
                         let cancel = cancel.clone();
@@ -700,7 +707,7 @@ impl Engine {
                 )
                 .map_err(sources::zotero_error),
             _ if attachment.link_only => Ok((TextState::NoFile, None)),
-            Owner::File(library) => match self.pdf.as_ref().filter(|_| attachment.is_pdf()) {
+            Owner::File(library) => match pdf.filter(|_| attachment.is_pdf()) {
                 Some(reader) => file_text(reader, library, parent, attachment, self.outside_library(), cancel),
                 None => match ReadableKind::of(&attachment.media_type) {
                     Some(kind) => self
@@ -714,7 +721,7 @@ impl Engine {
         if let TextState::Text(text) = &mut text {
             restrict_printed_pages(parent, text);
         }
-        Ok((text, stamp))
+        Ok((text, pdf))
     }
 
     /// The text of the attachment an id names, refused when there is none.
@@ -771,19 +778,25 @@ impl Engine {
         let library = &parent.object.id().library;
         let revision = library_revision(&state, library)?;
         cancel.check()?;
-        let (text, stamp) = self.text(&owner, &parent, &listed, cancel)?;
+        let (text, pdf) = self.text(
+            &owner,
+            &parent,
+            &listed,
+            Some(PdfRead::Attachment(self.pdf.as_ref())),
+            cancel,
+        )?;
         // The library changed while this read ran: the id is stale.
         if revision != library_revision(&*self.state()?, library)? {
             return Err(error(ErrorCode::NotFound));
         }
-        let current = attachment_id(&parent, &listed, &revision, Some(&text), stamp) == attachment;
+        let current = attachment_id(&parent, &listed, &revision, Some(&text), pdf.as_ref()) == attachment;
         Ok(FoundAttachment {
             state,
             parent,
             owner,
             listed,
             text,
-            stamp,
+            pdf,
             current,
         })
     }
@@ -853,7 +866,7 @@ pub(super) struct FoundAttachment {
     owner: Owner,
     listed: SourceAttachment,
     text: TextState,
-    stamp: Option<PdfStamp>,
+    pdf: Option<PdfRevision>,
     current: bool,
 }
 
@@ -945,24 +958,30 @@ fn label_in_reference_pages(label: &str, pages: &Value) -> bool {
 /// The text of a library file's PDF attachment, found from the file's folder
 /// while the file still holds the reference as the library read it.
 fn file_text(
-    reader: &PdfReader,
+    reader: PdfRead<'_>,
     library: &std::path::Path,
     parent: &SnapshotObject,
     attachment: &SourceAttachment,
     outside_library: bool,
     cancel: &Cancellation,
-) -> Result<(TextState, Option<PdfStamp>), EngineError> {
+) -> Result<(TextState, Option<PdfRevision>), EngineError> {
     let file = file_attachment(library, parent, attachment, outside_library, cancel)?;
     cancel.check()?;
     let cancelled = cancel.clone();
-    let text = match file {
+    let (text, pdf) = match file {
         Some(file) => {
             ibis_sources::reading::text_of(None, Some((reader, &file)), Arc::new(move || cancelled.is_cancelled()))
         }
         None => (TextState::Refused(Refusal::Missing), None),
     };
     cancel.check()?;
-    Ok(text)
+    // A bibliography has no index of its own to consult without a reader.
+    let text = if text == TextState::NotIndexed {
+        TextState::NotYet
+    } else {
+        text
+    };
+    Ok((text, pdf))
 }
 
 /// A kind of file other than a PDF whose words Ibis reads in a file library.
@@ -1120,7 +1139,7 @@ fn attachment_id(
     attachment: &SourceAttachment,
     revision: &Fingerprint,
     text: Option<&TextState>,
-    stamp: Option<PdfStamp>,
+    pdf: Option<&PdfRevision>,
 ) -> String {
     let reference = parent.object.id().opaque_reference();
     let slot = attachment_slot(parent, attachment, revision);
@@ -1134,8 +1153,8 @@ fn attachment_id(
     };
     // Scans can have identical refusals and Zotero can supply text alone.
     // Bind the id to the PDF whenever we observed one.
-    let check = match stamp {
-        Some(stamp) => Fingerprint::of_bytes(format!("{}:{}", check.as_str(), stamp.fingerprint().as_str()).as_bytes()),
+    let check = match pdf {
+        Some(pdf) => Fingerprint::of_bytes(format!("{}:{}", check.as_str(), pdf.fingerprint().as_str()).as_bytes()),
         None => check,
     };
     format!(

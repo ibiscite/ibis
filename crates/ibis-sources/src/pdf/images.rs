@@ -6,8 +6,7 @@
     reason = "This module owns the page image cache. Original PDFs use the reader's bounded source reads."
 )]
 
-use super::{Ask, PdfInput, PdfReader, PdfStamp, Refusal, whole};
-use ibis_core::contract::Fingerprint;
+use super::{Ask, PdfInput, PdfReader, PdfRevision, Refusal};
 use ibis_os::atomic_file::AtomicFile;
 use std::fs;
 use std::io::{Cursor, Read};
@@ -46,12 +45,11 @@ impl PdfReader {
     pub fn page_image(
         &self,
         path: &Path,
-        expected: PdfStamp,
+        expected: &PdfRevision,
         page: u32,
         width: u32,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Result<Option<PageImage>, Refusal> {
-        use crate::zotero_local::closed::with_local_file;
         if self.ocr.is_none() {
             return Err(Refusal::Unavailable);
         }
@@ -59,20 +57,14 @@ impl PdfReader {
             return Err(Refusal::Damaged);
         }
         let width = width.clamp(*PAGE_IMAGE_WIDTHS.start(), *PAGE_IMAGE_WIDTHS.end());
-        let started = Instant::now();
-        let deadline = self.deadline;
-        let stop = cancelled.clone();
-        let (stamp, bytes) = with_local_file(path, cancelled.clone(), self.deadline, move |mut file| {
-            whole(&mut file, &|| stop() || started.elapsed() >= deadline)
-        })?
-        .ok_or(Refusal::Missing)??;
-        if stamp != expected {
+        let Some(bytes) = expected.verified_bytes(path, super::MAX_FILE_BYTES, cancelled.clone(), self.deadline)?
+        else {
             return Ok(None);
-        }
-        let kept = self.images.as_ref().map(|root| {
-            let content = Fingerprint::of_bytes(&bytes);
-            root.join(format!("{}-{page}-{width}.png", content.as_str()))
-        });
+        };
+        let kept = self
+            .images
+            .as_ref()
+            .map(|root| root.join(format!("{}-{page}-{width}.png", expected.content.as_str())));
         if let Some(image) = kept.as_deref().and_then(|kept| cached(kept, width, &*cancelled)) {
             return Ok(Some(image));
         }
@@ -200,9 +192,19 @@ mod tests {
             .with_index(scratch.join("index"), Some(helper.clone()))
             .with_page_images(images.clone());
 
-        let stamp = crate::pdf::LocalPdf::open(&pdf, Arc::new(|| false)).unwrap().stamp();
+        // Zotero has complete text. The label extractor cannot start, but
+        // the validated local file can still be drawn by the page helper.
+        use crate::reading::{DocumentText, PdfRead, TextState, text_of};
+        let indexed = DocumentText::from_zotero("One\x0cTwo\x0cThree".into(), Some(3), Some(3));
+        let (text, revision) = text_of(
+            Some(indexed.clone()),
+            Some((PdfRead::Attachment(Some(&reader)), &pdf)),
+            Arc::new(|| false),
+        );
+        assert_eq!(text, TextState::Text(indexed));
+        let revision = revision.unwrap();
         let drawn = reader
-            .page_image(&pdf, stamp, 3, 9000, Arc::new(|| false))
+            .page_image(&pdf, &revision, 3, 9000, Arc::new(|| false))
             .unwrap()
             .unwrap();
         assert_eq!((drawn.width, drawn.height, &drawn.png), (1600, 2070, &image));
@@ -210,24 +212,40 @@ mod tests {
         // A second ask is answered from the cache, without the helper.
         fs::remove_file(&helper).unwrap();
         assert_eq!(
-            reader.page_image(&pdf, stamp, 3, 1600, Arc::new(|| false)),
+            reader.page_image(&pdf, &revision, 3, 1600, Arc::new(|| false)),
             Ok(Some(drawn))
         );
         assert_eq!(
-            reader.page_image(&pdf, stamp, 4, 1600, Arc::new(|| false)),
+            reader.page_image(&pdf, &revision, 4, 1600, Arc::new(|| false)),
             Err(Refusal::Unavailable)
+        );
+        // The same stamp cannot authorize new bytes, even when the helper
+        // is gone. The mismatch is caught before consulting the cache.
+        let modified = fs::metadata(&pdf).unwrap().modified().unwrap();
+        fs::write(&pdf, b"%PDF-1.7\nreplaced\n").unwrap();
+        fs::File::open(&pdf).unwrap().set_modified(modified).unwrap();
+        assert_eq!(
+            PdfRevision::read(&pdf, Arc::new(|| false)).unwrap().stamp(),
+            revision.stamp()
+        );
+        assert_eq!(
+            reader.page_image(&pdf, &revision, 3, 1600, Arc::new(|| false)),
+            Ok(None)
         );
         // Even identical bytes (a cache hit) cannot stand in for the selected file.
         fs::rename(&pdf, scratch.join("original.pdf")).unwrap();
         fs::write(&pdf, b"%PDF-1.7\ninvented\n").unwrap();
-        assert_eq!(reader.page_image(&pdf, stamp, 3, 1600, Arc::new(|| false)), Ok(None));
+        assert_eq!(
+            reader.page_image(&pdf, &revision, 3, 1600, Arc::new(|| false)),
+            Ok(None)
+        );
         let small = png(800, 1).unwrap();
         assert_eq!(checked(small.clone(), 1600, &|| false), Err(Refusal::Damaged));
         assert_eq!(checked(b"not a png".to_vec(), 800, &|| false), Err(Refusal::Damaged));
         assert_eq!(checked(small[..33].to_vec(), 800, &|| false), Err(Refusal::Damaged));
         assert_eq!(checked(small, 800, &|| true), Err(Refusal::TimedOut));
         assert_eq!(
-            PdfReader::new(scratch.join("unused")).page_image(&pdf, stamp, 1, 800, Arc::new(|| false)),
+            PdfReader::new(scratch.join("unused")).page_image(&pdf, &revision, 1, 800, Arc::new(|| false)),
             Err(Refusal::Unavailable)
         );
     }
