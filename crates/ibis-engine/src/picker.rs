@@ -429,7 +429,24 @@ pub(crate) struct PickerSearchResult {
     pub hidden: Option<filters::Hidden>,
 }
 
-#[derive(Default)]
+impl PickerSearchResult {
+    fn same_screen(&self, next: &Self) -> bool {
+        self.same_rows(&next.sections, &next.evidence)
+            && self.count_label == next.count_label
+            && self.segments == next.segments
+            && self.status == next.status
+            && self.empty_search == next.empty_search
+            && self.hint == next.hint
+            && self.hidden == next.hidden
+            && self.near == next.near
+    }
+
+    fn same_rows(&self, sections: &[PickerSection], evidence: &Evidence) -> bool {
+        self.sections == sections && self.evidence.pages == evidence.pages && self.evidence.quoted == evidence.quoted
+    }
+}
+
+#[derive(Clone, Default)]
 struct Evidence {
     /// The page a row's highlight gives, for rows found only by one.
     pages: HashMap<ItemRef, Locator>,
@@ -609,7 +626,7 @@ fn problem_status(
 }
 
 /// One reference as typed: the search, and the prefix and locator read around it.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(crate) struct PickerSegment {
     pub complete: bool,
     /// The highlight on the chosen row of a finished segment, separate from typed details.
@@ -1559,7 +1576,8 @@ pub(crate) fn search(
                 .is_none_or(|list| list.alone && result.hits.is_empty())
             && result.hits.iter().all(|hit| hit.partial || hit.typo);
         if near && result.hits.first().is_none_or(|hit| hit.partial) {
-            sample = near::request(&words, &result);
+            let picked = chosen.last().and_then(|typed| typed.picked.as_ref());
+            sample = near::request(&words, &result, picked);
         }
         {
             let rows = result.hits.iter().filter_map(|hit| draw(&result, hit)).collect();

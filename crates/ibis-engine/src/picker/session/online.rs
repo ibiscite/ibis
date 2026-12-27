@@ -189,8 +189,12 @@ impl Online {
         written.or(lookup.snapshot.as_ref())
     }
 
-    pub(super) fn saved(&self) -> bool {
-        self.lookup.as_ref().is_some_and(|lookup| lookup.saved)
+    fn saved(&self) -> bool {
+        self.saved_item().is_some()
+    }
+
+    pub(super) fn saved_item(&self) -> Option<&ItemRef> {
+        self.lookup.as_ref().filter(|lookup| lookup.saved)?.item.as_ref()
     }
 
     /// Whether this is the reviewed addition, and it has a key once it is saved.

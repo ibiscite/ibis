@@ -179,18 +179,17 @@ impl Engine {
         state.index.passage(search, item, &content, &|| false)
     }
 
-    /// What is not read yet of the words inside PDFs: nothing, or whether at least
-    /// the marked ones are there. Reading starts here at the latest, and `wake` is
-    /// called whenever more is there.
-    pub(crate) fn words_unread(&self, wake: Option<Wake>) -> Option<bool> {
+    /// Until reading finishes, whether the marks are ready and how many PDFs remain.
+    pub(crate) fn words_unread(&self, wake: Option<Wake>) -> Option<(bool, usize)> {
         let state = self.state().ok()?;
-        self.search_content(&state, SearchScope::default(), TextAccess::Local);
+        let (content, unread) = self.search_content(&state, SearchScope::default(), TextAccess::Local);
         let mut cache = self.shared.search_content.recover_lock();
         let indexing = cache.as_mut().filter(|indexing| {
             !indexing.whole && indexing.revision.publication.ptr_eq(&Arc::downgrade(&state.accepted))
         })?;
         indexing.wake = wake.or(indexing.wake.take());
-        Some(indexing.ready.is_some())
+        let left = unread.iter().find(|pdfs| pdfs.reason == UnreadReason::StillReading);
+        Some((content.is_some(), left.map_or(0, |pdfs| pdfs.count)))
     }
 
     pub(super) fn search_content(
