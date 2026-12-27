@@ -1561,7 +1561,8 @@ fn matching_content(
         }
         let mut attachments = Vec::new();
         let mut remember = |at| {
-            if matches!(access, TextAccess::Agent(_)) && field == MatchField::Attachment {
+            if field == MatchField::Attachment && (options.excluded.is_some() || matches!(access, TextAccess::Agent(_)))
+            {
                 let key = document.source(at);
                 if !attachments.contains(key) {
                     attachments.push(key.clone());

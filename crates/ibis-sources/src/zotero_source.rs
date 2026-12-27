@@ -1368,8 +1368,8 @@ impl ZoteroReading {
                     let data = self.data.as_deref().ok_or(Refusal::Unavailable)?;
                     if usage != SearchUse::Contributor {
                         let same = Some(cache_stamp(data, &id.key, cancelled.clone())?) == file.stamp;
-                        if same || usage == SearchUse::Exclusion {
-                            return Ok(same);
+                        if same {
+                            return Ok(true);
                         }
                     }
                     closed::read_text_cache(data, &id.key, cancelled.clone())?
@@ -1377,7 +1377,13 @@ impl ZoteroReading {
                 }
                 None => return Err(Refusal::Unavailable),
             };
-            Ok(current.as_ref() == Some(&file.revision))
+            // The attachment is still listed but its cached words no
+            // longer describe it. Report that gap until the next read.
+            if current.as_ref() == Some(&file.revision) {
+                Ok(true)
+            } else {
+                Err(Refusal::Unavailable)
+            }
         }
     }
 

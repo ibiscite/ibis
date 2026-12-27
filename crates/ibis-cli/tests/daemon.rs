@@ -278,6 +278,22 @@ fn daemon_search_reads_a_fresh_pdf() {
     let connection = home.connect(Path::new(IBIS));
     let answer = search(search_cli(&home, &library));
     assert_eq!(answer["hits"].as_array().unwrap().len(), 1, "{answer}");
+    // The publication is still warm when the next CLI command reaches
+    // the daemon. The old passage must not survive a file replacement.
+    let birds = home.0.path().join("birds.pdf");
+    let original = birds.metadata().unwrap();
+    let replacement = ibis_sources::pdf::invented::invented_pdf(&["A winter glacier."], None);
+    assert_eq!(original.len(), replacement.len() as u64);
+    std::fs::write(&birds, replacement).unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&birds)
+        .unwrap()
+        .set_modified(original.modified().unwrap())
+        .unwrap();
+    let changed = search(search_cli(&home, &library));
+    assert!(changed["hits"].as_array().unwrap().is_empty(), "{changed}");
+    assert!(!changed.to_string().contains("cobalt"), "{changed}");
     assert_eq!(home.connect(Path::new(IBIS)).status().pid, connection.status().pid);
     assert_eq!(home.connect(Path::new(IBIS)).status().library_loads, 1);
 }

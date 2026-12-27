@@ -348,6 +348,8 @@ pub(super) struct Indexing {
     ready: Option<Arc<SearchContent>>,
     /// Nothing more is to be read.
     whole: bool,
+    /// A command can wait for a due check even when no PDF was missing.
+    refreshing: bool,
     check_at: Option<Instant>,
     pdfs: Coverage,
     retry: BTreeSet<ItemRef>,
@@ -604,7 +606,7 @@ impl Engine {
                     deadline: Some(deadline),
                     metadata_only,
                     rejected: allowed.map(|_| (generation, &rejected)),
-                    excluded: allowed.map(|_| &excluded),
+                    excluded: Some(&excluded),
                     ..Default::default()
                 },
             )?;
@@ -698,7 +700,12 @@ impl Engine {
                     let mut admitted = index.revision.admitted.recover_lock();
                     for id in rejected {
                         match admitted.get_mut(&id) {
-                            Some(Admitted::File(file)) => file.stamp = None,
+                            Some(Admitted::File(file)) => {
+                                file.stamp = None;
+                                if index.pdfs.get(&id).is_some_and(|(_, reason)| reason.is_some()) {
+                                    index.check_at = Some(Instant::now());
+                                }
+                            }
                             Some(Admitted::Zotero(_, _)) => {
                                 admitted.remove(&id);
                                 index.retry.insert(id);
@@ -714,12 +721,94 @@ impl Engine {
                     answer.hits.truncate(request.limit);
                 }
                 ensure_budget(&answer)?;
+            } else if !metadata_only && !self.local_files_current(&answer, request, cancel, deadline) {
+                // Only metadata can be handed back while a replacement is read.
+                return Ok(None);
             } else if !metadata_only && stale(&state, false) {
                 let _ = self.read_zotero(false, None, None, cancel);
                 return Ok(None);
             }
             return Ok(Some(answer));
         }
+    }
+
+    // The picker can replace a row on the next publication. A CLI reply
+    // leaves the daemon once, including any sentence and page it names.
+    fn local_files_current(
+        &self,
+        answer: &SearchResult,
+        request: &SearchRequest,
+        cancel: &Cancellation,
+        deadline: Instant,
+    ) -> bool {
+        if answer.text_generation == 0 {
+            return true;
+        }
+        let slot = &self.shared.search_content;
+        let same = |index: &Indexing| {
+            index
+                .ready
+                .as_ref()
+                .is_some_and(|ready| ready.generation == answer.text_generation)
+                && index.revision.settings_current()
+        };
+        let revision = slot
+            .recover_lock()
+            .as_ref()
+            .filter(|index| same(index))
+            .map(|index| index.revision.clone());
+        let Some(revision) = revision else { return false };
+        let contributors: BTreeSet<&str> = answer
+            .hits
+            .iter()
+            .flat_map(|hit| hit.attachments.iter().map(AsRef::as_ref))
+            .chain(
+                answer
+                    .closest_passages
+                    .iter()
+                    .filter_map(|passage| Some(passage.attachment.as_ref()?.key.as_str())),
+            )
+            .collect();
+        let files: Vec<_> = revision
+            .admitted
+            .recover_lock()
+            .iter()
+            .filter_map(|(id, source)| {
+                let Admitted::File(file) = source else { return None };
+                if file.read.is_none() || request.libraries.as_ref().is_some_and(|ids| !ids.contains(&id.library)) {
+                    return None;
+                }
+                Some((id.clone(), file.clone()))
+            })
+            .collect();
+        let cancel = cancel.clone();
+        let stop = Arc::new(move || cancel.is_cancelled() || Instant::now() >= deadline);
+        for (id, file) in files {
+            if stop() {
+                return false;
+            }
+            let Some(read) = &file.read else { continue };
+            let path = file.library.1.attachment_resolver(revision.outside)(&file.original, &*stop);
+            if path.as_ref().ok().and_then(|p| p.as_ref()) == Some(&read.path)
+                && if !contributors.is_empty() && contributors.contains(read.key(&id, false).as_str()) {
+                    ibis_sources::pdf::PdfReader::attachment_snapshot(&read.path, stop.clone())
+                        .is_ok_and(|(_, bytes)| Fingerprint::of_bytes(&bytes) == read.digest)
+                } else {
+                    ibis_sources::pdf::LocalPdf::open_any(&read.path, stop.clone())
+                        .is_ok_and(|pdf| Some(pdf.stamp()) == file.stamp)
+                }
+            {
+                continue;
+            }
+            if let Some(index) = slot.recover_lock().as_mut().filter(|index| same(index)) {
+                if let Some(Admitted::File(changed)) = index.revision.admitted.recover_lock().get_mut(&id) {
+                    changed.stamp = None;
+                }
+                index.check_at = Some(Instant::now());
+            }
+            return false;
+        }
+        slot.recover_lock().as_ref().is_some_and(same)
     }
 
     /// Wait for the same background reader as the picker. The deadline and
@@ -736,7 +825,7 @@ impl Engine {
         let deadline = deadline - Duration::from_millis(500);
         let first = self.search_content(state, scope, access);
         cancel.check()?;
-        if !first.1.iter().any(|p| p.reason == UnreadReason::StillReading) {
+        if first.0.is_none() && !first.1.iter().any(|p| p.reason == UnreadReason::StillReading) {
             return Ok(first);
         }
         let (send, ready) = mpsc::sync_channel(1);
@@ -765,7 +854,7 @@ impl Engine {
             let unread = counts(&current.pdfs, scope, access);
             if current.whole
                 || Instant::now() >= deadline
-                || !unread.iter().any(|p| p.reason == UnreadReason::StillReading)
+                || (!current.refreshing && !unread.iter().any(|p| p.reason == UnreadReason::StillReading))
             {
                 return Ok((current.ready.clone(), unread));
             }
@@ -854,7 +943,9 @@ impl Engine {
                         let (stamp, bytes) =
                             ibis_sources::pdf::PdfReader::attachment_snapshot(&read.path, stopped.clone())?;
                         if Fingerprint::of_bytes(&bytes) != read.digest {
-                            return Ok(false);
+                            // A replacement still needs reading. Only a removed
+                            // source can silently disappear from coverage.
+                            return Err(Refusal::Unavailable);
                         }
                         stamp
                     } else {
@@ -888,7 +979,13 @@ impl Engine {
                 return Ok(None);
             }
             let result = if revision.permitted() {
-                ibis_sources::pdf::LocalPdf::open_any(&path, stopped.clone()).map(|pdf| pdf.stamp() == stamp)
+                ibis_sources::pdf::LocalPdf::open_any(&path, stopped.clone()).and_then(|pdf| {
+                    if pdf.stamp() == stamp {
+                        Ok(true)
+                    } else {
+                        Err(Refusal::Unavailable)
+                    }
+                })
             } else {
                 Ok(false)
             };
@@ -972,6 +1069,7 @@ impl Engine {
                 && let Some(ready) = previous.ready.clone()
             {
                 previous.check_at = None;
+                previous.refreshing = true;
                 previous.whole = false;
                 let engine = self.clone();
                 let revision = previous.revision.clone();
@@ -982,6 +1080,7 @@ impl Engine {
                     .is_err()
                 {
                     previous.whole = true;
+                    previous.refreshing = false;
                     previous.check_at = Some(Instant::now() + RECHECK);
                 }
             }
@@ -1051,6 +1150,7 @@ impl Engine {
             cancel: Cancellation::default(),
             ready: None,
             whole,
+            refreshing: false,
             check_at: None,
             pdfs,
             retry: BTreeSet::new(),
@@ -1259,6 +1359,7 @@ impl Engine {
             return;
         };
         index.whole = true;
+        index.refreshing = false;
         index.check_at = Some(Instant::now() + RECHECK);
         if changes.is_empty() || !permitted || stop() {
             drop(cache);
@@ -2023,12 +2124,32 @@ printf '{"read":{"pages":1,"labels":null,"text":["Amber lantern."]}}'
             .unwrap()
             .cancel
             .clone();
-        assert!(granted_search(&engine, "brass lantern").hits.is_empty());
+        let stale = granted_search(&engine, "brass lantern");
+        assert!(stale.hits.is_empty() && !stale.complete);
+        assert_eq!(stale.unread, [one(UnreadReason::CouldNotOpen)]);
         assert!(
             !reader.is_cancelled(),
             "a stale attachment retired the whole publication"
         );
         assert_eq!(granted_search(&engine, "azure glacier").hits.len(), 1);
+    }
+
+    #[test]
+    fn a_closed_zotero_miss_is_incomplete_until_changed_text_is_read() {
+        let home = crate::test_support::scratch().unwrap();
+        let engine = open_closed(home.path(), 0, Some("storage:book.pdf"));
+        assert_eq!(granted_search(&engine, "brass").hits.len(), 1);
+        fs::write(
+            home.path().join("library/storage/FILE0001/.zotero-ft-cache"),
+            "A new azure glacier",
+        )
+        .unwrap();
+        let miss = granted_search(&engine, "azure");
+        assert!(miss.hits.is_empty() && !miss.complete);
+        assert_eq!(miss.unread, [one(UnreadReason::CouldNotOpen)]);
+        let fresh = granted_search(&engine, "azure");
+        assert_eq!(fresh.hits.len(), 1);
+        assert!(fresh.complete && fresh.unread.is_empty());
     }
 
     #[test]

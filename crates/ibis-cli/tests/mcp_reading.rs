@@ -376,13 +376,24 @@ fn agent_search_rechecks_bytes_even_if_the_file_stamp_is_restored() {
         .unwrap()
         .set_modified(modified)
         .unwrap();
-    assert!(
-        engine
-            .search_for_mcp(&request, &granted, &cancel)
-            .unwrap()
-            .hits
-            .is_empty()
-    );
+    let rejected = engine.search_for_mcp(&request, &granted, &cancel).unwrap();
+    assert!(rejected.hits.is_empty());
+    assert!(!rejected.complete && !rejected.unread.is_empty());
+    let query = serde_json::from_value(json!({"query":"glacier"})).unwrap();
+    let fresh = engine.search_for_mcp(&query, &granted, &cancel).unwrap();
+    assert_eq!(fresh.hits.len(), 1);
+    assert!(fresh.complete && fresh.unread.is_empty());
+
+    // A miss also depends on the old index. Don't report it as definitive.
+    std::fs::write(
+        &file,
+        ibis_sources::pdf::invented::invented_pdf(&["Winter telescope on the ridge."], None),
+    )
+    .unwrap();
+    let query = serde_json::from_value(json!({"query":"telescope"})).unwrap();
+    let changed = engine.search_for_mcp(&query, &granted, &cancel).unwrap();
+    assert!(changed.hits.is_empty() && !changed.complete && !changed.unread.is_empty());
+    assert_eq!(engine.search_for_mcp(&query, &granted, &cancel).unwrap().hits.len(), 1);
 }
 
 #[cfg(unix)]

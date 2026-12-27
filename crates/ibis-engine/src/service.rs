@@ -188,7 +188,7 @@ pub struct ZoteroGroup {
 }
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct SearchHit {
-    /// Sources of the attachment terms, for the final agent permission check only.
+    /// Sources of attachment terms, for the final permission and freshness checks.
     #[serde(skip)]
     #[schemars(skip)]
     pub attachments: Vec<Arc<str>>,
@@ -1238,7 +1238,7 @@ impl Engine {
         let complete = (list.is_some() || total <= request.limit)
             && !unread.iter().any(|u| {
                 u.reason == UnreadReason::Inventory
-                    || matches!(turn.access, TextAccess::Agent(_))
+                    || (turn.deadline.is_some() || matches!(turn.access, TextAccess::Agent(_)))
                         && matches!(
                             u.reason,
                             UnreadReason::TimedOut | UnreadReason::CouldNotOpen | UnreadReason::StillReading
