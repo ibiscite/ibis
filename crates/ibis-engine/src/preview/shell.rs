@@ -1862,10 +1862,21 @@ fn before(page: u32, words: &[PreviewRect]) -> PreviewPlace {
     }
 }
 
-pub(super) fn quote_hit(page: u32, text: &PageText, quote: &str) -> Option<PreviewHit> {
+pub(super) fn quote_hit(page: u32, text: &PageText, quote: &str, require_unique: bool) -> Option<PreviewHit> {
     let words = PageWords::new(&text.text);
     let query = PageWords::query(quote);
     let hit = words.matches(&query).next()?;
+    // Ordinary jumps take the first match. Evidence must identify a single passage.
+    // Restart after the first character, since matches() skips overlapping occurrences.
+    if require_unique
+        && (hit.quote != quote
+            || words
+                .matches_starting_in(&query, hit.chars.start + 1..usize::MAX)
+                .next()
+                .is_some())
+    {
+        return None;
+    }
     let rects = text_rects(text, hit.chars.start, hit.chars.end);
     rects.first()?;
     Some(PreviewHit {
@@ -2499,7 +2510,7 @@ mod tests {
         let text = printed("well\u{2}\nknown repre\u{2}sentative\n\nﬁ\u{fffe}sh!");
         let selected = select_pages(1, &select, &[(page, Some(text.clone()))]).unwrap();
         assert_eq!(selected.text, "well-known representative\n\nfish!");
-        assert!(quote_hit(1, &text, &selected.text).is_some());
+        assert!(quote_hit(1, &text, &selected.text, false).is_some());
     }
 
     #[test]
@@ -2877,7 +2888,7 @@ mod tests {
             to: point(a),
             mode: Mode::Text,
         };
-        let hit = quote_hit(9, &text, "αβ").unwrap();
+        let hit = quote_hit(9, &text, "αβ", false).unwrap();
         let selected = select_pages(1, &select, &[(page, Some(text))]).unwrap();
         assert_eq!(selected.text, "αβ");
         assert_eq!(selected.rects[0].rects, [a, b]);
@@ -3036,7 +3047,7 @@ mod tests {
                 .into(),
             runs: vec![],
         };
-        let hit = quote_hit(5, &text, "Ω").unwrap();
+        let hit = quote_hit(5, &text, "Ω", false).unwrap();
         assert_eq!(hit.rects, [rect]);
         // An inch above the word, so the lines before it are in view.
         assert_eq!(hit.place, PreviewPlace { page: 5, y: 63_000 });

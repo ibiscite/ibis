@@ -5,7 +5,35 @@ use crate::preview::{PreviewAttachment, PreviewError, PreviewSource, PreviewTarg
 use ibis_sources::pdf::LocalPdf;
 use std::sync::Mutex;
 
+// A .bib names attachments by position. A Reader window identifies them by file.
+fn preview_id(item: &ItemRef, owner: &Owner, listed: &SourceAttachment, path: Option<&std::path::Path>) -> Fingerprint {
+    if let (Owner::File(_), Some(path)) = (owner, path) {
+        let file = Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes());
+        crate::picker::pdf_places::key(item, file.as_str())
+    } else {
+        crate::picker::pdf_places::key(item, &listed.key)
+    }
+}
+
 impl Engine {
+    /// Resolve the checked id from a quote, never the first PDF under the same key.
+    pub(crate) fn preview_quote_target(
+        &self,
+        attachment: &str,
+        cancel: &Cancellation,
+    ) -> Result<PreviewTarget, PreviewError> {
+        let found = self.attachment_state(attachment, true, cancel)?;
+        if !found.current || !matches!(found.text, TextState::Text(_)) {
+            return Err(PreviewError::Stale);
+        }
+        let path = self.found_file(&found, cancel)?.ok_or(PreviewError::NoPdf)?;
+        let item = found.parent.object.id();
+        Ok(PreviewTarget::Item {
+            item: ItemSelector::Id(item.clone()),
+            attachment: Some(preview_id(item, &found.owner, &found.listed, Some(&path))),
+        })
+    }
+
     pub(crate) fn preview_snapshot(
         &self,
         target: PreviewTarget,
@@ -191,16 +219,8 @@ impl Engine {
             }
             cancel.check()?;
             let location = locate(&listed);
-            // A .bib names its files by position, so an open window's own
-            // names for them stay right only when they come from the file.
-            let id = match (&owner, &location) {
-                (Owner::File(_), Ok(Some(path))) => {
-                    let file = Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes());
-                    crate::picker::pdf_places::key(item, file.as_str())
-                }
-                _ => crate::picker::pdf_places::key(item, &listed.key),
-            };
             let place = location.as_ref().ok().cloned().flatten();
+            let id = preview_id(item, &owner, &listed, place.as_deref());
             let file = match location {
                 Ok(Some(path)) => LocalPdf::open(&path, stopped.clone())
                     .map(|pdf| (path, pdf.stamp()))
