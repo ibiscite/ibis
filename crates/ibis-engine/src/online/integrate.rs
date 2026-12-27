@@ -430,6 +430,9 @@ pub(crate) fn zotero_item(fields: &CitableFields, arxiv: Option<&str>) -> Value 
             extra.push(extra_line(label, &text));
         }
     }
+    if let Some(id) = plain.get("wikidata").and_then(Value::as_str) {
+        extra.push(extra_line("Wikidata", id));
+    }
     if let Some(arxiv) = arxiv {
         // With its version, when the reference names one.
         let number = plain.get("number").and_then(Value::as_str);

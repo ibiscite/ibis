@@ -175,7 +175,7 @@ impl CitableFields {
         if let Some(doi) = &doi {
             fields.insert("DOI".into(), json!(doi.identifier()));
         }
-        let identifiers = ["URL", "DOI", "ISBN", "ISSN", "PMID", "PMCID"]
+        let identifiers = ["URL", "DOI", "ISBN", "ISSN", "PMID", "PMCID", "wikidata"]
             .into_iter()
             .filter_map(|name| {
                 let text = fields.get(name)?.as_str()?;

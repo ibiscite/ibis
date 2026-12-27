@@ -114,6 +114,78 @@ fn wikidata_lookup(id: &str) -> Result<serde_json::Value, ibis_core::contract::E
 }
 
 #[test]
+fn wikidata_lookup_survives_a_bibtex_addition_and_zotero_extra() {
+    let record = wikidata_lookup("Q999900002").unwrap();
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), false);
+    let path = folder.path().join("tides.bib");
+    std::fs::write(&path, "% Invented library\n").unwrap();
+    let add = json!({"destination":{"kind":"bibtex","path":path},"record":record});
+    let saved = super::confirm(&server, &engine, add.clone());
+    assert_eq!(saved["record"]["csl"]["wikidata"], "Q999900001");
+    let existing = super::dispatch(&engine, Method::AddLookup, add);
+    assert_eq!(existing["destination"], "existing");
+    assert_eq!(existing["record"]["csl"]["wikidata"], "Q999900001");
+
+    let (item, read) = super::through_zotero(&record);
+    assert_eq!(item["extra"], "Wikidata: Q999900001");
+    assert_eq!(read["wikidata"], "Q999900001");
+}
+
+#[test]
+fn a_doi_match_does_not_verify_or_discard_a_proposed_wikidata_item() {
+    use crate::write::{AddReference, Unverified, WriteProblem};
+    use ibis_core::contract::system_actions::AiAdditionDecision;
+
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let settings = folder.path().join("settings.json");
+    let engine = server.engine(folder.path(), true);
+    let path = folder.path().join("lanterns.bib");
+    std::fs::write(&path, "% Invented library\n").unwrap();
+    let cancel = Cancellation::default();
+    engine.open_file(&path, &cancel).unwrap();
+    let propose = |id: &str| {
+        let fields = json!({
+            "type":"article-journal", "title":"The invented lantern trial",
+            "DOI":"10.5555/lanterns", "wikidata":id
+        });
+        engine.add_from_ai(
+            &settings,
+            Some("codex"),
+            "Invented app",
+            AddReference::Library {
+                library: None,
+                identifier: None,
+                fields: fields.as_object().unwrap().clone(),
+            },
+            &cancel,
+        )
+    };
+    assert_eq!(propose("Q01").unwrap_err().kind(), WriteProblem::Invalid);
+    let pending = propose("Q999900001").unwrap();
+    assert_eq!(pending.unverified, Some(Unverified::NoMatch));
+    let confirmation = crate::write::review_state(&settings, ibis_core::contract::Language::English, 0)
+        .unwrap()
+        .confirmation
+        .unwrap();
+    assert!(confirmation.explanation.contains("Q999900001"));
+    assert_eq!(
+        propose("Q999900002").unwrap_err().kind(),
+        WriteProblem::AlreadyInLibrary
+    );
+    engine
+        .review_ai_addition(&settings, AiAdditionDecision::Add { id: pending.id }, &cancel)
+        .unwrap();
+    assert!(
+        std::fs::read_to_string(path)
+            .unwrap()
+            .contains("wikidata = {Q999900001}")
+    );
+}
+
+#[test]
 fn wikidata_editions_and_unclassified_books() {
     for id in ["Q90001", "Q90002"] {
         assert_eq!(wikidata_lookup(id).unwrap()["type"], "book");
