@@ -3368,10 +3368,20 @@ fn legal_terms_in_titles_allow_lookup() {
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), true);
     let lookup = |text: &str| engine.dispatch(Method::Lookup, &json!({"identifier":text}), &Cancellation::default());
-    let reference = "Fen, R. (2025). Reading Vale v. Dune. Invented Signals, 3, 1-9. https://doi.org/10.5555/law";
-    assert_eq!(lookup(reference).unwrap().data["record"]["DOI"], "10.5555/law");
-    let statute = "Fen, R. (2025). Reading 12 U.S.C. § 345. Invented Signals, 3, 1-9. https://doi.org/10.5555/statute";
-    assert_eq!(lookup(statute).unwrap().data["record"]["DOI"], "10.5555/statute");
+    for (title, doi) in [
+        ("Reading Vale v. Dune", "10.5555/law"),
+        ("Reading 12 U.S.C. § 345", "10.5555/statute"),
+    ] {
+        let exact = format!("Fen, R. (2025). {title}. https://doi.org/{doi}");
+        assert_eq!(lookup(&exact).unwrap().data["record"]["DOI"], doi);
+
+        // Neither registry record includes the journal, volume or pages.
+        let reference = format!("Fen, R. (2025). {title}. Invented Signals, 3, 1-9. https://doi.org/{doi}");
+        let offered = lookup(&reference).unwrap().data;
+        assert!(offered["record"].is_null());
+        assert_eq!(offered["choices"].as_array().unwrap().len(), 1);
+        assert_eq!(offered["choices"][0]["record"]["DOI"], doi);
+    }
 
     for title in ["Open lanterns under § 230", "Invented open lanterns v. mirrors"] {
         lookup(title).unwrap();
@@ -3745,6 +3755,7 @@ fn chosen_reference_must_match_the_final_record() {
         "Fen, T. (2025). Invented beacon study. doi:10.5555/beacon",
         "Fen, R. (2025). Invented beacon study. Other Journal, 3. doi:10.5555/beacon",
         "Fen, R. (2025). Invented beacon study. Invented Signals, 3, 10-12. doi:10.5555/beacon",
+        "Fen, R. (2025). Invented beacon study. Invented Signals, 3(2), 10-12. doi:10.5555/beacon",
         "Fen, R. (2023). Invented beacon study. doi:10.5555/beacon",
         "Moss, T. (2025). Invented beacon study.",
     ] {
@@ -3965,6 +3976,26 @@ fn chosen_offline_mid_request_stops_even_a_registry_redirect() {
 }
 
 #[test]
+fn switching_off_during_a_link_check_stops_the_redirect() {
+    crate::resting::wake();
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let mut engine = server.engine(folder.path(), true);
+    let mut fixture = server.connector();
+    fixture.switch_off = Some(folder.path().join("settings.json"));
+    engine.online_test_http = Some(Arc::new(Http::fixture(server.url.clone(), fixture)));
+    let result = dispatch(
+        &engine,
+        Method::DeadLinkCheck,
+        json!({"target":{"scope":"one","value":server.url("redirect")}}),
+    );
+    assert_eq!(result["checks"][0]["status"], "could-not-check");
+    let sent = server.requests.lock().unwrap();
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].line.starts_with("HEAD /redirect "));
+}
+
+#[test]
 fn review_online_close_references_still_offer_the_paper() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
@@ -4004,6 +4035,11 @@ fn review_online_close_references_still_offer_the_paper() {
             true,
         ),
         ("Fen, R. (2024). Invented beacon study.", "10.5555/beacon", true),
+        (
+            "Fen, R. (2025). Invented beacon study. Invented Signals, 3(2), 1-9. doi:10.5555/beacon",
+            "10.5555/beacon",
+            true,
+        ),
     ] {
         let found = engine.dispatch(Method::Lookup, &json!({"identifier": text}), &Cancellation::default());
         if !found.is_ok_and(|answer| {

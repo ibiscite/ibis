@@ -749,7 +749,7 @@ fn link_checks(http: &Http, inputs: &[String], cancel: &Cancellation) -> Result<
         std::thread::scope(|scope| {
             let workers = group
                 .iter()
-                .map(|input| scope.spawn(move || check_link(http, input, cancel)))
+                .map(|input| scope.spawn(crate::catalogue::carried(move || check_link(http, input, cancel))))
                 .collect::<Vec<_>>();
             for worker in workers {
                 checks.push(worker.join().map_err(|_| EngineError::new(ErrorCode::Internal))?);

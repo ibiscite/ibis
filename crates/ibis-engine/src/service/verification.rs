@@ -1341,21 +1341,34 @@ pub(crate) fn sent_for_reference(text: &str) -> Option<(String, Vec<Identifier>)
     Some((query, ids))
 }
 
-/// Details the parser could read beyond the first author, title, journal and year.
-fn matches_details(record: &Value, fields: &serde_json::Map<String, Value>) -> bool {
-    for field in ["volume", "issue", "page"] {
-        if let Some(value) = fields.get(field).and_then(Value::as_str) {
-            let returned = &record[field];
-            if returned
-                .as_str()
-                .map_or_else(|| returned.to_string(), |s| s.replace('–', "-"))
-                != value
-            {
-                return false;
-            }
+/// A registry may omit publication details. Keep checking after a gap, since
+/// a later field can still rule out the work.
+fn publication_complete(
+    item: &Evidence<'_>,
+    found: &Metadata<'_>,
+    record: &Value,
+    fields: Option<&serde_json::Map<String, Value>>,
+) -> Result<bool, EngineError> {
+    let mut complete = true;
+    if let Some(journal) = &item.journal {
+        match &found.journal {
+            Some(other) if other != journal => return Err(online::not_found()),
+            None => complete = false,
+            _ => {}
         }
     }
-    true
+    for field in ["volume", "issue", "page"] {
+        let Some(value) = fields.and_then(|fields| fields.get(field)).and_then(Value::as_str) else {
+            continue;
+        };
+        match &record[field] {
+            Value::Null => complete = false,
+            Value::String(s) if s.replace('–', "-") == value => {}
+            Value::Number(n) if n.to_string() == value => {}
+            _ => return Err(online::not_found()),
+        }
+    }
+    Ok(complete)
 }
 
 fn matches_coauthors(record: &Value, authors: &[Value]) -> bool {
@@ -1389,20 +1402,16 @@ pub(crate) fn pasted_reference(
         if !found.matches_author(&item)
             || !(exact_title || found.differs_by_subtitle(&item))
             || !item.year.zip(found.year).is_some_and(|(a, b)| a.abs_diff(b) <= 1)
-            || item
-                .journal
-                .as_ref()
-                .is_some_and(|journal| Some(journal) != found.journal.as_ref())
             || !item.coauthors.iter().all(|name| found.coauthors.contains(name))
             || item
                 .given
                 .is_some_and(|name| !given.is_empty() && !online::initials_of(&normalize(name), &normalize(given)))
             || authors.as_ref().is_some_and(|names| !matches_coauthors(&record, names))
-            || details.as_ref().is_some_and(|fields| !matches_details(&record, fields))
         {
             return Err(not_found());
         }
-        if exact_title && item.year == found.year && (item.given.is_none() || !given.is_empty()) {
+        let complete = publication_complete(&item, &found, &record, details.as_ref())?;
+        if complete && exact_title && item.year == found.year && (item.given.is_none() || !given.is_empty()) {
             Ok(Found::Named(record, None))
         } else {
             Ok(Found::Offered(vec![online::find::Work {
