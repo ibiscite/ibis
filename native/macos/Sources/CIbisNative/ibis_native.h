@@ -89,7 +89,9 @@ bool ibis_native_copy_current(uint32_t receipt);
 IbisDelivery ibis_native_paste_decision(int32_t expected_pid, bool enabled);
 bool ibis_native_secure_input_enabled(void);
 // Main thread, passive. Both Accessibility and PostEvent must be granted.
+// Unscoped status for updates and the menu. Neither check authorizes delivery.
 bool ibis_native_paste_granted(void);
+bool ibis_native_full_paste_granted(void);
 void ibis_native_request_paste_access(void);
 
 // Worker thread, after the panel has been hidden. Consumes the write receipt.

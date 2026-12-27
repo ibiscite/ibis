@@ -98,7 +98,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             self?.homeWindow?.store.open(file, checkOnline: true)
         }
         panel.checkClipboardCitations = { [weak self] in self?.checkClipboardCitations() }
-        store.needsPasteAccess = { PermissionHelper.shared.showAtPaste() }
+        store.needsPasteAccess = { PermissionHelper.shared.requestOnce() }
         store.didDeliver = { [weak self] in
             guard let self else { return }
             if store.smallSurprises { statusMenu.dip() }
@@ -229,13 +229,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             engine: engine, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
             updates: updates.status ?? ReviewState.requested?.updateStatus,
             useSource: { [weak self] window, source in self?.useLibrarySource(source, in: window) },
-            openSettings: { [weak self] page in
-                self?.activateAppWindow()
-                self?.settings.show(page)
-            },
             tryPractice: { [weak self] in
-                guard let self, !updates.restarting, !panel.pickerIsOpen else { return }
-                panel.summonPractice()
+                guard let self, let welcomeWindow, !updates.restarting, !panel.pickerIsOpen else { return }
+                panel.summonPractice(welcomeWindow.setup)
             },
             applied: { [weak self] saved in
                 guard let self else { return }
@@ -246,13 +242,22 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 settingsWindow?.didSave(saved)
             }
         )
+        window.dismissPractice = { [weak self] in
+            guard let self, store.practiceDestination != nil else { return }
+            panel.dismiss()
+        }
+        store.practiceChooseLibrary = { [weak self, weak window] in
+            self?.panel.dismiss()
+            guard let window, window.window?.isVisible == true, window.setup.practising else { return }
+            window.setup.send(.skip)
+            window.window?.makeKey()
+        }
         store.practiceProgress = { [weak window] progress in window?.practiceProgress(progress) }
-        store.practiceCompleted = { [weak self, weak window] citation in
-            guard let self, window?.practiceLanded(citation) == true else { return }
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(450))
-                self?.panel.dismiss()
-            }
+        store.practiceCompleted = { [weak self, weak window] citation, items in
+            // Queue the citation before returning focus can cancel practice.
+            if let window, window.window?.isVisible == true { window.completePractice(citation, items) }
+            self?.panel.dismiss(forDelivery: true)
+            if let host = window?.window, host.isVisible { host.makeKey() }
         }
         welcomeWindow = window
         return window
@@ -286,7 +291,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     private lazy var statusMenu = StatusItemMenu(snapshot: { [unowned self] in
         .init(shortcut: shortcuts.active, shortcutIssue: shortcuts.registrationIssue, secureInput: PermissionHelper.shared.secureInputEnabled,
               library: menuState.library, paste: menuState.paste,
-              pasteGranted: PermissionHelper.shared.isGranted, aiPaused: menuState.aiPaused,
+              pasteGranted: ibis_native_paste_granted(), aiPaused: menuState.aiPaused,
               aiConnected: connectedAssistant, monochrome: menuState.monochrome, lastAiRequest: lastAiRequest,
               pdfIndexStatus: pdfIndexStatus, recent: menuState.recent, newerSettings: menuState.newerSettings)
     }, updateEntry: { [weak self] in
@@ -1005,7 +1010,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                     menuState.appliedSettings(saved)
                     settingsWindow?.didSave(saved)
                     statusMenu.update()
-                    if !paused { PermissionHelper.shared.show(ifEnabled: true) }
+                    // Resuming paste keeps an existing choice of selected apps.
+                    if !paused && !ibis_native_paste_granted() { PermissionHelper.shared.show() }
                 } catch { NoticeHUD.shared.show(pickerError(error)) }
             }
         case let .pauseAi(paused):
@@ -1069,9 +1075,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     @objc private func toggle() {
         guard !updates.restarting else { return }
         toggleCount += 1
-        // On Welcome's practice step the shortcut opens the isolated sample picker.
+        // While Welcome asks for a citation, the shortcut opens the isolated sample picker.
         if let welcomeWindow, welcomeWindow.answersShortcut {
-            panel.summonPractice()
+            panel.summonPractice(welcomeWindow.setup)
             return
         }
         // In the Demo, the shortcut opens the demo's own picker over its document.

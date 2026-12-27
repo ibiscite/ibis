@@ -37,12 +37,13 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     // The engine's Choose Library choices, the same on every system, after a discovery read.
     private SettingsLibrarySources? sources;
     private readonly List<MenuFlyoutItem> sourceItems = [];
-    private (Panel Panel, int FoundLimit)? libraryCards;
-    private string? shownLibraries;
+    private (Panel Panel, Onboarding Words)? libraryCards;
+    private (SettingsLibrary? Chosen, string Sources, int Limit)? shownLibraries;
+    private FoundLibrary[]? welcomeFound;
+    private readonly MenuFlyout moreSources = new();
     private StackPanel? foundPanel;
     private ContentControl? managerLine;
     private readonly List<(string File, SettingsCard Card, Button Use)> foundRows = [];
-    private Action? showRecommended;
     private bool editable;
     private bool connected;
     private bool applying;
@@ -72,15 +73,16 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     /// <summary>A Settings dialog is pending, so Escape answers it rather than closing the window.</summary>
     internal bool DialogOpen { get; private set; }
-    internal bool LibraryMenuOpen => libraryChoices.IsOpen;
+    internal bool LibraryMenuOpen => libraryChoices.IsOpen || moreSources.IsOpen;
     /// <summary>A shortcut recorder is listening, so Escape cancels it rather than closing the window.</summary>
     internal bool Recording => recordingOpening || recording is not null;
     internal bool IsClosed => closed;
     internal string? LiveShortcut => opening.Label();
     internal SettingsResult? Saved => saved;
+    internal bool CanContinue => editable && !choosing && !openingPending && pendingPreferences == 0;
     internal const string TypeSample = "Aa";
     internal Action? OnSaved { get; set; }
-    internal Action<bool>? WritingSaved { get; set; }
+    internal Action<bool>? WelcomeSaved { get; set; }
     internal Action<SettingsDetailTarget>? ShowDetail { get; set; }
     internal Action? CopyDiagnostics { get; set; }
     /// <summary>Opens the zotero.org page, where the key and libraries are chosen.</summary>
@@ -576,6 +578,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         if (closed)
             return;
         openingPending = false;
+        OnSaved?.Invoke();
         openingProblem = problem;
         UpdateOpening();
         if (problem is not null && openingRows.FirstOrDefault(row => row.Card.XamlRoot is not null) is { Card: var card } &&
@@ -677,35 +680,64 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         return chooseLibrary;
     }
 
-    /// <summary>Welcome's ways to a library, as cards: the ones found on this computer, then what the engine offers.</summary>
-    internal void AddLibraryCards(Panel parent, int foundLimit) => libraryCards = (parent, foundLimit);
+    internal void AddLibraryCards(Panel parent, Onboarding words) => libraryCards = (parent, words);
 
     private void ShowLibraryCards()
     {
-        if (libraryCards is not var (panel, foundLimit))
+        if (libraryCards is not var (panel, words) || saved is null)
             return;
-        string? chosen = saved?.Libraries.FirstOrDefault()?.File;
-        var found = (saved?.FoundLibraries ?? [])
-            .Where(library => !string.Equals(library.File, chosen, StringComparison.OrdinalIgnoreCase)).Take(foundLimit).ToArray();
-        var offered = saved?.LibrarySources?.Sources ?? [];
-        // The same cards stay, so focus does too.
-        string shown = string.Join('\n', found.Select(library => library.File).Concat(offered.Select(source => source.Label + source.Line)));
-        if (shown != shownLibraries)
+        // Discovery omits the chosen file. Keep the original order while this window is open.
+        if (saved.LibrarySources is not null)
+            welcomeFound ??= saved.FoundLibraries ?? [];
+        var found = welcomeFound ?? [];
+        var offered = saved.LibrarySources?.Sources ?? [];
+        var chosen = saved.Libraries.FirstOrDefault();
+        bool Matches(FoundLibrary file) => string.Equals(file.File, chosen?.File, StringComparison.OrdinalIgnoreCase);
+        int limit = Math.Max(0, checked((int)words.FoundLimit) - offered.Count(source => source.First));
+        bool unmatched = chosen is not null && (chosen.File is null
+            ? !offered.Any(source => source.Id == SettingsLibrarySourceId.Zotero)
+            : !found.Take(limit).Any(Matches));
+        if (unmatched)
+            limit = Math.Max(0, limit - 1);
+        var shown = (chosen, string.Join('\n', offered.Select(source => source.Label + source.Line)), limit);
+        if (shownLibraries != shown)
         {
+            var focused = window.Content.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) as PressCard : null;
+            bool restore = focused is not null && panel.Children.Contains(focused);
             shownLibraries = shown;
             panel.Children.Clear();
-            // A Zotero found here goes before the files found here.
-            foreach (var source in offered.Where(source => source.First))
+            moreSources.Items.Clear();
+            if (offered.Length == 0)
+                AddCard(Text(words.Choose), "", Symbol.OpenFile, ActionForFile);
+            if (unmatched)
+                AddCard(chosen!.Name, chosen.Status, Symbol.Library, null, chosen.File);
+            foreach (var source in offered.Where(s => s.First))
                 Offer(source);
-            foreach (var library in found)
-                AddCard(library.Name, library.FoundIn, Symbol.Library, () => SubmitLibrary(new SettingsChangeRequestChooseFile(library.File)), library.File);
-            foreach (var source in offered.Where(source => !source.First))
+            foreach (var file in found.Take(limit))
+                AddCard(file.Name, file.FoundIn, Symbol.Library, Matches(file) ? null : () => Use(file), file.File);
+            foreach (var source in offered.Where(s => !s.First && !words.SecondarySources.Contains(s.Id)))
                 Offer(source);
-            if (saved?.LibrarySources?.Manager is { } manager)
-                panel.Children.Add(ManagerLine(manager));
+            foreach (var file in found.Skip(limit).Where(file => !Matches(file)))
+                AddMore(file.Name, file.File, () => Use(file));
+            foreach (var source in offered.Where(s => !s.First && words.SecondarySources.Contains(s.Id)))
+                AddMore(source.Label, source.Line, ActionFor(source));
+            if (moreSources.Items.Count > 0)
+            {
+                var more = NewCard(Text(words.MoreSources), "");
+                more.HeaderIcon = new SymbolIcon(Symbol.More);
+                more.Press = () => moreSources.ShowAt(more);
+                AutomationProperties.SetName(more, Text(words.MoreSources));
+                panel.Children.Add(more);
+            }
+            if (restore)
+                panel.Children.OfType<PressCard>().FirstOrDefault(c => c.IsClickEnabled)?.Focus(FocusState.Programmatic);
         }
         foreach (var card in panel.Children.OfType<SettingsCard>())
             card.IsEnabled = connected && editable && !choosing;
+
+        void ActionForFile() => chooseFile(window, this, SettingsLibrarySourceId.File);
+        void Use(FoundLibrary library) => SubmitLibrary(new SettingsChangeRequestChooseFile(library.File));
+        Action ActionFor(SettingsLibrarySource source) => SourceAction(source.Id, file => chooseFile(window, this, file));
 
         void Offer(SettingsLibrarySource source) => AddCard(source.Label, source.Line, source.Id switch
         {
@@ -713,17 +745,33 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             SettingsLibrarySourceId.File => Symbol.OpenFile,
             SettingsLibrarySourceId.NewFile => Symbol.Add,
             _ => Symbol.Library,
-        }, SourceAction(source.Id, file => chooseFile(window, this, file)));
+        }, source.Id == SettingsLibrarySourceId.Zotero && chosen is { File: null } ? null : ActionFor(source));
 
-        void AddCard(string name, string line, Symbol symbol, Action choose, string? file = null)
+        void AddMore(string name, string line, Action action)
         {
-            var card = NewCard(name, line);
-            card.HeaderIcon = new SymbolIcon(symbol);
+            var item = new MenuFlyoutItem { Text = name };
+            AutomationProperties.SetHelpText(item, line);
+            ToolTipService.SetToolTip(item, line);
+            item.Click += (_, _) => window.DispatcherQueue.TryEnqueue(() =>
+            {
+                if (!closed && editable && !choosing)
+                    action();
+            });
+            moreSources.Items.Add(item);
+        }
+
+        void AddCard(string name, string line, Symbol symbol, Action? choose, string? file = null)
+        {
+            var card = NewCard(name, choose is null ? chosen!.Status : line);
+            card.HeaderIcon = new SymbolIcon(choose is null ? Symbol.Accept : symbol);
             AutomationProperties.SetName(card, name);
-            AutomationProperties.SetHelpText(card, line);
+            AutomationProperties.SetHelpText(card, (string)card.Description);
             if (file is not null)
                 ToolTipService.SetToolTip(card, file);
-            card.Press = choose;
+            if (choose is not null)
+                card.Press = choose;
+            else
+                AutomationProperties.SetItemStatus(card, chosen!.Status);
             panel.Children.Add(card);
         }
     }
@@ -751,57 +799,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             new HyperlinkButton { Content = manager.Link, NavigateUri = new Uri(manager.Url), Padding = new Thickness(0, DesignTokens.GapTight, 0, DesignTokens.GapTight) },
         },
     };
-
-    /// <summary>One switch over the declared rows, on while each of them is. Off, it names what it would turn on.</summary>
-    internal void AddRecommended(SettingsRecommended declared, Panel parent)
-    {
-        var all = new ToggleSwitch { IsEnabled = false, OnContent = "", OffContent = "", MinWidth = 0 };
-        AutomationProperties.SetName(all, Text(declared.Title));
-        var card = NewCard(Text(declared.Title), "");
-        card.Content = all;
-        parent.Children.Add(card);
-        foreach (var row in declared.Rows)
-            Add(row, parent);
-        // Nothing is said about Open at Login until Windows has answered.
-        WindowsLoginItem.State? login = null;
-        bool showing = false;
-
-        void LoginChanged(WindowsLoginItem.State state)
-        {
-            login = state;
-            showRecommended?.Invoke();
-        }
-
-        showRecommended = () =>
-        {
-            if (closed || saved is not { } state || login is not { } starts || pendingPreferences > 0)
-                return;
-            var off = declared.Rows
-                .Where(row => row.Binding is SettingsBinding.Preference { Key: var key } ? !Flag(state.Preferences, key) : starts.IsOn != true)
-                .ToLookup(row => row.Binding is SettingsBinding.Preference || !starts.Refused, row => Text(row.Label));
-            var (turnsOn, refused) = (off[true].ToArray(), off[false].ToArray());
-            showing = true;
-            all.IsOn = turnsOn.Length == 0;
-            showing = false;
-            all.IsEnabled = editable;
-            string line = turnsOn.Length > 0 ? SettingsDeclaration.Text(declared.TurnsOn, string.Join(", ", turnsOn))
-                : refused.Length > 0 ? SettingsDeclaration.Text(declared.Except, string.Join(", ", refused))
-                : Text(declared.AllOn);
-            card.Description = line;
-            AutomationProperties.SetHelpText(all, line);
-        };
-        WindowsLoginItem.Changed += LoginChanged;
-        window.Closed += (_, _) => WindowsLoginItem.Changed -= LoginChanged;
-        all.Toggled += (_, _) =>
-        {
-            if (showing || closed)
-                return;
-            // It stays enabled while it saves, as the rows do: a disabled switch loses the keyboard's place.
-            pendingPreferences++;
-            ShowProblem(null);
-            submit(this, new SettingsChangeRequestUseRecommended(login?.IsOn == true, all.IsOn));
-        };
-    }
 
     /// <summary>Libraries other reference managers have open (JabRef), under the library row, each one click away. The engine fills them on a discovery read.</summary>
     private StackPanel FoundPanel()
@@ -895,6 +892,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
         choosing = libraryRequestPending = true;
         UpdateLibrary();
+        OnSaved?.Invoke();
         submit(this, request);
     }
 
@@ -905,6 +903,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             return;
         ShowProblem(problem);
         UpdateLibrary();
+        OnSaved?.Invoke();
         window.DispatcherQueue.TryEnqueue(() =>
         {
             if (!closed && chooseLibrary is { IsLoaded: true, IsEnabled: true } action)
@@ -981,10 +980,13 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
 
     internal void Complete(SettingsChangeRequest request, string? problem)
     {
-        if (request is SettingsChangeRequestChooseWritingPlaces)
+        if (request is SettingsChangeRequestFinishWelcome)
         {
-            WritingSaved?.Invoke(problem is null);
-            WritingSaved = null;
+            // A failed save leaves Done available for another attempt in this window.
+            var finished = WelcomeSaved;
+            if (problem is null || closed)
+                WelcomeSaved = null;
+            finished?.Invoke(problem is null);
             ShowProblem(problem);
         }
         else if (request is SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetAppDelivery
@@ -1003,7 +1005,10 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                     email.Text = shownEmail = saved?.UnpaywallEmail ?? "";
             }
             if (!closed)
+            {
                 UpdatePreferences();
+                OnSaved?.Invoke();
+            }
             ShowProblem(problem);
             if (!closed && close)
                 window.Close();
@@ -1083,6 +1088,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         HoldOpening();
         undoTimer?.Stop();
         libraryChoices.Hide();
+        moreSources.Hide();
     }
 
     internal void ClearCitationHistory(SettingsChangeRequestClearHistory request)
@@ -1118,7 +1124,6 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
                 row.EnabledWhen?.Match(onOn: on => condition = saved is { } state && Flag(state.Preferences, on.Key));
                 row.Control.IsEnabled = editable && condition && !(savingEmail && row.Control == emailField);
             }
-            showRecommended?.Invoke();
         }
         finally
         {

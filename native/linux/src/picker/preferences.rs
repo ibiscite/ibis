@@ -91,50 +91,36 @@ impl Picker {
     ) -> &settings::Welcome {
         self.step_aside(window);
         let view = self.welcome.get_or_init(|| {
-            settings::Welcome::new(
+            let view = settings::Welcome::new(
                 window,
-                self.settings_declaration(),
+                Rc::clone(self.settings_declaration()),
                 glib::clone!(
                     #[weak(rename_to = picker)]
                     self,
                     move |choice| picker.choose_library_source(choice)
                 ),
                 glib::clone!(
-                    #[weak]
-                    window,
                     #[weak(rename_to = picker)]
                     self,
-                    move |action| {
-                        use settings::WelcomeAction::*;
-                        if matches!(action, Practice) {
-                            window.present();
-                            picker.enqueue(Input::WelcomePractice);
-                            return;
-                        }
-                        if let Some(view) = picker.welcome.get() {
-                            view.window().close();
-                        }
-                        picker.leave_practice();
-                    }
+                    move || picker.enqueue(Input::WelcomePractice)
                 ),
                 glib::clone!(
                     #[weak(rename_to = picker)]
                     self,
-                    move |places| picker
-                        .enqueue(Input::Ask(Turn::ChangeSettings(Change::ChooseWritingPlaces { places })))
+                    move |change| picker.enqueue(Input::Ask(Turn::ChangeSettings(change)))
                 ),
-                glib::clone!(
+                Rc::new(glib::clone!(
                     #[weak(rename_to = picker)]
                     self,
-                    move |key, value| picker.set_preference(key, value)
-                ),
-                glib::clone!(
-                    #[weak(rename_to = picker)]
-                    self,
-                    move |on, login| picker
-                        .enqueue(Input::Ask(Turn::ChangeSettings(Change::UseRecommended { on, login })))
-                ),
-            )
+                    move |window| picker.allow_paste(window)
+                )),
+            );
+            view.window().connect_hide(glib::clone!(
+                #[weak(rename_to = picker)]
+                self,
+                move |_| picker.end_welcome_practice()
+            ));
+            view
         });
         view.present(shortcut, status);
         self.leave_practice();
@@ -264,6 +250,9 @@ impl Picker {
         tray::set_granted(self.delivery.available());
         if let Some(settings) = self.settings.get() {
             settings.paste_access(enabled, ready);
+        }
+        if let Some(view) = self.welcome.get() {
+            view.paste_access(enabled, ready);
         }
     }
 

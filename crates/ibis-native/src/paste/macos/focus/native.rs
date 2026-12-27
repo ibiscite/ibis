@@ -3,7 +3,7 @@
 //! selection calls are the one exception: three fixed attributes
 //! of the focused control, whose text goes only to the picker's search.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::time::Instant;
@@ -11,7 +11,7 @@ use std::time::Instant;
 use ibis_core::destination::CopyReason;
 use objc2::rc::Retained;
 use objc2_app_kit::NSRunningApplication;
-use objc2_core_foundation::{CFBoolean, CFDictionary, CFGetTypeID, CFRetained, CFString, CFType};
+use objc2_core_foundation::{CFBoolean, CFGetTypeID, CFRetained, CFString, CFType};
 use objc2_foundation::NSThread;
 
 use super::super::secure_input;
@@ -21,14 +21,15 @@ use super::{
     range_length, refused_because, same_live_process, selection_error,
 };
 
-// SAFETY: AXUIElement.h declares AXError=int32_t, pid_t=int and Boolean=u8.
+mod trust;
+use trust::Check;
+pub(in crate::paste::macos) use trust::{any_access, request_trust, trusted};
+
+// SAFETY: AXUIElement.h declares AXError=int32_t and pid_t=int.
 // AXUIElementRef/CFTypeRef/CFStringRef are opaque CF pointers. Copy/Create
 // results are +1 owned; GetPid writes only to the supplied local output.
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
-    fn AXIsProcessTrusted() -> u8;
-    fn AXIsProcessTrustedWithOptions(options: *const c_void) -> u8;
-    static kAXTrustedCheckOptionPrompt: *const CFString;
     fn AXUIElementCreateSystemWide() -> *const c_void;
     fn AXUIElementGetTypeID() -> usize;
     fn AXUIElementGetPid(element: *const c_void, pid: *mut i32) -> i32;
@@ -95,14 +96,35 @@ enum SelectionAttribute {
     Text,
 }
 
-#[derive(Default)]
 struct Native {
+    access: Check,
+    // A denied optional selection read must also invalidate this capture.
+    denied: Cell<bool>,
     application: RefCell<Option<Element>>,
     missing_identity: RefCell<Option<i32>>,
     activation_process: Option<Retained<NSRunningApplication>>,
 }
 
 impl Native {
+    fn new(access: Check, activation_process: Option<Retained<NSRunningApplication>>) -> Self {
+        Self {
+            access,
+            denied: Cell::new(false),
+            application: RefCell::default(),
+            missing_identity: RefCell::default(),
+            activation_process,
+        }
+    }
+
+    // AXUIElement.h: the preflight is advisory. An app can still refuse
+    // an individual request with kAXErrorAPIDisabled (AXError.h).
+    fn check_denial(&self, error: i32) -> bool {
+        if error == -25211 && matches!(self.access, Check::WithOptions(_)) {
+            self.denied.set(true);
+        }
+        self.denied.get()
+    }
+
     fn selection_value(
         &self,
         element: &Element,
@@ -111,7 +133,7 @@ impl Native {
     ) -> Reply<CFRetained<CFType>> {
         let started = self.elapsed();
         let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
+        if remaining.is_zero() || self.denied.get() {
             return Reply::Failed;
         }
         // SAFETY: Retained AX object and strictly positive finite timeout.
@@ -131,6 +153,9 @@ impl Native {
         };
         diagnostics::ax(error, self.elapsed().saturating_sub(started));
         let owned = Element::owned(value);
+        if self.check_denial(error) {
+            return Reply::Failed;
+        }
         match selection_error(error) {
             Reply::Value(()) => owned.map_or(Reply::Failed, Reply::Value),
             Reply::NoValue => Reply::NoValue,
@@ -167,8 +192,11 @@ impl Provider for Native {
         super::super::safety::elapsed()
     }
     fn trusted(&self) -> bool {
-        // SAFETY: No-argument preflight only; never uses WithOptions/prompt.
-        unsafe { AXIsProcessTrusted() != 0 }
+        let granted = self.access.granted();
+        if !granted && matches!(self.access, Check::WithOptions(_)) {
+            self.denied.set(true);
+        }
+        granted && !self.denied.get()
     }
     fn system(&self) -> Result<Element, CopyReason> {
         // SAFETY: Create returns a +1 system-wide AX object, checked non-null.
@@ -216,7 +244,7 @@ impl Provider for Native {
             }
             // Missing/invalid attributes and failed messaging are unavailable
             // evidence, not proof that the captured app/window changed.
-            return Err(if trusted() {
+            return Err(if !self.check_denial(error) && self.trusted() {
                 CopyReason::PasteUnavailable
             } else {
                 CopyReason::AccessibilityRequired
@@ -367,47 +395,60 @@ impl Provider for Native {
 #[derive(Default)]
 struct Saved {
     next: u32,
-    window: Option<(u32, Identity<Element>)>,
+    window: Option<SavedWindow>,
+}
+
+#[derive(Clone)]
+struct SavedWindow {
+    token: u32,
+    identity: Identity<Element>,
+    access: Check,
 }
 
 thread_local! { static SAVED: RefCell<Saved> = RefCell::default(); }
 
+fn saved_window(expected: Option<u32>) -> Result<SavedWindow, CopyReason> {
+    if !NSThread::isMainThread_class() {
+        return Err(CopyReason::PasteUnavailable);
+    }
+    SAVED.with_borrow(|saved| {
+        let window = saved.window.as_ref().ok_or(CopyReason::PasteUnavailable)?;
+        if Some(window.token) != expected {
+            return Err(CopyReason::TargetChanged);
+        }
+        Ok(window.clone())
+    })
+}
+
+/// Passive picker validation uses the same destination as the delivery proof.
+pub fn captured_accessibility(token: Option<u32>) -> Result<(), CopyReason> {
+    let check = saved_window(token)?.access;
+    if check.granted() {
+        Ok(())
+    } else {
+        Err(match check {
+            Check::Legacy => CopyReason::NoPermission,
+            Check::WithOptions(_) => CopyReason::AccessibilityRequired,
+        })
+    }
+}
+
 /// The retained paste window, without querying focus again. Only native site
 /// reading on this main thread may borrow its AX identity.
 pub(crate) fn captured_window(token: u32, pid: i32) -> Option<CFRetained<CFType>> {
-    if !NSThread::isMainThread_class() {
-        return None;
-    }
-    SAVED.with(|saved| {
-        let saved = saved.borrow();
-        let (saved_token, captured) = saved.window.as_ref()?;
-        (*saved_token == token && Native::default().pid(&captured.window).ok() == Some(pid))
-            .then(|| captured.window.0.clone())
-    })
+    let saved = saved_window(Some(token)).ok()?;
+    let native = Native::new(saved.access, None);
+    let window = saved.identity.window;
+    (native.trusted() && native.pid(&window).ok() == Some(pid)).then(|| window.0.clone())
 }
 
 // The control the last selection check proved, for the identity read that
 // follows it in the same final check; any other read takes and drops it.
 thread_local! { static PROVED: RefCell<Option<Element>> = const { RefCell::new(None) }; }
 
-pub(in crate::paste::macos) fn trusted() -> bool {
-    Native::default().trusted()
-}
-
-/// Called only by the existing guide's explicit Open System Settings action.
-pub(in crate::paste::macos) fn request_trust() {
-    // SAFETY: SDK-exported, process-lifetime CFString key. This is the only
-    // prompting call; passive capture/delivery never use WithOptions.
-    let Some(key) = (unsafe { kAXTrustedCheckOptionPrompt.as_ref() }) else {
-        return;
-    };
-    let options = CFDictionary::from_slices(&[key], &[CFBoolean::new(true)]);
-    // SAFETY: Typed retained dictionary with the SDK prompt key and Boolean true.
-    unsafe { AXIsProcessTrustedWithOptions(CFRetained::as_ptr(&options).as_ptr().cast()) };
-}
-
 pub(in crate::paste::macos) fn capture(
     pid: i32,
+    bundle: Option<&str>,
     eligible: Option<Retained<NSRunningApplication>>,
     opening: Option<u32>,
 ) -> Result<(u32, Selection, Option<SelectedText>), CopyReason> {
@@ -421,16 +462,13 @@ pub(in crate::paste::macos) fn capture(
         let original = saved
             .window
             .take()
-            .filter(|(token, _)| Some(*token) == opening)
-            .map(|(_, identity)| identity);
+            .filter(|window| Some(window.token) == opening)
+            .map(|window| window.identity);
         saved.next = saved.next.checked_add(1).ok_or(CopyReason::PasteUnavailable)?;
         Ok((saved.next, original))
     })?;
     let may_activate = eligible.is_some();
-    let provider = Native {
-        activation_process: eligible,
-        ..Native::default()
-    };
+    let provider = Native::new(Check::destination(bundle)?, eligible);
     let window = capture_reason(&provider, pid, may_activate)?;
     if opening.is_some() {
         let original = original.as_ref().ok_or(CopyReason::PasteUnavailable)?;
@@ -447,34 +485,51 @@ pub(in crate::paste::macos) fn capture(
         Instant::now() + SELECTION_LIMIT,
         original.as_ref(),
     )?;
+    if provider.denied.get() {
+        return Err(CopyReason::AccessibilityRequired);
+    }
     SAVED.with(|saved| {
         let mut saved = saved.borrow_mut();
         if saved.next != token {
             return Err(CopyReason::PasteUnavailable);
         }
-        saved.window = Some((token, window));
+        saved.window = Some(SavedWindow {
+            token,
+            identity: window,
+            access: provider.access,
+        });
         Ok((token, selection, search))
     })
 }
 
 /// Why a paste just refused was refused, in the person's words.
-pub(in crate::paste::macos) fn refused(pid: i32, reason: CopyReason) -> CopyReason {
-    if !NSThread::isMainThread_class() {
+pub(in crate::paste::macos) fn refused(pid: i32, token: Option<u32>, reason: CopyReason) -> CopyReason {
+    let Ok(saved) = saved_window(token) else {
         return reason;
-    }
-    refused_because(&Native::default(), pid, reason, Instant::now() + SELECTION_LIMIT)
+    };
+    refused_because(
+        &Native::new(saved.access, None),
+        pid,
+        reason,
+        Instant::now() + SELECTION_LIMIT,
+    )
 }
 
 pub(in crate::paste::macos) fn selection_unchanged(
     pid: i32,
+    token: Option<u32>,
     expected: &Selection,
     deadline: Instant,
 ) -> Result<(), CopyReason> {
-    if !NSThread::isMainThread_class() {
-        return Err(CopyReason::PasteUnavailable);
-    }
     let deadline = deadline.min(Instant::now() + FINAL_SELECTION_LIMIT);
-    let proved = proved_control(&Native::default(), pid, expected, deadline);
+    let proved = saved_window(token).and_then(|saved| {
+        let provider = Native::new(saved.access, None);
+        let proved = proved_control(&provider, pid, expected, deadline);
+        if provider.denied.get() {
+            return Err(CopyReason::AccessibilityRequired);
+        }
+        proved
+    });
     PROVED.with(|control| control.replace(proved.as_ref().ok().cloned().flatten()));
     proved.map(|_| ())
 }
@@ -487,23 +542,15 @@ pub(in crate::paste::macos) fn current(
     validate: impl FnOnce() -> Result<(), CopyReason>,
 ) -> Result<Option<u32>, CopyReason> {
     let proved = PROVED.with(RefCell::take);
-    if !NSThread::isMainThread_class() {
-        return Err(CopyReason::PasteUnavailable);
-    }
-    let (token, captured) = SAVED.with(|saved| {
-        let saved = saved.borrow();
-        let Some((token, captured)) = &saved.window else {
-            return Err(CopyReason::PasteUnavailable);
-        };
-        if Some(*token) != expected {
-            return Err(CopyReason::TargetChanged);
-        }
-        Ok((*token, captured.clone()))
-    })?;
+    let SavedWindow {
+        token,
+        identity: captured,
+        access,
+    } = saved_window(expected)?;
     // No RefCell borrow across provider IPC: a newer/reentrant capture retires
     // this identity and is checked again after the bounded read.
     let current = query(
-        &Native::default(),
+        &Native::new(access, None),
         pid,
         deadline.min(Instant::now() + PASTING.whole),
         PASTING,
@@ -512,7 +559,7 @@ pub(in crate::paste::macos) fn current(
     );
     validate()?;
     let current = current?;
-    let unchanged = SAVED.with(|saved| saved.borrow().window.as_ref().is_some_and(|(now, _)| *now == token));
+    let unchanged = SAVED.with(|saved| saved.borrow().window.as_ref().is_some_and(|now| now.token == token));
     let document_equal = current.window == captured.window;
     let surface_equal = current.surface == captured.surface;
     diagnostics::stage("focus.compare");

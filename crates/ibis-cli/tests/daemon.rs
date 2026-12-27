@@ -838,6 +838,9 @@ fn mcp_stdio_replay(local: bool) {
     let settings = home.config().join(PICKER_PROFILE).join("settings.json");
     let store = ibis_engine::write::Proposals::beside(&settings);
     std::fs::create_dir_all(store.dir()).unwrap();
+    // Replace an existing settings file. Creating it during a permission
+    // read can deliberately fail closed before the adding grant is checked.
+    std::fs::write(&settings, r#"{"schema_version":2}"#).unwrap();
     // Linux without a runtime directory serves in process. Elsewhere an
     // older client cannot replace the current daemon and falls back locally.
     let standalone = local && cfg!(target_os = "linux");
@@ -3989,10 +3992,15 @@ fn shell_replies_are_captured_for_the_shells() {
     ));
     let query = json!({"action":"type","query":"shannon"});
     transcripts.push(("picker-practice.type", shell_turn(engine, "picker/practice", query)));
+    let landed = shell_turn(engine, "picker/practice", complete);
+    let paper = json!({"citations":[reply(&landed)["result"]["cited"]],"output":"ieee"});
+    transcripts.push(("picker-practice.complete", landed));
     transcripts.push((
-        "picker-practice.complete",
-        shell_turn(engine, "picker/practice", complete),
+        "picker-practice-paper",
+        shell_turn(engine, "picker/practice-paper", paper),
     ));
+    let start = json!({"action":{"kind":"start","first_run":true,"question":true}});
+    transcripts.push(("welcome-step", shell_turn(engine, "welcome/step", start)));
     private.close();
 
     // The report on an engine of its own, before any library or refusal.
@@ -4945,7 +4953,12 @@ fn picker_connections_answer_the_shell_methods_and_refuse_the_rest() {
         for method in ShellMethod::ALL {
             let answered = matches!(
                 method,
-                ShellMethod::Hello | ShellMethod::Open | ShellMethod::PracticeOpen | ShellMethod::Practice
+                ShellMethod::Hello
+                    | ShellMethod::Open
+                    | ShellMethod::PracticeOpen
+                    | ShellMethod::Practice
+                    | ShellMethod::PracticePaper
+                    | ShellMethod::WelcomeStep
             );
             assert_eq!(
                 code(&mut engine, method.as_str()) != UNKNOWN,
@@ -5046,6 +5059,23 @@ fn welcome_and_picker_agree_that_nothing_is_chosen_yet() {
     let chosen = shell.call("settings/change", json!({"operation":"choose-file","file":file}));
     assert_eq!(chosen["first_run"], false);
     let opened = shell.call("library/open", json!({"language":"en-US"}));
+    assert_eq!(opened["first_run"], false);
+    shell.close();
+}
+
+#[test]
+fn finishing_without_a_library_does_not_repeat_welcome_on_the_next_launch() {
+    let home = Home::new();
+    let mut shell = PrivateEngine::start(&home);
+    let done = shell.call(
+        "settings/change",
+        json!({"operation":"finish-welcome","place":"word","practiced":false}),
+    );
+    assert_eq!(done["first_run"], false);
+    shell.close();
+    let mut shell = PrivateEngine::start(&home);
+    let opened = shell.call("library/open", json!({"language":"en-US"}));
+    assert_eq!(opened["libraries"], json!([]));
     assert_eq!(opened["first_run"], false);
     shell.close();
 }
@@ -6035,9 +6065,12 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
 
         let shorthand = engine.call("picker/practice", json!({"action":"type","query":"shannon, 417"}));
         let entry = &shorthand["state"]["citation"][0];
-        assert!(shorthand["state"]["reads_as"].is_null());
-        assert!(entry["details"]["locator"].is_null());
-        assert_eq!(shorthand["preview"]["text"], preview["text"]);
+        assert!(shorthand["state"]["reads_as"].as_str().unwrap().contains("417"));
+        assert_eq!(entry["details"]["locator"]["value"], "417");
+        assert_eq!(shorthand["preview"]["text"], "(Shannon, 1948, p. 417)");
+        let cited = engine.call("picker/practice", json!({"action":"complete"}));
+        assert_eq!(cited["completed"], shorthand["preview"]["text"]);
+        assert_eq!(cited["cited"][0]["locator"]["value"], "417");
         assert_eq!(typed["state"]["screen"]["can_add"], true);
         assert_eq!(
             typed["state"]["screen"]["add_key"],

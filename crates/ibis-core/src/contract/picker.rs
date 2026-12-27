@@ -4,7 +4,10 @@
 use super::citation::DisplayRun;
 use super::preview::PreviewWords;
 use super::settings::{Appearance, Density, OpeningPlacement, PickerSize, SearchIcon, TextSize, ZoteroPresence};
-use super::{CitationForm, DisplayTree, Fingerprint, ItemRef, Language, LibraryKind, Locator, LocatorTerm};
+use super::{
+    CitationForm, CitationItem, DisplayTree, DocumentEntry, Fingerprint, ItemRef, Language, LibraryKind, Locator,
+    LocatorTerm,
+};
 use crate::destination::{AppPaste, CopyReason, FormatFrom, FormatKind};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -2132,6 +2135,11 @@ pub struct PickerHelloResult {
 #[serde(deny_unknown_fields)]
 pub struct PickerPracticeOpenRequest {
     pub language: Language,
+    /// What the introduction asks the person to type, for the empty picker to
+    /// say too. Without it, the picker names a paper of its own.
+    pub words: Option<String>,
+    /// An output id, so the citation looks as it will where the person writes. APA without it.
+    pub output: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -2140,6 +2148,7 @@ pub enum PickerPracticeRequest {
     Type { query: String },
     Move { step: i32 },
     Highlight { item: ItemRef },
+    Command { item: ItemRef },
     Add,
     Complete,
 }
@@ -2150,6 +2159,25 @@ pub struct PickerPracticeResult {
     pub preview: Option<PickerPracticePreview>,
     /// Text for the in-app practice line after Return.
     pub completed: Option<String>,
+    /// What that line cites, to show it again in another style.
+    pub cited: Vec<CitationItem>,
+}
+
+/// The practice sheet in one output, as a document would have it.
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerPracticePaperRequest {
+    /// An output id: a style, or an editor's keys.
+    pub output: String,
+    /// The sheet's citations in order.
+    pub citations: Vec<Vec<CitationItem>>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct PickerPracticePaper {
+    pub citations: Vec<String>,
+    /// Empty for keys: the editor builds the list itself.
+    pub references: Vec<DocumentEntry>,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

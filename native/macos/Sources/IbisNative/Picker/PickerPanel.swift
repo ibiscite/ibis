@@ -306,9 +306,10 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         peek.covers = inlinePeek
     }
 
-    func summonPractice() {
+    func summonPractice(_ setup: WelcomeSetup) {
         place(on: NSScreen.main)
-        store.presentPractice()
+        store.presentPractice(setup.practiceWords, output: setup.output,
+                              destination: setup.place.map { SettingsDeclaration.text($0.document) })
         show()
     }
 

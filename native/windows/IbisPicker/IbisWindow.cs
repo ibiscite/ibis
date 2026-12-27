@@ -806,6 +806,7 @@ public sealed partial class IbisWindow : Window
         LibraryScroll.Visibility = documents ? Visibility.Visible : Visibility.Collapsed;
         LibraryInspector.IsEnabled = LibraryKeepAll.IsEnabled = !busy;
         LibraryCommands.IsEnabled = !busy || LibraryCommands.IsOpen;
+        RefreshLibraryShare();
         LibraryStatus.Visibility = LibraryStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         DocumentHeader.Visibility = reading ? Visibility.Visible : Visibility.Collapsed;
         Findings.Visibility = reading && Findings.ItemsSource is not null ? Visibility.Visible : Visibility.Collapsed;

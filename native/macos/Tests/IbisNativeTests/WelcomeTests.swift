@@ -5,6 +5,14 @@ import XCTest
 
 final class WelcomeTests: XCTestCase {
     @MainActor
+    func testReadyExplainsThePasteChoiceBeforeRequestingAccess() throws {
+        let rows = SettingsDeclaration.onboarding.ready
+        let toggle = try XCTUnwrap(rows.first { $0.id == .paste })
+        XCTAssertEqual(toggle.helpLine, "welcome-paste-permission")
+        XCTAssertFalse(rows.contains { $0.id == .pasteAccess })
+    }
+
+    @MainActor
     func testWelcomePracticeCompletesInsideIbis() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
@@ -13,43 +21,193 @@ final class WelcomeTests: XCTestCase {
             return 0
         })
         defer { store.dismiss() }
-        let setup = WelcomeSetup()
-        store.practiceProgress = { setup.record($0) }
-        var landed: String?
-        store.practiceCompleted = { landed = $0 }
-        store.presentPractice()
+        let setup = WelcomeSetup(engine: fixture.client())
+        setup.start(firstRun: true)
+        setup.send(.choose(place: .word))
+        await setup.settle()
+        var progress: [PracticeProgress] = []
+        store.practiceProgress = { progress.append($0); setup.record($0) }
+        store.practiceCompleted = { setup.land($0, $1) }
+        store.presentPractice(setup.practiceWords, output: setup.output, destination: "Chapter 1")
         try await eventually { store.settled && store.practicing }
-        XCTAssertEqual(setup.progress, [.opened])
+        XCTAssertEqual(progress, [.opened])
         store.type("")
-        XCTAssertFalse(setup.progress.contains(.typed))
-        store.type("shannon")
-        XCTAssertEqual(setup.progress, [.opened, .typed])
+        XCTAssertFalse(progress.contains(.typed))
+        XCTAssertEqual(store.practiceDestination, "Chapter 1")
+        store.type("settings")
+        try await eventually { store.settled && store.rows.first?.command == .settings }
+        XCTAssertNil(store.practiceResult?.preview)
+        store.deliver(runAction: true)
+        try await eventually { store.settled && store.query.isEmpty }
+        XCTAssertFalse(setup.landed)
+        store.type("shann")
         try await eventually { store.settled && store.practiceResult?.preview != nil }
+        await setup.settle()
+        XCTAssertEqual(setup.instruction?.event, .typed)
+        store.type("shannon")
+        try await eventually { store.settled && store.practiceResult?.preview != nil }
+        await setup.settle()
+        XCTAssertEqual(setup.instruction?.event, .submitted)
+        XCTAssertEqual(store.sections.first?.heading, true)
         store.deliver()
         try await eventually { store.practiceResult?.completed?.contains("Shannon") == true }
-        XCTAssertEqual(landed, store.practiceResult?.completed)
-        XCTAssertEqual(setup.progress, [.opened, .typed, .submitted])
+        await setup.settle()
+        XCTAssertEqual(setup.cited.first?.text, store.practiceResult?.completed)
+        XCTAssertEqual(setup.cited.first?.items, store.practiceResult?.cited)
+        XCTAssertEqual(progress.suffix(2), [.typed, .submitted])
     }
 
     @MainActor
-    func testWelcomeRetryAndFinishClearOnlyPractice() {
-        let welcome = SettingsDeclaration.onboarding
-        XCTAssertEqual(welcome.pages.map(\.id), [.library, .practice])
-        XCTAssertEqual(welcome.editorsPage, .editors)
-        XCTAssertEqual(welcome.instructions.map(\.event), [.opened, .typed, .submitted])
-        let setup = WelcomeSetup()
-        setup.step = .practice
+    func testTheIntroductionGoesOnBackAndSkips() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let setup = WelcomeSetup(engine: fixture.client())
+        setup.start(firstRun: true)
+        await setup.settle()
+        XCTAssertTrue(setup.opening)
+        XCTAssertEqual(setup.sceneTime, WelcomeStage.end)
+        XCTAssertEqual(setup.state?.question, true)
+        XCTAssertTrue(setup.cited.isEmpty)
+        XCTAssertFalse(setup.practising)
+        setup.send(.choose(place: .latex))
         setup.record(.opened)
-        setup.record(.submitted)
-        setup.landed = "(Shannon, 1948)"
-        XCTAssertFalse(setup.progress.contains(.typed))
+        await setup.settle()
+        XCTAssertEqual(setup.step, .cite)
+        XCTAssertEqual(setup.instruction?.event, .typed)
+        setup.returnToPage()
+        await setup.settle()
+        XCTAssertEqual(setup.instruction?.event, .opened)
         setup.record(.opened)
-        XCTAssertNil(setup.landed)
-        XCTAssertEqual(setup.progress, [.opened])
-        XCTAssertEqual(setup.step, .practice)
-        setup.reset()
+        setup.land("\\cite{shannon1948}", [])
+        setup.send(.next)
+        setup.send(.skip)
+        await setup.settle()
         XCTAssertEqual(setup.step, .library)
-        XCTAssertTrue(setup.progress.isEmpty)
+        XCTAssertEqual(setup.state?.practiced, false)
+        setup.send(.next)
+        setup.send(.back)
+        setup.send(.back)
+        await setup.settle()
+        XCTAssertEqual(setup.step, .page, "Back returns to where Skip was pressed")
+        setup.send(.back)
+        await setup.settle()
+        XCTAssertTrue(setup.landed, "The page keeps what was cited")
+        setup.send(.back)
+        await setup.settle()
+        XCTAssertTrue(setup.opening)
+        XCTAssertEqual(setup.sceneTime, WelcomeStage.end)
+        XCTAssertEqual(setup.place?.id, .latex)
+        setup.reset()
+        await setup.settle()
+        XCTAssertNil(setup.place)
+        XCTAssertTrue(setup.cited.isEmpty)
+        XCTAssertEqual(setup.firstTime, false, "Done without a library still finishes this introduction")
+    }
+
+    @MainActor
+    func testOpeningResumesAndSampleFitsAboveTheDock() throws {
+        let fixture = try Fixture()
+        let setup = WelcomeSetup(engine: fixture.client())
+        setup.sceneTime = 5
+        setup.play()
+        setup.pause()
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(setup.sceneTime), 5)
+        for size in [MacLayout.welcomeSize, CGSize(width: 760, height: 540)] {
+            // A translated title can add a line to the dock.
+            for height in [CGFloat(70), 92] {
+                let page = WelcomeStage.sampleFrame(in: size, dockHeight: height)
+                XCTAssertTrue(CGRect(origin: .zero, size: size).contains(page))
+                XCTAssertEqual(page.midX, size.width / 2)
+                XCTAssertGreaterThanOrEqual(page.width, 480)
+                XCTAssertGreaterThan(page.minY, 150)
+                XCTAssertLessThan(page.maxY, size.height - WelcomeLayout.barBottom - height)
+            }
+        }
+    }
+
+    /// Another place shows the same citations its own way, so what was formatted for the last one goes.
+    @MainActor
+    func testAnotherPlaceKeepsWhatWasCited() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        let setup = WelcomeSetup(engine: engine)
+        setup.start(firstRun: true)
+        setup.send(.choose(place: .word))
+        setup.record(.opened)
+        let picker = fixture.client()
+        _ = try await picker.openPractice(PickerWords.language, output: "apa")
+        _ = try await picker.practice(.type(query: "shannon"))
+        let citation = try await picker.practice(.complete)
+        setup.land(try XCTUnwrap(citation.completed), citation.cited)
+        setup.send(.back)
+        setup.send(.choose(place: .latex))
+        await setup.settle()
+        XCTAssertTrue(setup.landed)
+        XCTAssertEqual(setup.style, "cite")
+        XCTAssertEqual(setup.cited.first?.output, "apa")
+        let paper = try await engine.requestPickerPracticePaper(
+            PickerPracticePaperRequest(citations: setup.cited.map(\.items), output: setup.output))
+        XCTAssertEqual(paper.citations, ["\\cite{shannon1948}"])
+    }
+
+    @MainActor
+    func testEveryPlaceCitesItsOwnWay() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        for place in SettingsDeclaration.onboarding.places {
+            _ = try await engine.openPractice(PickerWords.language, output: place.output)
+            _ = try await engine.practice(.type(query: "shannon"))
+            let cited = try await engine.practice(.complete)
+            XCTAssertEqual(cited.completed, place.citation, "The opening shows what \(place.id) really gets")
+            _ = try await engine.openPractice(PickerWords.language, words: "Turing 433", output: place.output)
+            _ = try await engine.practice(.type(query: "Turing 433"))
+            let paged = try await engine.practice(.complete)
+            XCTAssertTrue(paged.completed?.contains("433") == true)
+            for style in place.styles {
+                let paper = try await engine.requestPickerPracticePaper(
+                    PickerPracticePaperRequest(citations: [cited.cited, paged.cited], output: style.output))
+                XCTAssertEqual(paper.citations.count, 2, style.output)
+                XCTAssertTrue(paper.citations.last?.contains("433") == true, style.output)
+                XCTAssertEqual(paper.references.isEmpty, place.holdsKeys && style.output == place.output, style.output)
+            }
+        }
+    }
+
+    @MainActor
+    func testDoneKeepsThePlaceOnlyTheFirstTime() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        for firstTime in [true, false] {
+            let fixture = try Fixture()
+            try fixture.identifyDaemon()
+            let engine = fixture.client()
+            if !firstTime { _ = try await engine.chooseLibrary(fixture.library) }
+            var saved: SettingsResult?
+            let welcome = WelcomeWindow(engine: engine, shortcuts: OpeningShortcuts(engine: engine, action: {}, updateMenu: { _ in }),
+                                        loginItem: LoginItem(), libraries: LibrarySources(), updates: nil,
+                                        useSource: { _, _ in }, tryPractice: {}) { saved = $0 }
+            welcome.showWindow(nil)
+            try await eventually { welcome.loadForReview() }
+            if firstTime { welcome.didSave(try await engine.chooseLibrary(fixture.library)) }
+            XCTAssertEqual(welcome.setup.firstTime, firstTime, "Choosing a library is part of the first time")
+            welcome.setup.send(.choose(place: .latex))
+            welcome.setup.send(.skip)
+            welcome.setup.send(.next)
+            await welcome.setup.settle()
+            XCTAssertEqual(welcome.setup.step, .ready)
+            welcome.advance { XCTFail("Done cannot start another practice") }
+            try await eventually { welcome.setup.place == nil && welcome.window?.isVisible == false }
+            // Someone who cites by key sees each row's key.
+            if firstTime {
+                try await eventually { saved?.preferences.rowCitekey == true }
+            } else {
+                let kept = try await engine.readSettings()
+                XCTAssertFalse(kept.preferences.rowCitekey, "Seeing the introduction again changes nothing")
+            }
+            XCTAssertNil(welcome.setup.place)
+        }
     }
 
     @MainActor
@@ -79,16 +237,23 @@ final class WelcomeTests: XCTestCase {
         XCTAssertFalse(saved.firstRun)
 
         let window = try XCTUnwrap(welcome.window)
-        welcome.showStepForReview(.practice)
-        XCTAssertTrue(welcome.practiceLanded("(Shannon, 1948)"))
+        let visible = try XCTUnwrap(window.screen).visibleFrame.size
+        XCTAssertEqual(window.contentMinSize, NSSize(width: min(760, visible.width), height: min(540, visible.height)))
+        guard window.contentMinSize != .zero else { return }
+        window.setContentSize(window.contentMinSize)
+        XCTAssertEqual(window.contentRect(forFrameRect: window.frame).size, window.contentMinSize)
+        welcome.showMomentForReview(.cite)
+        welcome.setup.record(.opened)
+        welcome.setup.land("(Shannon, 1948)", [])
+        await welcome.setup.settle()
         welcome.cancelOperation(nil)
         XCTAssertFalse(window.isVisible, "Escape closes the welcome")
         welcome.showWindow(nil)
-        XCTAssertEqual(welcome.setup.step, .practice)
-        XCTAssertEqual(welcome.setup.landed, "(Shannon, 1948)")
+        XCTAssertEqual(welcome.setup.step, .cite)
+        XCTAssertEqual(welcome.setup.cited.map(\.text), ["(Shannon, 1948)"])
     }
 
-    /// The practice page records the shortcut in the Welcome window as Settings does.
+    /// The last page records the shortcut in the Welcome window as Settings does.
     @MainActor
     func testTheShortcutStepRecordsEveryKey() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
@@ -102,7 +267,8 @@ final class WelcomeTests: XCTestCase {
                                     useSource: { _, _ in }, tryPractice: {}) { _ in }
         let window = try XCTUnwrap(welcome.window)
 
-        welcome.showStepForReview(.practice)
+        welcome.showMomentForReview(.ready)
+        await welcome.setup.settle()
         welcome.recordShortcut()
         let quit = try keyEvent("q", key: UInt16(kVK_ANSI_Q), flags: NSEvent.ModifierFlags.command, to: window)
         XCTAssertTrue(window.performKeyEquivalent(with: quit), "⌘Q goes to the recorder, not the app")
