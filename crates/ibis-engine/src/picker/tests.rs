@@ -5451,6 +5451,14 @@ fn filter_chips_remove_the_exact_token_and_sort_keeps_the_citation_choice() {
     assert!(added.screen.sections[0].rows[0].title.ends_with("Old"));
     assert_eq!(added.highlight, chosen.highlight);
     assert!(added.citation_decided);
+
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"sort","sort":"year"}));
+    let year = typed(&mut picker, &engine, "lantern, p. 23");
+    let added = act(&mut picker, &engine, json!({"intent":"sort","sort":"date-added"}));
+    assert_ne!(year.highlight, added.highlight);
+    assert_eq!(added.highlight.as_ref(), Some(&added.screen.sections[0].rows[0].id));
+    assert_eq!(added.citation[0].details.locator.as_ref().unwrap().value, "23");
 }
 
 #[test]

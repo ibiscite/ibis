@@ -588,8 +588,8 @@ fn a_reload_keeps_a_typed_page_off_other_papers() {
     let fen = "@book{lake,title={Lake Lanterns},author={Fen, Bo},year={2024}}";
     let reed = "@book{marsh,title={River Lanterns},author={Reed, Cy},year={2025}}";
     for (replacement, title, expected) in [
-        ("", "Lake Lanterns", "(Fen, 2024, p. 23)"),
-        (reed, "River Lanterns", "(Reed, 2025, p. 23)"),
+        ("", "Lake Lanterns", "(Fen, 2024, p. 24)"),
+        (reed, "River Lanterns", "(Reed, 2025, p. 24)"),
     ] {
         let rig = Switching::new();
         let file = rig.file("lanterns.bib", &format!("{fen}\n{vale}"));
@@ -619,7 +619,15 @@ fn a_reload_keeps_a_typed_page_off_other_papers() {
             assert!(state.screen.shown_preview.is_none(), "{title}");
         }
 
-        let rows = &again.screen.sections[0].rows;
+        let partial = type_in(&mut picker, "lanterns, p.");
+        assert!(partial.screen.preview.is_none());
+        let changed = type_in(&mut picker, "lanterns, p. 24");
+        assert!(changed.screen.preview.is_none());
+        assert!(picker.act(press(&again, None)).deliver.is_none());
+        assert!(picker.act(press(&changed, None)).deliver.is_none());
+        let sorted = picker.act(PickerIntent::Sort { sort: PickerSort::Year });
+        assert!(sorted.screen.preview.is_none());
+        let rows = &sorted.screen.sections[0].rows;
         let item = rows.iter().find(|row| row.title == title).unwrap().id.clone();
         let chosen = picker.act(PickerIntent::Highlight { item });
         let sent = picker.act(press(&chosen, None));
@@ -631,7 +639,7 @@ fn a_reload_keeps_a_typed_page_off_other_papers() {
 #[test]
 fn a_page_stays_bound_after_reselection_or_a_move_during_reload() {
     let original = "@book{marsh,title={Marsh Lanterns},author={Vale, Ann},year={2022}}";
-    for reselect in [false, true] {
+    for action in ["reselect", "move", "type"] {
         let rig = Switching::new();
         let file = rig.file("lanterns.bib", original);
         std::fs::write(
@@ -643,7 +651,7 @@ fn a_page_stays_bound_after_reselection_or_a_move_during_reload() {
         picker.open(false);
         let typed = type_in(&mut picker, "lanterns, p. 23");
         let item = typed.highlight.unwrap();
-        if reselect {
+        if action == "reselect" {
             picker.act(PickerIntent::Remove {
                 item: item.clone(),
                 occurrence: None,
@@ -654,7 +662,9 @@ fn a_page_stays_bound_after_reselection_or_a_move_during_reload() {
         rig.file("lanterns.bib", &original.replace("Vale", "Reed"));
         let request = json!({"language":"en-US","resume":true,"summoned":false,"reload":true});
         let loading: PickerOpenResult = serde_json::from_value(picker.call(ShellMethod::Open, request)).unwrap();
-        if !reselect {
+        if action == "type" {
+            type_in(&mut picker, "lanterns, p. 24");
+        } else if action == "move" {
             picker.act(PickerIntent::Move {
                 step: -1,
                 shown: Some(loading.state.revision),

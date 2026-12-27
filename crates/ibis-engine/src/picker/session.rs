@@ -1623,6 +1623,9 @@ impl PickerSession {
                 self.sort = sort;
                 if self.chosen != self.highlight {
                     self.highlight = None;
+                    if let Some(last) = self.typed.last_mut() {
+                        last.detailed_row = None;
+                    }
                 }
                 self.search(engine)?;
                 // Sorted another way, the same words can lose the chosen row. What took its place counts.
@@ -2139,7 +2142,15 @@ impl PickerSession {
         if self.palette_input().is_some() {
             return Ok(());
         }
+        let previous = self.typed.last().and_then(|typing| typing.detailed_row.clone());
+        let count = self.typed.len();
         self.follow_query();
+        // A page can be partway through an edit when the library reloads.
+        // Keep its paper until the search words themselves change.
+        let editing = previous.is_some() && count == self.typed.len();
+        if editing && let Some(last) = self.typed.last_mut() {
+            last.detailed_row = previous;
+        }
         if !self.opening.searchable() && !self.practice && !self.online.has_lookup() {
             self.clear_commands();
             self.found = None;
@@ -2148,6 +2159,12 @@ impl PickerSession {
             return Ok(());
         }
         let found = self.find(engine)?;
+        if editing
+            && self.searched.as_ref() != Some(&found.words)
+            && let Some(last) = self.typed.last_mut()
+        {
+            last.detailed_row = None;
+        }
         self.install_search(engine, found);
         Ok(())
     }
@@ -2314,6 +2331,7 @@ impl PickerSession {
                 self.clear_selection();
                 if let Some(typing) = self.typed.last_mut() {
                     typing.picked = None;
+                    typing.detailed_row = None;
                 }
             }
             self.unconfirmed = None;
@@ -2409,9 +2427,9 @@ impl PickerSession {
     /// searched for: `lantern, p` would find other references than `lantern, p. 23`.
     fn settled_query(&self) -> &str {
         let read = || {
-            self.chosen
-                .as_ref()
-                .filter(|item| self.highlight.as_ref() == Some(*item))?;
+            if self.moved_to().is_none() && self.typed.last()?.detailed_row.is_none() {
+                return None;
+            }
             let words = self
                 .searched
                 .as_deref()
