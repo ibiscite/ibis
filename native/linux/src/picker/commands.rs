@@ -199,13 +199,8 @@ impl Picker {
                 true
             }
             PickerEffect::ReopenLibrary {} => {
-                // Keep later typing for the new library. Clearing the previous query
-                // must not send an edit ahead of the requested reopen.
-                if !self.search_queued() {
-                    self.applying_query.set(true);
-                    self.search.set_text("");
-                    self.applying_query.set(false);
-                }
+                // The opening decides whether the library and its query changed.
+                // Replay any later typing only after that answer arrives.
                 self.pending.borrow_mut().push_front(Input::ReopenLibrary);
                 true
             }
