@@ -4,6 +4,7 @@
 mod acting;
 mod citation;
 mod delivering;
+mod document;
 mod history;
 mod library;
 mod opening;
@@ -22,6 +23,7 @@ use crate::recents::{Cited, List, RecentGroup, SessionReferences};
 use crate::settings::{self, Owner};
 use crate::{Cancellation, Engine, PreparedFileReload};
 use delivering::Delivered;
+pub use document::DocumentLibrary;
 pub use history::Histories;
 use ibis_core::contract::diagnostics::AnsweringEngine;
 use ibis_core::contract::events::Event;

@@ -190,16 +190,29 @@ impl PickerSession {
         self.offer_clue(engine, source, text, expires);
     }
 
+    fn accepts_clue(&self) -> bool {
+        !self.practice
+            && !self.asked_from_outside()
+            && !self.word_pane()
+            && self.query.is_empty()
+            && self.palette_input().is_none()
+    }
+
+    /// A library can be offered before the first library has been chosen.
+    pub(in crate::picker) fn document_offer_revision(&self) -> Option<u64> {
+        (self.accepts_clue()
+            && !self.opening.loading()
+            && !self.has_citation()
+            && self.held.is_none()
+            && self.suggestion_card.is_none()
+            && self.suggestion_read.is_none()
+            && self.revision > self.closed_at)
+            .then_some(self.revision)
+    }
+
     pub(super) fn offer_clue(&mut self, engine: &Engine, source: PickerSuggestionKind, text: &str, expires: Instant) {
         use PickerSuggestionKind::*;
-        if !self.opening.searchable()
-            || self.practice
-            || self.asked_from_outside()
-            || self.word_pane()
-            || !self.query.is_empty()
-            || self.palette_input().is_some()
-            || matches!(source, ZoteroSelection | ZoteroHighlight)
-        {
+        if !self.opening.searchable() || !self.accepts_clue() || matches!(source, ZoteroSelection | ZoteroHighlight) {
             return;
         }
         self.clear_suggestion();
