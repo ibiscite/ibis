@@ -282,9 +282,9 @@ export function documentStyle({ prefs }) {
  * bibliography field with its id, or null when it has none.
  */
 export async function survey(doc) {
-  const { prefs, fields, others, caret } = await doc.read({ selection: true });
+  const { prefs, fields, others, caret, sections } = await doc.read({ selection: true });
   const bibliography = fields.find(isBibliography);
-  return { caret, prefs, empty: !fields.length, citations: listCitations(fields), bibliography: bibliography?.id ?? null, list: bibliography ?? null, others: others ?? {} };
+  return { caret, prefs, empty: !fields.length, citations: listCitations(fields), bibliography: bibliography?.id ?? null, list: bibliography ?? null, others: others ?? {}, sections };
 }
 
 /** Whether a document without a field had citations until Writer saved it. */
@@ -418,7 +418,8 @@ async function ask(ibis, params) {
 
 /** Whether the document still holds what `snapshot` read: every field, in order, and the preferences. */
 function unchanged(now, snapshot) {
-  const shape = ({ prefs, fields }) => JSON.stringify([prefs, fields.map(({ id, code, text, note }) => [id, code, text, note])]);
+  const shape = ({ prefs, fields }) => JSON.stringify([prefs,
+    fields.map(({ id, code, text, note, held, inserted }) => [id, code, text, note, Boolean(held), Boolean(inserted)])]);
   return shape(now) === shape(snapshot);
 }
 
@@ -460,7 +461,8 @@ async function whole(doc, before, change, begun = false) {
   try {
     return await change();
   } catch (error) {
-    if (!doc.halfway || error?.unconfirmed || !begun && error?.word === "actionDocumentChanged") throw error;
+    if (error?.word === "actionTracking" || error?.word === "actionCopiesLeft" || !doc.halfway ||
+        error?.unconfirmed || !begun && error?.word === "actionDocumentChanged") throw error;
     const now = await doc.read().catch(() => null);
     throw now && unchanged(now, before) && now.notes === before.notes ? error : new WordActionError(doc.halfway, {}, { cause: error });
   }
@@ -471,16 +473,55 @@ function listKept({ fields }, { kept = [] }) {
   return kept.some(({ id, reason }) => reason === "edited" && fields.some((field) => field.id === id && isBibliography(field)));
 }
 
-// The answer in the names the fields have once its steps are carried out: a
-// move changes a field's place, never its order.
-function follow(answer, before, moved) {
-  const said = ({ prefs, fields }) => JSON.stringify([prefs, fields.map(({ code, text }) => [code.trim(), text])]);
+// A note number counts only its own kind. Check every field, including
+// unmoved citations whose notes shifted, before accepting Word's new ids.
+function checkPlaces(before, moved, places, steps) {
+  const entering = new Map(places.map(({ ids, notes_before }) => [ids[0], notes_before]));
+  const moves = new Set(steps.flatMap((step) => (step.citations ?? [step]).map(({ id }) => id)));
+  const gone = { n: new Set(), e: new Set() };
+  let added = 0;
+  const stop = () => { throw new WordActionError("actionHalfway"); };
+  if (before.fields.length !== moved.fields.length) stop();
+  before.fields.forEach(({ id, note }, index) => {
+    let kind = id[0];
+    if (moves.has(id)) {
+      if (note) {
+        gone[kind].add(note);
+        kind = "b";
+        note = 0;
+      } else {
+        kind = "n";
+        note = entering.get(id) + ++added;
+      }
+    } else if (note) note += (kind === "n" ? added : 0) - gone[kind].size;
+    const field = moved.fields[index];
+    if (field.id[0] !== kind || field.note !== note) stop();
+  });
+  if (moved.notes !== before.notes + added - gone.n.size - gone.e.size) stop();
+}
+
+function follow(answer, before, moved, places) {
+  if (places) checkPlaces(before, moved, places, answer.steps);
+  const said = ({ prefs, fields }) => JSON.stringify([prefs,
+    fields.map(({ code, text, held, inserted }) => [code.trim(), text, Boolean(held), Boolean(inserted)])]);
   if (said(before) !== said(moved)) throw new WordActionError("actionDocumentChanged");
   const now = new Map(before.fields.map(({ id }, index) => [id, moved.fields[index]]));
-  return { ...answer, edits: answer.edits.map((edit) => {
-    const { id, code } = now.get(edit.id);
-    return { ...edit, id, expect: code };
-  }) };
+  const renamed = (id) => now.get(id).id;
+  const rename = (entry) => ({ ...entry, id: renamed(entry.id) });
+  return {
+    ...answer,
+    edits: answer.edits.map((edit) => ({ ...rename(edit), expect: now.get(edit.id).code })),
+    kept: answer.kept?.map(rename),
+    damaged: answer.damaged?.map(renamed),
+    unprinted: answer.unprinted?.map(renamed),
+    move_fields: answer.move_fields?.map(renamed),
+    steps: answer.steps.map((step) => step.citations ? { ...step, citations: step.citations.map(rename) } : rename(step)),
+  };
+}
+
+export function matchesCitation(fields, original) {
+  return fields.some(({ id, code, text, held }) => id === original.id && code === original.code && text === original.text
+    && Boolean(held) === Boolean(original.held));
 }
 
 /**
@@ -498,9 +539,7 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
   // The field whose content the person decides here, unlike what follows from it.
   let own;
   const style = values.style ? { style: values.style, ...(values.defaultStyle ? { default_style: true } : {}) } : {};
-  if (values.original && !snapshot.fields.some((field) =>
-    field.id === values.original.id && field.code === values.original.code && field.text === values.original.text
-  )) {
+  if (values.original && (values.field !== values.original.id || !matchesCitation(snapshot.fields, values.original))) {
     throw new WordActionError("actionCitationChanged");
   }
   if (inserting) {
@@ -624,13 +663,21 @@ export async function run(command, values, doc, ibis, beginWrite = () => {}) {
   // does. The second answer is whole: the moves, and every field as they leave
   // the document. Nothing is left to ask once the document starts to change.
   if (!doc.convert) throw new WordActionError("actionStylePlacement");
-  const places = await doc.places(answer.notes, answer.move_fields, snapshot);
-  answer = await update(snapshot, { places });
-  if (!answer.steps?.length) return store(doc, snapshot, answer);
-  // What Ibis leaves as the person wrote it moves with its look.
   const kept = new Set(answer.kept?.map(({ id }) => id));
-  await whole(doc, snapshot, () => doc.convert(answer.steps, snapshot, kept));
+  const places = await doc.places(answer.notes, answer.move_fields, snapshot, kept);
+  // A place Word cannot safely move is fixed for this plan only. The engine
+  // still formats it, and numbers the other notes around it.
+  const fixed = new Set(answer.move_fields);
+  for (const place of places) for (const id of place.ids) fixed.delete(id);
+  const fields = snapshot.fields.map((field) => fixed.has(field.id) ? { ...field, fixed: true } : field);
+  answer = await update({ ...snapshot, fields }, { places });
+  if (!answer.steps?.length) return store(doc, snapshot, answer);
+  await whole(doc, snapshot, () => doc.convert(answer.steps, snapshot));
   return whole(doc, snapshot, async () => {
+    if (doc.applyMoved) {
+      const { result, moved, followed } = await doc.applyMoved((now) => follow(answer, snapshot, now, places));
+      return reportChanges(result, moved, followed);
+    }
     const moved = await doc.read();
     return store(doc, moved, follow(answer, snapshot, moved));
   }, true);

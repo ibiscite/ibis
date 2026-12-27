@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { zoomPage, excelSelection, stageReference } from "./session.mjs";
 import { read } from "./mac.mjs";
-import { styledRuns, textDocument } from "./office.mjs";
+import { textDocument } from "./office.mjs";
 
 function spreadsheet() {
   let ledger;
@@ -119,11 +119,6 @@ test("a title containing ZOTERO_BIBL stays in the citation history", async () =>
   const id = await doc.placeholder({ code });
   await doc.apply(await doc.read(), { edits: [{ id, code, paragraphs: [[{ text: "(Vale)" }]] }] });
   assert.deepEqual((await doc.read()).fields.map(field => field.code), [code]);
-});
-
-test("a run border does not make moved text bold", () => {
-  const xml = '<w:body><w:r><w:rPr><w:bdr w:val="single"/></w:rPr><w:t>Vale</w:t></w:r></w:body>';
-  assert.equal(styledRuns(xml)[0].bold, false);
 });
 
 test("the Mac reader keeps Word hyphens in field codes and results", () => {
