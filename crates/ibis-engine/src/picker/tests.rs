@@ -5677,7 +5677,18 @@ fn new_words_select_their_first_match() {
         json!({"intent":"enter","seen":early.highlight,"run_action":false}),
     );
     assert_eq!(state.citation[0].row.title, "Marsh Lanterns");
-    assert!(state.deliver.is_some());
+    assert!(state.deliver.is_none());
+    let sent = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"enter","shown":state.revision,"run_action":true}),
+    );
+    let delivery = sent.deliver.unwrap();
+    let cited = engine
+        .citations()
+        .prepared(SessionId::PICKER, &delivery.ticket, &delivery.content_hash)
+        .unwrap();
+    assert_eq!(cited.items(), [last.highlight.unwrap()]);
 }
 
 #[test]

@@ -53,6 +53,20 @@ struct Cited {
     entries: Vec<(ItemRef, PickerDetails)>,
 }
 
+impl Cited {
+    /// Only the reviewed row may change identity. Two different papers can both render as [1].
+    fn saved_as(&self, reviewed: &ItemRef, saved: &ItemRef, state: &PickerState) -> bool {
+        state.highlight.as_ref() == Some(saved)
+            && self.entries.iter().any(|(id, _)| id == reviewed)
+            && self
+                .entries
+                .iter()
+                .map(|(id, details)| (if id == reviewed { saved } else { id }, details))
+                .eq(state.citation.iter().map(|entry| (&entry.row.id, &entry.details)))
+            && shown_citation(&state.screen).as_ref() == Some(&self.text)
+    }
+}
+
 impl Offer {
     fn of(state: &PickerState) -> Option<Self> {
         let screen = &state.screen;
@@ -435,14 +449,20 @@ impl PickerSession {
                 Some(Offer::Deliver(_)) => {}
                 Some(Offer::Confirm(confirm, cited)) => {
                     let editable = self.promises_editable;
+                    let reviewed = press.seen.as_ref().filter(|id| self.lookup_item(id));
                     self.confirm_lookup(engine, confirm)?;
                     let mut state = self.state(engine);
                     // It is cited only as it was shown. Otherwise it is saved, and the next Return cites.
                     if let Some(cited) = cited
-                        && self.online.saved()
-                        && shown_citation(&state.screen) == Some(cited.text)
+                        && let Some(reviewed) = reviewed
+                        && let Some(saved) = self.online.saved_item()
+                        && cited.saved_as(reviewed, saved, &state)
                         && self.promises_editable == editable
                     {
+                        let press = Press {
+                            seen: Some(saved.clone()),
+                            ..press
+                        };
                         self.delivery(&mut state, press, None);
                     }
                     self.retire_presses(&state);
