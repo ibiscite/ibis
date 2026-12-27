@@ -54,10 +54,13 @@ class LibraryPage:
     def field(self, name, nth=0, **options):
         return self.read("HomeReviewControl", name=name, field=nth, **options)
 
-    def bar(self, control, *entries):
+    def bar(self, control, *entries, expected=None):
         """Open a button in the Library's command bar, which keeps the ones that do not fit in More."""
         def ready():
-            return self.read("HomeReviewControl", id=control, focus=True).get("focused")
+            item = self.read("HomeReviewControl", id=control, focus=True)
+            if item.get("focused") and expected is not None and item.get("name") != expected:
+                raise AssertionError(f"{control} in More names a different file")
+            return item.get("focused")
 
         for _ in range(3):
             self.wait(lambda: self.read("HomeLibraryFocus", id="MoreButton").get("ready"), "the command bar")
@@ -90,12 +93,16 @@ class LibraryPage:
 
     def press(self, name):
         if name == say("picker-undo"):
-            return self.bar("LibraryUndo")  # Available in More even after the first Undo was refused.
+            # More keeps Undo available after a refusal. Check its target before either press.
+            return self.bar("LibraryUndo", expected=say("home-local-undo-file", file=self.library_file))
         if name == say("home-attach-pdf"):  # Every command of the Library is in the bar or in More, always.
             return self.act(name)
+        applying = name == check.native_check.say_one("bib-change-apply")
+        if applying:
+            self.wait(lambda: not self.read("HomeReviewControl", id="LibraryStatus"), "the previous receipt to close")
         self.wait(lambda: self.read("HomeReviewControl", name=name, focus=True).get("focused"), name)
         self.keys(self.home, check.ENTER)
-        if name == check.native_check.say_one("bib-change-apply"):
+        if applying:
             # The file changes before WinUI finishes reloading the list and replacing Undo in More.
             applied = say("home-applied")
             self.wait(lambda: (self.read("HomeReviewControl", id="LibraryStatus").get("name") or "").startswith(applied),
@@ -135,7 +142,15 @@ class LibraryPage:
         self.wait(lambda: self.read("HomeReviewControl", name=title, scrolled=True).get("checked") == "On", f"{title} in the review")
 
     def noted(self, message):
-        self.wait(lambda: self.read("HomeReviewControl", name=message, scrolled=True).get("name"), f"{message} in the review")
+        try:
+            self.wait(lambda: self.read("HomeReviewControl", name=message, scrolled=True).get("name"), f"{message} in the review")
+        except AssertionError:
+            if message == say("reason-addition-changed") and self.process.poll() is None:
+                for control in ("Problem", "LibraryStatus", "LibraryUndo", "MoreButton"):
+                    state = self.read("HomeReviewControl", id=control)
+                    print(control, "absent" if not state else "disabled" if state.get("disabled")
+                          else "focused" if state.get("focused") else "visible")
+            raise
 
     def search(self, words):
         self.fill(say("picker-search-label"), words)
@@ -560,6 +575,7 @@ def journey(app, env, step):
                 def choose_library(self, file):
                     self.pick(file)
                     self.open = search()
+                    self.library_file = file.name
 
                 def offered(self, *names):
                     return any(self.look(self.open, name=name).get("name") for name in names)
