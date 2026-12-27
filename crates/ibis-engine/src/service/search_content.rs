@@ -1644,8 +1644,20 @@ printf '{"read":{"pages":1,"labels":null,"text":["Brass lantern"]}}'
         assert_eq!(exact.hits.len(), 1);
         let snapshot = engine.snapshot().unwrap();
         let old = exact.text_generation;
-        engine.shared.search_content.recover_lock().as_mut().unwrap().whole = false;
+        {
+            // A stale result can request a recheck while the original worker
+            // still has pending text. The two readers must never overlap.
+            let mut cache = engine.shared.search_content.recover_lock();
+            let current = cache.as_mut().unwrap();
+            current.whole = false;
+            current.check_at = Some(Instant::now());
+        }
         assert_eq!(engine.words_unread(None), Some(old));
+        {
+            let cache = engine.shared.search_content.recover_lock();
+            let current = cache.as_ref().unwrap();
+            assert!(!current.refreshing && current.check_at.is_some());
+        }
         assert!(engine.passage_source(&snapshot, old).is_some());
         let next = GENERATION.fetch_add(1, Ordering::Relaxed);
         {

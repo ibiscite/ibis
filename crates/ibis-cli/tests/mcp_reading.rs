@@ -344,6 +344,46 @@ fn search_rejected_file_cannot_change_completeness_or_the_last_visible_row() {
 }
 
 #[test]
+fn a_suggestion_cannot_hide_a_new_exact_match_in_another_pdf() {
+    if !ibis_engine::test_support::has_pdfium() {
+        return;
+    }
+    let home = ibis_engine::test_support::scratch().unwrap();
+    let root = home.path();
+    let library = root.join("birds.bib");
+    std::fs::write(
+        &library,
+        "@book{a,title={Atlas},file={a.pdf}}\n@book{b,title={Journal},file={b.pdf}}",
+    )
+    .unwrap();
+    let write = |file: &str, text: &str| {
+        let bytes = ibis_sources::pdf::invented::invented_pdf(&[text], None);
+        std::fs::write(root.join(file), bytes).unwrap();
+    };
+    write("a.pdf", "Nesting gulls shelter from winter storms.");
+    write("b.pdf", "Amber lantern.");
+    let engine = Engine::new()
+        .unwrap()
+        .without_file_watches()
+        .with_pdf_reader(ibis_sources::pdf::PdfReader::new(env!("CARGO_BIN_EXE_ibis").into()));
+    let cancel = Cancellation::default();
+    engine.open_file_id(&library, &cancel).unwrap();
+    let granted = std::collections::BTreeSet::from([engine.libraries().unwrap().libraries[0].id.clone()]);
+    let words = "The gull nests were sheltered during the winter gales";
+    let query = serde_json::from_value(json!({"query":words})).unwrap();
+    let search = || engine.search_for_mcp(&query, &granted, &cancel).unwrap();
+    let near = search();
+    assert!(near.complete && near.hits.is_empty());
+    assert_eq!(near.closest_passages.len(), 1);
+    write("b.pdf", words);
+    let changed = search();
+    assert!(!changed.complete && !changed.unread.is_empty());
+    let fresh = search();
+    assert!(fresh.complete && fresh.unread.is_empty());
+    assert_eq!(fresh.hits.len(), 1);
+}
+
+#[test]
 fn agent_search_rechecks_bytes_even_if_the_file_stamp_is_restored() {
     if !ibis_engine::test_support::has_pdfium() {
         return;
