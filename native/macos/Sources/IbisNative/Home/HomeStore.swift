@@ -144,6 +144,8 @@ final class HomeStore: ObservableObject {
 
     weak var librarySearch: NSTextField?
     weak var window: NSWindow?
+    @Published var quoteAction: QuoteOffers.Action?
+    var openQuote: ((UUID) -> Void)?
     var openPreview: ((ItemRef) -> Void)?
     let openPicker: () -> Void
     let engine: EngineClient
@@ -308,6 +310,7 @@ final class HomeStore: ObservableObject {
         receipt = nil
         window = nil
         openPreview = nil
+        openQuote = nil
         useLibrary = { _ in }
         dropTask?.cancel()
         guard !busy else { return }
