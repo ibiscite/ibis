@@ -2590,6 +2590,12 @@ impl PickerSession {
             let Some(row) = self.rows().find(|row| &row.id == item).cloned() else {
                 return Ok(());
             };
+            // Adding a visible row answers the same question as clicking it
+            // when a reload left the typed page without a selection.
+            if self.awaiting_choice() {
+                self.point_on_screens(item);
+                self.pick(item.clone());
+            }
             self.save_undo();
             self.stage_row(row);
         }

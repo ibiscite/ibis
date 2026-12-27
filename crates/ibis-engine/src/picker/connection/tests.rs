@@ -640,6 +640,42 @@ fn a_reload_keeps_a_typed_page_off_other_papers() {
 }
 
 #[test]
+fn adding_a_visible_row_after_reload_resolves_the_typed_page() {
+    let fen = "@book{lake,title={Lake Island},author={Fen, Bo},year={2024}}";
+    let reed = "@book{atlas,title={River Island},author={Reed, Cy},year={2025}}";
+    for (replacement, title, expected) in [
+        ("", "Lake Island", "(Fen, 2024, p. 23)"),
+        (reed, "River Island", "(Reed, 2025, p. 23)"),
+    ] {
+        let rig = Switching::new();
+        coast(&rig, json!({"output":"apa"}));
+        let mut picker = rig.picker();
+        picker.open(false);
+        let typed = type_in(&mut picker, "island, p. 23");
+        assert_eq!(typed.screen.preview.unwrap().text, "(Vale, 2022, p. 23)");
+
+        rig.file("coast.bib", &format!("{fen}\n{replacement}"));
+        let mut state = picker.open(true).1.state;
+        for _ in 0..3 {
+            state = picker.act(press(&state, None));
+            assert!(state.deliver.is_none());
+            assert!(state.screen.preview.is_none());
+        }
+
+        let rows = &state.screen.sections[0].rows;
+        let item = rows.iter().find(|row| row.title == title).unwrap().id.clone();
+        let added = picker.act(PickerIntent::Toggle { item, target: None });
+        assert!(added.deliver.is_none());
+        assert_eq!(added.citation.len(), 1);
+        assert!(added.citation[0].added);
+        assert_eq!(added.screen.preview.as_ref().unwrap().text, expected);
+        let sent = picker.act(press(&added, None));
+        assert!(sent.deliver.is_some());
+        assert_eq!(deliver(&mut picker, &sent), expected);
+    }
+}
+
+#[test]
 fn a_page_stays_bound_after_reselection_or_a_move_during_reload() {
     let original = "@book{marsh,title={Marsh Lanterns},author={Vale, Ann},year={2022}}";
     for action in ["reselect", "move", "type"] {
