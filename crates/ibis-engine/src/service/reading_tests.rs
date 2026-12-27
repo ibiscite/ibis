@@ -622,6 +622,47 @@ fn scans_with_the_same_no_text_answer_have_distinct_attachment_ids() {
 
 #[cfg(unix)]
 #[test]
+fn a_quote_rechecks_the_rendered_bytes_even_if_the_file_stamp_survives() {
+    use crate::preview::PreviewError;
+    use std::fs;
+    let (engine, directory, _) = quoting(r#"["7"]"#, &["Invented lantern."]);
+    let cancel = Cancellation::default();
+    let program = directory.path().join("invented-ibis");
+    let path = directory.path().join("atlas.pdf");
+    // Some versions of touch -r copy only whole seconds.
+    fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000))
+        .unwrap();
+    let attachment = outline(&engine, "atlas").unwrap().attachments.remove(0).id;
+    let target = engine.preview_quote_target(&attachment, &cancel).unwrap();
+    let stamp = || PdfReader::attachment_snapshot(&path, Arc::new(|| false)).unwrap().0;
+    let before = stamp();
+    let extractor = fs::read_to_string(&program).unwrap();
+    fs::write(
+        &program,
+        extractor.replace(
+            "cat >/dev/null",
+            r#"
+        cat >/dev/null
+        cd "${0%/*}" || exit 1
+        touch -r atlas.pdf timestamp || exit 1
+        printf '%s\n' '%PDF-1.6' > atlas.pdf || exit 1
+        touch -r timestamp atlas.pdf || exit 1
+    "#,
+        ),
+    )
+    .unwrap();
+    let result = engine.preview_snapshot_noting(target, Some(&attachment), &Default::default(), &cancel);
+    assert_eq!(before, stamp());
+    assert_eq!(fs::read(&path).unwrap(), b"%PDF-1.6\n");
+    assert_eq!(result.unwrap_err(), PreviewError::Stale);
+}
+
+#[cfg(unix)]
+#[test]
 fn a_quote_refuses_a_pdf_replaced_between_selection_and_snapshot() {
     use crate::preview::PreviewError;
     let (engine, directory, attachment) = quoting(r#"["7"]"#, &["Invented lantern."]);

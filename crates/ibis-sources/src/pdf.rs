@@ -800,6 +800,11 @@ impl PdfRevision {
         Fingerprint::of_bytes(format!("{}:{}", self.stamp.fingerprint().as_str(), self.content.as_str()).as_bytes())
     }
 
+    /// Check a Reader snapshot without hashing the displayed bytes twice.
+    pub fn matches_snapshot(&self, stamp: PdfStamp, content: &Fingerprint) -> bool {
+        self.stamp == stamp && &self.content == content
+    }
+
     /// Freeze and verify the exact bytes for a page or whole-file response.
     /// None means the selected attachment has since changed.
     pub fn bytes(
