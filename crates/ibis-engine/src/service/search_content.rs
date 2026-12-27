@@ -6,7 +6,7 @@ use super::*;
 use ibis_core::search::{Passage, SearchContent};
 use ibis_sources::{
     pdf::Refusal,
-    zotero_source::{LocalZotero, SearchRead, SearchUse, ZoteroReading},
+    zotero_source::{LocalZotero, SearchOrigin, SearchRead, SearchUse, ZoteroReading},
 };
 use std::{
     path::PathBuf,
@@ -106,7 +106,7 @@ pub fn no_matches_unread(unread: &[UnreadPdfs], language: Language) -> Option<St
 
 #[derive(Clone)]
 enum Admitted {
-    Zotero(ibis_sources::zotero_source::SearchFile, Instant),
+    Zotero(SearchOrigin, Instant),
     File(FileLocation),
 }
 
@@ -588,7 +588,6 @@ impl Engine {
         }
         // A retry republishes old and fresh attachments together. Only the
         // ones read before this search need another look on a complete miss.
-        let live = !metadata_only && state.zotero_search.as_ref().is_some_and(|(z, _)| z.is_live());
         let started = Instant::now();
         let mut generation = 0;
         let mut rejected = BTreeSet::new();
@@ -638,22 +637,21 @@ impl Engine {
                     let Some(id) = &passage.attachment else { return Ok(None) };
                     sources.insert(id.clone(), SearchUse::Contributor);
                 }
-                // Live Zotero can change its indexed words without changing
-                // the attachment inventory, even for a negative search term.
-                let verify_miss = live
-                    && answer.complete
+                // A suggestion cannot prove there was no exact match.
+                // File times and the Zotero inventory can survive a replacement.
+                if answer.complete
                     && answer.hits.is_empty()
                     && answer.list.is_none()
-                    && answer.closest_passages.is_empty()
-                    && rejected.is_empty();
-                if verify_miss
+                    && rejected.is_empty()
                     && let Some(index) = self.shared.agent_search_content.recover_lock().as_ref()
                     && index.ready.as_ref().is_some_and(|ready| ready.generation == generation)
                 {
                     for (id, file) in index.revision.admitted.recover_lock().iter() {
-                        if matches!(file, Admitted::Zotero(_, read) if *read <= started)
-                            && request.libraries.as_ref().is_none_or(|ids| ids.contains(&id.library))
-                        {
+                        let cached = match file {
+                            Admitted::Zotero(_, read) => *read <= started,
+                            Admitted::File(file) => file.read.is_some(),
+                        };
+                        if cached && request.libraries.as_ref().is_none_or(|ids| ids.contains(&id.library)) {
                             sources.insert(id.clone(), SearchUse::Contributor);
                         }
                     }
@@ -681,8 +679,7 @@ impl Engine {
                 if !failed.is_empty() {
                     let before = rejected.len();
                     for (id, reason) in failed {
-                        // Missing or changed text also invalidates an empty result.
-                        if let Some(reason) = reason.or_else(|| verify_miss.then_some(UnreadReason::CouldNotOpen))
+                        if let Some(reason) = reason
                             && let Some((_, why)) = slot.as_mut().and_then(|index| index.pdfs.get_mut(&id))
                         {
                             *why = Some(reason);
@@ -701,8 +698,8 @@ impl Engine {
                     for id in rejected {
                         match admitted.get_mut(&id) {
                             Some(Admitted::File(file)) => {
-                                file.stamp = None;
                                 if index.pdfs.get(&id).is_some_and(|(_, reason)| reason.is_some()) {
+                                    file.stamp = None;
                                     index.check_at = Some(Instant::now());
                                 }
                             }
@@ -721,7 +718,7 @@ impl Engine {
                     answer.hits.truncate(request.limit);
                 }
                 ensure_budget(&answer)?;
-            } else if !metadata_only && !self.local_files_current(&answer, request, cancel, deadline) {
+            } else if !metadata_only && !self.local_files_current(&answer, request, cancel, started, deadline) {
                 // Only metadata can be handed back while a replacement is read.
                 return Ok(None);
             } else if !metadata_only && stale(&state, false) {
@@ -739,6 +736,7 @@ impl Engine {
         answer: &SearchResult,
         request: &SearchRequest,
         cancel: &Cancellation,
+        started: Instant,
         deadline: Instant,
     ) -> bool {
         if answer.text_generation == 0 {
@@ -769,28 +767,60 @@ impl Engine {
                     .filter_map(|passage| Some(passage.attachment.as_ref()?.key.as_str())),
             )
             .collect();
+        let miss = answer.complete && answer.hits.is_empty() && answer.list.is_none();
         let files: Vec<_> = revision
             .admitted
             .recover_lock()
             .iter()
             .filter_map(|(id, source)| {
-                let Admitted::File(file) = source else { return None };
-                if file.read.is_none() || request.libraries.as_ref().is_some_and(|ids| !ids.contains(&id.library)) {
+                if request.libraries.as_ref().is_some_and(|ids| !ids.contains(&id.library)) {
                     return None;
                 }
-                Some((id.clone(), file.clone()))
+                match source {
+                    Admitted::File(file) if file.read.is_some() => Some((id.clone(), source.clone())),
+                    Admitted::Zotero(SearchOrigin::Desktop(_), read)
+                        if *read <= started && (miss || contributors.contains(id.key.as_str())) =>
+                    {
+                        Some((id.clone(), source.clone()))
+                    }
+                    _ => None,
+                }
             })
             .collect();
         let cancel = cancel.clone();
         let stop = Arc::new(move || cancel.is_cancelled() || Instant::now() >= deadline);
-        for (id, file) in files {
+        let Ok(state) = self.state() else { return false };
+        if !revision.publication.ptr_eq(&Arc::downgrade(&state.text_revision)) {
+            return false;
+        }
+        let mut zotero = state
+            .zotero_search
+            .as_ref()
+            .map(|(reader, port)| reader.desktop_search_check(*port, stop.clone(), deadline));
+        for (id, source) in files {
             if stop() {
                 return false;
             }
+            if let Admitted::Zotero(SearchOrigin::Desktop(saved), _) = &source {
+                if zotero.as_mut().is_some_and(|check| check(&id, saved)) {
+                    continue;
+                }
+                // Discard only this local publication. Its listeners need
+                // another turn even if a replacement has not arrived yet.
+                let retired = slot.recover_lock().take_if(|index| same(index));
+                if let Some(index) = retired {
+                    index.cancel.cancel();
+                    for listener in index.wake.into_iter().filter_map(|w| w.upgrade()) {
+                        listener();
+                    }
+                }
+                return false;
+            }
+            let Admitted::File(file) = source else { return false };
             let Some(read) = &file.read else { continue };
             let path = file.library.1.attachment_resolver(revision.outside)(&file.original, &*stop);
             if path.as_ref().ok().and_then(|p| p.as_ref()) == Some(&read.path)
-                && if !contributors.is_empty() && contributors.contains(read.key(&id, false).as_str()) {
+                && if miss || !contributors.is_empty() && contributors.contains(read.key(&id, false).as_str()) {
                     ibis_sources::pdf::PdfReader::attachment_snapshot(&read.path, stop.clone())
                         .is_ok_and(|(_, bytes)| Fingerprint::of_bytes(&bytes) == read.digest)
                 } else {
@@ -949,13 +979,12 @@ impl Engine {
                         }
                         stamp
                     } else {
-                        let Some(stamp) = file.stamp else { return Ok(false) };
-                        stamp
+                        file.stamp.ok_or(Refusal::Unavailable)?
                     };
                     files.push((id.clone(), read.path, stamp));
                     Ok(true)
                 }
-                Some(Admitted::Zotero(file, _)) => {
+                Some(Admitted::Zotero(SearchOrigin::Agent(file), _)) => {
                     let check = zotero.as_mut().ok_or(Refusal::Unavailable)?;
                     check(id, &file, usage)
                 }
@@ -1065,7 +1094,8 @@ impl Engine {
         {
             if previous.whole && !previous.retry.is_empty() {
                 self.start_read(state, previous, enabled);
-            } else if previous.check_at.is_some_and(|at| Instant::now() >= at)
+            } else if previous.whole
+                && previous.check_at.is_some_and(|at| Instant::now() >= at)
                 && let Some(ready) = previous.ready.clone()
             {
                 previous.check_at = None;
@@ -1220,7 +1250,7 @@ impl Engine {
                         });
                         current.omit_pending();
                         current.whole = whole;
-                        if whole && enabled {
+                        if whole && enabled && current.check_at.is_none() {
                             current.check_at = Some(Instant::now() + RECHECK);
                         }
                         current.pdfs = pdfs;
@@ -1403,7 +1433,6 @@ impl Engine {
             Arc::new(move || cancel.is_cancelled() || Instant::now() >= deadline)
         };
         if let Some((zotero, port)) = &state.zotero_search {
-            let started = Instant::now();
             zotero.index_search_text(
                 LocalZotero::on_port(*port),
                 content,
@@ -1415,7 +1444,7 @@ impl Engine {
                         revision
                             .admitted
                             .recover_lock()
-                            .insert(id.clone(), Admitted::Zotero(file, started));
+                            .insert(id.clone(), Admitted::Zotero(file, Instant::now()));
                     }
                     if let Some((_, why)) = pdfs.get_mut(&id) {
                         *why = match read {
@@ -2350,6 +2379,36 @@ printf '{"read":{"pages":1,"labels":null,"text":["%s lantern"]}}' "$word"
         let answer = granted_search(&engine, "brass lantern");
         assert!(!answer.complete);
         assert_eq!(answer.unread, [one(UnreadReason::Inventory)]);
+    }
+
+    #[test]
+    fn a_warm_command_never_quotes_replaced_zotero_text() {
+        let server = sources::zotero_fixture::Server::new();
+        let home = crate::test_support::scratch().unwrap();
+        for live in [true, false] {
+            let engine = if live {
+                open_live(&server)
+            } else {
+                open_closed(home.path(), 0, Some("storage:book.pdf"))
+            };
+            let search = |query: &str| {
+                let request = serde_json::from_value(json!({"query":query})).unwrap();
+                engine.command_search(&request, &Cancellation::default()).unwrap()
+            };
+            assert_eq!(search("brass lantern").hits.len(), 1);
+            if live {
+                server.fulltext.lock().unwrap()["content"] = json!("Azure glacier");
+            } else {
+                fs::write(
+                    home.path().join("library/storage/FILE0001/.zotero-ft-cache"),
+                    "Azure glacier",
+                )
+                .unwrap();
+            }
+            let stale = search("brass lantern");
+            assert!(stale.hits.is_empty() && stale.closest_passages.is_empty() && !stale.complete);
+            assert_eq!(search("azure glacier").hits.len(), 1);
+        }
     }
 
     #[test]

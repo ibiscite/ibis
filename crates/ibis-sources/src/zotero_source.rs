@@ -1033,6 +1033,14 @@ fn cache_stamp(
     LocalPdf::open_any(&path, cancelled).map(|file| file.stamp())
 }
 
+/// The desktop reads Zotero's index directly. Connected apps additionally
+/// require the location and grant checks recorded in a SearchFile.
+#[derive(Clone)]
+pub enum SearchOrigin {
+    Desktop(Fingerprint),
+    Agent(SearchFile),
+}
+
 /// Location from the same bulk inventory that supplied the indexed words.
 #[derive(Clone)]
 pub struct SearchFile {
@@ -1357,33 +1365,56 @@ impl ZoteroReading {
             if cancelled() || !permitted() {
                 return Err(Refusal::Unavailable);
             }
-            let current = match self.mode {
-                Some(ZoteroMode::Live) => {
-                    let library = self.library(&id.library).map_err(|_| Refusal::Unavailable)?;
-                    fulltext::indexed(&mut texts, library, &id.key)
-                        .map_err(|_| Refusal::Unavailable)?
-                        .map(|found| found.revision)
+            if self.mode == Some(ZoteroMode::Closed) && usage != SearchUse::Contributor {
+                let data = self.data.as_deref().ok_or(Refusal::Unavailable)?;
+                if Some(cache_stamp(data, &id.key, cancelled.clone())?) == file.stamp {
+                    return Ok(true);
                 }
-                Some(ZoteroMode::Closed) => {
-                    let data = self.data.as_deref().ok_or(Refusal::Unavailable)?;
-                    if usage != SearchUse::Contributor {
-                        let same = Some(cache_stamp(data, &id.key, cancelled.clone())?) == file.stamp;
-                        if same {
-                            return Ok(true);
-                        }
-                    }
-                    closed::read_text_cache(data, &id.key, cancelled.clone())?
-                        .map(|text| Fingerprint::of_bytes(text.as_bytes()))
-                }
-                None => return Err(Refusal::Unavailable),
-            };
-            // The attachment is still listed but its cached words no
-            // longer describe it. Report that gap until the next read.
-            if current.as_ref() == Some(&file.revision) {
-                Ok(true)
-            } else {
-                Err(Refusal::Unavailable)
             }
+            self.check_indexed(&mut texts, id, &file.revision, cancelled.clone())
+        }
+    }
+
+    /// A local command may use the indexed words even without a downloadable
+    /// PDF. Recheck only the source that supplied those words.
+    pub fn desktop_search_check(
+        &self,
+        port: u16,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+        deadline: Instant,
+    ) -> impl FnMut(&ItemRef, &Fingerprint) -> bool + '_ {
+        let mut texts = LocalZotero::on_port(port)
+            .until(deadline)
+            .with_byte_budget(32 * 1024 * 1024);
+        move |id, revision| !cancelled() && self.check_indexed(&mut texts, id, revision, cancelled.clone()).is_ok()
+    }
+
+    fn check_indexed(
+        &self,
+        texts: &mut LocalZotero,
+        id: &ItemRef,
+        revision: &Fingerprint,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<bool, Refusal> {
+        let current = match self.mode {
+            Some(ZoteroMode::Live) => {
+                let library = self.library(&id.library).map_err(|_| Refusal::Unavailable)?;
+                fulltext::indexed(texts, library, &id.key)
+                    .map_err(|_| Refusal::Unavailable)?
+                    .map(|found| found.revision)
+            }
+            Some(ZoteroMode::Closed) => {
+                let data = self.data.as_deref().ok_or(Refusal::Unavailable)?;
+                closed::read_text_cache(data, &id.key, cancelled)?.map(|text| Fingerprint::of_bytes(text.as_bytes()))
+            }
+            None => return Err(Refusal::Unavailable),
+        };
+        // The attachment is still listed but its cached words no longer
+        // describe it. Report that gap until the next read.
+        if current.as_ref() == Some(revision) {
+            Ok(true)
+        } else {
+            Err(Refusal::Unavailable)
         }
     }
 
@@ -1396,7 +1427,7 @@ impl ZoteroReading {
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
         allowed: Option<(&BTreeSet<LibraryId>, bool, &BTreeSet<ItemRef>)>,
         permitted: &dyn Fn() -> bool,
-        mut searched: impl FnMut(ItemRef, SearchRead, Option<SearchFile>),
+        mut searched: impl FnMut(ItemRef, SearchRead, Option<SearchOrigin>),
     ) {
         if !self.database_current(false, cancelled.clone()) {
             return;
@@ -1517,7 +1548,7 @@ impl ZoteroReading {
                             Err(reason) => reason,
                         }
                     };
-                    searched(item(id, file.key), status, source);
+                    searched(item(id, file.key), status, source.map(SearchOrigin::Agent));
                 };
                 let needed = |key: &str| retry.is_empty() || retry.contains(&item(id, key));
                 if let Some(children) = self.search_children.get(id) {
@@ -1561,13 +1592,13 @@ impl ZoteroReading {
             if cancelled() || !content.has_room() {
                 return;
             }
-            let mut searched = |id, complete: bool| {
+            let mut searched = |id, revision, complete: bool| {
                 let read = if complete {
                     SearchRead::Complete
                 } else {
                     SearchRead::Refused(Refusal::TooLarge)
                 };
-                searched(id, read, None);
+                searched(id, read, Some(SearchOrigin::Desktop(revision)));
             };
             match self.mode {
                 Some(ZoteroMode::Live) => {
@@ -1580,6 +1611,7 @@ impl ZoteroReading {
                             if let Ok(Some(indexed)) = fulltext::indexed(&mut transport, *library, key) {
                                 searched(
                                     item(id, key),
+                                    indexed.revision,
                                     add(
                                         content,
                                         item(id, parent),
@@ -1609,6 +1641,7 @@ impl ZoteroReading {
                                 {
                                     searched(
                                         item(id, &attachment.key),
+                                        Fingerprint::of_bytes(text.as_bytes()),
                                         add(
                                             content,
                                             item(id, parent),

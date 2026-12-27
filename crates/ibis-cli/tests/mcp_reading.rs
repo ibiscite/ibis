@@ -368,14 +368,17 @@ fn agent_search_rechecks_bytes_even_if_the_file_stamp_is_restored() {
         1
     );
     let changed = ibis_sources::pdf::invented::invented_pdf(&["Azure glacier."], None);
-    assert_eq!(changed.len(), bytes.len());
-    std::fs::write(&file, changed).unwrap();
-    std::fs::File::options()
-        .write(true)
-        .open(&file)
-        .unwrap()
-        .set_modified(modified)
-        .unwrap();
+    let replace = |replacement: &[u8]| {
+        assert_eq!(replacement.len(), bytes.len());
+        std::fs::write(&file, replacement).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+    };
+    replace(&changed);
     let rejected = engine.search_for_mcp(&request, &granted, &cancel).unwrap();
     assert!(rejected.hits.is_empty());
     assert!(!rejected.complete && !rejected.unread.is_empty());
@@ -385,12 +388,8 @@ fn agent_search_rechecks_bytes_even_if_the_file_stamp_is_restored() {
     assert!(fresh.complete && fresh.unread.is_empty());
 
     // A miss also depends on the old index. Don't report it as definitive.
-    std::fs::write(
-        &file,
-        ibis_sources::pdf::invented::invented_pdf(&["Winter telescope on the ridge."], None),
-    )
-    .unwrap();
-    let query = serde_json::from_value(json!({"query":"telescope"})).unwrap();
+    replace(&ibis_sources::pdf::invented::invented_pdf(&["Ocean seabird."], None));
+    let query = serde_json::from_value(json!({"query":"seabird"})).unwrap();
     let changed = engine.search_for_mcp(&query, &granted, &cancel).unwrap();
     assert!(changed.hits.is_empty() && !changed.complete && !changed.unread.is_empty());
     assert_eq!(engine.search_for_mcp(&query, &granted, &cancel).unwrap().hits.len(), 1);
@@ -811,11 +810,12 @@ fn search_revocation_stops_the_queue_and_cache_but_not_personal_reading() {
         os::unix::fs::PermissionsExt,
         time::{Duration, Instant},
     };
-    let home = tempfile::tempdir().unwrap();
+    let home = ibis_engine::test_support::scratch().unwrap();
     if std::env::var_os("IBIS_REVOKE_TEST").is_none() {
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
+        let profile = ibis_engine::test_support::TestHome::new().unwrap();
+        let status = profile
+            .command(std::env::current_exe().unwrap())
             .env("IBIS_REVOKE_TEST", "1")
-            .env("IBIS_CONFIG_DIR", home.path())
             .args([
                 "--exact",
                 "mcp_reading::search_revocation_stops_the_queue_and_cache_but_not_personal_reading",
