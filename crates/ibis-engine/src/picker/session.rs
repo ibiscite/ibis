@@ -1931,6 +1931,11 @@ impl PickerSession {
         Some(self.state(engine))
     }
 
+    #[cfg(test)]
+    pub(super) fn sample_pending(&self) -> bool {
+        self.found.as_ref().is_some_and(|found| found.sample.is_some())
+    }
+
     pub(super) fn passage_deadline(&self) -> Option<Instant> {
         self.passage_due.as_ref().map(|(due, _)| *due)
     }

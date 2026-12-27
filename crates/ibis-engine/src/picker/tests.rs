@@ -3090,7 +3090,7 @@ fn a_word_sample_keeps_the_highlight_page_of_the_chosen_paper() {
     engine
         .dispatch(crate::Method::Libraries, &open, &Cancellation::default())
         .unwrap();
-    // Finish indexing first so each wake below belongs to a word sample.
+    // Finish indexing before the passage and word workers start.
     let (send, ready) = std::sync::mpsc::channel();
     let wake = Arc::new(move || {
         let _ = send.send(());
@@ -3105,8 +3105,9 @@ fn a_word_sample_keeps_the_highlight_page_of_the_chosen_paper() {
     }));
     let words = "lanterns zzqxv kqqwc";
     typed(&mut picker, &engine, words);
-    woken.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
-    let shown = picker.search_late(&engine).unwrap();
+    // The picker lets the passage worker claim a row before word samples.
+    picker.start_passages(&engine, picker.passage_deadline().unwrap());
+    let shown = wait_for_passages(&mut picker, &engine, &woken);
     assert_eq!(shown.screen.sections[0].word.as_deref(), Some("lanterns"));
     let row = &shown.screen.sections[0].rows[0];
     assert!(row.sentence.is_some());
@@ -3117,11 +3118,20 @@ fn a_word_sample_keeps_the_highlight_page_of_the_chosen_paper() {
     let page = typed(&mut picker, &engine, &query);
     assert_eq!(page.highlight.as_ref(), Some(&row.id));
     assert_eq!(page.citation[0].details.locator.as_ref().unwrap().value, "23");
-    woken.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
-    assert!(
-        picker.search_late(&engine).is_none(),
-        "the same sample leaves the page on screen"
-    );
+    if let Some(due) = picker.passage_deadline() {
+        picker.start_passages(&engine, due);
+    }
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    assert!(picker.sample_pending());
+    while picker.sample_pending() {
+        woken
+            .recv_timeout(until.saturating_duration_since(std::time::Instant::now()))
+            .unwrap();
+        assert!(
+            picker.search_late(&engine).is_none(),
+            "the same sample leaves the page on screen"
+        );
+    }
     let cleared = typed(&mut picker, &engine, words);
     assert_eq!(cleared.citation[0].details.locator.as_ref().unwrap().value, "42");
     // Return can beat both the page redraw and the next sample.

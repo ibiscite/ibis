@@ -3035,6 +3035,9 @@ mod tests {
                 .unwrap()
                 .contains("42")
         );
+        // A page-only action is refused while the previous selection is live.
+        assert!(view.missing_selection(Action::Cite));
+        view.selection = None;
         view.similar = false;
         view.unplaced = unplaced(true);
         let asked = Err(word("preview-passage-unplaced", &[]));
