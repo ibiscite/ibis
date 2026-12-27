@@ -313,7 +313,7 @@ private struct WelcomeView: View {
     @FocusState private var focusedPlace: OnboardingPlaceId?
     @State private var showsMore = false
     @State private var hovered: OnboardingPlaceId?
-    /// The page in the middle: the one last pointed at.
+    /// The page in the middle follows keyboard focus. Hover only lifts a page.
     @State private var focus: OnboardingPlaceId?
     @State private var stageSize = MacLayout.welcomeSize
     @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 28
@@ -321,6 +321,8 @@ private struct WelcomeView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var opaque
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilityShowBorders) private var showBorders
+    @Environment(\.layoutDirection) private var direction
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -360,12 +362,17 @@ private struct WelcomeView: View {
 
     private var stage: some View {
         ZStack(alignment: .bottom) {
-            if setup.opening {
+            if setup.state == nil {
+                // The engine decides whether this is a first launch or a replay.
+                Color.clear
+            } else if setup.opening {
                 TimelineView(.animation(paused: choosing || setup.sceneTime != nil)) { context in
                     let run = min(WelcomeStage.end, context.date.timeIntervalSince(setup.sceneStart))
                     WelcomeStage(time: choosing ? WelcomeStage.end : setup.sceneTime ?? run,
                                  shortcut: shortcuts.active?.label ?? text(declaration.shortcut.label),
-                                 hovered: hovered, focus: focus, choose: choose, hover: { hovered = $0 })
+                                 hovered: hovered, focus: focus ?? setup.place?.id ?? .word,
+                                 firstSample: setup.firstTime == true && setup.place == nil && !voiceOver,
+                                 choose: choose, hover: { hovered = $0 })
                         .onChange(of: run >= WelcomeStage.end) { _, ended in
                             if ended, setup.sceneTime == nil { setup.send(.question) }
                         }
@@ -374,8 +381,10 @@ private struct WelcomeView: View {
             } else {
                 desk.transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
-            bar.padding(.bottom, WelcomeLayout.barBottom)
-                .environment(\.colorScheme, night && !setup.opening ? .dark : scheme)
+            if setup.state != nil {
+                bar.padding(.bottom, WelcomeLayout.barBottom)
+                    .environment(\.colorScheme, night && !setup.opening ? .dark : scheme)
+            }
         }
         .coordinateSpace(.named("stage"))
         .onGeometryChange(for: CGSize.self, of: \.size) { stageSize = $0 }
@@ -469,7 +478,7 @@ private struct WelcomeView: View {
     private var dock: some View {
         HStack(spacing: DesignTokens.gapTight) {
             ForEach(declaration.places, id: \.id) { place in
-                let marked = (hovered ?? focus ?? focusedPlace) == place.id
+                let marked = (focusedPlace ?? focus) == place.id
                 Button { choose(place) } label: {
                     VStack(spacing: DesignTokens.gapTight) {
                         place.mark(30).accessibilityHidden(true)
@@ -478,17 +487,21 @@ private struct WelcomeView: View {
                     .frame(width: min(104, (stageSize.width - 48) / CGFloat(declaration.places.count)))
                     .frame(minHeight: 58)
                     .background(marked ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: .rect(cornerRadius: WelcomeLayout.dockItemRadius))
+                    .overlay {
+                        if showBorders || contrast == .increased {
+                            RoundedRectangle(cornerRadius: WelcomeLayout.dockItemRadius)
+                                .strokeBorder(marked ? Color.primary : Color.secondary, lineWidth: marked ? 2 : 1)
+                        }
+                    }
                     .contentShape(.rect(cornerRadius: WelcomeLayout.dockItemRadius))
                 }
                 .buttonStyle(.plain)
                 .focusable()
                 .focused($focusedPlace, equals: place.id)
-                .focusEffectDisabled()
+                .accessibilityValue(Text(verbatim: place.citation))
                 .onHover { inside in
-                    withAnimation(motion(0.4)) {
-                        hovered = inside ? place.id : nil
-                        if inside { focusedPlace = place.id }
-                    }
+                    if inside { hovered = place.id }
+                    else if hovered == place.id { hovered = nil }
                 }
             }
         }
@@ -503,17 +516,19 @@ private struct WelcomeView: View {
         .onMoveCommand { direction in
             guard direction == .left || direction == .right else { return }
             let places = declaration.places.map(\.id)
-            let at = places.firstIndex(of: focus ?? focusedPlace ?? places[0]) ?? 0
+            let at = places.firstIndex(of: focusedPlace ?? focus ?? places[0]) ?? 0
+            let forward = (direction == .right) == (self.direction == .leftToRight)
             hovered = nil
-            focusedPlace = places[min(places.count - 1, max(0, at + (direction == .left ? -1 : 1)))]
+            focusedPlace = places[min(places.count - 1, max(0, at + (forward ? 1 : -1)))]
         }
         .onKeyPress(.return) {
-            guard let place = declaration.places.first(where: { $0.id == (hovered ?? focus ?? focusedPlace) }) else { return .ignored }
+            guard let place = declaration.places.first(where: { $0.id == (focusedPlace ?? focus) }) else { return .ignored }
             choose(place)
             return .handled
         }
         .onChange(of: focusedPlace) { _, place in
             guard let place else { return }
+            hovered = nil
             withAnimation(motion(0.4)) { focus = place }
         }
     }

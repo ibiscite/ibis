@@ -120,6 +120,10 @@ struct LandingInk: TextRenderer {
     let strength: Double
     /// Before the citation lands its sentence waits without it.
     var shown = 1.0
+    var animatableData: Double {
+        get { shown }
+        set { shown = newValue }
+    }
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         var landing = context

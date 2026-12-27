@@ -8,11 +8,16 @@ moments, words, keys and setup rows from `declaration::onboarding`. The engine's
 `welcome/step` follows the person's actions and returns the state the window
 keeps across closing and reopening.
 
-**The opening** says one thing at a time and asks nothing: papers from many
-fields, one key, the paper you meant, then the same paper cited in a shared
-draft, a Word chapter, LaTeX, Markdown and a message. **Skip** goes to the
-question it ends with: **Where do you write?** The answer is a page the person
-recognises. Point at it, use the arrow keys, or press its name in the dock.
+**Where do you write?** comes first. The answer is a page the person
+recognises. They can choose immediately while a sample citation lands once
+in the sentence. This example leaves the clipboard, practice and library
+alone. Clicking chooses a place. Hover can bring a page forward, while
+Return always opens the keyboard choice.
+
+Help › **Welcome to Ibis** can replay the full story after setup. Papers
+from many fields, one key, the paper you meant, then the same paper cited
+in a shared draft, a Word chapter, LaTeX, Markdown and a message. **Skip**
+goes straight to the writing choices.
 
 The chosen page then grows into the desk, and everything happens on it:
 
@@ -44,7 +49,7 @@ Rules:
 - After a skip, the first three picker openings remind the person that Return
   cites and Shift+Return adds another reference. Typing hides the reminder.
   Completing both citations or turning off tips suppresses it.
-- With Reduce Motion or VoiceOver the opening goes straight to its question.
+- With reduced motion or a screen reader, show the completed example immediately.
   A landed citation is announced once, in its sentence.
 - The window opens at 900 × 620. In a smaller one the pages shrink to stay
   whole above the dock, the papers beside the rows leave, and a page that no
