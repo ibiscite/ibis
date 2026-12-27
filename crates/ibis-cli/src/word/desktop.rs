@@ -1025,6 +1025,33 @@ on insertField(d, code, inNote)
   end tell
 end insertField"#;
 
+    // A hidden _Ref bookmark can be the only thing targeting a note mark.
+    // Include hidden bookmarks on this range alone, even for the last check
+    // before deletion. Refuse the move if Word cannot confirm the setting.
+    const BOOKMARKS: &str = r#"
+on noBookmarks(r)
+  set wasShowing to my includeHidden(r, missing value)
+  if wasShowing is true then return (my bookmarkCount(r)) is 0
+  if wasShowing is not false then return false
+  try
+    set isClear to (my includeHidden(r, true)) is true and (my bookmarkCount(r)) is 0
+  on error message number code
+    my restoreHidden(r)
+    error message number code
+  end try
+  my restoreHidden(r)
+  return isClear
+end noBookmarks
+
+on restoreHidden(r)
+  repeat 2 times
+    try
+      if (my includeHidden(r, false)) is false then return
+    end try
+  end repeat
+  error number -2700
+end restoreHidden"#;
+
     /// The document a change was planned for, still in front and editable.
     const EDITABLE: &str = r#"
 on editableDocument(argv)
@@ -1058,9 +1085,20 @@ on noteState(holder)
   end tell
 end noteState
 
+on includeHidden(r, wanted)
+  tell application "Microsoft Word"
+    if wanted is not missing value then set show hidden bookmarks of r to wanted
+    return show hidden bookmarks of r
+  end tell
+end includeHidden
+
+on bookmarkCount(r)
+  tell application "Microsoft Word" to return count of bookmarks of r
+end bookmarkCount
+
 on plainRange(r)
   tell application "Microsoft Word"
-    return (count of revisions of r) is 0 and (count of bookmarks of r) is 0 and (count of comments of r) is 0
+    return my noBookmarks(r) and (count of revisions of r) is 0 and (count of comments of r) is 0
   end tell
 end plainRange
 
@@ -1878,7 +1916,7 @@ end run"#,
                 args.extend(ids.iter().flat_map(|ids| moves::asked(ids)));
                 let reply = self.on_document(
                     SCRIPT_TIMEOUT,
-                    &format!("{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{PLACES}"),
+                    &format!("{PLAIN}{BOUND_DOCUMENT}{BOOKMARKS}{EDITABLE}{PLACES}"),
                     &args,
                     ScriptKind::Read,
                 )?;
@@ -1902,7 +1940,9 @@ end run"#,
                         });
                         word.on_document(
                             time_for(citations.sum()),
-                            &format!("{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{CONVERT}{CHECK_COPIES}{INSERT_FIELD}"),
+                            &format!(
+                                "{PLAIN}{BOUND_DOCUMENT}{BOOKMARKS}{EDITABLE}{CONVERT}{CHECK_COPIES}{INSERT_FIELD}"
+                            ),
                             &args,
                             ScriptKind::Change,
                         )
@@ -1926,6 +1966,46 @@ end run"#,
     #[test]
     fn insertion_only_claims_the_field_at_the_caret() {
         assert!(INSERT_FIELD.contains("start of content of field code of field k of fieldZone) is (p + 1)"));
+    }
+
+    #[test]
+    fn hidden_note_targets_stay_and_the_range_recovers_its_setting() {
+        let script = r#"
+on includeHidden(r, wanted)
+  if wanted is false and item 2 of r is "retry" then
+    set item 2 of r to "none"
+    error number -1728
+  end if
+  if wanted is not missing value and item 2 of r is not "ignored" then set item 1 of r to wanted
+  return item 1 of r
+end includeHidden
+
+on bookmarkCount(r)
+  if item 2 of r is "busy" then error number -1728
+  if item 1 of r and item 2 of r is "_Ref123" then return 1
+  return 0
+end bookmarkCount
+
+on run argv
+  repeat with wasShowing in {false, true}
+    set r to {contents of wasShowing, "_Ref123"}
+    if my noBookmarks(r) or item 1 of r is not (contents of wasShowing) then error number -1
+    set item 2 of r to "none"
+    if not my noBookmarks(r) or item 1 of r is not (contents of wasShowing) then error number -2
+  end repeat
+  if my noBookmarks({false, "ignored"}) then error number -3
+  set r to {false, "retry"}
+  if not my noBookmarks(r) or item 1 of r then error number -6
+  set r to {false, "busy"}
+  try
+    my noBookmarks(r)
+    error number -4
+  on error number code
+    if code is not -1728 or item 1 of r then error number -5
+  end try
+  return ""
+end run"#;
+        osascript(&format!("{BOOKMARKS}{script}"), &[], ScriptKind::Read).unwrap();
     }
 
     #[test]
