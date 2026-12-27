@@ -19,6 +19,33 @@ def ran(filter, test):
 
 
 class Selection(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "Quick check uses a POSIX cargo stand-in")
+    def test_quick_check_runs_each_rust_test_once(self):
+        workflow = (verify.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        before, after = workflow.split("path: target/shell-replies/*.json")
+        self.assertIn("run: python3 scripts/why.py scripts/dev.sh check replies", map(str.strip, before.splitlines()))
+        self.assertIn("run: python3 scripts/why.py scripts/dev.sh check after-replies --profile quick",
+                      map(str.strip, after.splitlines()))
+
+        with tempfile.TemporaryDirectory() as folder:
+            cargo = Path(folder) / "cargo"
+            cargo.write_text('#!/bin/sh\necho "$@"\n', encoding="utf-8")
+            cargo.chmod(0o755)
+            env = dict(os.environ, CI="1", IBIS_PDFIUM="unused", PATH=folder + os.pathsep + os.environ["PATH"])
+
+            def check(*args):
+                return subprocess.check_output(["bash", "scripts/dev.sh", "check", *args], cwd=verify.ROOT,
+                                               env=env, text=True).splitlines()
+
+            fmt = "fmt --all --check"
+            lint = "clippy --all-targets --locked -- -D warnings"
+            tests = "nextest run --locked --no-fail-fast"
+            replies = "test(=shell_replies_are_captured_for_the_shells)"
+            self.assertEqual(check("replies"), [fmt, f"nextest run --locked --fail-fast -E {replies}"])
+            self.assertEqual(check("after-replies", "--profile", "quick"),
+                             [lint, f"{tests} -E !{replies} --profile quick"])
+            self.assertEqual(check(), [fmt, lint, tests])
+
     def test_slow_tests_run_only_for_their_area(self):
         writer = verify.tests(["crates/ibis-engine/src/write/bib.rs"], quick=False)
         self.assertIn("rdeps(=ibis-engine)", writer)
@@ -76,6 +103,17 @@ class Selection(unittest.TestCase):
             self.assertIn("rdeps(=ibis-engine)", verify.tests([parity, other], quick=False))
         self.assertIn("all()", verify.tests([parity, "Cargo.lock"], quick=False))
         self.assertNotIn("kind(test)", verify.tests([parity], quick=True))
+
+    def test_script_checks_follow_their_imports_and_fall_back_to_the_full_suite(self):
+        def checks(*names):
+            _, steps, _ = verify.plan(["scripts/" + name for name in names], "macos")
+            return [command[-1] for _, command in steps]
+
+        self.assertEqual(checks("verify.py", "verify.test.py"), ["scripts/serial.test.py", "scripts/verify.test.py"])
+        self.assertEqual(checks("build_turn.py", "serial.sh"), ["scripts/serial.test.py", "scripts/verify.test.py"])
+        self.assertEqual(checks("why.py", "native_check.test.py"), ["scripts/native_check.test.py", "scripts/why.test.py"])
+        for other in ("package.sh", "new.py", "missing.test.py", "gen.mjs"):
+            self.assertEqual(checks("verify.py", other), ["--no-gen"])
 
     def test_broader_base_runs_its_checks(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):

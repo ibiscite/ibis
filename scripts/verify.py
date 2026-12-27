@@ -158,6 +158,29 @@ def app_needs(app, paths):
                for path in paths)
 
 
+def script_checks(paths):
+    """Run the known Python consumers, or the whole suite for any other script."""
+    # serial.test imports verify, which imports build_turn.
+    consumers = {
+        "verify.py": ("serial", "verify"),
+        "build_turn.py": ("serial", "verify"),
+        "serial.sh": ("serial",),
+        "why.py": ("why",),
+        "native_check.py": ("native_check",),
+        "kept_clipboard.py": ("kept_clipboard",),
+    }
+    selected = set()
+    for path in paths:
+        name = path.removeprefix("scripts/")
+        if name in consumers:
+            selected.update(consumers[name])
+        elif "/" not in name and name.endswith(".test.py") and (ROOT / path).is_file():
+            selected.add(name.removesuffix(".test.py"))
+        else:
+            return [("script tests", ["bash", "scripts/dev.sh", "check", "scripts", "--no-gen"])]
+    return [(f"{name} tests", [sys.executable, "-B", f"scripts/{name}.test.py"]) for name in sorted(selected)]
+
+
 def plan(paths, system, quick=False):
     """What puts files right, what checks them, and what still needs a machine."""
     fixes, steps, devices = [], [], []
@@ -179,8 +202,7 @@ def plan(paths, system, quick=False):
         steps.append(("tests", [*NEXTEST, "--max-fail", "5",
                                 "--status-level", "fail", "--final-status-level", "none", "--show-progress", "none",
                                 "--no-tests", "pass", "-E", chosen]))
-    if under("scripts/"):
-        steps.append(("script tests", ["bash", "scripts/dev.sh", "check", "scripts", "--no-gen"]))
+    steps.extend(script_checks(under("scripts/")))
     if under("website/"):
         steps.append(("website", ["node", "website/build.mjs"]))
     if quick:
