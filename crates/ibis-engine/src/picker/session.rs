@@ -408,7 +408,7 @@ impl PickerSession {
         state
     }
 
-    fn resume_citation(&mut self, engine: &Engine, mut resume: PickerResume) {
+    pub(super) fn resume_citation(&mut self, engine: &Engine, mut resume: PickerResume) {
         if let Some(correcting) = resume.correcting.take() {
             self.correct(engine, correcting);
             return;
@@ -429,8 +429,10 @@ impl PickerSession {
             );
         }
         let mut undo = None;
-        let waiting = resume.citation.waiting.take();
-        if let Some(waiting) = &waiting {
+        let mut waiting = resume.citation.waiting.take();
+        if let Some(waiting) = &mut waiting {
+            let generation = *self.opening.history_epoch;
+            waiting.retain(|item| item.origin.repeat.is_none_or(|old| old == generation));
             self.restore_citation(engine, (**waiting).clone());
             undo = self
                 .has_citation()
@@ -697,7 +699,7 @@ impl PickerSession {
         } else {
             return None;
         };
-        let correcting = self.take_correction();
+        let correcting = self.take_correction(None);
         Some(PickerResume {
             not_taken: self.not_taken.take(),
             // One of the document's is never the ordinary draft.
@@ -794,27 +796,52 @@ impl PickerSession {
         }
     }
 
-    /// A replaced clipboard puts the pending citation back on the shelf. Keep
-    /// each occurrence's origin just as Add would, including a page filled in
-    /// by the current search on a previously added paper.
-    pub(super) fn copy_draft(&self) -> PickerDraft {
-        let mut draft = self.delivery_draft(self.pending());
-        let filled = self.typed_for_added();
-        let mut repeated = self.marked_origins().into_iter();
-        // pending() starts with the shelf in occurrence order, before formatting.
-        for (index, item) in draft.items.iter_mut().enumerate() {
-            item.origin = if let Some(added) = self.added.get(index) {
-                let mut origin = added.origin.clone();
-                origin.read |= self.read_query && filled.iter().any(|(id, _)| id == &item.item);
-                origin
-            } else {
-                repeated.next().unwrap_or(Origin {
-                    read: self.read_query,
-                    ..Origin::default()
+    /// The pending citation starts with the shelf in occurrence order. The
+    /// current search can fill in a page on a previously added paper.
+    fn pending_origins(&self, entries: &[PickerEntry], filled: &[(ItemRef, PickerDetails)]) -> Vec<Origin> {
+        let mut repeated = self.marked_origins();
+        entries
+            .iter()
+            .map(|entry| {
+                if let Some(added) = self.added.get(entry.edit_target.index) {
+                    let mut origin = added.origin.clone();
+                    origin.read |= self.read_query && filled.iter().any(|(id, _)| id == &entry.row.id);
+                    origin
+                } else {
+                    repeated.next().unwrap_or(Origin {
+                        read: self.read_query,
+                        ..Origin::default()
+                    })
+                }
+            })
+            .collect()
+    }
+
+    /// A replaced clipboard puts the pending citation back on the shelf.
+    pub(super) fn copy_resume(&mut self) -> PickerResume {
+        let entries = self.pending();
+        let origins = self.pending_origins(&entries, &self.typed_for_added());
+        if self.corrects() {
+            // Writer owns these references, including ones only its document has.
+            let shown = entries
+                .into_iter()
+                .zip(origins)
+                .map(|(entry, origin)| {
+                    let proposed = self.proposed_in(&entry).is_some();
+                    (entry.row, entry.details, proposed, origin)
                 })
+                .collect();
+            return PickerResume {
+                correcting: self.take_correction(Some(shown)),
+                ..PickerResume::default()
             };
         }
-        draft
+        let mut draft = self.delivery_draft(entries);
+        draft.waiting = self.waiting.clone().map(Box::new);
+        for (item, origin) in draft.items.iter_mut().zip(origins) {
+            item.origin = origin;
+        }
+        draft.into()
     }
 
     pub(super) fn read_search(&self) -> bool {
@@ -2095,8 +2122,9 @@ impl PickerSession {
         }
         let filled = self.typed_for_added();
         let keep_order = self.pending_order();
-        let repeated = self.marked_origins();
-        let (added, pending): (Vec<_>, Vec<_>) = self.pending().into_iter().partition(|entry| entry.added);
+        let entries = self.pending();
+        let origins = self.pending_origins(&entries, &filled);
+        let (added, pending): (Vec<_>, Vec<_>) = entries.into_iter().partition(|entry| entry.added);
         let pending: Vec<_> = pending.into_iter().map(|entry| (entry.row, entry.details)).collect();
         if pending.iter().any(|(row, _)| self.lookup_item(&row.id)) {
             self.set_remark(crate::catalogue::say(self.language, "picker-online-save-to-stage", &[]));
@@ -2124,7 +2152,6 @@ impl PickerSession {
             self.keep_order = keep_order;
         }
         for (entry, shown) in self.added.iter_mut().zip(added) {
-            entry.origin.read |= self.read_query && filled.iter().any(|(id, _)| id == &entry.row.id);
             entry.details = shown.details;
             if filled
                 .iter()
@@ -2140,7 +2167,7 @@ impl PickerSession {
                 self.stage(row, details);
             }
         }
-        for (entry, origin) in self.added.iter_mut().zip(repeated) {
+        for (entry, origin) in self.added.iter_mut().zip(origins) {
             entry.origin = origin;
         }
         if keep_search {

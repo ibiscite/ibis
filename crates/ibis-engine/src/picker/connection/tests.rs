@@ -666,6 +666,52 @@ fn a_citation_of_the_document_is_shown_as_the_document_holds_it() {
 }
 
 #[test]
+fn a_replaced_writer_copy_keeps_the_correction_apart_from_the_collected_draft() {
+    let rig = coast_library();
+    let mut picker = rig.picker();
+    picker.open(false);
+    type_in(&mut picker, "moss 12");
+    let own = cited(&picker.act(add()));
+    picker.act(PickerIntent::Dismiss);
+    let lost =
+        json!({"type":"book","title":"Lost Lanterns","author":[{"family":"Fen"}],"issued":{"date-parts":[[1999]]}});
+    let asked = held(&json!([{
+        "uris":["http://zotero.org/users/local/invented/items/GONE2345"], "itemData":lost, "locator":"17", "label":"page"
+    }]));
+    let shown = picker.edit(&asked);
+    replace_copy(&mut picker, &shown);
+    assert!(picker.picker.session.corrects());
+    assert_eq!(cited(&picker.act(PickerIntent::Preview)), cited(&shown));
+    assert!(matches!(
+        picker.answer_to().as_slice(),
+        [crate::CorrectedCite::Kept { index: 0, .. }]
+    ));
+    assert_eq!(cited(&rig.picker().open(false).1.state), own);
+    picker.act(PickerIntent::Dismiss);
+    assert_eq!(cited(&picker.open(false).1.state), own);
+}
+
+#[test]
+fn a_replaced_copy_still_lets_undo_bring_back_the_draft_before_an_editor_request() {
+    let rig = coast_library();
+    let mut picker = rig.picker();
+    in_apa(&mut picker);
+    in_document(&mut picker);
+    type_in(&mut picker, "moss 12");
+    let own = cited(&picker.act(add()));
+    let waiting = picker.picker.session.draft();
+    picker.act(PickerIntent::StartOver);
+    type_in(&mut picker, "vale 71");
+    picker.act(add());
+    picker.picker.session.keep_editor_citation(Some(waiting));
+    picker.act(PickerIntent::Dismiss);
+    let shown = picker.open(false).1.state;
+    assert_eq!(titles(&shown), ["Island Atlas"]);
+    replace_copy(&mut picker, &shown);
+    assert_eq!(cited(&picker.act(PickerIntent::Undo)), own);
+}
+
+#[test]
 fn return_sends_a_changed_citation_whole() {
     use crate::CorrectedCite::{Kept, New};
     let rig = Switching::new();

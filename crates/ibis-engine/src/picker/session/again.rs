@@ -41,7 +41,7 @@ pub(super) struct Again {
 }
 
 impl PickerSession {
-    pub(super) fn marked_origins(&self) -> Vec<Origin> {
+    pub(super) fn marked_origins(&self) -> impl Iterator<Item = Origin> {
         self.marked_again()
             .into_iter()
             .flat_map(|again| &again.entries)
@@ -50,7 +50,6 @@ impl PickerSession {
                 work: Some(work.clone()),
                 read: self.read_query,
             })
-            .collect()
     }
 
     pub(in crate::picker) fn repeating(&self) -> bool {
