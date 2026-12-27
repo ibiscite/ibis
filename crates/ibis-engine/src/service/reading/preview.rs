@@ -124,9 +124,9 @@ impl Engine {
             }
         };
         cancel.check()?;
-        // A Reader id survives replacement at the same path. Check the quote
-        // between the file stamps from located() and attachment_snapshot().
-        if let Some(attachment) = quote_attachment {
+        // A Reader id survives replacement at the same path. A verified
+        // quotation also needs the exact PDF that supplied the passage.
+        let quoted = if let Some(attachment) = quote_attachment {
             let found = self.attachment_state(attachment, true, cancel)?;
             if !found.current
                 || !matches!(found.text, TextState::Text(_))
@@ -134,7 +134,10 @@ impl Engine {
             {
                 return Err(PreviewError::Stale);
             }
-        }
+            Some(found.pdf.ok_or(PreviewError::Stale)?)
+        } else {
+            None
+        };
         let (stamp, bytes) =
             PdfReader::attachment_snapshot(&path, stopped).map_err(|e| PreviewError::File(e.into()))?;
         if expected.is_some_and(|s| s != stamp) {
@@ -142,6 +145,9 @@ impl Engine {
         }
         source.stamp = Some(stamp);
         let revision = Fingerprint::of_bytes(&bytes);
+        if quoted.is_some_and(|pdf| !pdf.matches_snapshot(stamp, &revision)) {
+            return Err(PreviewError::Stale);
+        }
         cancel.check()?;
         Ok((source, revision, bytes))
     }

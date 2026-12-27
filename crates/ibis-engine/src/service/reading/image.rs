@@ -36,12 +36,14 @@ impl Engine {
             return Err(error(ErrorCode::BadInput));
         }
         let pages = match &found.text {
-            TextState::Text(text) if found.current => text.total_pages,
+            TextState::Text(text) => text.total_pages,
             // A scan is drawn as any other PDF.
-            TextState::Refused(Refusal::NoText | Refusal::Indexing) if found.current => None,
-            TextState::Text(_) => return Err(error(ErrorCode::NotFound)),
+            TextState::Refused(Refusal::NoText | Refusal::Indexing) => None,
             text => return Err(unreadable(text.clone())),
         };
+        if !found.current {
+            return Err(error(ErrorCode::NotFound));
+        }
         if pages.is_some_and(|pages| request.pdf_page > pages) {
             return Err(error(ErrorCode::BadInput));
         }
@@ -50,13 +52,15 @@ impl Engine {
             .as_ref()
             .filter(|reader| reader.renders_pages())
             .ok_or_else(|| EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::PageImagesUnavailable))?;
-        let path = self
-            .found_file(&found, cancel)?
-            .ok_or_else(|| EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NoAttachmentText))?;
+        // Zotero's indexed words alone cannot identify a PDF.
+        let unavailable = || EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NoAttachmentText);
+        let pdf = found.pdf.as_ref().ok_or_else(unavailable)?;
+        let path = self.found_file(&found, cancel)?.ok_or_else(unavailable)?;
         let cancelled = cancel.clone();
         let image = reader
             .page_image(
                 &path,
+                pdf,
                 request.pdf_page,
                 width,
                 Arc::new(move || cancelled.is_cancelled()),
@@ -65,7 +69,8 @@ impl Engine {
                 Refusal::TooLarge => error(ErrorCode::ResourceLimit),
                 Refusal::CloudOnly => unreadable(TextState::Refused(refusal)),
                 _ => error(ErrorCode::SourceUnavailable),
-            })?;
+            })?
+            .ok_or_else(|| error(ErrorCode::NotFound))?;
         cancel.check()?;
         let result = PageImageResult {
             attachment: request.attachment.clone(),
