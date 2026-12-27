@@ -10,7 +10,7 @@ on:
       platforms:
         description: "Comma-separated platforms: mac, windows, linux"
         type: string
-        default: mac
+        default: mac,windows,linux
 
 permissions:
   contents: read
@@ -23,6 +23,10 @@ jobs:
   prepare:
     name: Choose release
     runs-on: ubuntu-26.04
+    permissions:
+      actions: read
+      contents: read
+      statuses: read
     outputs:
       matrix: ${{ steps.release.outputs.matrix }}
       version: ${{ steps.release.outputs.version }}
@@ -43,38 +47,7 @@ jobs:
           VERSION: ${{ inputs.version }}
           PLATFORMS: ${{ inputs.platforms }}
           GH_TOKEN: ${{ github.token }}
-        run: |
-          test "$GITHUB_REF" = refs/heads/main
-          export LATEST_TAG
-          LATEST_TAG=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
-          node --input-type=module <<'JS'
-          import { appendFileSync } from 'node:fs';
-          const runners = { mac: 'xcode-27', windows: 'windows-2025', linux: 'ubuntu-26.04' };
-          const platforms = process.env.PLATFORMS.split(',').map(value => value.trim());
-          if (new Set(platforms).size !== platforms.length ||
-              platforms.some(platform => !Object.hasOwn(runners, platform)))
-            throw new Error('Choose mac, windows, linux, or a comma-separated list.');
-          const requested = process.env.VERSION.trim();
-          const semver = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
-          if (requested && !semver.test(requested)) throw new Error('Version must be X.Y.Z or blank.');
-          const parts = semver.exec(process.env.LATEST_TAG.slice(1));
-          if (!process.env.LATEST_TAG.startsWith('v') || !parts)
-            throw new Error('The latest numbered release must have a vX.Y.Z tag.');
-          const stamp = new Date().toISOString().slice(0, 19).replace(/[^0-9]/g, '');
-          const version = requested || `${parts[1]}.${parts[2]}.${Number(parts[3]) + 1}-nightly.${stamp}`;
-          const output = {
-            matrix: JSON.stringify({ include: platforms.map(platform => ({ platform, runner: runners[platform] })) }),
-            version,
-            build: requested ? version : version + '+' + process.env.GITHUB_SHA.slice(0, 7),
-            // Each Nightly is its own immutable prerelease; the feed names the newest.
-            tag: requested ? 'v' + version : 'nightly-' + stamp,
-            // Sparkle compares this build number, so it rises across both channels.
-            stamp,
-            channel: requested ? 'stable' : 'nightly',
-            mac: platforms.includes('mac'),
-          };
-          appendFileSync(process.env.GITHUB_OUTPUT, Object.entries(output).map(([key, value]) => `${key}=${value}\n`).join(''));
-          JS
+        run: node scripts/prepare-release.mjs
       - name: List when each writing app was last tried
         run: python3 scripts/tried.py >> "$GITHUB_STEP_SUMMARY"
 

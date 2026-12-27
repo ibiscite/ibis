@@ -78,6 +78,7 @@ def isolated_env(root):
         directory = root / folder
         directory.mkdir()
         env[name] = str(directory)
+    (root / "settings/.ibis-test-profile").touch(exist_ok=False)
     env.update(TMPDIR=str(root), XDG_RUNTIME_DIR=str(root), IBIS_TEST_PROFILE="1")
     return env
 

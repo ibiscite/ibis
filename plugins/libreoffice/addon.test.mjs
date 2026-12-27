@@ -63,6 +63,7 @@ test("the Ibis add-on puts live citations into the open Writer document", { skip
   await writeFile(bib, library);
   const settings = join(config, process.platform === "darwin" ? "com.ibiscite.ibis.native" : "com.ibiscite.ibis.nightly");
   await mkdir(settings, { recursive: true });
+  await writeFile(join(config, ".ibis-test-profile"), "", { flag: "wx" });
   await writeFile(join(settings, "settings.json"), JSON.stringify({ schema_version: 2, library: { bibtex: bib } }));
   // LibreOffice for this test only: its own profile, through a wrapper Ibis runs.
   const installation = `-env:UserInstallation=${pathToFileURL(profile).href}`;

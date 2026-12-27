@@ -43,41 +43,52 @@ function citation(field) {
   return JSON.parse(match[1]);
 }
 
+async function fixture(t) {
+  const folder = await mkdtemp(join(tmpdir(), "ibis-writer-test-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const config = join(folder, "ibis-config");
+  await mkdir(config);
+  await writeFile(join(config, ".ibis-test-profile"), "", { flag: "wx" });
+  const bib = join(folder, "invented.bib");
+  const draft = join(folder, "invented draft.txt");
+  const document = join(folder, "invented draft.odt");
+  await writeFile(bib, library);
+  // Empty lines between paragraphs are not counted by --at.
+  await writeFile(draft, "Lanterns on blue shelves.\n\nClouds over paper hills.\n\nOne more lantern.\n\n");
+  const save = (source, format) => execFileSync(office.soffice, [
+    `-env:UserInstallation=${pathToFileURL(join(folder, "profile")).href}`,
+    "--headless", "--convert-to", format, "--outdir", folder, source,
+  ], { windowsHide: true });
+  save(draft, "odt:writer8");
+  // Changes the document as a person would between two commands.
+  const flat = join(folder, "invented draft.fodt");
+  const byHand = async (change) => {
+    save(document, "fodt");
+    await writeFile(flat, change(await readFile(flat, "utf8")));
+    save(flat, "odt:writer8");
+  };
+
+  const env = { ...process.env, IBIS: ibis, IBIS_CONFIG_DIR: config };
+  const args = (command, ...options) => [runner, command, "--document", document, ...options, "--", "--file", bib];
+  const writer = (command, ...options) => JSON.parse(execFileSync(process.execPath, args(command, ...options), {
+    env, encoding: "utf8", windowsHide: true, timeout: 120_000,
+  }));
+  return { args, bib, byHand, document, env, flat, save, writer };
+}
+
+function insertThree(writer, style, page) {
+  // Insert out of order to check Writer's document order and note numbering.
+  assert.equal(writer("insert", "--style", style, "--at", "2", "--key", "fen2023").written, 1);
+  writer("insert", "--at", "1", "--key", "vale2024");
+  writer("insert", "--at", "3", "--key", "vale2024", "--page", page);
+}
+
+const clean = { written: 0, changed: [], kept: [] };
+
 for (const [style, notes] of [["apa", false], ["chicago-notes-bibliography", true]]) {
   test(`headless Writer round trip with ${style}`, { skip: !office && "LibreOffice with Python UNO is absent" }, async (t) => {
-    const folder = await mkdtemp(join(tmpdir(), "ibis-writer-test-"));
-    t.after(() => rm(folder, { recursive: true, force: true }));
-    const config = join(folder, "ibis-config");
-    await mkdir(config);
-    const bib = join(folder, "invented.bib");
-    const draft = join(folder, "invented draft.txt");
-    const document = join(folder, "invented draft.odt");
-    await writeFile(bib, library);
-    // Empty lines between paragraphs are not counted by --at.
-    await writeFile(draft, "Lanterns on blue shelves.\n\nClouds over paper hills.\n\nOne more lantern.\n\n");
-    const save = (source, format) => execFileSync(office.soffice, [
-      `-env:UserInstallation=${pathToFileURL(join(folder, "profile")).href}`,
-      "--headless", "--convert-to", format, "--outdir", folder, source,
-    ], { windowsHide: true });
-    save(draft, "odt:writer8");
-    // Changes the document as a person would between two commands.
-    const flat = join(folder, "invented draft.fodt");
-    const byHand = async (change) => {
-      save(document, "fodt");
-      await writeFile(flat, change(await readFile(flat, "utf8")));
-      save(flat, "odt:writer8");
-    };
-
-    const env = { ...process.env, IBIS: ibis, IBIS_CONFIG_DIR: config };
-    const args = (command, ...options) => [runner, command, "--document", document, ...options, "--", "--file", bib];
-    const writer = (command, ...options) => JSON.parse(execFileSync(process.execPath, args(command, ...options), {
-      env, encoding: "utf8", windowsHide: true, timeout: 120_000,
-    }));
-
-    // Insert out of order to check Writer's document order and note numbering.
-    assert.equal(writer("insert", "--style", style, "--at", "2", "--key", "fen2023").written, 1);
-    writer("insert", "--at", "1", "--key", "vale2024");
-    writer("insert", "--at", "3", "--key", "vale2024", "--page", "7");
+    const { args, bib, document, env, writer } = await fixture(t);
+    insertThree(writer, style, "7");
     const ids = notes ? ["n1.1", "n2.1", "n3.1"] : ["b1", "b2", "b3"];
     const before = writer("read").fields;
     assert.deepEqual(before.map((field) => field.id), ids);
@@ -92,7 +103,6 @@ for (const [style, notes] of [["apa", false], ["chicago-notes-bibliography", tru
     await writeFile(bib, library);
     writer("edit", "--field", ids[1], "--key", "fen2023");
 
-    const clean = { written: 0, changed: [], kept: [] };
     assert.deepEqual(writer("refresh"), clean);
     const saved = await readFile(document);
     const refused = spawnSync(process.execPath, args("insert", "--key", "missing"), {
@@ -120,47 +130,63 @@ for (const [style, notes] of [["apa", false], ["chicago-notes-bibliography", tru
     assert.equal(entries.length, 2);
     assert.match(entries[0], /Clouds over [Ii]nvented [Hh]ills/);
     assert.match(entries[1], /Lanterns of the [Nn]orth/);
-
-    if (!notes) {
-      for (const target of ["chicago-notes-bibliography", "apa"]) {
-        writer("refresh", "--style", target);
-        const moved = writer("read").fields;
-        assert.deepEqual(moved.map(f => f.note), target === "apa" ? [0, 0, 0, 0] : [1, 2, 3, 0]);
-        assert.deepEqual(moved.slice(0, 3).map(f => citation(f).citationItems),
-          reopened.fields.slice(0, 3).map(f => citation(f).citationItems));
-        assert.match(moved[3].text, /Clouds/);
-        assert.deepEqual(writer("refresh"), clean);
-      }
-    }
-
-    // A second citation at the end of a paragraph stays its own field.
-    if (!notes) {
-      writer("insert", "--at", "1", "--key", "fen2023");
-      const [vale, fen] = writer("read").fields;
-      assert.equal(vale.text, first.text);
-      assert.match(fen.text, /^\(Fen/);
-
-      // Neighbours stay apart both ways, and prose in a note keeps its citation.
-      writer("refresh", "--style", "chicago-notes-bibliography");
-      await byHand((xml) => {
-        assert.match(xml.replace(/<(?!text:note )[^>]*>/g, ""), /shelves\.<text:note /);
-        let count = 0;
-        return xml.replaceAll(/<text:reference-mark-start [^>]*>/g, (mark) => ++count === 3 ? `See ${mark}` : mark);
-      });
-      writer("refresh", "--style", "apa");
-      const mixed = writer("read").fields;
-      assert.deepEqual(mixed.map((field) => field.note), [0, 0, 1, 0, 0]);
-      save(document, "fodt");
-      const plain = (await readFile(flat, "utf8")).replace(/<[^>]*>/g, "");
-      assert.ok(plain.includes(`shelves. ${vale.text} ${fen.text}`));
-      assert.ok(plain.includes(`See ${mixed[2].text}`));
-      assert.deepEqual(writer("refresh"), clean);
-
-      // A raised number stands right after its word: here, the heading.
-      writer("refresh", "--style", "nature");
-      writer("insert", "--at", "4", "--key", "vale2024");
-      save(document, "fodt");
-      assert.match((await readFile(flat, "utf8")).replace(/<[^>]*>/g, ""), /References1(?!\d)/);
-    }
   });
 }
+
+async function citedText(t) {
+  const officeFixture = await fixture(t);
+  const { writer } = officeFixture;
+  insertThree(writer, "apa", "41");
+  assert.equal(writer("bibliography").written, 1);
+  return officeFixture;
+}
+
+test("headless Writer round trip between in-text citations and notes",
+  { skip: !office && "LibreOffice with Python UNO is absent" }, async (t) => {
+  const { document, flat, save, writer } = await citedText(t);
+  const reopened = writer("read");
+
+  for (const target of ["chicago-notes-bibliography", "apa"]) {
+    writer("refresh", "--style", target);
+    const moved = writer("read").fields;
+    assert.deepEqual(moved.map(f => f.note), target === "apa" ? [0, 0, 0, 0] : [1, 2, 3, 0]);
+    assert.deepEqual(moved.slice(0, 3).map(f => citation(f).citationItems),
+      reopened.fields.slice(0, 3).map(f => citation(f).citationItems));
+    assert.match(moved[3].text, /Clouds/);
+    assert.deepEqual(writer("refresh"), clean);
+  }
+
+  // A raised number stands right after its word: here, the heading.
+  writer("refresh", "--style", "nature");
+  writer("insert", "--at", "4", "--key", "vale2024");
+  save(document, "fodt");
+  assert.match((await readFile(flat, "utf8")).replace(/<[^>]*>/g, ""), /References1(?!\d)/);
+});
+
+test("headless Writer round trip keeps neighbouring citations apart",
+  { skip: !office && "LibreOffice with Python UNO is absent" }, async (t) => {
+  const { byHand, document, flat, save, writer } = await citedText(t);
+  const first = writer("read").fields[0];
+
+  // A second citation at the end of a paragraph stays its own field.
+  writer("insert", "--at", "1", "--key", "fen2023");
+  const [vale, fen] = writer("read").fields;
+  assert.equal(vale.text, first.text);
+  assert.match(fen.text, /^\(Fen/);
+
+  // Neighbours stay apart both ways, and prose in a note keeps its citation.
+  writer("refresh", "--style", "chicago-notes-bibliography");
+  await byHand((xml) => {
+    assert.match(xml.replace(/<(?!text:note )[^>]*>/g, ""), /shelves\.<text:note /);
+    let count = 0;
+    return xml.replaceAll(/<text:reference-mark-start [^>]*>/g, (mark) => ++count === 3 ? `See ${mark}` : mark);
+  });
+  writer("refresh", "--style", "apa");
+  const mixed = writer("read").fields;
+  assert.deepEqual(mixed.map((field) => field.note), [0, 0, 1, 0, 0]);
+  save(document, "fodt");
+  const plain = (await readFile(flat, "utf8")).replace(/<[^>]*>/g, "");
+  assert.ok(plain.includes(`shelves. ${vale.text} ${fen.text}`));
+  assert.ok(plain.includes(`See ${mixed[2].text}`));
+  assert.deepEqual(writer("refresh"), clean);
+});

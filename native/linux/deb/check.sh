@@ -50,7 +50,10 @@ grep -qx "ObjectPath=/${id//.//}/search" "$provider"
 engine="$installed/usr/lib/$package/ibis"
 test -s "${engine%/*}/notices/pdfium/combined.txt"
 python3 -c 'import ctypes, sys; ctypes.CDLL(sys.argv[1]).FPDF_LoadDocument' "${engine%/*}/libpdfium.so"
-reported=$(timeout 30 "$engine" --version)
+mkdir -m 700 "$scratch/cli-home" "$scratch/cli-profile"
+touch "$scratch/cli-profile/.ibis-test-profile" "$scratch/profile/.ibis-test-profile"
+cli=(env HOME="$scratch/cli-home" IBIS_CONFIG_DIR="$scratch/cli-profile" timeout 30 "$engine")
+reported=$("${cli[@]}" --version)
 if [ "$#" -eq 3 ] && [ "$reported" != "ibis $3" ]; then
   echo "The bundled CLI reports '$reported', expected 'ibis $3'." >&2
   exit 1
@@ -58,9 +61,7 @@ fi
 version=${reported#ibis }
 if [ "$package" = ibis-nightly ]; then version=${version%%+*}; fi
 test "$version" = "$(dpkg-deb --field "$archive" Version)"
-mkdir -m 700 "$scratch/cli-home" "$scratch/cli-profile"
-citation=$(env HOME="$scratch/cli-home" IBIS_CONFIG_DIR="$scratch/cli-profile" \
-  timeout 30 "$engine" cite vale2024lanterns --file "$fixture" --style apa)
+citation=$("${cli[@]}" cite vale2024lanterns --file "$fixture" --style apa)
 test "$citation" = '(Vale, 2024)'
 
 # Redirect the service's absolute path into the alternate dpkg root.

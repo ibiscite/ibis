@@ -48,7 +48,19 @@ struct Home(tempfile::TempDir);
 
 impl Home {
     fn new() -> Self {
-        Self(private_home::private_home(Path::new(env!("CARGO_TARGET_TMPDIR"))))
+        let home = Self(private_home::private_home(Path::new(env!("CARGO_TARGET_TMPDIR"))));
+        let root = home.0.path();
+        let mark = ibis_engine::test_support::mark_test_profile;
+        mark(&home.config()).unwrap();
+        if cfg!(target_os = "macos") {
+            mark(&root.join("Library/Caches")).unwrap();
+        } else if cfg!(windows) {
+            mark(&root.join("cache")).unwrap();
+        } else {
+            mark(&root.join(".cache")).unwrap();
+            mark(&root.join("data")).unwrap();
+        }
+        home
     }
 
     fn command(&self) -> Command {
