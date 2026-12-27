@@ -1760,8 +1760,8 @@ fn a_replaced_copy_keeps_missing_papers_in_place_and_the_waiting_draft() {
     let mut picker = rig.picker();
     in_apa(&mut picker);
     in_document(&mut picker);
-    type_in(&mut picker, "fen 9");
-    picker.act(add());
+    type_in(&mut picker, "fen 13");
+    assert_eq!(titles(&picker.act(add())), ["River Delta"]);
     let waiting = picker.picker.session.draft();
     picker.act(PickerIntent::StartOver);
     for query in ["vale 71", "moss 12"] {
@@ -1771,6 +1771,8 @@ fn a_replaced_copy_keeps_missing_papers_in_place_and_the_waiting_draft() {
     picker.picker.session.keep_editor_citation(Some(waiting.clone()));
     picker.act(PickerIntent::Dismiss);
     let collected = picker.picker.session.draft();
+    assert_eq!(collected.items.len(), 2);
+    assert_eq!(collected.waiting.as_deref(), Some(&waiting));
     drop(picker);
 
     let missing = COAST
