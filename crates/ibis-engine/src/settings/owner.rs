@@ -1363,17 +1363,17 @@ mod tests {
     #[test]
     fn an_external_settings_edit_is_noticed_when_the_system_has_no_watcher_left() {
         let (_directory, owner) = owner();
-        density(&owner, Density::Compact).unwrap();
+        density(&owner, Density::Small).unwrap();
         let none_left = |_: &Path, _, _| Err(notify::Error::new(notify::ErrorKind::MaxFilesWatch));
         let _watching = owner.watch_with(|_, _| {}, none_left).unwrap();
         assert_eq!(done(owner.submit(|_| Ok::<_, SettingsError>(()))).map(|_| ()), Some(()));
         let changes = owner.changes();
         let initial = changes.settings.wait(0, Duration::ZERO, None);
         let mut saved = owner.read().settings;
-        saved.portable.density = Some(Density::Comfortable);
+        saved.portable.density = Some(Density::Large);
         replace(owner.path(), &serde_json::to_vec(&saved).unwrap());
         assert_ne!(changes.settings.wait(initial, Duration::from_secs(20), None), initial);
-        assert_eq!(owner.view().settings.portable.density, Some(Density::Comfortable));
+        assert_eq!(owner.view().settings.portable.density, Some(Density::Large));
     }
 
     #[cfg(unix)]
@@ -1392,10 +1392,10 @@ mod tests {
         let initial = changes.settings.wait(0, Duration::ZERO, None);
         std::fs::create_dir(&away).unwrap();
         let mut saved = owner.read().settings;
-        saved.portable.density = Some(Density::Comfortable);
+        saved.portable.density = Some(Density::Large);
         std::fs::write(away.join("settings.json"), serde_json::to_vec(&saved).unwrap()).unwrap();
         assert_ne!(changes.settings.wait(initial, Duration::from_secs(20), None), initial);
-        assert_eq!(owner.view().settings.portable.density, Some(Density::Comfortable));
+        assert_eq!(owner.view().settings.portable.density, Some(Density::Large));
     }
 
     #[test]
