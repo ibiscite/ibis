@@ -662,11 +662,20 @@ fn the_plugin_skill_is_served_byte_for_byte_with_its_manifest() {
 }
 
 #[test]
-fn search_and_cite_name_a_card_for_hosts_with_mcp_apps() {
-    let (_dir, engine) = engine();
+fn search_cite_and_quote_name_a_card_for_hosts_with_mcp_apps() {
+    let (dir, engine) = engine();
     let discover = handle(&engine, &modern(1, "server/discover", json!({}))).unwrap();
     assert!(discover["result"]["capabilities"]["extensions"]["io.modelcontextprotocol/ui"].is_object());
-    let tools = handle(&engine, &modern(2, "tools/list", json!({}))).unwrap();
+    // Quote is only listed when the app can read a library's attachments.
+    let settings = dir.path().join("settings.json");
+    let chosen = json!([engine.libraries().unwrap().libraries[0].id]);
+    std::fs::write(
+        &settings,
+        json!({"schema_version": 2, "attachment_text": chosen}).to_string(),
+    )
+    .unwrap();
+    let mut session = mcp::Session::default().with_formats(settings);
+    let tools = mcp::handle(&engine, &mut session, &modern(2, "tools/list", json!({}))).unwrap();
     let card: Vec<&str> = tools["result"]["tools"]
         .as_array()
         .unwrap()
@@ -674,7 +683,7 @@ fn search_and_cite_name_a_card_for_hosts_with_mcp_apps() {
         .filter(|tool| tool["_meta"]["ui"]["resourceUri"] == "ui://ibis/card.html")
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(card, ["search", "cite"]);
+    assert_eq!(card, ["search", "cite", "quote"]);
     // The card sits beside Claude Code's whole-answer hint, not in its place.
     for tool in tools["result"]["tools"].as_array().unwrap() {
         assert!(tool["_meta"]["anthropic/maxResultSizeChars"].is_u64(), "{tool}");
