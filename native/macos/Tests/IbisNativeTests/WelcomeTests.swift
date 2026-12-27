@@ -237,6 +237,11 @@ final class WelcomeTests: XCTestCase {
         XCTAssertFalse(saved.firstRun)
 
         let window = try XCTUnwrap(welcome.window)
+        let visible = try XCTUnwrap(window.screen).visibleFrame.size
+        XCTAssertEqual(window.contentMinSize, NSSize(width: min(760, visible.width), height: min(540, visible.height)))
+        guard window.contentMinSize != .zero else { return }
+        window.setContentSize(window.contentMinSize)
+        XCTAssertEqual(window.contentRect(forFrameRect: window.frame).size, window.contentMinSize)
         welcome.showMomentForReview(.cite)
         welcome.setup.record(.opened)
         welcome.setup.land("(Shannon, 1948)", [])

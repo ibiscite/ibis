@@ -543,6 +543,7 @@ enum ReviewState: String, CaseIterable {
             case .welcome, .welcomeSmall:
                 if self == .welcomeSmall { window.setContentSize(window.contentMinSize) }
                 welcome.setup.sceneTime = WelcomeStage.end
+                await waitFor("the sample citation to land") { welcome.setup.sampleReady }
             case .welcomeLibrary, .welcomeChosen:
                 welcome.showMomentForReview(.library)
             case .welcomeReady, .welcomeRecording:

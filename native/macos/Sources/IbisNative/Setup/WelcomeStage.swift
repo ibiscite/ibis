@@ -35,6 +35,7 @@ struct WelcomeStage: View {
     let focus: OnboardingPlaceId
     let dockHeight: CGFloat
     let firstSample: Bool
+    let onSampleReady: () -> Void
     @State private var sampleLanded = false
     let choose: (OnboardingPlace) -> Void
     /// Where each page holds its citation, from the middle of the page.
@@ -56,8 +57,11 @@ struct WelcomeStage: View {
             .frame(width: size.width, height: size.height)
             .onAppear {
                 // Only the ink changes. The sentence and choices are usable from the first frame.
-                withAnimation(firstSample && !reduceMotion ? .easeOut(duration: 0.36).delay(0.16) : nil) {
+                let arrival: Animation? = firstSample && !reduceMotion ? .easeOut(duration: 0.36).delay(0.16) : nil
+                withAnimation(arrival, completionCriteria: .removed) {
                     sampleLanded = true
+                } completion: {
+                    onSampleReady()
                 }
             }
         }
@@ -417,7 +421,7 @@ struct PlaceBar: View {
             Spacer()
         }
         .font(.callout.weight(.medium))
-        .foregroundStyle(.secondary)
+        .foregroundStyle(supportingInk)
         .padding(.horizontal, DesignTokens.gapSection)
         .frame(height: Self.height)
         .background(.quinary)
@@ -438,23 +442,17 @@ struct StageLines: View {
 
 /// The same papers, waiting around the setup pages.
 struct StageShelf: View {
-    @Environment(\.accessibilityReduceMotion) private var still
-
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30, paused: still)) { context in
-            let time = still ? 0 : context.date.timeIntervalSinceReferenceDate
-            GeometryReader { proxy in
-                ForEach(Array(zip(SettingsDeclaration.onboarding.opening.shelf, StagePlace.all).enumerated()), id: \.offset) { index, shown in
-                    let (paper, place) = shown
-                    // Only the ones at the sides: the middle is for choosing.
-                    if abs(place.x - 0.5) > 0.33 {
-                        StagePage(paper: paper)
-                            .scaleEffect(place.depth * 0.92)
-                            .rotationEffect(.degrees(place.turn))
-                            .blur(radius: (1 - place.depth) * 4)
-                            .position(x: (0.5 + (place.x - 0.5) * 1.12) * proxy.size.width + sin(time * 0.5 + Double(index)) * 5 * place.depth,
-                                      y: place.y * proxy.size.height + cos(time * 0.42 + Double(index) * 1.7) * 6 * place.depth)
-                    }
+        GeometryReader { proxy in
+            // Keep the papers still and the middle clear while someone sets up Ibis.
+            ForEach(Array(zip(SettingsDeclaration.onboarding.opening.shelf, StagePlace.all).enumerated()), id: \.offset) { _, shown in
+                let (paper, place) = shown
+                if abs(place.x - 0.5) > 0.33 {
+                    StagePage(paper: paper)
+                        .scaleEffect(place.depth * 0.92)
+                        .rotationEffect(.degrees(place.turn))
+                        .position(x: (0.5 + (place.x - 0.5) * 1.12) * proxy.size.width,
+                                  y: place.y * proxy.size.height)
                 }
             }
         }
@@ -493,7 +491,7 @@ private struct StagePage: View {
                 .font(.system(size: 13, weight: .semibold, design: .serif)).lineLimit(4)
                 .fixedSize(horizontal: false, vertical: true)
             Text(verbatim: "\(paper.author), \(paper.year)")
-                .font(.system(size: 9, design: .serif)).foregroundStyle(.secondary)
+                .font(.system(size: 11, design: .serif)).foregroundStyle(.primary)
             VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
                 ForEach([1, 0.94, 0.98, 0.9, 0.96, 0.6], id: \.self) { width in
                     Capsule().fill(.quaternary).frame(width: 118 * width, height: 4)

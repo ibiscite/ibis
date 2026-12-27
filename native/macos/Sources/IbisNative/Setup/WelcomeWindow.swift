@@ -31,14 +31,17 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         super.init(window: window)
         window.delegate = self
+        let size = window.contentRect(forFrameRect: window.frame).size
         let host = NSHostingController(rootView: WelcomeView(
             model: model, setup: setup, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
             useSource: { [weak window] source in if let window { useSource(window, source) } },
             formatSheet: { [weak self] in await self?.formatSheet() },
             advance: { [weak self] in self?.advance(practice: tryPractice) },
             close: { [weak self] in self?.close() }
-        ))
-        host.sizingOptions = []
+        ).frame(minWidth: min(760, size.width), minHeight: min(540, size.height)))
+        // The stage fills the title bar. SwiftUI supplies the minimum again on every layout.
+        host.safeAreaRegions = []
+        host.sizingOptions = [.minSize]
         window.keepSize(showing: host)
     }
 
@@ -165,7 +168,6 @@ private final class WelcomeHostWindow: NSWindow {
         super.init(contentRect: NSRect(origin: .zero, size: size),
                    styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                    backing: .buffered, defer: false)
-        contentMinSize = NSSize(width: min(760, size.width), height: min(540, size.height))
         titlebarAppearsTransparent = true
         titleVisibility = .hidden
     }
@@ -195,6 +197,7 @@ final class WelcomeSetup: ObservableObject {
     @Published var papers: [String: PickerPracticePaper] = [:]
     @Published private(set) var dips = 0
     var reviewAnchors: [PickerStore.Anchor: CGRect] = [:]
+    var sampleReady = false
 
     init(engine: EngineClient) { self.engine = engine }
 
@@ -375,7 +378,7 @@ private struct WelcomeView: View {
                                  shortcut: shortcuts.active?.label ?? text(declaration.shortcut.label),
                                  focus: focus, dockHeight: dockHeight,
                                  firstSample: setup.firstTime == true && setup.place == nil && !voiceOver,
-                                 choose: choose)
+                                 onSampleReady: { setup.sampleReady = true }, choose: choose)
                         .onChange(of: run >= WelcomeStage.end) { _, ended in
                             if ended, setup.sceneTime == nil { setup.send(.question) }
                         }
