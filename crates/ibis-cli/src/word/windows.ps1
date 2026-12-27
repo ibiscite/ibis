@@ -123,9 +123,8 @@ function Test-Tracked($range, $kinds, $items = $changes) {
 
 # Whether a part of a citation's text waits to be accepted or rejected. Ibis
 # would write over that part. One only inserted whole is not held.
-function Test-Held($range) {
-  if ($null -ne $changes -and !$changes.Count) { return $false }
-  $items = $changes
+function Test-Held($range, $items = $changes) {
+  if ($null -ne $items -and !$items.Count) { return $false }
   if ($null -eq $items) { $items = $range.Revisions }
   $lo = $range.Start
   $hi = $range.End
@@ -440,6 +439,18 @@ function Set-Look($range, $flags) {
   }
 }
 
+# The scan's revision positions expire with the first write. Even with the
+# same words, a result can now be partly revised or its field deleted.
+function Assert-EditableResult($code, $result, $expected) {
+  if (!$expected.Equals([string]$result.Text)) { throw 'A citation changed during the write.' }
+  $items = $result.Revisions
+  if ($null -eq $items) { throw 'Cannot read revisions.' }
+  if (!$items.Count) { return }
+  if ((Test-Held $result $items) -or (Test-Tracked (Field-Range $code $result) $deletion $items)) {
+    throw 'A citation was revised during the write.'
+  }
+}
+
 function Write-Edits($index, $edits) {
   foreach ($edit in $edits) {
     $field = $index[$edit.id].field
@@ -448,13 +459,13 @@ function Write-Edits($index, $edits) {
     if (!$edit.expect.Equals([string]$code.Text)) { throw 'A citation changed during the write.' }
     if (!$edit.codeOnly) {
       $result = $field.Result
-      if (!$edit.oldText.Equals([string]$result.Text)) { throw 'A citation changed during the write.' }
+      Assert-EditableResult $code $result $edit.oldText
     }
     if (!$edit.code.Equals($edit.expect)) {
       $code.Text = $edit.code
       if (!$edit.codeOnly) {
         $result = $field.Result
-        if (!$edit.oldText.Equals([string]$result.Text)) { throw 'The field result changed with its code.' }
+        Assert-EditableResult $code $result $edit.oldText
       }
     }
     if ($edit.codeOnly) { continue }
