@@ -301,18 +301,20 @@ fn enter_posts_exactly_one_paste_to_the_captured_app_once_it_is_back_in_front() 
 
 #[test]
 fn the_original_control_can_take_focus_after_its_window_returns() {
-    let mut desk = Fake::new("[@synthetic]");
-    desk.control.set(None);
-    desk.after_focus_wait = Some(|desk, time| {
-        if time == RETURN_STEP {
-            desk.control.set(NonZeroUsize::new(101));
-        }
-    });
-    assert!(matches!(
-        deliver_ticket(&desk, &ticket(), consent(true)),
-        Delivered::Pasted { .. }
-    ));
-    assert_eq!(desk.input_requests.borrow().len(), 1);
+    for initial in [0, 100] {
+        let mut desk = Fake::new("[@synthetic]");
+        desk.control.set(NonZeroUsize::new(initial));
+        desk.after_focus_wait = Some(|desk, time| {
+            if time == RETURN_STEP {
+                desk.control.set(NonZeroUsize::new(101));
+            }
+        });
+        assert!(matches!(
+            deliver_ticket(&desk, &ticket(), consent(true)),
+            Delivered::Pasted { .. }
+        ));
+        assert_eq!(desk.input_requests.borrow().len(), 1);
+    }
 }
 
 #[test]
@@ -357,8 +359,8 @@ fn another_control_in_the_same_window_stops_the_paste_even_at_the_last_guard() {
 }
 
 #[test]
-fn missing_keyboard_focus_never_matches_even_when_both_reads_fail() {
-    for (captured, current) in [(0, 0), (0, 101), (101, 0)] {
+fn missing_or_unrestored_child_focus_never_matches() {
+    for (captured, current) in [(0, 0), (0, 101), (101, 0), (101, 100)] {
         let desk = Fake::new("[@synthetic]");
         let mut ticket = ticket();
         if let Some(focus) = &mut ticket.target.window {

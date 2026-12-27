@@ -120,6 +120,9 @@ impl<D: TicketDesk> TicketDeskGuard<'_, D> {
         let focus = D::captured_focus(window);
         let result = match (focus.control, self.desk.focused_control(focus.active)) {
             (Some(expected), Some(current)) if expected == current => return Ok(true),
+            // Activation can briefly focus the frame before it restores the
+            // editor. Only readiness waits. The injection guard requires true.
+            (Some(_), Some(current)) if current.get() == focus.active => Ok(false),
             (Some(_), None) => Ok(false),
             _ => Err(CopyReason::TargetChanged),
         };
