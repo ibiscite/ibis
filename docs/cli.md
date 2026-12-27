@@ -2051,9 +2051,14 @@ configured apps. That choice is per app, off by default, stays on this
 computer and ends when the app is disconnected. The `ibis highlights` command
 does not need it.
 
-Two prompts start the common jobs from a client's prompt list or slash menu:
-`cite` (a `reference`, by key or words, and an optional `style`) and
-`check-manuscript` (the manuscript's `kind`). `completion/complete` offers
+From a client's prompt list or slash menu, choose `cite` (a `reference`, by key
+or words, and an optional `style`), `check-manuscript` (the manuscript's `kind`)
+or `check-claim` (a `claim` and an optional `reference`). The last asks the app
+to compare a statement with the exact words on a source page. Ibis checks
+the wording. The app interprets the passage and should tell you what it
+couldn't check. Choosing the prompt grants no access to files.
+
+`completion/complete` offers
 style ids from every official CSL style and the supported manuscript kinds.
 It reads no library, so the prompt sends the agent to `search` for the reference.
 
