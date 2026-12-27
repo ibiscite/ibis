@@ -204,9 +204,6 @@ jobs:
           include-hidden-files: true
           overwrite: true
           retention-days: 3
-      - name: Test the core's Windows code
-        if: matrix.part == 'windows'
-        run: python scripts/why.py cargo test --locked -p ibis-native -p ibis-native-ffi -p ibis-os -p ibis-sources
 
       - name: Check the scripts
         if: matrix.part == 'linux'
@@ -235,6 +232,25 @@ jobs:
           PYTHON: /usr/bin/python3
           IBIS_GTK_REPLIES: ${{ steps.gtk-replies.outcome }}
         run: python3 scripts/why.py scripts/dev.sh check native --replay-shell-replies
+
+  # These tests use neither the WinUI bundle nor the desktop it runs on.
+  windows-core:
+    name: Test Windows core
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: windows-core
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Test the core's Windows code
+        run: python scripts/why.py cargo test --locked -p ibis-native -p ibis-native-ffi -p ibis-os -p ibis-sources
 
   mac:
     name: Build Mac
@@ -344,7 +360,7 @@ jobs:
   # A passing stack must not satisfy main's required check on the same head.
   checks:
     name: ${{ github.event.pull_request.draft && 'Checks (draft)' || github.base_ref && github.base_ref != 'main' && 'Checks (stack)' || 'Checks' }}
-    needs: [scope, test, mac, mac-core]
+    needs: [scope, test, windows-core, mac, mac-core]
     if: always()
     runs-on: ubuntu-26.04
     timeout-minutes: 2

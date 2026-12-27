@@ -5,6 +5,7 @@ import io
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -148,6 +149,21 @@ class Selection(unittest.TestCase):
             for command in (command[2] for step, command in steps if "app" in step):
                 self.assertRegex(script, rf"(?m)^  (?:[\w:|]+\|)?{name}:{command}[|)]")
 
+    def test_integration_tests_do_not_change_the_libraries_they_test(self):
+        parity = "crates/ibis-engine/tests/parity.rs"
+        for crate, filename in (("ibis-engine", "parity"), ("ibis-core", "engine_contract"),
+                                ("ibis-sources", "file_sources")):
+            chosen = verify.tests([f"crates/{crate}/tests/{filename}.rs"], quick=False)
+            self.assertIn(f"(package(={crate}) & kind(test))", chosen)
+            self.assertIn(verify.LISTS, chosen)
+            self.assertNotIn("rdeps(", chosen)
+
+        for other in ("crates/ibis-engine/src/lib.rs", "crates/ibis-engine/Cargo.toml",
+                      "crates/ibis-engine/tests/support/zotero.rs", "locales/en-US.ftl"):
+            self.assertIn("rdeps(=ibis-engine)", verify.tests([parity, other], quick=False))
+        self.assertIn("all()", verify.tests([parity, "Cargo.lock"], quick=False))
+        self.assertNotIn("kind(test)", verify.tests([parity], quick=True))
+
     def test_script_checks_follow_their_imports_and_fall_back_to_the_full_suite(self):
         def checks(*names):
             _, steps, _ = verify.plan(["scripts/" + name for name in names], "macos")
@@ -196,6 +212,24 @@ class Selection(unittest.TestCase):
             self.assertIn("sleep 987", said.getvalue())
             left = subprocess.run(["ps", "-o", "stat=", "-p", child.read_text().strip()], capture_output=True, text=True).stdout
         self.assertIn(left.strip()[:1], ("", "Z"))
+
+    def test_planning_and_pushing_do_not_fetch_test_tools(self):
+        with tempfile.TemporaryDirectory() as folder:
+            scripts = Path(folder) / "scripts"
+            scripts.mkdir()
+            (scripts / "dev.sh").write_bytes((verify.ROOT / "scripts/dev.sh").read_bytes())
+            (scripts / "verify.py").write_text("", encoding="utf-8")
+            (scripts / "pdfium.json").write_text('{"build": "123"}', encoding="utf-8")
+            (scripts / "pdfium.py").write_text("open('fetched', 'w').close()", encoding="utf-8")
+            env = dict(os.environ, CI="1", IBIS_PDFIUM="", CARGO_TARGET_DIR="target", PYTHON=sys.executable)
+
+            def run(*args):
+                subprocess.run(["bash", "scripts/dev.sh", "verify", *args], cwd=folder, env=env, check=True)
+                return (Path(folder) / "fetched").exists()
+
+            for option in ("--dry-run", "--needs-macos", "--push"):
+                self.assertFalse(run("HEAD", option), option)
+            self.assertTrue(run("--quick"))
 
     def test_long_values_are_shown_where_they_differ(self):
         same = "a" * 900
