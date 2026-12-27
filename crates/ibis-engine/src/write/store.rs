@@ -48,20 +48,43 @@ impl Proposals {
 
     /// Every readable proposal, newest first.
     pub fn list(&self) -> Result<Vec<Proposal>, WriteError> {
+        let mut proposals = self.entries(false)?;
+        proposals.sort_by(|a, b| b.created_ms.cmp(&a.created_ms).then_with(|| a.id.cmp(&b.id)));
+        Ok(proposals)
+    }
+
+    /// An I/O error could hide a live receipt until after its key is reused.
+    pub(super) fn for_addition(&self) -> Result<Vec<Proposal>, WriteError> {
+        self.entries(true)
+    }
+
+    fn entries(&self, writing: bool) -> Result<Vec<Proposal>, WriteError> {
         let entries = match fs::read_dir(&self.dir) {
             Ok(entries) => entries,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(error) if !writing && error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(_) => return Err(WriteProblem::StoreUnreadable.into()),
         };
-        let mut proposals: Vec<Proposal> = entries
-            .filter_map(Result::ok)
-            .filter_map(|entry| {
-                let name = entry.file_name();
-                let id = name.to_str()?.strip_suffix(".json")?;
-                valid_id(id).then(|| self.get(id).ok()).flatten()
-            })
-            .collect();
-        proposals.sort_by(|a, b| b.created_ms.cmp(&a.created_ms).then_with(|| a.id.cmp(&b.id)));
+        let mut proposals = Vec::new();
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(_) if writing => return Err(WriteProblem::StoreUnreadable.into()),
+                Err(_) => continue,
+            };
+            let name = entry.file_name();
+            let Some(id) = name
+                .to_str()
+                .and_then(|s| s.strip_suffix(".json"))
+                .filter(|id| valid_id(id))
+            else {
+                continue;
+            };
+            match self.read(id) {
+                Ok(Some(proposal)) => proposals.push(proposal),
+                Err(error) if writing => return Err(error),
+                _ => {}
+            }
+        }
         Ok(proposals)
     }
 
@@ -70,6 +93,10 @@ impl Proposals {
         if !valid_id(id) {
             return Err(WriteProblem::UnknownProposal.into());
         }
+        self.read(id)?.ok_or(WriteProblem::ProposalUnreadable.into())
+    }
+
+    fn read(&self, id: &str) -> Result<Option<Proposal>, WriteError> {
         let path = self.path(id);
         let metadata = match fs::symlink_metadata(&path) {
             Ok(metadata) => metadata,
@@ -79,17 +106,15 @@ impl Proposals {
             Err(_) => return Err(WriteProblem::ProposalUnreadable.into()),
         };
         if !metadata.is_file() || metadata.len() > MAX_PROPOSAL_BYTES as u64 {
-            return Err(WriteProblem::ProposalUnreadable.into());
+            return Ok(None);
         }
         let mut bytes = Vec::new();
         fs::File::open(&path)
             .and_then(|file| file.take(MAX_PROPOSAL_BYTES as u64 + 1).read_to_end(&mut bytes))
             .map_err(|_| WriteProblem::ProposalUnreadable)?;
-        let proposal: Proposal = serde_json::from_slice(&bytes).map_err(|_| WriteProblem::ProposalUnreadable)?;
-        if proposal.ibis_proposal != FORMAT || proposal.id != id || bytes.len() > MAX_PROPOSAL_BYTES {
-            return Err(WriteProblem::ProposalUnreadable.into());
-        }
-        Ok(proposal)
+        Ok(serde_json::from_slice::<Proposal>(&bytes).ok().filter(|proposal| {
+            proposal.ibis_proposal == FORMAT && proposal.id == id && bytes.len() <= MAX_PROPOSAL_BYTES
+        }))
     }
 
     /// Exclusively hold the journal and library writer across Ibis processes.
