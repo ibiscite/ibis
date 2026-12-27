@@ -1,8 +1,8 @@
 name: CI
 
 on:
+  # A PR can build on another PR. Test the merge with its actual base.
   pull_request:
-    branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
@@ -362,8 +362,9 @@ jobs:
 
   # A draft's result has a name of its own. Marked ready right after a push, one
   # commit gets two runs, and the draft's red Checks would hold back the green one.
+  # A passing stack must not satisfy main's required check on the same head.
   checks:
-    name: ${{ github.event.pull_request.draft && 'Checks (draft)' || 'Checks' }}
+    name: ${{ github.event.pull_request.draft && 'Checks (draft)' || github.base_ref && github.base_ref != 'main' && 'Checks (stack)' || 'Checks' }}
     needs: [scope, test, windows-core, mac, mac-core]
     if: always()
     runs-on: ubuntu-26.04
