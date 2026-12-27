@@ -257,6 +257,7 @@ impl PreviewSession {
                             OpenAt {
                                 pdf_page: Some(pdf_page),
                                 quote: Some(&quote),
+                                quote_attachment: Some(&attachment),
                                 ..OpenAt::default()
                             },
                         )
