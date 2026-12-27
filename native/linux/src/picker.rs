@@ -284,6 +284,7 @@ pub(crate) struct Picker {
     /// An input method, such as Japanese or Chinese, is composing text not committed yet.
     composing: Cell<bool>,
     practice: Cell<bool>,
+    welcome_practice: Cell<bool>,
     /// Try Sample References, the empty list's primary action.
     sample_button: gtk::Button,
     empty_others: [gtk::Button; 2],
@@ -352,7 +353,7 @@ pub(crate) struct Picker {
     shortcut_status: gtk::Label,
     declaration: OnceCell<Rc<Declaration>>,
     settings: OnceCell<settings::Settings>,
-    welcome: OnceCell<settings::Welcome>,
+    welcome: OnceCell<Rc<settings::Welcome>>,
     first_open: RefCell<Option<FirstOpen>>,
     shown_notice: Cell<Option<(u64, NoticePrompt)>>,
     /// The backup copy this Ibis last said was waiting.
@@ -528,12 +529,42 @@ impl Picker {
         self.search.root()?.focus().and_downcast()
     }
 
+    fn end_welcome_practice(self: &Rc<Self>) {
+        if !self.welcome_practice.replace(false) {
+            return;
+        }
+        self.presses.cancel();
+        self.hide();
+        if let Some(window) = self.search.root().and_downcast::<gtk::Window>() {
+            window.set_visible(false);
+            window.set_modal(false);
+            window.set_transient_for(None::<&gtk::Window>);
+            if let Some(view) = self.welcome.get() {
+                view.window().set_transient_for(Some(&window));
+                view.cancel_practice();
+                if view.is_visible() {
+                    view.window().present();
+                }
+            }
+        }
+        self.leave_practice();
+    }
+
     fn leave_practice(self: &Rc<Self>) {
         if self.practice.replace(false) {
             self.practice_status.set_visible(false);
             self.practice_button.set_visible(false);
             self.sample_button.set_visible(false);
+            // Never replay queued sample keystrokes against the restored library.
+            self.pending.borrow_mut().retain(|input| {
+                !matches!(
+                    input,
+                    Input::Edit(_) | Input::Press(..) | Input::Command(_) | Input::WelcomePractice
+                )
+            });
+            self.applying_query.set(true);
             self.search.set_text("");
+            self.applying_query.set(false);
             self.pending
                 .borrow_mut()
                 .push_front(Input::Open(self.editor.borrow().clone()));
@@ -554,6 +585,9 @@ impl Picker {
 
     /// Hides the picker without closing it: the draft waits to resume, as after a copy.
     fn step_aside(self: &Rc<Self>, window: &impl IsA<gtk::Widget>) {
+        if self.welcome_practice.get() {
+            return self.end_welcome_practice();
+        }
         self.presses.cancel();
         self.editor.replace(None);
         self.hide();
@@ -598,6 +632,7 @@ impl Picker {
     }
 
     fn disconnected(self: &Rc<Self>) {
+        self.end_welcome_practice();
         self.offering_sources.set(false);
         self.cancel_delivery();
         self.cancel_notice_timer();
@@ -737,10 +772,16 @@ mod tests {
             Some(PickerIntent::Online { sends, .. }) => sends,
             _ => panic!("no lookup"),
         };
-        assert_eq!(sends(commands::pressed_lookup(&screen("tidal maps"))).as_deref(), Some("tidal maps"));
+        assert_eq!(
+            sends(commands::pressed_lookup(&screen("tidal maps"))).as_deref(),
+            Some("tidal maps")
+        );
         // Pressed before this screen came, so nobody saw its text yet.
         assert_eq!(sends(commands::late_intent(&screen("a pasted paragraph"))), None);
-        let off = PickerAction { enabled: false, ..screen("tidal maps") };
+        let off = PickerAction {
+            enabled: false,
+            ..screen("tidal maps")
+        };
         assert!(commands::pressed_lookup(&off).is_none() && commands::late_intent(&off).is_none());
     }
 

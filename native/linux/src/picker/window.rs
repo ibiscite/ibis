@@ -529,6 +529,7 @@ impl Picker {
             used_selection: RefCell::default(),
             composing: Cell::default(),
             practice: Cell::default(),
+            welcome_practice: Cell::default(),
             sample_button,
             empty_others,
             empty_other_actions: Default::default(),

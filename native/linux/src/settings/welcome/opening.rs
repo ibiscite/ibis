@@ -1,0 +1,223 @@
+//! Only the unattended opening has a clock. The question and the desk
+//! wait for a key, a click or an answer from the real picker.
+use super::*;
+use std::time::Duration;
+
+impl Welcome {
+    pub(super) fn skip_opening(&self) -> bool {
+        !self.window.settings().is_gtk_enable_animations()
+            || gio::SettingsSchemaSource::default()
+                .and_then(|source| source.lookup("org.gnome.desktop.a11y.applications", true))
+                .filter(|schema| schema.has_key("screen-reader-enabled"))
+                .is_some_and(|schema| {
+                    gio::Settings::new_full(&schema, gio::SettingsBackend::NONE, None).boolean("screen-reader-enabled")
+                })
+    }
+
+    pub(super) fn build_dock(self: &Rc<Self>) {
+        for place in &self.declaration.onboarding.places {
+            let id = place.id;
+            let name = self.text(place.title);
+            let content = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
+            content.append(&symbol_small(paper::icon(id)));
+            let caption = label(name);
+            caption.set_xalign(0.5);
+            caption.set_justify(gtk::Justification::Center);
+            content.append(&caption);
+            let button = gtk::Button::builder()
+                .css_classes(["flat"])
+                .child(&content)
+                .receives_default(true)
+                .build();
+            button.update_property(&[gtk::accessible::Property::Label(name)]);
+            button.connect_clicked(glib::clone!(
+                #[weak(rename_to=view)]
+                self,
+                move |_| view.act(Action::Choose { place: id })
+            ));
+            let hover = gtk::EventControllerMotion::new();
+            hover.connect_enter(glib::clone!(
+                #[weak]
+                button,
+                move |_, _, _| {
+                    button.grab_focus();
+                }
+            ));
+            button.add_controller(hover);
+            button.connect_has_focus_notify(glib::clone!(
+                #[weak(rename_to=view)]
+                self,
+                move |button| {
+                    if button.has_focus()
+                        && let Some(pages) = view.sheet.child().and_downcast::<gtk::Stack>()
+                    {
+                        pages.set_visible_child_name(name_for(id));
+                    }
+                }
+            ));
+            self.dock.append(&button);
+        }
+        let arrows = gtk::EventControllerKey::new();
+        arrows.set_propagation_phase(gtk::PropagationPhase::Capture);
+        arrows.connect_key_pressed(glib::clone!(
+            #[weak(rename_to=view)]
+            self,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_, key, _, modifiers| {
+                if !(modifiers & gtk::accelerator_get_default_mod_mask()).is_empty() {
+                    return glib::Propagation::Proceed;
+                }
+                let rtl = view.dock.direction() == gtk::TextDirection::Rtl;
+                let forward = match key {
+                    gdk::Key::Left => rtl,
+                    gdk::Key::Right => !rtl,
+                    _ => return glib::Propagation::Proceed,
+                };
+                if let Some(current) = view.dock.focus_child() {
+                    let next = if forward {
+                        current.next_sibling()
+                    } else {
+                        current.prev_sibling()
+                    };
+                    if let Some(next) = next {
+                        next.grab_focus();
+                    }
+                }
+                glib::Propagation::Stop
+            }
+        ));
+        self.dock.add_controller(arrows);
+    }
+
+    pub(super) fn opening(self: &Rc<Self>, state: &WelcomeState) {
+        let spec = &self.declaration.onboarding;
+        self.skip.set_label(self.text(spec.opening.skip));
+        self.skip.set_visible(!state.question);
+        if !state.question {
+            self.window.set_default_widget(Some(&self.skip));
+            self.skip.grab_focus();
+            self.scene_frame();
+            return;
+        }
+        self.title.set_text(self.text(spec.opening.question));
+        self.window.set_default_widget(None::<&gtk::Widget>);
+        let pages = gtk::Stack::builder().hhomogeneous(false).vhomogeneous(false).build();
+        if !self.skip_opening() {
+            pages.set_transition_type(gtk::StackTransitionType::Crossfade);
+            pages.set_transition_duration(160);
+        }
+        let selected = state.place.unwrap_or(Place::Word);
+        let mut button = self.dock.first_child();
+        for place in &spec.places {
+            pages.add_named(&self.paper(place, None), Some(name_for(place.id)));
+            if place.id == selected {
+                pages.set_visible_child_name(name_for(selected));
+                if let Some(button) = &button {
+                    button.grab_focus();
+                }
+            }
+            button = button.and_then(|widget| widget.next_sibling());
+        }
+        self.sheet.set_child(Some(&pages));
+    }
+
+    pub(super) fn pause(&self) {
+        if let Some(timer) = self.timer.take() {
+            timer.remove();
+        }
+    }
+
+    pub(super) fn play(self: &Rc<Self>) {
+        if self.timer.borrow().is_none() && self.state.borrow().as_ref().is_some_and(|s| s.opening && !s.question) {
+            self.scene_frame();
+        }
+    }
+
+    fn scene_frame(self: &Rc<Self>) {
+        let spec = &self.declaration.onboarding;
+        let words = &spec.opening;
+        let index = self.scene.get();
+        if self.skip_opening() || index >= 3 + spec.places.len() {
+            // A settings change can arrive on the first frame, during Start.
+            glib::idle_add_local_once(glib::clone!(
+                #[weak(rename_to=view)]
+                self,
+                move || {
+                    if view.state.borrow().as_ref().is_some_and(|s| s.opening && !s.question) {
+                        view.act(Action::Question);
+                    }
+                }
+            ));
+            return;
+        }
+        let frame = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_SECTION);
+        let title = match index {
+            0 => {
+                let bird = symbol_small(crate::icons::SYMBOLIC_NAME);
+                bird.set_pixel_size(WELCOME_MARK as i32);
+                bird.add_css_class("ibis-mark");
+                frame.append(&bird);
+                words.idea
+            }
+            1 | 2 => {
+                if index == 1
+                    && let Some(keys) = self.keys.borrow().as_ref()
+                {
+                    let cap = label(keys);
+                    cap.set_halign(gtk::Align::Center);
+                    cap.add_css_class("ibis-keycap");
+                    frame.append(&cap);
+                }
+                let shelf = gtk::Grid::builder()
+                    .row_spacing(design::GAP_RELATED)
+                    .column_spacing(design::GAP_RELATED)
+                    .column_homogeneous(true)
+                    .build();
+                for (i, paper) in words
+                    .shelf
+                    .iter()
+                    .filter(|paper| index == 1 || paper.chosen)
+                    .enumerate()
+                {
+                    let card = gtk::Box::new(gtk::Orientation::Vertical, 0);
+                    card.add_css_class("card");
+                    card.add_css_class("ibis-state-card");
+                    let name = label(paper.title);
+                    name.add_css_class("heading");
+                    let byline = label(&format!("{} · {}", paper.author, paper.year));
+                    byline.add_css_class("caption");
+                    card.append(&name);
+                    card.append(&byline);
+                    shelf.attach(&card, i as i32 % 2, i as i32 / 2, 1, 1);
+                }
+                frame.append(&shelf);
+                if index == 1 { words.kept } else { words.found }
+            }
+            _ => {
+                let place = &spec.places[index - 3];
+                frame.append(&self.paper(place, None));
+                words.everywhere
+            }
+        };
+        self.title.set_text(self.text(title));
+        self.sheet.set_child(Some(&frame));
+        let duration = if index < 3 { 1900 } else { 1100 };
+        self.timer.replace(Some(glib::timeout_add_local_once(
+            Duration::from_millis(duration),
+            glib::clone!(
+                #[weak(rename_to=view)]
+                self,
+                move || {
+                    view.timer.take();
+                    view.scene.set(view.scene.get() + 1);
+                    view.scene_frame();
+                }
+            ),
+        )));
+    }
+}
+
+fn name_for(place: Place) -> &'static str {
+    paper::icon(place)
+}
