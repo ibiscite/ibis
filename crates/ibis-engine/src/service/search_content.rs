@@ -106,7 +106,7 @@ pub fn no_matches_unread(unread: &[UnreadPdfs], language: Language) -> Option<St
 
 #[derive(Clone)]
 enum Admitted {
-    Zotero(ibis_sources::zotero_source::SearchFile),
+    Zotero(ibis_sources::zotero_source::SearchFile, Instant),
     File(FileLocation),
 }
 
@@ -584,19 +584,10 @@ impl Engine {
                 }
             }
         }
-        // A live inventory can stay unchanged when Zotero loses indexed text.
-        // Remember only a completed publication from before this request.
-        let warm =
-            if allowed.is_some() && !metadata_only && state.zotero_search.as_ref().is_some_and(|(z, _)| z.is_live()) {
-                self.shared
-                    .agent_search_content
-                    .recover_lock()
-                    .as_ref()
-                    .filter(|index| index.whole && index.retry.is_empty())
-                    .and_then(|index| Some((index.ready.as_ref()?.generation, index.revision.admitted.clone())))
-            } else {
-                None
-            };
+        // A retry republishes old and fresh attachments together. Only the
+        // ones read before this search need another look on a complete miss.
+        let live = !metadata_only && state.zotero_search.as_ref().is_some_and(|(z, _)| z.is_live());
+        let started = Instant::now();
         let mut generation = 0;
         let mut rejected = BTreeSet::new();
         loop {
@@ -645,19 +636,20 @@ impl Engine {
                     let Some(id) = &passage.attachment else { return Ok(None) };
                     sources.insert(id.clone(), SearchUse::Contributor);
                 }
-                // Only a plain miss relies on every text being readable. Hits
-                // and explicit exclusions keep their existing narrow checks.
-                let verify_miss = answer.complete
+                // Live Zotero can change its indexed words without changing
+                // the attachment inventory, even for a negative search term.
+                let verify_miss = live
+                    && answer.complete
                     && answer.hits.is_empty()
                     && answer.list.is_none()
-                    && sources.is_empty()
+                    && answer.closest_passages.is_empty()
                     && rejected.is_empty();
                 if verify_miss
-                    && let Some((previous, admitted)) = &warm
-                    && *previous == generation
+                    && let Some(index) = self.shared.agent_search_content.recover_lock().as_ref()
+                    && index.ready.as_ref().is_some_and(|ready| ready.generation == generation)
                 {
-                    for (id, file) in admitted.recover_lock().iter() {
-                        if matches!(file, Admitted::Zotero(_))
+                    for (id, file) in index.revision.admitted.recover_lock().iter() {
+                        if matches!(file, Admitted::Zotero(_, read) if *read <= started)
                             && request.libraries.as_ref().is_none_or(|ids| ids.contains(&id.library))
                         {
                             sources.insert(id.clone(), SearchUse::Contributor);
@@ -707,7 +699,7 @@ impl Engine {
                     for id in rejected {
                         match admitted.get_mut(&id) {
                             Some(Admitted::File(file)) => file.stamp = None,
-                            Some(Admitted::Zotero(_)) => {
+                            Some(Admitted::Zotero(_, _)) => {
                                 admitted.remove(&id);
                                 index.retry.insert(id);
                             }
@@ -872,7 +864,7 @@ impl Engine {
                     files.push((id.clone(), read.path, stamp));
                     Ok(true)
                 }
-                Some(Admitted::Zotero(file)) => {
+                Some(Admitted::Zotero(file, _)) => {
                     let check = zotero.as_mut().ok_or(Refusal::Unavailable)?;
                     check(id, &file, usage)
                 }
@@ -1310,6 +1302,7 @@ impl Engine {
             Arc::new(move || cancel.is_cancelled() || Instant::now() >= deadline)
         };
         if let Some((zotero, port)) = &state.zotero_search {
+            let started = Instant::now();
             zotero.index_search_text(
                 LocalZotero::on_port(*port),
                 content,
@@ -1321,7 +1314,7 @@ impl Engine {
                         revision
                             .admitted
                             .recover_lock()
-                            .insert(id.clone(), Admitted::Zotero(file));
+                            .insert(id.clone(), Admitted::Zotero(file, started));
                     }
                     if let Some((_, why)) = pdfs.get_mut(&id) {
                         *why = match read {
@@ -2039,15 +2032,32 @@ printf '{"read":{"pages":1,"labels":null,"text":["Amber lantern."]}}'
     }
 
     #[test]
-    fn live_search_checks_an_exclusion_without_requesting_fulltext() {
+    fn live_search_checks_the_words_that_excluded_a_paper() {
         let server = sources::zotero_fixture::Server::new();
         let engine = open_live(&server);
         assert_eq!(granted_search(&engine, "brass").hits.len(), 1);
-        server.requests.lock().unwrap().clear();
-        assert!(granted_search(&engine, "brass -lantern").hits.is_empty());
-        let requests = server.requests.lock().unwrap();
-        assert!(requests.iter().any(|r| r.contains("itemType=attachment")));
-        assert!(!requests.iter().any(|r| r.contains("/fulltext ")));
+        let excluded = granted_search(&engine, "brass -lantern");
+        assert!(excluded.hits.is_empty() && excluded.complete);
+        server.fulltext.lock().unwrap()["content"] = json!("Brass");
+        let changed = granted_search(&engine, "brass -lantern");
+        assert!(!changed.complete && !changed.unread.is_empty());
+        assert_eq!(granted_search(&engine, "brass -lantern").hits.len(), 1);
+    }
+
+    #[test]
+    fn live_retry_does_not_vouch_for_the_other_papers_in_the_index() {
+        let server = sources::zotero_fixture::Server::with_pdfs(2);
+        let engine = open_live(&server);
+        assert_eq!(granted_search(&engine, "brass").hits.len(), 2);
+        let mut fresh = std::mem::replace(&mut *server.fulltext.lock().unwrap(), json!({}));
+        assert!(!granted_search(&engine, "t:REF00001 brass").complete);
+        // Paper 1 is retried, but paper 0 quietly changed since its first read.
+        fresh["content"] = json!("Azure glacier");
+        *server.fulltext.lock().unwrap() = fresh;
+        let changed = granted_search(&engine, "t:REF00000 azure");
+        assert!(!changed.complete && changed.hits.is_empty());
+        assert_eq!(changed.unread, [one(UnreadReason::CouldNotOpen)]);
+        assert_eq!(granted_search(&engine, "t:REF00000 azure").hits.len(), 1);
     }
 
     #[test]
@@ -2080,7 +2090,9 @@ printf '{"read":{"pages":1,"labels":null,"text":["Amber lantern."]}}'
         assert!(!miss.complete);
         server.requests.lock().unwrap().clear();
         *server.fulltext.lock().unwrap() = good;
-        let next = granted_search(&engine, "quartz");
+        // A metadata hit does not require proving a miss across the other PDFs.
+        let next = granted_search(&engine, "atlas");
+        assert_eq!(next.hits.len(), 3);
         assert!(next.complete && next.unread.is_empty());
         let calls = server.requests.lock().unwrap();
         let reads: Vec<_> = calls.iter().filter(|r| r.contains("/fulltext ")).collect();

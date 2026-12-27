@@ -1319,7 +1319,8 @@ impl ZoteroReading {
                 if !current.as_ref().ok_or(Refusal::Unavailable)?.contains(&id.key) {
                     return Ok(false);
                 }
-                if usage != SearchUse::Contributor {
+                // Excluding a paper also depends on its current words.
+                if usage == SearchUse::Coverage {
                     return Ok(true);
                 }
             }
