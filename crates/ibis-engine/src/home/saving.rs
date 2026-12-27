@@ -19,7 +19,7 @@ use std::time::Instant;
 /// Keep the original inputs on the session, outside the files being shared.
 pub(super) struct Origin {
     document: PathBuf,
-    files: Vec<PathBuf>,
+    pub(super) files: Vec<PathBuf>,
     unread: bool,
 }
 
