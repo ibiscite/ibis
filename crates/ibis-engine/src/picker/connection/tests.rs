@@ -710,6 +710,10 @@ fn a_reload_checks_pages_before_a_semicolon_too() {
         assert!(edited.screen.preview.is_none());
         assert!(picker.act(press(&edited, None)).deliver.is_none());
     }
+    let cleared = type_in(&mut picker, "lanterns;");
+    assert_eq!(cleared.citation.len(), 1);
+    assert!(cleared.citation[0].details.locator.is_none());
+    assert_ne!(cleared.citation[0].row.cite, typed.citation[0].row.cite);
 }
 
 #[test]

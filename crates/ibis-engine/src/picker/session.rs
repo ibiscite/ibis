@@ -2448,7 +2448,9 @@ impl PickerSession {
                 ..Typed::default()
             };
             if let Some((typing, previous)) = from.and_then(|from| old.drain(..=from).next_back()) {
-                if previous == words {
+                // A partial label still belongs to its paper. Deleting the
+                // entire detail returns to an ordinary, unbound search.
+                if previous == words && words.as_deref() != Some(text.trim()) {
                     next.detailed_row = typing.detailed_row;
                 }
                 next.picked = typing.picked.filter(holds);
