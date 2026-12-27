@@ -112,7 +112,7 @@ pub fn config_dir() -> Option<PathBuf> {
 /// The local profile on Windows. Explicit profiles keep their own data.
 #[cfg(windows)]
 pub fn local_profile() -> Option<PathBuf> {
-    guarded(Kept::Data).map(|data| data.join(PROFILE))
+    guarded(Kept::Data).ok()?.map(|data| data.join(PROFILE))
 }
 
 /// What Ibis can make again.
