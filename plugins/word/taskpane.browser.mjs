@@ -30,6 +30,7 @@ before(async () => {
   const config = join(folder, "profile");
   const profile = join(config, "com.ibiscite.ibis.nightly");
   await mkdir(profile, { recursive: true });
+  await writeFile(join(config, ".ibis-test-profile"), "", { flag: "wx" });
   await writeFile(join(profile, "settings.json"), JSON.stringify({ schema_version: 2, library: { bibtex: join(folder, "refs.bib") } }));
   const env = { ...process.env, IBIS_CONFIG_DIR: config };
   Object.assign(env, { HOME: folder, XDG_CONFIG_HOME: join(folder, "config"), XDG_CACHE_HOME: join(folder, ".cache"),

@@ -11,4 +11,4 @@ target-dir = "target"
 # Tests and `cargo run` never open the person's own Ibis folder
 # (crates/ibis-os/src/paths.rs refuses it); a profile named outside wins.
 [env]
-IBIS_CONFIG_DIR = { value = "target/test-profile", relative = true }
+IBIS_CONFIG_DIR = { value = ".test-profile", relative = true }

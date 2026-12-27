@@ -158,6 +158,7 @@ def recover(binary, app, window, frame, environment, citation, reopen):
 
 
 def isolated_environment(profile, backend="x11"):
+    (Path(profile) / ".ibis-test-profile").touch(exist_ok=False)
     environment = dict(
         os.environ,
         IBIS_CONFIG_DIR=profile,

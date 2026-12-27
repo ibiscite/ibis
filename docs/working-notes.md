@@ -23,7 +23,8 @@ commands are in the [guide](../GUIDE.md).
 - A test that fails "now and then" was usually a real fault. Repeat only that step in a loop,
   with a few busy loops beside it, or hold one part still with `SIGSTOP`.
 - Two pull requests that pass alone can break main together. Merge main in before a risky one.
-- Plugin tests by hand need `IBIS_CONFIG_DIR` set to an empty folder.
+- For plugin tests by hand, set `IBIS_CONFIG_DIR` to the path printed by
+  `python3 scripts/native_check.py profile`.
 - `scripts/dev.sh package` needs `IBIS_TEST_PACKAGE=1` for a trial package.
 
 ## Checking other systems from Linux

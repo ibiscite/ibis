@@ -167,8 +167,8 @@ Accessibility. The app keeps its own settings profile in Application
 Support. Recent citation history holds reference identities.
 
 The bundled engine joins a daemon from the same build. If several builds
-use a profile, the newer build wins. Use an absolute `IBIS_CONFIG_DIR` for
-a test run with its own daemon and settings profile. XCTest creates an
+use a profile, the newer build wins. For a test run with its own daemon and settings,
+set `IBIS_CONFIG_DIR` to the path printed by `python3 scripts/native_check.py profile`. XCTest creates an
 isolated profile and invented library in `.build/`. The AppKit smoke test
 runs when a WindowServer session is available. Regenerate the Swift
 contract with `node scripts/gen.mjs --native` after changing picker methods.
