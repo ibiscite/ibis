@@ -1211,6 +1211,229 @@ fn typed_references_read_as_the_citation_that_will_be_delivered() {
     assert_eq!(state.reads_as, None);
 }
 
+fn add_then_remove(picker: &mut PickerSession, engine: &Engine, query: &str) -> PickerState {
+    let found = typed(picker, engine, query);
+    let toggle = json!({"intent":"toggle","item":found.highlight});
+    act(picker, engine, toggle.clone());
+    act(picker, engine, toggle)
+}
+
+#[test]
+fn removed_work_in_a_key_list() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let removed = add_then_remove(&mut picker, &engine, "fen2023, vale2024");
+    assert_eq!(removed.highlight, Some(ids(&engine).1));
+    assert_eq!(removed.citation[0].edit_target.index, 0);
+    let sent = returns_on(&engine, &mut picker, &removed);
+    assert_eq!(sent.screen.preview.unwrap().text, "(Vale, 2024)");
+    assert_eq!(sent.deliver.unwrap().ticket, removed.screen.preview.unwrap().ticket);
+    assert_eq!(removed.screen.delivery_plan.title, "Copy Citation");
+}
+
+#[test]
+fn removed_work_in_a_finished_search() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    add_then_remove(&mut picker, &engine, "fen");
+    let next = typed(&mut picker, &engine, "fen; vale");
+    let sent = returns_on(&engine, &mut picker, &next);
+    assert_eq!(sent.screen.preview.unwrap().text, "(Vale, 2024)");
+    assert_eq!(sent.deliver.unwrap().ticket, next.screen.preview.unwrap().ticket);
+    assert_eq!(next.screen.delivery_plan.title, "Copy Citation");
+}
+
+#[test]
+fn removed_work_keeps_its_page_after_a_semicolon() {
+    let (_dir, engine) = ambiguous_books();
+    let mut picker = session(&engine, "apa");
+    add_then_remove(&mut picker, &engine, "imaginary 17");
+    let other = act(&mut picker, &engine, json!({"intent":"move","step":1}));
+    assert!(other.citation[0].details.locator.is_none());
+    let next = typed(&mut picker, &engine, "imaginary 17;");
+    let sent = returns_on(&engine, &mut picker, &next);
+    assert_eq!(sent.deliver.unwrap().ticket, next.screen.preview.unwrap().ticket);
+    assert_eq!(sent.screen.preview.unwrap().text, other.screen.preview.unwrap().text);
+}
+
+#[test]
+fn removed_work_does_not_lend_its_page_to_a_second_removal() {
+    let (_dir, engine) = ambiguous_books();
+    let mut picker = session(&engine, "apa");
+    add_then_remove(&mut picker, &engine, "imaginary 17");
+    let other = act(&mut picker, &engine, json!({"intent":"move","step":1}));
+    let second = json!({"intent":"toggle","item":other.highlight});
+    act(&mut picker, &engine, second.clone());
+    act(&mut picker, &engine, second.clone());
+    let added = act(&mut picker, &engine, second);
+    assert_eq!(added.screen.preview.unwrap().text, other.screen.preview.unwrap().text);
+}
+
+#[test]
+fn removed_work_stays_out_when_adding_it_again_is_undone() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let vale = typed(&mut picker, &engine, "vale");
+    act(&mut picker, &engine, json!({"intent":"toggle","item":vale.highlight}));
+    let removed = add_then_remove(&mut picker, &engine, "fen");
+    let again = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"toggle","item":removed.highlight}),
+    );
+    let undo = act(&mut picker, &engine, json!({"intent":"undo"}));
+    let sent = returns_on(&engine, &mut picker, &undo);
+    assert_eq!(sent.deliver.unwrap().ticket, undo.screen.preview.unwrap().ticket);
+    assert_eq!(sent.screen.preview.unwrap().text, removed.screen.preview.unwrap().text);
+    let redo = act(&mut picker, &engine, json!({"intent":"redo"}));
+    assert_eq!(redo.screen.preview.unwrap().text, again.screen.preview.unwrap().text);
+    assert!(redo.citation.iter().all(|entry| entry.added));
+}
+
+#[test]
+fn removed_work_returns_on_retyping_the_same_words() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    add_then_remove(&mut picker, &engine, "fen");
+    assert!(picker.refresh(&engine).citation.is_empty());
+    let replaced = typed(&mut picker, &engine, "fen");
+    let sent = returns_on(&engine, &mut picker, &replaced);
+    assert_eq!(sent.screen.preview.unwrap().text, "(Fen, 2023)");
+    assert_eq!(sent.deliver.unwrap().ticket, replaced.screen.preview.unwrap().ticket);
+}
+
+#[test]
+fn removing_the_highlighted_reference_keeps_it_out_of_the_citation() {
+    let (_dir, engine) = two_books();
+    let (vale, fen) = ids(&engine);
+    let mut picker = session(&engine, "apa");
+    typed(&mut picker, &engine, "vale");
+    let first = act(&mut picker, &engine, json!({"intent":"toggle","item":vale}));
+    typed(&mut picker, &engine, "fen");
+    let both = act(&mut picker, &engine, json!({"intent":"toggle","item":fen}));
+    let fen_entry = both.citation.iter().find(|entry| entry.row.id == fen).unwrap();
+    let removed = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"remove","item":fen,"occurrence":fen_entry.edit_target.occurrence}),
+    );
+    let only_vale = |state: &PickerState| {
+        assert_eq!(state.screen.delivery_plan.title, first.screen.delivery_plan.title);
+        assert_eq!(state.screen.preview.as_ref().unwrap().text, "(Vale, 2024)");
+        assert_eq!(state.citation.len(), 1);
+        assert_eq!(state.citation[0].row.id, vale);
+    };
+    only_vale(&removed);
+    let late = picker.refresh(&engine);
+    assert_eq!(late.highlight.as_ref(), Some(&fen));
+    only_vale(&late);
+    for run_action in [true, false] {
+        let press = json!({"intent":"enter","shown":late.revision,"run_action":run_action});
+        let sent = act(&mut picker, &engine, press);
+        only_vale(&sent);
+        assert_eq!(
+            sent.deliver.unwrap().ticket,
+            late.screen.preview.as_ref().unwrap().ticket
+        );
+    }
+    let add = json!({"intent":"add","shown":late.revision});
+    only_vale(&act(&mut picker, &engine, add));
+    let again = typed(&mut picker, &engine, "bridges");
+    assert_eq!(again.citation.len(), 2);
+    assert!(again.citation.iter().any(|entry| entry.row.id == fen && !entry.added));
+}
+
+#[test]
+fn removing_the_only_highlighted_reference_waits_for_a_choice() {
+    let (_dir, engine) = two_books();
+    let (vale, fen) = ids(&engine);
+    let toggle = json!({"intent":"toggle","item":fen});
+    for backspace in [true, false] {
+        let mut picker = with_recent(&engine, vec![vale.clone()]);
+        typed(&mut picker, &engine, "fen 17");
+        let added = act(&mut picker, &engine, toggle.clone());
+        let remove = if backspace {
+            json!({"intent":"backspace","shown":added.revision})
+        } else {
+            toggle.clone()
+        };
+        let empty = act(&mut picker, &engine, remove);
+        assert_eq!(empty.highlight.as_ref(), Some(&fen));
+        assert!(empty.citation.is_empty() && empty.screen.preview.is_none());
+        assert!(!empty.screen.can_add && !matches!(empty.screen.enter_action, Some(PickerEnterAction::Deliver)));
+        assert!(returns_on(&engine, &mut picker, &empty).deliver.is_none());
+        assert!(act(&mut picker, &engine, json!({"intent":"add"})).citation.is_empty());
+        let chosen = if backspace {
+            let clicked = act(&mut picker, &engine, click(&empty, &fen));
+            assert!(clicked.deliver.is_some());
+            clicked
+        } else {
+            act(&mut picker, &engine, toggle.clone())
+        };
+        assert_eq!(chosen.citation.len(), 1);
+        assert_eq!(chosen.citation[0].row.id, fen);
+        assert_eq!(chosen.citation[0].note.as_deref(), Some("p. 17"));
+    }
+}
+
+#[test]
+fn removing_a_reference_keeps_its_page_off_the_next_row() {
+    let (_dir, engine) = ambiguous_books();
+    let mut picker = session(&engine, "apa");
+    let found = typed(&mut picker, &engine, "imaginary 17");
+    let row = found.highlight.unwrap();
+    let added = act(&mut picker, &engine, json!({"intent":"toggle","item":row}));
+    let occurrence = added.citation[0].edit_target.occurrence;
+    let remove = json!({"intent":"remove","item":row,"occurrence":occurrence});
+    let twice = act(&mut picker, &engine, json!({"intent":"repeat","occurrence":occurrence}));
+    let once = act(&mut picker, &engine, remove);
+    assert_eq!(once.citation.len(), 1);
+    assert_eq!(
+        once.citation[0].edit_target.occurrence,
+        twice.citation[1].edit_target.occurrence
+    );
+    let empty = act(&mut picker, &engine, json!({"intent":"toggle","item":row}));
+    assert!(empty.citation.is_empty());
+    let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert_eq!(restored.citation.len(), 1);
+    assert_eq!(
+        restored.citation[0].edit_target.occurrence,
+        once.citation[0].edit_target.occurrence
+    );
+    assert_eq!(restored.citation[0].note.as_deref(), Some("p. 17"));
+    let removed = act(&mut picker, &engine, json!({"intent":"redo"}));
+    assert!(removed.citation.is_empty());
+    let edge = act(&mut picker, &engine, json!({"intent":"move","step":-1}));
+    assert!(edge.citation.is_empty());
+    let other = act(&mut picker, &engine, json!({"intent":"move","step":1}));
+    assert_ne!(other.citation[0].row.id, row);
+    assert!(other.citation[0].details.locator.is_none());
+    let both = act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert_eq!(both.citation.len(), 2);
+    for entry in both.citation {
+        assert_eq!(entry.note.as_deref(), (entry.row.id == row).then_some("p. 17"));
+    }
+    act(&mut picker, &engine, json!({"intent":"redo"}));
+    let back = act(&mut picker, &engine, json!({"intent":"move","step":-1}));
+    assert_eq!(back.citation[0].row.id, row);
+    assert_eq!(back.citation[0].note.as_deref(), Some("p. 17"));
+}
+
+#[test]
+fn removing_another_reference_keeps_the_pending_highlight() {
+    let (_dir, engine) = two_books();
+    let (vale, fen) = ids(&engine);
+    let mut picker = session(&engine, "apa");
+    typed(&mut picker, &engine, "vale 12");
+    act(&mut picker, &engine, json!({"intent":"toggle","item":vale}));
+    typed(&mut picker, &engine, "fen");
+    let removed = act(&mut picker, &engine, json!({"intent":"remove","item":vale}));
+    assert_eq!(removed.citation.len(), 1);
+    assert_eq!(removed.citation[0].row.id, fen);
+    assert!(!removed.citation[0].added && removed.citation[0].details.locator.is_none());
+    assert!(returns_on(&engine, &mut picker, &removed).deliver.is_some());
+}
+
 #[test]
 fn toggle_preserves_a_compound_query_and_tab_stages_every_pending_reference() {
     let (_dir, engine) = two_books();
@@ -1244,6 +1467,7 @@ fn toggle_preserves_a_compound_query_and_tab_stages_every_pending_reference() {
         assert!(toggle.keys.is_empty(), "the key adds, and this row now removes");
         let removed = picker.act(&engine, *toggle.intent.clone().unwrap()).unwrap();
         assert_eq!(removed.query, query);
+        assert_eq!(shown_titles(&removed), ["Imaginary lanterns"]);
         assert!(removed.citation.iter().all(|entry| !entry.added));
         let restored = act(&mut picker, &engine, json!({"intent":"undo"}));
         assert_eq!(restored.citation[0].edit_target.occurrence, one.edit_target.occurrence);
