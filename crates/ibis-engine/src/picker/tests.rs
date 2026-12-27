@@ -83,6 +83,14 @@ pub(crate) fn act(session: &mut PickerSession, engine: &Engine, intent: serde_js
     session.act(engine, serde_json::from_value(intent).unwrap()).unwrap()
 }
 
+pub(super) fn delivered(engine: &Engine, state: &PickerState) -> std::sync::Arc<crate::service::PreparedCitation> {
+    let delivery = state.deliver.as_ref().expect("Return should cite at once");
+    engine
+        .citations()
+        .prepared(SessionId::PICKER, &delivery.ticket, &delivery.content_hash)
+        .unwrap()
+}
+
 fn ambiguous_books() -> (tempfile::TempDir, Engine) {
     library(vec![
         json!({"id":"vale", "citation-key":"vale2024", "title":"Imaginary lanterns", "type":"book",
@@ -1668,6 +1676,37 @@ fn a_page_typed_for_a_chosen_work_is_cited_or_refused_in_words() {
     );
     let undone = act(&mut picker, &engine, json!({"intent":"undo"}));
     assert_eq!(undone.citation.len(), 1);
+}
+
+fn check_first_typed_page(added: bool) {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    if added {
+        typed(&mut picker, &engine, "lanterns");
+        act(&mut picker, &engine, json!({"intent":"add"}));
+    }
+    let shown = typed(&mut picker, &engine, "lanterns, p. 17; lanterns, p. 63");
+    let sent = press_return(&mut picker, &engine, &shown);
+    let said = shown.reads_as.unwrap();
+    let preview = shown.screen.preview.unwrap().text;
+    let citation = delivered(&engine, &sent);
+    assert_eq!(shown.citation.len(), 1);
+    assert_eq!(preview, "(Vale, 2024, p. 17)");
+    assert_eq!(citation.result().text, preview);
+    assert!(
+        said.contains("already in the citation") && !said.contains("63"),
+        "{said}"
+    );
+}
+
+#[test]
+fn a_repeated_paper_keeps_the_first_typed_page() {
+    check_first_typed_page(false);
+}
+
+#[test]
+fn an_added_paper_keeps_the_first_of_two_pages_typed_together() {
+    check_first_typed_page(true);
 }
 
 #[test]
@@ -5935,6 +5974,51 @@ fn a_match_shown_for_fewer_letters_gives_way_to_a_better_one() {
     );
     assert!(state.deliver.is_some());
     assert_eq!(state.citation[0].row.title, "A lantern census");
+}
+
+#[test]
+fn a_tie_with_a_repeated_paper_waits_for_a_choice() {
+    let (_dir, engine) = ambiguous_books();
+    let mut early = Vec::new();
+    for added in [false, true] {
+        for page in ["", ", p. 63"] {
+            let mut picker = session(&engine, "pandoc");
+            let both = typed(&mut picker, &engine, "imaginary");
+            assert!(!both.citation_decided);
+            let rows = titles(&both);
+            assert_eq!(rows.len(), 2);
+            let (first, title) = &rows[0];
+            let before = typed(&mut picker, &engine, title);
+            let (before, query) = if added {
+                let shelf = act(&mut picker, &engine, json!({"intent":"add"}));
+                (shelf, format!("imaginary{page}"))
+            } else {
+                (before, format!("{title}; imaginary{page}"))
+            };
+            let tie = typed(&mut picker, &engine, &query);
+            assert_eq!(titles(&tie), rows);
+            assert_eq!(tie.highlight.as_ref(), Some(first));
+            assert_eq!(tie.citation.len(), 1);
+            assert_eq!(tie.citation[0].row.id, *first);
+            assert_eq!(tie.citation[0].added, added);
+
+            let open = press_return(&mut picker, &engine, &before);
+            if tie.citation_decided || open.deliver.is_some() {
+                early.push(query);
+            }
+            act(
+                &mut picker,
+                &engine,
+                json!({"intent":"move","step":1,"shown":open.revision}),
+            );
+            let sent = press_return(&mut picker, &engine, &open);
+            assert_eq!(delivered(&engine, &sent).items(), [first.clone(), rows[1].0.clone()]);
+            assert!(sent.citation[0].details.locator.is_none());
+            let locator = sent.citation[1].details.locator.as_ref();
+            assert_eq!(locator.map(|p| p.value.as_str()), (!page.is_empty()).then_some("63"));
+        }
+    }
+    assert!(early.is_empty(), "decided before a choice: {early:?}");
 }
 
 #[test]
