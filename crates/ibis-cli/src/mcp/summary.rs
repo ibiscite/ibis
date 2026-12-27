@@ -29,7 +29,7 @@ pub(super) fn text(tool: &str, answer: &mut Value) -> String {
         return String::new();
     };
     let mut lines = match tool {
-        "search" => search(data),
+        "search" => search(data, &mut guidance),
         "show" => show(data, &mut guidance),
         "cite" => cite(data),
         "styles" => styles(data),
@@ -156,7 +156,7 @@ fn record_losses(record: &Map<String, Value>) -> impl Iterator<Item = String> {
     })
 }
 
-fn search(data: &Map<String, Value>) -> Vec<String> {
+fn search(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
     let hits = array(data, "hits");
     let complete = data.get("complete").and_then(Value::as_bool).unwrap_or(true);
     let mut lines = vec![match (hits.len(), complete) {
@@ -165,18 +165,22 @@ fn search(data: &Map<String, Value>) -> Vec<String> {
             .and_then(Value::as_str)
             .unwrap_or("No references match. Say so; never cite from memory.")
             .to_owned(),
-        (_, false)
-            if let Some(line) = data
-                .get("unread")
-                .and_then(|unread| serde_json::from_value::<Vec<ibis_engine::UnreadPdfs>>(unread.clone()).ok())
-                .and_then(|unread| ibis_engine::unread_summary(&unread, ibis_core::contract::Language::English)) =>
-        {
-            line
-        }
         (1, true) => "1 reference matches.".to_owned(),
         (count, true) => format!("{count} references match."),
         (count, false) => format!("{count} references shown; more match, so use more distinctive words."),
     }];
+    if !hits.is_empty()
+        && let Some(line) = data
+            .get("unread")
+            .and_then(|unread| serde_json::from_value::<Vec<ibis_engine::UnreadPdfs>>(unread.clone()).ok())
+            .and_then(|unread| ibis_engine::unread_summary(&unread, ibis_core::contract::Language::English))
+    {
+        // Incomplete coverage alone doesn’t mean there are more matches.
+        if !complete && data.get("more_matches") != Some(&Value::Bool(true)) {
+            lines.clear();
+        }
+        lines.push(guidance.keep(line));
+    }
     for issue in array(data, "ignored") {
         if let Ok(issue) = serde_json::from_value::<ibis_core::search::query::QueryIssue>(issue.clone()) {
             lines.push(format!("{} {}", issue.message(), line(&issue.token)));
@@ -252,15 +256,18 @@ fn show(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
             lines.push(format!("{name}: {value}"));
         }
     }
-    if let Some(files) = data.get("files").and_then(Value::as_u64) {
-        let message = if data.get("files_readable") == Some(&Value::Bool(true)) {
-            "mcp-files-open"
-        } else {
-            "mcp-files-closed"
-        };
+    if data.get("files_readable") == Some(&Value::Bool(false)) {
+        lines.extend(catalogue::text("mcp-files-closed", None, &[]).map(|message| guidance.keep(message)));
+    } else if data.get("files_readable") == Some(&Value::Bool(true))
+        && let Some(files) = data.get("files").and_then(Value::as_u64)
+    {
         lines.extend(
-            catalogue::counted(message, &[], &[("count", usize::try_from(files).unwrap_or(usize::MAX))])
-                .map(|message| guidance.keep(message)),
+            catalogue::counted(
+                "mcp-files-open",
+                &[],
+                &[("count", usize::try_from(files).unwrap_or(usize::MAX))],
+            )
+            .map(|message| guidance.keep(message)),
         );
     }
     lines
@@ -752,12 +759,15 @@ mod tests {
 
     #[test]
     fn search_with_metadata_hits_reports_unverified_pdfs() {
-        let summary = text(
-            "search",
-            &mut json!({"hits":[{"title":"Atlas"}],"complete":false,
-            "unread":[{"reason":"timed-out","count":1}]}),
+        let mut result = json!({"hits":[{"title":"Atlas"}],"complete":false,
+            "unread":[{"reason":"switched-off"},{"reason":"timed-out","count":2}]});
+        let summary = text("search", &mut result);
+        let guidance = result["guidance"].as_str().unwrap();
+        assert!(guidance.contains("2 PDFs (reading timed out)") && guidance.contains("skips PDFs"));
+        assert!(
+            summary.contains(guidance) && !summary.contains("more match"),
+            "{summary}"
         );
-        assert!(summary.contains("PDF") && !summary.contains("more match"), "{summary}");
     }
 
     #[test]

@@ -3658,10 +3658,7 @@ mcp-files-open = { $count ->
     [one] One file is attached. Pass this ref to attachments to read it.
    *[other] { $count } files are attached. Pass this ref to attachments to read them.
 }
-mcp-files-closed = { $count ->
-    [one] One file is attached, which you may not read. If its text is needed, tell the user: Ibis Settings › AI Apps › Read files opens it for this app and library.
-   *[other] { $count } files are attached, which you may not read. If their text is needed, tell the user: Ibis Settings › AI Apps › Read files opens them for this app and library.
-}
+mcp-files-closed = This reference has attachments. To let this app read them, open Ibis Settings › AI Apps › Read files and choose the library.
 mcp-error-outputs-disabled = “Propose inserts and exports” is off for this AI app in Ibis Settings.
 settings-library-include = Include in picker search
 settings-library-include-line = Search this saved library when opening Ibis.
@@ -4509,6 +4506,7 @@ search-unread-switched-off = { $count ->
     [one] 1 PDF (reading switched off)
    *[other] { $count } PDFs (reading switched off)
 }
+search-pdfs-skipped = This search skips PDFs in libraries where file reading is off. To include them, choose Remember for this app and library in Ibis Settings › AI Apps › Read files.
 search-unread-line = Ibis hasn’t searched { $reasons }.
 search-no-matches-reading = No matches yet. { $coverage }
 search-no-matches-partial = No matches in what was searched. { $coverage }
