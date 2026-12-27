@@ -859,7 +859,9 @@ impl Read<'_> {
         } else {
             // An identifier printed on the page can belong to a work the paper
             // cites. It counts only when that work has this paper's own title.
-            let this = Identity::of(&local_record(fields.clone().into()));
+            // Ignore an unversioned work DOI here. The printed version must
+            // independently match the title, just as in a picker lookup.
+            let this = Identity::read(|field| fields.get(field), vec![]);
             for id in printed {
                 let record = self.lookup(&id, send);
                 self.look_up |= record.is_none();

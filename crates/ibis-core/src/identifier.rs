@@ -419,8 +419,7 @@ pub const MAX_DOIS_FOUND: usize = 32;
 /// Each DOI written in running text, canonical, in order: bare (`10.…/…`),
 /// after `doi:` or inside a web address. A DOI is one word, so it ends at
 /// white space, and sentence punctuation after it is not part of it. Each
-/// word is read once and gives at most one DOI, from its first `10.` that
-/// starts a part of it. Stops after [`MAX_DOIS_FOUND`].
+/// word is read once and gives at most one DOI. Stops after [`MAX_DOIS_FOUND`].
 pub fn dois_in(text: &str) -> Vec<String> {
     let mut found = Vec::new();
     for word in text.split_whitespace() {
@@ -457,20 +456,9 @@ pub fn dois_in(text: &str) -> Vec<String> {
             };
             SCHEMES[0].read(&link, false).or_else(|| publisher_doi(&link))
         } else {
-            let Some((at, _)) = word.match_indices("10.").find(|&(at, _)| {
-                word[..at]
-                    .chars()
-                    .next_back()
-                    .is_none_or(|before| !before.is_alphanumeric() && before != '.')
-            }) else {
-                continue;
-            };
-            // Never interpret an unrecognised address as a bare DOI. A bare
-            // suffix can contain '?' and '#', but an address hides private data there.
-            if word[..at].ends_with('/') {
-                continue;
-            }
-            let candidate = &word[at..];
+            // The suffix of a bare DOI can contain '?' and '#'. Never lift
+            // one out of an unrecognised address or its parameters.
+            let candidate = strip_prefix_ci(link, "doi:").unwrap_or(link);
             if candidate.len() > MAX_QUERY_LEN {
                 continue;
             }
@@ -946,6 +934,7 @@ mod tests {
         assert_eq!(dois_in("See 10.5555/prime' here"), ["10.5555/prime'"]);
         for host in ["localhost", "127.0.0.1", "192.0.2.1"] {
             assert!(dois_in(&format!("{host}/10.5555/lamp?token=quiet")).is_empty());
+            assert!(dois_in(&format!("{host}/?doi=10.5555/lamp&token=quiet")).is_empty());
         }
     }
 

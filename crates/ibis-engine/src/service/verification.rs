@@ -1486,7 +1486,8 @@ pub(crate) fn pasted_reference(
         .split_once(item.title?)
         .and_then(|(_, rest)| publication(rest, true));
     let not_found = || EngineError::because(ErrorCode::NotFound, ErrorReason::OnlineNotFound);
-    let fit = |record: Value| {
+    let fit = |record: Value, asked: Option<&Identifier>| {
+        let mut conflicts = false;
         if let Some((written, returned)) = item.doi.as_ref().zip(record["DOI"].as_str().and_then(public_doi))
             && *written != returned
             && !item.ids.iter().filter_map(arxiv_version_asked).any(|v| {
@@ -1494,7 +1495,12 @@ pub(crate) fn pasted_reference(
                     && ibis_core::identifier::version_of_doi(&v, &returned)
             })
         {
-            return Err(not_found());
+            // A verified PMID can identify a misprinted DOI. A person must
+            // decide whether to take the correction, even if every detail fits.
+            if !asked.is_some_and(|id| id.kind == "pmid" && record["PMID"] == id.value) {
+                return Err(not_found());
+            }
+            conflicts = true;
         }
         // A work DOI alone does not establish which draft arXiv returned.
         if item.ids.iter().filter_map(arxiv_version_asked).any(|version| {
@@ -1518,7 +1524,12 @@ pub(crate) fn pasted_reference(
             return Err(not_found());
         }
         let complete = publication_complete(&found, &record, details.as_ref())?;
-        if complete && exact_title && item.year == found.year && (item.given.is_none() || !given.is_empty()) {
+        if !conflicts
+            && complete
+            && exact_title
+            && item.year == found.year
+            && (item.given.is_none() || !given.is_empty())
+        {
             Ok(Found::Named(record, None))
         } else {
             Ok(Found::Offered(vec![online::find::Work {
@@ -1534,7 +1545,7 @@ pub(crate) fn pasted_reference(
             let error = match online::lookup_record(engine, &id, cancel) {
                 Ok(record) => {
                     if (id.kind != "doi" || record["DOI"].as_str().and_then(public_doi).as_ref() == Some(&id.value))
-                        && let Ok(found) = fit(record)
+                        && let Ok(found) = fit(record, Some(&id))
                     {
                         return Ok(found);
                     }
@@ -1580,7 +1591,7 @@ pub(crate) fn pasted_reference(
         if record["DOI"].as_str().and_then(public_doi) != result.doi {
             return Err(not_found());
         }
-        fit(record)
+        fit(record, None)
     })())
 }
 

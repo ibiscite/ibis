@@ -477,7 +477,7 @@ fn pasted(format: &str, text: &str) -> Result<Value, EngineError> {
     let mut data = serde_json::to_value(&record.csl).map_err(|_| input())?;
     let arxiv = of_record(record).into_iter().find(|id| id.kind == "arxiv");
     let id = if let Some(arxiv) = arxiv {
-        let version = data["number"].as_str().and_then(|number| arxiv.version_in(number));
+        let version = crate::write::record_version(record).and_then(|number| arxiv.version_in(&number));
         data["number"] = json!(format!("arXiv:{}", version.as_ref().unwrap_or(&arxiv.value)));
         // A preprint can carry the DOI of its published version. Keep it.
         if data["DOI"].is_null() {
@@ -514,15 +514,26 @@ fn from_pdf(engine: &Engine, path: &Path, cancel: &Cancellation) -> Result<Value
 }
 
 pub(crate) fn pdf_identifier(details: &ibis_sources::pdf::PdfDetails) -> Option<Identifier> {
-    if let Some(number) = &details.arxiv
+    let stated = if let Some(number) = &details.arxiv
         && details
             .doi
             .as_ref()
             .is_none_or(|doi| ibis_core::identifier::version_of_doi(number, doi))
     {
-        return Some(Identifier::new("arxiv", number.clone()));
+        Identifier::new("arxiv", number.clone())
+    } else {
+        Identifier::new("doi", details.doi.clone()?)
+    };
+    // If this same work has a version on the page, use the printed lookup
+    // below. It checks the title and cannot fall back to the latest draft.
+    if let Some(printed) = &details.page_arxiv
+        && let Some(work) = arxiv_asked(&stated)
+        && *printed != work
+        && Identifier::new("arxiv", printed.clone()).of_work().value == work
+    {
+        return None;
     }
-    details.doi.as_ref().map(|doi| Identifier::new("doi", doi.clone()))
+    Some(stated)
 }
 
 pub(crate) struct PdfLookup {

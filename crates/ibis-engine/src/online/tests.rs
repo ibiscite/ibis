@@ -370,6 +370,11 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
             r#"{"message":{"items":[{"type":"book-chapter","title":["Invented first chapter"],"ISBN":["9780000000422"]},{"type":"monograph","title":["Invented Lantern Atlas"],"ISBN":["9780000000422"],"author":[{"family":"Fen"}],"issued":{"date-parts":[[2025]]}}]}}"#,
         ),
         "/lit/ctxp/v1/pubmed/" if target.contains("id=7654321") => ("503 Unavailable", "", ""),
+        "/lit/ctxp/v1/pubmed/" if target.contains("id=4321123") => (
+            "200 OK",
+            "",
+            r#"{"type":"article-journal","title":"Invented lantern use","PMID":"4321123","DOI":"10.5555/lantern-use","issued":{"date-parts":[[2025]]},"author":[{"family":"Vale","given":"Bo"}]}"#,
+        ),
         // Like NCBI: a bare `application/json` is refused, a wildcard is served.
         "/lit/ctxp/v1/pubmed/" if headers.contains("accept: application/json, */*") => (
             "200 OK",
@@ -1343,6 +1348,10 @@ fn pasted_formats_share_the_local_lookup_path() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), true);
+    let preprint = "@misc{third,title={The invented beacon trial},eprint={2601.00001v3},archivePrefix={arXiv}}";
+    let result = dispatch(&engine, Method::Lookup, json!({"identifier":preprint}));
+    assert_eq!(result["record"]["number"], "arXiv:2601.00001v3");
+    assert_eq!(result["record"]["DOI"], "10.48550/arxiv.2601.00001");
     for text in [
         "@article{lantern, title={Invented lantern designs}, author={Fen, Rui}, year={2026}, doi={10.5555/lantern}}",
         "TY  - JOUR\nTI  - Invented lantern designs\nAU  - Fen, Rui\nPY  - 2026\nDO  - 10.5555/lantern\nER  -",
@@ -3729,6 +3738,22 @@ fn a_pasted_reference_with_a_wrong_doi_is_found_by_its_next_identifier() {
 }
 
 #[test]
+fn a_matching_pmid_with_its_own_doi_requires_a_choice() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let text = "Vale, B. (2025). Invented lantern use. https://doi.org/10.5555/beacon PMID:4321123";
+    let found = dispatch(&engine, Method::Lookup, json!({"identifier":text}));
+    assert!(found["record"].is_null());
+    assert_eq!(found["choices"][0]["record"]["DOI"], "10.5555/lantern-use");
+    let wrong = text.replace("Vale, B.", "Moss, B.");
+    let error = engine
+        .dispatch(Method::Lookup, &json!({"identifier":wrong}), &Cancellation::default())
+        .unwrap_err();
+    assert_eq!(error.reason, Some(ErrorReason::OnlineNotFound));
+}
+
+#[test]
 fn chosen_verification_sends_the_doi_alone() {
     let (_, requests, _) =
         checked_online("Fen, R. (2025). Invented beacon study. https://press.example/10.5555/beacon?token=quiet#memo");
@@ -3737,6 +3762,13 @@ fn chosen_verification_sends_the_doi_alone() {
 
 #[test]
 fn verification_sends_only_the_doi_in_a_protocol_relative_address() {
+    for link in [
+        "localhost/?doi=10.5555/beacon&token=quiet",
+        "127.0.0.1/#ref=10.5555/beacon?token=quiet",
+    ] {
+        let (_, sent, _) = checked_online(&format!("Fen, R. (2025). Invented beacon study. {link}"));
+        assert!(sent.is_empty(), "{sent:?}");
+    }
     for link in [
         "//press.example/10.5555/beacon?token=quiet#memo",
         "[paper](//press.example/10.5555/beacon?token=quiet)",
@@ -4013,12 +4045,15 @@ fn pdf_versions_exclude_the_only_held_draft_even_when_printed() {
     .unwrap();
     let cancel = Cancellation::default();
     engine.open_file(&bib, &cancel).unwrap();
-    for (stated, title) in [
-        (true, "Invented preprint"),
-        (false, "Invented preprint"),
-        (false, "Other paper"),
+    let number = "arXiv:9999.12345v2";
+    for (metadata, title) in [
+        (Some(number), "Invented preprint"),
+        (None, "Invented preprint"),
+        (None, "Other paper"),
+        (Some("10.48550/arxiv.9999.12345"), "Invented preprint"),
+        (Some("arXiv:9999.12345"), "Invented preprint"),
+        (Some("10.48550/arxiv.9999.12345"), "Other paper"),
     ] {
-        let number = "arXiv:9999.12345v2";
         let mut said = pdf::Said {
             pages: 1,
             info: pdf::Stated {
@@ -4028,9 +4063,10 @@ fn pdf_versions_exclude_the_only_held_draft_even_when_printed() {
             xmp: Default::default(),
             text: Vec::new(),
         };
-        if stated {
-            said.info.identifiers.push(number.into());
-        } else {
+        if let Some(id) = metadata {
+            said.info.identifiers.push(id.into());
+        }
+        if metadata != Some(number) {
             said.text.push(number.into());
         }
         let details = pdf::checked_details(said.clone()).unwrap();

@@ -118,8 +118,8 @@ pub struct PdfDetails {
     pub page_doi: Option<String>,
     /// The arXiv identifier the document metadata states.
     pub arxiv: Option<String>,
-    /// The only arXiv identifier marked on the first pages, when the metadata
-    /// states none. Unverified, like `page_doi`.
+    /// The only arXiv identifier marked on the first pages, including a more
+    /// specific version of the metadata's work. Unverified, like `page_doi`.
     pub page_arxiv: Option<String>,
 }
 
@@ -364,11 +364,17 @@ fn named_arxiv(said: &Said) -> Option<String> {
 }
 
 fn page_arxiv(said: &Said) -> Option<String> {
-    if named_arxiv(said).is_some() {
-        return None;
-    }
     let mut ids = said.text.iter().flat_map(|page| arxiv_ids_in(page));
     let first = ids.next()?;
+    if let Some(named) = named_arxiv(said)
+        && (first == named
+            || ibis_core::identifier::Identifier::new("arxiv", first.clone())
+                .of_work()
+                .value
+                != named)
+    {
+        return None;
+    }
     ids.all(|id| id == first).then_some(first)
 }
 

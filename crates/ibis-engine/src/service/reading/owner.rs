@@ -60,6 +60,9 @@ impl Said {
             .as_ref()
             .and_then(ibis_core::identifier::arxiv_version_asked)
             .or_else(|| {
+                if id.is_some() {
+                    return None;
+                }
                 let number = details?.page_arxiv.as_ref()?;
                 ibis_core::identifier::arxiv_version_asked(&ibis_core::identifier::Identifier::new(
                     "arxiv",
