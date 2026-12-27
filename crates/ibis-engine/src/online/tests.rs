@@ -294,6 +294,11 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
             "",
             r#"{"type":"journal-article","title":["Invented beacon study"],"author":[{"family":"Fen","given":"Rui"}],"issued":{"date-parts":[[2025]]},"container-title":"Invented Signals","volume":"3","page":"1-9","DOI":"10.5555/beacon"}"#,
         ),
+        "/10.5555/range" => (
+            "200 OK",
+            "",
+            r#"{"type":"journal-article","title":["Invented range"],"author":[{"family":"Fen","given":"Rui"}],"issued":{"date-parts":[[2025]]},"container-title":"Invented Signals","volume":"3","issue":"2","page":"345-358","DOI":"10.5555/range"}"#,
+        ),
         "/10.5555/paused" => ("503 Service Unavailable", "", ""),
         "/api/query" if target.contains("2601.00003") => (
             "200 OK",
@@ -3731,6 +3736,83 @@ fn chosen_verification_sends_the_doi_alone() {
 }
 
 #[test]
+fn verification_sends_only_the_doi_in_a_protocol_relative_address() {
+    let (_, sent, _) =
+        checked_online("Fen, R. (2025). Invented beacon study. //press.example/10.5555/beacon?token=quiet#memo");
+    assert_eq!(sent, ["/10.5555/beacon", "/works/10.5555/beacon"]);
+}
+
+#[test]
+fn a_page_prefix_cannot_hide_conflicting_pages() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let lookup = |pages: &str| {
+        let text = format!("Fen, R. (2025). Invented beacon study. Invented Signals, 3, {pages}. doi:10.5555/beacon");
+        engine.dispatch(Method::Lookup, &json!({"identifier":text}), &Cancellation::default())
+    };
+    for pages in ["pp. 14–19", "p. 14"] {
+        assert_eq!(lookup(pages).unwrap_err().reason, Some(ErrorReason::OnlineNotFound));
+    }
+    assert_eq!(lookup("pp. 1–9").unwrap().data["record"]["DOI"], "10.5555/beacon");
+    let unclear = lookup("article no. 19").unwrap().data;
+    assert!(unclear["record"].is_null());
+    assert_eq!(unclear["choices"][0]["record"]["DOI"], "10.5555/beacon");
+}
+
+#[test]
+fn a_pasted_publication_keeps_labels_and_abbreviations() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let short = "Fen, R. (2025). Invented range. Invented Signals, vol. 3, no. 2, pp. 345-58. doi:10.5555/range";
+    let result = dispatch(&engine, Method::Lookup, json!({"identifier": short}));
+    assert_eq!(result["record"]["DOI"], "10.5555/range");
+    let lookup = |details: &str| {
+        let text = format!("Fen, R. (2025). Invented beacon study. {details}. doi:10.5555/beacon");
+        engine.dispatch(Method::Lookup, &json!({"identifier":text}), &Cancellation::default())
+    };
+    for bad in [
+        "Invented Signals, vol. 3, pp. 14-19",
+        "Invented Signals, vol. 3, no. 2, pp. 14-19",
+        "Inv. Signals, 3, 14-19",
+    ] {
+        assert_eq!(
+            lookup(bad).unwrap_err().reason,
+            Some(ErrorReason::OnlineNotFound),
+            "{bad}"
+        );
+    }
+    for unclear in [
+        "Inv. Signals, 3, 1-9",
+        "Invented Signals, 3(2–3), 14-19",
+        "Invented Signals 3:14-19",
+        "In A. Vale (Ed.), Invented Handbook (pp. 1-9)",
+    ] {
+        let data = lookup(unclear).unwrap().data;
+        assert!(data["record"].is_null(), "{unclear}");
+        assert_eq!(data["choices"][0]["record"]["DOI"], "10.5555/beacon");
+    }
+}
+
+#[test]
+fn a_pasted_arxiv_version_takes_precedence_over_the_work_doi() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let text = "Fen, R. (2026). The invented beacon trial. doi:10.48550/arxiv.2601.00001 arXiv:2601.00001v3";
+    assert_eq!(lookup_input::leaves(text).unwrap().0, "2601.00001v3");
+    let result = engine.dispatch(Method::Lookup, &json!({"identifier":text}), &Cancellation::default());
+    assert_eq!(result.unwrap_err().code, ErrorCode::NotFound);
+    let sent = std::mem::take(&mut *server.requests.lock().unwrap());
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].line.starts_with("GET /api/query?id_list=2601.00001v3 "));
+    let exact = "Vale, B. (2026). Invented preprint. doi:10.48550/arxiv.9999.12345 arXiv:9999.12345v2";
+    let result = dispatch(&engine, Method::Lookup, json!({"identifier":exact}));
+    assert_eq!(result["record"]["number"], "arXiv:9999.12345v2");
+}
+
+#[test]
 fn chosen_author_must_be_present_in_a_search() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
@@ -4095,6 +4177,39 @@ fn review_online_an_old_lookup_button_does_not_send_a_new_identifier() {
     assert!(server.requests.lock().unwrap().is_empty());
     session.act(&engine, button(new)).unwrap();
     assert_eq!(server.requests.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_pdf_without_a_version_suggests_each_possible_arxiv_owner() {
+    use crate::service::reading::{Because, Said};
+    use ibis_sources::pdf;
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), false);
+    let details = pdf::checked_details(pdf::Said {
+        pages: 1,
+        info: pdf::Stated {
+            title: Some("Invented tides".into()),
+            doi: Some("10.48550/arxiv.2601.00003".into()),
+            ..Default::default()
+        },
+        xmp: Default::default(),
+        text: Vec::new(),
+    })
+    .unwrap();
+    let said = Said::new(Some(&details));
+    let cancel = Cancellation::default();
+    let path = folder.path().join("invented.pdf");
+    std::fs::write(&path, b"%PDF-1.4\nInvented tides\n%%EOF\n").unwrap();
+    for version in 1..=2 {
+        let bib = folder.path().join(format!("draft-{version}.bib"));
+        std::fs::write(&bib, format!("@article{{draft{version},title={{Invented tides}},doi={{10.48550/arxiv.2601.00003}},number={{arXiv:2601.00003v{version}}}}}")).unwrap();
+        engine.open_file(&bib, &cancel).unwrap();
+        let owners = engine.pdf_owners(&path, || None, Some(&said), &cancel).unwrap();
+        assert_eq!(owners.all.len(), version);
+        assert!(owners.all.iter().all(|owner| owner.because == Because::Identifier));
+        assert!(owners.certain().is_none());
+    }
 }
 
 #[test]

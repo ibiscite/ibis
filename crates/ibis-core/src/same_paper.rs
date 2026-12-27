@@ -119,12 +119,7 @@ impl Description {
                 .any(|(one, other)| differ(one, other))
             || !self.container.is_empty()
                 && !other.container.is_empty()
-                && !(self.container.len() == other.container.len()
-                    && self
-                        .container
-                        .iter()
-                        .zip(&other.container)
-                        .all(|(one, other)| shortens(one, other)))
+                && !same_container(&self.container, &other.container)
     }
 
     /// Whether it says all of what the other says in names, titles and pages,
@@ -271,8 +266,11 @@ fn differ<T: PartialEq>(one: &[T], other: &[T]) -> bool {
     !one.is_empty() && !other.is_empty() && one != other
 }
 
-/// Whether one word is the other or a short form of it, as `natl` is of
-/// `national`.
+/// Container titles can shorten words, as in `Natl` for `National`.
+pub fn same_container(one: &[String], other: &[String]) -> bool {
+    one.len() == other.len() && one.iter().zip(other).all(|(a, b)| shortens(a, b))
+}
+
 fn shortens(one: &str, other: &str) -> bool {
     let (short, long) = if one.len() < other.len() {
         (one, other)
@@ -356,7 +354,7 @@ fn language(text: &str) -> String {
 }
 
 /// The page numbers in order, a range's short end in full: 117–25 is 117, 125.
-fn pages(text: &str) -> Vec<String> {
+pub fn pages(text: &str) -> Vec<String> {
     let mut pages: Vec<String> = Vec::new();
     for word in words(text) {
         if pages.is_empty() && ["p", "pp"].contains(&word.as_str()) {

@@ -90,7 +90,7 @@ impl Engine {
             cancel.check()?;
             if let (Some(Said(said)), Some(record)) = (said, object.object.as_record()) {
                 let held = Identity::of(record);
-                if said.matches(&held) {
+                if said.possible_pdf_owner(&held) {
                     let because = if said.shares_identifier(&held) {
                         Because::Identifier
                     } else {

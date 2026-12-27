@@ -666,7 +666,7 @@ impl Engine {
             return false;
         };
         let work = id.of_work();
-        let version = arxiv_version(&id);
+        let version = identifier::arxiv_version_asked(&id);
         self.snapshot().is_ok_and(|snapshot| {
             let own = snapshot
                 .objects()
@@ -1386,12 +1386,6 @@ fn filing(of: &impl std::hash::Hash) -> u64 {
     std::hash::BuildHasherDefault::<std::hash::DefaultHasher>::default().hash_one(of)
 }
 
-fn arxiv_version(id: &identifier::Identifier) -> Option<String> {
-    let asked = identifier::arxiv_asked(id)?;
-    let work = identifier::Identifier::new("arxiv", asked.clone()).of_work();
-    (asked != work.value).then_some(asked)
-}
-
 impl Identity {
     pub(crate) fn of(record: &Record) -> Self {
         Self::read(|field| record.csl.get(field), identifiers(record))
@@ -1424,7 +1418,7 @@ impl Identity {
                 .filter_map(|field| get(field)?.as_str())
                 .flat_map(str::lines)
                 .filter_map(identifier::parse_asked)
-                .find_map(|id| arxiv_version(&id))
+                .find_map(|id| identifier::arxiv_version_asked(&id))
         });
         Self {
             version,
@@ -1535,7 +1529,21 @@ impl Identity {
     }
 
     pub(crate) fn matches(&self, other: &Self) -> bool {
-        self.version == other.version && self.same_work(other)
+        match (&self.version, &other.version) {
+            (Some(_), None) | (None, Some(_)) => {
+                // The published article can also list a particular preprint.
+                self.ids.iter().any(|id| {
+                    id.kind == "doi" && identifier::arxiv_from_doi(&id.value).is_none() && other.ids.contains(id)
+                })
+            }
+            _ => self.version == other.version && self.same_work(other),
+        }
+    }
+
+    /// PDFs often state only a work DOI. Suggest all possible versions, but
+    /// never suggest a version that contradicts one the PDF actually names.
+    pub(crate) fn possible_pdf_owner(&self, held: &Self) -> bool {
+        (self.version.is_none() || self.version == held.version) && self.same_work(held)
     }
 
     fn same_work(&self, other: &Self) -> bool {

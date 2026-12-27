@@ -628,6 +628,20 @@ fn an_unconfirmed_zotero_addition_has_no_undo_or_replay() {
 }
 
 #[test]
+fn an_article_doi_still_matches_when_only_one_copy_has_a_versioned_arxiv_link() {
+    let of = |version: Option<&str>| {
+        let mut fields = json!({"type":"article-journal","title":"Invented tides","DOI":"10.5555/tides"});
+        if let Some(version) = version {
+            fields["URL"] = json!(format!("https://arxiv.org/abs/2601.00003{version}"));
+        }
+        Identity::new(fields.as_object().unwrap())
+    };
+    let (article, first, second) = (of(None), of(Some("v1")), of(Some("v2")));
+    assert!(article.matches(&first) && first.matches(&article));
+    assert!(!first.matches(&second));
+}
+
+#[test]
 fn an_article_and_its_preprint_are_two_works() {
     let of = |doi: Option<&str>| {
         let mut fields = json!({"type": "article-journal", "title": "Invented Lanterns",

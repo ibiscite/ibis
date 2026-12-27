@@ -336,6 +336,12 @@ pub fn arxiv_asked(id: &Identifier) -> Option<String> {
     }
 }
 
+/// A specific version, whether written as an arXiv number or its DOI.
+pub fn arxiv_version_asked(id: &Identifier) -> Option<String> {
+    let asked = arxiv_asked(id)?;
+    (arxiv_id(&asked)? != asked).then_some(asked)
+}
+
 /// Explicit arXiv markings on a page. Bare numbers in running text are
 /// easily confused with dates, section numbers and other references.
 pub fn arxiv_ids_in(text: &str) -> impl Iterator<Item = String> + '_ {
@@ -416,6 +422,7 @@ pub fn dois_in(text: &str) -> Vec<String> {
             continue;
         }
         let link = word.trim_start_matches(['(', '[', '<', '{', '"', '\'', '“', '‘']);
+        let relative = link.starts_with("//");
         let scheme = link.split_once("://").map(|(head, _)| head);
         let authority = link.split(['/', '?', '#']).next().unwrap_or_default();
         if authority.contains('@') {
@@ -426,12 +433,13 @@ pub fn dois_in(text: &str) -> Vec<String> {
             .trim_end_matches('.')
             .rsplit_once('.')
             .is_some_and(|(_, last)| last.starts_with(char::is_alphabetic));
-        let value = if scheme.is_some() || domain {
+        let value = if relative || scheme.is_some() || domain {
             if link.len() > 8192 {
                 continue;
             }
             let link = trim_wrapping(link.trim_end_matches(['"', '\'', '”', '’']));
             let link = match scheme {
+                _ if relative => Cow::Owned(format!("https:{link}")),
                 Some(head) => Cow::Borrowed(&link[head.rfind([':', '(', '[', '<']).map_or(0, |at| at + 1)..]),
                 None => Cow::Owned(format!("https://{link}")),
             };
@@ -903,6 +911,8 @@ mod tests {
         let long = format!("https://press.example/10.5555/lamp?{}", "x".repeat(600));
         for link in [
             "PRESS.example:8443/10.5555/lamp?token=quiet",
+            "//press.example/10.5555/lamp?token=quiet#memo",
+            "//doi.org/10.5555/lamp?next=https://press.example",
             "press.example./10.5555/lamp#quiet",
             "See:https://press.example/10.5555/lamp?token=quiet",
             "https://PRESS.example/?doi=10.5555%2Flamp&token=quiet",

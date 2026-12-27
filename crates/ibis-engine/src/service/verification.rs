@@ -12,7 +12,9 @@ use ibis_core::contract::{
     CitationKeySource, EngineError, ErrorCode, ErrorReason, ExitCode, Language, LocatorTerm, Record, TextKind,
     usable_citation_key,
 };
-use ibis_core::identifier::{Identifier, arxiv_doi, dois_in, identifiers_in, of_record, public_doi, record_doi};
+use ibis_core::identifier::{
+    Identifier, arxiv_doi, arxiv_version_asked, dois_in, identifiers_in, of_record, public_doi, record_doi,
+};
 use ibis_core::search::{normalize, year_letter};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -1232,7 +1234,7 @@ pub(crate) fn written_record(text: &str) -> Option<serde_json::Map<String, Value
     let (before, .., tail) = author_year(&line, None)?;
     let (_, rest) = tail.strip_prefix(").")?.split_once(title)?;
     let authors = written_authors(before)?;
-    let mut fields = publication(rest)?;
+    let mut fields = publication(rest, false)?;
     let mut put = |field: &str, value: Value| fields.insert(field.into(), value);
     put("title", title.into());
     put("author", authors.into());
@@ -1262,10 +1264,21 @@ fn written_authors(before: &str) -> Option<Vec<Value>> {
         .collect()
 }
 
-fn publication(rest: &str) -> Option<serde_json::Map<String, Value>> {
+fn after_label<'a>(text: &'a str, label: &str) -> Option<&'a str> {
+    let text = text.trim();
+    text.get(..label.len())?
+        .eq_ignore_ascii_case(label)
+        .then(|| text[label.len()..].trim_start())
+}
+
+fn publication(rest: &str, lookup: bool) -> Option<serde_json::Map<String, Value>> {
     let rest = rest
         .split_whitespace()
-        .filter(|word| *word != "doi:" && ibis_core::identifier::parse_asked(word).is_none_or(|id| id.kind != "doi"))
+        .filter(|word| {
+            *word != "doi:"
+                && ibis_core::identifier::parse_asked(word)
+                    .is_none_or(|id| id.kind != "doi" && !(lookup && id.kind == "arxiv"))
+        })
         .collect::<Vec<_>>()
         .join(" ");
     let rest = rest.trim_matches(['.', '"', '”', '*', ' ']);
@@ -1276,7 +1289,7 @@ fn publication(rest: &str) -> Option<serde_json::Map<String, Value>> {
         // Without a volume the words may be a publisher's.
         let digits = |text: &str| !text.is_empty() && text.chars().all(|c| c.is_ascii_digit());
         let volume = |text: &str| -> Option<(String, Option<String>)> {
-            let text = text.trim().replace('*', "");
+            let text = after_label(text, "vol.").unwrap_or(text.trim()).replace('*', "");
             let (volume, issue) = match text.strip_suffix(')').and_then(|text| text.split_once('(')) {
                 Some((volume, issue)) => (volume.trim().to_owned(), Some(issue.to_owned())),
                 None => (text, None),
@@ -1284,14 +1297,21 @@ fn publication(rest: &str) -> Option<serde_json::Map<String, Value>> {
             (digits(&volume) && issue.as_deref().is_none_or(digits)).then_some((volume, issue))
         };
         let (head, last) = rest.rsplit_once(',')?;
-        let (journal, (volume, issue), pages) = match (volume(last), head.rsplit_once(',')) {
-            (_, Some((journal, middle))) if volume(middle).is_some() => (journal, volume(middle)?, Some(last.trim())),
-            (Some(last), _) => (head, last, None),
-            _ => return None,
+        let (journal, (volume, issue), pages) = match head.rsplit_once(',') {
+            Some((left, middle))
+                if let Some(issue) = after_label(middle, "no.")
+                    && digits(issue) =>
+            {
+                let (journal, number) = left.rsplit_once(',')?;
+                let (volume, None) = volume(number)? else { return None };
+                (journal, (volume, Some(issue.to_owned())), Some(last.trim()))
+            }
+            Some((journal, middle)) if volume(middle).is_some() => (journal, volume(middle)?, Some(last.trim())),
+            _ => (head, volume(last)?, None),
         };
         // More than a journal: the end of a title, or a volume before pages
         // such as `14, 18`.
-        if journal.contains(|c: char| c.is_ascii_digit() || matches!(c, '.' | '?' | '!')) {
+        if journal.contains(|c: char| matches!(c, '?' | '!') || !lookup && (c.is_ascii_digit() || c == '.')) {
             return None;
         }
         put("type", "article-journal".into());
@@ -1304,6 +1324,9 @@ fn publication(rest: &str) -> Option<serde_json::Map<String, Value>> {
             put("issue", issue.into());
         }
         if let Some(pages) = pages {
+            let pages = after_label(pages, "pp.")
+                .or_else(|| after_label(pages, "p."))
+                .unwrap_or(pages);
             let page = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '–');
             if !pages.chars().all(page) || !pages.contains(|c: char| c.is_ascii_digit()) {
                 return None;
@@ -1321,9 +1344,16 @@ fn search_words(title: &str, item: &Evidence<'_>) -> String {
     words.trim().to_owned()
 }
 
-/// The identifiers `pasted_reference` asks about, one after another until one fits.
-fn asked<'a>(item: &'a Evidence<'_>) -> impl Iterator<Item = &'a Identifier> {
-    (item.ids.iter()).filter(|id| registry(id).is_some() && id.kind != "isbn")
+/// Only arXiv can answer for a named version. The work DOI can name a different draft.
+fn asked(item: &Evidence<'_>) -> Vec<Identifier> {
+    if let Some(version) = item.ids.iter().find_map(arxiv_version_asked) {
+        return vec![Identifier::new("arxiv", version)];
+    }
+    item.ids
+        .iter()
+        .filter(|id| registry(id).is_some() && id.kind != "isbn")
+        .cloned()
+        .collect()
 }
 
 /// What `pasted_reference` can send for `text`: every identifier it may ask about, or
@@ -1331,7 +1361,7 @@ fn asked<'a>(item: &'a Evidence<'_>) -> impl Iterator<Item = &'a Identifier> {
 pub(crate) fn sent_for_reference(text: &str) -> Option<(String, Vec<Identifier>)> {
     let line = one_reference(text)?;
     let item = reference(&line)?;
-    let ids: Vec<_> = asked(&item).cloned().collect();
+    let ids = asked(&item);
     let query = if ids.is_empty() {
         let title = item.title.filter(|title| online::may_leave(title).is_ok())?;
         search_words(title, &item)
@@ -1349,21 +1379,35 @@ fn publication_complete(
     record: &Value,
     fields: Option<&serde_json::Map<String, Value>>,
 ) -> Result<bool, EngineError> {
+    // An empty tail parses as a document. An unreadable tail needs a choice.
     let mut complete = true;
     if let Some(journal) = &item.journal {
         match &found.journal {
-            Some(other) if other != journal => return Err(online::not_found()),
+            Some(other) if other == journal => {}
+            // In a chapter the words before the first comma may name its editor.
+            Some(_) if fields.is_none() && journal.starts_with("in ") => complete = false,
+            Some(other)
+                if ibis_core::same_paper::same_container(
+                    &ibis_core::same_paper::words(journal),
+                    &ibis_core::same_paper::words(other),
+                ) =>
+            {
+                complete = false
+            }
             None => complete = false,
-            _ => {}
+            _ => return Err(online::not_found()),
         }
     }
+    let Some(fields) = fields else { return Ok(false) };
     for field in ["volume", "issue", "page"] {
-        let Some(value) = fields.and_then(|fields| fields.get(field)).and_then(Value::as_str) else {
+        let Some(value) = fields.get(field).and_then(Value::as_str) else {
             continue;
         };
         match &record[field] {
             Value::Null => complete = false,
-            Value::String(s) if s.replace('–', "-") == value => {}
+            Value::String(s)
+                if field == "page" && ibis_core::same_paper::pages(s) == ibis_core::same_paper::pages(value) => {}
+            Value::String(s) if s == value => {}
             Value::Number(n) if n.to_string() == value => {}
             _ => return Err(online::not_found()),
         }
@@ -1393,9 +1437,18 @@ pub(crate) fn pasted_reference(
     let item = reference(&line)?;
     let (before, .., tail) = author_year(&line, None)?;
     let authors = written_authors(before);
-    let details = tail.split_once(item.title?).and_then(|(_, rest)| publication(rest));
+    let details = tail
+        .split_once(item.title?)
+        .and_then(|(_, rest)| publication(rest, true));
     let not_found = || EngineError::because(ErrorCode::NotFound, ErrorReason::OnlineNotFound);
     let fit = |record: Value| {
+        // A work DOI alone does not establish which draft arXiv returned.
+        if item.ids.iter().filter_map(arxiv_version_asked).any(|version| {
+            record["number"].as_str().and_then(ibis_core::identifier::parse_asked)
+                != Some(Identifier::new("arxiv", version))
+        }) {
+            return Err(not_found());
+        }
         let found = Metadata::read(|field| record.get(field), None);
         let exact_title = found.matches_title(&item);
         let given = record["author"][0]["given"].as_str().unwrap_or_default();
@@ -1424,7 +1477,7 @@ pub(crate) fn pasted_reference(
     Some((|| {
         let mut missing = None;
         for id in asked(&item) {
-            let error = match online::lookup_record(engine, id, cancel) {
+            let error = match online::lookup_record(engine, &id, cancel) {
                 Ok(record) => {
                     if (id.kind != "doi" || record["DOI"].as_str().and_then(public_doi).as_ref() == Some(&id.value))
                         && let Ok(found) = fit(record)
