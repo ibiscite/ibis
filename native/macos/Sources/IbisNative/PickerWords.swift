@@ -5,6 +5,7 @@ import Foundation
 enum PickerWord {
     case about
     case aboutMission
+    case accessOverride
     case accessReadd
     case accessTitle
     case accessWhy
@@ -442,6 +443,7 @@ enum PickerWord {
     case pickerNativeSettingsGiveBackWords
     case pickerNativeSettingsPasteAccess
     case pickerNativeSettingsPasteAccessNeeded
+    case pickerNativeSettingsPasteLimited
     case pickerNativeSettingsPasteReady
     case pickerNativeStartOver
     case pickerNativeSuggestClipboard
@@ -822,6 +824,7 @@ enum PickerWord {
     case welcomePageOpenWithout
     case welcomePageSentence
     case welcomePageTitle
+    case welcomePastePermission
     case welcomePlaceAnywhere
     case welcomePlaceLatex
     case welcomePlaceMarkdown
@@ -992,6 +995,7 @@ enum PickerWords {
         .ar: [
             .about: "حول Ibis",
             .aboutMission: "اختصار واحد للاستشهاد من مكتبتك في أي تطبيق.",
+            .accessOverride: "يتحقق \u{2068}{IBIS_VALUE}\u{2069} من النافذة النشطة ويضغط على ⌘V. في إعدادات النظام، افتح الخصوصية والأمن ← تجاوز حماية النظام والتطبيقات وراجع التطبيقات التي يمكنه التحكم فيها. يمكنك أيضًا اللصق يدويًا بالضغط على ⌘V.",
             .accessReadd: "إذا كان \u{2068}{IBIS_VALUE}\u{2069} مفعّلًا بالفعل، فحدّده في القائمة وانقر على زر الطرح (−)، ثم أضفه من جديد.",
             .accessTitle: "اسمح لـ \u{2068}{IBIS_VALUE}\u{2069} باللصق",
             .accessWhy: "يحتاج \u{2068}{IBIS_VALUE}\u{2069} إلى إذن تسهيلات الاستخدام ليضغط ⌘V في التطبيق الذي أتيت منه. لا يقرأ أبدًا ما تكتبه.",
@@ -1429,6 +1433,7 @@ enum PickerWords {
             .pickerNativeSettingsGiveBackWords: "الحافظة استعادة سابق السجل مدير clipboard restore",
             .pickerNativeSettingsPasteAccess: "إذن اللصق",
             .pickerNativeSettingsPasteAccessNeeded: "غير مسموح · ينسخ Ibis بدلًا من ذلك",
+            .pickerNativeSettingsPasteLimited: "التطبيقات المحددة فقط · ينسخ Ibis في غيرها",
             .pickerNativeSettingsPasteReady: "مسموح",
             .pickerNativeStartOver: "ابدأ من جديد",
             .pickerNativeSuggestClipboard: "البحث عن مرجع من الحافظة",
@@ -1809,6 +1814,7 @@ enum PickerWords {
             .welcomePageOpenWithout: "Open Ibis and type Turing 433",
             .welcomePageSentence: "Soon came a bolder question: “Can machines think?” \u{2068}{IBIS_VALUE}\u{2069}.",
             .welcomePageTitle: "Now cite the exact page",
+            .welcomePastePermission: "عند الانتهاء قد يطلب macOS السماح لـ Ibis بالتحكم في التطبيقات أو جهاز Mac بالكامل. أوقف هذا الخيار للنسخ فقط.",
             .welcomePlaceAnywhere: "Anywhere",
             .welcomePlaceLatex: "LaTeX",
             .welcomePlaceMarkdown: "Markdown",
@@ -1915,6 +1921,7 @@ enum PickerWords {
         .enUS: [
             .about: "About Ibis",
             .aboutMission: "One shortcut to cite from your library in any app.",
+            .accessOverride: "\u{2068}{IBIS_VALUE}\u{2069} checks the active window and presses ⌘V. In System Settings, open Privacy & Security → System & App Protection Override and review which apps it can control. You can also paste manually with ⌘V.",
             .accessReadd: "If \u{2068}{IBIS_VALUE}\u{2069} is already on, select it in the list, click the minus button (−), then add it again.",
             .accessTitle: "Allow \u{2068}{IBIS_VALUE}\u{2069} to paste",
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} needs Accessibility access to press ⌘V in the app you came from. It never reads what you type.",
@@ -2352,6 +2359,7 @@ enum PickerWords {
             .pickerNativeSettingsGiveBackWords: "clipboard restore earlier history manager",
             .pickerNativeSettingsPasteAccess: "Paste access",
             .pickerNativeSettingsPasteAccessNeeded: "Not allowed · Ibis copies instead",
+            .pickerNativeSettingsPasteLimited: "Selected apps only · Ibis copies elsewhere",
             .pickerNativeSettingsPasteReady: "Allowed",
             .pickerNativeStartOver: "Start Over",
             .pickerNativeSuggestClipboard: "Find Reference from Clipboard",
@@ -2732,6 +2740,7 @@ enum PickerWords {
             .welcomePageOpenWithout: "Open Ibis and type Turing 433",
             .welcomePageSentence: "Soon came a bolder question: “Can machines think?” \u{2068}{IBIS_VALUE}\u{2069}.",
             .welcomePageTitle: "Now cite the exact page",
+            .welcomePastePermission: "When you finish, macOS may ask to let Ibis control apps or your entire Mac. Turn this off to copy only.",
             .welcomePlaceAnywhere: "Anywhere",
             .welcomePlaceLatex: "LaTeX",
             .welcomePlaceMarkdown: "Markdown",
@@ -2838,6 +2847,7 @@ enum PickerWords {
         .es: [
             .about: "Acerca de Ibis",
             .aboutMission: "Un atajo para citar desde tu biblioteca en cualquier app.",
+            .accessOverride: "\u{2068}{IBIS_VALUE}\u{2069} comprueba la ventana activa y pulsa ⌘V. En Ajustes del Sistema, abre Privacidad y seguridad → Anulación de la protección del sistema y las apps y revisa qué apps puede controlar. También puedes pegar manualmente con ⌘V.",
             .accessReadd: "Si \u{2068}{IBIS_VALUE}\u{2069} ya está activado, selecciónalo en la lista, haz clic en el botón menos (−) y vuelve a añadirlo.",
             .accessTitle: "Permitir que \u{2068}{IBIS_VALUE}\u{2069} pegue",
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} necesita permiso de Accesibilidad para pulsar ⌘V en la app desde la que lo abriste. Nunca lee lo que escribes.",
@@ -3275,6 +3285,7 @@ enum PickerWords {
             .pickerNativeSettingsGiveBackWords: "portapapeles restaurar contenido anterior historial gestor",
             .pickerNativeSettingsPasteAccess: "Permiso para pegar",
             .pickerNativeSettingsPasteAccessNeeded: "Sin permiso · Ibis copia la cita",
+            .pickerNativeSettingsPasteLimited: "Solo en las apps seleccionadas · En las demás, Ibis copia la cita",
             .pickerNativeSettingsPasteReady: "Permitido",
             .pickerNativeStartOver: "Empezar de nuevo",
             .pickerNativeSuggestClipboard: "Buscar una referencia en el portapapeles",
@@ -3655,6 +3666,7 @@ enum PickerWords {
             .welcomePageOpenWithout: "Open Ibis and type Turing 433",
             .welcomePageSentence: "Soon came a bolder question: “Can machines think?” \u{2068}{IBIS_VALUE}\u{2069}.",
             .welcomePageTitle: "Now cite the exact page",
+            .welcomePastePermission: "Al terminar, macOS puede pedir permiso para que Ibis controle apps o todo el Mac. Desactiva esta opción para solo copiar.",
             .welcomePlaceAnywhere: "Anywhere",
             .welcomePlaceLatex: "LaTeX",
             .welcomePlaceMarkdown: "Markdown",
@@ -3761,6 +3773,7 @@ enum PickerWords {
         .ja: [
             .about: "Ibisについて",
             .aboutMission: "1つのショートカットで、どのアプリからでもライブラリの参考文献を引用できます。",
+            .accessOverride: "\u{2068}{IBIS_VALUE}\u{2069} はアクティブなウインドウを確認し、⌘V を押します。システム設定の「プライバシーとセキュリティ」→「システムとアプリの保護のオーバーライド」で、操作を許可するアプリを確認してください。⌘V で手動でペーストすることもできます。",
             .accessReadd: "\u{2068}{IBIS_VALUE}\u{2069} がすでにオンの場合は、リストで選択し、マイナスボタン（−）をクリックしてから、もう一度追加してください。",
             .accessTitle: "\u{2068}{IBIS_VALUE}\u{2069} にペーストを許可",
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} が元のアプリで ⌘V を押すには、アクセシビリティへのアクセスが必要です。入力した内容は読み取りません。",
@@ -4198,6 +4211,7 @@ enum PickerWords {
             .pickerNativeSettingsGiveBackWords: "クリップボード 復元 履歴 管理",
             .pickerNativeSettingsPasteAccess: "ペーストの許可",
             .pickerNativeSettingsPasteAccessNeeded: "未許可 · Ibisはコピーします",
+            .pickerNativeSettingsPasteLimited: "選択したアプリのみ。ほかのアプリではコピーします",
             .pickerNativeSettingsPasteReady: "許可済み",
             .pickerNativeStartOver: "最初からやり直す",
             .pickerNativeSuggestClipboard: "クリップボードから文献を探す",
@@ -4578,6 +4592,7 @@ enum PickerWords {
             .welcomePageOpenWithout: "Open Ibis and type Turing 433",
             .welcomePageSentence: "Soon came a bolder question: “Can machines think?” \u{2068}{IBIS_VALUE}\u{2069}.",
             .welcomePageTitle: "Now cite the exact page",
+            .welcomePastePermission: "完了時に、アプリまたは Mac 全体の操作を Ibis に許可するか macOS が尋ねることがあります。コピーだけにするにはオフにします。",
             .welcomePlaceAnywhere: "Anywhere",
             .welcomePlaceLatex: "LaTeX",
             .welcomePlaceMarkdown: "Markdown",
@@ -4684,6 +4699,7 @@ enum PickerWords {
         .zhHans: [
             .about: "关于 Ibis",
             .aboutMission: "一个快捷键，在任意应用中从你的文献库引用。",
+            .accessOverride: "\u{2068}{IBIS_VALUE}\u{2069} 会检查当前窗口并按下 ⌘V。请在“系统设置”中打开“隐私与安全性”→“覆盖系统与 App 保护”，查看它可以控制哪些 App。你也可以按 ⌘V 手动粘贴。",
             .accessReadd: "如果 \u{2068}{IBIS_VALUE}\u{2069} 已开启，请在列表中选中它，点按减号按钮（−），然后重新添加。",
             .accessTitle: "允许 \u{2068}{IBIS_VALUE}\u{2069} 粘贴",
             .accessWhy: "\u{2068}{IBIS_VALUE}\u{2069} 需要辅助功能权限，才能在你来自的应用中按 ⌘V。它绝不会读取你输入的内容。",
@@ -5121,6 +5137,7 @@ enum PickerWords {
             .pickerNativeSettingsGiveBackWords: "剪贴板 恢复 之前 历史 管理器",
             .pickerNativeSettingsPasteAccess: "粘贴权限",
             .pickerNativeSettingsPasteAccessNeeded: "未允许 · Ibis 改为拷贝",
+            .pickerNativeSettingsPasteLimited: "仅限所选 App · 在其他 App 中，Ibis 会拷贝引文",
             .pickerNativeSettingsPasteReady: "已允许",
             .pickerNativeStartOver: "重新开始",
             .pickerNativeSuggestClipboard: "从剪贴板查找文献",
@@ -5501,6 +5518,7 @@ enum PickerWords {
             .welcomePageOpenWithout: "Open Ibis and type Turing 433",
             .welcomePageSentence: "Soon came a bolder question: “Can machines think?” \u{2068}{IBIS_VALUE}\u{2069}.",
             .welcomePageTitle: "Now cite the exact page",
+            .welcomePastePermission: "完成设置时，macOS 可能会询问是否允许 Ibis 控制部分 App 或整台 Mac。关闭此选项则只复制。",
             .welcomePlaceAnywhere: "Anywhere",
             .welcomePlaceLatex: "LaTeX",
             .welcomePlaceMarkdown: "Markdown",

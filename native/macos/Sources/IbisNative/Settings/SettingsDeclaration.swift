@@ -189,6 +189,7 @@ struct OnboardingOpening: Hashable, Sendable {
     let kept: String
     let mail: OnboardingMail
     let question: String
+    let samplePlace: OnboardingPlaceId
     let shelf: [OnboardingPaper]
     let skip: String
 }
@@ -1031,7 +1032,12 @@ enum SettingsDeclaration {
                                         id: "needed",
                                         text: "picker-native-settings-paste-access-needed"
                                     ),
-                                    SettingsStatusState(action: nil, id: "copying", text: "picker-native-paste-copy-mode")
+                                    SettingsStatusState(action: nil, id: "copying", text: "picker-native-paste-copy-mode"),
+                                    SettingsStatusState(
+                                        action: SettingsStatusAction(id: .allowPaste, label: "general-paste-open"),
+                                        id: "limited",
+                                        text: "picker-native-settings-paste-limited"
+                                    )
                                 ]
                             ),
                             enabledWhen: nil,
@@ -2984,6 +2990,7 @@ enum SettingsDeclaration {
                 topic: "welcome-mail-topic"
             ),
             question: "settings-welcome-writing-title",
+            samplePlace: .word,
             shelf: [
                 OnboardingPaper(
                     author: "Charles Darwin",
@@ -3202,26 +3209,16 @@ enum SettingsDeclaration {
                 target: nil
             ),
             SettingsRow(
-                binding: .native(key: .pasteAccess),
-                capability: .pastePermission,
-                control: .status(
-                    states: [
-                        SettingsStatusState(action: nil, id: "allowed", text: "picker-native-settings-paste-ready"),
-                        SettingsStatusState(
-                            action: SettingsStatusAction(id: .allowPaste, label: "general-paste-open"),
-                            id: "needed",
-                            text: "picker-native-settings-paste-access-needed"
-                        ),
-                        SettingsStatusState(action: nil, id: "copying", text: "picker-native-paste-copy-mode")
-                    ]
-                ),
+                binding: .preference(key: .paste),
+                capability: .nativePaste,
+                control: .toggle(default: true),
                 enabledWhen: nil,
-                help: "general-paste-guide-why",
-                helpLine: "settings-paste-access-line",
-                id: .pasteAccess,
-                label: "picker-native-settings-paste-access",
-                searchWords: ["settings-paste-words", "settings-permission-words"],
-                settingsKey: nil,
+                help: "general-paste-description",
+                helpLine: "welcome-paste-permission",
+                id: .paste,
+                label: "general-paste-label",
+                searchWords: ["settings-paste-words"],
+                settingsKey: "paste",
                 target: nil
             ),
             SettingsRow(
@@ -3697,6 +3694,7 @@ enum SettingsDeclaration {
         "picker-native-settings-give-back-words": .pickerNativeSettingsGiveBackWords,
         "picker-native-settings-paste-access": .pickerNativeSettingsPasteAccess,
         "picker-native-settings-paste-access-needed": .pickerNativeSettingsPasteAccessNeeded,
+        "picker-native-settings-paste-limited": .pickerNativeSettingsPasteLimited,
         "picker-native-settings-paste-ready": .pickerNativeSettingsPasteReady,
         "picker-native-start-over": .pickerNativeStartOver,
         "picker-native-suggest-clipboard": .pickerNativeSuggestClipboard,
@@ -4077,6 +4075,7 @@ enum SettingsDeclaration {
         "welcome-page-open-without": .welcomePageOpenWithout,
         "welcome-page-sentence": .welcomePageSentence,
         "welcome-page-title": .welcomePageTitle,
+        "welcome-paste-permission": .welcomePastePermission,
         "welcome-place-anywhere": .welcomePlaceAnywhere,
         "welcome-place-latex": .welcomePlaceLatex,
         "welcome-place-markdown": .welcomePlaceMarkdown,

@@ -43,7 +43,7 @@ internal sealed record OnboardingInstruction(PracticeProgress Event, string? Key
 internal sealed record OnboardingLanded(string? Line, string Next);
 internal sealed record OnboardingMail(string People, string Subject, string To, string Topic);
 internal sealed record OnboardingMoment(OnboardingMomentId Id, OnboardingInstruction[] Instructions, OnboardingLanded? Landed, string? Line, string Next, string? Sentence, string? Skip, string Title);
-internal sealed record OnboardingOpening(string Everywhere, string Found, string Heading, string Idea, string Kept, OnboardingMail Mail, string Question, OnboardingPaper[] Shelf, string Skip);
+internal sealed record OnboardingOpening(string Everywhere, string Found, string Heading, string Idea, string Kept, OnboardingMail Mail, string Question, OnboardingPlaceId SamplePlace, OnboardingPaper[] Shelf, string Skip);
 internal sealed record OnboardingPaper(string Author, bool Chosen, string Title, string Year);
 internal sealed record OnboardingPlace(string Citation, string Document, string? Finished, OnboardingPlaceId Id, string Line, string Output, SettingsRow[] Setup, OnboardingStyle[] Styles, string Title, WritingPlace Writing);
 internal sealed record OnboardingStyle(string Output, string Title);
@@ -2501,6 +2501,7 @@ internal static partial class SettingsDeclaration {
                 "welcome-mail-topic"
             ),
             "settings-welcome-writing-title",
+            OnboardingPlaceId.Word,
             [
                 new OnboardingPaper("Charles Darwin", false, "On the Origin of Species", "1859"),
                 new OnboardingPaper(
