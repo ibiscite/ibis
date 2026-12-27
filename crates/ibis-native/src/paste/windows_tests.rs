@@ -263,6 +263,25 @@ fn enter_posts_exactly_one_paste_to_the_captured_app_once_it_is_back_in_front() 
 }
 
 #[test]
+#[cfg(debug_assertions)]
+fn refusal_reports_the_probe_that_stopped_this_paste() {
+    let mut desk = Fake::new("[@synthetic]");
+    let refused = |desk: &Fake, expected| {
+        assert_eq!(deliver_ticket(desk, &ticket(), consent(true)), copied("target-changed"));
+        assert_eq!(tickets::diagnosis::last(), expected);
+        assert!(desk.events.borrow().is_empty());
+    };
+    desk.window.set(101);
+    refused(&desk, ("readiness.timeout", "window"));
+    desk.window.set(100);
+    desk.hidden.set(false);
+    refused(&desk, ("prepare", "picker"));
+    desk.hidden.set(true);
+    desk.after_password = Some(|desk| desk.window.set(101));
+    refused(&desk, ("post.queue", "window"));
+}
+
+#[test]
 fn nothing_is_posted_when_the_paste_is_unsafe_or_unproven() {
     let cases: [(Fake, Captured, bool, Delivered); 6] = [
         // The process number now belongs to another app.

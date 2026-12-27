@@ -57,6 +57,17 @@ class NativeCheck(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 check.matches(app, None)
             app.press_return.assert_called_once()
+            self.assertEqual(app.matches_round, "first_row-1")
+
+    def test_paste_guard_reports_only_fixed_labels(self):
+        guard = self.root / "matches-handoff.guard"
+        self.assertEqual(check.paste_guard(None), "")
+        self.assertEqual(check.paste_guard(guard), "")
+        guard.write_bytes(b"readiness.timeout clipboard-busy")
+        self.assertEqual(check.paste_guard(guard), ", stage=readiness.timeout, guard=clipboard-busy")
+        for invalid in (b"post.queue invented", b"unknown window", b"prepare picker extra", b"\xff", b""):
+            guard.write_bytes(invalid)
+            self.assertEqual(check.paste_guard(guard), "")
 
     def test_parallel_children(self):
         keys = "HOME USERPROFILE IBIS_CONFIG_DIR APPDATA LOCALAPPDATA XDG_CONFIG_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_RUNTIME_DIR TMPDIR TEMP TMP".split()
