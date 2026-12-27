@@ -350,6 +350,7 @@ class StoppedEditTest(unittest.TestCase):
             self.addon = runpy.run_path(str(python / "pythonpath" / "ibis_session.py"))["run"].__globals__
 
         folder = Path(self.enterContext(TemporaryDirectory())).resolve()
+        (folder / ".ibis-test-profile").touch(exist_ok=False)
         self.enterContext(patch.dict(os.environ, IBIS_CONFIG_DIR=str(folder), IBIS_TEST_PROFILE="1"))
         profile = "com.ibiscite.ibis.native" if sys.platform == "darwin" else "com.ibiscite.ibis.nightly"
         self.requests = folder / profile / "libreoffice"
