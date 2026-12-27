@@ -6869,7 +6869,7 @@ fn bird_library(text: &str, second: Option<&str>) -> (tempfile::TempDir, Engine)
 const BIRD_SENTENCE: &str = "Nesting gulls shelter from winter storms.";
 const BIRD_QUERY: &str = "The gull nests were sheltered during the winter gales";
 
-fn bird_picker(engine: &Engine) -> PickerSession {
+pub(super) fn bird_picker(engine: &Engine) -> PickerSession {
     let request = serde_json::from_value(json!({"query":"nesting gulls shelter"})).unwrap();
     engine.command_search(&request, &Cancellation::default()).unwrap();
     let mut opening = ready_library();
@@ -6896,7 +6896,7 @@ fn wait_for_passages(
     }
 }
 
-fn bird_passages(picker: &mut PickerSession, engine: &Engine) -> PickerState {
+pub(super) fn bird_passages(picker: &mut PickerSession, engine: &Engine) -> PickerState {
     let (send, woken) = std::sync::mpsc::channel();
     picker.wake = Some(Arc::new(move || {
         let _ = send.send(());

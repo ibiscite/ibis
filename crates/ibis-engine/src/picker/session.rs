@@ -1895,6 +1895,24 @@ impl PickerSession {
             return Some(self.state(engine));
         }
         let next = self.find(engine).ok()?;
+        // A file check can finish without publishing new words. Compare the
+        // ordinary search without the section we appended after ranking.
+        if let Some(current) = &mut self.found
+            && !self.passage_locations.is_empty()
+            && current.words == next.words
+            && let Some((_, snapshot)) = &self.passage_due
+            && let Some(generation) = current.generation
+            && next.generation == Some(generation)
+            && engine.passage_source(snapshot, generation).is_some()
+            && let Some(passages) = current.sections.pop()
+        {
+            let unchanged = current.same_screen(&next);
+            current.sections.push(passages);
+            if unchanged {
+                self.passage_due = None;
+                return None;
+            }
+        }
         if let Some(current) = &mut self.found
             && current.same_screen(&next)
         {
@@ -4046,8 +4064,32 @@ pub(crate) fn accepts_query(query: &str) -> bool {
 
 #[cfg(test)]
 mod passage_tests {
-    use crate::picker::tests::{act, library, session};
+    use crate::picker::tests::{act, bird_passages, bird_picker, indexed_birds, library, session};
     use serde_json::json;
+
+    #[test]
+    fn an_unchanged_pdf_check_keeps_the_passage_on_screen() {
+        let (_home, engine) = indexed_birds("Nesting gulls shelter from winter storms.");
+        let mut picker = bird_picker(&engine);
+        let shown = bird_passages(&mut picker, &engine);
+        let paper = shown.screen.references().next().unwrap();
+        let generation = picker.found.as_ref().unwrap().generation.unwrap();
+
+        // The reader was checking this generation and has now finished.
+        picker.early = Some(generation);
+        assert!(picker.search_late(&engine).is_none());
+        assert!(picker.early.is_none());
+        assert!(picker.passage_deadline().is_none());
+        assert!(picker.rows().any(|row| row.id == paper.id));
+        assert!(picker.passage_locations.contains_key(&paper.id));
+        assert_eq!(picker.revision, shown.revision);
+
+        // The same words can still have a different status to show.
+        picker.early = Some(generation);
+        picker.found.as_mut().unwrap().hint = Some("Still reading".into());
+        assert!(picker.search_late(&engine).is_some());
+        assert!(picker.passage_deadline().is_some());
+    }
 
     #[test]
     fn a_late_passage_follows_existing_matches_and_precedes_commands_without_moving_the_mark() {
