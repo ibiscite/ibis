@@ -361,6 +361,25 @@ fn label(path: &Path) -> String {
         .to_string_lossy()
         .into_owned()
 }
+
+/// Show the differing folders only when a filename alone is ambiguous.
+fn pdf_labels(candidates: &[Candidate]) -> HashMap<PathBuf, String> {
+    let mut groups: HashMap<String, BTreeSet<&Path>> = HashMap::new();
+    for file in candidates.iter().flat_map(|c| &c.files) {
+        groups.entry(label(&file.path)).or_default().insert(&file.path);
+    }
+    let mut labels = HashMap::new();
+    for paths in groups.values().filter(|paths| paths.len() > 1) {
+        let base = paths
+            .first()
+            .and_then(|first| first.ancestors().find(|base| paths.iter().all(|p| p.starts_with(base))));
+        for &path in paths {
+            let suffix = base.and_then(|base| path.strip_prefix(base).ok()).unwrap_or(path);
+            labels.insert(path.to_owned(), suffix.display().to_string());
+        }
+    }
+    labels
+}
 fn pdf(path: &Path) -> bool {
     path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
 }
@@ -1046,6 +1065,7 @@ impl Read<'_> {
         let saved = Saved::of(there, self.work, &self.proposal.candidates);
         let mut keys = HashSet::new();
         let candidates = std::mem::take(&mut self.proposal.candidates);
+        let labels = pdf_labels(&candidates);
         let alone = candidates.len() == 1;
         let decided_before = Earlier::new(decided.works).take(candidates.iter());
         let mut found = Vec::with_capacity(candidates.len());
@@ -1158,7 +1178,7 @@ impl Read<'_> {
                 row.details = fields::details(&c.record, words, std::iter::empty());
                 row.details.extend(c.files.iter().map(|file| RecordProperty {
                     label: words.get("home-local-pdf"),
-                    value: label(&file.path),
+                    value: labels.get(&file.path).cloned().unwrap_or_else(|| label(&file.path)),
                     link: None,
                 }));
                 rows.push(row);
@@ -1285,22 +1305,35 @@ impl Earlier {
                 other.is_none().then_some(place)
             },
         ];
-        let mut decisions: Vec<Option<Kept>> = found.iter().map(|_| None).collect();
+        let mut decisions = vec![None; found.len()];
         for claim in claims {
             for ((c, from), one) in found.iter().zip(&origins).zip(&mut decisions) {
                 if one.is_none()
                     && let Some(place) = claim(&self, c, from)
                 {
                     self.taken[place] = true;
-                    *one = Some(self.works[place].kept.clone());
+                    *one = Some(place);
                 }
             }
         }
         for (from, one) in origins.iter().zip(&mut decisions).filter(|(_, one)| one.is_none()) {
             let unticked = from.iter().find(|&&place| !self.works[place].kept.ticked);
-            *one = unticked.or(from.first()).map(|&place| self.works[place].kept.clone());
+            *one = unticked.or(from.first()).copied();
         }
         decisions
+            .into_iter()
+            .zip(found)
+            .map(|(place, candidate)| {
+                let earlier = &self.works[place?];
+                let mut kept = earlier.kept.clone();
+                // A reused path can preserve an exclusion, never a title or approval for a different scan.
+                if candidate.origin == Origin::Pdf && !candidate.leads().any(|lead| earlier.leads.contains(&lead)) {
+                    kept.draft.clear();
+                    kept.ticked = false;
+                }
+                Some(kept)
+            })
+            .collect()
     }
 }
 

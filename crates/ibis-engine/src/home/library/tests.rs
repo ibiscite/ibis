@@ -1514,6 +1514,56 @@ fn a_pdf_that_says_no_title_asks_for_one_and_keeps_its_file() {
 }
 
 #[test]
+fn scan_titles_follow_the_file_contents_and_duplicate_names_show_the_folder() {
+    let mut page = Page::new("");
+    page.settings(json!({"online_actions":false}));
+    read_papers(page.dir.path(), &mut page.work);
+    let scan = |folder: &str, journal: &str| {
+        let dir = page.path(folder).join("papers");
+        std::fs::create_dir_all(&dir).unwrap();
+        paper_that_says(
+            &dir,
+            "scan",
+            "",
+            ibis_sources::pdf::Stated {
+                container: Some(journal.into()),
+                ..Default::default()
+            },
+        )
+    };
+    let shown = page.review(ReadIntake {
+        paths: vec![scan("West", "Invented tides"), scan("East", "Invented hills")],
+        text: String::new(),
+    });
+    let index = |review: &IntakeReview, folder: &str| {
+        let expected = Path::new(folder).join("papers").join("scan.pdf");
+        review
+            .rows
+            .iter()
+            .position(|row| {
+                row.details
+                    .iter()
+                    .any(|field| field.value == expected.to_string_lossy())
+            })
+            .unwrap()
+    };
+    let mut titles = vec![String::new(); 2];
+    titles[index(&shown, "West")] = "Old draft".into();
+    titles[index(&shown, "East")] = "Keep this draft".into();
+    scan("West", "Invented shore");
+    let again = page.review(LookUpIntake {
+        revision: shown.revision,
+        picks: vec![0, 1],
+        titles,
+    });
+    let replaced = &again.rows[index(&again, "West")];
+    assert!(replaced.draft.is_empty() && replaced.state == IntakeState::Available);
+    let same = &again.rows[index(&again, "East")];
+    assert_eq!(same.draft, "Keep this draft");
+    assert!(same.state == IntakeState::Selected);
+}
+
+#[test]
 fn a_title_the_person_typed_stands_when_the_paper_is_found_online() {
     let mut page = Page::new("");
     let (http, _requests) = catalogue();
