@@ -537,6 +537,8 @@ fn aliases_have_owners_in_both_files_and_in_citations() {
     let out = pair.run(&["merge", "ours.bib", "theirs.bib", "--take", "lake:ids", "--yes"]);
     assert!(!out.status.success() && format!("{out:?}").contains("old"), "{out:?}");
     assert_eq!(pair.read("ours.bib"), ours);
+    pair.merge(&["--document", "draft.tex", "--change-text", "--yes"]);
+    assert_eq!(pair.read("draft.tex"), "\\cite{lake}");
 
     let pair = Pair::new("@book{a,title={Sea},ids={old}}", "@book{old,title={Sky}}");
     pair.write("draft.md", "[@old]");
@@ -569,7 +571,8 @@ fn an_added_book_cannot_claim_an_existing_alias() {
         "@book{b,title={Sky},ids={old,free}}\n@inbook{c,crossref={old}}",
     );
     pair.write("draft.md", "[@old]");
-    let result = pair.json(&["--document", "draft.md", "--yes"]);
+    let result = pair.json(&["--document", "draft.md", "--change-text", "--yes"]);
+    assert_eq!(pair.read("draft.md"), "[@b]");
     assert_eq!(result["renamed"][0]["cited_in"][0], "draft.md:1", "{result}");
     assert_eq!(result["renamed"][0]["new_key"], "b");
     let written = pair.read("ours.bib");
@@ -961,6 +964,76 @@ fn taking_a_date_cannot_replace_repeated_parts() {
     assert_eq!(line["occurrences"].as_array().unwrap().len(), 2);
     pair.refused(&["--take", "b:date"]);
     assert_eq!(pair.read("ours.bib"), ours);
+}
+
+#[test]
+fn swapped_keys_cannot_change_a_paper_on_the_first_run_or_a_retry() {
+    let ours = "@book{x,title={Sea},doi={10.5555/sea}}\n@book{y,title={Sky},doi={10.5555/sky}}";
+    let theirs = "@book{y,title={Sea},doi={10.5555/sea}}\n@book{x,title={Sky},doi={10.5555/sky}}";
+    let pair = Pair::new(ours, theirs);
+    let docs = ["--document", "first.md", "--document", "second.md"];
+    pair.write("second.md", "Sky\n[@x]");
+    // Only x is cited at first. An interrupted older merge has already changed the first x to y.
+    for first in ["[@x]", "[@y]"] {
+        pair.write("first.md", first);
+        let preview = pair.json(&docs);
+        assert!(preview["review"]["text"].is_null());
+        let refusal = pair.refused(&[docs.as_slice(), &["--change-text"]].concat());
+        for place in ["first.md:1", "second.md:2"] {
+            assert!(preview["review"]["notes"].to_string().contains(place));
+            assert!(refusal["message"].as_str().unwrap().contains(place));
+        }
+        assert_eq!(pair.read("first.md"), first);
+        assert_eq!(pair.read("second.md"), "Sky\n[@x]");
+        assert_eq!(pair.read("ours.bib"), ours);
+    }
+}
+
+#[test]
+fn a_chain_blocks_both_ends_of_the_ambiguous_step_but_not_an_independent_change() {
+    let ours = "@book{x,doi={10.5555/sea}}\n@book{y,doi={10.5555/sky}}\n@book{z,doi={10.5555/ice}}";
+    let theirs = "@book{a,doi={10.5555/sea}}\n@book{x,doi={10.5555/sky}}\n@book{b,doi={10.5555/ice}}";
+    let pair = Pair::new(ours, theirs);
+    let args = ["--document", "paper.md", "--change-text"];
+    for text in ["[@a]", "[@x]", "[@b; @a]"] {
+        pair.write("paper.md", text);
+        let refusal = pair.refused(&args);
+        assert!(refusal["message"].as_str().unwrap().contains("paper.md:1"));
+        assert_eq!(pair.read("paper.md"), text);
+    }
+    pair.write("paper.md", "[@b]");
+    pair.merge(&[args.as_slice(), &["--yes"]].concat());
+    assert_eq!(pair.read("paper.md"), "[@z]");
+}
+
+#[test]
+fn an_omitted_clash_suppresses_the_preview_of_an_independent_rewrite() {
+    let pair = Pair::new(
+        "@book{y,title={Sea}}\n@book{z,doi={10.5555/ice}}",
+        "@book{y,title={Sky}}\n@book{b,doi={10.5555/ice}}",
+    );
+    pair.write("draft.md", "[@y; @b]");
+    let preview = pair.json(&["--document", "draft.md", "--leave", "ya"]);
+    assert!(preview["review"]["text"].is_null());
+    assert!(preview["review"]["notes"].to_string().contains("draft.md:1"));
+    pair.write("draft.md", "[@b]");
+    let independent = pair.json(&["--document", "draft.md", "--leave", "ya"]);
+    assert_eq!(independent["review"]["text"]["lines"][0]["after"], "[@z]");
+}
+
+#[test]
+fn leaving_out_one_paper_cannot_collapse_two_citations_into_one_key() {
+    let ours = "@book{y,title={Sea},doi={10.5555/sea}}";
+    let pair = Pair::new(ours, "@book{x,title={Sea},doi={10.5555/sea}}\n@book{y,title={Sky}}");
+    pair.write("draft.md", "[@x]\n[@y]");
+    let refusal = pair.refused(&["--document", "draft.md", "--leave", "ya", "--change-text"]);
+    let message = refusal["message"].as_str().unwrap();
+    assert!(
+        message.contains("draft.md:1") && message.contains("draft.md:2"),
+        "{message}"
+    );
+    assert_eq!(pair.read("ours.bib"), ours);
+    assert_eq!(pair.read("draft.md"), "[@x]\n[@y]");
 }
 
 #[test]

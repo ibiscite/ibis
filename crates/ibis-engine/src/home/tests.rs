@@ -2970,6 +2970,51 @@ mod merge {
     }
 
     #[test]
+    fn leaving_out_a_book_and_its_chapter_cannot_hide_a_citation_chain() {
+        let mut f = Fixture::new();
+        let ours = "@book{y,title={Sea},doi={10.5555/sea}}";
+        let theirs = "@book{x,title={Sea},doi={10.5555/sea}}\n@book{y,title={Sky}}\n@inbook{cloud,title={Clouds},crossref={y}}\n@book{ice,title={Ice}}";
+        fs::write(&f.library, ours).unwrap();
+        let path = f.path("other.bib");
+        fs::write(&path, theirs).unwrap();
+        let first = f.compare(ReadMerge { path: path.clone() });
+        let left = f.compare(ToggleMerge {
+            revision: first.revision,
+            id: first.lines.iter().find(|l| l.label.contains("Sky")).unwrap().id,
+        });
+        assert!(left.choose_text.is_some());
+        assert_eq!(left.lines.iter().filter(|l| !l.taken).count(), 2);
+        let text = f.path("draft.md");
+        // Even when only x is cited, changing x to y could switch papers on retry.
+        for draft in ["[@x]", "[@x]\n[@y]"] {
+            fs::write(&text, draft).unwrap();
+            let blocked = f.run(HomeWork::LibraryChange {
+                change: PreviewMergeText {
+                    revision: left.revision,
+                    path: Some(text.clone()),
+                },
+            });
+            assert!(
+                blocked.result.is_none() && blocked.status.contains("draft.md:1"),
+                "{}",
+                blocked.status
+            );
+            if draft.contains("@y") {
+                assert!(blocked.status.contains("draft.md:2"), "{}", blocked.status);
+            }
+            assert_eq!(fs::read_to_string(&f.library).unwrap(), ours);
+            assert_eq!(fs::read_to_string(&text).unwrap(), draft);
+        }
+        let undo = f.apply_list(left.revision);
+        let saved = fs::read_to_string(&f.library).unwrap();
+        assert!(saved.contains("Ice") && !saved.contains("Sky") && !saved.contains("Clouds"));
+        assert_eq!(fs::read_to_string(text).unwrap(), "[@x]\n[@y]");
+        assert_eq!(fs::read_to_string(path).unwrap(), theirs);
+        f.undo_list(undo);
+        assert_eq!(fs::read_to_string(f.library).unwrap(), ours);
+    }
+
+    #[test]
     fn an_omitted_clash_blocks_only_the_text_update() {
         let mut f = Fixture::new();
         let ours = "@book{fen,title={Clouds},author={Fen, May},year=2023}\n@book{lake,title={Hills},author={Hill, Eva},year=2020}";

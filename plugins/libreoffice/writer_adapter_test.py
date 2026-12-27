@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 import faulthandler
 import hashlib
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -462,9 +463,16 @@ class StoppedEditTest(unittest.TestCase):
             settings.write_text(json.dumps({"schema_version": 2, "library": {"bibtex": str(path)}}))
             cite = {"item": {"by": "key", "value": "lee"}}
             params = {"app": "libreoffice", "style": "apa", "fields": [{"id": "one", "set": {"citation": [cite]}}]}
-            output = subprocess.check_output([self.addon["IBIS"], "--app-libraries", "call", "fields",
-                                              "--params", json.dumps(params), "--json"], timeout=30)
-            code = json.loads(output)["data"]["edits"][0]["code"]
+            # A one-request server exits at EOF. A detached daemon could keep
+            # writing this test's cache while TemporaryDirectory removes it.
+            request = BytesIO()
+            self.addon["send"](SimpleNamespace(stdin=request),
+                               {"jsonrpc": "2.0", "id": 1, "method": "fields", "params": params})
+            output = subprocess.check_output([self.addon["IBIS"], "--app-libraries", "serve", "--stdio"],
+                                             input=request.getvalue(), timeout=30)
+            reply, = self.addon["frames"](BytesIO(output))
+            self.assertNotIn("error", reply)
+            code = reply["result"]["edits"][0]["code"]
             return json.loads(code[code.index("{"):code.rindex("}") + 1])["citationItems"][0]["itemData"]
 
         file = island_style(self.styles)

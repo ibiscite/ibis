@@ -602,6 +602,7 @@ pub(super) fn plan(
         .filter(|line| !line.effects.is_empty() || merged.needs_plan(&line.key, line.field.as_deref()))
         .map(|line| line.id)
         .collect();
+    let mut blocked = overlapping_citations(&merged, &cited);
     plan.after = if selected.is_empty() {
         merged.text
     } else {
@@ -705,7 +706,9 @@ pub(super) fn plan(
                 && let Some(places) = cited.get(&key)
             {
                 let message = words("bib-merge-left-out-citation", &[("key", &key), ("place", &places[0])]);
-                if *change_text {
+                // An overlap below must report every affected line, including
+                // citations of the paper that would take this one's key.
+                if *change_text && blocked.is_empty() {
                     return Ok(Err(BibResult::Refused {
                         refusal: WriteProblem::Invalid,
                         key: Some(key),
@@ -845,9 +848,13 @@ pub(super) fn plan(
             }));
         }
         review.notes.push(words("bib-merge-ambiguous", &[("key", key)]));
-    } else if !unsettled && !replacements.is_empty() {
-        let mut blocked = Vec::new();
-        match preview_text(&mut plan, &replacements, places, &mut blocked, *change_text, cancel) {
+    } else {
+        let preview = if blocked.is_empty() && !unsettled && !replacements.is_empty() {
+            preview_text(&mut plan, &replacements, places, &mut blocked, *change_text, cancel)
+        } else {
+            Ok(None)
+        };
+        match preview {
             Ok(_) if !blocked.is_empty() => {
                 let message = words("bib-merge-uneditable", &[("places", &blocked.join(", "))]);
                 if *change_text {
@@ -880,6 +887,30 @@ pub(super) fn plan(
     review.can_apply |= !plan.texts.is_empty();
     plan.review = Some(review);
     Ok(Ok(plan))
+}
+
+// In x → y → z a retry cannot tell an original y from one written before a stop.
+// Check both steps, even if only x is cited or the user leaves z out of this merge.
+fn overlapping_citations(merged: &tools::Merged, cited: &BTreeMap<String, Vec<String>>) -> Vec<String> {
+    if cited.is_empty() {
+        return Vec::new();
+    }
+    let changes = merged.renamed.iter().map(|r| (&r.key, &r.new_key)).chain(
+        merged
+            .duplicates
+            .iter()
+            .filter(|(key, new)| key != new && !merged.retained_aliases.contains(key))
+            .map(|(key, new)| (key, new)),
+    );
+    let (sources, destinations): (BTreeSet<_>, BTreeSet<_>) = changes.clone().unzip();
+    changes
+        .filter(|(key, new)| destinations.contains(key) || sources.contains(new))
+        .filter_map(|(key, _)| cited.get(key))
+        .flatten()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .cloned()
+        .collect()
 }
 
 fn preview_text(

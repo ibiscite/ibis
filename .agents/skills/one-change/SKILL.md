@@ -21,8 +21,12 @@ Keep out what is not needed for it: a second fault found on the way becomes its 
    only the tests it names. Do what it says still needs a device, or hand that over by name.
 6. **Get one review** where AGENTS.md asks for it. Fix what loses work, cites wrongly or
    stops a person; the rest becomes an issue or nothing.
-7. **Push once**, mark the pull request ready and turn on squash auto-merge. If a check
-   fails, read its one line, never the log:
+7. **Push once**, mark the pull request ready and turn on squash auto-merge.
+   If the agent can wake on pull request events, subscribe through merge and end the
+   turn while checks run. In T3 Code use `watch_pull_request` with `until: "merged"`.
+   Avoid sleep loops and repeated status calls. On wake, check the current head
+   and status before acting.
+   If a check fails, read its one line, never the log:
    `gh api repos/ibiscite/ibis/commits/SHA/check-runs --jq '.check_runs[] | select(.conclusion == "failure") | .id'`,
    then `gh api repos/ibiscite/ibis/check-runs/ID/annotations --jq '.[].message'`.
    If it broke in a test your change can't touch, repeat the failed job once. If it breaks
