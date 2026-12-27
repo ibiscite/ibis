@@ -24,19 +24,25 @@ TITLE = "Measuring Teacup Tides on the Moon"
 CITATION = "(Wick, 2024, p. 12)"
 ATTACHMENT = "Lunar Tide Field Notes"
 PASSAGE = "The copper umbrella turned violet at dawn."
+MEASUREMENTS = ("At dawn the tank held 30 litres.", "By dusk the level fell 30 percent.")
 
 
-def pdf(path):
-    """Write one PDF page with actual extractable text and byte offsets."""
-    stream = f"BT /F1 12 Tf 72 720 Td ({PASSAGE}) Tj ET\n".encode()
+def pdf(path, pages=(PASSAGE, *MEASUREMENTS)):
+    """Write invented PDF pages with extractable text and no printed labels."""
+    kids = " ".join(f"{4 + 2 * index} 0 R" for index in range(len(pages)))
     objects = [
         b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
-        b"/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+        f"<< /Type /Pages /Count {len(pages)} /Kids [{kids}] >>".encode(),
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-        f"<< /Length {len(stream)} >>\nstream\n".encode() + stream + b"endstream",
     ]
+    for text in pages:
+        stream = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET\n".encode()
+        objects.extend([
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            b"/Resources << /Font << /F1 3 0 R >> >> "
+            + f"/Contents {len(objects) + 2} 0 R >>".encode(),
+            f"<< /Length {len(stream)} >>\nstream\n".encode() + stream + b"endstream",
+        ])
     data = bytearray(b"%PDF-1.4\n")
     offsets = []
     for number, body in enumerate(objects, 1):
@@ -224,6 +230,29 @@ def check(rows, task):
         rows[task] = "PASS"
 
 
+def evidence_table(client, attachment):
+    """The number alone is ambiguous. Reopen each row and check the complete observation."""
+    found, _ = client.tool("find", attachment=attachment, query="30")
+    assert found["complete"] and not found.get("notice")
+    assert [p["pdf_page"] for p in found["passages"]] == [2, 3]
+    rows = []
+    for passage, sentence in zip(found["passages"], MEASUREMENTS, strict=True):
+        page = passage["pdf_page"]
+        data, _ = client.tool("read", attachment=attachment, first_page=page, last_page=page)
+        source, = data["pages"]
+        assert source["pdf_page"] == page and sentence in source["text"]
+        quote, _ = client.tool("quote", attachment=attachment, pdf_page=page, quote=sentence)
+        assert quote["quote"] == sentence and quote["pdf_page"] == page
+        assert quote["cite_page"] is None and quote["text"] is None
+        rows.append(dict(attachment=attachment, pdf_page=page, quote=quote["quote"]))
+    for row, other in zip(json.loads(json.dumps(rows)), reversed(rows), strict=True):
+        reopened, _ = client.tool("quote", **row)
+        assert reopened["quote"] == row["quote"] and reopened["pdf_page"] == row["pdf_page"]
+        wrong = client.invoke("quote", {**row, "pdf_page": other["pdf_page"]})
+        assert wrong["isError"], "Accepted the right number on the wrong page"
+    return rows
+
+
 def exercise(client, settings, library, title):
     rows = {}
     before = library.read_bytes()
@@ -247,11 +276,17 @@ def exercise(client, settings, library, title):
         assert data["text"] == f"“copper umbrella” {CITATION}" and data["text"] in summary
     if rows["Quote the confirmed printed page"] != "PASS":
         return rows
+    evidence = []
+    with check(rows, "Reopen both rows with distinct units"):
+        evidence = evidence_table(client, item["id"])
     settings.write_text(json.dumps({"schema_version": 2, "online_actions": False}))
     with check(rows, "Refuse the PDF after revocation"):
         reply = client.invoke("attachment_file", {"attachment": item["id"]})
         assert reply["isError"] and reply["structuredContent"]["error"]["code"] == "invalid-attachment-text"
         assert len(reply["content"]) == 1 and PASSAGE not in json.dumps(reply)
+        for row in evidence:
+            denied = client.invoke("quote", row)
+            assert denied["isError"] and row["quote"] not in json.dumps(denied)
     with check(rows, "Propose and await review"):
         data, _ = client.tool("add_reference", fields={"type": "book", "title": title})
         assert data["status"] == "pending" and "key" not in data and data["title"] == title
@@ -277,6 +312,19 @@ def local_checks(ibis, library, root, env, settings, clients, standalone):
         modern = Stdio(stack.enter_context(process(server, root, env, **launch)), modern=True)
         rows = exercise(modern, settings, library, "Invented violet moons")
         results["Ibis stdio"] = rows
+        # A build with only the underlying tools can pass the row checks.
+        # Require the published prompt too, even with file reading turned off.
+        with check(rows, "Discover and request the evidence table after revocation"):
+            settings.write_text(json.dumps({"schema_version": 2, "online_actions": False}))
+            prompts, _ = modern.call("prompts/list")
+            assert "evidence-table" in {p["name"] for p in prompts["prompts"]}, "Missing evidence-table prompt"
+            arguments = {"question": 'Compare both observations of "30".', "sources": "wick2024"}
+            prompt, _ = modern.call("prompts/get", name="evidence-table", arguments=arguments)
+            message, = prompt["messages"]
+            text = message["content"]["text"]
+            assert message["role"] == "user" and json.loads(text.splitlines()[1]) == arguments
+            assert all(term in text for term in ("unit", "quote", "pdf_page", "cite_page", "unverified"))
+            assert "tides.pdf" not in text and not any(sentence in text for sentence in MEASUREMENTS)
         if clients:
             settings.write_text(consent)
             codex = Codex(stack, server, root, env)
@@ -292,6 +340,20 @@ def local_checks(ibis, library, root, env, settings, clients, standalone):
             result, size = modern.call("tools/call", name="check", arguments=check_args)
             assert not result["isError"] and len(result["structuredContent"]["findings"]) == 200
             assert 50_000 < size <= bound, f"{size} bytes against advertised {bound}"
+
+        with check(rows, "Flag the replaced source on replay"):
+            settings.write_text(consent)
+            hits, _ = modern.tool("search", query=QUERY)
+            source, _ = modern.tool("attachments", ref=hits["hits"][0]["ref"])
+            attachment, = source["attachments"]
+            row = dict(attachment=attachment["id"], pdf_page=2, quote=MEASUREMENTS[0])
+            checked, _ = modern.tool("quote", **row)
+            assert checked["quote"] == row["quote"]
+            # Same page and same words, different file. The old row must go stale.
+            pdf(root / "replacement.pdf", ("A revised field report.", *MEASUREMENTS))
+            (root / "replacement.pdf").replace(root / "tides.pdf")
+            stale = modern.invoke("quote", row)
+            assert stale["isError"] and row["quote"] not in json.dumps(stale)
 
         if standalone:
             return results
