@@ -103,7 +103,7 @@ fn permitted(
     {
         let mut location = None;
         let reply = read(engine, &mut location);
-        if let Some(location) = location.filter(|_| reply.is_ok()) {
+        if let Some(location) = location.filter(|_| reply.is_ok() && session.quotes.has_owner()) {
             if let Some(guard) = agent_access::finish_verified_quote(path, settings, app, library)? {
                 session.quotes.stage(location, guard);
                 return reply;
@@ -477,6 +477,9 @@ fn quote(
         |engine, location| {
             let mut reply = engine.call::<methods::Quote>(request, cancel)?.data;
             *location = reply.value.location.take();
+            if location.is_none() {
+                session.quotes.withdraw_on_success();
+            }
             answered(engine, reply, ATTACHMENT_PROVENANCE, None)
         },
     )

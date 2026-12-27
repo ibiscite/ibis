@@ -179,7 +179,7 @@ function show(result) {
     // This is local guidance only. A card cannot authorize a desktop action.
     if (!$("inspect").hidden) {
       $("reader").hidden = false;
-      $("readerHelp").textContent = `If Ibis was running and found one exact match, switch to Ibis and choose “Open quotation” for PDF page ${data.pdf_page}. Keep this app connected. You have five minutes to open it once. No more PDF text is sent here.`;
+      $("readerHelp").textContent = `If Ibis was open, look in its menu on Mac or Windows, or in the Library on GNOME. Choose “Open quotation” for PDF page ${data.pdf_page} within five minutes. Keep this app connected. Opening in Ibis sends no more text here. If the words repeat, try a longer quote.`;
     }
   } else if (typeof data.text === "string") {
     shown(result);

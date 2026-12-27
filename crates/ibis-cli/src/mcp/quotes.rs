@@ -10,7 +10,14 @@ use std::sync::OnceLock;
 pub(super) struct Quotes {
     owner: Option<Arc<Owner>>,
     session: Arc<Mutex<Option<QuoteSession>>>,
-    staged: OnceLock<Box<(QuoteLocation, QuoteReopen)>>,
+    staged: OnceLock<Update>,
+}
+
+// Only successful quote replies replace this connection's previous offer.
+// A read, a failed retry or a cancelled reply leaves it alone.
+enum Update {
+    Offer(Box<(QuoteLocation, QuoteReopen)>),
+    Withdraw,
 }
 
 impl Clone for Quotes {
@@ -40,8 +47,16 @@ impl Session {
 }
 
 impl Quotes {
+    pub(super) fn has_owner(&self) -> bool {
+        self.owner.is_some()
+    }
+
     pub(super) fn stage(&self, location: QuoteLocation, guard: QuoteReopen) {
-        let _ = self.staged.set(Box::new((location, guard)));
+        let _ = self.staged.set(Update::Offer(Box::new((location, guard))));
+    }
+
+    pub(super) fn withdraw_on_success(&self) {
+        let _ = self.staged.set(Update::Withdraw);
     }
 
     pub(super) fn finish(&mut self, engine: &Engine, success: bool) {
@@ -49,8 +64,13 @@ impl Quotes {
             && success
             && let Some(session) = self.session.recover_lock().as_ref()
         {
-            let (location, guard) = *pending;
-            session.publish(engine, location, guard);
+            match pending {
+                Update::Offer(pair) => {
+                    let (location, guard) = *pair;
+                    session.publish(engine, location, guard);
+                }
+                Update::Withdraw => session.withdraw(),
+            }
         }
     }
 

@@ -44,6 +44,10 @@ impl QuoteSession {
         }
     }
 
+    pub fn withdraw(&self) {
+        self.owner.quotes.recover_lock().remove(&self.session);
+    }
+
     /// Called only after the worker has sent the verified answer.
     pub fn publish(&self, engine: &Engine, location: QuoteLocation, guard: QuoteReopen) {
         let mut offers = self.owner.quotes.recover_lock();
@@ -67,7 +71,7 @@ impl QuoteSession {
 
 impl Drop for QuoteSession {
     fn drop(&mut self) {
-        self.owner.quotes.recover_lock().remove(&self.session);
+        self.withdraw();
     }
 }
 

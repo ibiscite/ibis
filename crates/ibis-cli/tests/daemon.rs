@@ -937,7 +937,17 @@ fn a_verified_mcp_quote_opens_once_on_the_live_desktop() {
 
     let owner = ibis_engine::settings::Owner::open(settings);
     ibis_engine::settings::native::set_key(&owner, "attachment_text_once", json!([id])).unwrap();
-    assert_eq!(ask(4, "quote", quote)["isError"], false);
+    assert_eq!(ask(4, "quote", quote.clone())["isError"], false);
+    let revoked = desktop_event(&mut desktop, "quote-offer");
+    assert!(revoked["offer"].is_string());
+    // Explicitly switching off even a spent grant cancels the pending click.
+    ibis_engine::settings::native::set_key(&owner, "attachment_text_once", json!([])).unwrap();
+    let stale = json!({"target":{"kind":"quote","offer":revoked["offer"]}});
+    assert!(reader.reply("preview/open", stale).get("error").is_some());
+    assert!(desktop_event(&mut desktop, "quote-offer")["offer"].is_null());
+
+    ibis_engine::settings::native::set_key(&owner, "attachment_text_once", json!([id])).unwrap();
+    assert_eq!(ask(5, "quote", quote)["isError"], false);
     let pending = desktop_event(&mut desktop, "quote-offer");
     assert!(pending["offer"].is_string());
     drop(input);

@@ -164,9 +164,17 @@ fn exact_evidence_reopens_the_quoted_attachment_and_physical_page() {
     let location = local.open_quote(&offer).unwrap();
     assert!(local.open_quote(&offer).is_none());
     let work = location.reader_work(&engine, &Cancellation::default()).unwrap();
-    // Repeated words still answer the tool, but cannot select one Reader passage.
+    // An ambiguous quote must retire a pending action with the very same
+    // app and page label. Otherwise that action opens the wrong passage.
+    let previous = ask(
+        "quote",
+        json!({"attachment":id, "pdf_page":1, "quote":"West: flow rose"}),
+    );
+    assert_eq!(previous["quote"], "West: flow rose");
+    let previous_offer = local.pending_quote().unwrap();
     let repeated = ask("quote", json!({"attachment":id, "pdf_page":1, "quote":"flow rose"}));
     let short = repeated["quote"].as_str().unwrap();
+    assert!(local.open_quote(&previous_offer).is_none());
     assert!(local.pending_quote().is_none());
     let overlap = ask("quote", json!({"attachment":id, "pdf_page":1, "quote":"ten ten"}));
     assert_eq!(overlap["quote"], "ten ten");
@@ -221,7 +229,14 @@ fn exact_evidence_reopens_the_quoted_attachment_and_physical_page() {
     };
     assert_eq!(first.hit.as_ref().unwrap().snippet, short);
     assert!(first.hit.as_ref().unwrap().rects[0].left < west.hit.as_ref().unwrap().rects[0].left);
+    let again = ask("quote", json!({"attachment":id, "pdf_page":2, "quote":claim}));
+    assert_eq!(again["quote"], claim);
+    let pending = local.pending_quote().unwrap();
     std::fs::write(root.join("north.pdf"), invented_pdf(&["A changed trial", claim], None)).unwrap();
+    // Matching words on the same page of a replacement file are not sufficient.
+    if let Some(location) = local.open_quote(&pending) {
+        assert!(location.reader_work(&engine, &Cancellation::default()).is_err());
+    }
     assert_eq!(open(7, reopen(physical, words)).err(), Some(PreviewError::Stale));
 }
 
