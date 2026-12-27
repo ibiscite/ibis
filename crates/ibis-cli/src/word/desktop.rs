@@ -1168,6 +1168,8 @@ on moveToNote(d, n, gapText, said)
     my checkCopy(my fieldState(f), said)
     if not my plainField(d, f) then error number -2700
     if (start of content of note reference of holder) is not ((end of content of result range of f) + 1) then error number -2700
+    if not my freeNote(holder) or (count of fields of text object of holder) is not 1 then error number -2700
+    my checkCopy(my fieldState(field 1 of text object of holder), said)
     if gapText is not "" then
       set gapRange to create range d start ((start of content of field code of f) - 1 - (length of gapText)) end ((start of content of field code of f) - 1)
       if not my plainRange(gapRange) then error number -2700
@@ -1186,21 +1188,20 @@ on showAs(f, code, shown)
   end tell
 end showAs
 
-on checkCopy(nowText, said)
-  try
-    my checkUnchanged(nowText, said)
-  on error
-    error number -2700
-  end try
-end checkCopy
-
-on checkUnchanged(nowText, said)
-  considering case, diacriticals, hyphens, punctuation and white space
-    if nowText is not said then error number -128
-  end considering
-end checkUnchanged
+on readCopy(d, fieldNumber, gapSize)
+  tell application "Microsoft Word"
+    set f to field fieldNumber of d
+    set p to (start of content of field code of f) - 1
+    set q to (end of content of result range of f) + 1
+    set lo to p - gapSize
+    set gapText to ""
+    if gapSize > 0 then set gapText to content of (create range d start lo end p)
+    return {my fieldState(f), lo, q, gapText, my plainRange(create range d start lo end q)}
+  end tell
+end readCopy
 
 on moveToText(d, kind, j, said, citations)
+  set placedFields to {}
   tell application "Microsoft Word"
     set holder to my noteOf(d, kind, j)
     my checkUnchanged(my noteState(holder), said)
@@ -1215,18 +1216,47 @@ on moveToText(d, kind, j, said, citations)
       set selection end of selection to selection start of selection
       if gapText is not "" then type text selection text gapText
       set placed to my insertField(d, code, "0")
-      set targetField to field ((text 2 thru -1 of placed) as integer) of d
+      set fieldNumber to (text 2 thru -1 of placed) as integer
+      set targetField to field fieldNumber of d
       my showAs(targetField, code, shown)
       set superscript of font object of result range of targetField to false
+      set end of placedFields to {fieldNumber, code & linefeed & shown, gapText}
       set holder to my noteOf(d, kind, j)
-      if ((end of content of result range of targetField) + 1) is not (start of content of note reference of holder) then error number -2700
     end repeat
+    my checkCopies(d, placedFields, start of content of note reference of holder)
     if not my freeNote(holder) then error number -2700
     -- Words added to the note meanwhile stay, and the person hears of it.
     my checkCopy(my noteState(holder), said)
     delete holder
   end tell
 end moveToText"#;
+
+    const CHECK_COPIES: &str = r#"
+on checkCopy(nowText, said)
+  try
+    my checkUnchanged(nowText, said)
+  on error
+    error number -2700
+  end try
+end checkCopy
+
+on checkUnchanged(nowText, said)
+  considering case, diacriticals, hyphens, punctuation and white space
+    if nowText is not said then error number -128
+  end considering
+end checkUnchanged
+
+-- Work back from the live mark. A later insertion can change an earlier copy.
+on checkCopies(d, placedFields, boundary)
+  repeat with placedInfo in reverse of placedFields
+    set {fieldNumber, expectedState, gapText} to contents of placedInfo
+    set {nowState, lo, hi, actualGap, isPlain} to my readCopy(d, fieldNumber, length of gapText)
+    if not isPlain or hi is not boundary then error number -2700
+    my checkCopy(nowState, expectedState)
+    my checkCopy(actualGap, gapText)
+    set boundary to lo
+  end repeat
+end checkCopies"#;
 
     // Only the placeholder, still empty, goes: a field or note that moved into
     // its place, or that someone wrote in meanwhile, stays.
@@ -1872,7 +1902,7 @@ end run"#,
                         });
                         word.on_document(
                             time_for(citations.sum()),
-                            &format!("{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{CONVERT}{INSERT_FIELD}"),
+                            &format!("{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{CONVERT}{CHECK_COPIES}{INSERT_FIELD}"),
                             &args,
                             ScriptKind::Change,
                         )
@@ -1896,6 +1926,36 @@ end run"#,
     #[test]
     fn insertion_only_claims_the_field_at_the_caret() {
         assert!(INSERT_FIELD.contains("start of content of field code of field k of fieldZone) is (p + 1)"));
+    }
+
+    #[test]
+    fn a_second_copy_cannot_hide_a_change_to_the_first() {
+        let script = r#"
+on readCopy(d, fieldNumber, gapSize)
+  return item fieldNumber of d
+end readCopy
+
+on run argv
+  set placedFields to {{1, "A" & linefeed & "Vale", ""}, {2, "B" & linefeed & "Fen", " "}}
+  set a to {"A" & linefeed & "Vale", 0, 6, "", true}
+  set b to {"B" & linefeed & "Fen", 6, 13, " ", true}
+  if item 1 of argv is "edited" then set item 1 of a to "A" & linefeed & "vale"
+  if item 1 of argv is "code" then set item 1 of a to "C" & linefeed & "Vale"
+  if item 1 of argv is "gap" then set item 4 of b to "x"
+  if item 1 of argv is "revised" then set item 5 of a to false
+  if item 1 of argv is "moved" then set item 3 of a to 5
+  if item 1 of argv is "deleted" then set a to b
+  my checkCopies({a, b}, placedFields, 13)
+  return ""
+end run"#;
+        let source = format!("{CHECK_COPIES}{script}");
+        assert_eq!(osascript(&source, &["unchanged"], ScriptKind::Change).unwrap(), "");
+        for risk in ["edited", "code", "gap", "revised", "moved", "deleted"] {
+            assert_eq!(
+                osascript(&source, &[risk], ScriptKind::Change),
+                Err(Problem::Word(Some(-2700)))
+            );
+        }
     }
 
     #[cfg(test)]

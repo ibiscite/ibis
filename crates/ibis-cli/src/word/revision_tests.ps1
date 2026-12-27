@@ -101,8 +101,8 @@ function Test-LiveMark {
     $mark.End += 5
     if ($null -eq $at) { $at = $mark.Start }
     $fields = [pscustomobject]@{ Count = 1 }
-    $fields | Add-Member ScriptMethod Item { @{ Code = @{ Text = 'A' }; Result = @{ Text = $shown } } }
-    $target = [pscustomobject]@{ Start = $at; End = $at; Fields = $fields }
+    $fields | Add-Member ScriptMethod Item { @{ Code = @{ Text = 'A'; Start = 10 }; Result = @{ Text = $shown; End = 14 } } }
+    $target = [pscustomobject]@{ Start = $at; End = $at; Fields = $fields; Revisions = @() }
     $target | Add-Member ScriptMethod Collapse { param($where) if ($where -ne 1) { throw 'Wrong end' } }
     $target | Add-Member ScriptProperty FormattedText { '' } {
       $doc.Body = $doc.Body.Insert($this.Start, $args[0])
@@ -140,17 +140,82 @@ function Test-LiveMark {
 }
 Test-LiveMark
 
+# A second insertion can change the first copy without changing the source.
+function Test-SeveralCopies {
+  $story = [pscustomobject]@{}
+  $story | Add-Member ScriptProperty Revisions {
+    # A revision arrives just after Word counts the story.
+    if ($risk -eq 'mark') { $mark.Revisions = @(1) }
+    ,@()
+  }
+  $story | Add-Member ScriptMethod Item { $this }
+  $doc = [pscustomobject]@{ StoryRanges = $story }
+  $doc | Add-Member ScriptMethod Range { @{ Text = if ($risk -eq 'gap') { 'x' } else { ' ' } } }
+  $mark = [pscustomobject]@{ Start = 0; Revisions = @(); Comments = @(); Bookmarks = @(); Text = 'x' }
+  $body = @{ Start = 0; End = 11; Text = 'Vale, Fen'; Fields = @(1, 2); Revisions = @()
+    Comments = @(); Bookmarks = @(); InlineShapes = @(); Tables = @() }
+  $note = [pscustomobject]@{ Reference = $mark; Range = $body; Deleted = $false }
+  $note | Add-Member ScriptMethod Delete { $this.Deleted = $true }
+  $owner = @{ note = $note; text = $body.Text; length = 11; mark = 'x' }
+  $index = @{}
+  foreach ($name in 'Vale', 'Fen') {
+    $span = [pscustomobject]@{ FormattedText = $name }
+    $span | Add-Member ScriptMethod SetRange {}
+    $index[$name] = @{ owner = $owner; item = @{ code = $name; text = $name }
+      code = @{ Start = 1; Text = $name; Duplicate = $span }; result = @{ End = 5; Text = $name } }
+  }
+  $step = @{ citations = @(@{ id = 'Vale'; before = '' }, @{ id = 'Fen'; before = ' ' }) }
+  $mark | Add-Member ScriptProperty Duplicate {
+    $span = [pscustomobject]@{ Start = $this.Start; End = $this.Start }
+    $span | Add-Member ScriptMethod Collapse {}
+    $span | Add-Member ScriptMethod InsertBefore { $this.End++; $mark.Start++; $secondField.Code.Start++; $secondField.Result.End++ }
+    $span | Add-Member ScriptProperty FormattedText { '' } {
+      $this.End += 6
+      $mark.Start += 6
+      if ($args[0] -ceq 'Fen') {
+        if ($risk -eq 'text') { $firstField.Result.Text = 'Edited' }
+        if ($risk -eq 'code') { $firstField.Code.Text = 'Other' }
+      }
+    }
+    $span | Add-Member ScriptProperty Revisions {
+      if ($risk -eq 'unreadable') { return $null }
+      if ($risk -eq 'revision' -and !$this.Start -and $mark.Start -gt 6) { ,@(1) } else { ,@() }
+    }
+    $span | Add-Member ScriptProperty Fields {
+      $list = [pscustomobject]@{ Items = @() }
+      if (!$this.Start -and !($risk -eq 'deleted' -and $mark.Start -gt 6)) { $list.Items += $firstField }
+      if ($this.End -gt 6) { $list.Items += $secondField }
+      $list | Add-Member NoteProperty Count $list.Items.Count
+      $list | Add-Member ScriptMethod Item { $this.Items[$args[0] - 1] } -PassThru
+    } -PassThru
+  }
+  foreach ($risk in 'none', 'deleted', 'text', 'code', 'revision', 'mark', 'gap', 'unreadable') {
+    $firstField = @{ Code = @{ Start = 1; Text = 'Vale' }; Result = @{ End = 5; Text = 'Vale' } }
+    $secondField = @{ Code = @{ Start = 7; Text = 'Fen' }; Result = @{ End = 11; Text = 'Fen' } }
+    $mark.Start = 0
+    $mark.Revisions = @()
+    $note.Deleted = $false
+    $failed = $false
+    try { Move-Citations $doc @($step) $index @{ 1 = @{ count = 0; items = @() } } }
+    catch { if ($risk -eq 'none') { throw }; $failed = $true }
+    if ($risk -eq 'none') {
+      if (!$note.Deleted) { throw 'Kept an unchanged note' }
+    } elseif (!$failed -or $note.Deleted) { throw "Lost the note after a later insertion: $risk" }
+  }
+}
+Test-SeveralCopies
+
 function Test-Note {
   $changes = @()
   $fields = [pscustomobject]@{ Count = 1 }
   $fields | Add-Member ScriptMethod Item { @{ Code = @{ Text = 'A' }; Result = @{ Text = $shown } } }
-  $notes = [pscustomobject]@{ Added = $false; Result = @{ Fields = $fields } }
+  $notes = [pscustomobject]@{ Added = $false; Result = @{ Fields = $fields; Revisions = @() } }
   $notes | Add-Member ScriptMethod Add {
     param($target)
     if ($doc.TrackRevisions -or $target.Start -ne 11) { throw 'Wrong note reference' }
     $this.Added = $true
     $whole.End++
-    @{ Range = $this.Result; Reference = @{ Start = 11 } }
+    @{ Range = $this.Result; Reference = @{ Start = 11; Revisions = @() } }
   }
   $doc = [pscustomobject]@{ TrackRevisions = $false; Footnotes = $notes }
   $whole = [pscustomobject]@{ Start = 0; End = 0; Deleted = $false; FormattedText = 'source A, p. 8'
@@ -178,12 +243,17 @@ function Test-Note {
   if (!$failed -or !$notes.Added -or $whole.Deleted -or $doc.TrackRevisions -or
       !$word.ScreenUpdating) { throw 'Interrupted note transfer' }
   $shown = 'p. 8'
+  $notes.Result.Revisions = @(1)
+  $failed = $false
+  try { Write-Batch $word $doc { Move-Citations $doc @($step) $index $survey } } catch { $failed = $true }
+  if (!$failed -or $whole.Deleted) { throw 'Deleted a source with a revised destination' }
+  $notes.Result.Revisions = @()
   $whole | Add-Member -Force ScriptMethod Delete { 0 }
   $failed = $false
   try { Write-Batch $word $doc { Move-Citations $doc @($step) $index $survey } } catch { $failed = $true }
   if (!$failed) { throw 'Ignored failed source deletion' }
   $whole | Add-Member -Force ScriptMethod Delete { $this.Deleted = $true; 1 }
-  $notes.Result = [pscustomobject]@{ Fields = $fields }
+  $notes.Result = [pscustomobject]@{ Fields = $fields; Revisions = @() }
   $notes.Result | Add-Member ScriptProperty FormattedText { '' } { $index.b1.result.Text = 'p. 9' }
   $failed = $false
   try { Write-Batch $word $doc { Move-Citations $doc @($step) $index $survey } } catch { $failed = $true }
@@ -223,7 +293,7 @@ function Test-MoveSurvey($toNotes) {
   $notes | Add-Member ScriptMethod Add {
     param($target)
     $this.Count++
-    @{ Reference = @{ Start = $target.Start }; Range = @{ Fields = $target.Fields } }
+    @{ Reference = @{ Start = $target.Start; Revisions = @() }; Range = @{ Fields = $target.Fields; Revisions = @() } }
   }
   $doc = [pscustomobject]@{ StoryRanges = $stories; Fields = @(); Footnotes = $notes
     Endnotes = @(); CustomDocumentProperties = @(); TrackRevisions = $false }
@@ -244,6 +314,10 @@ function Test-MoveSurvey($toNotes) {
     $mark = $span.Duplicate
     $mark.SetRange(20 * $i, 20 * $i + 1)
     $mark.Text = 'x'
+    $mark | Add-Member -Force ScriptProperty FormattedText { '' } {
+      $this.End += 12
+      $notes.Item($this.Start / 20).Reference.Start = $this.End
+    }
     $body = $span.Duplicate
     $body.SetRange(20 * $i, 20 * $i + 12)
     $body.Fields = $fields.psobject.Copy()
@@ -253,7 +327,11 @@ function Test-MoveSurvey($toNotes) {
     }
     $mark.Fields = $body.Fields
     $note = [pscustomobject]@{ Reference = $mark; Range = $body }
-    $note | Add-Member ScriptMethod Delete { $reads.deleted++; $notes.Count-- }
+    $note | Add-Member ScriptMethod Delete {
+      $reads.deleted++
+      $notes.Count--
+      $this.Reference.Start = $this.Range.Start
+    }
     $notes.List += $note
     if ($toNotes) { "b$i" } else { "n$i.1" }
   })
@@ -276,8 +354,10 @@ function Test-MoveSurvey($toNotes) {
   if ($toNotes) { $doc.Fields = @() } else { $doc.Fields = $inline }
   $null = Read-Document $doc 'IBIS' @{}
   $null = Read-Document $doc 'IBIS' @{}
+  # The source and gap, plus the in-text copies and their live note mark.
+  $perMove = if ($toNotes) { 2 } else { 4 }
   if ($places.Count -ne 27 -or $now.Count -ne 27 -or $reads.deleted -ne 27 -or
-      $reads.story -ne 11 -or $reads.range -ne 27 -or $reads.paragraph -ne 2) {
+      $reads.story -ne 11 -or $reads.range -ne 27 * $perMove -or $reads.paragraph -ne 2) {
     throw "Unexpected Word calls: $($reads | ConvertTo-Json -Compress)"
   }
   # A formatting change in the next source after the first deletion
@@ -289,6 +369,7 @@ function Test-MoveSurvey($toNotes) {
   try { Move-Citations $doc $steps[0..1] $index $survey } catch { $failed = $true }
   if (!$failed -or $reads.deleted -ne 28) { throw 'Deleted a newly revised source' }
   if ($toNotes) { return }
+  $notes.Item(2).Reference.Start = 40
   $reads.range = $reads.deleted = 0
 
   # The same coordinates in the other story must not block a safe note.

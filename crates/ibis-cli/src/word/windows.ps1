@@ -655,12 +655,30 @@ function Assert-Source($entry) {
       !$entry.item.text.Equals([string]$entry.result.Text)) { throw 'The source changed during the move.' }
 }
 
-function Assert-Copy($target, $entry) {
+# Read the entire destination after the last insertion. While Word copies
+# a second citation, the first can disappear or acquire a revision.
+function Assert-Copies($target, $citations, $index, $doc) {
   $fields = $target.Fields
-  if ($fields.Count -ne 1) { throw 'Word did not copy the field.' }
-  $copy = $fields.Item(1)
-  if (!$entry.item.code.Trim().Equals(([string]$copy.Code.Text).Trim()) -or
-      !$entry.item.text.Equals([string]$copy.Result.Text)) { throw 'Word changed the copy.' }
+  if ($fields.Count -ne $citations.Count) { throw 'Word did not copy every field.' }
+  if ($doc) { $at = $target.Start }
+  for ($i = 0; $i -lt $citations.Count; $i++) {
+    $citation = $citations[$i]
+    $entry = $index[$citation.id]
+    $copy = $fields.Item($i + 1)
+    $code = $copy.Code
+    $result = $copy.Result
+    if (!$entry.item.code.Trim().Equals(([string]$code.Text).Trim()) -or
+        !$entry.item.text.Equals([string]$result.Text)) { throw 'Word changed the copy.' }
+    # In the main text only our spaces may separate the fields.
+    if ($doc) {
+      $start = $code.Start - 1
+      if ($start -ne $at + $citation.before.Length -or
+          ($citation.before -and $doc.Range($at, $start).Text -cne $citation.before)) { throw 'The copy moved.' }
+      $at = $result.End + 1
+    }
+  }
+  if ($doc -and $at -ne $target.End) { throw 'The copy moved.' }
+  if (Test-Revised $target) { throw 'The copy has revisions.' }
 }
 
 # With tracking paused we never create or remove a revision. The last
@@ -686,12 +704,10 @@ function Assert-RevisionCounts($doc, $survey) {
 function Move-Citations($doc, $steps, $index, $survey) {
   $noteTimer = if ($timer) { [Diagnostics.Stopwatch]::new() }
   $copyTimer = if ($timer) { [Diagnostics.Stopwatch]::new() }
-  # After a write only an empty story's answer remains position independent.
+  # After a write even a previously empty story can have new revisions.
   foreach ($part in $survey.Values) {
     if ($null -eq $part.count) { throw 'Cannot count revisions.' }
-    if ($part.count) { $part.items = $null }
   }
-  $changes = $survey[1].items
   $first = $true
   foreach ($step in $steps) {
     if ($step.step -ceq 'to-note') {
@@ -709,16 +725,17 @@ function Move-Citations($doc, $steps, $index, $survey) {
       if ($timer) { $copyTimer.Stop() }
       $gap = $entry.gap
       if ($step.remove) {
-        if ($gap.End -ne $whole.Start -or !(Test-FreeMark $gap $entry.links $changes)) { throw 'The space changed.' }
+        if ($gap.End -ne $whole.Start -or !(Test-FreeMark $gap $entry.links)) { throw 'The space changed.' }
         $whole.Start = $gap.Start
-      } elseif ($entry.adjacent -and (Test-Revised $entry.adjacent $changes)) { throw 'The space changed.' }
+      } elseif ($entry.adjacent -and (Test-Revised $entry.adjacent)) { throw 'The space changed.' }
       # Count before the final comparisons. A revision added and removed
       # between counts could otherwise take someone's words with it.
       if ($first) { Assert-RevisionCounts $doc $survey; $first = $false }
       # A formatting revision can arrive and disappear with the source
       # between story counts. Always ask Word about the range we delete.
       if (!(Test-Plain $whole)) { throw 'The source changed.' }
-      Assert-Copy $note.Range $entry
+      Assert-Copies $note.Range @($step) $index
+      if (Test-Revised $note.Reference) { throw 'The new note mark changed.' }
       Assert-Source $entry
       $start = $whole.Start + $step.remove.Length
       $end = $whole.End
@@ -736,6 +753,7 @@ function Move-Citations($doc, $steps, $index, $survey) {
     $owner = $index[$citations[0].id].owner
     $note = $owner.note
     $adjacent = $index[$citations[0].id].adjacent
+    $copies = $null
     foreach ($citation in $citations) {
       $entry = $index[$citation.id]
       $target = $note.Reference.Duplicate
@@ -746,18 +764,19 @@ function Move-Citations($doc, $steps, $index, $survey) {
       $target.FormattedText = $copy
       if ($timer) { $copyTimer.Stop() }
       if ($citation.before) { $target.InsertBefore($citation.before) }
-      if ($first -and $citation.id -ceq $citations[-1].id) { Assert-RevisionCounts $doc $survey; $first = $false }
-      Assert-Copy $target $entry
-      if ($target.End -ne $note.Reference.Start) { throw 'The copy missed the mark.' }
+      if ($null -eq $copies) { $copies = $target } else { $copies.End = $target.End }
     }
+    if ($first) { Assert-RevisionCounts $doc $survey; $first = $false }
     foreach ($citation in $citations) { Assert-Source $index[$citation.id] }
+    Assert-Copies $copies $citations $index $doc
     $body = $note.Range
-    if (($adjacent -and (Test-Revised $adjacent $changes)) -or $body.Fields.Count -ne $citations.Count -or
-        !(Test-FreeMark $note.Reference $owner.links $changes) -or !(Test-Plain $body) -or
-        $owner.mark -cne $note.Reference.Text -or $body.End - $body.Start -ne $owner.length -or
-        !$owner.text.Equals($body.Text)) {
+    if (($adjacent -and (Test-Revised $adjacent)) -or $body.Fields.Count -ne $citations.Count -or
+        !(Test-Plain $body) -or $body.End - $body.Start -ne $owner.length -or !$owner.text.Equals($body.Text)) {
       throw 'The note changed during the move.'
     }
+    $reference = $note.Reference
+    if ($copies.End -ne $reference.Start -or $owner.mark -cne $reference.Text -or
+        !(Test-FreeMark $reference $owner.links)) { throw 'The note mark changed.' }
     if ($timer) { $noteTimer.Start() }
     $note.Delete()
     if ($timer) { $noteTimer.Stop() }
