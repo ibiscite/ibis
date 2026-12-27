@@ -492,15 +492,17 @@ fn library_page(s: &mut Session<'_>, root: &Path, configured: &str) {
     let change = |s: &mut Session<'_>, change| job(s, None, json!({"action":"library-change","change":change}));
     let record = s.case::<shell_methods::HomeRecord>();
     let form = s.run(record, json!({"language":Language::English}));
+    let overview = s.run(ShellMethod::HomeOverview, json!({"language":Language::English}));
     let added = change(
         s,
-        json!({"action":"save","draft":{
+        json!({"action":"save","library":overview["destination"],"draft":{
             "item_type":form["item_type"],"people":[{"role":"author","name":{"kind":"person","family":"Vale","given":"Ada"}}],
             "values":[{"id":"title","value":"Synthetic River Survey"},{"id":"issued","value":"2024"},
                 {"id":"abstract","value":"First pass near the western bank."}]
         }}),
     );
-    let item = &added["item"];
+    assert_eq!(added["items"].as_array().unwrap().len(), 1);
+    let item = &added["items"][0];
     let query = HomeLibraryQuery {
         query: "river".into(),
         selected: Some(serde_json::from_value(item.clone()).unwrap()),

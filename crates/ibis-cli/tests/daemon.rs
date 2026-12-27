@@ -3175,8 +3175,19 @@ fn a_folder_is_reviewed_added_to_the_chosen_file_and_taken_out_by_undo() {
         "a review writes nothing"
     );
     std::fs::write(&lake, paper("Lake revised")).unwrap();
-    let refreshed = intake_job(&mut engine, &mut transcript, save_ticked(&review));
+    let mut refreshed = intake_job(&mut engine, &mut transcript, save_ticked(&review));
     assert!(refreshed["review"]["message"].is_string(), "{refreshed}");
+    let rows = refreshed["review"]["rows"].as_array_mut().unwrap();
+    assert_eq!(rows.len(), 3);
+    assert!(
+        rows.iter()
+            .any(|row| row["title"] == "River" && row["state"] == "selected")
+    );
+    assert!(rows.iter().any(|row| row["state"] == "blocked"));
+    let revised = rows.iter_mut().find(|row| row["title"] == "Lake revised").unwrap();
+    assert_eq!(revised["state"], "available");
+    // Choose the replacement explicitly, as a person reviewing it would.
+    revised["state"] = json!("selected");
     let saved = intake_job(&mut engine, &mut transcript, save_ticked(&refreshed));
     assert!(saved["message"].as_str().unwrap().contains('2'), "{saved}");
     // The person's own files can go: the library has its copies.
@@ -7046,7 +7057,7 @@ fn the_reader_knows_a_reference_that_was_added_while_the_picker_was_open() {
         &mut frames,
         read_intake(json!([]), "@book{reed,title={Invented Reed}}"),
     );
-    let item = intake_job(&mut engine, &mut frames, save_ticked(&review))["item"].clone();
+    let item = intake_job(&mut engine, &mut frames, save_ticked(&review))["items"][0].clone();
     assert!(item.is_object(), "{item}");
     let open = |picker: &mut PrivateEngine| {
         let open = json!({"target":{"kind":"item","item":{"by":"id","value":item}}});

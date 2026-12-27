@@ -136,6 +136,9 @@ impl Work {
                     // Something changed since the review: show it again as it is now.
                     let (mut inputs, decided) = self.again(revision, &picks)?;
                     inputs.send_nothing();
+                    // A file edit can reach the writer before its watcher has
+                    // published the new edition for this comparison.
+                    self.engine.read_changed_files(&self.cancel);
                     let mut why = vec![self.words.get("intake-changed")];
                     why.extend(self.words.pdfs_stay(error.pdfs()));
                     read(inputs, Some(why.join(" ")), decided)
