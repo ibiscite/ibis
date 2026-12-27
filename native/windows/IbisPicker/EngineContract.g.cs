@@ -3992,7 +3992,7 @@ public sealed partial record PickerAction(
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
 
 [JsonConverter(typeof(PickerActionIdConverter))]
-public enum PickerActionId { FocusFooter, Toggle, Page, CitationDetails, AddReference, Peek, QuickLookPdf, OpenReference, Format, WhyFormat, KeepOrder, Undo, Redo, StartOver, ReopenLast, DeliverBibliography, CopyEntry, ReferenceList, RowMenu, ClearSearch, SuggestClipboard, SearchFromScreen, RespondToNotice, DismissNotice, OpenSource, OpenIbisWindow, ShareReferences, VerifyCitations, LocateLibrary, ChooseLibrary, Reload, SortRelevance, SortYear, SortDateAdded, CitedSinceOpening, LargerText, SmallerText, ResetTextSize, LargerPicker, KeepOpen, ResetPosition, Settings, Actions, KeyboardHelp, Copy, Deliver, Practice, LookupOnline, RetractionCheck, FindFreeCopy, DeadLinkCheck, ArchiveLink, SaveArchiveLink, CopyOnlineResult, WordBibliography, WordRefresh, WordRestyle, ReviewAiAdditions, AllowPaste, AllowFileAccess, Library, OpenAtPage, RevealInZotero, EnableOnlineLookup, AddLookupBibtex, AddLookupZotero, SaveCitationKeys, UndoLookup }
+public enum PickerActionId { FocusFooter, Toggle, Page, CitationDetails, AddReference, Peek, QuickLookPdf, OpenReference, Format, WhyFormat, KeepOrder, Undo, Redo, StartOver, ReopenLast, DeliverBibliography, CopyEntry, ReferenceList, RowMenu, ClearSearch, SuggestClipboard, SearchFromScreen, RespondToNotice, DismissNotice, OpenSource, OpenIbisWindow, ShareReferences, VerifyCitations, LocateLibrary, ChooseLibrary, ChooseManuscript, Reload, SortRelevance, SortYear, SortDateAdded, CitedSinceOpening, LargerText, SmallerText, ResetTextSize, LargerPicker, KeepOpen, ResetPosition, Settings, Actions, KeyboardHelp, Copy, Deliver, Practice, LookupOnline, RetractionCheck, FindFreeCopy, DeadLinkCheck, ArchiveLink, SaveArchiveLink, CopyOnlineResult, WordBibliography, WordRefresh, WordRestyle, ReviewAiAdditions, AllowPaste, AllowFileAccess, Library, OpenAtPage, RevealInZotero, EnableOnlineLookup, AddLookupBibtex, AddLookupZotero, SaveCitationKeys, UndoLookup }
 
 internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
 {
@@ -4028,6 +4028,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         "verify-citations" => PickerActionId.VerifyCitations,
         "locate-library" => PickerActionId.LocateLibrary,
         "choose-library" => PickerActionId.ChooseLibrary,
+        "choose-manuscript" => PickerActionId.ChooseManuscript,
         "reload" => PickerActionId.Reload,
         "sort-relevance" => PickerActionId.SortRelevance,
         "sort-year" => PickerActionId.SortYear,
@@ -4101,6 +4102,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         PickerActionId.VerifyCitations => "verify-citations",
         PickerActionId.LocateLibrary => "locate-library",
         PickerActionId.ChooseLibrary => "choose-library",
+        PickerActionId.ChooseManuscript => "choose-manuscript",
         PickerActionId.Reload => "reload",
         PickerActionId.SortRelevance => "sort-relevance",
         PickerActionId.SortYear => "sort-year",
@@ -4617,6 +4619,8 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentSort), "sort")]
 [JsonDerivedType(typeof(PickerIntentSelected), "selected")]
 [JsonDerivedType(typeof(PickerIntentSuggest), "suggest")]
+[JsonDerivedType(typeof(PickerIntentSuggestDocument), "suggest-document")]
+[JsonDerivedType(typeof(PickerIntentUseDocumentLibrary), "use-document-library")]
 [JsonDerivedType(typeof(PickerIntentDismissSuggestion), "dismiss-suggestion")]
 [JsonDerivedType(typeof(PickerIntentScreenText), "screen-text")]
 [JsonDerivedType(typeof(PickerIntentZoteroRows), "zotero-rows")]
@@ -4682,6 +4686,10 @@ public sealed partial record PickerIntentSelected(
 public sealed partial record PickerIntentSuggest(
     [property: JsonPropertyName("source"), JsonRequired] PickerSuggestionKind Source,
     [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerIntent;
+public sealed partial record PickerIntentSuggestDocument(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : PickerIntent;
+public sealed partial record PickerIntentUseDocumentLibrary(
+    [property: JsonPropertyName("shown"), JsonRequired] ulong Shown) : PickerIntent;
 public sealed partial record PickerIntentDismissSuggestion : PickerIntent;
 public sealed partial record PickerIntentScreenText(
     [property: JsonPropertyName("lines"), JsonRequired] string[] Lines) : PickerIntent;
@@ -4959,6 +4967,7 @@ public sealed partial record PickerOpenResult(
     [property: JsonPropertyName("libraries"), JsonRequired] PickerLibrary[] Libraries,
     [property: JsonPropertyName("library_extensions"), JsonRequired] string[] LibraryExtensions,
     [property: JsonPropertyName("locators"), JsonRequired] PickerLocator[] Locators,
+    [property: JsonPropertyName("manuscript_extensions"), JsonRequired] string[] ManuscriptExtensions,
     [property: JsonPropertyName("paste_enabled"), JsonRequired] bool PasteEnabled,
     [property: JsonPropertyName("picker_placement"), JsonRequired] OpeningPlacement PickerPlacement,
     [property: JsonPropertyName("picker_size"), JsonRequired] PickerSize PickerSize,
@@ -5689,19 +5698,20 @@ internal sealed class PickerStayRuleConverter : JsonConverter<PickerStayRule>
 public sealed partial record PickerSuggestion(
     [property: JsonPropertyName("action_label"), JsonRequired] string ActionLabel,
     [property: JsonPropertyName("excerpt"), JsonRequired] string Excerpt,
-    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
     [property: JsonPropertyName("kind"), JsonRequired] PickerSuggestionKind Kind,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
     [property: JsonPropertyName("citation")] string? Citation = null,
+    [property: JsonPropertyName("item")] ItemRef? Item = null,
     [property: JsonPropertyName("page")] string? Page = null);
 
 [JsonConverter(typeof(PickerSuggestionKindConverter))]
-public enum PickerSuggestionKind { Clipboard, Pdf, Browser, ZoteroHighlight, ZoteroSelection }
+public enum PickerSuggestionKind { DocumentLibrary, Clipboard, Pdf, Browser, ZoteroHighlight, ZoteroSelection }
 
 internal sealed class PickerSuggestionKindConverter : JsonConverter<PickerSuggestionKind>
 {
     internal static PickerSuggestionKind? Parse(string? wire) => wire switch
     {
+        "document-library" => PickerSuggestionKind.DocumentLibrary,
         "clipboard" => PickerSuggestionKind.Clipboard,
         "pdf" => PickerSuggestionKind.Pdf,
         "browser" => PickerSuggestionKind.Browser,
@@ -5712,6 +5722,7 @@ internal sealed class PickerSuggestionKindConverter : JsonConverter<PickerSugges
 
     internal static string Wire(PickerSuggestionKind value) => value switch
     {
+        PickerSuggestionKind.DocumentLibrary => "document-library",
         PickerSuggestionKind.Clipboard => "clipboard",
         PickerSuggestionKind.Pdf => "pdf",
         PickerSuggestionKind.Browser => "browser",
@@ -7622,7 +7633,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_web")] string[]? ZoteroWeb = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, GeneralShortcut, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, KeptBib, ZoteroProfile, DefaultFormat, DefaultKeyFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, AlwaysAddPage, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, ResetPickerKeys, ImportSettings, ExportSettings, BackupFolder, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionLibreOffice, ConnectionGoogleDocs, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, RepairIbis, RemoveIbis, WordPane, ObsidianVaults, EditorEndpoint, KeyPage, KeyCitationDetails, KeyAddReference, KeyPeek, KeyQuickLookPdf, KeyFormat, KeyWhyFormat, KeyKeepOrder, KeyUndo, KeyRedo, KeyStartOver, KeyReopenLast, KeyDeliverBibliography, KeyCopyEntry, KeyReferenceList, KeyClearSearch, KeySuggestClipboard, KeySearchFromScreen, KeyRespondToNotice, KeyDismissNotice, KeyOpenSource, KeyOpenIbisWindow, KeyShareReferences, KeyVerifyCitations, KeyLocateLibrary, KeyChooseLibrary, KeyReload, KeySortRelevance, KeySortYear, KeySortDateAdded, KeyCitedSinceOpening, KeyLargerText, KeySmallerText, KeyResetTextSize, KeyLargerPicker, KeyKeepOpen, KeyResetPosition, KeySettings, KeyActions, KeyKeyboardHelp, KeyCopy, KeyPractice, KeyLookupOnline, KeyRetractionCheck, KeyFindFreeCopy, KeyDeadLinkCheck, KeyArchiveLink, KeySaveArchiveLink, KeyCopyOnlineResult, KeyWordBibliography, KeyWordRefresh, KeyWordRestyle, ZoteroWeb }
+public enum SettingsRowId { Shortcut, GeneralShortcut, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, KeptBib, ZoteroProfile, DefaultFormat, DefaultKeyFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, AlwaysAddPage, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, ResetPickerKeys, ImportSettings, ExportSettings, BackupFolder, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionLibreOffice, ConnectionGoogleDocs, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, RepairIbis, RemoveIbis, WordPane, ObsidianVaults, EditorEndpoint, KeyPage, KeyCitationDetails, KeyAddReference, KeyPeek, KeyQuickLookPdf, KeyFormat, KeyWhyFormat, KeyKeepOrder, KeyUndo, KeyRedo, KeyStartOver, KeyReopenLast, KeyDeliverBibliography, KeyCopyEntry, KeyReferenceList, KeyClearSearch, KeySuggestClipboard, KeySearchFromScreen, KeyRespondToNotice, KeyDismissNotice, KeyOpenSource, KeyOpenIbisWindow, KeyShareReferences, KeyVerifyCitations, KeyLocateLibrary, KeyChooseLibrary, KeyChooseManuscript, KeyReload, KeySortRelevance, KeySortYear, KeySortDateAdded, KeyCitedSinceOpening, KeyLargerText, KeySmallerText, KeyResetTextSize, KeyLargerPicker, KeyKeepOpen, KeyResetPosition, KeySettings, KeyActions, KeyKeyboardHelp, KeyCopy, KeyPractice, KeyLookupOnline, KeyRetractionCheck, KeyFindFreeCopy, KeyDeadLinkCheck, KeyArchiveLink, KeySaveArchiveLink, KeyCopyOnlineResult, KeyWordBibliography, KeyWordRefresh, KeyWordRestyle, ZoteroWeb }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -7736,6 +7747,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "key-verify-citations" => SettingsRowId.KeyVerifyCitations,
         "key-locate-library" => SettingsRowId.KeyLocateLibrary,
         "key-choose-library" => SettingsRowId.KeyChooseLibrary,
+        "key-choose-manuscript" => SettingsRowId.KeyChooseManuscript,
         "key-reload" => SettingsRowId.KeyReload,
         "key-sort-relevance" => SettingsRowId.KeySortRelevance,
         "key-sort-year" => SettingsRowId.KeySortYear,
@@ -7876,6 +7888,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.KeyVerifyCitations => "key-verify-citations",
         SettingsRowId.KeyLocateLibrary => "key-locate-library",
         SettingsRowId.KeyChooseLibrary => "key-choose-library",
+        SettingsRowId.KeyChooseManuscript => "key-choose-manuscript",
         SettingsRowId.KeyReload => "key-reload",
         SettingsRowId.KeySortRelevance => "key-sort-relevance",
         SettingsRowId.KeySortYear => "key-sort-year",
