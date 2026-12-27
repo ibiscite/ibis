@@ -7800,7 +7800,10 @@ fn integration_writer_recovers_from_a_refused_launch_and_checks_again_after_cons
         .unwrap();
     assert!(menu.contains("Añadir cita"));
     let install = |version: &str| unpack_writer_addon(&profile, version);
-    install("0.0.1");
+    // Revision 14 passed commands on the command line. It needs an update within the same release.
+    let current = writer_addon_version(&home);
+    let (release, _) = current.rsplit_once('.').unwrap();
+    install(&format!("{release}.14"));
     assert_eq!(
         engine.call(method, status.clone()),
         offered,
@@ -7810,8 +7813,9 @@ fn integration_writer_recovers_from_a_refused_launch_and_checks_again_after_cons
     assert_eq!(engine.call(method, status.clone()), offered);
     register_writer_addon(&profile, false);
     let update = engine.call(method, status.clone());
+    assert_eq!(update["button"]["action"], offered["button"]["action"]);
     assert_ne!(update["button"]["label"], offered["button"]["label"]);
-    install(&writer_addon_version(&home));
+    install(&current);
     let ready = engine.call(method, status.clone());
     assert!(ready["button"].is_null());
     assert_eq!(

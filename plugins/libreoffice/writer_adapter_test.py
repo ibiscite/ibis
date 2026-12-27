@@ -174,6 +174,7 @@ class HelperTest(unittest.TestCase):
         self.helper.wait.return_value = 0
         self.enterContext(patch("threading.Timer"))
         self.start = self.enterContext(patch("subprocess.Popen", return_value=self.helper))
+        self.frames = self.session["frames"]
         self.session["frames"] = lambda stream: iter([{"done": {}}])
         self.writer = MagicMock()
         self.insert()
@@ -181,19 +182,39 @@ class HelperTest(unittest.TestCase):
     def insert(self):
         self.assertIsNone(self.session["run"](self.writer, "insert", "a" * 32)[1])
 
-    def test_refresh_uses_the_insert_helper_without_its_token(self):
+    def test_refresh_and_restore_use_the_insert_helper_without_its_token(self):
         self.assertIsNone(self.session["run"](self.writer, "refresh")[1])
+        self.assertIsNone(self.session["run"](self.writer, "restore")[1])
+        self.assertIsNone(self.session["run"](self.writer, "insert", "b" * 32)[1])
         self.start.assert_called_once()
         self.assertEqual(self.start.call_args.args[0], [str(self.program), "libreoffice", "edit"])
         writes = self.helper.stdin.write.call_args_list
-        requests = [json.loads(call.args[0].split(b"\r\n\r\n")[1]) for call in writes]
-        self.assertEqual(requests, [{"command": "insert", "token": "a" * 32}, {"command": "refresh"}])
+        requests = list(self.frames(BytesIO(b"".join(call.args[0] for call in writes))))
+        self.assertEqual(requests, [{"command": "insert", "token": "a" * 32}, {"command": "refresh"},
+                                    {"command": "restore"}, {"command": "insert", "token": "b" * 32}])
+
+    def test_failed_refresh_retires_the_helper_before_the_next_insert(self):
+        fresh = self.start.return_value = Mock()
+        self.session["frames"] = self.frames
+        self.helper.stdout = BytesIO(b'Content-Length: 22\r\n\r\n{"failed":"read-only"}')
+        fresh.stdout = BytesIO(b'Content-Length: 11\r\n\r\n{"done":{}}')
+        self.assertEqual(self.session["run"](self.writer, "refresh"), (None, "read-only"))
+        self.assertFalse(self.session["idle"])
+        self.helper.wait.assert_called_once()
+        self.insert()
+        self.assertIs(self.session["idle"][0][1], fresh)
+        self.assertEqual(self.start.call_count, 2)
 
     def test_replaced_executable_retires_the_old_process(self):
-        self.program.write_bytes(b"updated")
-        self.insert()
+        fresh = self.start.return_value = Mock()
+        replacement = self.program.with_suffix(".new")
+        replacement.touch()
+        replacement.replace(self.program)
+        self.assertIsNone(self.session["run"](self.writer, "refresh")[1])
         self.assertEqual(self.start.call_count, 2)
         self.helper.wait.assert_called_once()
+        self.helper.stdin.write.assert_called_once()
+        fresh.stdin.write.assert_called_once()
 
     def test_removed_executable_leaves_no_idle_process(self):
         self.program.unlink()
