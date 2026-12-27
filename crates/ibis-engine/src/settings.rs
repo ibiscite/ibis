@@ -1004,7 +1004,7 @@ fn parse_bytes(path: &Path, primary: io::Result<Vec<u8>>) -> Loaded {
                 .and_then(|text| parse(&text));
             let from_backup = backup.is_ok();
             let mut problem = Some(problem);
-            let mut settings = backup.unwrap_or_else(|error| {
+            let settings = backup.unwrap_or_else(|error| {
                 if primary_read == PrimaryRead::Missing {
                     let absent = matches!(&error, SettingsError::Unreadable(e) if e.kind() == io::ErrorKind::NotFound)
                         && fs::symlink_metadata(&backup_path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
@@ -1012,8 +1012,6 @@ fn parse_bytes(path: &Path, primary: io::Result<Vec<u8>>) -> Loaded {
                 }
                 Settings::default()
             });
-            // Repair must never bring back an open cancelled after this backup.
-            settings.device.ai_access_revision = None;
             Loaded {
                 settings,
                 problem,
@@ -1863,7 +1861,8 @@ mod tests {
                 assert!(loaded.from_backup);
                 // Explicit Restore repairs the primary even when values match the backup.
                 assert!(!restore_backup(&path).unwrap_or_else(|e| panic!("recovery save failed: {e}")));
-                let repaired = load(&path);
+                let mut repaired = load(&path);
+                assert!(repaired.settings.device.ai_access_revision.take().is_some());
                 assert!(repaired.problem.is_none());
                 assert_eq!(repaired.settings, loaded.settings);
                 assert_eq!(fs::read_to_string(backup_path(&path)).unwrap_or_default(), backup);
@@ -1996,7 +1995,8 @@ mod tests {
 
             assert!(update(&path, |_| {}).is_err());
             assert!(!restore_backup(&path).unwrap_or_else(|e| panic!("{e}")));
-            let repaired = load(&path);
+            let mut repaired = load(&path);
+            assert!(repaired.settings.device.ai_access_revision.take().is_some());
             assert_eq!(repaired.settings, loaded.settings);
             assert!(repaired.problem.is_none());
             assert_eq!(fs::read_to_string(backup_path(&path)).unwrap_or_default(), backup);

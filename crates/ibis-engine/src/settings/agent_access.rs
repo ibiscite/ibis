@@ -180,9 +180,10 @@ pub fn same_attachment(before: &Settings, saved: &Settings, app: Option<&str>, l
 
 impl super::Device {
     /// An explicit edit counts even if Once already left the switch off.
-    /// Losing the revision also cancels any pending opens if entropy fails.
+    /// None is the initial revision. If entropy fails, still save revocations
+    /// but leave quote verification disabled until the next successful edit.
     pub(super) fn edit_ai_access(&mut self) {
-        self.ai_access_revision = crate::library::identity::random_id().ok();
+        self.ai_access_revision = Some(crate::library::identity::random_id().unwrap_or_default());
     }
 }
 
@@ -233,7 +234,7 @@ fn consume_once(saved: &mut Settings, app: Option<&str>, library: &LibraryId) {
 pub struct QuoteReopen {
     app: Option<String>,
     library: LibraryId,
-    revision: String,
+    revision: Option<String>,
     remaining: AttachmentScope,
     started: Instant,
     issued: SystemTime,
@@ -252,7 +253,7 @@ impl QuoteReopen {
         self.app.as_deref() == app
             && self.started.elapsed() < Self::WINDOW
             && self.issued.elapsed().is_ok_and(|age| age < Self::WINDOW)
-            && saved.device.ai_access_revision.as_ref() == Some(&self.revision)
+            && saved.device.ai_access_revision == self.revision
             && active(saved, app)
             && app.is_none_or(|id| search_enabled(saved, id))
             && scope(saved, app, &self.library) == self.remaining
@@ -277,7 +278,8 @@ impl QuoteReopen {
 }
 
 /// Use instead of `finish_attachment` only after successful quote verification.
-/// Take the post-consumption scope from the same transaction that approved it.
+/// Recheck remembered access with a read. For Once, take the post-consumption
+/// scope from the same transaction that approved it.
 pub fn finish_verified_quote(
     path: &Path,
     before: &Settings,
@@ -285,30 +287,37 @@ pub fn finish_verified_quote(
     library: &LibraryId,
 ) -> Result<Option<QuoteReopen>, EngineError> {
     let grant = attachment(before, app, library).grant;
-    if grant == Grant::Off || !active(before, app) {
+    if grant == Grant::Off || !active(before, app) || before.device.ai_access_revision.as_deref() == Some("") {
         return Ok(None);
     }
+    let current = |saved: &Settings| {
+        active(saved, app)
+            && saved.device.ai_access_revision == before.device.ai_access_revision
+            && same_attachment(before, saved, app, library)
+    };
+    let guard = |saved: &Settings| QuoteReopen {
+        app: app.map(str::to_owned),
+        library: library.clone(),
+        revision: saved.device.ai_access_revision.clone(),
+        remaining: scope(saved, app, library),
+        started: Instant::now(),
+        issued: SystemTime::now(),
+    };
+    if grant == Grant::Remember {
+        // A read must not invalidate another verification of the same snapshot.
+        let loaded = super::load_at_once(path);
+        return Ok(loaded.cites().ok().filter(|saved| current(saved)).map(guard));
+    }
     super::transaction(path, |saved| {
-        if !active(saved, app)
-            || saved.device.ai_access_revision != before.device.ai_access_revision
-            || !same_attachment(before, saved, app, library)
-        {
+        if !current(saved) {
             return Ok::<_, EngineError>(None);
         }
-        if grant == Grant::Once {
-            consume_once(saved, app, library);
-        }
+        consume_once(saved, app, library);
+        // A spent Once can look just like a missing settings file.
         if saved.device.ai_access_revision.is_none() {
-            saved.device.edit_ai_access();
+            saved.device.ai_access_revision = Some(crate::library::identity::random_id()?);
         }
-        Ok(Some(QuoteReopen {
-            app: app.map(str::to_owned),
-            library: library.clone(),
-            revision: saved.device.ai_access_revision.clone().ok_or(ErrorCode::Internal)?,
-            remaining: scope(saved, app, library),
-            started: Instant::now(),
-            issued: SystemTime::now(),
-        }))
+        Ok(Some(guard(saved)))
     })
     .map(|(_, guard)| guard)
 }
@@ -515,6 +524,52 @@ mod tests {
     }
 
     #[test]
+    fn two_first_remembered_quotes_share_a_snapshot_without_writing_settings() {
+        let local = tempfile::tempdir().unwrap();
+        let path = local.path().join("settings.json");
+        let library = LibraryId::new("invented-library").unwrap();
+        let original = r#"{"attachment_text":["invented-library"]}"#;
+        std::fs::write(&path, original).unwrap();
+        let loaded = load(&path);
+        let before = loaded.cites().unwrap();
+        assert!(before.device.ai_access_revision.is_none());
+        let finish = || finish_verified_quote(&path, before, None, &library).unwrap().unwrap();
+        let guards = std::thread::scope(|scope| {
+            let first = scope.spawn(finish);
+            let second = scope.spawn(finish);
+            [first.join().unwrap(), second.join().unwrap()]
+        });
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+        assert!(!path.with_extension("json.bak").exists());
+        assert!(!path.with_extension("json.lock").exists());
+        for guard in guards {
+            assert!(guard.allows_open(&path, None, &library));
+        }
+    }
+
+    #[test]
+    fn only_once_needs_the_settings_writer_to_answer_a_verified_quote() {
+        let local = tempfile::tempdir().unwrap();
+        let path = &local.path().join("settings.json");
+        let remembered = LibraryId::new("remembered").unwrap();
+        let once = LibraryId::new("once").unwrap();
+        std::fs::write(
+            path,
+            r#"{"attachment_text":["remembered"],"attachment_text_once":["once"],"ai_access_revision":"saved"}"#,
+        )
+        .unwrap();
+        let loaded = load(path);
+        let before = loaded.cites().unwrap();
+        let lock = path.with_extension("json.lock");
+        std::fs::create_dir(&lock).unwrap();
+        let guard = finish_verified_quote(path, before, None, &remembered).unwrap().unwrap();
+        assert!(finish_verified_quote(path, before, None, &once).is_err());
+        std::fs::remove_dir(lock).unwrap();
+        assert!(guard.allows_open(path, None, &remembered));
+        assert!(take_attachment_grant(path, None, &once).unwrap());
+    }
+
+    #[test]
     fn a_verified_quote_spends_once_and_only_the_winner_can_reopen() {
         let local = tempfile::tempdir().unwrap();
         let owner = Owner::open(local.path().join("settings.json"));
@@ -632,13 +687,22 @@ mod tests {
         let path = owner.path();
         let library = LibraryId::new("invented-library").unwrap();
         std::fs::write(path, r#"{"attachment_text":["invented-library"]}"#).unwrap();
-        let guard = verified(path, None, &library);
-        owner.reset_all().unwrap();
-        std::fs::write(path, "{").unwrap();
-        let (_, plan) = crate::settings_backup::prepare(path.to_owned(), path.with_extension("json.bak")).unwrap();
-        owner.restore(&plan).unwrap();
-        assert!(take_attachment_grant(path, None, &library).unwrap());
-        assert!(!guard.allows_open(path, None, &library));
+        for _ in 0..2 {
+            // Exercise both the initial revision and one saved by an earlier repair.
+            let loaded = load(path);
+            let before = loaded.cites().unwrap();
+            let finish = || finish_verified_quote(path, before, None, &library).unwrap();
+            let guard = finish().unwrap();
+            owner.reset_all().unwrap();
+            assert!(finish().is_none());
+            std::fs::write(path, "{").unwrap();
+            assert!(finish().is_none());
+            let (_, plan) = crate::settings_backup::prepare(path.to_owned(), path.with_extension("json.bak")).unwrap();
+            owner.restore(&plan).unwrap();
+            assert!(take_attachment_grant(path, None, &library).unwrap());
+            assert!(!guard.allows_open(path, None, &library));
+            assert!(finish().is_none());
+        }
     }
 
     #[test]
