@@ -152,6 +152,8 @@ def tests(paths, quick):
     chosen = sorted(set(filter(None, chosen)))
     if not chosen:
         return None
+    if chosen == [LISTS]:
+        return LISTS  # None of the slow tests are in these lists.
     return f"({' + '.join(chosen)})" + (f" - ({' + '.join(slow)})" if slow else "")
 
 
@@ -206,7 +208,9 @@ def plan(paths, system, quick=False):
     if under("crates/", *DEPENDENCIES):
         steps.append(("lint", ["cargo", "clippy", "--quiet", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"]))
     if chosen := tests(paths, quick):
-        steps.append(("tests", [*NEXTEST, "--max-fail", "5",
+        # Catalogue and declared_actions live in the library, parity and design_scale in engine.
+        targets = ["--lib", "--test", "engine"] if chosen == LISTS else []
+        steps.append(("tests", [*NEXTEST, *targets, "--max-fail", "5",
                                 "--status-level", "fail", "--final-status-level", "none", "--show-progress", "none",
                                 "--no-tests", "pass", "-E", chosen]))
     steps.extend(script_checks(under("scripts/")))
