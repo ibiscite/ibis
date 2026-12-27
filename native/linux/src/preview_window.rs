@@ -408,13 +408,14 @@ pub fn peek(
                     let current = || slot.upgrade().is_some_and(|view| view.root().is_some());
                     let reply = lease
                         .client
-                        .request_preview_act(
+                        .reader_action(
                             &PreviewActRequest {
                                 page: Some(page),
                                 revision,
                                 ..PreviewActRequest::new(lease.doc, action)
                             },
                             current,
+                            updated.as_ref(),
                         )
                         .await;
                     let Some(parent) = slot
@@ -431,7 +432,6 @@ pub fn peek(
                         _ => Err(word("picker-native-request-failed")),
                     };
                     match effect {
-                        Ok(Effect::Added { .. }) => updated(),
                         Ok(Effect::Page { .. }) => expand(true),
                         Ok(Effect::Copy { text, html, rtf, .. }) => copy(&parent.clipboard(), &text, html, rtf),
                         Ok(Effect::Uri { uri }) => {
@@ -443,7 +443,13 @@ pub fn peek(
                                 button.set_sensitive(false);
                             }
                         }
-                        Ok(Effect::File { .. } | Effect::None {} | Effect::Print { .. } | Effect::PageText { .. }) => {}
+                        Ok(
+                            Effect::Added { .. }
+                            | Effect::File { .. }
+                            | Effect::None {}
+                            | Effect::Print { .. }
+                            | Effect::PageText { .. },
+                        ) => {}
                         Err(error) if current() => {
                             failed.set_label(&error);
                             failed.set_visible(true);
@@ -2515,7 +2521,10 @@ impl Reader {
                     .request_until::<ibis_engine::shell_methods::PreviewAct>(&params, current, changes.changed())
                     .await
             } else {
-                reader.client.request_preview_act(&params, current).await
+                reader
+                    .client
+                    .reader_action(&params, current, reader.picker_updated.as_ref())
+                    .await
             };
             if submitting && reader.pages_field.submitting.get() == Some(context) {
                 reader.pages_field.submitting.set(None);
@@ -2587,7 +2596,6 @@ impl Reader {
                     }
                 }
                 Effect::Added { notice } => {
-                    (reader.picker_updated)();
                     reader.refresh_citation();
                     reader.say(&notice.unwrap_or_else(|| word("palette-added")));
                 }

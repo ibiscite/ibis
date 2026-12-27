@@ -68,6 +68,17 @@ pub struct Client {
     current: Rc<dyn Fn() -> bool>,
 }
 
+// An addition is already committed to the picker, even if the reader has moved on.
+fn added(reply: &Reply) -> bool {
+    matches!(
+        reply,
+        Reply::Effect {
+            value: PreviewEffect::Added { .. },
+            ..
+        }
+    )
+}
+
 impl Client {
     pub fn new(
         picker: Option<u64>,
@@ -141,7 +152,7 @@ impl Client {
             first?
         };
         let Reply::Started { job, wait_seconds } = reply else {
-            return current()
+            return (added(&reply) || current())
                 .then_some(reply)
                 .ok_or_else(|| io::ErrorKind::Interrupted.into());
         };
@@ -165,6 +176,9 @@ impl Client {
         if !self.current() {
             return Err(failed());
         }
+        if terminal.as_ref().is_ok_and(added) {
+            return terminal;
+        }
         if terminal.is_err() || !current() {
             let _ = self
                 .send::<shell_methods::PreviewCancel>(&PreviewJobRequest { job })
@@ -176,6 +190,23 @@ impl Client {
             Reply::Started { .. } => Err(io::ErrorKind::InvalidData.into()),
             reply => Ok(reply),
         }
+    }
+
+    /// Deliver the picker notification before discarding stale reader effects.
+    pub async fn reader_action(
+        &self,
+        params: &PreviewActRequest,
+        current: impl Fn() -> bool,
+        picker_updated: &dyn Fn(),
+    ) -> io::Result<Reply> {
+        let reply = self.request_preview_act(params, &current).await?;
+        if added(&reply) {
+            picker_updated();
+            if !current() {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+        }
+        Ok(reply)
     }
 
     pub async fn act(
@@ -283,6 +314,86 @@ mod tests {
         STANDALONE.with(|connection| connection.generation.fetch_add(1, Ordering::Release));
         assert!(!old.current());
         assert!(Client::standalone().current());
+    }
+
+    #[test]
+    fn committed_additions_refresh_the_picker_once_even_if_the_reader_moved_on() {
+        let context = glib::MainContext::new();
+        context
+            .with_thread_default(|| {
+                context.block_on(async {
+                    for buffered in [false, true] {
+                        let copy = PreviewEffect::Copy {
+                            text: "Old passage".into(),
+                            html: None,
+                            rtf: None,
+                            notice: None,
+                        };
+                        for (action, value, stale, expected) in [
+                            (PreviewAction::Cite, PreviewEffect::Added { notice: None }, false, 1),
+                            (PreviewAction::Resume, PreviewEffect::Added { notice: None }, true, 1),
+                            (PreviewAction::CopyWithCitation, copy, true, 0),
+                            (
+                                PreviewAction::CitePage,
+                                PreviewEffect::Page {
+                                    problem: "Old page".into(),
+                                },
+                                true,
+                                0,
+                            ),
+                            (
+                                PreviewAction::Share,
+                                PreviewEffect::File {
+                                    path: "Old".into(),
+                                    name: "File".into(),
+                                },
+                                true,
+                                0,
+                            ),
+                        ] {
+                            let current = Rc::new(Cell::new(true));
+                            let live = current.clone();
+                            let client = Client::new(
+                                Some(1),
+                                || true,
+                                move |method, _| {
+                                    let (tx, rx) = broadcast::channel(1);
+                                    if method == "preview/cancel" {
+                                        assert_eq!(expected, 0);
+                                        return Box::pin(async move { Ok((Reply::Empty {}, rx)) });
+                                    }
+                                    assert_eq!(method, "preview/act");
+                                    live.set(!stale);
+                                    let mut reply = Reply::Effect {
+                                        value: value.clone(),
+                                        relabeled: Vec::new(),
+                                        selected: None,
+                                    };
+                                    if buffered {
+                                        assert!(tx.send(Some((1, Arc::new(reply)))).is_ok());
+                                        reply = Reply::Started {
+                                            job: 1,
+                                            wait_seconds: None,
+                                        };
+                                    }
+                                    Box::pin(async move { Ok((reply, rx)) })
+                                },
+                            );
+                            let updates = Cell::new(0);
+                            let request = PreviewActRequest::new(1, action);
+                            let result = client
+                                .reader_action(&request, || current.get(), &|| updates.set(updates.get() + 1))
+                                .await;
+                            assert_eq!(updates.get(), expected);
+                            assert_eq!(
+                                result.err().map(|e| e.kind()),
+                                stale.then_some(io::ErrorKind::Interrupted)
+                            );
+                        }
+                    }
+                })
+            })
+            .unwrap();
     }
 
     #[test]

@@ -76,6 +76,9 @@ final class PreviewReader: ObservableObject {
     private var filledPages: String?
     private var pageTurn = 0
     private var pagePrompt: Int?
+    var editingPages = false {
+        didSet { if oldValue && !editingPages { dismissPages() } }
+    }
     /// Whether the page is asked for the selected passage, also when another page shows.
     private var asksForPassage = false
     /// Goes up when Cite needs something typed there.
@@ -1030,6 +1033,8 @@ final class PreviewReader: ObservableObject {
 
     func handle(_ event: NSEvent) -> Bool {
         if (window?.firstResponder as? NSTextInputClient)?.hasMarkedText() == true { return false }
+        // Return can keep repeating after the answer has cleared the prompt and finished copying.
+        if editingPages, event.isARepeat, event.keyCode == 36 || event.keyCode == 76 { return true }
         let modifiers = event.modifierFlags.intersection([.option, .shift, .command, .control])
         if modifiers == .command, event.keyCode == 36 || event.keyCode == 76 { return true }
         if showFind, !showGo, (event.keyCode == 36 || event.keyCode == 76),
@@ -1567,7 +1572,8 @@ private struct PreviewCitePages: View {
                 .focused($focused)
                 .disabled(!reader.canCite)
                 .onSubmit { reader.submitPages() }
-                .onChange(of: focused) { if !focused { reader.dismissPages() } }
+                .onChange(of: focused) { reader.editingPages = focused }
+                .onDisappear { reader.editingPages = false }
             Button(action: reader.cite) {
                 let label = reader.document?.linkLabel == nil ? reader.citeLabel ?? reader.word("cite") : reader.word("cite")
                 Text(label).hidden().overlay { Text(reader.copied ? reader.word("copied") : label) }

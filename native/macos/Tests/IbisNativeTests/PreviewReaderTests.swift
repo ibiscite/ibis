@@ -216,6 +216,26 @@ final class PreviewReaderTests: XCTestCase {
     }
 
     @MainActor
+    func testPageFieldConsumesHeldReturnEvenAfterThePromptClears() throws {
+        let fixture = try Fixture()
+        let reader = PreviewReader(client: PreviewClient(engine: fixture.client()),
+            request: PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("Atlas.pdf"))))
+        for (key, character) in [(UInt16(36), "\r"), (UInt16(76), "\u{3}")] {
+            func press(repeating: Bool) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                    timestamp: 0, windowNumber: 0, context: nil, characters: character,
+                    charactersIgnoringModifiers: character, isARepeat: repeating, keyCode: key))
+            }
+            reader.editingPages = true
+            XCTAssertFalse(reader.handle(try press(repeating: false)))
+            reader.dismissPages()
+            XCTAssertTrue(reader.handle(try press(repeating: true)))
+            reader.editingPages = false
+            XCTAssertFalse(reader.handle(try press(repeating: true)))
+        }
+    }
+
+    @MainActor
     private func tidalReader(_ fixture: Fixture) throws -> PreviewReader {
         guard ProcessInfo.processInfo.environment["IBIS_PDFIUM"] != nil else { throw XCTSkip("No PDFium here.") }
         let papers = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
