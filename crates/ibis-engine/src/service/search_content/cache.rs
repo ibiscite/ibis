@@ -3,7 +3,7 @@
 use super::*;
 use ibis_core::search::PageWords;
 use ibis_os::{
-    atomic_file::{AtomicFile, lock_within, open_private},
+    atomic_file::{AtomicFile, FileLock, open_private},
     paths::{open_private_file, private_cache_folder, private_folder},
 };
 use ibis_sources::{identity::cache_dir, pdf::PdfReader};
@@ -22,12 +22,12 @@ pub(super) struct Session {
     generation: u64,
 }
 
-fn locked(root: &Path) -> io::Result<(File, u64)> {
+fn locked(root: &Path) -> io::Result<(FileLock, u64)> {
     // All processes keep the same lock inode. Its length is the purge counter.
     let file = open_private(&root.join("pdf-words.lock"))?;
-    lock_within(&file, Duration::from_secs(5))?;
-    let generation = file.metadata()?.len();
-    Ok((file, generation))
+    let lock = FileLock::acquire(file, Duration::from_secs(5))?;
+    let generation = lock.file().metadata()?.len();
+    Ok((lock, generation))
 }
 
 pub(super) fn open(libraries: &[(PathBuf, LibraryId)]) -> Option<Session> {
@@ -42,10 +42,10 @@ pub(super) fn open(libraries: &[(PathBuf, LibraryId)]) -> Option<Session> {
     }
     let (lock, mut generation) = locked(&root).ok()?;
     if generation % 2 != 0 {
-        if !purge(&root, &lock, generation) {
+        if !purge(&root, lock.file(), generation) {
             return None;
         }
-        generation = lock.metadata().ok()?.len();
+        generation = lock.file().metadata().ok()?.len();
     }
     private_cache_folder(&root.join("pdf-words")).ok()?;
     Some(Session { root, generation })
@@ -67,7 +67,7 @@ pub(super) fn clear() {
         return;
     }
     let Ok((lock, generation)) = locked(&root) else { return };
-    purge(&root, &lock, generation);
+    purge(&root, lock.file(), generation);
 }
 
 // Remember only the fingerprint of the selected file. If settings changed
@@ -104,7 +104,7 @@ pub(crate) fn observe_library(path: &Path, saved: &crate::settings::Loaded) {
             return;
         }
         SETTINGS.fetch_add(1, Ordering::Release);
-        if !purge(&root, &lock, generation) {
+        if !purge(&root, lock.file(), generation) {
             return;
         }
     }
@@ -147,7 +147,7 @@ fn purge(root: &Path, lock: &File, generation: u64) -> bool {
 }
 
 impl Session {
-    fn lock(&self) -> Option<File> {
+    fn lock(&self) -> Option<FileLock> {
         let (lock, generation) = locked(&self.root).ok()?;
         (generation == self.generation && fs::symlink_metadata(self.root.join("pdf-words")).ok()?.is_dir())
             .then_some(lock)
