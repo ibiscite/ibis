@@ -3092,6 +3092,64 @@ mod merge {
         path.display().to_string()
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn a_root_relative_link_still_depends_on_the_library_drive() {
+        let mut f = Fixture::new();
+        let pdf = f.library.with_file_name("local.pdf");
+        fs::write(&pdf, "unrelated").unwrap();
+        // Strip the drive, including a possible verbatim prefix. The
+        // resulting path is inside our folder but outside the other one.
+        let root_relative: PathBuf = pdf.components().skip(1).collect();
+        let link = root_relative.to_str().unwrap().replace('\\', "/");
+        assert!(link.starts_with('/'));
+        let path = other_folder(&f, &format!("@book{{a,title={{Hill}},file={{{link}}}}}"));
+        let view = f.compare(ReadMerge { path });
+        assert!(view.lines[0].label.contains("local.pdf"));
+        f.apply_list(view.revision);
+        assert!(attachment_parents(&f).is_empty());
+    }
+
+    #[test]
+    fn relinking_a_chapter_keeps_its_bibdesk_file_instead_of_the_books_pdf() {
+        let first = "YnBsaXN0MDDRAQJccmVsYXRpdmVQYXRoWWZpcnN0LnBkZggLGAAAAAAAAAEBAAAAAAAAAAMAAAAAAAAAAAAAAAAAAAAi";
+        let chapter = format!("@inbook{{hill,title={{Hill}},crossref={{theirs}},bdsk-file-1={{{first}}}}}");
+        for (ours, theirs) in [
+            (
+                "@book{ours,title={Atlas},doi={10.5555/atlas},file={book.pdf}}",
+                "@book{theirs,title={Atlas},doi={10.5555/atlas}}",
+            ),
+            // The book acquires its own parent only when taking a field.
+            (
+                "@book{ours,title={Atlas},doi={10.5555/atlas}}\n@book{volume,title={Volume},doi={10.5555/volume},file={book.pdf}}",
+                "@book{theirs,title={Atlas},doi={10.5555/atlas},crossref={volume}}\n@book{volume,title={Volume},doi={10.5555/volume}}",
+            ),
+        ] {
+            let mut f = Fixture::new();
+            fs::write(&f.library, ours).unwrap();
+            fs::write(f.path("book.pdf"), "book").unwrap();
+            fs::write(f.path("first.pdf"), "chapter").unwrap();
+            let path = other_folder(&f, &format!("{theirs}\n{chapter}"));
+            fs::hard_link(f.path("first.pdf"), f.path("colleague/first.pdf")).unwrap();
+            let view = f.compare(ReadMerge { path });
+            let undo = f.apply_list(view.revision);
+            let saved = fs::read_to_string(&f.library).unwrap();
+            assert!(saved.contains("crossref={ours}") && saved.contains(first), "{saved}");
+            let parents = |name| {
+                ibis_sources::attachment_parents(&f.library, Path::new(&f.path(name)), false, &|| false)
+                    .unwrap()
+                    .into_iter()
+                    .map(|(parent, _)| parent.key)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(parents("first.pdf"), ["record:hill"]);
+            let book = parents("book.pdf");
+            assert!(book.iter().any(|key| key == "record:ours") && !book.iter().any(|key| key == "record:hill"));
+            f.undo_list(undo);
+            assert_eq!(fs::read_to_string(f.library).unwrap(), ours);
+        }
+    }
+
     #[test]
     fn a_chapter_without_its_files_does_not_inherit_the_books_pdf() {
         let mut f = Fixture::new();

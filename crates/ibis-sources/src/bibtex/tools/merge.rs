@@ -2,7 +2,7 @@
 //! more than one of their entries may describe the same work.
 
 use super::super::{
-    Budget, Resolver, convert,
+    Budget, Resolver, attachment_field, convert,
     dates::{DATE_PARTS, simple_date},
     lexer::{Field, RawEntry},
     parse_entry,
@@ -187,6 +187,91 @@ fn copied(
     Ok(chunks)
 }
 
+fn unsafe_links(fields: &[String], folders: Option<(&Path, &Path)>) -> Result<Vec<String>, MergeProblem> {
+    let Some((ours, theirs)) = folders.filter(|(ours, theirs)| ours != theirs) else {
+        return Ok(Vec::new());
+    };
+    let mut names = Vec::new();
+    let mut safe = true;
+    for field in fields {
+        for token in crate::attachments::all_file_tokens(field).ok_or(MergeProblem::Unreadable)? {
+            // As in attachment_path, /papers/item.pdf still takes its drive
+            // from the library folder on Windows.
+            if let Some(path) = &token.path
+                && !Path::new(path).is_absolute()
+            {
+                safe &= can_copy_link(ours, theirs, path);
+            }
+            let name = token.path.unwrap_or(token.written);
+            if !name.trim().is_empty() {
+                names.push(name);
+            }
+        }
+    }
+    Ok(if safe { Vec::new() } else { names })
+}
+
+/// Replacing a parent can give a chapter another file, even overriding
+/// its own BibDesk fields. Compare what the reader opens after relinking.
+fn check_inherited_files(
+    merged: &mut Merged,
+    original: usize,
+    children: &BTreeMap<String, &Work>,
+    folders: Option<(&Path, &Path)>,
+) -> Result<(), MergeProblem> {
+    if children.is_empty() {
+        return Ok(());
+    }
+    let file = BibFile::read(&merged.text).map_err(|_| MergeProblem::Unreadable)?;
+    let Parsed { entries, macros, .. } = parse(&merged.text)?;
+    let budget = Budget::for_input(merged.text.len());
+    let resolver = Resolver::new(macros, &entries, &budget);
+    let mut changes = Vec::new();
+    let mut added = merged
+        .added
+        .iter_mut()
+        .map(|a| (a.key.as_str(), &mut a.omitted_files))
+        .collect::<BTreeMap<_, _>>();
+    for (i, entry) in file.entries().iter().enumerate().skip(original) {
+        let Some(work) = children.get(&entry.key) else { continue };
+        if entry.has("file") {
+            // An explicit value, including the empty one after an omission, wins.
+            continue;
+        }
+        let after = attachment_field(&resolver.resolve(i).fields);
+        if budget.exhausted() {
+            return Err(MergeProblem::Unreadable);
+        }
+        let before = &work.effective_file;
+        let unsafe_names = unsafe_links(before.as_slice(), folders)?;
+        // Even when they agree now, a later field choice can add a
+        // crossref to the parent and hide the child's BibDesk fields.
+        if before == &after && unsafe_names.is_empty() && !entry.has("bdsk-file-1") {
+            continue;
+        }
+        let omitted = added.get_mut(entry.key.as_str()).ok_or(MergeProblem::Unreadable)?;
+        let value = if !unsafe_names.is_empty() {
+            **omitted = unsafe_names;
+            String::new()
+        } else if let Some(path) = before {
+            // Never interpolate arbitrary BibDesk data as BibTeX syntax.
+            if path.contains(['{', '}']) || path.ends_with('\\') || path.chars().any(char::is_control) {
+                omitted.push(path.clone());
+                String::new()
+            } else {
+                path.clone()
+            }
+        } else {
+            String::new()
+        };
+        changes.push((i, entry.edited_text(&[("file", Some(format!("{{{value}}}")))])));
+    }
+    if !changes.is_empty() {
+        merged.text = file.with_entries(&changes);
+    }
+    Ok(())
+}
+
 struct Value {
     text: String,
     plain: String,
@@ -194,6 +279,7 @@ struct Value {
 }
 
 struct Work {
+    effective_file: Option<String>,
     attachments: Vec<String>,
     invalid_day: bool,
     epoch: usize,
@@ -418,6 +504,11 @@ fn read<'a>(file: &BibFile<'a>, inherit: bool) -> Result<(Vec<Work>, Vec<Definit
         .flatten()
         .unwrap_or_default();
         works.push(Work {
+            effective_file: if !inherit && !raw.has("file") && (raw.has("crossref") || raw.has("xdata")) {
+                attachment_field(&resolved.fields)
+            } else {
+                None
+            },
             attachments,
             by: if by.is_empty() { entry.key.clone() } else { by },
             title,
@@ -1030,24 +1121,7 @@ pub fn merge(
         // Reserve all destinations before applying choices. Leaving one out
         // must not change another entry's key or copy unused abbreviations.
         let mut edits = Vec::new();
-        let mut omitted_files = Vec::new();
-        if let Some((ours, theirs)) = folders.filter(|(ours, theirs)| ours != theirs) {
-            let mut safe = true;
-            for field in &work.attachments {
-                for token in crate::attachments::all_file_tokens(field).ok_or(MergeProblem::Unreadable)? {
-                    if let Some(path) = &token.relative {
-                        safe &= can_copy_link(ours, theirs, path);
-                    }
-                    let name = token.path.unwrap_or(token.written);
-                    if !name.trim().is_empty() {
-                        omitted_files.push(name);
-                    }
-                }
-            }
-            if safe {
-                omitted_files.clear();
-            }
-        }
+        let omitted_files = unsafe_links(&work.attachments, folders)?;
         if !omitted_files.is_empty() {
             edits.extend(
                 entry
@@ -1206,6 +1280,11 @@ pub fn merge(
     {
         return Err(MergeProblem::Unreadable);
     }
+    let children = adding
+        .iter()
+        .filter(|a| !a.entry.has("file") && (a.entry.has("crossref") || a.entry.has("xdata")))
+        .map(|a| (a.key.clone(), a.work))
+        .collect();
     let chunks = copied(
         &our_strings,
         &their_strings,
@@ -1218,6 +1297,7 @@ pub fn merge(
     } else {
         into.append(&chunks.join("\n\n"))
     };
+    check_inherited_files(&mut merged, ours.len(), &children, folders)?;
     effects(&mut merged, &ours, &reserved)?;
     Ok(merged)
 }
