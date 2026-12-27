@@ -101,14 +101,14 @@ pub(super) const NAME: &str = "Ibis Word localhost";
 #[cfg(any(target_os = "macos", windows))]
 pub(super) fn ensure(directory: &std::path::Path) -> Result<std::path::PathBuf, crate::Failure> {
     use super::{CERT, KEY, tls, unavailable};
-    use ibis_os::atomic_file::{lock_within, open_private};
+    use ibis_os::atomic_file::{FileLock, open_private};
     use std::{fs, time::Duration};
 
     let trouble = || unavailable("Ibis could not save its Word certificate, key and manifest.");
     let parent = directory.parent().ok_or_else(trouble)?;
     fs::create_dir_all(parent).map_err(|_| trouble())?;
     let lock = open_private(&parent.join("word-setup.lock")).map_err(|_| trouble())?;
-    lock_within(&lock, Duration::from_secs(3)).map_err(|_| trouble())?;
+    let lock = FileLock::acquire(lock, Duration::from_secs(3)).map_err(|_| trouble())?;
     if tls(directory).is_err() || ending(&directory.join(CERT)) {
         if directory.exists() {
             // An unreadable, half-made or ending set is replaced whole.
