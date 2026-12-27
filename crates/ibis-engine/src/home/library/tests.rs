@@ -1942,6 +1942,55 @@ fn a_pdf_is_never_attached_to_another_work_that_got_the_key() {
 }
 
 #[test]
+fn attaching_a_pdf_appends_to_literal_parts_once_and_undo_restores_the_expression() {
+    for (parts, added, count) in [
+        (r#""papers/" # "scan.pdf""#, r"papers/new\; copy.pdf", 2),
+        (
+            "\":papers/\" # % folder\n    {scan.pdf:PDF;:papers/notes.pdf:PDF}",
+            r":papers/new\; copy.pdf:PDF",
+            3,
+        ),
+    ] {
+        let before = format!("@book{{moon, title={{Invented moon}},\n  FILE = {parts}, % keep\n}}\n");
+        let mut page = Page::new(&before);
+        let scan = pdf(&page.path("papers/scan.pdf"));
+        let new = pdf(&page.path("papers/new; copy.pdf"));
+        let row = page.all().rows.remove(0);
+        page.change(attach_pdf(&row, scan));
+        assert_eq!(page.text(), before);
+        page.change(attach_pdf(&row, new.clone()));
+        let after = before.replace(parts, &format!("{parts} # {{;{added}}}"));
+        assert_eq!(page.text(), after);
+        page.change(attach_pdf(&row, new));
+        assert_eq!(page.text(), after);
+        let snapshot = page.work.engine.snapshot().unwrap();
+        let files = snapshot
+            .objects()
+            .iter()
+            .filter(|row| matches!(&row.object, LibraryObject::Attachment(file) if is_local_pdf(file)));
+        assert_eq!(files.count(), count);
+        page.take_back();
+        assert_eq!(page.text(), before);
+    }
+}
+
+#[test]
+fn attaching_a_pdf_refuses_an_ambiguous_or_shared_file_in_parts() {
+    for before in [
+        r#"@book{moon, title={Invented moon}, File = {other.pdf}, file = "papers/" # "old.pdf"}"#,
+        r#"@book{moon, title={Invented moon}, file = "papers/" # {old.pdf;bad:token}}"#,
+        r#"@book{moon, title={Invented moon}, file = "papers/" # "old.pdf"}
+@book{reef, title={Invented reef}, file = {./papers/} # "new.pdf"}"#,
+    ] {
+        let mut page = Page::new(before);
+        let row = page.all().rows.into_iter().find(|row| row.key == "moon").unwrap();
+        let new = pdf(&page.path("papers/new.pdf"));
+        assert!(page.work.change_library(attach_pdf(&row, new)).is_err());
+        assert_eq!(page.text(), before);
+    }
+}
+
+#[test]
 fn attaching_a_pdf_keeps_a_file_field_written_in_parts() {
     let mut page = Page::new(
         "@string{papers = \"papers/\"}\n@book{moon,\n  title = {Invented moon},\n  file = papers # \"old.pdf\",\n}\n",
