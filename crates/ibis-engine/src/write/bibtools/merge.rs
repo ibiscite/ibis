@@ -527,6 +527,7 @@ pub(super) fn plan(
         Ok(choices) => choices,
         Err(error) => return Ok(Err(bad(error))),
     };
+    let mut blocked = overlapping_citations(&merged, &cited);
     plan.after = if selected.is_empty() {
         merged.text
     } else {
@@ -738,8 +739,12 @@ pub(super) fn plan(
         }
         review.notes.push(words("bib-merge-ambiguous", &[("key", key)]));
     } else if !replacements.is_empty() {
-        let mut blocked = Vec::new();
-        match preview_text(&mut plan, &replacements, places, &mut blocked, *change_text, cancel) {
+        let preview = if blocked.is_empty() {
+            preview_text(&mut plan, &replacements, places, &mut blocked, *change_text, cancel)
+        } else {
+            Ok(None)
+        };
+        match preview {
             Ok(_) if !blocked.is_empty() => {
                 let message = words("bib-merge-uneditable", &[("places", &blocked.join(", "))]);
                 if *change_text {
@@ -769,6 +774,30 @@ pub(super) fn plan(
     review.can_apply |= !plan.texts.is_empty();
     plan.review = Some(review);
     Ok(Ok(plan))
+}
+
+// In x → y → z a retry cannot tell an original y from one written before a stop.
+// Check both steps, even if only x is cited or the user leaves z out of this merge.
+fn overlapping_citations(merged: &tools::Merged, cited: &BTreeMap<String, Vec<String>>) -> Vec<String> {
+    if cited.is_empty() {
+        return Vec::new();
+    }
+    let changes = merged.renamed.iter().map(|r| (&r.key, &r.new_key)).chain(
+        merged
+            .duplicates
+            .iter()
+            .filter(|(key, new)| key != new && !merged.retained_aliases.contains(key))
+            .map(|(key, new)| (key, new)),
+    );
+    let (sources, destinations): (BTreeSet<_>, BTreeSet<_>) = changes.clone().unzip();
+    changes
+        .filter(|(key, new)| destinations.contains(key) || sources.contains(new))
+        .filter_map(|(key, _)| cited.get(key))
+        .flatten()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .cloned()
+        .collect()
 }
 
 fn preview_text(

@@ -1,5 +1,3 @@
-use super::*;
-
 #[test]
 fn a_word_broken_at_a_lines_end_keeps_its_hyphen() {
     let shown = "repre\u{2}sentative \u{fb01}gure\r\nnext\u{0} \r\n";
@@ -33,6 +31,7 @@ fn resource_limits_apply_in_an_isolated_child() {
 #[test]
 #[ignore = "subprocess helper; lowers limits only in its own process"]
 fn resource_limits_helper() {
+    use super::*;
     use nix::sys::resource::{Resource, getrlimit};
     limit_resources().unwrap();
     let (soft, hard) = getrlimit(Resource::RLIMIT_CPU).unwrap();

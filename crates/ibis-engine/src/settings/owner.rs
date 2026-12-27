@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 #[cfg(test)]
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -37,6 +37,8 @@ type Published = Arc<dyn Fn(&Loaded) + Send + Sync>;
 struct WatchState {
     edited: Option<Edited>,
     watcher: Option<notify::RecommendedWatcher>,
+    /// Looks at the files when the system can't report every change to them.
+    poll: Option<crate::picker::watches::Poll>,
     /// The file as the queue last saw it; see [`Owner::view`].
     view: Option<Arc<Loaded>>,
     published: Option<Published>,
@@ -304,6 +306,7 @@ impl Drop for Watching {
         let mut state = self.state.recover_lock();
         state.edited = None;
         state.watcher = None;
+        state.poll = None;
     }
 }
 /// A queued turn's start, waited for within the limits; see [`Owner::in_turn`].
@@ -479,6 +482,8 @@ impl Owner {
             .spawn(move || {
                 // Retry a missed copy from the latest primary, never a stale snapshot.
                 let mut retry = matches!(&seen, Fingerprint::Bytes(bytes) if names_folder(bytes));
+                // A fixed time, so that regular turns don't put the retry off forever.
+                let mut due = None;
                 loop {
                     let job = if retry {
                         let delay = if cfg!(test) {
@@ -486,11 +491,20 @@ impl Owner {
                         } else {
                             Duration::from_secs(30)
                         };
-                        match jobs.recv_timeout(delay) {
+                        let due_at = *due.get_or_insert_with(|| Instant::now() + delay);
+                        let left = due_at.saturating_duration_since(Instant::now());
+                        // Once due, the retry goes before any waiting turn.
+                        let job = if left.is_zero() {
+                            Err(mpsc::RecvTimeoutError::Timeout)
+                        } else {
+                            jobs.recv_timeout(left)
+                        };
+                        match job {
                             Ok(job) => job,
                             Err(mpsc::RecvTimeoutError::Disconnected) => break,
                             Err(mpsc::RecvTimeoutError::Timeout) => {
                                 retry = settings::read_regular_bytes(&file).is_ok_and(keep_in_folder);
+                                due = None;
                                 continue;
                             }
                         }
@@ -504,6 +518,7 @@ impl Owner {
                     let completed = attempt(|| (job.work)(&file, job.receipt)).unwrap_or_default();
                     if let Some(commit) = completed.written.last() {
                         retry = keep_in_folder(commit.bytes.clone());
+                        due = None;
                     }
                     for commit in completed.written {
                         observe_read(
@@ -545,8 +560,27 @@ impl Owner {
 
     /// Reports carry a queue receipt, allocated before the snapshot is read.
     /// Watch the settings and backup names, including their symlink targets.
+    /// Without a watcher the files are looked at every few seconds, so switching the citation
+    /// history off outside Ibis still clears it.
     pub fn watch(&self, edited: impl Fn(u64, Loaded) + Send + Sync + 'static) -> Option<Watching> {
-        use notify::Watcher;
+        self.watch_with(edited, |folder, relevant, signal| {
+            use notify::Watcher;
+            let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+                signal_edit(event, &relevant, &signal);
+            })?;
+            watcher.watch(folder, notify::RecursiveMode::NonRecursive)?;
+            Ok(watcher)
+        })
+    }
+    fn watch_with(
+        &self,
+        edited: impl Fn(u64, Loaded) + Send + Sync + 'static,
+        native: impl FnOnce(
+            &Path,
+            Arc<Mutex<BTreeSet<PathBuf>>>,
+            mpsc::SyncSender<()>,
+        ) -> notify::Result<notify::RecommendedWatcher>,
+    ) -> Option<Watching> {
         let folder = self.path.parent()?.to_path_buf();
         // A new profile has no file yet. Its folder must exist before native
         // watching starts, so the first editor save is observed too.
@@ -559,21 +593,49 @@ impl Owner {
         let tracked = Arc::new(Mutex::new(files.iter().cloned().collect()));
         let relevant = Arc::clone(&tracked);
         let (signal, events) = mpsc::sync_channel::<()>(1);
-        let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-            signal_edit(event, &relevant, &signal);
-        })
-        .ok()?;
-        watcher.watch(&folder, notify::RecursiveMode::NonRecursive).ok()?;
+        let mut watcher = native(&folder, relevant, signal)
+            .inspect_err(|error| crate::picker::watches::unwatched("settings", error))
+            .ok();
         let mut target_folders = BTreeSet::new();
-        rebind(&files, &folder, &mut target_folders, &mut watcher, &tracked);
+        let covered = watcher
+            .as_mut()
+            .is_some_and(|watcher| rebind(&files, &folder, &mut target_folders, watcher, &tracked));
+        let watched = watcher.is_some();
+        let queue = Arc::downgrade(&self.jobs);
+        // An empty turn compares the file with what the queue last read.
+        let start_poll = move || {
+            let queue = queue.clone();
+            // One at a time: a slow disk must not pile them up in front of a save.
+            let waiting = Arc::new(AtomicBool::new(false));
+            crate::picker::watches::regularly(move || {
+                if let Some(jobs) = queue.upgrade()
+                    && !waiting.swap(true, Ordering::AcqRel)
+                {
+                    let done = Arc::clone(&waiting);
+                    let turn = move |_: &Path, _| {
+                        done.store(false, Ordering::Release);
+                        Completion::default()
+                    };
+                    enqueue(&jobs, Box::new(turn));
+                }
+            })
+        };
+        let poll = if covered { None } else { Some(start_poll()?) };
         {
             let mut state = self.watch.recover_lock();
             state.edited = Some(Arc::new(edited));
-            state.watcher = Some(watcher);
+            state.watcher = watcher;
+            state.poll = poll;
         }
         // Compare the opening fingerprint once after registration: an edit
         // during startup may have happened before native events were watched.
         enqueue(&self.jobs, Box::new(|_, _| Completion::default()))?;
+        let watching = Watching {
+            state: Arc::clone(&self.watch),
+        };
+        if !watched {
+            return Some(watching);
+        }
         let state = Arc::clone(&self.watch);
         let jobs = Arc::clone(&self.jobs);
         std::thread::Builder::new()
@@ -584,16 +646,18 @@ impl Owner {
                     while events.try_recv().is_ok() {}
                     let mut state = state.recover_lock();
                     let Some(watcher) = state.watcher.as_mut() else { return };
-                    rebind(&files, &folder, &mut target_folders, watcher, &tracked);
+                    if rebind(&files, &folder, &mut target_folders, watcher, &tracked) {
+                        state.poll = None;
+                    } else if state.poll.is_none() {
+                        state.poll = start_poll();
+                    }
                     if enqueue(&jobs, Box::new(|_, _| Completion::default())).is_none() {
                         return;
                     }
                 }
             })
             .ok()?;
-        Some(Watching {
-            state: Arc::clone(&self.watch),
-        })
+        Some(watching)
     }
     pub fn path(&self) -> &Path {
         &self.path
@@ -920,6 +984,7 @@ impl Owner {
             let mut state = self.watch.recover_lock();
             state.edited = None;
             state.watcher = None;
+            state.poll = None;
             state.published = None;
         }
     }
@@ -968,21 +1033,27 @@ fn busy() -> SettingsError {
         "settings did not answer in time",
     ))
 }
+/// False while a linked settings file can't be found, or its folder has no watcher.
 fn rebind(
     files: &[PathBuf],
     folder: &Path,
     target_folders: &mut BTreeSet<PathBuf>,
     watcher: &mut notify::RecommendedWatcher,
     tracked: &Mutex<BTreeSet<PathBuf>>,
-) {
+) -> bool {
     use notify::Watcher;
+    let mut covered = true;
     let targets: Vec<_> = files
         .iter()
         .filter_map(|path| {
             std::fs::canonicalize(path).ok().or_else(|| {
                 // Keep observing a symlink's target name while an editor replaces it.
                 let linked = path.parent()?.join(std::fs::read_link(path).ok()?);
-                Some(std::fs::canonicalize(linked.parent()?).ok()?.join(linked.file_name()?))
+                let found = std::fs::canonicalize(linked.parent()?)
+                    .ok()
+                    .and_then(|parent| Some(parent.join(linked.file_name()?)));
+                covered &= found.is_some();
+                found
             })
         })
         .collect();
@@ -999,10 +1070,17 @@ fn rebind(
     }
     target_folders.retain(|previous| desired.contains(previous));
     for added in desired {
-        if !target_folders.contains(&added) && watcher.watch(&added, notify::RecursiveMode::NonRecursive).is_ok() {
-            target_folders.insert(added);
+        if target_folders.contains(&added) {
+            continue;
+        }
+        match watcher.watch(&added, notify::RecursiveMode::NonRecursive) {
+            Ok(()) => {
+                target_folders.insert(added);
+            }
+            Err(_) => covered = false,
         }
     }
+    covered
 }
 
 #[cfg(test)]
@@ -1280,6 +1358,44 @@ mod tests {
         assert_ne!(changes.settings.wait(initial, CHANNEL_LIMIT, None), initial);
         assert_eq!(owner.view().settings.portable.density, Some(Density::Large));
         assert_eq!(changes.libraries.wait(0, Duration::ZERO, None), library);
+    }
+
+    #[test]
+    fn an_external_settings_edit_is_noticed_when_the_system_has_no_watcher_left() {
+        let (_directory, owner) = owner();
+        density(&owner, Density::Compact).unwrap();
+        let none_left = |_: &Path, _, _| Err(notify::Error::new(notify::ErrorKind::MaxFilesWatch));
+        let _watching = owner.watch_with(|_, _| {}, none_left).unwrap();
+        assert_eq!(done(owner.submit(|_| Ok::<_, SettingsError>(()))).map(|_| ()), Some(()));
+        let changes = owner.changes();
+        let initial = changes.settings.wait(0, Duration::ZERO, None);
+        let mut saved = owner.read().settings;
+        saved.portable.density = Some(Density::Comfortable);
+        replace(owner.path(), &serde_json::to_vec(&saved).unwrap());
+        assert_ne!(changes.settings.wait(initial, Duration::from_secs(20), None), initial);
+        assert_eq!(owner.view().settings.portable.density, Some(Density::Comfortable));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_settings_file_is_noticed_when_its_missing_folder_comes_back() {
+        let directory = tempfile::tempdir().unwrap();
+        let away = directory.path().join("away");
+        let profile = directory.path().join("profile");
+        std::fs::create_dir(&profile).unwrap();
+        let path = profile.join("settings.json");
+        std::os::unix::fs::symlink(away.join("settings.json"), &path).unwrap();
+        let owner = Owner::open(path);
+        let _watching = owner.watch(|_, _| {}).unwrap();
+        assert_eq!(done(owner.submit(|_| Ok::<_, SettingsError>(()))).map(|_| ()), Some(()));
+        let changes = owner.changes();
+        let initial = changes.settings.wait(0, Duration::ZERO, None);
+        std::fs::create_dir(&away).unwrap();
+        let mut saved = owner.read().settings;
+        saved.portable.density = Some(Density::Comfortable);
+        std::fs::write(away.join("settings.json"), serde_json::to_vec(&saved).unwrap()).unwrap();
+        assert_ne!(changes.settings.wait(initial, Duration::from_secs(20), None), initial);
+        assert_eq!(owner.view().settings.portable.density, Some(Density::Comfortable));
     }
 
     #[test]
