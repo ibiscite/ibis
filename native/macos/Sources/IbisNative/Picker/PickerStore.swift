@@ -269,7 +269,7 @@ final class PickerStore: ObservableObject {
     private(set) var writingCitation = false
     private var targetName: String?
     private var targetPID: Int32?
-    private var wordDestination: AccessibilityWindow.WordDestination?
+    private(set) var wordDestination: AccessibilityWindow.WordDestination?
     private var pasteTargetChanged = false
     private var selectionSearch: String?
     private var openingClue: PickerIntent?

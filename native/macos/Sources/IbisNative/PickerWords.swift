@@ -469,6 +469,7 @@ enum PickerWord {
     case pickerWordDone
     case pickerWordNotDone
     case pickerWordRefresh
+    case pickerWordRestoreStyle
     case pickerWordRestyle
     case recommendedAllOn
     case recommendedExcept
@@ -1461,6 +1462,7 @@ enum PickerWords {
             .pickerWordDone: "اكتمل في Word.",
             .pickerWordNotDone: "لم ينفّذ Word العملية.",
             .pickerWordRefresh: "حدّث الاستشهادات",
+            .pickerWordRestoreStyle: "Restore previous style",
             .pickerWordRestyle: "غيّر نمط المستند",
             .recommendedAllOn: "كلها مفعّلة",
             .recommendedExcept: "كلها مفعّلة، عدا: \u{2068}{IBIS_VALUE}\u{2069}",
@@ -2389,6 +2391,7 @@ enum PickerWords {
             .pickerWordDone: "Done in Word.",
             .pickerWordNotDone: "Word didn’t do it.",
             .pickerWordRefresh: "Update Citations",
+            .pickerWordRestoreStyle: "Restore previous style",
             .pickerWordRestyle: "Restyle Document",
             .recommendedAllOn: "All on",
             .recommendedExcept: "All on, except: \u{2068}{IBIS_VALUE}\u{2069}",
@@ -3317,6 +3320,7 @@ enum PickerWords {
             .pickerWordDone: "Listo en Word.",
             .pickerWordNotDone: "Word no realizó la acción.",
             .pickerWordRefresh: "Actualizar citas",
+            .pickerWordRestoreStyle: "Restore previous style",
             .pickerWordRestyle: "Cambiar el estilo del documento",
             .recommendedAllOn: "Todos activados",
             .recommendedExcept: "Todos activados, excepto: \u{2068}{IBIS_VALUE}\u{2069}",
@@ -4245,6 +4249,7 @@ enum PickerWords {
             .pickerWordDone: "Wordで完了しました。",
             .pickerWordNotDone: "Wordで実行できませんでした。",
             .pickerWordRefresh: "引用を更新",
+            .pickerWordRestoreStyle: "Restore previous style",
             .pickerWordRestyle: "書類の引用スタイルを変更",
             .recommendedAllOn: "すべてオン",
             .recommendedExcept: "次を除きすべてオン：\u{2068}{IBIS_VALUE}\u{2069}",
@@ -5173,6 +5178,7 @@ enum PickerWords {
             .pickerWordDone: "已在 Word 中完成。",
             .pickerWordNotDone: "Word 未能完成操作。",
             .pickerWordRefresh: "更新引用",
+            .pickerWordRestoreStyle: "Restore previous style",
             .pickerWordRestyle: "更改文稿样式",
             .recommendedAllOn: "全部开启",
             .recommendedExcept: "全部开启，除了：\u{2068}{IBIS_VALUE}\u{2069}",

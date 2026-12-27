@@ -2553,6 +2553,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         // The title of the question a Google Docs sidebar asks, while its row rests.
         "settings-google-docs",
         "picker-word-done",
+        "picker-word-restore-style",
         "picker-order-style",
         "picker-order-kept",
         "picker-word-not-done",

@@ -588,6 +588,59 @@ final class EngineClientTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testWordWriterStaysReservedUntilItsOwnHelperFinishes() {
+        let writer = WordWriter()
+        let insertion = Process(), command = Process()
+        XCTAssertTrue(writer.begin(insertion))
+        XCTAssertTrue(writer.writing)
+        XCTAssertFalse(writer.begin(command))
+        XCTAssertFalse(writer.finish(command))
+        XCTAssertTrue(writer.finish(insertion))
+        XCTAssertTrue(writer.begin(command))
+        XCTAssertFalse(writer.finish(insertion))
+        XCTAssertTrue(writer.writing)
+        XCTAssertTrue(writer.finish(command))
+        XCTAssertFalse(writer.writing)
+    }
+
+    @MainActor
+    func testWordCommandDismissesRestoreAndIgnoresItsLateExit() {
+        let writer = WordWriter()
+        let first = Process(), second = Process()
+        var dismissed = 0
+        XCTAssertTrue(writer.begin(first))
+        writer.offer(first) { dismissed += 1 }
+        XCTAssertFalse(writer.writing)
+        XCTAssertTrue(writer.begin(second))
+        XCTAssertEqual(dismissed, 1)
+        XCTAssertFalse(writer.restore(first))
+        XCTAssertFalse(writer.finish(first))
+        XCTAssertTrue(writer.writing)
+        writer.offer(second) { dismissed += 1 }
+        XCTAssertFalse(writer.dismiss(first))
+        XCTAssertTrue(writer.restore(second))
+        XCTAssertFalse(writer.dismiss(second))
+        XCTAssertFalse(writer.restore(second))
+        XCTAssertFalse(writer.begin(first))
+        XCTAssertTrue(writer.finish(second))
+        XCTAssertEqual(dismissed, 1)
+    }
+
+    @MainActor
+    func testExpiredOrFailedWordOfferCannotRestore() {
+        let writer = WordWriter()
+        let process = Process()
+        var dismissed = 0
+        XCTAssertTrue(writer.begin(process))
+        writer.offer(process) { dismissed += 1 }
+        XCTAssertTrue(writer.dismiss(process))
+        XCTAssertFalse(writer.dismiss(process))
+        XCTAssertFalse(writer.restore(process))
+        XCTAssertEqual(dismissed, 1)
+        XCTAssertFalse(writer.writing)
+    }
+
     func testWordInsertionRequiresAnExplicitOutcome() {
         let cases: [(String, WordInsertion)] = [
             (#"{"outcome":"written","edited":2}"#, .written(edited: 2, stale: nil)),
