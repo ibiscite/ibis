@@ -292,7 +292,14 @@ pub(super) fn remove_appended(
     let current = match bibliography.entry(key) {
         // Its key still stands here, in an entry that changed since.
         Err(EditProblem::NotFound) if bibliography.key_taken(key) => return Err(WriteProblem::Changed.into()),
-        Err(EditProblem::NotFound) => return Ok(()),
+        // The library already has the result of Undo. Record it before returning
+        // so an interrupted Undo can never remove a later addition.
+        Err(EditProblem::NotFound) => {
+            return begin(super::PendingUndo {
+                before: None,
+                after: Fingerprint::of_bytes(before.as_bytes()),
+            });
+        }
         current => current.map_err(problem)?,
     };
     if Fingerprint::of_bytes(current.text().as_bytes()) != *entry {

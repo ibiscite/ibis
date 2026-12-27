@@ -586,6 +586,41 @@ fn an_undo_that_broke_off_never_takes_out_an_equal_entry_added_since() {
 }
 
 #[test]
+fn a_stopped_undo_of_an_absent_entry_spares_the_next_addition() {
+    let fixture = Fixture::new();
+    let store = Proposals::beside(&fixture.settings);
+    let add = || match fixture.add_by_person(json!({"type":"book", "title":"Invented Headlands"})) {
+        Ok(AddOutcome::Added { proposal, .. }) => proposal,
+        _ => panic!("added"),
+    };
+    let cancel = Cancellation::default();
+    let undo = |id: &str| fixture.engine.undo_addition(&fixture.settings, id, &cancel);
+    let first = add();
+    let with = fs::read_to_string(&fixture.bib).unwrap();
+    fs::write(&fixture.bib, BIB).unwrap();
+    // Stop after checking the library, before the final decision reaches the journal.
+    {
+        let _lock = store.lock().unwrap();
+        let Destination::Bibtex { file, .. } = &first.target else {
+            panic!("a library")
+        };
+        let begin = |undo| {
+            let mut begun = first.clone();
+            begun.undoing = Some(undo);
+            store.save(&begun)
+        };
+        bib::remove_appended(&store, file, first.receipt.as_ref().unwrap(), None, begin, &cancel).unwrap();
+    }
+    let second = add();
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), with);
+    let retried = undo(&first.id);
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), with);
+    assert_eq!(retried.unwrap_err().kind(), WriteProblem::Decided);
+    assert_eq!(undo(&second.id).unwrap().status, Status::Undone);
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
+}
+
+#[test]
 fn undo_leaves_the_added_text_where_it_became_part_of_another_entry() {
     let fixture = messy(MESSY);
     let new = json!({"type":"book", "title":"Quiet Signals of the Coast"});
