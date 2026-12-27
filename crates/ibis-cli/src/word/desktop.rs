@@ -518,6 +518,7 @@ end run
             // The scripts' own numbers, below.
             9001 => Problem::Selection,
             9002 => Problem::Protected,
+            9003 => Problem::Halfway,
             -1712 => kind.timeout(),
             -1743 => Problem::Automation,
             code => Problem::Word(Some(code)),
@@ -572,11 +573,21 @@ end run"#;
 
     // Whether one tracked change holds a whole range: a deletion, or an
     // insertion. Moved text is deleted in one place and inserted in another.
+    const REVISION_COUNT: &str = r#"
+-- Word can report zero for a range's revision count even when it returns
+-- revisions for that range. An empty collection raises -1728 on enumeration.
+on revisionCount(r)
+  tell application "Microsoft Word"
+    if not (exists revision 1 of r) then return 0
+    return length of (get every revision of r)
+  end tell
+end revisionCount"#;
+
     const TRACKED_AS: &str = r#"
 on trackedAs(r, lo, hi, asDeleted)
   try
     tell application "Microsoft Word"
-      repeat with k from 1 to (count of revisions of r)
+      repeat with k from 1 to (my revisionCount(r))
         set v to revision k of r
         -- `sort` is one of Word's own commands: it can't be set here.
         set changeType to revision type of v
@@ -606,7 +617,7 @@ on storyPlan(d, storyKind, prefixKey, total, part, unitSep, recordSep)
   try
     tell application "Microsoft Word"
       set r to (get story range d story type storyKind)
-      set n to count of revisions of r
+      set n to my revisionCount(r)
       if n is 0 then return {0, ""}
       -- As on Windows, budget one revision per field.
       set revisionsPerField to 1
@@ -674,7 +685,7 @@ on heldText(f)
     set lo to start of content of r
     set hi to end of content of r
     set wholeLength to hi - lo
-    repeat with k from 1 to (count of revisions of r)
+    repeat with k from 1 to (my revisionCount(r))
       set v to revision k of r
       set changeType to revision type of v
       set span to text object of v
@@ -1106,7 +1117,7 @@ end bookmarkCount
 
 on plainRange(r)
   tell application "Microsoft Word"
-    return my noBookmarks(r) and (count of revisions of r) is 0 and (count of comments of r) is 0
+    return my noBookmarks(r) and (my revisionCount(r)) is 0 and (count of comments of r) is 0
   end tell
 end plainRange
 
@@ -1440,7 +1451,13 @@ end checkField{index}
 on writeField{index}(d, args)
   set {{expect, oldText, code, txt, spans, leftIndent, firstLineIndent, codeOnly}} to args
   -- Other fields may have changed while this batch was being written.
-  my checkField{index}(d, expect, oldText, codeOnly)
+  try
+    my checkField{index}(d, expect, oldText, codeOnly)
+  on error number -128
+    -- Only a refusal at the first field leaves the whole batch untouched.
+    if {index} > 0 then error number 9003
+    error number -128
+  end try
   tell application "Microsoft Word"
     if codeOnly is "1" then
       set content of field code of {field} to code
@@ -1628,7 +1645,7 @@ end writeField{index}"#
 
         /// The document's records, asked for by several scripts at once.
         fn read_parts(&self) -> Result<Vec<String>, Problem> {
-            let source = format!("{PLAIN}{BOUND_DOCUMENT}{TRACKED_AS}{WHOLE_TEXT}{READ}");
+            let source = format!("{PLAIN}{BOUND_DOCUMENT}{REVISION_COUNT}{TRACKED_AS}{WHOLE_TEXT}{READ}");
             let (path, title) = (&self.expected_path, &self.expected_title);
             let read = |part: usize, parts: usize| {
                 osascript(
@@ -1855,7 +1872,7 @@ end writeField{index}"#
             for (key, value) in pieces {
                 args.extend([key.clone(), value.clone()]);
             }
-            let mut source = format!("{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{TRACKED_AS}{WRITE_PREFS}{}", font_handler()?);
+            let mut source = format!("{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{REVISION_COUNT}{TRACKED_AS}{WRITE_PREFS}{}", font_handler()?);
             let mut checks = String::new();
             let mut calls = String::new();
             for (index, edit) in edits.iter().enumerate() {
@@ -1926,7 +1943,7 @@ end run"#,
                 args.extend(ids.iter().flat_map(|ids| moves::asked(ids)));
                 let reply = self.on_document(
                     SCRIPT_TIMEOUT,
-                    &format!("{PLAIN}{BOUND_DOCUMENT}{BOOKMARKS}{EDITABLE}{MOVE_HELPERS}{PLACES}"),
+                    &format!("{PLAIN}{BOUND_DOCUMENT}{BOOKMARKS}{EDITABLE}{REVISION_COUNT}{MOVE_HELPERS}{PLACES}"),
                     &args,
                     ScriptKind::Read,
                 )?;
@@ -1951,7 +1968,7 @@ end run"#,
                         word.on_document(
                             time_for(citations.sum()),
                             &format!(
-                                "{PLAIN}{BOUND_DOCUMENT}{BOOKMARKS}{EDITABLE}{MOVE_HELPERS}\
+                                "{PLAIN}{BOUND_DOCUMENT}{BOOKMARKS}{EDITABLE}{REVISION_COUNT}{MOVE_HELPERS}\
                                  {CONVERT}{CHECK_COPIES}{INSERT_FIELD}"
                             ),
                             &args,
@@ -2086,11 +2103,27 @@ end run"#;
 
     #[test]
     fn a_revision_can_hold_a_field_after_the_batch_was_checked() {
-        let source = edit_handler(0, "b16").unwrap();
-        let (check, write) = source.split_once("on writeField0").unwrap();
-        assert!(check.contains("my rangeState(field 16 of d)"));
-        let (before, _) = write.split_once("set content of").unwrap();
-        assert!(before.contains("my checkField0(d, expect, oldText, codeOnly)"));
+        for (index, expected) in [(0, Problem::Changed), (1, Problem::Halfway)] {
+            let source = edit_handler(index, "b16").unwrap();
+            let name = format!("on writeField{index}");
+            let (check, write) = source.split_once(&name).unwrap();
+            assert!(check.contains("my rangeState(field 16 of d)"));
+            // Run the actual recheck with a refusal in place of Word. Stop before
+            // any writes. A second field must trigger the partial-change warning.
+            let (before, _) = write.split_once("tell application").unwrap();
+            let script = format!(
+                r#"
+on checkField{index}(d, expect, oldText, codeOnly)
+  error number -128
+end checkField{index}
+{name}{before}
+end writeField{index}
+on run argv
+  my writeField{index}("", {{"", "", "", "", "", "", "", "0"}})
+end run"#
+            );
+            assert_eq!(osascript(&script, &[], ScriptKind::Change), Err(expected));
+        }
     }
 
     #[cfg(test)]
