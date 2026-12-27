@@ -48,6 +48,8 @@ struct Paper {
     switched_before_moves: bool,
     switched: bool,
     switched_before_write: bool,
+    /// A bookmark, lock or unreadable range that prevents returning to a style.
+    protected_range: bool,
     /// What the person types into the new field before the citation is written.
     typed_into_new: Option<&'static str>,
     /// Word makes the first note and never puts the citation in it.
@@ -100,6 +102,15 @@ impl Paper {
 
     fn index(&self, id: &str) -> usize {
         (0..self.fields.len()).find(|index| self.id(*index) == id).unwrap()
+    }
+}
+
+impl restore::StyleDocument for Paper {
+    fn guard_style_ranges(&mut self, count: usize) -> Result<(), Problem> {
+        if self.protected_range || self.fields.len() != count {
+            return Err(Problem::Changed);
+        }
+        Ok(())
     }
 }
 
@@ -623,6 +634,123 @@ fn cited(engine: &Engine) -> Paper {
         run(&mut paper, command, Some("apa"), false, &mut ask(engine)).unwrap();
     }
     paper
+}
+
+#[test]
+fn restore_style_reformats_the_live_citations_and_bibliography_once_more() {
+    let engine = engine();
+    let mut paper = cited(&engine);
+    let original = paper.fields.clone();
+    let (_, offer) = restore::restyle(&mut paper, "nature", &mut ask(&engine)).unwrap();
+    let changed = paper.fields.clone();
+    assert_ne!(changed[0].1, original[0].1);
+    let mut requests = 0;
+    offer
+        .unwrap()
+        .apply(&mut paper, &mut |request| {
+            requests += 1;
+            assert_eq!(request.style.as_deref(), Some("apa"));
+            assert_eq!(request.confirmed_word_style().as_deref(), Some("nature"));
+            assert!(!request.current_library && !request.adopt_zotero);
+            assert!(request.fields.iter().all(|field| field.set.is_none()));
+            assert_eq!(request.fields[0].text, changed[0].1);
+            ask(&engine)(request)
+        })
+        .unwrap();
+    assert_eq!(requests, 1);
+    for (field, before) in paper.fields.iter().zip(&original) {
+        assert_eq!(field.1, before.1);
+    }
+    let now = paper.read().unwrap();
+    assert_eq!(
+        Field::document_style(
+            FieldsApp::Word,
+            now.prefs.as_deref(),
+            now.fields.iter().map(|field| field.code.as_str())
+        )
+        .as_deref(),
+        Some("apa")
+    );
+    assert_eq!(paper.written.len(), 3);
+}
+
+#[test]
+fn restore_style_is_not_offered_when_the_conversion_cannot_be_verified() {
+    let engine = engine();
+    let paper = cited(&engine);
+    for risk in [
+        "same",
+        "tracked",
+        "held",
+        "edited",
+        "anchor",
+        "notes",
+        "mixed",
+        "post-write",
+    ] {
+        let mut paper = paper.clone();
+        let style = match risk {
+            "same" => "apa",
+            "notes" => "chicago-notes-bibliography",
+            _ => "nature",
+        };
+        match risk {
+            "tracked" => paper.track_after_insert = true,
+            "held" => paper.held[0] = true,
+            "edited" => paper.fields[0].1.push_str(" by hand"),
+            "anchor" => paper.protected_range = true,
+            "mixed" => paper.fields[0].0 = paper.fields[0].0.replace(r#""style":"apa""#, r#""style":"ieee""#),
+            "post-write" => paper.meddle_after = Some(paper.reads + 2),
+            _ => {}
+        }
+        let (_, offer) = restore::restyle(&mut paper, style, &mut ask(&engine)).unwrap();
+        assert!(offer.is_none(), "{risk}");
+    }
+}
+
+#[test]
+fn restore_style_rechecks_the_window_fields_and_protections_before_writing() {
+    let engine = engine();
+    let paper = cited(&engine);
+    for risk in [
+        "window",
+        "typed",
+        "code",
+        "preferences",
+        "note",
+        "tracked",
+        "locked",
+        "held-late",
+        "formatter",
+    ] {
+        let mut paper = paper.clone();
+        let (_, offer) = restore::restyle(&mut paper, "nature", &mut ask(&engine)).unwrap();
+        paper.written.clear();
+        match risk {
+            "window" => paper.switched = true,
+            "typed" => paper.fields[0].1.push_str(" typed since"),
+            "code" => paper.fields[1].0.push(' '),
+            "preferences" => paper.pieces[0].1.push(' '),
+            "note" => paper.blank_notes += 1,
+            "tracked" => paper.track_after_insert = true,
+            "locked" => paper.protected_range = true,
+            "held-late" => paper.hold_after = Some(paper.reads + 1),
+            _ => {}
+        }
+        let before = paper.clone();
+        let result = offer.unwrap().apply(&mut paper, &mut |request| {
+            if risk == "formatter" {
+                Err(Problem::Engine)
+            } else {
+                ask(&engine)(request)
+            }
+        });
+        assert!(result.is_err(), "{risk}");
+        assert!(paper.written.is_empty(), "{risk}");
+        assert_eq!(paper.pieces, before.pieces);
+        assert_eq!(paper.fields, before.fields);
+        assert_eq!(paper.noted, before.noted);
+    }
 }
 
 const NOTES: Option<&str> = Some("chicago-notes-bibliography");

@@ -338,6 +338,8 @@ mod mac {
         name: Option<String>,
         expected_path: String,
         expected_title: String,
+        /// Armed only by the live range check for a return to a style.
+        restoring: bool,
         window: Option<String>,
         /// A reading made while the person still chooses.
         ahead: Option<Vec<String>>,
@@ -358,6 +360,7 @@ mod mac {
             Ok(Self {
                 name: None,
                 expected_path,
+                restoring: false,
                 expected_title: title.unwrap_or_default().into(),
                 window: None,
                 ahead: None,
@@ -1098,8 +1101,9 @@ on noteState(holder)
     end repeat
     return out
   end tell
-end noteState
+end noteState"#;
 
+    const BOOKMARK_ACCESS: &str = r#"
 on includeHidden(r, wanted)
   tell application "Microsoft Word"
     if wanted is not missing value then set show hidden bookmarks of r to wanted
@@ -1113,8 +1117,9 @@ end enclosingBookmark
 
 on bookmarkCount(r)
   tell application "Microsoft Word" to return count of bookmarks of r
-end bookmarkCount
+end bookmarkCount"#;
 
+    const PLAIN_RANGES: &str = r#"
 on plainRange(r)
   tell application "Microsoft Word"
     return my noBookmarks(r) and (my revisionCount(r)) is 0 and (count of comments of r) is 0
@@ -1140,6 +1145,65 @@ on plainField(d, f)
     return my plainRange(r) and (count of inline shapes of r) is 0
   end tell
 end plainField"#;
+
+    // Word exposes tracked changes, not an edit generation. Check the
+    // complete main story and the actual ranges, including hidden anchors.
+    const RESTORE_GUARDS: &str = r#"
+property styleTarget : {}
+
+on guardStory(argv, fieldTotal)
+  set my styleTarget to items 1 thru 3 of argv
+  set d to my editableDocument(argv)
+  tell application "Microsoft Word"
+    if (track revisions of d) is not false then error number -128
+    if (count of footnotes of d) is not 0 or (count of endnotes of d) is not 0 then error number -128
+    if (count of fields of d) is not fieldTotal then error number -128
+    if (my revisionCount(text object of d)) is not 0 then error number -128
+  end tell
+end guardStory
+
+on guardField(f)
+  set d to my editableDocument(my styleTarget)
+  tell application "Microsoft Word"
+    if (track revisions of d) is not false or (locked of f) is not false then error number -128
+    set r to create range d start ((start of content of field code of f) - 1) end ((end of content of result range of f) + 1)
+    if (my noBookmarks(r)) is not true or (my revisionCount(r)) is not 0 then error number -128
+    if (count of Word comments of r) is not 0 or (count of inline shapes of r) is not 0 then error number -128
+    if (count of fields of r) is not 1 or (count of hyperlink objects of r) is not 0 then error number -128
+    if (count of fields of result range of f) is not 0 or (count of fields of field code of f) is not 0 then error number -128
+  end tell
+end guardField"#;
+
+    impl crate::word::document::restore::StyleDocument for Word {
+        fn guard_style_ranges(&mut self, count: usize) -> Result<(), Problem> {
+            if self.expected_path.is_empty()
+                || self
+                    .window
+                    .as_deref()
+                    .and_then(|s| s.parse::<u64>().ok())
+                    .is_none_or(|id| id == 0)
+            {
+                return Err(Problem::Switched);
+            }
+            self.check_foreground()?;
+            let source = format!(
+                r#"{BOUND_DOCUMENT}{EDITABLE}{BOOKMARKS}{BOOKMARK_ACCESS}{REVISION_COUNT}{RESTORE_GUARDS}
+on run argv
+  my guardStory(argv, {count})
+  set d to my editableDocument(argv)
+  tell application "Microsoft Word"
+    repeat with i from 1 to {count}
+      my guardField(field i of d)
+    end repeat
+  end tell
+  return ""
+end run"#
+            );
+            self.on_document(time_for(count), &source, &[], ScriptKind::Read)?;
+            self.restoring = true;
+            Ok(())
+        }
+    }
 
     // Each place is a kind, a number and its fields: `b`, a field of the text
     // and nothing, or a note and the fields that would leave it.
@@ -1426,24 +1490,30 @@ on resetFont(r)
         Ok(source)
     }
 
-    fn edit_handler(index: usize, id: &str) -> Result<String, Problem> {
+    fn edit_handler(index: usize, id: &str, restoring: bool) -> Result<String, Problem> {
         let field = field_ref(id).ok_or(Problem::Word(None))?;
         let caret = caret_after(id, &field);
+        let guard = if restoring {
+            format!("my guardField({field})")
+        } else {
+            String::new()
+        };
         Ok(format!(
             r#"
 on checkField{index}(d, expect, oldText, codeOnly)
   tell application "Microsoft Word"
     try
-      set nowCode to content of field code of {field}
-      set nowText to my shownText(content of result range of {field})
+      {guard}
       -- Accepting part of an insertion can leave both strings unchanged.
       set revisionState to my rangeState({field})
       if revisionState is "deleted" or (codeOnly is not "1" and revisionState is not "") then error number -128
+      set nowCode to content of field code of {field}
+      set nowText to my shownText(content of result range of {field})
     on error number -1728
       error number -128
     end try
   end tell
-  considering case, diacriticals, hyphens and punctuation
+  considering case, diacriticals, hyphens, punctuation and white space
     if nowCode is not expect or nowText is not oldText then error number -128
   end considering
 end checkField{index}
@@ -1475,7 +1545,9 @@ on writeField{index}(d, args)
         set content of field code of {field} to code
       on error whyNot number whyNumber
         -- Only Ibis's own text goes back, never words typed meanwhile.
-        if (content of result range of {field}) is txt then set content of result range of {field} to oldText
+        considering case, diacriticals, hyphens, punctuation and white space
+          if (content of result range of {field}) is txt then set content of result range of {field} to oldText
+        end considering
         error whyNot number whyNumber
       end try
     end if
@@ -1877,11 +1949,15 @@ end writeField{index}"#
                 font_handler()?
             );
             let mut checks = String::new();
+            if self.restoring {
+                source.push_str(&format!("{BOOKMARKS}{BOOKMARK_ACCESS}{RESTORE_GUARDS}"));
+                writeln!(checks, "  my guardStory(argv, {})", edits.len()).map_err(|_| Problem::Engine)?;
+            }
             let mut calls = String::new();
             for (index, edit) in edits.iter().enumerate() {
                 let first = args.len() + 1;
                 args.extend(edit_arguments(edit));
-                source.push_str(&edit_handler(index, &edit.id)?);
+                source.push_str(&edit_handler(index, &edit.id, self.restoring)?);
                 // Argument offsets and the edit number are generated here; the
                 // document's text and field code travel only as arguments.
                 writeln!(
@@ -1934,8 +2010,14 @@ end run"#,
                 .map_err(|_| Problem::Engine)?;
             let path = input.path().to_str().ok_or(Problem::Engine)?;
             let time = time_for(edits.iter().map(|edit| 1 + edit.spans.len()).sum());
-            self.untracked(|_| osascript_within(time, &source, &[path], ScriptKind::Change))
-                .map(drop)
+            let write = || osascript_within(time, &source, &[path], ScriptKind::Change).map(drop);
+            if self.restoring {
+                // Never turn tracking off to make a return possible.
+                self.check_foreground()?;
+                write()
+            } else {
+                self.untracked(|_| write())
+            }
         }
 
         fn places(&mut self, notes: bool, ids: &[String]) -> Result<Vec<CitationPlace>, Problem> {
@@ -1946,7 +2028,7 @@ end run"#,
                 args.extend(ids.iter().flat_map(|ids| moves::asked(ids)));
                 let reply = self.on_document(
                     SCRIPT_TIMEOUT,
-                    &format!("{PLAIN}{BOUND_DOCUMENT}{BOOKMARKS}{EDITABLE}{REVISION_COUNT}{MOVE_HELPERS}{PLACES}"),
+                    &format!("{PLAIN}{BOUND_DOCUMENT}{BOOKMARKS}{EDITABLE}{REVISION_COUNT}{MOVE_HELPERS}{BOOKMARK_ACCESS}{PLAIN_RANGES}{PLACES}"),
                     &args,
                     ScriptKind::Read,
                 )?;
@@ -1971,7 +2053,7 @@ end run"#,
                         word.on_document(
                             time_for(citations.sum()),
                             &format!(
-                                "{PLAIN}{BOUND_DOCUMENT}{BOOKMARKS}{EDITABLE}{REVISION_COUNT}{MOVE_HELPERS}\
+                                "{PLAIN}{BOUND_DOCUMENT}{BOOKMARKS}{EDITABLE}{REVISION_COUNT}{MOVE_HELPERS}{BOOKMARK_ACCESS}{PLAIN_RANGES}\
                                  {CONVERT}{CHECK_COPIES}{INSERT_FIELD}"
                             ),
                             &args,
@@ -2105,9 +2187,25 @@ end run"#;
     }
 
     #[test]
+    fn restore_style_checks_the_live_range_in_the_batch_and_again_at_the_write() {
+        let edit = edit_handler(0, "b1", true).unwrap();
+        let (check, write) = edit.split_once("on writeField0").unwrap();
+        assert!(check.contains("my guardField(field 1 of d)"));
+        assert!(write.contains("my checkField0(d, expect, oldText, codeOnly)"));
+        // Compile the combined handlers. Do not send an event to Word.
+        let source = format!(
+            r#"{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{BOOKMARKS}{BOOKMARK_ACCESS}{REVISION_COUNT}{TRACKED_AS}{RESTORE_GUARDS}{edit}
+on run argv
+  return ""
+end run"#
+        );
+        osascript(&source, &[], ScriptKind::Read).unwrap();
+    }
+
+    #[test]
     fn a_revision_can_hold_a_field_after_the_batch_was_checked() {
         for (index, expected) in [(0, Problem::Changed), (1, Problem::Halfway)] {
-            let source = edit_handler(index, "b16").unwrap();
+            let source = edit_handler(index, "b16", false).unwrap();
             let name = format!("on writeField{index}");
             let (check, write) = source.split_once(&name).unwrap();
             assert!(check.contains("my rangeState(field 16 of d)"));
@@ -2132,7 +2230,7 @@ end run"#
     #[cfg(test)]
     #[test]
     fn a_field_reads_the_font_once_and_only_spans_need_the_range_start() {
-        let field = edit_handler(0, "b16").ok().unwrap();
+        let field = edit_handler(0, "b16", false).ok().unwrap();
         assert_eq!(field.matches("my resetFont(r)").count(), 1);
         assert!(!field.contains("font object of r"));
         assert_eq!(field.matches("start of content of r").count(), 1);

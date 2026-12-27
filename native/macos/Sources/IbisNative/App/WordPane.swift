@@ -194,10 +194,17 @@ final class WordPane {
     /// A picker command on the front Word document, as on Windows. A bibliography in a
     /// document with no style yet, and a restyle, use the picker's format. Answers with
     /// the command's own report, or its sentence when it fails.
-    func document(_ command: PickerActionId, format: String?, report: @escaping @MainActor (String) -> Void) {
+    func document(_ command: PickerActionId, format: String?, destination: AccessibilityWindow.WordDestination?,
+                  report: @escaping @MainActor (String) -> Void) {
+        guard !Self.writing else {
+            report(SettingsDeclaration.text("picker-word-not-done"))
+            return
+        }
         var arguments = ["word", command == .wordBibliography ? "bibliography" : "refresh"]
         if command != .wordRefresh, let format { arguments += ["--style", format] }
-        run(arguments) { outcome in
+        let restore = command == .wordRestyle && format != nil && destination?.savedPath != nil ? destination : nil
+        if let path = restore?.savedPath { arguments += ["--style-window", path] }
+        run(arguments, restore: restore) { outcome in
             if outcome.status != 0 {
                 report(Self.message(outcome.errors) ?? SettingsDeclaration.text("picker-word-not-done"))
                 return
@@ -209,8 +216,38 @@ final class WordPane {
         }
     }
 
+    /// The helper waits on this pipe only after verifying the conversion.
+    /// Closing it dismisses the offer without changing anything in Word.
+    private static func offerRestore(in destination: AccessibilityWindow.WordDestination, request: FileHandle, process: Process) {
+        let done = SettingsDeclaration.text("picker-word-done")
+        guard process.isRunning, destination.active != nil, !writing else {
+            try? request.close()
+            NoticeHUD.shared.show(done)
+            return
+        }
+        let expires = ContinuousClock.now + .seconds(7)
+        var pending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 7) {
+            guard pending else { return }
+            pending = false
+            try? request.close()
+        }
+        NoticeHUD.shared.show(done, actionTitle: SettingsDeclaration.text("picker-word-restore-style")) {
+            guard pending else { return }
+            pending = false
+            defer { try? request.close() }
+            guard process.isRunning, destination.active != nil, !writing, ContinuousClock.now < expires,
+                  (try? request.write(contentsOf: Data("R".utf8))) != nil else {
+                NoticeHUD.shared.show(SettingsDeclaration.text("picker-word-not-done"))
+                return
+            }
+            unfinished.withLock { $0 = process }
+        }
+    }
+
     /// Runs the bundled command off the main thread and answers on it.
-    private func run(_ arguments: [String], answer: @escaping @MainActor (Outcome) -> Void) {
+    private func run(_ arguments: [String], restore: AccessibilityWindow.WordDestination?,
+                     answer: @escaping @MainActor (Outcome) -> Void) {
         guard let binary else { return }
         DispatchQueue.global(qos: .userInitiated).async {
             let process = Process()
@@ -218,16 +255,39 @@ final class WordPane {
             let errors = Pipe()
             process.executableURL = binary
             process.arguments = arguments
-            process.standardInput = FileHandle.nullDevice
+            let request = restore.map { _ in Pipe() }
+            if let request {
+                process.standardInput = request
+                if fcntl(request.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) != 0 {
+                    try? request.fileHandleForWriting.close()
+                }
+            } else {
+                process.standardInput = FileHandle.nullDevice
+            }
             process.standardOutput = output
             process.standardError = errors
             var result = Outcome(status: -1, output: Data(), errors: Data())
             if (try? process.run()) != nil {
                 // It ends by itself: each script it runs in Word has a limit. Ended
                 // from here, it would leave half a change and Track Changes off.
-                let written = output.fileHandleForReading.readDataToEndOfFile()
+                let reader = output.fileHandleForReading
+                var written = Data()
+                var offered = false
+                if let restore, let request {
+                    let first = reader.readData(ofLength: 1)
+                    if first == Data([0x1e]) {
+                        offered = true
+                        Task { @MainActor in
+                            Self.offerRestore(in: restore, request: request.fileHandleForWriting, process: process)
+                        }
+                    } else {
+                        written.append(first)
+                    }
+                }
+                written.append(reader.readDataToEndOfFile())
                 let said = errors.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
+                if offered && process.terminationStatus == 0 && written.isEmpty { return }
                 result = Outcome(status: process.terminationStatus, output: written, errors: said)
             }
             let finished = result

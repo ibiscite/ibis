@@ -22,8 +22,8 @@ final class NoticeHUD {
 
     @discardableResult
     func show(_ text: String, kind: Kind = .info, animate: Bool = false, on display: NSScreen? = nil,
-              undo: (() -> Void)? = nil) -> NSWindow {
-        let notice = NoticeView(text: text, kind: kind, animate: animate, undo: undo.map { action in
+              actionTitle: String? = nil, undo: (() -> Void)? = nil) -> NSWindow {
+        let notice = NoticeView(text: text, kind: kind, animate: animate, actionTitle: actionTitle, undo: undo.map { action in
             { [weak self] in
                 self?.hide?.cancel()
                 self?.panel?.orderOut(nil)
@@ -105,6 +105,7 @@ private struct NoticeView: View {
     let text: String
     let kind: NoticeHUD.Kind
     let animate: Bool
+    let actionTitle: String?
     let undo: (() -> Void)?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -126,7 +127,7 @@ private struct NoticeView: View {
             if motion { symbol.symbolEffect(.bounce, value: arrived) }
             else { symbol }
             if let undo {
-                Button(PickerWords.text(.undo), action: undo)
+                Button(actionTitle ?? PickerWords.text(.undo), action: undo)
                     .buttonStyle(.bordered)
                     .controlSize(.small)
                     .allowsWindowActivationEvents()

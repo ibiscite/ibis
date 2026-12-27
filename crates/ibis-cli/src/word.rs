@@ -90,6 +90,18 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
                 .allow_negative_numbers(true)
                 .value_parser(clap::value_parser!(i32)),
         );
+    let refresh = Command::new("refresh")
+        .about("Update every citation and the bibliography in the front Word document")
+        .args(libraries.map(Arg::clone))
+        .arg(style("Change the document's style to this CSL style ID or Ibis format"));
+    #[cfg(target_os = "macos")]
+    let refresh = refresh.arg(
+        Arg::new("style-window")
+            .long("style-window")
+            .hide(true)
+            .requires("style")
+            .value_parser(clap::value_parser!(PathBuf)),
+    );
     Command::new("word")
         .about("Cite in desktop Word with the Ibis pane")
         .subcommand_required(true)
@@ -108,12 +120,7 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
                     "CSL style ID or Ibis format for a document that has none yet, default APA",
                 )),
         )
-        .subcommand(
-            Command::new("refresh")
-                .about("Update every citation and the bibliography in the front Word document")
-                .args(libraries.map(Arg::clone))
-                .arg(style("Change the document's style to this CSL style ID or Ibis format")),
-        )
+        .subcommand(refresh)
         .subcommand(
             Command::new("serve")
                 .about("Serve the Ibis pane on 127.0.0.1:37477; the Ibis app runs this for you")
@@ -320,8 +327,12 @@ fn edit(
     let with_app = name == "insert" && action.get_flag("with-app");
     let target = with_app.then(|| action.get_one::<PathBuf>("document")).flatten();
     #[cfg(target_os = "macos")]
+    let style_window = (name == "refresh")
+        .then(|| action.get_one::<PathBuf>("style-window"))
+        .flatten();
+    #[cfg(target_os = "macos")]
     let mut word = desktop::Word::front(
-        target.map(PathBuf::as_path),
+        target.or(style_window).map(PathBuf::as_path),
         with_app
             .then(|| action.get_one::<String>("window-title").map(String::as_str))
             .flatten(),
@@ -417,37 +428,65 @@ fn edit(
     } else {
         Err(document::Problem::NoDocument)
     };
-    let outcome =
-        match word.and_then(|mut word| document::run(&mut word, command, style.as_deref(), restyle, &mut fields)) {
-            // The app puts what happened, unread, in the picker's receipt.
-            result if with_app => {
-                let (insertion, code) = match result {
-                    Ok(Outcome::Written {
-                        warning: Some(warning),
-                        stale,
-                        ..
-                    }) => {
-                        // Both name something to settle, so both are said.
-                        let message = stale.into_iter().fold(warning, |said, more| format!("{said} {more}"));
-                        (WordInsertion::WrittenWithWarning { message }, ExitCode::Ok)
-                    }
-                    Ok(Outcome::Written {
-                        edited, held, stale, ..
-                    }) => {
-                        let edited = edited + held;
-                        (WordInsertion::Written { edited, stale }, ExitCode::Ok)
-                    }
-                    Err(problem) => (problem.insertion(), ExitCode::Findings),
-                };
-                serde_json::to_writer(&mut *output, &insertion)
-                    .map_err(std::io::Error::from)
-                    .and_then(|()| writeln!(output))
-                    .and_then(|()| output.flush())
-                    .map_err(|_| unavailable("Ibis could not write to the terminal."))?;
-                return Ok(code);
+    #[cfg(target_os = "macos")]
+    let mut dismissed = false;
+    let outcome = match word.and_then(|mut word| {
+        #[cfg(target_os = "macos")]
+        if style_window.is_some()
+            && !from_library
+            && !json
+            && let Some(style) = &style
+        {
+            let (outcome, offer) = document::restore::restyle(&mut word, style, &mut fields)?;
+            if let Some(offer) = offer {
+                // The picker's private pipe: one record separator offers a
+                // return. Only an explicit click sends R. EOF dismisses it.
+                if output.write_all(b"\x1e").and_then(|()| output.flush()).is_err() {
+                    return Ok(outcome);
+                }
+                let mut choice = [0];
+                if input.read_exact(&mut choice).is_ok() && choice == *b"R" {
+                    return offer.apply(&mut word, &mut fields);
+                }
+                dismissed = true;
             }
-            outcome => outcome.map_err(|problem| unavailable(&problem.sentence()))?,
-        };
+            return Ok(outcome);
+        }
+        document::run(&mut word, command, style.as_deref(), restyle, &mut fields)
+    }) {
+        // The app puts what happened, unread, in the picker's receipt.
+        result if with_app => {
+            let (insertion, code) = match result {
+                Ok(Outcome::Written {
+                    warning: Some(warning),
+                    stale,
+                    ..
+                }) => {
+                    // Both name something to settle, so both are said.
+                    let message = stale.into_iter().fold(warning, |said, more| format!("{said} {more}"));
+                    (WordInsertion::WrittenWithWarning { message }, ExitCode::Ok)
+                }
+                Ok(Outcome::Written {
+                    edited, held, stale, ..
+                }) => {
+                    let edited = edited + held;
+                    (WordInsertion::Written { edited, stale }, ExitCode::Ok)
+                }
+                Err(problem) => (problem.insertion(), ExitCode::Findings),
+            };
+            serde_json::to_writer(&mut *output, &insertion)
+                .map_err(std::io::Error::from)
+                .and_then(|()| writeln!(output))
+                .and_then(|()| output.flush())
+                .map_err(|_| unavailable("Ibis could not write to the terminal."))?;
+            return Ok(code);
+        }
+        outcome => outcome.map_err(|problem| unavailable(&problem.sentence()))?,
+    };
+    #[cfg(target_os = "macos")]
+    if dismissed {
+        return Ok(ExitCode::Ok);
+    }
     let written = if json {
         serde_json::to_string(&outcome)
             .map_err(|_| EngineError::new(ErrorCode::Internal))
