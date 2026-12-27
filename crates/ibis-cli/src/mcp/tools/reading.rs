@@ -24,7 +24,7 @@ pub(super) const TOOLS: &[Tool] = &[
         ..action::<methods::Read>("Read attachment text", Some(read))
     },
     Tool {
-        description: "Find a phrase in an attachment using its id from outline. Returns up to 10 passages in reading order, the parent citekey, zero-based PDF page indices, verified printed page labels, and exact words for quote.",
+        description: "Find a phrase by id from attachments. Up to 10 passages match the words, which alone do not prove a claim. Pass quote and pdf_page (one-based) to quote. pdf_page_index is zero-based. Cite only a verified cite_page.",
         input: find_in_input,
         output: find_in_output,
         ..action::<methods::FindIn>("Find words in an attachment", Some(find_in))
@@ -36,7 +36,7 @@ pub(super) const TOOLS: &[Tool] = &[
         ..action::<methods::IndexPdfs>("Queue PDF indexing", Some(index_pdfs))
     },
     Tool {
-        description: "Find exact words on a PDF page and return paste-ready text when the printed page is known. When cite_page is null, ask the user for the printed page and pass it as page. Never use pdf_page as the printed page.",
+        description: "Verify words on a PDF page. Check the context with read using the returned attachment and pdf_page as both first_page and last_page. When cite_page is null, ask the user for the printed page and pass it as page. Never cite pdf_page.",
         input: quote_input,
         output: quote_output,
         ..action::<methods::Quote>("Quote a PDF with a citation", Some(quote))
@@ -245,7 +245,17 @@ fn find_in_output() -> Value {
         "properties": {
             "attachment": {"type": "string"},
             "citekey": {"type": ["string", "null"]},
-            "passages": {"type": "array", "items": {"type": "object", "required": ["pdf_page", "pdf_page_index", "cite_page", "text", "quote"]}},
+            "passages": {"type": "array", "items": {
+                "type": "object",
+                "properties": {
+                    "pdf_page": {"type": ["integer", "null"], "minimum": 1, "description": "Physical page for quote, counted from 1."},
+                    "pdf_page_index": {"type": ["integer", "null"], "minimum": 0, "description": "Physical page index, counted from 0."},
+                    "cite_page": {"type": ["string", "null"], "description": "Verified printed label, null when unknown."},
+                    "text": {"type": "string"},
+                    "quote": {"type": "string"}
+                },
+                "required": ["pdf_page", "pdf_page_index", "cite_page", "text", "quote"]
+            }},
             "complete": {"type": "boolean", "description": "Whether all matches from the pages searched are shown."},
             "notice": {"type": "string", "description": "Pages Ibis could not search. Mention them even when other pages matched."},
             "pages_known": {"type": "boolean"},
@@ -261,6 +271,7 @@ fn quote_output() -> Value {
     json!({
         "type": "object",
         "properties": {
+            "attachment": {"type": "string", "description": "The attachment id for read or page_image."},
             "citekey": {"type": ["string", "null"]},
             "quote": {"type": "string"},
             "pdf_page": {"type": "integer", "minimum": 1},
@@ -271,7 +282,7 @@ fn quote_output() -> Value {
             "library_notes": {"type": "array", "items": {"type": "string"}},
             "source_health": health_output(false)
         },
-        "required": ["citekey", "quote", "pdf_page", "cite_page", "text", "notice", "provenance", "source_health"]
+        "required": ["attachment", "citekey", "quote", "pdf_page", "cite_page", "text", "notice", "provenance", "source_health"]
     })
 }
 

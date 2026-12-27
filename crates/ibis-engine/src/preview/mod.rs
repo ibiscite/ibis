@@ -167,6 +167,12 @@ impl From<EngineError> for PreviewError {
 
 pub enum PreviewWork {
     Open(PreviewTarget),
+    /// Recheck a single-page quotation against the Reader's own snapshot.
+    OpenQuote {
+        attachment: String,
+        pdf_page: u32,
+        quote: String,
+    },
     OpenConfigured {
         target: PreviewTarget,
         printed: Option<String>,
@@ -273,12 +279,26 @@ impl PreviewPool {
     }
 }
 
+#[derive(Default)]
+struct OpenAt<'a> {
+    printed: Option<&'a str>,
+    quote: Option<&'a str>,
+    passage: Option<&'a Passage>,
+    /// Only a quote requires a match on this specific physical page.
+    pdf_page: Option<u32>,
+}
+
 impl Shared {
     fn open(
         &self,
         engine: &Engine,
         target: PreviewTarget,
-        (printed, quote, passage): (Option<&str>, Option<&str>, Option<&Passage>),
+        OpenAt {
+            printed,
+            quote,
+            passage,
+            pdf_page,
+        }: OpenAt<'_>,
         tried: &Mutex<Tried>,
         cancel: &Cancellation,
         deadline: Instant,
@@ -322,16 +342,24 @@ impl Shared {
             _ => None,
         });
         cancel.check()?;
-        let at = printed.zip(shown.as_ref()).and_then(|(printed, shown)| {
-            let mut pages = pages_shown(shown, printed);
-            pages.next().filter(|_| pages.next().is_none())
+        let at = pdf_page.or_else(|| {
+            printed.zip(shown.as_ref()).and_then(|(printed, shown)| {
+                let mut pages = pages_shown(shown, printed);
+                pages.next().filter(|_| pages.next().is_none())
+            })
         });
+        if pdf_page.is_some_and(|page| !(1..=pages).contains(&page)) {
+            return Err(PreviewError::Stale);
+        }
         let hit = quote.zip(at).and_then(|(quote, n)| {
             let Reply::Text(text) = renderer.call(Request::Text(n), &stopped).ok()?.reply else {
                 return None;
             };
             shell::quote_hit(n, &text, quote)
         });
+        if pdf_page.is_some() && hit.as_ref().map(|hit| hit.snippet.as_str()) != quote {
+            return Err(PreviewError::Stale);
+        }
         let found = passage.map(|passage| {
             // The page already cited is the one, if it has the words.
             let on = at.and_then(|n| match renderer.call(Request::Text(n), &stopped).ok()?.reply {
@@ -474,6 +502,7 @@ impl Document {
             | PreviewWork::Highlights(_)
             | PreviewWork::Labels(_)
             | PreviewWork::Open(_)
+            | PreviewWork::OpenQuote { .. }
             | PreviewWork::OpenConfigured { .. }
             | PreviewWork::Print(None) => {
                 return Err(PreviewError::Stale);
