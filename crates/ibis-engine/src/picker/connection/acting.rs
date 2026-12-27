@@ -367,7 +367,7 @@ impl<'a> Connection<'a> {
         Ok(crate::picker::format_scope::menu(
             self.language,
             &request,
-            self.format_choices(&saved.portable.pinned_styles),
+            self.format_choices(saved),
             scope,
             self.session.format().as_deref(),
             saved,
@@ -403,7 +403,7 @@ impl<'a> Connection<'a> {
         }
     }
 
-    fn format_choices(&self, pinned: &[String]) -> crate::picker::format_scope::PickerFormatChoices {
+    fn format_choices(&self, saved: &settings::Settings) -> crate::picker::format_scope::PickerFormatChoices {
         let history = self.history();
         let formats = history
             .formats
@@ -414,7 +414,7 @@ impl<'a> Connection<'a> {
             self.target.as_ref(),
             self.site.as_ref(),
             &formats,
-            pinned,
+            saved,
         )
     }
 }

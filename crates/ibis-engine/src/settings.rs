@@ -538,6 +538,9 @@ pub struct Device {
     /// Normalized system/app identifiers mapped to writing names.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub writing_apps: BTreeMap<String, String>,
+    /// Choosing Anywhere in Welcome makes unlisted desktop apps use the document style.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub documents_for_unlisted_apps: bool,
     /// The format chosen for each app, the most recently chosen last, at most
     /// [`MAX_APP_OUTPUTS`]. It stays on this computer.
     #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "site_names_only")]
