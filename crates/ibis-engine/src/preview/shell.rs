@@ -84,7 +84,7 @@ struct View {
     confirmed: BTreeMap<u32, String>,
     offset: Option<i32>,
     place: Option<PreviewPlace>,
-    unplaced: Option<Unplaced>,
+    unplaced: Option<u32>,
     // A matched excerpt is only a navigation aid, even if the Reader
     // finds the exact words of that excerpt on a single page.
     similar: bool,
@@ -109,14 +109,6 @@ struct View {
     labels: Option<Vec<Option<String>>>,
     /// The number every page shows, once a printed page was asked for.
     shown: Option<Vec<Option<String>>>,
-}
-
-/// The page shown although a search's words were not found in the PDF.
-struct Unplaced {
-    page: u32,
-    /// Peek has no page field, so it never cites this page. A window asks once
-    /// and then takes the number that its field shows.
-    peek: bool,
 }
 
 /// What a citation changes once it is made.
@@ -278,6 +270,7 @@ fn words() -> Vec<PreviewCatalogueWord> {
         "preview-previous-page",
         "preview-next-page",
         "preview-find-incomplete",
+        "preview-find-count",
         "preview-match-count",
         "preview-no-matches",
         "preview-no-text",
@@ -290,6 +283,7 @@ fn words() -> Vec<PreviewCatalogueWord> {
         "preview-zoom-reset",
         "preview-go-to-page",
         "preview-cite",
+        "preview-unlinked",
         "preview-cite-page",
         "preview-cite-through-page",
         "preview-cite-selection",
@@ -336,6 +330,8 @@ fn words() -> Vec<PreviewCatalogueWord> {
         "preview-zoom",
         "preview-pdf-page",
         "reader-region",
+        "reader-selection",
+        "reader-page-of",
     ];
     let args = [
         ("page", "{page}"),
@@ -471,6 +467,7 @@ impl Shell {
                 if find.query.trim().is_empty() || from >= count {
                     return Ok(Reply::Hits {
                         value: PreviewHits {
+                            incomplete: None,
                             hits: vec![],
                             searched_pages: from.min(count),
                             notice: None,
@@ -541,6 +538,11 @@ impl Shell {
             }
             ShellMethod::PreviewAct => {
                 let mut act: Act = decode(params)?;
+                if (act.preview == Some(true) || act.revision.is_some())
+                    && (!matches!(act.action, Action::Cite | Action::CitePage) || info.source.reference.is_none())
+                {
+                    return Err(ErrorCode::BadInput.into());
+                }
                 if matches!(act.action, Action::Resume) {
                     act = info
                         .source
@@ -1032,7 +1034,7 @@ impl Shell {
                         quote: info
                             .hit
                             .as_ref()
-                            .filter(|_| info.sought.is_none())
+                            .filter(|hit| info.sought.is_none() && hit.rects.is_empty())
                             .map(|hit| hit.snippet.clone()),
                         hit: info.hit.clone(),
                     };
@@ -1052,10 +1054,7 @@ impl Shell {
                 // A window opened from Peek already says so beside its page field.
                 view.unplaced = sought
                     .filter(|sought| sought.pages == 0 && !expanded)
-                    .map(|_| Unplaced {
-                        page: anchor.place.page,
-                        peek: peek.is_some(),
-                    });
+                    .map(|_| anchor.place.page);
                 if let Ok(first) = &info.first {
                     view.keep(first.clone());
                 }
@@ -1182,7 +1181,9 @@ impl Shell {
                 Ok(effect(Effect::Print { path, lease: id }))
             }
             (ReplyTo::Cite(..), PreviewResult::Cited(reply, made)) => {
-                view.cited(made, cx);
+                if !matches!(*reply, Reply::Citation { .. }) {
+                    view.cited(made, cx);
+                }
                 Ok(view.relabel(*reply))
             }
             (ReplyTo::Cite(..), PreviewResult::NoLink) => Err(view.unlink()),
@@ -1442,6 +1443,7 @@ impl View {
         pages: Vec<(PageInfo, Option<PageText>)>,
     ) -> PreviewHits {
         let mut hits = Vec::new();
+        let mut incomplete = None;
         let mut coverage = self
             .find
             .take()
@@ -1454,6 +1456,7 @@ impl View {
         for n in from + 1..=end {
             let Some((info, text)) = pages.next_if(|(info, _)| info.page == n) else {
                 coverage.searchable(None, n, count, None);
+                incomplete = Some(word("preview-find-incomplete", &[]));
                 continue;
             };
             if coverage.searchable(
@@ -1463,7 +1466,21 @@ impl View {
                 info.label.as_deref(),
             ) && let Some(text) = text.as_ref()
             {
+                let first = hits.len();
                 find_page(&query, info.page, text, &mut hits);
+                if hits.len() > first {
+                    let page = self.page(&info, count);
+                    for hit in &mut hits[first..] {
+                        hit.snippet = format!("{} · {}", page.short, hit.snippet);
+                    }
+                }
+            } else {
+                let key = if count == 1 && text.is_some() {
+                    "preview-no-text"
+                } else {
+                    "preview-find-incomplete"
+                };
+                incomplete = Some(word(key, &[]));
             }
             self.keep(info);
         }
@@ -1477,6 +1494,7 @@ impl View {
             None
         };
         PreviewHits {
+            incomplete,
             hits,
             notice,
             searched_pages: end,
@@ -1540,14 +1558,7 @@ impl View {
             Some(_) => word("preview-page-confirmed-label", &[]),
         };
         PreviewPageReply {
-            cite_label: word(
-                if self.adds_to_picker {
-                    "key-add-to-citation"
-                } else {
-                    "picker-native-copy-citation"
-                },
-                &[],
-            ),
+            cite_label: cite_label(self.adds_to_picker),
             page: info.page,
             width: info.width,
             height: info.height,
@@ -1557,7 +1568,8 @@ impl View {
             through: self
                 .cited_from
                 .filter(|start| *start != info.page)
-                .and_then(|start| self.range(start, info.page)),
+                .and_then(|start| self.range(start, info.page))
+                .map(|label| word("preview-cite-range", &[("label", &label)])),
             indicator,
             description,
         }
@@ -1792,11 +1804,7 @@ impl View {
         {
             return ready(refused("preview-similar-passage"));
         }
-        if typed.is_none()
-            && selection.is_none()
-            && self.unplaced.as_ref().is_some_and(|unplaced| unplaced.page == page)
-        {
-            self.unplaced.take_if(|unplaced| !unplaced.peek);
+        if typed.is_none() && selection.is_none() && self.unplaced == Some(page) {
             return ready(refused("preview-passage-unplaced"));
         }
         let learned = typed
@@ -1829,10 +1837,7 @@ impl View {
             .filter(|pages| {
                 pages.term == LocatorTerm::Page && (selection.is_some() || self.unplaced.is_some() || quotes)
             })
-            .filter(|pages| {
-                self.unplaced.as_ref().is_some_and(|p| p.page == page)
-                    || self.range(first, last).as_ref() != Some(&pages.value)
-            })
+            .filter(|pages| self.unplaced == Some(page) || self.range(first, last).as_ref() != Some(&pages.value))
             .map(|_| word("preview-unverified", &[]));
         let made = Made {
             start: (!quotes).then_some(start),
@@ -1842,6 +1847,12 @@ impl View {
             && !quotes
             && let Some(picker) = &mut cx.picker
         {
+            if act.preview == Some(true) || act.revision.is_some() {
+                let (request, text) = picker.preview_citation(cx.engine, &item, locator.clone())?;
+                if let Some(reply) = proposal(&act, &request, &text, true)? {
+                    return ready(reply);
+                }
+            }
             picker.stage_preview(cx.engine, &item, locator)?;
             self.cited(made, cx);
             return ready(effect(Effect::Added { notice }));
@@ -1866,13 +1877,42 @@ impl View {
             return Ok(link::Turn::Work(self.task(
                 info,
                 cx.settings,
-                link::Operation::Cite(Box::new(request), quote, binding, made, notice),
+                link::Operation::Cite(Box::new(request), quote, binding, made, notice, Box::new(act)),
             )));
         }
-        let reply = copy_citation(engine, &request, quote, notice, &Cancellation::default())?;
-        self.cited(made, cx);
+        let reply = copy_citation(engine, &request, quote, notice, &act, &Cancellation::default())?;
+        if !matches!(reply, Reply::Citation { .. }) {
+            self.cited(made, cx);
+        }
         Ok(link::Turn::Ready(reply))
     }
+}
+
+fn cite_label(adds: bool) -> String {
+    word(
+        if adds {
+            "key-add-to-citation"
+        } else {
+            "picker-native-copy-citation"
+        },
+        &[],
+    )
+}
+
+fn proposal(act: &Act, request: &CitationRequest, text: &str, adds: bool) -> Result<Option<Reply>, EngineError> {
+    if act.preview != Some(true) && act.revision.is_none() {
+        return Ok(None);
+    }
+    let bytes = serde_json::to_vec(&(act.doc, act.action, act.page, act.selection, adds, request, text))
+        .map_err(|_| ErrorCode::Internal)?;
+    let revision = Fingerprint::of_bytes(&bytes).as_str().to_owned();
+    Ok(
+        (act.preview == Some(true) || act.revision.as_ref() != Some(&revision)).then(|| Reply::Citation {
+            label: cite_label(adds),
+            revision,
+            text: text.to_owned(),
+        }),
+    )
 }
 
 fn copy_citation(
@@ -1880,6 +1920,7 @@ fn copy_citation(
     request: &CitationRequest,
     quote: Option<String>,
     notice: Option<String>,
+    act: &Act,
     cancel: &Cancellation,
 ) -> Result<Reply, EngineError> {
     use ibis_core::contract::{CitationError, ItemOutcome, LossField};
@@ -1890,6 +1931,9 @@ fn copy_citation(
     cite.copy_content(1).ok_or(ErrorCode::BadInput)?;
     if cite.losses.iter().any(|loss| loss.field == LossField::Locator) {
         return Err(EngineError::citation(CitationError::UnsupportedOutput));
+    }
+    if let Some(reply) = proposal(act, request, &cite.text, false)? {
+        return Ok(reply);
     }
     if let Some(quote) = quote {
         let text = format!("{quote} {}", cite.text);
@@ -2897,6 +2941,38 @@ mod tests {
         assert_eq!(view.serve(3, 3, &cx).unwrap().cite_label, "Add to Citation");
         cx.picker = None;
         assert_eq!(view.serve(3, 3, &cx).unwrap().cite_label, "Copy Citation");
+        let mut ask = Act::new(1, Action::Cite);
+        ask.page = Some(3);
+        ask.selection = Some(4);
+        ask.preview = Some(true);
+        let Reply::Citation {
+            revision, text: shown, ..
+        } = view.act(ask.clone(), &mut cx).unwrap()
+        else {
+            panic!("expected a proposed citation");
+        };
+        assert!(shown.contains("xiv"));
+        assert_eq!(view.cited_from, None);
+        ask.preview = None;
+        ask.revision = Some(revision);
+        ask.pages = Some(PreviewPageField {
+            text: String::new(),
+            filled: Some("xiv".into()),
+        });
+        let Reply::Citation { text, .. } = view.act(ask.clone(), &mut cx).unwrap() else {
+            panic!("a stale proposal must not copy");
+        };
+        assert!(!text.contains("xiv"));
+        assert_eq!(view.cited_from, None);
+        ask.pages = None;
+        let Reply::Effect {
+            value: Effect::Copy { text, .. },
+            ..
+        } = view.act(ask, &mut cx).unwrap()
+        else {
+            panic!("expected the reviewed citation");
+        };
+        assert_eq!(text, shown);
         // On page 2 the field cites that page, but Cite Selection still cites the passage on page 3.
         let act = |name| decode(serde_json::json!({"doc":1,"action":name,"page":2,"selection":4})).unwrap();
         assert!(matches!(
@@ -2908,14 +2984,27 @@ mod tests {
         ));
         view.confirmed.insert(2, "xiii".into());
         for (action, expected) in [("cite-page", "xiii"), ("cite", "xiv")] {
+            let mut request = act(action);
+            request.preview = Some(true);
+            let Reply::Citation {
+                revision,
+                text: proposed,
+                ..
+            } = view.act(request.clone(), &mut cx).unwrap()
+            else {
+                panic!("expected a proposed citation");
+            };
+            assert!(proposed.contains(expected), "{proposed}");
+            request.preview = None;
+            request.revision = Some(revision);
             let Reply::Effect {
                 value: Effect::Copy { text, .. },
                 ..
-            } = view.act(act(action), &mut cx).unwrap()
+            } = view.act(request, &mut cx).unwrap()
             else {
                 panic!()
             };
-            assert!(text.contains(expected), "{text}");
+            assert_eq!(text, proposed);
         }
 
         // The previous selection and the refused drag must both be unusable.
@@ -2953,8 +3042,7 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn a_page_shown_without_the_found_words_is_cited_only_once_the_person_names_it() {
+    fn reader_with_printed_pages() -> (tempfile::TempDir, View, impl Fn(&mut View, Value) -> Reply) {
         let root = crate::test_support::scratch().unwrap();
         let bib = root.path().join("voyage.bib");
         std::fs::write(root.path().join("sea.pdf"), b"%PDF-1.7\ninvented").unwrap();
@@ -2964,7 +3052,6 @@ mod tests {
         )
         .unwrap();
         let settings = root.path().join("settings.json");
-        let unplaced = |peek| Some(Unplaced { page: 1, peek });
         let cancel = Cancellation::default();
         let engine = Engine::new().unwrap().without_file_watches();
         engine.open_file_id(&bib, &cancel).unwrap();
@@ -2973,7 +3060,7 @@ mod tests {
             attachment: None,
         };
         let (source, revision, _) = engine.preview_snapshot(target, &cancel).unwrap();
-        let mut view = View {
+        let view = View {
             info: Some(Arc::new(PreviewDocument {
                 source,
                 revision,
@@ -2985,10 +3072,10 @@ mod tests {
                 shown: None,
             })),
             labels: Some(vec![Some("41".into()), Some("42".into()), Some("43".into())]),
-            unplaced: unplaced(true),
+            unplaced: Some(1),
             ..View::default()
         };
-        let act = |view: &mut View, act: Value| {
+        let run = move |view: &mut View, act: Value| {
             let act = decode(act).unwrap();
             let mut cx = Context {
                 engine: &engine,
@@ -3002,17 +3089,70 @@ mod tests {
                 output_locale: None,
                 loaded: true,
             };
-            match view.act(act, &mut cx).unwrap() {
-                Reply::Effect {
-                    value: Effect::Copy { text, .. },
-                    ..
-                } => Ok(text),
-                Reply::Effect {
-                    value: Effect::Page { problem },
-                    ..
-                } => Err(problem),
-                _ => panic!(),
+            view.act(act, &mut cx).unwrap()
+        };
+        (root, view, run)
+    }
+
+    #[test]
+    fn a_page_number_alone_cannot_bridge_a_gap_in_a_selection() {
+        let (_root, mut view, _) = reader_with_printed_pages();
+        let select = Select {
+            doc: 1,
+            mode: Mode::Text,
+            from: Point { page: 1, x: 0, y: 0 },
+            to: Point { page: 3, x: 4000, y: 0 },
+        };
+        let page = |page| PageInfo {
+            page,
+            width: 5000,
+            height: 5000,
+            rotation: 0,
+            label: None,
+        };
+        for middle in [None, Some(None), Some(Some(printed(""))), Some(Some(printed("42")))] {
+            let mut pages = vec![(page(1), Some(printed("North")))];
+            if let Some(words) = middle {
+                pages.push((
+                    PageInfo {
+                        label: Some("42".into()),
+                        ..page(2)
+                    },
+                    words,
+                ));
             }
+            pages.push((page(3), Some(printed("wind"))));
+            assert!(matches!(view.selected(7, &select, pages), Reply::Failure { .. }));
+            assert!(view.selection.is_none());
+        }
+    }
+
+    #[test]
+    fn peek_without_a_printed_number_needs_the_same_correction_at_preview_and_copy() {
+        let (_root, mut view, run) = reader_with_printed_pages();
+        view.labels = Some(vec![None; 3]);
+        for preview in [true, false] {
+            let ask = json!({"doc":1,"action":"cite","page":2,"preview":preview});
+            assert!(
+                matches!(run(&mut view, ask), Reply::Effect { value: Effect::Page { problem }, .. }
+                if problem == word("reader-printed-tip", &[]))
+            );
+        }
+    }
+
+    #[test]
+    fn a_page_shown_without_the_found_words_is_cited_only_once_the_person_names_it() {
+        let (_root, mut view, run) = reader_with_printed_pages();
+        let act = |view: &mut View, act: Value| match run(view, act) {
+            Reply::Effect {
+                value: Effect::Copy { text, .. },
+                ..
+            } => Ok(text),
+            Reply::Effect {
+                value: Effect::Page { problem },
+                ..
+            } => Err(problem),
+            _ => panic!(),
         };
         view.similar = true;
         let choose = Err(word("preview-similar-passage", &[]));
@@ -3039,7 +3179,7 @@ mod tests {
         assert!(view.missing_selection(Action::Cite));
         view.selection = None;
         view.similar = false;
-        view.unplaced = unplaced(true);
+        view.unplaced = Some(1);
         let asked = Err(word("preview-passage-unplaced", &[]));
         for action in ["cite", "cite-through"] {
             assert_eq!(act(&mut view, json!({"doc":1,"action":action,"page":1})), asked);
@@ -3050,14 +3190,22 @@ mod tests {
                 .unwrap()
                 .contains("42")
         );
-        view.unplaced = unplaced(true);
+        view.unplaced = Some(1);
         let named = json!({"doc":1,"action":"cite","page":1,"pages":{"text":"40"}});
         assert!(act(&mut view, named).unwrap().contains("40"));
-        // A window asks once. Its field shows the number that the next press cites.
-        view.unplaced = unplaced(false);
-        let shown = json!({"doc":1,"action":"cite","page":1,"pages":{"text":"41","filled":"41"}});
+        // Refreshing the proposal cannot confirm a page. Retyping the same number can.
+        view.unplaced = Some(1);
+        let mut shown = json!({"doc":1,"action":"cite","page":1,"pages":{"text":"41","filled":"41"}});
         assert_eq!(act(&mut view, shown.clone()), asked);
-        assert!(act(&mut view, shown).is_ok());
+        shown["preview"] = json!(true);
+        assert_eq!(act(&mut view, shown), asked);
+        let mut confirmed = json!({"doc":1,"action":"cite","page":1,"preview":true,"pages":{"text":"41","filled":""}});
+        let Reply::Citation { text, revision, .. } = run(&mut view, confirmed.clone()) else {
+            panic!()
+        };
+        confirmed["preview"] = json!(false);
+        confirmed["revision"] = json!(revision);
+        assert_eq!(act(&mut view, confirmed).unwrap(), text);
         assert!(
             act(&mut view, json!({"doc":1,"action":"cite","page":1}))
                 .unwrap()

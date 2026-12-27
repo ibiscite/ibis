@@ -337,15 +337,15 @@ struct PreviewClient: Sendable {
 
     func clearSelection(in doc: PreviewDocumentHandle) async throws {
         let params = PreviewWireActRequest(action: .clearSelection, doc: doc.id, page: nil, pages: nil,
-                                           printPages: nil, selection: nil)
+                                           preview: nil, printPages: nil, revision: nil, selection: nil)
         guard case .empty = try await requestPreviewAct(params, document: doc)
         else { throw PreviewClientError.invalidReply }
     }
 
     func act(_ action: PreviewAction, page: Int, field: PreviewWirePageField? = nil, selection: UInt64?,
-             in doc: PreviewDocumentHandle) async throws -> PreviewWireReply {
+             preview: Bool = false, revision: String? = nil, in doc: PreviewDocumentHandle) async throws -> PreviewWireReply {
         let params = PreviewWireActRequest(action: action, doc: doc.id, page: UInt64(page), pages: field,
-                                           printPages: nil, selection: selection)
+                                           preview: preview, printPages: nil, revision: revision, selection: selection)
         return try await requestPreviewAct(params, document: doc)
     }
 

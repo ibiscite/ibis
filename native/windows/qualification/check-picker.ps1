@@ -85,6 +85,17 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                        else { Find-PopupItem $ReviewQuery.name }
             if (-not $element) { return @{} }
             if (-not $element.Current.IsEnabled) { return @{ disabled = $true } }
+            if ($ReviewQuery.dismiss -and $ReviewQuery.id -ceq 'LibraryStatus') {
+                $message = $element.Current.Name -creplace '[\u2066-\u2069]', ''
+                if (-not ($ReviewQuery.dismiss | Where-Object { $message.StartsWith($_, [StringComparison]::Ordinal) })) {
+                    return @{}
+                }
+                $close = $element.FindFirst($descendants, [System.Windows.Automation.PropertyCondition]::new(
+                    $a::AutomationIdProperty, 'CloseButton'))
+                if (-not $close -or $close.Current.IsOffscreen -or -not $close.Current.IsEnabled) { return @{} }
+                $close.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                return @{ dismissed = $true }
+            }
             if ($ReviewQuery.focus) {
                 try { $element.SetFocus() } catch { return @{} }
             }

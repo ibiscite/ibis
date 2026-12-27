@@ -264,7 +264,7 @@ pub(crate) struct Picker {
     /// The state revision Peek last asked the engine about.
     peek_revision: Cell<Option<u64>>,
     /// The part of the Peek card the engine fills: the citation and its entry.
-    peek_section: RefCell<Option<gtk::Box>>,
+    peek_section: RefCell<Option<(gtk::Box, gtk::Box)>>,
     revision: Cell<u64>,
     /// The saved text size, which the size keys step from.
     text_size: Cell<TextSize>,

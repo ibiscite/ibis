@@ -205,7 +205,7 @@ pub(super) fn details<'a>(
             rows.push(RecordProperty { label, value, link })
         }
     };
-    push(words.get("peek-type"), type_label(words, field(record, "type")), None);
+
     for &(id, label, _, _) in FIELDS {
         let text = if id == "title" {
             record.summary().title.unwrap_or_default()
@@ -228,6 +228,7 @@ pub(super) fn details<'a>(
                     }
                 }
             }
+            push(words.get("peek-type"), type_label(words, field(record, "type")), None);
         }
     }
     push(

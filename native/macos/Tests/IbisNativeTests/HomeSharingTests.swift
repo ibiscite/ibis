@@ -26,6 +26,37 @@ final class HomeSharingTests: XCTestCase {
     }
 
     @MainActor
+    func testSwitchingLibrariesRetiresAWholeListDrag() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let home = try await store(in: fixture)
+        try await eventually { !home.busy && !home.libraryLoading && !home.libraryRows.isEmpty }
+        home.sharing = nil
+        home.shareShown()
+        try await eventually { !home.busy }
+        let sheet = try XCTUnwrap(home.sharing)
+        XCTAssertEqual(sheet.source, .shown(query: try XCTUnwrap(home.library?.query)))
+        let file = try XCTUnwrap(sheet.ready?.files.first, sheet.problem ?? "")
+        let drag = home.shareFileDrag(file, sheet: sheet.id)
+        XCTAssertTrue(drag.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier))
+
+        let other = fixture.root.appendingPathComponent("Other.bib")
+        try Data("@book{other,title={Invented tide}}".utf8).write(to: other)
+        let next = HomeStore(engine: fixture.client(), libraryFile: other, openPicker: {},
+                             useLibrary: { _ in }, dropPDF: { _ in })
+        next.replace(home)
+        XCTAssertNil(home.sharing)
+        XCTAssertNil(next.sharing)
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            drag.loadDataRepresentation(forTypeIdentifier: UTType.fileURL.identifier) { data, error in
+                XCTAssertNil(data)
+                XCTAssertNotNil(error)
+                continuation.resume()
+            }
+        }
+    }
+
+    @MainActor
     func testTheSheetOpensOnABibliographyAndHandsOverWhatItShows() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()

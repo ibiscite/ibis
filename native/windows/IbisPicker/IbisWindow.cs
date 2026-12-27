@@ -28,8 +28,7 @@ public sealed partial class IbisWindow : Window
     private FindingRow? previewRow;
     private abstract record ChangeUndo;
     private sealed record ManuscriptUndo(HomeWorkUndoRename Request) : ChangeUndo;
-    private sealed record BibliographyUndo(HomeChange Request, string? Recheck) : ChangeUndo;
-    private sealed record MergeUndo(HomeLibraryUndo Undo) : ChangeUndo;
+    private sealed record BibliographyUndo(HomeChange Request, string Recheck) : ChangeUndo;
     private ChangeUndo? receipt;
     private bool busy;
     private bool canCancel;
@@ -65,6 +64,8 @@ public sealed partial class IbisWindow : Window
         Shortcut(VirtualKey.F, () => ReferenceEquals(Navigation.SelectedItem, LibraryItem)
             && LibrarySearch.Focus(FocusState.Keyboard));
         Navigation.SelectionChanged += NavigationSelectionChanged;
+        Notices.PointerEntered += (_, _) => readingNotice = true;
+        Notices.PointerExited += (_, _) => readingNotice = false;
         LibraryCommands.Closed += (_, _) =>
         {
             DrawSelection();
@@ -117,7 +118,12 @@ public sealed partial class IbisWindow : Window
     private static SettingsCatalogueOption[] StyleChoices(HomeModel loaded) =>
         loaded.Styles.Prepend(new("", loaded.Words.DefaultStyle)).ToArray();
 
-    private async void RetryClicked(object sender, RoutedEventArgs args) => await LoadAsync();
+    private async void RetryClicked(object sender, RoutedEventArgs args)
+    {
+        Problem.IsOpen = false;
+        if (model is null) await LoadAsync();
+        else await RunAsync(ReadLibraryAsync);
+    }
 
     private async void ChooseDocumentClicked(object sender, RoutedEventArgs args) => await ChooseDocumentAsync();
 
@@ -132,7 +138,7 @@ public sealed partial class IbisWindow : Window
     private async void NavigationSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
     {
         ClearPreview();
-        SaveReceipt.IsOpen = false;
+        ClearNotices();
         RefreshControls();
         if (model is null || busy)
             return;
@@ -183,7 +189,9 @@ public sealed partial class IbisWindow : Window
     {
         ClearPreview();
         var section = Navigation.SelectedItem;
+        var source = libraryGeneration;
         var result = await client.BibRunAsync(new HomeChangeOffered(offer), closing.Token);
+        if (source != libraryGeneration) return;
         if (result is HomeChangeResultRefused refused)
             ShowProblem(refused.Message);
         if (result is not HomeChangeResultPreview preview || model is not { Words: var words })
@@ -217,7 +225,7 @@ public sealed partial class IbisWindow : Window
                     if (part.FindName(name) is Button button && button.Focus(FocusState.Keyboard))
                         break;
             };
-            if (await review.ShowAsync() == ContentDialogResult.Primary && !closing.IsCancellationRequested)
+            if (await review.ShowAsync() == ContentDialogResult.Primary && !closing.IsCancellationRequested && source == libraryGeneration)
                 await ApplyAsync(client, confirmed, recheck);
             return;
         }
@@ -261,29 +269,52 @@ public sealed partial class IbisWindow : Window
 
     private async Task ApplyAsync(PickerEngine client, HomeChange change, string? recheck = null)
     {
+        var source = libraryGeneration;
         var result = await client.BibRunAsync(change, closing.Token);
+        if (recheck is null && source != libraryGeneration) return;
         ClearLibraryReport();
         if (result is HomeChangeResultRefused refused)
             ShowProblem(refused.Message);
         if (result is not HomeChangeResultApplied applied || model is null)
             return;
-        receipt = applied.Undo is { } undo ? new BibliographyUndo(undo, recheck) : null;
-        ShowReceipt($"{model.Words.Applied} {applied.Changes.File} · {applied.Changes.Summary}");
-        if (recheck is not null)
-            await RecheckAsync(client, recheck);
-        else
+        var message = $"{model.Words.Applied} {applied.Changes.Summary}";
+        if (recheck is null)
+        {
             await ReadLibraryAsync(client);
+            if (source != libraryGeneration) return;
+            var offer = libraryView?.Undo;
+            ShowLibraryStatus(message, applied.Undo is HomeChangeUndo correction && offer?.Change == correction.Token ? offer : null, file: applied.Changes.File);
+            return;
+        }
+        receipt = applied.Undo is { } undo ? new BibliographyUndo(undo, recheck) : null;
+        ShowReceipt(message, applied.Changes.File);
+        await RecheckAsync(client, recheck);
     }
 
-    private void ShowReceipt(string message)
+    private DropDownButton FileActions(string path)
     {
-        ChangeReceipt.Message = message;
-        UndoChange.Content = receipt is MergeUndo merge ? merge.Undo.Label : model!.Words.Undo;
-        UndoChange.Visibility = receipt is null ? Visibility.Collapsed : Visibility.Visible;
-        ChangeReceipt.IsOpen = true;
+        var words = model!.Words;
+        var menu = new MenuFlyout();
+        var open = new MenuFlyoutItem { Text = words.OpenDocument };
+        open.Click += async (_, _) => await OpenDocumentAsync(path);
+        var reveal = new MenuFlyoutItem { Text = words.RevealFile };
+        reveal.Click += (_, _) => Reveal(path);
+        menu.Items.Add(open);
+        menu.Items.Add(reveal);
+        return new DropDownButton { Content = Path.GetFileName(path), MaxWidth = 220, Flyout = menu };
     }
 
-    private async void UndoChangeClicked(object sender, RoutedEventArgs args)
+    private void ShowReceipt(string message, string? file = null)
+    {
+        ChangeReceipt.Content = file is null ? null : FileActions(file);
+        ChangeReceipt.Message = message;
+        UndoChange.Visibility = receipt is null ? Visibility.Collapsed : Visibility.Visible;
+        Present(ChangeReceipt, 0);
+    }
+
+    private async void UndoChangeClicked(object sender, RoutedEventArgs args) => await UndoChangeAsync();
+
+    private async Task UndoChangeAsync()
     {
         if (receipt is not { } undo)
             return;
@@ -296,9 +327,6 @@ public sealed partial class IbisWindow : Window
             string? left = null;
             switch (undo)
             {
-                case MergeUndo merge:
-                    await ApplyLibraryChangeAsync(client, new HomeLibraryChangeUndo(merge.Undo.Change));
-                    return;
                 case ManuscriptUndo manuscript:
                     if (await JobAsync(client, manuscript.Request) is not HomeResultReport report)
                         return;
@@ -319,10 +347,7 @@ public sealed partial class IbisWindow : Window
             ChangeReceipt.IsOpen = false;
             if (left is not null)
                 ShowReceipt(left);
-            if (undo is BibliographyUndo { Recheck: { } path })
-                await RecheckAsync(client, path);
-            else if (undo is BibliographyUndo)
-                await ReadLibraryAsync(client);
+            if (undo is BibliographyUndo bibUndo) await RecheckAsync(client, bibUndo.Recheck);
         });
     }
 
@@ -341,6 +366,15 @@ public sealed partial class IbisWindow : Window
 
     private void ReviewKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs args)
     {
+        if (args.Key == VirtualKey.Z && !busy && ReferenceEquals(Navigation.SelectedItem, LibraryItem)
+            && PickerKeys.IsDown(VirtualKey.Control) && !PickerKeys.IsDown(VirtualKey.Shift)
+            && Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Navigation.XamlRoot) is not (TextBox or RichEditBox))
+        {
+            if (libraryView?.Undo is { } undo) _ = ChangeLibraryAsync(new HomeLibraryChangeUndo(undo.Change));
+            else return;
+            args.Handled = true;
+            return;
+        }
         if (args.Key == VirtualKey.V && !busy && ReferenceEquals(Navigation.SelectedItem, LibraryItem)
             && PickerKeys.IsDown(VirtualKey.Control)
             && Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Navigation.XamlRoot) is not (TextBox or RichEditBox))
@@ -381,7 +415,7 @@ public sealed partial class IbisWindow : Window
             return;
 
         if (CopyText(copied.Text, copied.Html, copied.Rtf))
-            LibraryStatus.Text = copied.Message;
+            ShowLibraryStatus(copied.Message);
     }
 
     private bool CopyText(string text, string? html, string? rtf)
@@ -405,51 +439,44 @@ public sealed partial class IbisWindow : Window
 
     private void AddExports(IList<MenuFlyoutItemBase> menu, HomeExport[] choices, ItemRef[]? items)
     {
+        var query = items is null ? null : libraryQuery;
+        int? source = items is null ? null : libraryGeneration;
         foreach (var choice in choices)
         {
             var item = new MenuFlyoutItem { Text = choice.Label };
             item.Click += (_, _) => DispatcherQueue.TryEnqueue(async () =>
                 await WhenFreeAsync(() => SaveAsync(choice.File, choice.Label, (path, replace) => items is null
                     ? new HomeWorkExportDocument(path, choice.Format, tools!.Path, Replace: replace, Style: StyleId(DocumentStyle))
-                    : new HomeWorkExportReferences(path, choice.Format, items, Replace: replace, Style: libraryStyle))));
+                    : new HomeWorkExportReferences(path, choice.Format, items, Replace: replace, Style: libraryStyle,
+                        View: items.Length == 0 ? query : null), source), query, items is { Length: 0 }));
             menu.Add(item);
         }
     }
 
-    private async Task SaveAsync(HomeSave file, string label, Func<string, bool, HomeWork> request)
+    private async Task SaveAsync(HomeSave file, string label, Func<string, bool, HomeWork> request, int? source = null)
     {
-        if (model is not { Words: var words } || busy || closing.IsCancellationRequested)
+        bool IsCurrent() => source is null || source == libraryGeneration;
+        if (model is null || busy || closing.IsCancellationRequested || !IsCurrent())
             return;
         try
         {
-            if (LibraryFilePicker.SaveExport(this, file, label) is not { } destination)
+            if (LibraryFilePicker.SaveExport(this, file, label) is not { } destination || !IsCurrent())
                 return;
             await RunAsync(async client =>
             {
                 await client.EnsureSubscribedAsync(closing.Token);
-                if (destination.Confirm(closing.Token) is not { } target)
+                if (destination.Confirm(closing.Token, IsCurrent) is not { } target)
                     return;
                 if (await JobAsync(client, request(target.Path, target.Replace)) is not HomeResultReport result)
                     return;
                 var report = result.Report;
+                bool warning = report.Saved is null || report.Findings.Length > 0;
+                if (!warning && (Problem.IsOpen || WarningOpen)) return;
                 SaveReceipt.Title = report.Message;
                 SaveReceipt.Message = string.Join("\n", report.Findings.Select(row => row.Text));
-                SaveReceipt.Severity = report.Saved is null ? InfoBarSeverity.Warning : InfoBarSeverity.Success;
-                SaveReceipt.ActionButton = null;
-                if (report.Saved is { } saved)
-                {
-                    var actions = new DropDownButton { Content = Path.GetFileName(saved) };
-                    var menu = new MenuFlyout();
-                    var open = new MenuFlyoutItem { Text = words.OpenDocument };
-                    open.Click += async (_, _) => await OpenDocumentAsync(saved);
-                    var reveal = new MenuFlyoutItem { Text = words.RevealFile };
-                    reveal.Click += (_, _) => Reveal(saved);
-                    menu.Items.Add(open);
-                    menu.Items.Add(reveal);
-                    actions.Flyout = menu;
-                    SaveReceipt.ActionButton = actions;
-                }
-                SaveReceipt.IsOpen = true;
+                SaveReceipt.Severity = warning ? InfoBarSeverity.Warning : InfoBarSeverity.Success;
+                SaveReceipt.ActionButton = report.Saved is { } saved ? FileActions(saved) : null;
+                Present(SaveReceipt, warning ? 0 : 3);
             });
         }
         catch (Exception error) when (PickerWindow.IsShellError(error))
@@ -486,13 +513,14 @@ public sealed partial class IbisWindow : Window
             return;
         // The page at drop time decides, even when the provider responds later.
         var place = ReferenceEquals(Navigation.SelectedItem, LibraryItem) ? DropPlace.Library : DropPlace.Window;
+        var source = libraryGeneration;
         var (paths, text) = await DroppedPaths.ReadAsync(args, allowText: place == DropPlace.Library);
         if (closing.IsCancellationRequested)
             return;
         if (paths is { Length: 0 })
         {
             if (text is { Length: > 0 })
-                await QueueFilesAsync(client => IntakeReviewAsync(client, [], text));
+                await QueueFilesAsync(client => source == libraryGeneration ? IntakeReviewAsync(client, [], text) : Task.CompletedTask);
             return;
         }
         if (paths is null)
@@ -505,7 +533,7 @@ public sealed partial class IbisWindow : Window
             switch (await DroppedPaths.UseAsync(client, place, paths, closing.Token))
             {
                 case DroppedFilesImport import:
-                    await IntakeReviewAsync(client, import.Paths, "", dropped: true);
+                    if (source == libraryGeneration) await IntakeReviewAsync(client, import.Paths, "", dropped: true);
                     break;
                 case DroppedFilesOpenDocument document:
                     await OpenPathAsync(client, document.Path);
@@ -555,7 +583,7 @@ public sealed partial class IbisWindow : Window
     private void ShowOpenedDocument(HomeDocument opened)
     {
         ClearFindings();
-        if (document?.Path != opened.Path && receipt is ManuscriptUndo or BibliographyUndo { Recheck: not null })
+        if (document?.Path != opened.Path)
         {
             receipt = null;
             ChangeReceipt.IsOpen = false;
@@ -600,11 +628,15 @@ public sealed partial class IbisWindow : Window
         RefreshControls();
     }
 
-    // More stays as it was opened while the list is read again. What is chosen there comes after that.
-    private async Task WhenFreeAsync(Func<Task> action)
+    private async Task WhenFreeAsync(Func<Task> action, HomeLibraryQuery? query = null, bool wholeList = false,
+        HomeLibraryUndo? receipt = null)
     {
+        var source = libraryGeneration;
         while (busy && !closing.IsCancellationRequested) await Task.Delay(50);
-        if (!closing.IsCancellationRequested) await action();
+        if (closing.IsCancellationRequested || source != libraryGeneration ||
+            query?.AllowsCommand(libraryQuery, receipt, libraryView?.Undo) == false) return;
+        if (wholeList && libraryView?.Limit is { } limit) ShowProblem(limit);
+        else await action();
     }
 
     /// <summary>Only a command replaces the last message. Reading the list can end after it, and leaves it.</summary>
@@ -616,8 +648,7 @@ public sealed partial class IbisWindow : Window
         slow = false;
         ShowSlowJob(++jobs);
         JobStatus.Text = "";
-        LibraryStatus.Text = "";
-        if (!reading) Problem.IsOpen = false;
+        if (!reading && !Problem.IsOpen && !WarningOpen) ClearNotices();
         RefreshControls();
         try
         {
@@ -659,6 +690,11 @@ public sealed partial class IbisWindow : Window
     private async Task<HomeResult?> JobAsync(PickerEngine client, HomeWork work, string? libraryFile = null)
     {
         var token = closing.Token;
+        var source = libraryGeneration;
+        bool Switched() => source != libraryGeneration && work is HomeWorkLibraryChange or HomeWorkExportReferences
+            or HomeWorkReviewBibliography { View: not null } or HomeWorkCopyCitation or HomeWorkOpenReference or HomeWorkCheckLibrary;
+        await client.EnsureSubscribedAsync(token);
+        if (Switched()) return null;
         using var cancel = new CancellationTokenSource();
         cancelJob = cancel;
         if (work is HomeWorkCheckDocument or HomeWorkCheckDocumentLocal or HomeWorkUndoRename)
@@ -676,11 +712,10 @@ public sealed partial class IbisWindow : Window
             canCancel = state.Cancellable;
             RefreshControls();
         }
-        var source = libraryGeneration;
         var job = await client.RunHomeAsync(work, token, libraryFile, Draw, cancel.Token);
         cancelJob = null;
+        if (Switched()) return null;
         Draw(job);
-        if (source != libraryGeneration && work is HomeWorkLibraryChange) return null;
         if (job.Result is null)
             ShowProblem(job.Status);
         // The new report takes the place of the one its action came from.
@@ -783,13 +818,66 @@ public sealed partial class IbisWindow : Window
         }
     }
 
+    private int noticeVersion;
+    private bool readingNotice;
+
+    private void NoticesChanged(object sender, SizeChangedEventArgs args)
+    {
+        if (ListClearance is null || ReportFooter is null || LibraryDocuments is null) return;
+        ListClearance.Height = args.NewSize.Height;
+        ReportFooter.Padding = LibraryDocuments.Padding = new Thickness(0, 0, 0, args.NewSize.Height);
+    }
+
+    private bool WarningOpen => LibraryStatus.IsOpen && LibraryStatus.Severity == InfoBarSeverity.Warning
+        || SaveReceipt.IsOpen && SaveReceipt.Severity != InfoBarSeverity.Success;
+
+    private void ClearNotices()
+    {
+        ++noticeVersion;
+        LibraryStatus.IsOpen = ChangeReceipt.IsOpen = SaveReceipt.IsOpen = ShareReceipt.IsOpen = Problem.IsOpen = false;
+    }
+
+    private async void Present(InfoBar bar, int seconds)
+    {
+        if (seconds > 0 && (Problem.IsOpen || WarningOpen)) return;
+        ClearNotices();
+        int version = noticeVersion;
+        bar.IsOpen = true;
+        if (seconds == 0) return;
+        for (int left = seconds * 4; left > 0;)
+        {
+            await Task.Delay(250);
+            if (closing.IsCancellationRequested || version != noticeVersion || !bar.IsOpen) return;
+            if (!readingNotice && bar.ActionButton is not { FocusState: not FocusState.Unfocused }) left--;
+        }
+        bar.IsOpen = false;
+    }
+
+    private void ShowLibraryStatus(string message, HomeLibraryUndo? undo = null, bool problem = false, string? file = null)
+    {
+        if (!problem && (Problem.IsOpen || WarningOpen)) return;
+        LibraryStatus.Content = file is null ? null : FileActions(file);
+        LibraryStatus.Message = message;
+        AutomationProperties.SetName(LibraryStatus, message);
+        LibraryStatus.Severity = problem ? InfoBarSeverity.Warning : InfoBarSeverity.Success;
+        LibraryStatus.ActionButton = null;
+        if (undo is not null)
+        {
+            var button = new Button { Content = undo.Label };
+            button.Click += async (_, _) => await ChangeLibraryAsync(new HomeLibraryChangeUndo(undo.Change));
+            LibraryStatus.ActionButton = button;
+        }
+        Present(LibraryStatus, problem ? 0 : undo is null ? 3 : 6);
+    }
+
     internal void ShowProblem(string text)
     {
         if (closing.IsCancellationRequested)
             return;
         Problem.Title = text;
-        RetryButton.Visibility = model is null ? Visibility.Visible : Visibility.Collapsed;
-        Problem.IsOpen = true;
+        RetryButton.Visibility = model is null || ReferenceEquals(Navigation.SelectedItem, LibraryItem) ? Visibility.Visible : Visibility.Collapsed;
+        if (model is not null) RetryButton.Content = model.Words.Refresh;
+        Present(Problem, 0);
     }
 
     private void RefreshControls()
@@ -804,10 +892,9 @@ public sealed partial class IbisWindow : Window
         LibraryHeader.Visibility = LibraryBrowser.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
         LibraryDocuments.Visibility = documents ? Visibility.Visible : Visibility.Collapsed;
         LibraryScroll.Visibility = documents ? Visibility.Visible : Visibility.Collapsed;
-        LibraryInspector.IsEnabled = LibraryKeepAll.IsEnabled = !busy;
+        LibraryInspector.IsEnabled = !busy;
         LibraryCommands.IsEnabled = !busy || LibraryCommands.IsOpen;
         RefreshLibraryShare();
-        LibraryStatus.Visibility = LibraryStatus.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         DocumentHeader.Visibility = reading ? Visibility.Visible : Visibility.Collapsed;
         Findings.Visibility = reading && Findings.ItemsSource is not null ? Visibility.Visible : Visibility.Collapsed;
         Findings.IsEnabled = !busy;
