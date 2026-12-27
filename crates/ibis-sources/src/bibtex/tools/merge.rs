@@ -438,6 +438,39 @@ fn parse(text: &str) -> Result<Parsed<'_>, MergeProblem> {
     })
 }
 
+/// Would clearing this entry's `file` change another reference's attachments?
+/// An explicit file on a child wins, even when it is empty.
+pub fn file_is_inherited(file: &BibFile<'_>, key: &str) -> Option<bool> {
+    let mut children = file
+        .entries()
+        .iter()
+        .filter(|entry| entry.kind != "xdata" && !entry.has("file") && (entry.has("crossref") || entry.has("xdata")))
+        .peekable();
+    if children.peek().is_none() {
+        return Some(false);
+    }
+    let Parsed { entries, macros, .. } = parse(file.text()).ok()?;
+    let budget = Budget::for_input(file.text().len());
+    let resolver = Resolver::new(macros, &entries, &budget);
+    let parent = resolver.find(key)?;
+    let empty = Field {
+        name: "file".into(),
+        parts: vec![Part::Text("".into())],
+    };
+    for child in children {
+        let i = resolver.find(&child.key)?;
+        let current = attachment_field(&resolver.resolve(i).fields);
+        let cleared = attachment_field(&resolver.resolve_with(i, Some((parent, &empty))).fields);
+        if budget.exhausted() {
+            return None;
+        }
+        if current != cleared {
+            return Some(true);
+        }
+    }
+    Some(false)
+}
+
 /// Use the reader's macro scope and inherited description, but only offer
 /// fields actually written on this entry. Keep TeX intact for a chosen value.
 fn read<'a>(file: &BibFile<'a>, inherit: bool) -> Result<(Vec<Work>, Vec<Definition<'a>>), MergeProblem> {

@@ -7,6 +7,7 @@
 //! `PDFs` folder beside the `.bib`, under its reference's name.
 
 use super::files::{folder, found, free_name, inside, joined, name_key, records, split};
+use super::folder::FileIdentity;
 use super::{WriteError, WriteProblem};
 use crate::online::OpenAccess;
 use ibis_core::contract::Fingerprint;
@@ -208,11 +209,18 @@ impl crate::Engine {
         let entry = bibliography.entry(key).map_err(super::bib::problem)?;
         let existing = entry.file_tokens().ok_or(WriteProblem::Invalid)?;
         let directory = ibis_sources::plain_path(&base);
+        let identity = FileIdentity::of(&pdf, false);
         let chosen = |token: &FileToken| {
-            token
-                .path
-                .as_deref()
-                .is_some_and(|path| std::fs::canonicalize(directory.join(path)).is_ok_and(|path| path == pdf))
+            let Some(path) = &token.path else { return false };
+            let path = directory.join(path);
+            // A hard link has a different canonical name. Follow a symlink
+            // only when the name itself didn't give us a regular file.
+            if let Some(id) = &identity {
+                let other =
+                    FileIdentity::of(&path, false).or_else(|| FileIdentity::of(&path.canonicalize().ok()?, false));
+                return other.as_ref() == Some(id);
+            }
+            path.canonicalize().is_ok_and(|path| path == pdf)
         };
         if existing.iter().any(chosen) {
             return Ok(None);
@@ -221,13 +229,16 @@ impl crate::Engine {
         let after = if matches!(entry.literal("file"), Some(Err(_))) {
             // Keep the original expression, including comments between parts.
             // Only append to a list whose local files we can account for.
-            if existing.iter().any(|token| token.path.is_none()) {
+            if identity.is_none()
+                || existing.iter().any(|token| token.path.is_none())
+                || tools::file_is_inherited(&bibliography, key) != Some(false)
+            {
                 return Err(WriteProblem::Invalid.into());
             }
             for other in bibliography.entries().iter().filter(|other| other.key != key) {
                 cancel.check().map_err(|_| WriteProblem::Cancelled)?;
                 if other.fields().any(|(name, _)| name.starts_with("bdsk-file-"))
-                    || other.file_tokens().ok_or(WriteProblem::Invalid)?.iter().any(chosen)
+                    || other.has("file") && other.file_tokens().ok_or(WriteProblem::Invalid)?.iter().any(chosen)
                 {
                     return Err(WriteProblem::Invalid.into());
                 }
@@ -250,7 +261,10 @@ impl crate::Engine {
             .map_err(super::bib::problem)?
             .file_tokens()
             .ok_or(WriteProblem::Invalid)?;
-        if !matches!(tokens.split_last(), Some((last, old)) if old == existing.as_slice() && chosen(last)) {
+        let Some((last, old)) = tokens.split_last() else {
+            return Err(WriteProblem::Invalid.into());
+        };
+        if !chosen(last) || !old.iter().map(|t| &t.path).eq(existing.iter().map(|t| &t.path)) {
             return Err(WriteProblem::Invalid.into());
         }
         super::bib::check_write(&file, &before, cancel)?;

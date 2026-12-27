@@ -1975,6 +1975,61 @@ fn attaching_a_pdf_appends_to_literal_parts_once_and_undo_restores_the_expressio
 }
 
 #[test]
+fn attaching_a_pdf_keeps_spaces_around_an_existing_path() {
+    for (old, appended) in [
+        ("{old.pdf }", "{old.pdf ;new.pdf}"),
+        (r#""old" # ".pdf ""#, r#""old" # ".pdf " # {;new.pdf}"#),
+    ] {
+        let before = format!("@book{{moon, title={{Invented moon}}, file = {old}}}\n");
+        let mut page = Page::new(&before);
+        let row = page.all().rows.remove(0);
+        page.change(attach_pdf(&row, pdf(&page.path("new.pdf"))));
+        assert_eq!(page.text(), before.replace(old, appended));
+        page.take_back();
+        assert_eq!(page.text(), before);
+    }
+}
+
+#[test]
+fn attaching_a_pdf_recognizes_hard_links_on_this_and_other_entries() {
+    let before = r#"@book{moon, title={Invented moon}, file = "papers/" # "scan.pdf"}
+@book{reef, title={Invented reef}, file = {papers/} # {reef.pdf}}"#;
+    let mut page = Page::new(before);
+    let row = page.all().rows.into_iter().find(|row| row.key == "moon").unwrap();
+    for (name, ours) in [("scan", true), ("reef", false)] {
+        let path = pdf(&page.path(&format!("papers/{name}.pdf")));
+        let alias = page.path(&format!("{name}.pdf"));
+        std::fs::hard_link(path, &alias).unwrap();
+        let result = page.work.change_library(attach_pdf(&row, alias.display().to_string()));
+        assert_eq!(result.is_ok(), ours);
+        assert_eq!(page.text(), before);
+    }
+}
+
+#[test]
+fn attaching_a_pdf_in_parts_does_not_give_a_chapter_its_books_new_file() {
+    for (link, allowed) in [
+        ("crossref={moon}", false),
+        ("xdata={moon}", false),
+        ("crossref={moon}, file={chapter.pdf}", true),
+    ] {
+        let before = format!(
+            "@book{{moon, title={{Invented moon}}, file = \"papers/\" # \"scan.pdf\"}}\n\
+            @inbook{{tides, title={{Invented tides}}, {link}}}\n"
+        );
+        let mut page = Page::new(&before);
+        let row = page.all().rows.into_iter().find(|row| row.key == "moon").unwrap();
+        let result = page.work.change_library(attach_pdf(&row, pdf(&page.path("new.pdf"))));
+        assert_eq!(result.is_ok(), allowed, "{link}");
+        if allowed {
+            assert!(page.text().contains(" # {;new.pdf}"));
+            page.take_back();
+        }
+        assert_eq!(page.text(), before);
+    }
+}
+
+#[test]
 fn attaching_a_pdf_refuses_an_ambiguous_or_shared_file_in_parts() {
     for before in [
         r#"@book{moon, title={Invented moon}, File = {other.pdf}, file = "papers/" # "old.pdf"}"#,
