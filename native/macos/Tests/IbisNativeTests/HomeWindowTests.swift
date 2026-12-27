@@ -21,14 +21,20 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(window.frame.width, 720)
         XCTAssertGreaterThanOrEqual(window.frame.height, 480)
         window.setContentSize(NSSize(width: 900, height: 600))
-        try await eventually { store.librarySearch != nil && !store.libraryLoading }
+        try await eventually {
+            store.librarySearch != nil && store.library != nil && !store.libraryLoading &&
+                store.overview?.kind.isEmpty == false && window.title == store.overview?.name
+        }
         let toolbar = try XCTUnwrap(window.toolbar)
-        XCTAssertEqual(toolbar.visibleItems?.count, toolbar.items.count)
+        let visible = try XCTUnwrap(toolbar.visibleItems)
+        // AppKit can hide the divider when the sidebar is collapsed.
+        let hidden = toolbar.items.filter { !visible.contains($0) && !($0 is NSTrackingSeparatorToolbarItem) }
+        XCTAssertTrue(hidden.isEmpty, "Hidden controls: \(hidden)")
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(store.librarySearch).frame.width, 110)
         let sections = try XCTUnwrap(store.model?.sections)
         XCTAssertEqual(sections.first?.section, .library)
-        let library = try XCTUnwrap(sections.first?.title)
-        try await eventually { window.title == library }
+        let library = try XCTUnwrap(store.overview?.name)
+        XCTAssertFalse(library.isEmpty)
         XCTAssertEqual(sections.map(\.section), [.library, .thisDocument])
         // What an AI app added is a list of the Library, not a page.
         store.show(.addedByAi)

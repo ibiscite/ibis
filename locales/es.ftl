@@ -1075,7 +1075,6 @@ picker-no-matches-for = No hay coincidencias para “{ $query }”
 picker-no-matches-in-library = No hay coincidencias en «{ $name }». Busca en línea o prueba con menos palabras.
 picker-no-matches-sends = No hay coincidencias en «{ $name }». { picker-online-sends }
 picker-clear-search = Borrar búsqueda
-picker-more = Más
 picker-use-style-order = Usar el orden del estilo
 picker-keep-my-order = Respetar mi orden
 # $app: the app's own name. The list holds this app's citations from this run of Ibis.
@@ -3602,7 +3601,6 @@ cli-bib-file-renamed = El archivo { $from } pasa a ser { $to }.
 cli-bib-free-pdf = { $key }: el PDF gratuito ({ $version }) de { $url } se guarda como { $to }.
 cli-bib-not-saved = { $key }: no se pudo descargar el PDF gratuito. Abre el enlace de la referencia para guardarlo.
 cli-bib-kept = { $key } conserva su clave. Aparece en un grupo de un bloque @comment.
-cli-bib-duplicate = Se omite { $key }. La obra ya figura en el archivo como { $existing }.
 cli-bib-missing = Se cita { $key } pero no tiene entrada en el archivo.
 cli-bib-skipped = Se omite la entrada de la línea { $line } de { $name } porque no se puede leer.
 cli-bib-damaged-at = No se puede leer la entrada de la línea { $line }. Ibis deja el archivo intacto. Corrige la entrada y repite el comando. ibis bib check enumera los problemas.
@@ -3658,8 +3656,6 @@ preview-open = Abrir PDF
 preview-passage-missing = Ibis no encontró la página con tus palabras. Comprueba la página antes de citarla.
 preview-passage-partly = Este PDF es largo y Ibis no revisó todas las páginas. Tus palabras también pueden estar en otra página.
 preview-passage-several = Tus palabras están en varias páginas ({ $count }). Comprueba que esta es la que quieres.
-quotation-gap = No se puede leer la página { $page }, así que la cita textual quedaría incompleta.
-quotation-gap-pdf = No se puede leer la página { $page } del PDF, así que la cita textual quedaría incompleta.
 preview-passage-unplaced = Ibis no encontró la página con tus palabras. Escribe la página que quieres citar.
 preview-recent = Abrir PDF…
 preview-contents = Índice
@@ -3845,7 +3841,6 @@ intake-unreadable = Ibis no pudo leer esta entrada. Revisa el formato y la puntu
 intake-limit = Ibis no pudo leer todo. Prueba con menos archivos o archivos más pequeños.
 intake-repeat = Aparece dos veces en esta lista, con datos distintos
 intake-key = Otra referencia ya usa su clave de cita, así que esta recibirá una nueva
-intake-summary = Nuevas: { $new }. Ya en tu biblioteca: { $held }. No se pudieron leer: { $unread }.
 intake-unread = Ilegibles
 intake-more = Más referencias
 intake-decisions = Por revisar
@@ -3900,7 +3895,6 @@ cli-share-ris-dates-shortened = RIS ha abreviado u omitido la fecha de publicaci
 
 home-check-open-library = Se comprobó con la biblioteca abierta.
 
-home-check-bib-failed = No se pudo abrir { $files }. Ibis usó la biblioteca abierta.
 home-check-bibliography = Se comprobó con { $files }.
 check-unread-files = { $count ->
     [one] No se leyó el archivo incluido: { $files }.

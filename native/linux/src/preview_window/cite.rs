@@ -47,15 +47,15 @@ impl Pages {
             .ellipsize(gtk::pango::EllipsizeMode::Middle)
             .build();
         let row = adw::WrapBox::builder()
-            .child_spacing(8)
-            .line_spacing(4)
+            .child_spacing(design::GAP_RELATED)
+            .line_spacing(design::GAP_TIGHT)
             .wrap_policy(adw::WrapPolicy::Natural)
-            .margin_start(16)
-            .margin_end(16)
+            .margin_start(design::GAP_SECTION)
+            .margin_end(design::GAP_SECTION)
             .height_request(52)
             .visible(false)
             .build();
-        let controls = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        let controls = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
         controls.set_valign(gtk::Align::Center);
         controls.append(&secondary);
         let label = gtk::Label::new(Some(&word("locator-page")));

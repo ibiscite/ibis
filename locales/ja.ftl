@@ -1054,7 +1054,6 @@ picker-no-matches-for = 「{ $query }」に一致する結果はありません�
 picker-no-matches-in-library = 「{ $name }」に一致する結果がありません。オンラインで調べるか、検索語を減らしてください。
 picker-no-matches-sends = 「{ $name }」に一致する結果がありません。{ picker-online-sends }
 picker-clear-search = 検索内容を消去
-picker-more = その他
 picker-use-style-order = スタイルの順序を使う
 picker-keep-my-order = 指定した順序を保持
 # $app: the app's own name. The list holds this app's citations from this run of Ibis.
@@ -3494,7 +3493,6 @@ cli-bib-file-renamed = ファイル { $from } が { $to } に変わります。
 cli-bib-free-pdf = { $key }：{ $url } の無料PDF（{ $version }）を { $to } として保存します。
 cli-bib-not-saved = { $key }：無料PDFをダウンロードできません。文献のリンクから保存してください。
 cli-bib-kept = @commentブロックのグループに記載されているため { $key } のキーを維持します。
-cli-bib-duplicate = ファイルに { $existing } として登録済みのため { $key } を除外します。
 cli-bib-missing = { $key } が引用されていますが、ファイルに項目がありません。
 cli-bib-skipped = { $name } の { $line } 行目を読み取れないため項目を除外します。
 cli-bib-damaged-at = { $line } 行目を読み取れないためファイルは変更しません。修正して再実行してください。ibis bib check で問題を一覧表示できます。
@@ -3538,8 +3536,6 @@ preview-open = PDFを開く
 preview-passage-missing = 入力した語句のあるページが見つかりませんでした。引用する前にページを確認してください。
 preview-passage-partly = この PDF は長いため、すべてのページを確認していません。語句は別のページにもある可能性があります。
 preview-passage-several = 入力した語句は複数のページ（{ $count }）にあります。このページでよいか確認してください。
-quotation-gap = { $page } ページを読み取れないため、引用に抜けが生じます。
-quotation-gap-pdf = PDF の { $page } ページを読み取れないため、引用に抜けが生じます。
 preview-passage-unplaced = 入力した語句のあるページが見つかりませんでした。引用するページを入力してください。
 preview-recent = PDFを開く…
 preview-contents = 目次
@@ -3725,7 +3721,6 @@ intake-unreadable = この項目を読み込めませんでした。形式と句
 intake-limit = すべてを読み込めませんでした。ファイルの数やサイズを減らしてください。
 intake-repeat = この一覧に2回あり、情報が異なります
 intake-key = 引用キーが別の参考文献で使われているため、新しいキーを付けます
-intake-summary = 新規：{ $new }。ライブラリにあるもの：{ $held }。読み込めなかったもの：{ $unread }。
 intake-unread = 読み込めなかった文献
 intake-more = その他の文献
 intake-decisions = 要確認
@@ -3778,7 +3773,6 @@ cli-share-ris-dates-shortened = RIS では { $keys } の出版日を短縮また
 
 home-check-open-library = 開いているライブラリと照合しました。
 
-home-check-bib-failed = { $files } を開けなかったため、開いているライブラリを使いました。
 home-check-bibliography = { $files } と照合しました。
 check-unread-files = { $count } · 読み込んでいない挿入ファイル：{ $files }。
 

@@ -24,7 +24,7 @@
         <StackPanel Grid.Row="1" Spacing="{StaticResource GapRelated}" Margin="{StaticResource PickerFormatsInset}">
             <TextBlock x:Name="ReferenceTitle" Style="{ThemeResource SubtitleTextBlockStyle}"
                        AutomationProperties.HeadingLevel="Level1" TextTrimming="CharacterEllipsis" />
-            <Grid x:Name="ReferenceByline" HorizontalAlignment="Left" ColumnSpacing="4">
+            <Grid x:Name="ReferenceByline" HorizontalAlignment="Left" ColumnSpacing="{StaticResource GapTight}">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
@@ -70,7 +70,7 @@
                     <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <TextBlock Grid.Row="2" x:Name="Inferred" TextWrapping="Wrap" Margin="8,12"
+                <TextBlock Grid.Row="2" x:Name="Inferred" TextWrapping="Wrap" Margin="{StaticResource PreviewHintInset}"
                            Style="{ThemeResource CaptionTextBlockStyle}" Visibility="Collapsed" />
                 <ComboBox x:Name="SidebarMode" HorizontalAlignment="Left" SelectionChanged="SidebarModeChanged" />
                 <ListView x:Name="SidebarItems" Grid.Row="1" IsItemClickEnabled="True" ItemClick="SidebarItemClicked"
@@ -89,7 +89,7 @@
                         PointerReleased="SelectionFinished" PointerCaptureLost="SelectionCancelled"
                         ContextRequested="SelectionContext" />
             </ScrollViewer>
-            <Grid x:Name="Footer" Grid.Row="1" Grid.Column="1" MinHeight="52" Padding="16,6" ColumnSpacing="8"
+            <Grid x:Name="Footer" Grid.Row="1" Grid.Column="1" MinHeight="52" Padding="{StaticResource PreviewFooterInset}" ColumnSpacing="{StaticResource GapRelated}"
                   BorderThickness="0,1,0,0" BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
                   Visibility="Collapsed">
                 <Grid.RowDefinitions>
@@ -108,7 +108,7 @@
                                      AutomationProperties.AccessibilityView="Raw" />
                     <HyperlinkButton x:Name="since" Visibility="Collapsed" MaxWidth="{Binding ActualWidth, ElementName=Quotation}" />
                 </Grid>
-                <StackPanel Grid.Column="2" x:Name="CitationControls" Orientation="Horizontal" Spacing="8"
+                <StackPanel Grid.Column="2" x:Name="CitationControls" Orientation="Horizontal" Spacing="{StaticResource GapRelated}"
                             HorizontalAlignment="Right" VerticalAlignment="Center">
                     <TextBlock x:Name="PageLabel" VerticalAlignment="Center" />
                     <TextBox x:Name="pages" Width="90" MaxLength="128" VerticalAlignment="Center" />

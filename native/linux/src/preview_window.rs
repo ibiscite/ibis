@@ -720,7 +720,7 @@ pub fn open(
         .css_classes(["heading"])
         .ellipsize(gtk::pango::EllipsizeMode::End)
         .build();
-    let byline = gtk::Box::new(gtk::Orientation::Horizontal, 4);
+    let byline = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_TIGHT);
     byline.add_css_class("caption");
     byline.add_css_class("dim-label");
     byline.set_halign(gtk::Align::Center);
@@ -887,7 +887,6 @@ pub fn open(
             adw::LengthUnit::Sp,
         ));
         narrow.add_setter(&tools, "visible", Some(&false.to_value()));
-        narrow.add_setter(&linking, "visible", Some(&false.to_value()));
         if collapsed {
             // Four letters of a title say nothing, and the window list has it whole.
             narrow.add_setter(&header, "show-title", Some(&false.to_value()));

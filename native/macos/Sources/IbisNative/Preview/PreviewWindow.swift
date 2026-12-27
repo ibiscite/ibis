@@ -1171,10 +1171,10 @@ private struct PreviewRoot: View {
                     .disabled(reader.forward.isEmpty)
             }
             ToolbarItem(placement: .principal) {
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
                     Text(reader.title).font(.headline)
                     if detailWidth >= 500, !byline.isEmpty {
-                        HStack(spacing: 4) {
+                        HStack(spacing: DesignTokens.gapTight) {
                             if let authors = reader.document?.authors { Text(authors) }
                             if let year = reader.document?.year {
                                 Text((reader.document?.authors == nil ? "" : "· ") + year).fixedSize()
@@ -1286,7 +1286,7 @@ private struct PreviewRoot: View {
                     sections.pickerStyle(.menu)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16).padding(.vertical, 12)
+                .padding(.horizontal, DesignTokens.gapSection).padding(.vertical, DesignTokens.gapGroup)
                 ScrollViewReader { sidebar in
                     List(selection: sidebarSelection) {
                         switch reader.sidebar {
@@ -1294,7 +1294,8 @@ private struct PreviewRoot: View {
                             ForEach(Array(reader.outline.enumerated()), id: \.offset) { index, entry in
                                 Text(entry.title)
                                     .fixedSize(horizontal: false, vertical: true)
-                                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 12))
+                                    .listRowInsets(EdgeInsets(top: DesignTokens.gapTight, leading: DesignTokens.gapSection,
+                                                              bottom: DesignTokens.gapTight, trailing: DesignTokens.gapGroup))
                                     .padding(.leading, CGFloat((Int(entry.level) - 1).clamped(to: 0...7)) * 9)
                                     .tag(index)
                             }
@@ -1326,7 +1327,7 @@ private struct PreviewRoot: View {
                 if reader.sidebar == .contents, reader.outlineInferred, !reader.outline.isEmpty {
                     Text(reader.word("inferred")).font(.footnote).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(16)
+                        .padding(DesignTokens.gapSection)
                 }
             }
         }
@@ -1415,7 +1416,7 @@ private struct PreviewRoot: View {
         return CitationLayout(readableWidth: citationSize * 15) {
             citation
             Text(quote).hidden().accessibilityHidden(true)
-                .padding(.horizontal, 6)
+                .padding(.horizontal, DesignTokens.gapRelated)
                 .overlay(alignment: .leading) {
                     if reader.selection?.text.isEmpty == false {
                         Button(quote) { reader.act(.copyWithCitation) }
@@ -1428,7 +1429,7 @@ private struct PreviewRoot: View {
                 .lineLimit(1)
             PreviewCitePages(reader: reader)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, DesignTokens.gapSection)
         .background(.regularMaterial)
         .overlay(alignment: .top) { Divider() }
     }
@@ -1436,7 +1437,7 @@ private struct PreviewRoot: View {
     private var citation: some View {
         let text = reader.document?.linkLabel == nil ? reader.correction ?? reader.citation ?? "" : reader.word("unlinked")
         let notice = reader.searchFailure ?? (reader.status == reader.correction ? nil : reader.status)
-        return HStack(spacing: 8) {
+        return HStack(spacing: DesignTokens.gapRelated) {
             if reader.formatting { ProgressView().controlSize(.small) }
             Button { expanded = true } label: {
                 Text(text.isEmpty ? " " : text).font(.system(size: citationSize)).lineLimit(1).truncationMode(.middle)
@@ -1505,7 +1506,7 @@ private struct PreviewCitePages: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: DesignTokens.gapRelated) {
             Text(PickerWords.text(.readerPage)).foregroundStyle(.secondary)
             TextField(PickerWords.text(.readerPrintedPage), text: $reader.pages)
                 .textFieldStyle(.roundedBorder)

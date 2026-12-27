@@ -112,7 +112,7 @@ struct HomeLibraryBrowser: View {
         List(selection: Binding<Set<ItemRef>>(get: { store.chosen }, set: store.selectLibraryItems)) {
             ForEach(store.libraryRows, id: \.item) { row in
                 HStack {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
                         Text(row.title).macTextStyle(.headline).lineLimit(2)
                         if !row.metadata.isEmpty {
                             Text(row.metadata).macTextStyle(.callout).foregroundStyle(.secondary).lineLimit(row.showKey ? nil : 1)
