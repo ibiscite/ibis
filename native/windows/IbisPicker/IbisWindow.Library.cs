@@ -10,8 +10,36 @@ public sealed partial class IbisWindow
     private bool readingAgain;
     private string libraryReportTitle = "";
 
+    private int libraryGeneration;
+    private ContentDialog? mergeDialog;
+
     internal void LibrarySourcesChanged()
     {
+        libraryGeneration++;
+        mergeDialog?.Hide();
+        intakeDialog?.Hide();
+        overview = null;
+        libraryView = null;
+        // A new query also retires delayed inspector, selection and Share requests.
+        var list = libraryQuery.List is HomeLibraryListIdCitedIn ? null : libraryQuery.List;
+        libraryQuery = new(0, "", list, Sort: libraryQuery.Sort);
+        pendingSearch = null;
+        pendingQuery = null;
+        LibrarySearch.Text = fieldSearch = "";
+        libraryEntries = [];
+        LibraryRows.ItemsSource = libraryEntries;
+        libraryDetails.Children.Clear();
+        libraryPane = LibraryPaneKind.None;
+        ClearLibraryReport();
+        LayoutLibraryBrowser();
+        LibrarySummary.Text = "";
+        LibraryFilter.Flyout = LibraryAdd.Flyout = null;
+        LibraryDetails.IsChecked = false;
+        LibraryStatus.IsOpen = false;
+        LibraryStatus.ActionButton = null;
+        LibraryShare.IsEnabled = LibraryCite.IsEnabled = LibraryDetails.IsEnabled = false;
+        LibraryCommands.IsOpen = false;
+        LibraryCommands.SecondaryCommands.Clear();
         // Welcome can change the source while the initial Library read is still in flight.
         if (model is null || ReferenceEquals(Navigation.SelectedItem, LibraryItem))
             _ = QueueFilesAsync(ReadLibraryAsync);
@@ -19,8 +47,9 @@ public sealed partial class IbisWindow
 
     private async Task ReadLibraryAsync(PickerEngine client)
     {
+        var source = libraryGeneration;
         await ReadOverviewAsync(client);
-        await ReadLibraryBrowseAsync(client);
+        if (source == libraryGeneration) await ReadLibraryBrowseAsync(client);
     }
 
     private async Task ReadRecentDocumentsAsync()
@@ -67,13 +96,17 @@ public sealed partial class IbisWindow
     private async Task ReadOverviewAsync(PickerEngine client, bool again = false)
     {
         var previous = overview;
+        var sourceGeneration = libraryGeneration;
         try
         {
-            overview = await client.HomeOverviewAsync(new(client.InterfaceLanguage, Again: again), closing.Token);
+            var loaded = await client.HomeOverviewAsync(new(client.InterfaceLanguage, Again: again), closing.Token);
             closing.Token.ThrowIfCancellationRequested();
+            if (sourceGeneration != libraryGeneration) return;
+            overview = loaded;
         }
         catch
         {
+            if (sourceGeneration != libraryGeneration) return;
             overview = null;
             ClearLibraryReport();
             throw;
@@ -95,8 +128,11 @@ public sealed partial class IbisWindow
         if (overview is not { } source)
             return;
         ClearLibraryReport();
+        var generation = libraryGeneration;
         var result = await JobAsync(client, new HomeWorkCheckLibrary(), source.Path);
+        if (generation != libraryGeneration) return;
         await ReadOverviewAsync(client);
+        if (generation != libraryGeneration) return;
         if (result is not HomeResultReport { Report: var report } || overview is not { Problem: null } current ||
             current.Path != source.Path || current.Name != source.Name)
             return;

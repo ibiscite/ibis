@@ -113,7 +113,7 @@ final class HomeWindowTests: XCTestCase {
     }
 
     @MainActor
-    func testSelectAllShowsEveryReferenceItChoosesAndANewerClickWins() async throws {
+    func testDroppedListShowsMergeDetailsOnDemand() async throws {
         let fixture = try Fixture()
         _ = try fixture.identifyDaemon()
         let shelf = try fixture.shelf()
@@ -127,6 +127,34 @@ final class HomeWindowTests: XCTestCase {
             .write(to: file, atomically: true, encoding: .utf8)
         store.select(.library)
         store.drop([file])
+        try await eventually { store.merge != nil && !store.busy }
+        let review = try XCTUnwrap(store.merge)
+        XCTAssertEqual(review.lines.count, 320)
+        let row = try XCTUnwrap(review.lines.first)
+        XCTAssertEqual(row.details, [])
+        store.changeLibrary(.mergeDetails(id: row.id, revision: review.revision))
+        try await eventually { !store.busy && store.merge?.lines.first?.details?.isEmpty == false }
+        XCTAssertTrue(store.merge?.lines.first?.details?.joined().contains("Invented parcel") == true)
+        store.applyMerge(try XCTUnwrap(store.merge))
+        try await eventually { !store.busy && !store.libraryLoading && store.library?.total == 320 }
+        XCTAssertTrue(store.chosen.isEmpty)
+    }
+
+    @MainActor
+    func testSelectAllShowsEveryReferenceItChoosesAndANewerClickWins() async throws {
+        let fixture = try Fixture()
+        _ = try fixture.identifyDaemon()
+        let shelf = try fixture.shelf()
+        let store = HomeStore(engine: fixture.client(), libraryFile: shelf, openPicker: {},
+                              useLibrary: { _ in }, dropPDF: { _ in })
+        defer { store.close() }
+        await store.load()
+        try await eventually { store.library != nil }
+        let file = fixture.root.appendingPathComponent("Invented parcels.bib")
+        try (0..<320).map { "@book{p\($0), title = {Invented parcel \($0)}, year = {2025}}\n" }.joined()
+            .write(to: file, atomically: true, encoding: .utf8)
+        store.select(.library)
+        store.changeLibrary(.readIntake(paths: [file.path], text: ""))
         try await eventually { store.intake != nil && !store.busy }
         let review = try XCTUnwrap(store.intake)
         store.changeLibrary(.saveIntake(picks: review.rows.indices.map(UInt64.init), revision: review.revision))
@@ -181,6 +209,10 @@ final class HomeWindowTests: XCTestCase {
         earlier.orderFrontRegardless()
         let frame = earlier.frame
         let shown = try XCTUnwrap(earlier.contentViewController)
+        let incoming = fixture.root.appendingPathComponent("New harbor.bib")
+        try Data("@book{new,title={Invented Clouds}}".utf8).write(to: incoming)
+        store.changeLibrary(.readMerge(path: incoming.path))
+        XCTAssertTrue(store.busy)
 
         let next = HomeStore(engine: fixture.client(), libraryFile: fixture.library, openPicker: {},
                              useLibrary: { _ in }, dropPDF: { _ in })
@@ -197,12 +229,101 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertNil(next.overview)
         try await eventually { next.overview != nil }
         XCTAssertNotEqual(next.overview?.path, old.path)
+        XCTAssertNil(next.merge)
+        XCTAssertNil(store.merge)
         // A dialog or file panel opened before the change can still answer to the earlier store.
         XCTAssertTrue(store.busy)
         store.refresh()
         store.undoReceipt()
         XCTAssertTrue(store.busy)
         XCTAssertEqual(try String(contentsOf: old, encoding: .utf8), untouched)
+    }
+
+    @MainActor
+    func testMergeSheetKeepsTheCurrentSelectionAndUsesLibraryUndo() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let shelf = try fixture.shelf()
+        let other = fixture.root.appendingPathComponent("Mira.bib")
+        try Data("@book{mist,title={Invented Mist},author={Fen, May},year=2023}".utf8).write(to: other)
+        let store = HomeStore(engine: fixture.client(), libraryFile: shelf, openPicker: {},
+                              useLibrary: { _ in }, dropPDF: { _ in })
+        let controller = HomeWindow(store: store, additions: nil, closed: {})
+        controller.showWindow(nil)
+        defer { controller.close() }
+        try await eventually { store.library != nil && !store.busy }
+        XCTAssertTrue(store.overview?.actions.contains { $0.target == .merge(extensions: ["bib"]) } == true)
+        store.drop([other])
+        try await eventually { store.merge != nil && controller.window?.attachedSheet != nil && !store.busy }
+        let first = try XCTUnwrap(store.merge)
+        let sheet = try XCTUnwrap(controller.window?.attachedSheet)
+        // Exercise the sheet's actions through the store so the test can run in the background.
+        let line = try XCTUnwrap(first.lines.first)
+        XCTAssertTrue(line.taken && first.canApply)
+        store.toggleMerge(line, revision: first.revision)
+        try await eventually { !store.busy && store.merge?.canApply == false }
+        let second = try XCTUnwrap(store.merge)
+        XCTAssertTrue(controller.window?.attachedSheet === sheet)
+        XCTAssertNotEqual(second.revision, first.revision)
+        XCTAssertEqual(second.lines.first?.taken, false)
+        store.applyMerge(first)
+        store.applyMerge(second)
+        XCTAssertFalse(store.busy)
+        XCTAssertTrue(try Data(contentsOf: shelf).isEmpty)
+        store.showingMerge = false
+        try await eventually { controller.window?.attachedSheet == nil && !store.showingMerge }
+        store.applyMerge(first)
+        XCTAssertFalse(store.busy)
+
+        store.changeLibrary(.readMerge(path: other.path))
+        try await eventually { store.showingMerge && !store.busy && controller.window?.attachedSheet != nil }
+        let again = try XCTUnwrap(store.merge)
+        XCTAssertTrue(again.canApply)
+        store.applyMerge(again)
+        try await eventually { store.busy || store.libraryNotice?.change != nil }
+        store.applyMerge(again)
+        try await eventually {
+            !store.busy && !store.libraryLoading && controller.window?.attachedSheet == nil
+                && store.libraryNotice?.change != nil && store.library?.undo?.change == store.libraryNotice?.change
+        }
+        XCTAssertNil(store.receipt)
+        XCTAssertTrue(try String(contentsOf: shelf, encoding: .utf8).contains("mist"))
+        store.libraryUndo()
+        try await eventually { !store.busy && !store.libraryLoading && store.library?.undo == nil }
+        XCTAssertTrue(try Data(contentsOf: shelf).isEmpty)
+    }
+
+    @MainActor
+    func testMergeTextPreviewReplacesTheSheetAndCanGoBackWithoutWriting() async throws {
+        let fixture = try Fixture()
+        _ = try fixture.identifyDaemon()
+        let shelf = try fixture.shelf()
+        let other = fixture.root.appendingPathComponent("Mira.bib")
+        let text = fixture.root.appendingPathComponent("Mira.md")
+        let ours = Data("@book{fen,title={Clouds},author={Fen, May},year=2023}".utf8)
+        try ours.write(to: shelf)
+        try Data("@book{fen,title={Mist},author={Lee, Eva},year=2025}".utf8).write(to: other)
+        try Data("[@fen]".utf8).write(to: text)
+        let store = HomeStore(engine: fixture.client(), libraryFile: shelf, openPicker: {},
+                              useLibrary: { _ in }, dropPDF: { _ in })
+        defer { store.close() }
+        await store.load()
+        store.changeLibrary(.readMerge(path: other.path))
+        try await eventually { !store.busy && store.merge?.chooseText != nil }
+        let first = try XCTUnwrap(store.merge)
+        store.changeLibrary(.previewMergeText(path: text.path, revision: first.revision))
+        try await eventually { !store.busy && store.merge?.places.count == 1 }
+        let preview = try XCTUnwrap(store.merge)
+        store.applyMerge(first)
+        XCTAssertFalse(store.busy)
+        store.changeLibrary(.previewMergeText(path: nil, revision: preview.revision))
+        try await eventually { !store.busy && store.merge?.places.isEmpty == true }
+        store.applyMerge(preview)
+        XCTAssertFalse(store.busy)
+        XCTAssertEqual(try Data(contentsOf: shelf), ours)
+        XCTAssertEqual(try String(contentsOf: text, encoding: .utf8), "[@fen]")
     }
 
     @MainActor
@@ -231,7 +352,7 @@ final class HomeWindowTests: XCTestCase {
                                             result: .libraryChanged(items: [], message: "", problem: false, undo: nil), running: false, status: ""))
         held.continuation.finish()
         try await eventually { requests.count == 2 && !store.busy }
-        XCTAssertEqual(requests.last?.work, .libraryChange(change: .readIntake(paths: [fixture.library.path], text: "")))
+        XCTAssertEqual(requests.last?.work, .libraryChange(change: .dropFiles(paths: [fixture.library.path])))
         XCTAssertEqual(store.libraryFilters.list, .addedByAi)
     }
 

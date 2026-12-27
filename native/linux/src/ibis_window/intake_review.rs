@@ -11,7 +11,7 @@ impl Home {
                 && !home.busy.get()
                 && home.section.get() == HomeSection::Library
             {
-                home.change_library(HomeLibraryChange::ReadIntake { paths: vec![], text });
+                home.queue_files(HomeLibraryChange::ReadIntake { paths: vec![], text });
                 return true;
             }
             false
@@ -27,16 +27,20 @@ impl Home {
                 && !home.busy.get()
                 && !GtkWindowExt::focus(&home.window).is_some_and(|f| f.is::<gtk::Text>() || f.is::<gtk::TextView>())
             {
+                let source = home.library.source_generation.get();
                 glib::spawn_future_local(async move {
                     let clip = home.window.clipboard();
                     if let Ok(value) = clip
                         .read_value_future(gdk::FileList::static_type(), glib::Priority::DEFAULT)
                         .await
                         && let Ok(files) = value.get::<gdk::FileList>()
+                        && source == home.library.source_generation.get()
                     {
                         home.import_paths(files.files().into_iter().filter_map(crate::local_path).collect());
-                    } else if let Ok(Some(text)) = clip.read_text_future().await {
-                        home.change_library(HomeLibraryChange::ReadIntake {
+                    } else if let Ok(Some(text)) = clip.read_text_future().await
+                        && source == home.library.source_generation.get()
+                    {
+                        home.queue_files(HomeLibraryChange::ReadIntake {
                             paths: vec![],
                             text: text.into(),
                         });
@@ -365,6 +369,16 @@ impl Home {
             });
         }
         dialog.set_child(Some(&view));
+        let owner = Rc::downgrade(self);
+        dialog.connect_closed(move |dialog| {
+            if let Some(home) = owner.upgrade() {
+                let closed = home.library.intake.borrow_mut().take_if(|held| held == dialog);
+                if closed.is_some() && !home.busy.get() {
+                    home.resume_files();
+                }
+            }
+        });
+        self.library.intake.replace(Some(dialog.clone()));
         dialog.present(Some(&self.window));
     }
 }

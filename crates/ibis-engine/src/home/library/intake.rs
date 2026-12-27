@@ -493,6 +493,7 @@ impl Work {
             ),
         };
         // Until here an earlier review stays valid, so a cancelled read loses nothing.
+        self.merge.recover_lock().take();
         *self.intake.recover_lock() = Some(read.proposal);
         Ok(HomeResult::Intake { review: result })
     }
@@ -1456,7 +1457,7 @@ impl Work {
         revision: u64,
         picks: &[usize],
     ) -> std::result::Result<std::result::Result<HomeResult, String>, WriteError> {
-        let pending = self.intake.recover_lock();
+        let mut pending = self.intake.recover_lock();
         let Some(proposal) = pending.as_ref().filter(|proposal| proposal.revision == revision) else {
             return Ok(Err(self.words.error(stale())));
         };
@@ -1489,6 +1490,7 @@ impl Work {
         } else {
             "home-local-import"
         };
+        pending.take();
         Ok(Ok(self.added(added, action)))
     }
 }

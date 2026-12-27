@@ -8,8 +8,10 @@ public sealed partial class IbisWindow
 {
     private Task AddRecordAsync() => RunAsync(async client =>
     {
+        var generation = libraryGeneration;
         var destination = overview;
         var form = await client.HomeRecordAsync(new(client.InterfaceLanguage), closing.Token);
+        if (generation != libraryGeneration) return;
         var panel = new StackPanel { Spacing = DesignTokens.GapRelated };
         var dialog = ReferenceDialog(destination is { } source ? $"{form.Words.Heading} · {source.Name}" : form.Words.Heading, panel);
         dialog.PrimaryButtonText = form.Words.Save;
@@ -26,6 +28,11 @@ public sealed partial class IbisWindow
             args.Cancel = true;
             try
             {
+                if (generation != libraryGeneration)
+                {
+                    ShowError(SettingsDeclaration.Text("requestFailed"));
+                    return;
+                }
                 var change = new HomeLibraryChangeSave(read(), destination?.Destination);
                 switch (await JobAsync(client, new HomeWorkLibraryChange(change)))
                 {
@@ -48,7 +55,7 @@ public sealed partial class IbisWindow
             finally { deferral.Complete(); }
         };
         await dialog.ShowAsync();
-        if (saved is not null)
+        if (saved is not null && generation == libraryGeneration)
             await LibraryChangedAsync(client, saved);
 
         void ShowError(string? text)

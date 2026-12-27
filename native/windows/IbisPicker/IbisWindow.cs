@@ -189,7 +189,9 @@ public sealed partial class IbisWindow : Window
     {
         ClearPreview();
         var section = Navigation.SelectedItem;
+        var source = libraryGeneration;
         var result = await client.BibRunAsync(new HomeChangeOffered(offer), closing.Token);
+        if (source != libraryGeneration) return;
         if (result is HomeChangeResultRefused refused)
             ShowProblem(refused.Message);
         if (result is not HomeChangeResultPreview preview || model is not { Words: var words })
@@ -223,7 +225,7 @@ public sealed partial class IbisWindow : Window
                     if (part.FindName(name) is Button button && button.Focus(FocusState.Keyboard))
                         break;
             };
-            if (await review.ShowAsync() == ContentDialogResult.Primary && !closing.IsCancellationRequested)
+            if (await review.ShowAsync() == ContentDialogResult.Primary && !closing.IsCancellationRequested && source == libraryGeneration)
                 await ApplyAsync(client, confirmed, recheck);
             return;
         }
@@ -267,7 +269,9 @@ public sealed partial class IbisWindow : Window
 
     private async Task ApplyAsync(PickerEngine client, HomeChange change, string? recheck = null)
     {
+        var source = libraryGeneration;
         var result = await client.BibRunAsync(change, closing.Token);
+        if (recheck is null && source != libraryGeneration) return;
         ClearLibraryReport();
         if (result is HomeChangeResultRefused refused)
             ShowProblem(refused.Message);
@@ -277,6 +281,7 @@ public sealed partial class IbisWindow : Window
         if (recheck is null)
         {
             await ReadLibraryAsync(client);
+            if (source != libraryGeneration) return;
             var offer = libraryView?.Undo;
             ShowLibraryStatus(message, applied.Undo is HomeChangeUndo correction && offer?.Change == correction.Token ? offer : null, file: applied.Changes.File);
             return;
@@ -506,13 +511,14 @@ public sealed partial class IbisWindow : Window
             return;
         // The page at drop time decides, even when the provider responds later.
         var place = ReferenceEquals(Navigation.SelectedItem, LibraryItem) ? DropPlace.Library : DropPlace.Window;
+        var source = libraryGeneration;
         var (paths, text) = await DroppedPaths.ReadAsync(args, allowText: place == DropPlace.Library);
         if (closing.IsCancellationRequested)
             return;
         if (paths is { Length: 0 })
         {
             if (text is { Length: > 0 })
-                await QueueFilesAsync(client => IntakeReviewAsync(client, [], text));
+                await QueueFilesAsync(client => source == libraryGeneration ? IntakeReviewAsync(client, [], text) : Task.CompletedTask);
             return;
         }
         if (paths is null)
@@ -525,7 +531,7 @@ public sealed partial class IbisWindow : Window
             switch (await DroppedPaths.UseAsync(client, place, paths, closing.Token))
             {
                 case DroppedFilesImport import:
-                    await IntakeReviewAsync(client, import.Paths, "");
+                    if (source == libraryGeneration) await IntakeReviewAsync(client, import.Paths, "", dropped: true);
                     break;
                 case DroppedFilesOpenDocument document:
                     await OpenPathAsync(client, document.Path);
@@ -622,8 +628,9 @@ public sealed partial class IbisWindow : Window
 
     private async Task WhenFreeAsync(Func<Task> action, HomeLibraryQuery? query = null, bool wholeList = false)
     {
+        var source = libraryGeneration;
         while (busy && !closing.IsCancellationRequested) await Task.Delay(50);
-        if (closing.IsCancellationRequested || query?.IsCurrent(libraryQuery) == false) return;
+        if (closing.IsCancellationRequested || source != libraryGeneration || query?.IsCurrent(libraryQuery) == false) return;
         if (wholeList && libraryView?.Limit is { } limit) ShowProblem(limit);
         else await action();
     }
@@ -696,9 +703,11 @@ public sealed partial class IbisWindow : Window
             canCancel = state.Cancellable;
             RefreshControls();
         }
+        var source = libraryGeneration;
         var job = await client.RunHomeAsync(work, token, libraryFile, Draw, cancel.Token);
         cancelJob = null;
         Draw(job);
+        if (source != libraryGeneration && work is HomeWorkLibraryChange) return null;
         if (job.Result is null)
             ShowProblem(job.Status);
         // The new report takes the place of the one its action came from.

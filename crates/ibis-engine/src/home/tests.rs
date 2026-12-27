@@ -3040,6 +3040,940 @@ fn a_document_pack_cannot_gain_a_work_after_the_report() {
     );
 }
 
+mod merge {
+    use super::*;
+    use HomeLibraryChange::*;
+
+    impl Fixture {
+        fn compare(&mut self, change: HomeLibraryChange) -> Box<HomeMergeView> {
+            let job = self.run(HomeWork::LibraryChange { change });
+            let Some(HomeResult::Merge { review }) = job.result else {
+                panic!("{}", job.status)
+            };
+            review
+        }
+
+        fn apply_list(&mut self, revision: u64) -> HomeLibraryUndo {
+            let job = self.run(HomeWork::LibraryChange {
+                change: ApplyMerge { revision },
+            });
+            let Some(HomeResult::LibraryChanged { undo: Some(undo), .. }) = job.result else {
+                panic!("{}", job.status)
+            };
+            assert_eq!(self.rows().undo.unwrap().change, undo.change);
+            undo
+        }
+
+        fn undo_list(&mut self, undo: HomeLibraryUndo) {
+            let job = self.run(HomeWork::LibraryChange {
+                change: Undo { change: undo.change },
+            });
+            assert!(
+                matches!(job.result, Some(HomeResult::LibraryChanged { undo: None, .. })),
+                "{}",
+                job.status
+            );
+        }
+    }
+
+    #[test]
+    fn both_ways_in_show_real_changes_and_only_apply_writes() {
+        let mut f = Fixture::new();
+        let ours = "@article{fen,author={Fen, Ada},year=2023,title={Sea},pages={401-420}}\n@book{wren,title={Hill},author={Wren, Eva},year=2016}\n@article{a,doi={10.5555/sea},pages={1--3},note={Cold sea}}";
+        let theirs = "@article{fen,author={Fen, Ada},year=2023,title={Sea},pages={401-422},volume=12}\n@book{ok,author={Okafor, May},year=2019,title={Salt roads}}\n@article{a,doi={10.5555/sea},pages={1–3},note={Cold  sea}}";
+        fs::write(&f.library, ours).unwrap();
+        let path = f.path("Mira.bib");
+        fs::write(&path, theirs).unwrap();
+        assert!(
+            f.overview()
+                .actions
+                .iter()
+                .any(|a| matches!(&a.target, HomeTarget::Merge { extensions } if extensions == &["bib"]))
+        );
+        let picked = f.compare(ReadMerge { path: path.clone() });
+        let dropped = f.compare(DropFiles {
+            paths: vec![path.clone()],
+        });
+        assert!(dropped.heading.contains("Mira.bib"));
+        assert_eq!(dropped.lines.len(), 3);
+        assert_eq!(picked.apply, dropped.apply);
+        assert!(dropped.apply.contains('2'));
+        assert_eq!(dropped.only_yours.len(), 1);
+        assert!(dropped.only_yours[0].contains("Wren"));
+        assert!(dropped.formatting.unwrap().contains("spacing"));
+        let line = |kind| dropped.lines.iter().find(|line| line.kind == kind).unwrap();
+        let pages = line(HomeMergeKind::Different);
+        assert!(pages.enabled && !pages.taken && pages.label.contains("401-420") && pages.label.contains("401-422"));
+        assert!(line(HomeMergeKind::Added).taken);
+        assert!(line(HomeMergeKind::New).taken);
+        let selected = f.compare(ToggleMerge {
+            revision: dropped.revision,
+            id: pages.id,
+        });
+        assert!(selected.lines.iter().all(|line| line.taken));
+        assert!(selected.apply.contains('3'));
+        let chosen = f.compare(ToggleMerge {
+            revision: selected.revision,
+            id: line(HomeMergeKind::New).id,
+        });
+        assert!(chosen.can_apply && chosen.apply.contains('2'));
+        for change in [
+            ApplyMerge {
+                revision: selected.revision,
+            },
+            ToggleMerge {
+                revision: chosen.revision,
+                id: 0,
+            },
+        ] {
+            assert!(f.run(HomeWork::LibraryChange { change }).result.is_none());
+        }
+        assert_eq!(fs::read_to_string(&f.library).unwrap(), ours);
+        let undo = f.apply_list(chosen.revision);
+        let after = fs::read_to_string(&f.library).unwrap();
+        assert!(after.contains("401-422") && after.contains("volume") && after.contains("wren"));
+        assert!(!after.contains("Salt roads"));
+        assert_eq!(fs::read_to_string(path).unwrap(), theirs);
+        f.undo_list(undo);
+        assert_eq!(fs::read_to_string(&f.library).unwrap(), ours);
+    }
+
+    #[test]
+    fn a_new_revision_never_applies_old_line_numbers() {
+        let mut f = Fixture::new();
+        let path = f.path("returned.bib");
+        fs::write(&path, "@book{a,title={Waves}}").unwrap();
+        let first = f.compare(ReadMerge { path: path.clone() });
+        fs::write(&path, "@book{b,title={Marshes}}").unwrap();
+        let fresh = f.compare(ApplyMerge {
+            revision: first.revision,
+        });
+        assert!(fresh.message.unwrap().contains("changed"));
+        assert!(fresh.lines[0].taken && fresh.lines[0].label.contains("Marshes"));
+        assert_eq!(fs::read_to_string(&f.library).unwrap(), LIBRARY);
+        fs::write(&f.library, "@book{c,title={Roads}}").unwrap();
+        let again = f.compare(ToggleMerge {
+            revision: fresh.revision,
+            id: fresh.lines[0].id,
+        });
+        assert!(again.message.is_some() && again.lines[0].taken);
+        assert_ne!(fresh.revision, again.revision);
+    }
+
+    #[test]
+    fn when_the_text_backup_fails_the_receipt_and_undo_cover_only_the_list() {
+        let mut f = Fixture::new();
+        let ours = "@book{fen,title={Clouds},author={Fen, May},year=2023}";
+        fs::write(&f.library, ours).unwrap();
+        let path = f.path("other.bib");
+        fs::write(&path, "@book{fen,title={Mist},author={Lee, Eva},year=2025}").unwrap();
+        let text = f.path("their.md");
+        fs::write(&text, "[@fen]").unwrap();
+        let view = f.compare(ReadMerge { path });
+        let proposal = f.compare(PreviewMergeText {
+            revision: view.revision,
+            path: Some(text.clone()),
+        });
+        assert_eq!(proposal.places.len(), 1);
+        // As in the command test, only the text's backup fails after preflight.
+        let directory = f.settings.with_file_name("library-backups");
+        fs::create_dir_all(&directory).unwrap();
+        let real = fs::canonicalize(&text).unwrap();
+        let name = Fingerprint::of_bytes(real.as_os_str().as_encoded_bytes());
+        fs::write(directory.join(name.as_str()), "occupied").unwrap();
+        let job = f.run(HomeWork::LibraryChange {
+            change: ApplyMerge {
+                revision: proposal.revision,
+            },
+        });
+        let Some(HomeResult::LibraryChanged {
+            message,
+            undo: Some(undo),
+            ..
+        }) = job.result
+        else {
+            panic!("{}", job.status)
+        };
+        let message = crate::catalogue::unmarked(&message);
+        assert!(
+            message.contains("updated")
+                && message.contains("test.bib")
+                && message.contains("couldn’t change")
+                && message.contains("their.md"),
+            "{message}"
+        );
+        assert!(fs::read_to_string(&f.library).unwrap().contains("@book{fena,"));
+        assert_eq!(fs::read_to_string(&text).unwrap(), "[@fen]");
+        fs::write(&text, "An edit since").unwrap();
+        f.undo_list(undo);
+        assert_eq!(fs::read_to_string(&f.library).unwrap(), ours);
+        assert_eq!(fs::read_to_string(text).unwrap(), "An edit since");
+    }
+
+    #[test]
+    fn a_cached_tick_does_not_authorize_a_later_version() {
+        let mut f = Fixture::new();
+        let path = f.path("returned.bib");
+        fs::write(&path, "@book{a,title={Waves}}\n@book{b,title={Reeds}}").unwrap();
+        let first = f.compare(ReadMerge { path: path.clone() });
+        let next = f.compare(ToggleMerge {
+            revision: first.revision,
+            id: first.lines[0].id,
+        });
+        assert!(next.can_apply && !next.lines[0].taken);
+        fs::write(&path, "@book{c,title={Forests}}").unwrap();
+        let stale = f.compare(ApplyMerge {
+            revision: next.revision,
+        });
+        assert!(stale.message.is_some() && stale.lines[0].label.contains("Forests"));
+        assert_eq!(fs::read_to_string(&f.library).unwrap(), LIBRARY);
+    }
+
+    #[test]
+    fn a_shared_key_changes_only_the_previewed_text_and_undo_restores_it_first() {
+        let mut f = Fixture::new();
+        let ours = "@book{fen,title={Clouds},author={Fen, May},year=2023}";
+        let theirs = "@book{fen,title={Mist},author={Lee, Eva},year=2025}";
+        fs::write(&f.library, ours).unwrap();
+        let path = f.path("other.bib");
+        fs::write(&path, theirs).unwrap();
+        let text = f.path("their.tex");
+        let original = "% \\cite{fen}\n\\cite{fen}\n\\cite{fen}";
+        fs::write(&text, original).unwrap();
+        let view = f.compare(ReadMerge { path: path.clone() });
+        assert_eq!(view.choose_text.as_deref(), Some("Change it in their text"));
+        assert!(view.clashes[0].ours.contains("Clouds"));
+        assert!(view.clashes[0].theirs.contains("Mist"));
+        let preview = |revision| PreviewMergeText {
+            revision,
+            path: Some(text.clone()),
+        };
+        let proposed = f.compare(preview(view.revision));
+        assert_eq!(proposed.places.len(), 2);
+        assert!(proposed.places[0].location.contains("their.tex"));
+        assert!(proposed.places[0].before.contains("\\cite{fen}"));
+        assert!(proposed.places[0].after.contains("\\cite{fena}"));
+        assert!(proposed.back.is_some() && proposed.can_apply && proposed.apply.contains('2'));
+        assert_eq!(fs::read_to_string(&text).unwrap(), original);
+        let back = f.compare(PreviewMergeText {
+            revision: proposed.revision,
+            path: None,
+        });
+        assert!(back.places.is_empty() && back.choose_text.is_some());
+        let proposal = f.compare(preview(back.revision));
+        let edited = format!("{original}\nMore");
+        fs::write(&text, &edited).unwrap();
+        let fresh = f.compare(ApplyMerge {
+            revision: proposal.revision,
+        });
+        assert!(fresh.message.is_some() && fresh.places.is_empty());
+        assert_eq!(fs::read_to_string(&text).unwrap(), edited);
+        assert_eq!(fs::read_to_string(&f.library).unwrap(), ours);
+        let proposal = f.compare(preview(fresh.revision));
+        let undo = f.apply_list(proposal.revision);
+        let merged = fs::read_to_string(&f.library).unwrap();
+        assert!(merged.starts_with(ours) && merged.contains("@book{fena,"));
+        let written = fs::read_to_string(&text).unwrap();
+        assert_eq!(written, "% \\cite{fen}\n\\cite{fena}\n\\cite{fena}\nMore");
+        fs::write(&text, format!("{written}!")).unwrap();
+        assert!(
+            f.run(HomeWork::LibraryChange {
+                change: Undo {
+                    change: undo.change.clone()
+                }
+            })
+            .result
+            .is_none()
+        );
+        assert_eq!(fs::read_to_string(&f.library).unwrap(), merged);
+        fs::write(&text, written).unwrap();
+        f.undo_list(undo);
+        assert_eq!(fs::read_to_string(&text).unwrap(), edited);
+        assert_eq!(fs::read_to_string(&f.library).unwrap(), ours);
+        assert_eq!(fs::read_to_string(path).unwrap(), theirs);
+    }
+
+    #[test]
+    fn a_merge_receipt_belongs_only_to_the_library_it_names() {
+        let mut f = Fixture::new();
+        let path = f.path("incoming.bib");
+        fs::write(&path, "@book{a,title={Waves}}").unwrap();
+        let review = f.compare(ReadMerge { path });
+        let other = f.path("second.bib");
+        fs::write(&other, LIBRARY).unwrap();
+        let late = f.run_from(
+            Some(other),
+            HomeWork::LibraryChange {
+                change: ToggleMerge {
+                    revision: review.revision,
+                    id: 1,
+                },
+            },
+        );
+        assert!(late.result.is_none());
+        let undo = f.apply_list(review.revision);
+        assert!(undo.label.contains("test.bib"));
+        let original = f.library.clone();
+        let written = fs::read(&original).unwrap();
+        f.library = original.with_file_name("second.bib");
+        assert!(f.rows().undo.is_none());
+        assert!(
+            f.run(HomeWork::LibraryChange {
+                change: Undo {
+                    change: undo.change.clone()
+                }
+            })
+            .result
+            .is_none()
+        );
+        assert_eq!(fs::read(&original).unwrap(), written);
+        // Another connection in the profile shares only the last receipt.
+        let mut second = Session::default();
+        second.browse.last = f.jobs.browse.last.clone();
+        f.jobs = second;
+        assert!(f.rows().undo.is_none());
+        f.library = original;
+        assert_eq!(f.rows().undo.unwrap().change, undo.change);
+        f.undo_list(undo);
+        assert_eq!(fs::read_to_string(f.library).unwrap(), LIBRARY);
+    }
+
+    #[test]
+    fn retrying_the_list_undo_rechecks_the_already_restored_text() {
+        let mut f = Fixture::new();
+        fs::write(&f.library, "@book{fen,title={Clouds},author={Fen, May},year=2023}").unwrap();
+        let path = f.path("their.bib");
+        fs::write(&path, "@book{fen,title={Mist},author={Lee, Eva},year=2025}").unwrap();
+        let text = f.path("their.md");
+        fs::write(&text, "[@fen]").unwrap();
+        let view = f.compare(ReadMerge { path });
+        let preview = f.compare(PreviewMergeText {
+            revision: view.revision,
+            path: Some(text.clone()),
+        });
+        let undo = f.apply_list(preview.revision);
+        let retry = || HomeWork::LibraryChange {
+            change: Undo {
+                change: undo.change.clone(),
+            },
+        };
+        let saved = fs::read_to_string(&f.library).unwrap();
+        fs::write(&f.library, format!("{saved}\n% Another change")).unwrap();
+        assert!(f.run(retry()).result.is_none());
+        assert_eq!(fs::read_to_string(&text).unwrap(), "[@fena]");
+        fs::write(&f.library, &saved).unwrap();
+
+        // Both receipts match, but the list cannot allocate its next backup.
+        let real = fs::canonicalize(&f.library).unwrap();
+        let identity = Fingerprint::of_bytes(real.as_os_str().as_encoded_bytes());
+        let block = f
+            .settings
+            .with_file_name("library-backups")
+            .join(identity.as_str())
+            .join(format!("test.bib.ibis-backup-{}", u64::MAX));
+        fs::write(&block, "occupied").unwrap();
+        let partial = f.run(retry());
+        assert!(partial.result.is_none());
+        assert!(
+            partial.status.contains("their.md")
+                && partial.status.contains("test.bib")
+                && partial.status.contains("restored"),
+            "{}",
+            partial.status
+        );
+        assert_eq!(fs::read_to_string(&text).unwrap(), "[@fen]");
+        assert_eq!(fs::read_to_string(&f.library).unwrap(), saved);
+        fs::remove_file(block).unwrap();
+        fs::write(&text, "[@fena]").unwrap();
+        assert!(f.run(retry()).result.is_none());
+        assert_eq!(fs::read_to_string(&f.library).unwrap(), saved);
+        fs::write(&text, "[@fen]").unwrap();
+        f.undo_list(undo);
+        assert!(!fs::read_to_string(f.library).unwrap().contains("fena"));
+    }
+
+    #[test]
+    fn otherwise_identical_lines_name_the_key_and_title() {
+        let mut f = Fixture::new();
+        let ours = "@article{one,title={Waves},doi={10.5555/waves},author={Vale, May},year=2025,pages={401-420}}\n@article{two,title={Forests},doi={10.5555/forests},author={Vale, May},year=2025,pages={401-420}}";
+        fs::write(&f.library, ours).unwrap();
+        let path = f.path("theirs.bib");
+        fs::write(&path, ours.replace("420", "422")).unwrap();
+        let view = f.compare(ReadMerge { path });
+        assert_eq!(view.lines.len(), 2);
+        for (key, title) in [("one", "Waves"), ("two", "Forests")] {
+            assert!(
+                view.lines
+                    .iter()
+                    .any(|l| l.label.contains(key) && l.label.contains(title))
+            );
+        }
+    }
+
+    #[test]
+    fn details_are_for_one_entry_and_include_the_definitions_it_brings() {
+        let mut f = Fixture::new();
+        let path = f.path("theirs.bib");
+        fs::write(&path,"@string{press={North}}\n@book{a,title={Waves},publisher=press,file={papers/waves.pdf}}\n@book{b,title={Trees}}").unwrap();
+        let view = f.compare(ReadMerge { path: path.clone() });
+        assert!(view.lines.iter().all(|l| l.details.as_ref().unwrap().is_empty()));
+        let id = view.lines.iter().find(|l| l.label.contains("Waves")).unwrap().id;
+        let show = |revision| MergeDetails { revision, id };
+        let open = f.compare(show(view.revision));
+        let text = open
+            .lines
+            .iter()
+            .find(|l| l.id == id)
+            .unwrap()
+            .details
+            .as_ref()
+            .unwrap()
+            .join(" ");
+        for value in ["Waves", "papers/waves.pdf", "press", "North"] {
+            assert!(text.contains(value), "{text}")
+        }
+        assert!(!text.contains("Trees"));
+        let closed = f.compare(show(open.revision));
+        assert!(closed.lines.iter().all(|l| l.details.as_ref().unwrap().is_empty()));
+        fs::write(&path, "@book{b,title={Trees}}").unwrap();
+        let fresh = f.compare(show(closed.revision));
+        assert!(fresh.message.is_some() && fresh.lines.len() == 1);
+        assert_eq!(fs::read_to_string(f.library).unwrap(), LIBRARY);
+    }
+
+    #[test]
+    fn leaving_out_a_book_and_its_chapter_cannot_hide_a_citation_chain() {
+        let mut f = Fixture::new();
+        let ours = "@book{y,title={Sea},doi={10.5555/sea}}";
+        let theirs = "@book{x,title={Sea},doi={10.5555/sea}}\n@book{y,title={Sky}}\n@inbook{cloud,title={Clouds},crossref={y}}\n@book{ice,title={Ice}}";
+        fs::write(&f.library, ours).unwrap();
+        let path = f.path("other.bib");
+        fs::write(&path, theirs).unwrap();
+        let first = f.compare(ReadMerge { path: path.clone() });
+        let left = f.compare(ToggleMerge {
+            revision: first.revision,
+            id: first.lines.iter().find(|l| l.label.contains("Sky")).unwrap().id,
+        });
+        assert!(left.choose_text.is_some());
+        assert_eq!(left.lines.iter().filter(|l| !l.taken).count(), 2);
+        let text = f.path("draft.md");
+        // Even when only x is cited, changing x to y could switch papers on retry.
+        for draft in ["[@x]", "[@x]\n[@y]"] {
+            fs::write(&text, draft).unwrap();
+            let blocked = f.run(HomeWork::LibraryChange {
+                change: PreviewMergeText {
+                    revision: left.revision,
+                    path: Some(text.clone()),
+                },
+            });
+            assert!(
+                blocked.result.is_none() && blocked.status.contains("draft.md:1"),
+                "{}",
+                blocked.status
+            );
+            if draft.contains("@y") {
+                assert!(blocked.status.contains("draft.md:2"), "{}", blocked.status);
+            }
+            assert_eq!(fs::read_to_string(&f.library).unwrap(), ours);
+            assert_eq!(fs::read_to_string(&text).unwrap(), draft);
+        }
+        let undo = f.apply_list(left.revision);
+        let saved = fs::read_to_string(&f.library).unwrap();
+        assert!(saved.contains("Ice") && !saved.contains("Sky") && !saved.contains("Clouds"));
+        assert_eq!(fs::read_to_string(text).unwrap(), "[@x]\n[@y]");
+        assert_eq!(fs::read_to_string(path).unwrap(), theirs);
+        f.undo_list(undo);
+        assert_eq!(fs::read_to_string(f.library).unwrap(), ours);
+    }
+
+    #[test]
+    fn an_omitted_clash_blocks_only_the_text_update() {
+        let mut f = Fixture::new();
+        let ours = "@book{fen,title={Clouds},author={Fen, May},year=2023}\n@book{lake,title={Hills},author={Hill, Eva},year=2020}";
+        fs::write(&f.library, ours).unwrap();
+        let path = f.path("other.bib");
+        fs::write(&path,"@book{fen,title={Mist},author={Lee, Eva},year=2025}\n@book{lake,title={Trees},author={Tree, May},year=2024}").unwrap();
+        let text = f.path("their.md");
+        fs::write(&text, "[@fen] and [@lake]").unwrap();
+        let first = f.compare(ReadMerge { path });
+        let left = f.compare(ToggleMerge {
+            revision: first.revision,
+            id: first.lines.iter().find(|l| l.label.contains("Mist")).unwrap().id,
+        });
+        assert!(left.choose_text.is_some());
+        let blocked = f.run(HomeWork::LibraryChange {
+            change: PreviewMergeText {
+                revision: left.revision,
+                path: Some(text.clone()),
+            },
+        });
+        assert!(
+            blocked.result.is_none() && blocked.status.contains("fen") && blocked.status.contains("their.md"),
+            "{}",
+            blocked.status
+        );
+        assert_eq!(fs::read_to_string(&f.library).unwrap(), ours);
+        f.apply_list(left.revision);
+        let saved = fs::read_to_string(&f.library).unwrap();
+        assert!(saved.contains("Trees") && !saved.contains("Mist"));
+        assert_eq!(fs::read_to_string(text).unwrap(), "[@fen] and [@lake]");
+    }
+
+    #[test]
+    fn a_link_to_another_file_is_left_out_of_the_line_details_and_write() {
+        let mut f = Fixture::new();
+        let path = other_folder(&f, "@book{sea,title={Sea},file={wrong.pdf;kept.pdf;missing.pdf}}");
+        fs::write(f.path("wrong.pdf"), "one").unwrap();
+        fs::write(f.path("colleague/wrong.pdf"), "another").unwrap();
+        fs::write(f.path("kept.pdf"), "same").unwrap();
+        fs::hard_link(f.path("kept.pdf"), f.path("colleague/kept.pdf")).unwrap();
+        let view = f.compare(ReadMerge { path });
+        for name in ["wrong.pdf", "kept.pdf", "missing.pdf"] {
+            assert!(view.lines[0].label.contains(name), "{}", view.lines[0].label);
+        }
+        let open = f.compare(MergeDetails {
+            revision: view.revision,
+            id: view.lines[0].id,
+        });
+        let details = open.lines[0].details.as_ref().unwrap().join(" ");
+        assert!(!details.contains(".pdf"), "{details}");
+        f.apply_list(open.revision);
+        assert!(!fs::read_to_string(&f.library).unwrap().contains("file="));
+        assert!(attachment_parents(&f).is_empty());
+    }
+
+    fn attachment_parents(f: &Fixture) -> Vec<String> {
+        use ibis_core::contract::LibraryObject;
+        let loaded = ibis_sources::load_file(&f.library).unwrap();
+        loaded
+            .snapshot
+            .objects()
+            .iter()
+            .filter_map(|o| match &o.object {
+                LibraryObject::Attachment(a) => Some(a.parent.as_ref().unwrap().key.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn other_folder(f: &Fixture, contents: &str) -> String {
+        let dir = f.library.with_file_name("colleague");
+        fs::create_dir(&dir).unwrap();
+        let path = dir.join("other.bib");
+        fs::write(&path, contents).unwrap();
+        path.display().to_string()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_root_relative_link_still_depends_on_the_library_drive() {
+        let mut f = Fixture::new();
+        let pdf = f.library.with_file_name("local.pdf");
+        fs::write(&pdf, "unrelated").unwrap();
+        // Strip the drive, including a possible verbatim prefix. The
+        // resulting path is inside our folder but outside the other one.
+        let root_relative: PathBuf = pdf.components().skip(1).collect();
+        let link = root_relative.to_str().unwrap().replace('\\', "/");
+        assert!(link.starts_with('/'));
+        let path = other_folder(&f, &format!("@book{{a,title={{Hill}},file={{{link}}}}}"));
+        let view = f.compare(ReadMerge { path });
+        assert!(view.lines[0].label.contains("local.pdf"));
+        f.apply_list(view.revision);
+        assert!(attachment_parents(&f).is_empty());
+    }
+
+    const FIRST_PDF: &str =
+        "YnBsaXN0MDDRAQJccmVsYXRpdmVQYXRoWWZpcnN0LnBkZggLGAAAAAAAAAEBAAAAAAAAAAMAAAAAAAAAAAAAAAAAAAAi";
+
+    #[test]
+    fn a_parent_choice_cannot_replace_an_existing_bibdesk_file_on_the_entry_or_a_descendant() {
+        for (fields, child, affected) in [
+            (format!(",bdsk-file-1={{{FIRST_PDF}}}"), String::new(), "ours"),
+            (
+                String::new(),
+                format!("@inbook{{hill,title={{Hill}},crossref={{ours}},bdsk-file-1={{{FIRST_PDF}}}}}"),
+                "hill",
+            ),
+        ] {
+            let mut f = Fixture::new();
+            let ours = format!(
+                "@book{{ours,title={{Atlas}},doi={{10.5555/atlas}}{fields}}}\n@book{{volume,title={{Volume}},doi={{10.5555/volume}},file={{book.pdf}}}}\n{child}"
+            );
+            fs::write(&f.library, &ours).unwrap();
+            fs::write(f.path("book.pdf"), "book").unwrap();
+            fs::write(f.path("first.pdf"), "chapter").unwrap();
+            let path = f.path("other.bib");
+            fs::write(&path, "@book{ours,title={Atlas},doi={10.5555/atlas},crossref={volume}}\n@book{volume,title={Volume},doi={10.5555/volume}}\n@book{ice,title={Ice}}").unwrap();
+            let view = f.compare(ReadMerge { path });
+            let link = view.lines.iter().find(|line| line.label.contains("first.pdf")).unwrap();
+            assert!(
+                !link.taken && link.label.contains("book.pdf") && link.label.contains(affected),
+                "{}",
+                link.label
+            );
+            let blocked = f.run(HomeWork::LibraryChange {
+                change: ToggleMerge {
+                    revision: view.revision,
+                    id: link.id,
+                },
+            });
+            assert!(
+                blocked.result.is_none() && blocked.status.contains(affected) && blocked.status.contains("attachment"),
+                "{}",
+                blocked.status
+            );
+            assert_eq!(fs::read_to_string(&f.library).unwrap(), ours);
+            let undo = f.apply_list(view.revision);
+            let saved = fs::read_to_string(&f.library).unwrap();
+            assert!(saved.starts_with(&ours) && saved.contains("Ice"));
+            f.undo_list(undo);
+            assert_eq!(fs::read_to_string(&f.library).unwrap(), ours);
+        }
+    }
+
+    #[test]
+    fn relinking_a_chapter_keeps_its_bibdesk_file_instead_of_the_books_pdf() {
+        let first = FIRST_PDF;
+        let chapter = format!("@inbook{{hill,title={{Hill}},crossref={{theirs}},bdsk-file-1={{{first}}}}}");
+        for (ours, theirs) in [
+            (
+                "@book{ours,title={Atlas},doi={10.5555/atlas},file={book.pdf}}",
+                "@book{theirs,title={Atlas},doi={10.5555/atlas}}",
+            ),
+            // The book acquires its own parent only when taking a field.
+            (
+                "@book{ours,title={Atlas},doi={10.5555/atlas}}\n@book{volume,title={Volume},doi={10.5555/volume},file={book.pdf}}",
+                "@book{theirs,title={Atlas},doi={10.5555/atlas},crossref={volume}}\n@book{volume,title={Volume},doi={10.5555/volume}}",
+            ),
+        ] {
+            let mut f = Fixture::new();
+            fs::write(&f.library, ours).unwrap();
+            fs::write(f.path("book.pdf"), "book").unwrap();
+            fs::write(f.path("first.pdf"), "chapter").unwrap();
+            let path = other_folder(
+                &f,
+                &format!("{theirs}\n{chapter}\n@inbook{{bare,title={{Bare}},crossref={{theirs}}}}"),
+            );
+            fs::hard_link(f.path("first.pdf"), f.path("colleague/first.pdf")).unwrap();
+            let view = f.compare(ReadMerge { path });
+            let undo = f.apply_list(view.revision);
+            let saved = fs::read_to_string(&f.library).unwrap();
+            assert!(saved.contains("crossref={ours}") && saved.contains(first), "{saved}");
+            let parents = |name| {
+                ibis_sources::attachment_parents(&f.library, Path::new(&f.path(name)), false, &|| false)
+                    .unwrap()
+                    .into_iter()
+                    .map(|(parent, _)| parent.key)
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(parents("first.pdf"), ["record:hill"]);
+            let book = parents("book.pdf");
+            assert!(book.iter().any(|key| key == "record:ours"));
+            assert!(!book.iter().any(|key| key == "record:hill" || key == "record:bare"));
+            assert!(saved.contains("@inbook{bare") && !attachment_parents(&f).iter().any(|key| key == "record:bare"));
+            f.undo_list(undo);
+            assert_eq!(fs::read_to_string(f.library).unwrap(), ours);
+        }
+    }
+
+    #[test]
+    fn a_chapter_without_its_files_does_not_inherit_the_books_pdf() {
+        let mut f = Fixture::new();
+        let book = "@book{atlas,title={Atlas},file={book.pdf;absent.pdf}}";
+        let chapter = "@inbook{hill,title={Hill},crossref={atlas},file={chapter.pdf},file={notes.pdf}}";
+        let path = other_folder(&f, &format!("{book}\n{chapter}"));
+        fs::write(f.path("chapter.pdf"), "unrelated").unwrap();
+        fs::write(f.path("book.pdf"), "same").unwrap();
+        fs::hard_link(f.path("book.pdf"), f.path("colleague/book.pdf")).unwrap();
+        let view = f.compare(ReadMerge { path });
+        assert!(view.lines[1].label.contains("chapter.pdf") && view.lines[1].label.contains("notes.pdf"));
+        f.apply_list(view.revision);
+        let saved = fs::read_to_string(&f.library).unwrap();
+        assert!(saved.contains(book) && saved.contains("@inbook{hill"), "{saved}");
+        assert!(
+            !saved.contains("chapter.pdf") && !saved.contains("notes.pdf"),
+            "{saved}"
+        );
+        assert_eq!(attachment_parents(&f), ["record:atlas", "record:atlas"]);
+    }
+
+    #[test]
+    fn every_attachment_field_and_occurrence_counts() {
+        // Two invented BibDesk relativePath property lists.
+        let first = FIRST_PDF;
+        let last = "YnBsaXN0MDDRAQJccmVsYXRpdmVQYXRoWGxhc3QucGRmCAsYAAAAAAAAAQEAAAAAAAAAAwAAAAAAAAAAAAAAAAAAACE=";
+        for fields in [
+            "file={first.pdf},file={last.pdf}".to_owned(),
+            "file={last.pdf},file={first.pdf}".to_owned(),
+            format!("bdsk-file-1={{{first}}},bdsk-file-2={{{last}}}"),
+            format!("file={{last.pdf}},bdsk-file-1={{{first}}}"),
+        ] {
+            let mut f = Fixture::new();
+            fs::write(f.path("first.pdf"), "unrelated").unwrap();
+            let path = other_folder(&f, &format!("@book{{a,title={{Hill}},{fields}}}"));
+            let view = f.compare(ReadMerge { path });
+            let line = &view.lines[0].label;
+            assert!(line.contains("first.pdf") && line.contains("last.pdf"), "{line}");
+            f.apply_list(view.revision);
+            let saved = fs::read_to_string(&f.library).unwrap();
+            assert!(!saved.contains("bdsk-file-") && !saved.contains("file="), "{saved}");
+            assert!(attachment_parents(&f).is_empty());
+        }
+    }
+
+    #[test]
+    fn a_unicode_alternative_or_an_inconclusive_probe_cannot_keep_a_link() {
+        let mut f = Fixture::new();
+        fs::write(f.path("cafe\u{301}.pdf"), "unrelated").unwrap();
+        fs::create_dir(f.path("paper.pdf")).unwrap();
+        let path = other_folder(
+            &f,
+            "@book{a,title={Hill},file={café.pdf}}\n@book{b,title={Vale},file={paper.pdf}}",
+        );
+        let view = f.compare(ReadMerge { path });
+        assert!(view.lines[0].label.contains("café.pdf"));
+        assert!(view.lines[1].label.contains("paper.pdf"));
+        f.apply_list(view.revision);
+        assert!(attachment_parents(&f).is_empty());
+    }
+
+    #[test]
+    fn a_discarded_alias_cannot_take_a_chapter_with_it() {
+        let mut f = Fixture::new();
+        fs::write(&f.library, "@book{p,title={Atlas},doi={10.5555/atlas}}").unwrap();
+        let path = f.path("other.bib");
+        fs::write(
+            &path,
+            concat!(
+                "@book{q,title={Atlas},doi={10.5555/atlas}}\n",
+                "@article{r,title={Clouds},ids={p}}\n",
+                "@inbook{c,title={Hill},crossref={q}}"
+            ),
+        )
+        .unwrap();
+        let view = f.compare(ReadMerge { path });
+        let left = f.compare(ToggleMerge {
+            revision: view.revision,
+            id: view.lines.iter().find(|l| l.label.contains("Clouds")).unwrap().id,
+        });
+        assert!(left.lines.iter().any(|l| l.label.contains("Hill") && l.taken));
+        f.apply_list(left.revision);
+        let saved = fs::read_to_string(&f.library).unwrap();
+        assert!(saved.contains("crossref={p}") && !saved.contains("Clouds"), "{saved}");
+    }
+
+    #[test]
+    fn missing_parents_and_case_only_keys_offer_their_text() {
+        for (ours, theirs, old, new) in [
+            (
+                "@article{coast,title={Sea},doi={10.5555/sea},ids={shore}}",
+                "@article{coast,title={Sea},doi={10.5555/sea},ids={Shore}}",
+                "Shore",
+                "coast",
+            ),
+            (
+                "@inbook{chap,title={Chapter},crossref={pa}}",
+                "@book{pa,title={Coastal Studies}}",
+                "pa",
+                "paa",
+            ),
+            (
+                "@article{shore,title={Sea},doi={10.5555/sea}}",
+                "@article{Shore,title={Sea},doi={10.5555/sea}}",
+                "Shore",
+                "shore",
+            ),
+        ] {
+            let mut f = Fixture::new();
+            fs::write(&f.library, ours).unwrap();
+            let path = f.path("other.bib");
+            fs::write(&path, theirs).unwrap();
+            let text = f.path("draft.md");
+            fs::write(&text, format!("[@{old}]")).unwrap();
+            let view = f.compare(ReadMerge { path });
+            assert!(view.choose_text.is_some(), "{old}");
+            let preview = f.compare(PreviewMergeText {
+                revision: view.revision,
+                path: Some(text),
+            });
+            assert!(preview.can_apply && preview.places[0].after.contains(&format!("@{new}]")));
+        }
+    }
+
+    #[test]
+    fn selecting_a_chapter_needs_the_book_but_not_its_sibling() {
+        let mut f = Fixture::new();
+        let path = f.path("other.bib");
+        fs::write(
+            &path,
+            "@book{p,title={Atlas}}\n@inbook{a,title={Hills},crossref={p}}\n@inbook{b,title={Lakes},crossref={p}}",
+        )
+        .unwrap();
+        let view = f.compare(ReadMerge { path });
+        let tick = |revision, id| ToggleMerge { revision, id };
+        let selected = |v: &HomeMergeView| v.lines.iter().filter(|l| l.taken).map(|l| l.id).collect::<Vec<_>>();
+        let one = f.compare(tick(view.revision, 2));
+        assert_eq!(selected(&one), [1, 3]);
+        let none = f.compare(tick(one.revision, 1));
+        assert!(selected(&none).is_empty() && none.message.is_some());
+        let two = f.compare(tick(none.revision, 2));
+        assert_eq!(selected(&two), [1, 2]);
+        assert!(two.message.is_some());
+        f.apply_list(two.revision);
+        let after = fs::read_to_string(f.library).unwrap();
+        assert!(after.contains("Atlas") && after.contains("Hills") && !after.contains("Lakes"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_windows_folder_attribute_does_not_disable_a_writable_list() {
+        let mut f = Fixture::new();
+        let path = f.path("other.bib");
+        fs::write(&path, "@book{a,title={Hills}}").unwrap();
+        let parent = f.library.parent().unwrap().to_owned();
+        let original = fs::metadata(&parent).unwrap().permissions();
+        let mut marked = original.clone();
+        marked.set_readonly(true);
+        fs::set_permissions(&parent, marked).unwrap();
+        let view = f.compare(ReadMerge { path });
+        fs::set_permissions(&parent, original).unwrap();
+        assert!(view.can_apply && view.lines[0].enabled);
+    }
+
+    #[test]
+    fn a_pair_can_be_left_out_and_restored_together() {
+        let mut f = Fixture::new();
+        let path = f.path("pair.bib");
+        fs::write(
+            &path,
+            "@book{a,title={Waves},related={b}}\n@book{b,title={Trees},related={a}}\n@book{c,title={Reeds}}",
+        )
+        .unwrap();
+        let first = f.compare(ReadMerge { path });
+        let off = f.compare(ToggleMerge {
+            revision: first.revision,
+            id: 1,
+        });
+        assert!(off.message.unwrap().contains("together"));
+        assert_eq!(off.lines.iter().filter(|l| l.taken).count(), 1);
+        let on = f.compare(ToggleMerge {
+            revision: off.revision,
+            id: 2,
+        });
+        assert!(on.message.unwrap().contains("together") && on.lines.iter().all(|l| l.taken));
+        let off = f.compare(ToggleMerge {
+            revision: on.revision,
+            id: 2,
+        });
+        f.apply_list(off.revision);
+        let text = fs::read_to_string(f.library).unwrap();
+        assert!(text.contains("Reeds") && !text.contains("Trees") && !text.contains("Waves"));
+    }
+
+    #[test]
+    fn a_cancel_after_a_tick_still_delivers_its_revision() {
+        let mut f = Fixture::new();
+        let path = f.path("other.bib");
+        fs::write(&path, "@book{hill,title={Hill}}").unwrap();
+        let first = f.compare(ReadMerge { path });
+        let tick = f.compare(ToggleMerge {
+            revision: first.revision,
+            id: 1,
+        });
+        let revision = tick.revision;
+        let id = f.jobs.next + 1;
+        f.jobs.next = id;
+        f.jobs.state.recover_lock().last = Some(Job::new(
+            id,
+            Words(Language::default()),
+            f.changes.clone(),
+            false,
+            false,
+        ));
+        let progress = Progress {
+            id,
+            session: Arc::downgrade(&f.jobs.state),
+        };
+        f.jobs.cancel(id).unwrap();
+        progress.finish(Ok(HomeResult::Merge { review: tick }), |_, _| {});
+        assert!(
+            matches!(&f.jobs.state.recover_lock().last.as_ref().unwrap().state.result,
+            Some(HomeResult::Merge{review}) if review.revision==revision)
+        );
+        assert!(f.compare(ToggleMerge { revision, id: 1 }).can_apply);
+    }
+
+    #[test]
+    fn only_definitions_are_explained_without_a_write() {
+        let mut f = Fixture::new();
+        let path = f.path("only.bib");
+        fs::write(&path, "@string{press={North}}").unwrap();
+        let view = f.compare(ReadMerge { path });
+        assert!(!view.can_apply && view.message.unwrap().contains("only definitions"));
+        assert_eq!(fs::read_to_string(f.library).unwrap(), LIBRARY);
+    }
+
+    #[test]
+    fn another_key_for_the_same_paper_can_change_just_the_text() {
+        let mut f = Fixture::new();
+        let ours = "@article{shore,title={Sea},doi={10.5555/sea}}";
+        fs::write(&f.library, ours).unwrap();
+        let path = f.path("sea.bib");
+        fs::write(&path, ours.replace("shore", "coast")).unwrap();
+        let text = f.path("sea.md");
+        fs::write(&text, "[@coast]").unwrap();
+        let view = f.compare(ReadMerge { path });
+        assert!(view.choose_text.is_some() && !view.can_apply);
+        let proposal = f.compare(PreviewMergeText {
+            revision: view.revision,
+            path: Some(text.clone()),
+        });
+        assert!(proposal.can_apply && proposal.places[0].after.contains("shore"));
+        assert_eq!(fs::read_to_string(&text).unwrap(), "[@coast]");
+        let undo = f.apply_list(proposal.revision);
+        assert_eq!(fs::read_to_string(&text).unwrap(), "[@shore]");
+        assert_eq!(fs::read_to_string(&f.library).unwrap(), ours);
+        f.undo_list(undo);
+        assert_eq!(fs::read_to_string(&text).unwrap(), "[@coast]");
+    }
+
+    #[test]
+    fn a_read_only_destination_explains_why_ticks_are_off() {
+        let mut f = Fixture::new();
+        let path = f.path("returned.bib");
+        fs::write(&path, "@book{hill,title={Hill}}").unwrap();
+        let permissions = fs::metadata(&f.library).unwrap().permissions();
+        let mut locked = permissions.clone();
+        locked.set_readonly(true);
+        fs::set_permissions(&f.library, locked).unwrap();
+        let view = f.compare(ReadMerge { path });
+        fs::set_permissions(&f.library, permissions).unwrap();
+        assert!(!view.can_apply && !view.lines[0].enabled);
+        assert!(view.message.unwrap().contains("can’t write"));
+    }
+
+    #[test]
+    fn a_non_list_is_refused_and_an_empty_list_cannot_delete_anything() {
+        let mut f = Fixture::new();
+        let path = f.path("draft.txt");
+        fs::write(&path, LIBRARY).unwrap();
+        let refused = f.run(HomeWork::LibraryChange {
+            change: ReadMerge { path },
+        });
+        assert!(refused.result.is_none() && refused.status.contains(".bib"));
+        let path = f.path("empty.bib");
+        fs::write(&path, "").unwrap();
+        let view = f.compare(ReadMerge { path });
+        assert!(view.lines.is_empty() && !view.can_apply && view.message.is_some());
+        assert_eq!(view.only_yours.len(), 1);
+        let change = ApplyMerge {
+            revision: view.revision,
+        };
+        assert!(f.run(HomeWork::LibraryChange { change }).result.is_none());
+        assert_eq!(fs::read_to_string(&f.library).unwrap(), LIBRARY);
+    }
+}
+
 #[test]
 fn a_file_is_replaced_only_when_the_person_agreed_and_never_the_one_ibis_reads() {
     let mut f = Fixture::new();

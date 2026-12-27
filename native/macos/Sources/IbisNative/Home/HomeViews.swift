@@ -108,9 +108,12 @@ struct HomeContent: View {
             store.drop(urls)
         }
         .dropDestination(for: String.self, isEnabled: store.section == .library && !store.busy) { strings, _ in
-            store.changeLibrary(.readIntake(paths: [], text: strings.joined(separator: "\n")))
+            store.queueFiles(.readIntake(paths: [], text: strings.joined(separator: "\n")))
         }
-        .sheet(isPresented: $store.addingReference) {
+        .sheet(isPresented: $store.showingMerge, onDismiss: store.resumeFiles) {
+            MergeReviewSheet(store: store)
+        }
+        .sheet(isPresented: $store.addingReference, onDismiss: store.resumeFiles) {
             if let words = store.model?.words {
                 IntakeReviewSheet(store: store, words: words).id(store.intake?.revision)
             }

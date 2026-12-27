@@ -136,6 +136,9 @@ impl Work {
             && let Ok(real) = Chosen::file(file)
         {
             let path = PathBuf::from(real);
+            if self.merge_library().is_ok() {
+                tools.push(Target::Merge);
+            }
             tools.push(Target::TidyFile { path: path.clone() });
             tools.push(Target::RenameFiles { path: path.clone() });
             if self.engine.online_actions_enabled() {
@@ -901,6 +904,7 @@ fn text(value: &str, limit: usize) -> Result<&str, EngineError> {
 
 mod adding;
 mod lists;
+pub(super) mod merge;
 pub(crate) use adding::Last;
 pub(super) use adding::{changed_file, taken_back};
 pub(crate) use lists::Beside;

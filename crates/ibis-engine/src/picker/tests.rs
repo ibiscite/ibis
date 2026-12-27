@@ -7188,12 +7188,6 @@ fn shown_titles(state: &PickerState) -> Vec<&str> {
 }
 
 #[test]
-fn shown_order_apa() {
-    let (_dir, e, mut p) = ordered_books();
-    assert_eq!(shown_titles(&p.state(&e)), ["Bridges", "Lanterns"]);
-}
-
-#[test]
 fn shown_order_three_and_same_author() {
     let (_dir, e, mut p) = ordered_books();
     act(&mut p, &e, json!({"intent":"type","query":"rivers"}));

@@ -8,20 +8,27 @@ namespace IbisPicker;
 
 public sealed partial class IbisWindow
 {
+    private ContentDialog? intakeDialog;
+
     internal void AddReference() => RunWhenReady((client, _) => IntakeReviewAsync(client, [], ""));
 
     private void PasteIntake() => RunWhenReady(async (client, _) =>
     {
         try
         {
+            var source = libraryGeneration;
             var data = Clipboard.GetContent();
             if (data.Contains(StandardDataFormats.StorageItems))
             {
                 var files = await data.GetStorageItemsAsync();
+                if (source != libraryGeneration) return;
                 await IntakeReviewAsync(client, files.Select(f => f.Path).Where(p => p.Length > 0).ToArray(), "");
             }
             else if (data.Contains(StandardDataFormats.Text))
-                await IntakeReviewAsync(client, [], await data.GetTextAsync());
+            {
+                var text = await data.GetTextAsync();
+                if (source == libraryGeneration) await IntakeReviewAsync(client, [], text);
+            }
         }
         catch (OperationCanceledException) { }
         catch (COMException) { ShowProblem(SettingsDeclaration.Text("requestFailed")); }
@@ -37,14 +44,14 @@ public sealed partial class IbisWindow
     }
 
     /// <summary>Draws only the rows near the ones on screen: a whole library can be in one review.</summary>
-    private sealed partial class IntakeRows(Action<StackPanel, IntakeLine> draw) : IElementFactory
+    private sealed partial class ReviewRows(Action<StackPanel, object> draw) : IElementFactory
     {
         private readonly Stack<StackPanel> spare = new();
 
         public UIElement GetElement(ElementFactoryGetArgs args)
         {
             var panel = spare.TryPop(out var used) ? used : new StackPanel { Spacing = DesignTokens.GapRelated };
-            draw(panel, (IntakeLine)args.Data);
+            draw(panel, args.Data);
             return panel;
         }
 
@@ -87,12 +94,20 @@ public sealed partial class IbisWindow
         if (row.Reason.Length > 0) panel.Children.Add(ReviewText(row.Reason));
     }
 
-    private async Task IntakeReviewAsync(PickerEngine client, string[] paths, string text)
+    private async Task IntakeReviewAsync(PickerEngine client, string[] paths, string text, bool dropped = false)
     {
+        var source = libraryGeneration;
         Navigation.SelectedItem = LibraryItem;
         var words = model!.Words;
         var content = new StackPanel { Spacing = DesignTokens.GapGroup };
         var dialog = ReferenceDialog(words.AddReference, content);
+        async Task<ContentDialogResult> ShowAsync()
+        {
+            if (source != libraryGeneration) return ContentDialogResult.None;
+            intakeDialog = dialog;
+            try { return await dialog.ShowAsync(); }
+            finally { intakeDialog = null; }
+        }
         dialog.Resources["ContentDialogMaxWidth"] = 760d;
         dialog.CloseButtonText = words.Cancel;
         dialog.DefaultButton = ContentDialogButton.Primary;
@@ -135,20 +150,27 @@ public sealed partial class IbisWindow
                 AddLibraryButton(buttons, words.ChooseFolder, () => Choose(true));
             }
             dialog.StartIn(input);
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            if (await ShowAsync() != ContentDialogResult.Primary) return;
             text = input.Text;
             save = () => new HomeLibraryChangeReadIntake(Paths: paths, Text: input.Text);
         }
-        HomeLibraryChange change = new HomeLibraryChangeReadIntake(Paths: paths, Text: text);
+        HomeLibraryChange change = dropped ? new HomeLibraryChangeDropFiles(paths)
+            : new HomeLibraryChangeReadIntake(Paths: paths, Text: text);
         HomeLibraryChange? Next(ContentDialogResult button) => button switch
         {
             ContentDialogResult.Primary => save?.Invoke(),
             ContentDialogResult.Secondary => lookUp?.Invoke(),
             _ => null,
         };
-        while (!closing.IsCancellationRequested)
+        while (!closing.IsCancellationRequested && source == libraryGeneration)
         {
             var result = await JobAsync(client, new HomeWorkLibraryChange(change));
+            if (source != libraryGeneration) return;
+            if (result is HomeResultMerge merge)
+            {
+                await MergeReviewAsync(client, merge.Review);
+                return;
+            }
             if (result is HomeResultLibraryChanged saved)
             {
                 await LibraryChangedAsync(client, saved);
@@ -159,7 +181,7 @@ public sealed partial class IbisWindow
                 // Nothing was read or saved. What the person typed or reviewed can be tried again.
                 failure.Text = Problem.Title;
                 failure.Visibility = Visibility.Visible;
-                if (Next(await dialog.ShowAsync()) is not { } again) return;
+                if (Next(await ShowAsync()) is not { } again) return;
                 change = again;
                 continue;
             }
@@ -202,7 +224,7 @@ public sealed partial class IbisWindow
                 }
                 Fields(words.Library, line.Row.Comparison);
                 if (line.Row.Existing is { } item)
-                    AddLibraryButton(detail, words.OpenReference, () => OpenReferenceAsync(client, item));
+                    AddLibraryButton(detail, words.OpenReference, () => source == libraryGeneration ? OpenReferenceAsync(client, item) : Task.CompletedTask);
                 Fields(review.Incoming, line.Row.Details);
             }
             var inspector = new ScrollViewer();
@@ -219,7 +241,7 @@ public sealed partial class IbisWindow
                 var list = new ItemsRepeater
                 {
                     Layout = new StackLayout { Spacing = DesignTokens.GapRelated }, ItemsSource = lines,
-                    ItemTemplate = new IntakeRows((panel, line) => DrawIntakeLine(panel, line, EnableSave, Inspect)),
+                    ItemTemplate = new ReviewRows((panel, line) => DrawIntakeLine(panel, (IntakeLine)line, EnableSave, Inspect)),
                 };
                 inspector.Content = detail;
                 Grid.SetColumn(inspector, 1);
@@ -236,7 +258,7 @@ public sealed partial class IbisWindow
                 ? new HomeLibraryChangeReviewTitles(Revision: review.Revision, Picks: Picks(),
                     Titles: lines.Where(line => line.Picked).Select(line => line.Title).ToArray())
                 : new HomeLibraryChangeSaveIntake(Revision: review.Revision, Picks: Picks());
-            var answer = await dialog.ShowAsync();
+            var answer = await ShowAsync();
             if (Next(answer) is not { } next) return;
             change = next;
         }

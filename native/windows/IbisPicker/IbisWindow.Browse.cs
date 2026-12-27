@@ -44,11 +44,15 @@ public sealed partial class IbisWindow
         var wanted = SelectedRows.Select(row => row.Item).ToArray();
         var before = libraryQuery;
         var request = query ?? before;
+        if (all) request = request with { Selected = null };
+        var sourceGeneration = libraryGeneration;
         var view = await client.HomeBrowseAsync(new(client.InterfaceLanguage, request, all,
             added ?? (retain ? wanted : [])), closing.Token);
+        if (sourceGeneration != libraryGeneration) return;
         var entries = new ObservableCollection<LibraryEntry>(view.Rows.Select(row => new LibraryEntry(row, view)));
         while (view.Positions.Length > 0 && (ulong)entries.Count <= view.Positions[^1])
             if (!await AppendPageAsync(client, view, entries)) break;
+        if (sourceGeneration != libraryGeneration) return;
         // Select All needs no page: its answer holds every row it chose, from one reading.
         // A click while this was read is newer: it stays, also over Select All.
         if (!before.IsCurrent(libraryQuery))
@@ -86,9 +90,11 @@ public sealed partial class IbisWindow
 
     private async Task<bool> AppendPageAsync(PickerEngine client, HomeLibraryView view, ObservableCollection<LibraryEntry> entries)
     {
+        var source = libraryGeneration;
         var query = view.Query with { Offset = (ulong)entries.Count };
         var page = await client.HomeBrowseAsync(new(client.InterfaceLanguage, query), closing.Token);
         closing.Token.ThrowIfCancellationRequested();
+        if (source != libraryGeneration) return false;
         // A reference added meanwhile moves the last row shown onto this page.
         var known = entries.Select(entry => entry.Row.Item).ToHashSet();
         var added = page.Rows.Where(row => !known.Contains(row.Item)).ToArray();
@@ -605,7 +611,10 @@ public sealed partial class IbisWindow
 
     private async Task ApplyLibraryChangeAsync(PickerEngine client, HomeLibraryChange change)
     {
-        if (await JobAsync(client, new HomeWorkLibraryChange(change)) is not HomeResultLibraryChanged changed)
+        var source = libraryGeneration;
+        var result = await JobAsync(client, new HomeWorkLibraryChange(change));
+        if (source != libraryGeneration) return;
+        if (result is not HomeResultLibraryChanged changed)
         {
             // Refused when the reference changed: show it as it is now.
             await ReadLibraryBrowseAsync(client);
@@ -616,12 +625,17 @@ public sealed partial class IbisWindow
 
     private async Task LibraryChangedAsync(PickerEngine client, HomeResultLibraryChanged changed)
     {
+        var source = libraryGeneration;
+        ClearLibraryReport();
         // The overview reads the changed file again, and the list shows what it read.
         await ReadOverviewAsync(client);
+        if (source != libraryGeneration) return;
         if (changed.Items.Length == 0) await ReadLibraryBrowseAsync(client);
         else await ReadLibraryBrowseAsync(client, libraryQuery with {
             Selected = changed.Items.Length == 1 ? changed.Items[0] : null
         }, retain: false, added: changed.Items);
-        ShowLibraryStatus(changed.Message, changed.Undo, changed.Problem);
+        if (source != libraryGeneration) return;
+        var undo = libraryView?.Undo;
+        ShowLibraryStatus(changed.Message, undo?.Change == changed.Undo?.Change ? undo : null, changed.Problem);
     }
 }

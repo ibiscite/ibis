@@ -221,6 +221,7 @@ pub(crate) struct Session {
     /// Where a citation copied here is noted as cited.
     pub(crate) cited: Option<SessionReferences>,
     intake: library::intake::Pending,
+    merge: library::merge::Pending,
     next: u64,
     state: Arc<Mutex<State>>,
 }
@@ -261,7 +262,13 @@ fn writes(work: &HomeWork) -> bool {
     match work {
         LibraryChange { change } => !matches!(
             change,
-            HomeLibraryChange::ReadIntake { .. } | HomeLibraryChange::LookUpIntake { .. }
+            HomeLibraryChange::ReadIntake { .. }
+                | HomeLibraryChange::LookUpIntake { .. }
+                | HomeLibraryChange::DropFiles { .. }
+                | HomeLibraryChange::ReadMerge { .. }
+                | HomeLibraryChange::MergeDetails { .. }
+                | HomeLibraryChange::ToggleMerge { .. }
+                | HomeLibraryChange::PreviewMergeText { .. }
         ),
         UndoRename { .. }
         | ExportDocument { .. }
@@ -355,8 +362,13 @@ impl Progress {
         self.update(|job, memory| {
             let state = Arc::make_mut(&mut job.state);
             state.running = false;
+            // The held merge selection already has this revision. A late Cancel
+            // must still deliver it so the next press can name that selection.
             match result {
-                _ if job.cancel.is_cancelled() && !(job.writes && result.is_ok()) => {
+                _ if job.cancel.is_cancelled()
+                    && !(job.writes && result.is_ok())
+                    && !matches!(result, Ok(HomeResult::Merge { .. })) =>
+                {
                     state.status = job.words.get("home-cancelled")
                 }
                 Ok(result) => {
@@ -508,6 +520,7 @@ impl Session {
             fingerprint: Default::default(),
             works: Default::default(),
             intake: self.intake.clone(),
+            merge: self.merge.clone(),
             last: self.browse.last.clone(),
             revision: id,
             offers: offers::revision()?,
@@ -634,6 +647,7 @@ impl Session {
         }
         state.memory = Memory::default();
         self.intake = Default::default();
+        self.merge = Default::default();
     }
 }
 
@@ -654,6 +668,7 @@ struct Work {
     /// The works the document cites, as this check read them.
     works: std::cell::RefCell<Vec<(ItemRef, ConfirmedWork)>>,
     intake: library::intake::Pending,
+    merge: library::merge::Pending,
     last: Last,
     checked_path: std::cell::Cell<Option<String>>,
     // All rename previews use the same bytes. Only the fingerprint survives the job.
@@ -681,6 +696,7 @@ impl Work {
             fingerprint: Default::default(),
             works: Default::default(),
             intake: Default::default(),
+            merge: Default::default(),
             last: Default::default(),
             revision: 0,
             offers: 0,
@@ -781,6 +797,15 @@ impl Work {
         {
             let original = saving::resolved_library(file).map_err(|error| self.words.error(error))?;
             self.progress.update(|job, _| job.original_library = Some(original));
+        }
+        if let LibraryChange {
+            change: HomeLibraryChange::ToggleMerge { revision, id },
+        } = &work
+            && let Some(settings::LibrarySetting::Bibtex(path)) = &source
+            && let Ok(file) = crate::chosen::file(path)
+            && let Some(answer) = self.tick_held(&file, *revision, *id)
+        {
+            return Ok(answer);
         }
         if !matches!(work, ChooseDocument { .. }) && !matches!(target, Some(Target::Archive { .. })) {
             self.phase("home-loading-library")?;
