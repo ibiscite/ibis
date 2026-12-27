@@ -240,30 +240,37 @@ pub struct QuoteReopen {
 }
 
 impl QuoteReopen {
+    const WINDOW: Duration = Duration::from_secs(5 * 60);
+
+    pub(crate) fn deadline(&self) -> Instant {
+        self.started + Self::WINDOW
+    }
+
     /// Whether the offer may still be shown. A click checks again under the writer lock.
-    pub fn current(&self, saved: &Settings, app: Option<&str>, library: &LibraryId) -> bool {
+    pub(crate) fn current(&self, saved: &Settings, app: Option<&str>) -> bool {
         // Some monotonic clocks stop while the computer sleeps.
-        const WINDOW: Duration = Duration::from_secs(5 * 60);
         self.app.as_deref() == app
-            && &self.library == library
-            && self.started.elapsed() < WINDOW
-            && self.issued.elapsed().is_ok_and(|age| age < WINDOW)
+            && self.started.elapsed() < Self::WINDOW
+            && self.issued.elapsed().is_ok_and(|age| age < Self::WINDOW)
             && saved.device.ai_access_revision.as_ref() == Some(&self.revision)
             && active(saved, app)
             && app.is_none_or(|id| search_enabled(saved, id))
-            && scope(saved, app, library) == self.remaining
+            && scope(saved, app, &self.library) == self.remaining
     }
 
     /// Commit only the local handoff under the settings writer lock. Never
     /// edit settings or do slow Reader work inside `open`.
-    pub fn open_if_current<T>(
+    pub(crate) fn open_if_current<T>(
         self,
         path: &Path,
         app: Option<&str>,
         library: &LibraryId,
         open: impl FnOnce() -> T,
     ) -> Option<T> {
-        super::with_delivery_settings(path, |saved| self.current(saved?, app, library).then(open))
+        if &self.library != library {
+            return None;
+        }
+        super::with_delivery_settings(path, |saved| self.current(saved?, app).then(open))
             .ok()
             .flatten()
     }

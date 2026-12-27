@@ -105,7 +105,7 @@ fn permitted(
         let reply = read(engine, &mut location);
         if let Some(location) = location.filter(|_| reply.is_ok()) {
             if let Some(guard) = agent_access::finish_verified_quote(path, settings, app, library)? {
-                session.quotes.stage(library.clone(), location, guard);
+                session.quotes.stage(location, guard);
                 return reply;
             }
         } else if agent_access::finish_attachment(path, settings, app, library, reads_text)? {

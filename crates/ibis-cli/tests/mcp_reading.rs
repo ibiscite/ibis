@@ -2,6 +2,7 @@
 //! settings, and every answer labels the text it copies as data.
 #![cfg(test)]
 use ibis::mcp;
+use ibis_engine::test_support::QuoteDesktop;
 use ibis_engine::{Cancellation, Engine, Method};
 use serde_json::{Value, json};
 
@@ -69,7 +70,11 @@ fn exact_evidence_reopens_the_quoted_attachment_and_physical_page() {
         ),
     );
     open("other.bib", "@book{other, title={Marsh trial west}, file={sealed.pdf}}");
-    let mut session = mcp::Session::default().with_formats(settings(root, json!([allowed])));
+    let path = settings(root, json!([allowed]));
+    let local = QuoteDesktop::new(path.clone()).unwrap();
+    let mut session = mcp::Session::default()
+        .with_formats(path)
+        .with_desktop(local.owner.clone());
     let list = mcp::handle(&engine, &mut session, &modern(1, "tools/list", json!({}))).unwrap();
     let tools = list["result"]["tools"].as_array().unwrap();
     let find = tools.iter().find(|tool| tool["name"] == "find").unwrap();
@@ -77,7 +82,6 @@ fn exact_evidence_reopens_the_quoted_attachment_and_physical_page() {
     let fields = &find["outputSchema"]["oneOf"][0]["properties"]["passages"]["items"]["properties"];
     assert_eq!(fields["pdf_page"]["minimum"], 1);
     assert_eq!(fields["pdf_page_index"]["minimum"], 0);
-    let local = session.clone();
     let mut ask = |name, arguments| {
         let reply = call(&engine, &mut session, name, arguments);
         let wire = reply.to_string();
@@ -157,8 +161,8 @@ fn exact_evidence_reopens_the_quoted_attachment_and_physical_page() {
         assert!(unmarked.get("quote_range").is_none());
     }
 
-    let location = local.open_quote(&offer, std::convert::identity).unwrap();
-    assert!(local.open_quote(&offer, |_| ()).is_none());
+    let location = local.open_quote(&offer).unwrap();
+    assert!(local.open_quote(&offer).is_none());
     let work = location.reader_work(&engine, &Cancellation::default()).unwrap();
     // Repeated words still answer the tool, but cannot select one Reader passage.
     let repeated = ask("quote", json!({"attachment":id, "pdf_page":1, "quote":"flow rose"}));
@@ -256,7 +260,10 @@ fn quote_returns_the_match_and_cites_a_confirmed_printed_page_with_permission() 
     assert!(!shown.to_string().contains("atlas.pdf"));
     let chosen = json!([engine.libraries().unwrap().libraries[0].id]);
     let path = settings(root, chosen);
-    let mut session = mcp::Session::default().with_formats(path);
+    let local = QuoteDesktop::new(path.clone()).unwrap();
+    let mut session = mcp::Session::default()
+        .with_formats(path)
+        .with_desktop(local.owner.clone());
     let shown = call(&engine, &mut session, "show", json!({"ref":"atlas2026"}));
     assert_eq!(shown["result"]["structuredContent"]["files_readable"], true, "{shown}");
     assert_eq!(shown["result"]["structuredContent"]["files"], 1);
@@ -282,7 +289,7 @@ fn quote_returns_the_match_and_cites_a_confirmed_printed_page_with_permission() 
         "Found on PDF page 2. The PDF doesn’t say which printed page that is, so add it by hand."
     );
     assert!(data["text"].is_null());
-    let old = session.pending_quote().unwrap();
+    let old = local.pending_quote().unwrap();
 
     arguments["page"] = json!("417");
     let quoted = call(&engine, &mut session, "quote", arguments.clone());
@@ -298,11 +305,11 @@ fn quote_returns_the_match_and_cites_a_confirmed_printed_page_with_permission() 
             .contains("“brass lantern” (Lee, 2026, p. 417)")
     );
 
-    let current = session.pending_quote().unwrap();
-    assert!(session.open_quote(&old, |_| ()).is_none());
-    let other = mcp::Session::default().with_formats(root.join("settings.json"));
-    assert!(other.open_quote(&current, |_| ()).is_none());
-    assert!(session.open_quote(&current, |_| ()).is_some());
+    let current = local.pending_quote().unwrap();
+    assert!(local.open_quote(&old).is_none());
+    let other = QuoteDesktop::new(root.join("other-settings.json")).unwrap();
+    assert!(other.open_quote(&current).is_none());
+    assert!(local.open_quote(&current).is_some());
 
     // The CLI changes a remembered library to Allow Once while MCP stays open.
     let owner = ibis_engine::settings::Owner::open(root.join("settings.json"));
@@ -314,7 +321,7 @@ fn quote_returns_the_match_and_cites_a_confirmed_printed_page_with_permission() 
     .unwrap();
     let once = call(&engine, &mut session, "quote", arguments.clone());
     assert_eq!(once["result"]["structuredContent"]["text"], data["text"]);
-    let click = session.pending_quote().unwrap();
+    let click = local.pending_quote().unwrap();
     let refused = call(&engine, &mut session, "quote", arguments.clone());
     assert_eq!(refused["result"]["isError"], true, "{refused}");
     let error = &refused["result"]["structuredContent"]["error"];
@@ -325,8 +332,8 @@ fn quote_returns_the_match_and_cites_a_confirmed_printed_page_with_permission() 
     assert!(!log[0].succeeded && log[1].succeeded);
     assert!(log.iter().all(|event| event.query.is_none()));
     assert!(!serde_json::to_string(&log).unwrap().contains("brass lantern"));
-    let location = session.open_quote(&click, std::convert::identity).unwrap();
-    assert!(session.open_quote(&click, |_| ()).is_none());
+    let location = local.open_quote(&click).unwrap();
+    assert!(local.open_quote(&click).is_none());
     assert!(matches!(
         location.reader_work(&engine, &Cancellation::default()).unwrap(),
         ibis_engine::preview::PreviewWork::OpenQuote { pdf_page: 2, quote, .. } if quote == "brass lantern"
@@ -348,7 +355,7 @@ fn quote_returns_the_match_and_cites_a_confirmed_printed_page_with_permission() 
         allow_once();
         let answer = call(&engine, &mut session, tool, input);
         assert_eq!(answer["result"]["isError"], tool == "quote");
-        assert!(session.pending_quote().is_none());
+        assert!(local.pending_quote().is_none());
         let refused = call(&engine, &mut session, "quote", arguments.clone());
         assert_eq!(
             refused["result"]["structuredContent"]["error"]["code"],
@@ -357,9 +364,9 @@ fn quote_returns_the_match_and_cites_a_confirmed_printed_page_with_permission() 
     }
     allow_once();
     call(&engine, &mut session, "quote", arguments.clone());
-    let cancelled = session.pending_quote().unwrap();
+    let cancelled = local.pending_quote().unwrap();
     ibis_engine::settings::native::set_key(&owner, "attachment_text_once", json!([])).unwrap();
-    assert!(session.open_quote(&cancelled, |_| ()).is_none());
+    assert!(local.open_quote(&cancelled).is_none());
 
     // A clean EOF drains requests, but even a late answer cannot leave a
     // pending offer behind in a surviving copy of the connection.
@@ -371,7 +378,7 @@ fn quote_returns_the_match_and_cites_a_confirmed_printed_page_with_permission() 
         serde_json::from_slice::<Value>(&output).unwrap()["result"]["isError"],
         false
     );
-    assert!(session.pending_quote().is_none());
+    assert!(local.pending_quote().is_none());
 }
 
 #[test]
@@ -578,6 +585,38 @@ printf '{"read":{"pages":1,"labels":null,"text":["Invented lantern."]}}'
 
 #[cfg(unix)]
 #[test]
+fn two_connections_from_the_same_app_keep_separate_reader_offers() {
+    let directory = tempfile::tempdir().unwrap();
+    let (engine, session) = revoking_reader(directory.path());
+    let local = QuoteDesktop::new(directory.path().join("settings.json")).unwrap();
+    let mut first = session.with_desktop(local.owner.clone());
+    let mut second = mcp::Session::default()
+        .with_formats(local.owner.path().to_owned())
+        .with_desktop(local.owner.clone());
+    let outline = call(&engine, &mut first, "attachments", json!({"ref":"atlas2026"}));
+    let attachment = &outline["result"]["structuredContent"]["attachments"][0]["id"];
+    let offer = |session: &mut mcp::Session| {
+        let reply = call(
+            &engine,
+            session,
+            "quote",
+            json!({"attachment":attachment,"quote":"lantern"}),
+        );
+        assert_eq!(reply["result"]["isError"], false, "{reply}");
+        local.pending_quote().unwrap()
+    };
+    let older = offer(&mut first);
+    let newer = offer(&mut second);
+    assert_ne!(older, newer);
+    assert!(local.open_quote(&older).is_none());
+    drop(second);
+    assert_eq!(local.pending_quote().as_deref(), Some(older.as_str()));
+    assert!(local.open_quote(&newer).is_none());
+    assert!(local.open_quote(&older).is_some());
+}
+
+#[cfg(unix)]
+#[test]
 fn closing_the_mcp_stream_withdraws_a_delivered_quote_from_every_session_copy() {
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::UnixStream;
@@ -596,7 +635,8 @@ fn closing_the_mcp_stream_withdraws_a_delivered_quote_from_every_session_copy() 
     client
         .set_read_timeout(Some(std::time::Duration::from_secs(10)))
         .unwrap();
-    let local = session.clone();
+    let local = QuoteDesktop::new(directory.path().join("settings.json")).unwrap();
+    let session = session.with_desktop(local.owner.clone());
     let server = std::thread::spawn(move || mcp::serve(&engine, session, BufReader::new(&peer), &peer));
     // The second reply proves the worker has finished publishing the first.
     for id in [1, 2] {
@@ -616,7 +656,7 @@ fn closing_the_mcp_stream_withdraws_a_delivered_quote_from_every_session_copy() 
     drop(client);
     server.join().unwrap().unwrap();
     assert!(local.pending_quote().is_none());
-    assert!(local.open_quote(&offer, |_| ()).is_none());
+    assert!(local.open_quote(&offer).is_none());
 }
 
 #[cfg(unix)]
@@ -638,7 +678,9 @@ fn search_refuses_a_withdrawn_grant_even_for_a_miss() {
 fn revocation_during_extraction_discards_the_entire_quote_reply() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
-    let (engine, mut session) = revoking_reader(root);
+    let (engine, session) = revoking_reader(root);
+    let local = QuoteDesktop::new(root.join("settings.json")).unwrap();
+    let mut session = session.with_desktop(local.owner.clone());
     let outline = call(&engine, &mut session, "attachments", json!({"ref":"atlas2026"}));
     let attachment = &outline["result"]["structuredContent"]["attachments"][0]["id"];
     assert!(attachment.is_string(), "{outline}");
@@ -649,7 +691,7 @@ fn revocation_during_extraction_discards_the_entire_quote_reply() {
         "quote",
         json!({"attachment":attachment,"quote":"lantern"}),
     );
-    assert!(session.pending_quote().is_none());
+    assert!(local.pending_quote().is_none());
     assert_eq!(std::fs::read_to_string(root.join("settings.json")).unwrap(), "{}");
     assert_eq!(
         reply["result"]["structuredContent"]["error"]["code"], "invalid-attachment-text",

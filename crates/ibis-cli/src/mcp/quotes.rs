@@ -1,38 +1,23 @@
-//! A connection owns one Reader offer. Worker copies share the slot but
-//! stage their answers privately until the transport accepts the reply.
-use super::Session;
-use ibis_core::contract::LibraryId;
-use ibis_engine::QuoteLocation;
-use ibis_engine::settings::agent_access::QuoteReopen;
-use ibis_os::sync::MutexExt;
-use std::sync::{Arc, Mutex, OnceLock, Weak};
+//! Worker copies stage privately until the answer is sent. Only the warm
+//! daemon can hand an offer to an already connected desktop.
+use super::{Arc, Mutex, MutexExt, Session};
+use ibis_engine::preview::QuoteSession;
+use ibis_engine::settings::{Owner, agent_access::QuoteReopen};
+use ibis_engine::{Engine, QuoteLocation};
+use std::sync::OnceLock;
 
 #[derive(Default)]
 pub(super) struct Quotes {
-    slot: Arc<Mutex<Slot>>,
-    staged: OnceLock<Box<Pending>>,
+    owner: Option<Arc<Owner>>,
+    session: Arc<Mutex<Option<QuoteSession>>>,
+    staged: OnceLock<Box<(QuoteLocation, QuoteReopen)>>,
 }
-
-#[derive(Default)]
-struct Slot {
-    closed: bool,
-    current: Option<Box<Pending>>,
-}
-
-struct Pending {
-    identity: Arc<()>,
-    library: LibraryId,
-    location: QuoteLocation,
-    guard: QuoteReopen,
-}
-
-/// A stale click cannot take a newer offer, even for the same words.
-pub struct QuoteOffer(Weak<()>);
 
 impl Clone for Quotes {
     fn clone(&self) -> Self {
         Self {
-            slot: self.slot.clone(),
+            owner: self.owner.clone(),
+            session: self.session.clone(),
             staged: OnceLock::new(),
         }
     }
@@ -44,66 +29,39 @@ impl std::fmt::Debug for Quotes {
     }
 }
 
+impl Session {
+    pub fn with_desktop(mut self, owner: Arc<Owner>) -> Self {
+        if self.access_path() == Some(owner.path()) {
+            self.quotes.owner = Some(owner);
+            self.quotes.restart(self.settings_client.as_deref());
+        }
+        self
+    }
+}
+
 impl Quotes {
-    pub(super) fn stage(&self, library: LibraryId, location: QuoteLocation, guard: QuoteReopen) {
-        let _ = self.staged.set(Box::new(Pending {
-            identity: Arc::new(()),
-            library,
-            location,
-            guard,
-        }));
+    pub(super) fn stage(&self, location: QuoteLocation, guard: QuoteReopen) {
+        let _ = self.staged.set(Box::new((location, guard)));
     }
 
-    pub(super) fn finish(&mut self, success: bool) {
+    pub(super) fn finish(&mut self, engine: &Engine, success: bool) {
         if let Some(pending) = self.staged.take()
             && success
+            && let Some(session) = self.session.recover_lock().as_ref()
         {
-            let mut slot = self.slot.recover_lock();
-            if !slot.closed {
-                slot.current = Some(pending);
-            }
+            let (location, guard) = *pending;
+            session.publish(engine, location, guard);
         }
     }
 
     pub(super) fn close(&self) {
-        let mut slot = self.slot.recover_lock();
-        slot.closed = true;
-        slot.current = None;
-    }
-}
-
-impl Session {
-    /// Local only. Holding the identity cannot keep an offer or its session alive.
-    pub fn pending_quote(&self) -> Option<QuoteOffer> {
-        let mut slot = self.quotes.slot.recover_lock();
-        let pending = slot.current.as_ref()?;
-        let loaded = ibis_engine::settings::load_at_once(self.access_path()?);
-        if !loaded.cites().is_ok_and(|saved| {
-            pending
-                .guard
-                .current(saved, self.settings_client.as_deref(), &pending.library)
-        }) {
-            slot.current = None;
-            return None;
-        }
-        Some(QuoteOffer(Arc::downgrade(&pending.identity)))
+        *self.session.recover_lock() = None;
     }
 
-    /// On the final local click, enqueue only. Resolve the location into
-    /// Reader work off the settings writer lock, never in an MCP reply.
-    pub fn open_quote<T>(&self, offer: &QuoteOffer, enqueue: impl FnOnce(QuoteLocation) -> T) -> Option<T> {
-        let mut slot = self.quotes.slot.recover_lock();
-        if !Arc::ptr_eq(&slot.current.as_ref()?.identity, &offer.0.upgrade()?) {
-            return None;
-        }
-        let Pending {
-            guard,
-            library,
-            location,
-            ..
-        } = *slot.current.take()?;
-        guard.open_if_current(self.access_path()?, self.settings_client.as_deref(), &library, || {
-            enqueue(location)
-        })
+    pub(super) fn restart(&mut self, app: Option<&str>) {
+        self.close();
+        self.session = Arc::new(Mutex::new(
+            self.owner.clone().map(|owner| QuoteSession::new(owner, app)),
+        ));
     }
 }

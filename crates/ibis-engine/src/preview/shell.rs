@@ -135,6 +135,8 @@ struct Selection {
 
 #[derive(Default)]
 pub(crate) struct Shell {
+    /// Only a subscribed, native connection to the shared daemon can claim.
+    pub(crate) quote_owner: Option<Arc<crate::settings::Owner>>,
     session: Option<PreviewSession>,
     views: HashMap<u64, (PreviewView, View)>,
     pending: BTreeMap<u64, Pending>,
@@ -688,6 +690,35 @@ impl Shell {
                 let title = path.file_name().and_then(|s| s.to_str()).unwrap_or_default().to_owned();
                 (PreviewTarget::File(chosen::file(&path)?.into()), title)
             }
+            Target::Quote { offer } => {
+                if open.peek.is_some()
+                    || open.handoff.is_some()
+                    || open.library_file.is_some()
+                    || open.words.is_some()
+                    || open.printed.is_some()
+                {
+                    return Err(ErrorCode::BadInput.into());
+                }
+                let owner = self.quote_owner.clone().ok_or(ErrorCode::NotFound)?;
+                return owner.quotes.recover_lock().claim(&owner, &offer, |engine, location| {
+                    let view = View {
+                        explicit: Some(engine),
+                        ..View::default()
+                    };
+                    self.begin_open(
+                        pool,
+                        cx.engine,
+                        view,
+                        PreviewWork::OpenLocation(location),
+                        ReplyTo::Open {
+                            title: String::new(),
+                            requested: None,
+                            peek: None,
+                            handoff: None,
+                        },
+                    )
+                });
+            }
             Target::Item { item, attachment } => (PreviewTarget::Item { item, attachment }, String::new()),
             Target::Key { key } => (
                 PreviewTarget::Item {
@@ -758,12 +789,6 @@ impl Shell {
         } else {
             None
         };
-        let session = self.session.get_or_insert_with(|| pool.session(cx.engine));
-        session.use_engine(view.explicit.as_ref().unwrap_or(cx.engine));
-        let handle = session.view().map_err(|_| unavailable())?;
-        self.next += 1;
-        let doc = self.next;
-        self.views.insert(doc, (handle, view));
         let work = PreviewWork::OpenConfigured {
             target,
             printed: printed.clone(),
@@ -772,8 +797,10 @@ impl Shell {
             library,
             profile: cx.profile.take(),
         };
-        let result = self.start(
-            doc,
+        self.begin_open(
+            pool,
+            cx.engine,
+            view,
             work,
             ReplyTo::Open {
                 title,
@@ -781,7 +808,24 @@ impl Shell {
                 peek: open.peek,
                 handoff,
             },
-        );
+        )
+    }
+
+    fn begin_open(
+        &mut self,
+        pool: &PreviewPool,
+        engine: &Engine,
+        view: View,
+        work: PreviewWork,
+        reply: ReplyTo,
+    ) -> Result<Reply, EngineError> {
+        let session = self.session.get_or_insert_with(|| pool.session(engine));
+        session.use_engine(view.explicit.as_ref().unwrap_or(engine));
+        let handle = session.view().map_err(|_| unavailable())?;
+        self.next += 1;
+        let doc = self.next;
+        self.views.insert(doc, (handle, view));
+        let result = self.start(doc, work, reply);
         if result.is_err() {
             self.close(doc);
         }

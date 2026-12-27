@@ -161,6 +161,7 @@ pub struct Owner {
     pub(super) recommended: Mutex<Option<Recommended>>,
     pub(crate) updates: crate::updates::Scheduler,
     pub(crate) additions: crate::additions::Additions,
+    pub(crate) quotes: Mutex<crate::preview::offers::Offers>,
 }
 
 /// How long an Undo receipt shows, as docs/patterns.md sets it for every
@@ -555,6 +556,7 @@ impl Owner {
             reset: Mutex::default(),
             recommended: Mutex::default(),
             updates: Default::default(),
+            quotes: Default::default(),
         }
     }
 

@@ -33,6 +33,10 @@ pub struct QuoteLocation {
 }
 
 impl QuoteLocation {
+    pub(crate) fn library(&self, engine: &Engine) -> Result<LibraryId, EngineError> {
+        engine.attachment_library(&self.attachment)
+    }
+
     /// After the local click, recover just the verified words. Reader still
     /// checks the rendered snapshot and uniqueness before showing anything.
     pub fn reader_work(

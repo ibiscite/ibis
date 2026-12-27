@@ -31,7 +31,6 @@ mod resources;
 mod summary;
 mod tools;
 mod view;
-pub use quotes::QuoteOffer;
 #[cfg(test)]
 pub(crate) use tools::agent_tools;
 pub use tools::{MAX_ANSWER, MAX_HITS, MAX_LIST, Refusal};
@@ -198,7 +197,7 @@ fn serve_with<R: BufRead, W: Write + Send>(
                             };
                             job.session
                                 .quotes
-                                .finish(sent.is_ok() && reply["result"]["isError"] == false);
+                                .finish(&job.engine, sent.is_ok() && reply["result"]["isError"] == false);
                             if let Err(error) = sent {
                                 job.session.quotes.close();
                                 transport.failure = Some(error);
@@ -268,8 +267,7 @@ fn serve_with<R: BufRead, W: Write + Send>(
                             if uses_library_selection(&message)
                                 && let Some((selected, problem)) = refresh()?
                             {
-                                session.quotes.close();
-                                session.quotes = quotes::Quotes::default();
+                                session.quotes.restart(session.settings_client.as_deref());
                                 engine = manage(selected);
                                 session.library_problem = problem;
                                 session.citations = None;
@@ -447,7 +445,7 @@ impl Session {
         self
     }
 
-    fn access_path(&self) -> Option<&std::path::Path> {
+    pub(crate) fn access_path(&self) -> Option<&std::path::Path> {
         match &self.formats {
             Formats::File(path) => Some(path),
             _ => None,
@@ -582,7 +580,7 @@ pub fn handle(engine: &Engine, session: &mut Session, message: &Value) -> Option
             .map(Arc::new);
     }
     let mut reply = handle_with_cancellation(engine, session, message, &cancel)?;
-    session.quotes.finish(reply["result"]["isError"] == false);
+    session.quotes.finish(engine, reply["result"]["isError"] == false);
     if session.search.get().is_some() {
         session.finish_search(engine, &mut reply);
         session.record(
@@ -728,8 +726,7 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
                 ));
             }
             if session.initialized {
-                session.quotes.close();
-                session.quotes = quotes::Quotes::default();
+                session.quotes.restart(session.settings_client.as_deref());
             }
             session.initialized = true;
             session.client = params
