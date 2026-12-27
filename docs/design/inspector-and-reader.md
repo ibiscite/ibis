@@ -63,6 +63,6 @@ rest stay.
 
 ## Planned
 
-- **A window for evidence** ([#2116](https://github.com/ibiscite/ibis/issues/2116)): search for a passage in the Ibis window, see its source and the page Ibis can cite, then open or cite it.
+- **A window for evidence** ([#2116](https://github.com/ibiscite/ibis/issues/2116)): open a passage from search. A suggested passage takes you near the words. Select text in the PDF to cite its page.
 - **Choosing pages by thumbnail**: a click cites that page, ⇧-click a range, ⌘-click adds or removes one.
 - **A page outside the reference's own pages** is cited only after the person says so.

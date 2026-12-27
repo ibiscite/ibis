@@ -234,28 +234,22 @@ fn search_quality() {
     let muted = BTreeSet::new();
     assert!(
         client
-            .search_for_agent(&attachment, &muted, &cancel)
+            .search_for_mcp(&attachment, &muted, &cancel)
             .unwrap()
             .hits
             .is_empty()
     );
-    assert!(client.search_for_agent(&note, &muted, &cancel).unwrap().hits.is_empty());
+    assert!(client.search_for_mcp(&note, &muted, &cancel).unwrap().hits.is_empty());
     // The grant starts a separate index, even with the person's search ready.
     let granted = BTreeSet::from([client.libraries().unwrap().libraries[0].id.clone()]);
-    let deadline = Instant::now() + Duration::from_secs(4);
-    loop {
-        let reply = client.search_for_agent(&attachment, &granted, &cancel).unwrap();
-        if !reply
-            .unread
-            .iter()
-            .any(|u| u.reason == ibis_engine::UnreadReason::StillReading)
-        {
-            assert_eq!(reply.hits.len(), 1);
-            break;
-        }
-        assert!(Instant::now() < deadline, "the agent's attachment index did not finish");
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    assert_eq!(
+        client
+            .search_for_mcp(&attachment, &granted, &cancel)
+            .unwrap()
+            .hits
+            .len(),
+        1
+    );
 
     let bibdesk = Engine::new().unwrap().without_file_watches();
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/matrix/bibdesk.bib");

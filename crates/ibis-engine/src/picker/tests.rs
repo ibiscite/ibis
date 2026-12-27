@@ -6785,6 +6785,396 @@ fn a_style_never_asks_for_a_citation_key() {
     assert!(state.screen.notice.is_none_or(|notice| notice.status.is_none()));
 }
 
+pub(crate) fn indexed_birds(text: &str) -> (tempfile::TempDir, Engine) {
+    bird_library(text, None)
+}
+
+fn bird_library(text: &str, second: Option<&str>) -> (tempfile::TempDir, Engine) {
+    let home = crate::test_support::scratch().unwrap();
+    let engine = crate::service::sources::tests::invented_profiles(home.path(), 0)().unwrap();
+    let data = home.path().join("library");
+    let database = rusqlite::Connection::open(data.join("zotero.sqlite")).unwrap();
+    database
+        .execute_batch(
+            "INSERT INTO items VALUES(20,1,'PDFILE01',1,4,'2020-01-01 00:00:00','2020-01-01 00:00:00');
+             INSERT INTO itemAttachments VALUES(20,10,0,'application/pdf','storage:invented.pdf',NULL);
+             INSERT INTO fulltextItems VALUES(20,1,1,20,20,1,1);",
+        )
+        .unwrap();
+    if let Some(second) = second {
+        database
+            .execute_batch(
+                "INSERT INTO items VALUES(21,1,'SYNTH002',1,1,'2020-01-01 00:00:00','2020-01-01 00:00:00');
+             INSERT INTO itemDataValues VALUES(21,'Northern colonies');
+             INSERT INTO itemData VALUES(21,1,21);
+             INSERT INTO items VALUES(22,1,'PDFILE02',1,4,'2020-01-01 00:00:00','2020-01-01 00:00:00');
+             INSERT INTO itemAttachments VALUES(22,21,0,'application/pdf','storage:second.pdf',NULL);
+             INSERT INTO fulltextItems VALUES(22,1,1,20,20,1,1);",
+            )
+            .unwrap();
+        let folder = data.join("storage/PDFILE02");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(".zotero-ft-cache"), second).unwrap();
+    }
+    drop(database);
+    let folder = data.join("storage/PDFILE01");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("invented.pdf"), b"%PDF-1.7\n").unwrap();
+    std::fs::write(folder.join(".zotero-ft-cache"), text).unwrap();
+    let open = json!({"action":"open-zotero","profile":"Invented library"});
+    engine
+        .dispatch(crate::Method::Libraries, &open, &Cancellation::default())
+        .unwrap();
+    (home, engine)
+}
+
+const BIRD_SENTENCE: &str = "Nesting gulls shelter from winter storms.";
+const BIRD_QUERY: &str = "The gull nests were sheltered during the winter gales";
+
+fn bird_picker(engine: &Engine) -> PickerSession {
+    let request = serde_json::from_value(json!({"query":"nesting gulls shelter"})).unwrap();
+    engine.command_search(&request, &Cancellation::default()).unwrap();
+    let mut opening = ready_library();
+    opening.library.as_mut().unwrap().kind = LibraryKind::Zotero;
+    let mut picker = PickerSession::default();
+    picker.open(engine, opening, scope("apa"), vec![], Language::English, None);
+    picker
+}
+
+// Both the word sample and the passage worker wake this session.
+fn wait_for_passages(
+    picker: &mut PickerSession,
+    engine: &Engine,
+    woken: &std::sync::mpsc::Receiver<()>,
+) -> PickerState {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        woken
+            .recv_timeout(until.saturating_duration_since(std::time::Instant::now()))
+            .unwrap();
+        if let Some(state) = picker.search_late(engine) {
+            return state;
+        }
+    }
+}
+
+fn bird_passages(picker: &mut PickerSession, engine: &Engine) -> PickerState {
+    let (send, woken) = std::sync::mpsc::channel();
+    picker.wake = Some(Arc::new(move || {
+        let _ = send.send(());
+    }));
+    let mut first = typed(picker, engine, BIRD_QUERY);
+    picker
+        .announcements
+        .update(&mut first, announcements::Change::Edit, Language::English);
+    picker.start_passages(engine, picker.passage_deadline().unwrap());
+    let mut late = wait_for_passages(picker, engine, &woken);
+    picker
+        .announcements
+        .update(&mut late, announcements::Change::Edit, Language::English);
+    late
+}
+
+#[test]
+fn a_whole_sentence_keeps_its_exact_hit_and_suggests_only_the_other_paper() {
+    let (_home, engine) = bird_library(BIRD_SENTENCE, Some(BIRD_QUERY));
+    let mut picker = bird_picker(&engine);
+    let state = bird_passages(&mut picker, &engine);
+    let papers: Vec<_> = state
+        .screen
+        .sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .filter(|row| row.command.is_none())
+        .map(|row| (row.id.key.as_str(), picker.shown_passage(&row.id, BIRD_QUERY).is_some()))
+        .collect();
+    assert_eq!(papers, [("SYNTH002", false), ("SYNTH001", true)]);
+    let request = serde_json::from_value(json!({"query":BIRD_QUERY})).unwrap();
+    let cancel = Cancellation::default();
+    let allowed = engine
+        .libraries()
+        .unwrap()
+        .libraries
+        .into_iter()
+        .map(|l| l.id)
+        .collect();
+    let agent = engine.search_for_mcp(&request, &allowed, &cancel).unwrap();
+    for answer in [engine.command_search(&request, &cancel).unwrap(), agent] {
+        assert_eq!(answer.hits.len(), 1);
+        assert_eq!(answer.hits[0].item.object.id().key, "SYNTH002");
+        assert_eq!(answer.closest_passages.len(), 1);
+        assert_eq!(answer.closest_passages[0].sentence, BIRD_SENTENCE);
+    }
+}
+
+#[test]
+fn a_stale_press_cannot_confirm_the_other_kind_of_row_for_the_same_paper() {
+    let (_home, engine) = indexed_birds(BIRD_SENTENCE);
+    for guess_first in [false, true] {
+        let mut picker = bird_picker(&engine);
+        let ordinary = |p: &mut PickerSession| typed(p, &engine, "nesting gulls shelter");
+        let (old, current) = if guess_first {
+            let late = bird_passages(&mut picker, &engine);
+            let old = act(
+                &mut picker,
+                &engine,
+                json!({"intent":"move","step":1,"shown":late.revision}),
+            );
+            (old, ordinary(&mut picker))
+        } else {
+            (ordinary(&mut picker), bird_passages(&mut picker, &engine))
+        };
+        let item = old.highlight.as_ref().unwrap();
+        assert!(
+            current
+                .screen
+                .sections
+                .iter()
+                .flat_map(|s| &s.rows)
+                .any(|row| &row.id == item)
+        );
+        let down = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"move","step":1,"shown":old.revision}),
+        );
+        assert!(!down.citation_decided);
+        assert!(press_return(&mut picker, &engine, &old).deliver.is_none());
+        assert!(
+            picker
+                .drag(
+                    &engine,
+                    PickerDragRequest {
+                        revision: old.revision,
+                        item: Some(item.clone())
+                    }
+                )
+                .is_err()
+        );
+        let add = act(&mut picker, &engine, json!({"intent":"add","shown":old.revision}));
+        assert!(!add.citation.iter().any(|entry| entry.added));
+    }
+}
+
+#[test]
+fn staging_a_passage_opens_the_ordinary_paper_from_the_shelf() {
+    let (_home, engine) = indexed_birds(BIRD_SENTENCE);
+    for toggle in [false, true] {
+        let mut picker = bird_picker(&engine);
+        let late = bird_passages(&mut picker, &engine);
+        let chosen = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"move","step":1,"shown":late.revision}),
+        );
+        let item = chosen.highlight.unwrap();
+        let staged = if toggle {
+            act(&mut picker, &engine, json!({"intent":"toggle","item":item}));
+            typed(&mut picker, &engine, "")
+        } else {
+            act(&mut picker, &engine, json!({"intent":"add","shown":chosen.revision}))
+        };
+        let entry = &staged.citation[0];
+        assert!(entry.added && entry.row.sentence.is_none() && entry.row.match_reasons.is_empty());
+        let opened = picker
+            .act(
+                &engine,
+                PickerIntent::RowAction {
+                    item,
+                    action: PickerRowAction::OpenPdf,
+                },
+            )
+            .unwrap();
+        assert!(matches!(opened.effect, Some(PickerEffect::Open { page: None, .. })));
+    }
+}
+
+#[test]
+fn late_passages_and_the_chosen_sentence_are_spoken() {
+    let (_home, engine) = indexed_birds(BIRD_SENTENCE);
+    let mut picker = bird_picker(&engine);
+    let late = bird_passages(&mut picker, &engine);
+    let arrival = late.announcement.unwrap().results.unwrap();
+    assert!(arrival.count.unwrap().contains("similar passage"));
+    assert!(arrival.selection.is_none());
+    let mut moved = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"move","step":1,"shown":late.revision}),
+    );
+    picker
+        .announcements
+        .update(&mut moved, announcements::Change::Edit, Language::English);
+    let spoken = moved.announcement.unwrap().results.unwrap().selection.unwrap();
+    assert!(spoken.contains("Similar, not exact") && spoken.contains(BIRD_SENTENCE));
+}
+
+#[test]
+fn a_late_passage_waits_for_a_choice_and_never_supplies_a_citation_page() {
+    let sentence = "Nesting gulls shelter from winter storms.";
+    let (_home, engine) = indexed_birds(sentence);
+    let request = serde_json::from_value(json!({"query":"nesting gulls shelter"})).unwrap();
+    let exact = engine.command_search(&request, &Cancellation::default()).unwrap();
+    assert_eq!(exact.hits.len(), 1);
+    assert!(exact.passage_query("nesting gulls shelter").is_none());
+    let mut opening = ready_library();
+    opening.library.as_mut().unwrap().kind = LibraryKind::Zotero;
+    let mut picker = PickerSession::default();
+    picker.open(&engine, opening, scope("apa"), vec![], Language::English, None);
+    let (send, woken) = std::sync::mpsc::channel();
+    picker.wake = Some(Arc::new(move || {
+        let _ = send.send(());
+    }));
+    let query = "The gull nests were sheltered during the winter gales";
+    let first = typed(&mut picker, &engine, query);
+    assert!(first.screen.sections.iter().all(|section| section.rows.is_empty()));
+    let due = picker.passage_deadline().unwrap();
+    picker.start_passages(&engine, due - std::time::Duration::from_millis(1));
+    assert_eq!(picker.passage_deadline(), Some(due));
+    // Even an answer already on its way is discarded by the next key.
+    picker.start_passages(&engine, picker.passage_deadline().unwrap());
+    woken.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+    typed(&mut picker, &engine, "zirconium");
+    assert!(picker.search_late(&engine).is_none());
+    typed(&mut picker, &engine, query);
+    picker.start_passages(&engine, picker.passage_deadline().unwrap());
+    let late = wait_for_passages(&mut picker, &engine, &woken);
+    let section = late
+        .screen
+        .sections
+        .iter()
+        .find(|section| section.kind == PickerSectionKind::Closest && !section.rows.is_empty())
+        .unwrap();
+    assert!(section.heading);
+    assert_eq!(section.title.as_deref(), Some("Closest passages"));
+    let row = &section.rows[0];
+    assert_eq!(row.sentence.as_ref().unwrap().words[0].text, sentence);
+    assert!(
+        row.match_reasons
+            .iter()
+            .any(|reason| reason.contains("Similar, not exact"))
+    );
+    assert!(row.match_reasons.iter().any(|reason| reason == "near page 1"));
+    assert!(late.highlight.is_none() && late.citation.is_empty());
+    assert!(late.screen.preview.is_none());
+    assert!(!matches!(late.screen.enter_action, Some(PickerEnterAction::Deliver)));
+    let pressed = press_return(&mut picker, &engine, &late);
+    assert!(pressed.deliver.is_none() && pressed.citation.is_empty());
+    let queued = act(&mut picker, &engine, json!({"intent":"add","shown":first.revision}));
+    assert!(queued.citation.is_empty());
+    let moved = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"move","step":1,"shown":queued.revision}),
+    );
+    assert_eq!(moved.highlight.as_ref(), Some(&row.id));
+    assert!(moved.citation[0].details.locator.is_none());
+    let at = picker.peek_location(moved.revision, &row.id).unwrap();
+    assert!(at.printed.is_none() && at.quote.is_none());
+    assert_eq!(at.words.as_deref(), Some(query));
+    let passage = picker.shown_passage(&row.id, at.words.as_deref().unwrap()).unwrap();
+    assert!(passage.place(sentence).is_some());
+    assert_eq!(
+        passage.source.as_ref().unwrap().0,
+        crate::picker::pdf_places::key(&row.id, "PDFILE01")
+    );
+    for action in [PickerRowAction::OpenPdf, PickerRowAction::OpenPdfInZotero] {
+        let opened = picker
+            .act(
+                &engine,
+                PickerIntent::RowAction {
+                    item: row.id.clone(),
+                    action,
+                },
+            )
+            .unwrap();
+        let Some(PickerEffect::Open { uri, page }) = opened.effect else {
+            panic!()
+        };
+        if action == PickerRowAction::OpenPdf {
+            assert!(uri.ends_with("/PDFILE01/invented.pdf"), "{uri}");
+            assert_eq!(page.map(|p| p.get()), Some(1));
+        } else {
+            assert!(uri.ends_with("/PDFILE01?page=1"), "{uri}");
+        }
+    }
+    let shown = picker.state(&engine);
+    let drag = picker
+        .drag(
+            &engine,
+            PickerDragRequest {
+                revision: shown.revision,
+                item: Some(row.id.clone()),
+            },
+        )
+        .unwrap();
+    assert!(!drag.text.contains("p. 1"), "{}", drag.text);
+    let copied = picker
+        .act(
+            &engine,
+            PickerIntent::RowAction {
+                item: row.id.clone(),
+                action: PickerRowAction::CopyCitation,
+            },
+        )
+        .unwrap();
+    assert_eq!(copied.effect, Some(PickerEffect::CopyCitation { content: drag }));
+    let sent = press_return(&mut picker, &engine, &copied);
+    assert!(sent.deliver.is_some());
+    assert!(sent.citation[0].details.locator.is_none());
+    let staged = act(&mut picker, &engine, json!({"intent":"add","shown":sent.revision}));
+    assert!(staged.citation[0].added && staged.citation[0].details.locator.is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_single_search_wakes_when_a_replaced_pdf_is_ready() {
+    use std::{fs, os::unix::fs::PermissionsExt, time::Duration};
+    let home = crate::test_support::scratch().unwrap();
+    let root = home.path();
+    let bib = root.join("birds.bib");
+    let pdf = root.join("birds.pdf");
+    fs::write(&bib, "@book{birds,title={Atlas},file={:birds.pdf:PDF}}").unwrap();
+    fs::write(&pdf, b"%PDF-1.7\n").unwrap();
+    let reader = root.join("reader");
+    fs::write(
+        &reader,
+        r#"#!/bin/sh
+if grep -q replaced; then
+    while [ ! -f "$0.continue" ]; do sleep 0.05; done
+    word=gannets
+else
+    word=sparrows
+fi
+printf '{"read":{"pages":1,"labels":null,"text":["%s"]}}' "$word"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&reader, fs::Permissions::from_mode(0o700)).unwrap();
+    let engine = Engine::new()
+        .unwrap()
+        .without_file_watches()
+        .with_pdf_reader(ibis_sources::pdf::PdfReader::new(reader));
+    let cancel = Cancellation::default();
+    engine.open_file_id(&bib, &cancel).unwrap();
+    let request = serde_json::from_value(json!({"query":"sparrows"})).unwrap();
+    assert_eq!(engine.command_search(&request, &cancel).unwrap().hits.len(), 1);
+    let mut picker = session(&engine, "pandoc");
+    let (send, wake) = std::sync::mpsc::channel();
+    picker.wake = Some(std::sync::Arc::new(move || {
+        let _ = send.send(());
+    }));
+    fs::write(&pdf, b"%PDF-1.7\nreplaced").unwrap();
+    std::thread::sleep(Duration::from_secs(3));
+    let first = typed(&mut picker, &engine, "gannets");
+    fs::write(root.join("reader.continue"), []).unwrap();
+    assert!(titles(&first).is_empty());
+    wake.recv_timeout(Duration::from_secs(5)).unwrap();
+    let next = picker.search_late(&engine).unwrap();
+    assert_eq!(titles(&next).len(), 1);
+    assert!(picker.search_late(&engine).is_none());
+}
+
 /// Right after a start the words inside PDFs are still being read. The search
 /// runs again by itself, unless its screen is the same or already in use: a new
 /// screen would close an open Peek.
@@ -6795,27 +7185,7 @@ fn a_search_before_the_words_in_pdfs_runs_again_with_them() {
         ("marbled gannets", true, false),
         ("zirconium", false, true),
     ] {
-        let home = crate::test_support::scratch().unwrap();
-        let engine = crate::service::sources::tests::invented_profiles(home.path(), 0)().unwrap();
-        let data = home.path().join("library");
-        let database = rusqlite::Connection::open(data.join("zotero.sqlite")).unwrap();
-        database
-            .execute_batch(
-                "INSERT INTO items VALUES(20,1,'PDFILE01',1,4,'2020-01-01 00:00:00','2020-01-01 00:00:00');
-             INSERT INTO itemAttachments VALUES(20,10,0,'application/pdf','storage:invented.pdf',NULL);
-             INSERT INTO fulltextItems VALUES(20,1,1,20,20,1,1);",
-            )
-            .unwrap();
-        drop(database);
-        let folder = data.join("storage/PDFILE01");
-        std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join("invented.pdf"), b"%PDF-1.7\n").unwrap();
-        let text = "Two harbours. Marbled gannets nest late. An end.";
-        std::fs::write(folder.join(".zotero-ft-cache"), text).unwrap();
-        let open = json!({"action":"open-zotero","profile":"Invented library"});
-        engine
-            .dispatch(crate::Method::Libraries, &open, &Cancellation::default())
-            .unwrap();
+        let (_home, engine) = indexed_birds("Two harbours. Marbled gannets nest late. An end.");
         let mut session = session(&engine, "pandoc");
         let (send, woken) = std::sync::mpsc::channel();
         session.wake = Some(std::sync::Arc::new(move || send.send(()).unwrap()));
@@ -7342,6 +7712,24 @@ fn unavailable_style_stays_visible_and_cannot_be_copied() {
 }
 
 #[test]
+fn a_stale_arrow_cannot_add_an_unseen_guess() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "pandoc");
+    let shown = typed(&mut picker, &engine, "bridges");
+    typed(&mut picker, &engine, "lanterms");
+    act(
+        &mut picker,
+        &engine,
+        json!({"intent":"move","step":1,"shown":shown.revision}),
+    );
+    let page = typed(&mut picker, &engine, "lanterms, p. 23");
+    assert!(!page.citation_decided);
+    let add = act(&mut picker, &engine, json!({"intent":"add"}));
+    assert!(!add.citation[0].added);
+    assert_eq!(add.query, "lanterms, p. 23");
+}
+
+#[test]
 fn only_the_reply_that_sets_the_search_replaces_it() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "pandoc");
@@ -7371,6 +7759,7 @@ fn only_the_reply_that_sets_the_search_replaces_it() {
             },
         )
         .unwrap();
+    assert!(add.citation[0].added);
     assert_eq!(add.citation[0].details.locator.as_ref().unwrap().value, "23");
     let undo = picker.act(&engine, PickerIntent::Undo).unwrap();
     let offer = act(

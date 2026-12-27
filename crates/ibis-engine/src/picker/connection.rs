@@ -253,10 +253,14 @@ impl<'a> Connection<'a> {
         self.pushed = self.act_announced(PickerIntent::Preview).ok();
     }
 
-    /// The next idle turn that needs to withdraw a visible clue.
+    /// The next idle turn to withdraw a clue or look for a passage.
     pub fn suggestion_deadline(&self) -> Option<Instant> {
         self.changes.as_ref()?;
-        self.session.suggestion_deadline()
+        self.session
+            .suggestion_deadline()
+            .into_iter()
+            .chain(self.session.passage_deadline())
+            .min()
     }
 
     pub fn drain_changes(&mut self) -> std::collections::VecDeque<ibis_core::contract::events::Change> {

@@ -265,6 +265,24 @@ fn search_cli(home: &Home, path: &Path) -> Child {
 }
 
 #[test]
+fn daemon_search_reads_a_fresh_pdf() {
+    if !ibis_engine::test_support::has_pdfium() {
+        return;
+    }
+    let home = Home::new();
+    let library = home.library();
+    std::fs::write(&library, "@book{vale,title={Imaginary coast},file={:birds.pdf:PDF}}").unwrap();
+    let pdf = ibis_sources::pdf::invented::invented_pdf(&["A cobalt lantern."], None);
+    std::fs::write(home.0.path().join("birds.pdf"), pdf).unwrap();
+    let _process = Process(home.command().arg("daemon").spawn().unwrap());
+    let connection = home.connect(Path::new(IBIS));
+    let answer = search(search_cli(&home, &library));
+    assert_eq!(answer["hits"].as_array().unwrap().len(), 1, "{answer}");
+    assert_eq!(home.connect(Path::new(IBIS)).status().pid, connection.status().pid);
+    assert_eq!(home.connect(Path::new(IBIS)).status().library_loads, 1);
+}
+
+#[test]
 fn simultaneous_cli_and_mcp_clients_share_a_warm_library() {
     let home = Home::new();
     let path = home.library();

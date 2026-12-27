@@ -11,6 +11,7 @@ pub(super) struct Shown {
     rows: Vec<ItemRef>,
     /// In the same order as rows, up to the commands.
     row_cites: Vec<Fingerprint>,
+    passages: Vec<ItemRef>,
     added: Vec<u64>,
     pending: Pending,
     /// Where a click or the arrows went from this screen, before the next one was drawn.
@@ -277,6 +278,14 @@ impl PickerSession {
                 .filter(|_| state.palette.is_none())
                 .map(|row| row.cite.clone())
                 .collect(),
+            passages: state
+                .screen
+                .sections
+                .iter()
+                .flat_map(|s| &s.rows)
+                .filter(|row| self.passage_locations.contains_key(&row.id))
+                .map(|row| row.id.clone())
+                .collect(),
             added: state
                 .citation
                 .iter()
@@ -306,11 +315,24 @@ impl PickerSession {
         }
     }
 
+    // A late suggestion can have the same paper ID as an ordinary hit.
+    // A stale press must still refer to the kind of row the person saw.
+    pub(super) fn same_row(&self, shown: Option<u64>, item: &ItemRef) -> bool {
+        let Some(revision) = shown else { return true };
+        let screen = self.shown.iter().rfind(|s| s.revision == revision);
+        if self.passage_locations.contains_key(item) {
+            screen.is_some_and(|s| s.query == self.query && s.passages.contains(item))
+        } else {
+            screen.is_none_or(|s| !s.passages.contains(item))
+        }
+    }
+
     pub(super) fn proposed_on(&self, shown: Option<u64>, item: &ItemRef) -> bool {
         self.shown
             .iter()
             .rfind(|s| Some(s.revision) == shown)
             .is_some_and(|s| s.pending.items.iter().any(|(id, _)| id == item))
+            && self.same_row(shown, item)
             && self.pending().iter().any(|entry| !entry.added && entry.row.id == *item)
     }
 
@@ -329,7 +351,7 @@ impl PickerSession {
         let screen = self.shown.iter_mut().rfind(|screen| screen.revision == revision)?;
         let from = screen.moved_to.as_ref().or(screen.highlight.as_ref());
         screen.moved_to = moved(&screen.rows, from, step);
-        screen.moved_to.clone()
+        screen.moved_to.clone().filter(|item| self.same_row(shown, item))
     }
 
     /// A suggestion joins the screen that is up, without a new revision.
@@ -378,7 +400,9 @@ impl PickerSession {
             return None;
         }
         let screen = shown.and_then(|revision| self.shown.iter().rfind(|screen| screen.revision == revision));
-        if screen.is_some_and(|screen| screen.shelf_changed) {
+        if screen.is_some_and(|screen| screen.shelf_changed)
+            || self.highlight.as_ref().is_some_and(|id| !self.same_row(shown, id))
+        {
             return None;
         }
         // A page typed after seeing the fallback keeps that choice too.
@@ -814,7 +838,7 @@ mod tests {
         let shown = act(&mut picker, &engine, json!({"intent":"type","query":"zzqxv"}));
         assert!(shown.screen.lookup_line.is_some());
         assert!(picker.screen_text(&[]).unwrap().is_none());
-        picker.early = Some((true, 1));
+        picker.early = Some(1);
         assert!(picker.search_late(&engine).is_none());
         assert!(picker.screen_problem.is_some());
         assert_eq!(
@@ -1036,7 +1060,7 @@ mod tests {
         }
         std::fs::write(&path, serde_json::to_vec(&books).unwrap()).unwrap();
         engine.open_file_id(&path, &Cancellation::default()).unwrap();
-        picker.early = Some((true, 1));
+        picker.early = Some(1);
         let changed = picker.search_late(&engine).unwrap();
         assert!(shown.screen.references().eq(changed.screen.references()));
         assert!(picker.blocked());
@@ -1067,7 +1091,7 @@ mod tests {
             }
             let shown = picker.state(&engine);
             assert!(shown.reads_as.as_ref().unwrap().contains("still reading"));
-            picker.early = Some((true, 3));
+            picker.early = Some(3);
             let finished = picker.search_late(&engine).unwrap();
             assert_eq!(finished.reads_as, complete.reads_as);
             assert!(picker.search_late(&engine).is_none());

@@ -94,7 +94,7 @@ pub enum Block {
     Paused,
 }
 
-fn block(settings: &Settings, app: Option<&str>) -> Option<Block> {
+pub fn block(settings: &Settings, app: Option<&str>) -> Option<Block> {
     if app.is_some_and(|id| settings.device.ai_grants.get(id).is_some_and(|g| g.disconnected)) {
         Some(Block::Disconnected)
     } else if settings.device.pause_ai || app.is_some_and(|id| !adding_app(id)) {
@@ -156,6 +156,14 @@ pub fn adding_enabled(settings: &Settings, app: &str) -> bool {
             .is_some_and(|grants| grants.adding_denied)
 }
 
+/// Compare against one settings snapshot, including an explicit app override
+/// even when it happens to equal the library default.
+pub fn same_attachment(before: &Settings, saved: &Settings, app: Option<&str>, library: &LibraryId) -> bool {
+    saved.device.attachment_text_outside_library == before.device.attachment_text_outside_library
+        && attachment(saved, app, library) == attachment(before, app, library)
+        && app.is_none_or(|id| attachment_override(saved, id, library) == attachment_override(before, id, library))
+}
+
 /// Validate the same library and scope again after extraction. The writer
 /// serializes the final decision for Once, never the slow PDF operation.
 /// Even a failed extraction counts as the one request.
@@ -170,12 +178,7 @@ pub fn finish_attachment(
     if rule.grant == Grant::Off || !active(before, app) {
         return Ok(false);
     }
-    let current = |saved: &Settings| {
-        active(saved, app)
-            && saved.device.attachment_text_outside_library == before.device.attachment_text_outside_library
-            && attachment(saved, app, library) == rule
-            && app.is_none_or(|id| attachment_override(saved, id, library) == attachment_override(before, id, library))
-    };
+    let current = |saved: &Settings| active(saved, app) && same_attachment(before, saved, app, library);
     if !reads_text || rule.grant == Grant::Remember {
         return Ok(load(path).cites().is_ok_and(current));
     }

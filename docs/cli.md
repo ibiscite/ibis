@@ -1,6 +1,23 @@
 # Command line reference
 
 `ibis` searches libraries and prepares citations without the desktop app.
+
+`ibis search` and MCP search wait up to five seconds for PDF text. The daemon
+keeps reading after it answers, so a later search can find more. Without the
+daemon, reading stops when the process exits. MCP searches PDF text only in
+libraries and locations you have allowed.
+
+When you remember the gist of a passage, try `ibis search` with a sentence.
+**Closest passages** shows suggestions from indexed PDFs after the search results.
+“Similar, not exact” means you should read the PDF before citing it.
+“Near page 12” points to the twelfth page in the file. The printed page may differ.
+
+In JSON and MCP search results, `closest_passages` is separate from `hits`.
+Each suggestion has `exact: false` and a `near_page` number, or `null` when
+the index has no page breaks. Never use `near_page` as a citation locator.
+A suggestion alone establishes neither the source nor the page for a claim.
+Closest passages skips scripts that usually have no spaces between words, such as Chinese, Japanese and Thai.
+
 `ibis --help` and `ibis COMMAND --help` describe the installed version.
 
 ## Templates, identifiers and saved links
@@ -2008,7 +2025,7 @@ as its command is: `bib_check` is `ibis bib check`, `attachments` is
 | Tool | Input and result |
 | --- | --- |
 | `libraries` | No input; each open library's `id`, `name`, `kind`, `references`, whether references can be added (`can_add`) and its `problems` in words with their lines, at most 25 of `problems_total`; and the `projects` that take additions. Never a path. |
-| `search` | `query`, optional `limit` (1–25, default 10), `shorthand` for a signal and locator; short hits with checked `ref` values, `complete` and `source_health`; shorthand adds `cited_with` and `searched_for`. |
+| `search` | `query`, optional `limit` (1–25, default 10), `shorthand` for a signal and locator; short hits with checked `ref` values, `complete` and `source_health`; shorthand adds `cited_with` and `searched_for`. Read `closest_passages` as suggestions only. Never send `near_page` to `cite`. |
 | `show` | `ref`; bibliographic fields and `source_health`. |
 | `cite` | Items with `ref` and optional locator/affixes/author omission and `quotation` (which needs a locator), or caller [records](#records-you-send); a key or template `format` or any CSL `style`, locale, form, order, optional `for_app` and `strict`; citation text, notices, losses, warnings, `source_health` and the receipt. |
 | `check` | A manuscript's `text` and its `kind` (`markdown`, `quarto`, `latex` or `typst`), or the absolute `path` of a saved `.md`, `.qmd`, `.Rmd`, `.tex`, `.typ`, `.docx` or `.odt` file; optional `set` (a [reference set](reference-set.md)'s records); `settled`, citations and keys read, and each finding with its `place`, `key` and `problem`, at most 200. A path is read under the local-file rules and its text never comes back; words in a broken citation that no key could be are left out, leaving their place. Quotations cited without a locator are named; looking quotations up in PDFs is `ibis check --quotes`. |

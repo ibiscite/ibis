@@ -734,6 +734,12 @@ struct ResultRow: View {
         let who = [row.firstAuthor, row.year].compactMap { $0 }.joined(separator: ", ")
         // A whole citation made before says below it which works it has and how long ago.
         if row.citation != nil { return row.lineParts }
+        // A suggested passage has no exact words to mark. Keep its warning in every row size.
+        if let passage, !passage.words.contains(where: \.found) {
+            let place = PickerLinePart(priority: 3, text: passage.place)
+            if size == .small { return [place] }
+            return [place, PickerLinePart(priority: 2, text: who), PickerLinePart(priority: 0, text: size == .large ? row.journal ?? "" : row.title)]
+        }
         if size == .small { return [PickerLinePart(priority: 1, text: who)] }
         guard let passage else { return row.lineParts }
         // The sentence itself says why the row is here, so the place it was published comes back.
@@ -752,7 +758,7 @@ struct ResultRow: View {
     }
 
     private var tooltip: String {
-        let parts: [String] = [row.title, row.flag?.title ?? "", row.fullByline] + row.matchReasons + [row.citationKey ?? ""]
+        let parts: [String] = [passage?.text ?? "", row.title, row.flag?.title ?? "", row.fullByline] + row.matchReasons + [row.citationKey ?? ""]
         return parts.filter { !$0.isEmpty }.joined(separator: "\n")
     }
 

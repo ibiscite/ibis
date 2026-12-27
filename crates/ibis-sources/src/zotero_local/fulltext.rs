@@ -132,6 +132,7 @@ fn location(data: &Value) -> (bool, String) {
 /// A bounded inventory for one published library. A failed kind is unknown.
 #[derive(Default, PartialEq, Eq)]
 pub(crate) struct SearchChildren {
+    pub revision: Option<(String, u64)>,
     pub highlights: Option<Vec<(String, HighlightText)>>,
     pub pdfs: Option<BTreeSet<String>>,
     pub notes: Option<BTreeSet<String>>,
@@ -142,6 +143,34 @@ pub(crate) struct SearchChildren {
 }
 
 pub(crate) fn search_children(
+    transport: &mut impl Transport,
+    library: Library,
+    revision: (&str, u64),
+    cancelled: &dyn Fn() -> bool,
+) -> SearchChildren {
+    let mut found = search_attachments(transport, library, revision, cancelled);
+    let mut notes = BTreeSet::new();
+    let mut note_text = Vec::new();
+    if visit_children(transport, library, revision, "note", None, cancelled, |parent, data| {
+        notes.insert(parent.to_owned());
+        if let Some(note) = data
+            .get("note")
+            .and_then(Value::as_str)
+            .filter(|note| note.len() <= 64 * 1024)
+        {
+            note_text.push((parent.to_owned(), note.to_owned()));
+        }
+        Ok(())
+    })
+    .is_ok()
+    {
+        found.notes = Some(notes);
+        found.note_text = note_text;
+    }
+    found
+}
+
+pub(crate) fn search_attachments(
     transport: &mut impl Transport,
     library: Library,
     revision: (&str, u64),
@@ -198,24 +227,7 @@ pub(crate) fn search_children(
         found.pdfs = Some(pdfs);
         found.attachments = attachments;
         found.read = read;
-    }
-    let mut notes = BTreeSet::new();
-    let mut note_text = Vec::new();
-    if visit_children(transport, library, revision, "note", None, cancelled, |parent, data| {
-        notes.insert(parent.to_owned());
-        if let Some(note) = data
-            .get("note")
-            .and_then(Value::as_str)
-            .filter(|note| note.len() <= 64 * 1024)
-        {
-            note_text.push((parent.to_owned(), note.to_owned()));
-        }
-        Ok(())
-    })
-    .is_ok()
-    {
-        found.notes = Some(notes);
-        found.note_text = note_text;
+        found.revision = Some((revision.0.to_owned(), revision.1));
     }
     found
 }
