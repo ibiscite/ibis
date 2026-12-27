@@ -1582,7 +1582,10 @@ impl PickerSession {
                 let meant = target.filter(|id| rows.contains(id));
                 let fallback = shown.filter(|_| meant.is_none());
                 let marked = self.palette_highlight.as_ref().or(self.highlight.as_ref());
-                if let Some(item) = meant.or_else(|| moved(&rows, marked, step))
+                // A new search can start on Look Up below the guesses. Down
+                // from an older list hasn't seen that command or those papers.
+                let from = marked.filter(|id| !(fallback.is_some() && step > 0 && self.lookup_row(id)));
+                if let Some(item) = meant.or_else(|| moved(&rows, from, step))
                     && (marked != Some(&item) || !self.removed(&item))
                 {
                     self.mark(item.clone());
@@ -1603,6 +1606,7 @@ impl PickerSession {
                     && (self.pending_decided().1
                         || self.highlight.as_ref().is_some_and(|id| {
                             (shown.is_none() && self.typed_best(id))
+                                || self.repeat_for_add(shown, id)
                                 || self.proposed_on(shown, id)
                                 || self.queued_move_for_add(shown, id)
                         }))
@@ -2249,6 +2253,16 @@ impl PickerSession {
         let texts = super::pieces(&self.query);
         let mut before = std::mem::take(&mut self.typed);
         let count = before.len();
+        // A semicolon must not turn an unseen fallback into a finished choice.
+        if count != texts.len()
+            && let Some(last) = before.last_mut()
+            && last
+                .picked
+                .as_ref()
+                .is_some_and(|picked| self.unconfirmed(&picked.item))
+        {
+            last.picked = None;
+        }
         let start = before
             .iter()
             .zip(&texts)
@@ -2783,14 +2797,9 @@ impl PickerSession {
                 .as_ref()
                 .and_then(|id| self.rows().find(|row| &row.id == id))
         {
-            let repeated = has(&entries, &row.id);
-            // The last segment can supply a page to an earlier row. It still
-            // needs a choice if the words fit several papers equally well.
-            if !repeated || self.typed_details(&row.id).locator.is_some() {
-                decided =
-                    !self.unconfirmed(&row.id) && (self.chosen.as_ref() == Some(&row.id) || self.typed_best(&row.id));
-            }
-            if !repeated {
+            // A tied search still needs a choice when its first paper is already cited.
+            decided = !self.unconfirmed(&row.id) && (self.chosen.as_ref() == Some(&row.id) || self.typed_best(&row.id));
+            if !has(&entries, &row.id) {
                 entries.push(proposed(entries.len(), row, self.cited_details(&row.id)));
             }
         }

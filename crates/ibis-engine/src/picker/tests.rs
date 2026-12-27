@@ -7808,9 +7808,15 @@ fn a_stale_arrow_cannot_add_an_unseen_guess() {
     );
     let page = typed(&mut picker, &engine, "lanterms, p. 23");
     assert!(!page.citation_decided);
+    assert_eq!(page.citation[0].row.title, "Imaginary lanterns");
+    assert!(press_return(&mut picker, &engine, &shown).deliver.is_none());
+    let queued = act(&mut picker, &engine, json!({"intent":"add","shown":shown.revision}));
+    assert!(!queued.citation[0].added);
     let add = act(&mut picker, &engine, json!({"intent":"add"}));
     assert!(!add.citation[0].added);
     assert_eq!(add.query, "lanterms, p. 23");
+    let next = typed(&mut picker, &engine, "lanterms, p. 23; bridges");
+    assert!(press_return(&mut picker, &engine, &next).deliver.is_none());
 }
 
 #[test]

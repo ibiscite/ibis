@@ -336,6 +336,25 @@ impl PickerSession {
             && self.pending().iter().any(|entry| !entry.added && entry.row.id == *item)
     }
 
+    // A repeat has one row ID, but its preview holds the individual papers.
+    pub(super) fn repeat_for_add(&self, shown: Option<u64>, item: &ItemRef) -> bool {
+        let Some(again) = self.again_row(item) else {
+            return false;
+        };
+        let Some(revision) = shown else {
+            return !self.unconfirmed(item);
+        };
+        self.shown.iter().rfind(|s| s.revision == revision).is_some_and(|s| {
+            !s.shelf_changed
+                && s.highlight.as_ref() == Some(item)
+                && s.pending
+                    .items
+                    .iter()
+                    .map(|(id, cite)| (id, cite))
+                    .eq(again.entries.iter().map(|(row, _, _)| (&row.id, &row.cite)))
+        })
+    }
+
     /// Type, Down and Shift+Return can all arrive before the first reply.
     /// Add may stage that move within the new exact results. Return still waits
     /// for a redraw, as do guesses and pages the person has not seen.
