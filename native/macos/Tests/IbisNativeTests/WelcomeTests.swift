@@ -13,75 +13,81 @@ final class WelcomeTests: XCTestCase {
             return 0
         })
         defer { store.dismiss() }
-        let setup = WelcomeSetup()
-        store.practiceProgress = { setup.record($0) }
-        var landed: String?
-        store.practiceCompleted = { citation, _ in landed = citation }
-        setup.choose(try place(.word))
+        let setup = WelcomeSetup(engine: fixture.client())
+        setup.start(firstRun: true)
+        setup.send(.choose(place: .word))
+        await setup.settle()
+        var progress: [PracticeProgress] = []
+        store.practiceProgress = { progress.append($0); setup.record($0) }
+        store.practiceCompleted = { setup.land($0, $1) }
         store.presentPractice(setup.practiceWords, output: setup.output, destination: "Chapter 1")
         try await eventually { store.settled && store.practicing }
-        XCTAssertEqual(setup.progress, [.opened])
+        XCTAssertEqual(progress, [.opened])
         store.type("")
-        XCTAssertFalse(setup.progress.contains(.typed))
+        XCTAssertFalse(progress.contains(.typed))
         XCTAssertEqual(store.practiceDestination, "Chapter 1")
         store.type("settings")
         try await eventually { store.settled && store.rows.first?.command == .settings }
         XCTAssertNil(store.practiceResult?.preview)
         store.deliver(runAction: true)
         try await eventually { store.settled && store.query.isEmpty }
-        XCTAssertNil(landed)
+        XCTAssertFalse(setup.landed)
         store.type("shann")
         try await eventually { store.settled && store.practiceResult?.preview != nil }
+        await setup.settle()
         XCTAssertEqual(setup.instruction?.event, .typed)
         store.type("shannon")
         try await eventually { store.settled && store.practiceResult?.preview != nil }
-        XCTAssertEqual(setup.progress, [.opened, .typed])
+        await setup.settle()
+        XCTAssertEqual(setup.instruction?.event, .submitted)
         XCTAssertEqual(store.sections.first?.heading, true)
         store.deliver()
         try await eventually { store.practiceResult?.completed?.contains("Shannon") == true }
-        XCTAssertEqual(landed, store.practiceResult?.completed)
-        XCTAssertEqual(setup.progress, [.opened, .typed, .submitted])
+        await setup.settle()
+        XCTAssertEqual(setup.cited.first?.text, store.practiceResult?.completed)
+        XCTAssertEqual(setup.cited.first?.items, store.practiceResult?.cited)
+        XCTAssertEqual(progress.suffix(2), [.typed, .submitted])
     }
 
     @MainActor
-    func testTheIntroductionGoesOnBackAndSkips() throws {
-        let setup = WelcomeSetup()
+    func testTheIntroductionGoesOnBackAndSkips() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let setup = WelcomeSetup(engine: fixture.client())
+        setup.start(firstRun: true)
+        await setup.settle()
         XCTAssertTrue(setup.opening)
-        XCTAssertFalse(setup.practising, "Nothing to practise before a place is chosen")
-        setup.choose(try place(.latex))
-        XCTAssertEqual(setup.step, .cite)
-        XCTAssertEqual(setup.instruction?.event, .opened)
+        XCTAssertFalse(setup.practising)
+        setup.send(.choose(place: .latex))
         setup.record(.opened)
+        await setup.settle()
+        XCTAssertEqual(setup.step, .cite)
         XCTAssertEqual(setup.instruction?.event, .typed)
         setup.returnToPage()
-        XCTAssertEqual(setup.instruction?.event, .opened, "Escape leaves the shortcut ready to try again")
-        setup.record(.submitted)
-        XCTAssertFalse(setup.progress.contains(.typed))
-        setup.land("(Shannon, 1948)", [])
-        XCTAssertTrue(setup.landed)
-        setup.next()
-        XCTAssertEqual(setup.step, .page)
-        XCTAssertFalse(setup.landed)
-        XCTAssertTrue(setup.progress.isEmpty)
-        setup.land("(Darwin, 1859, p. 1)", [])
-        setup.land("(Turing, 1950, p. 433)", [])
-        XCTAssertEqual(setup.cited.map(\.text), ["(Shannon, 1948)", "(Turing, 1950, p. 433)"], "Citing again replaces")
-        setup.skip()
-        XCTAssertEqual(setup.step, .library, "Skipping practice still sets up the references")
-        setup.next()
-        XCTAssertEqual(setup.step, .ready)
-        setup.next()
-        XCTAssertEqual(setup.step, .ready)
-        setup.back()
-        setup.back()
+        await setup.settle()
+        XCTAssertEqual(setup.instruction?.event, .opened)
+        setup.record(.opened)
+        setup.land("\\cite{shannon1948}", [])
+        setup.send(.next)
+        setup.send(.skip)
+        await setup.settle()
+        XCTAssertEqual(setup.step, .library)
+        XCTAssertEqual(setup.state?.practiced, false)
+        setup.send(.next)
+        setup.send(.back)
+        setup.send(.back)
+        await setup.settle()
         XCTAssertEqual(setup.step, .page, "Back returns to where Skip was pressed")
-        setup.back()
+        setup.send(.back)
+        await setup.settle()
         XCTAssertTrue(setup.landed, "The page keeps what was cited")
-        setup.back()
-        XCTAssertTrue(setup.opening, "The choice of a place stands before the first step")
-        XCTAssertEqual(setup.sceneTime, WelcomeStage.end, "Back goes straight to the choice")
+        setup.send(.back)
+        await setup.settle()
+        XCTAssertTrue(setup.opening)
+        XCTAssertEqual(setup.sceneTime, WelcomeStage.end)
         XCTAssertEqual(setup.place?.id, .latex)
         setup.reset()
+        await setup.settle()
         XCTAssertNil(setup.place)
         XCTAssertTrue(setup.cited.isEmpty)
         XCTAssertEqual(setup.firstTime, false, "Done without a library still finishes this introduction")
@@ -89,7 +95,8 @@ final class WelcomeTests: XCTestCase {
 
     @MainActor
     func testOpeningResumesAndPagesFitAboveTheDock() throws {
-        let setup = WelcomeSetup()
+        let fixture = try Fixture()
+        let setup = WelcomeSetup(engine: fixture.client())
         setup.sceneTime = 5
         setup.play()
         setup.pause()
@@ -106,16 +113,28 @@ final class WelcomeTests: XCTestCase {
 
     /// Another place shows the same citations its own way, so what was formatted for the last one goes.
     @MainActor
-    func testAnotherPlaceKeepsWhatWasCited() throws {
-        let setup = WelcomeSetup()
-        setup.choose(try place(.latex))
-        setup.land("(Shannon, 1948)", [])
-        XCTAssertEqual(setup.output, "cite")
-        setup.back()
-        setup.choose(try place(.word))
-        XCTAssertEqual(setup.output, "apa")
-        XCTAssertEqual(setup.style, "apa")
+    func testAnotherPlaceKeepsWhatWasCited() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let engine = fixture.client()
+        let setup = WelcomeSetup(engine: engine)
+        setup.start(firstRun: true)
+        setup.send(.choose(place: .word))
+        setup.record(.opened)
+        let picker = fixture.client()
+        _ = try await picker.openPractice(PickerWords.language, output: "apa")
+        _ = try await picker.practice(.type(query: "shannon"))
+        let citation = try await picker.practice(.complete)
+        setup.land(try XCTUnwrap(citation.completed), citation.cited)
+        setup.send(.back)
+        setup.send(.choose(place: .latex))
+        await setup.settle()
         XCTAssertTrue(setup.landed)
+        XCTAssertEqual(setup.style, "cite")
+        XCTAssertEqual(setup.cited.first?.output, "apa")
+        let paper = try await engine.requestPickerPracticePaper(
+            PickerPracticePaperRequest(citations: setup.cited.map(\.items), output: setup.output))
+        XCTAssertEqual(paper.citations, ["\\cite{shannon1948}"])
     }
 
     @MainActor
@@ -159,8 +178,13 @@ final class WelcomeTests: XCTestCase {
             try await eventually { welcome.loadForReview() }
             if firstTime { welcome.didSave(try await engine.chooseLibrary(fixture.library)) }
             XCTAssertEqual(welcome.setup.firstTime, firstTime, "Choosing a library is part of the first time")
-            welcome.setup.choose(try place(.latex))
-            welcome.finish()
+            welcome.setup.send(.choose(place: .latex))
+            welcome.setup.send(.skip)
+            welcome.setup.send(.next)
+            await welcome.setup.settle()
+            XCTAssertEqual(welcome.setup.step, .ready)
+            welcome.advance { XCTFail("Done cannot start another practice") }
+            try await eventually { welcome.setup.place == nil && welcome.window?.isVisible == false }
             // Someone who cites by key sees each row's key.
             if firstTime {
                 try await eventually { saved?.preferences.rowCitekey == true }
@@ -170,10 +194,6 @@ final class WelcomeTests: XCTestCase {
             }
             XCTAssertNil(welcome.setup.place)
         }
-    }
-
-    private func place(_ id: OnboardingPlaceId) throws -> OnboardingPlace {
-        try XCTUnwrap(SettingsDeclaration.onboarding.places.first { $0.id == id })
     }
 
     @MainActor
@@ -204,7 +224,9 @@ final class WelcomeTests: XCTestCase {
 
         let window = try XCTUnwrap(welcome.window)
         welcome.showMomentForReview(.cite)
+        welcome.setup.record(.opened)
         welcome.setup.land("(Shannon, 1948)", [])
+        await welcome.setup.settle()
         welcome.cancelOperation(nil)
         XCTAssertFalse(window.isVisible, "Escape closes the welcome")
         welcome.showWindow(nil)
@@ -227,6 +249,7 @@ final class WelcomeTests: XCTestCase {
         let window = try XCTUnwrap(welcome.window)
 
         welcome.showMomentForReview(.ready)
+        await welcome.setup.settle()
         welcome.recordShortcut()
         let quit = try keyEvent("q", key: UInt16(kVK_ANSI_Q), flags: NSEvent.ModifierFlags.command, to: window)
         XCTAssertTrue(window.performKeyEquivalent(with: quit), "⌘Q goes to the recorder, not the app")

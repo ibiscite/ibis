@@ -3939,10 +3939,15 @@ fn shell_replies_are_captured_for_the_shells() {
     ));
     let query = json!({"action":"type","query":"shannon"});
     transcripts.push(("picker-practice.type", shell_turn(engine, "picker/practice", query)));
+    let landed = shell_turn(engine, "picker/practice", complete);
+    let paper = json!({"citations":[reply(&landed)["result"]["cited"]],"output":"ieee"});
+    transcripts.push(("picker-practice.complete", landed));
     transcripts.push((
-        "picker-practice.complete",
-        shell_turn(engine, "picker/practice", complete),
+        "picker-practice-paper",
+        shell_turn(engine, "picker/practice-paper", paper),
     ));
+    let start = json!({"action":{"kind":"start","first_run":true,"question":true}});
+    transcripts.push(("welcome-step", shell_turn(engine, "welcome/step", start)));
     private.close();
 
     // The report on an engine of its own, before any library or refusal.
@@ -5005,6 +5010,23 @@ fn welcome_and_picker_agree_that_nothing_is_chosen_yet() {
     shell.close();
 }
 
+#[test]
+fn finishing_without_a_library_does_not_repeat_welcome_on_the_next_launch() {
+    let home = Home::new();
+    let mut shell = PrivateEngine::start(&home);
+    let done = shell.call(
+        "settings/change",
+        json!({"operation":"finish-welcome","place":"word","practiced":false}),
+    );
+    assert_eq!(done["first_run"], false);
+    shell.close();
+    let mut shell = PrivateEngine::start(&home);
+    let opened = shell.call("library/open", json!({"language":"en-US"}));
+    assert_eq!(opened["libraries"], json!([]));
+    assert_eq!(opened["first_run"], false);
+    shell.close();
+}
+
 /// The overview's offer to tidy this library, and its preview.
 fn tidy(engine: &mut PrivateEngine, library: &Path) -> (Value, Value) {
     let overview = engine.call("home/overview", json!({"language":"en-US", "library_file":library}));
@@ -5990,9 +6012,12 @@ fn native_picker_practice_keeps_the_sample_out_of_delivery_and_saved_state() {
 
         let shorthand = engine.call("picker/practice", json!({"action":"type","query":"shannon, 417"}));
         let entry = &shorthand["state"]["citation"][0];
-        assert!(shorthand["state"]["reads_as"].is_null());
-        assert!(entry["details"]["locator"].is_null());
-        assert_eq!(shorthand["preview"]["text"], preview["text"]);
+        assert!(shorthand["state"]["reads_as"].as_str().unwrap().contains("417"));
+        assert_eq!(entry["details"]["locator"]["value"], "417");
+        assert_eq!(shorthand["preview"]["text"], "(Shannon, 1948, p. 417)");
+        let cited = engine.call("picker/practice", json!({"action":"complete"}));
+        assert_eq!(cited["completed"], shorthand["preview"]["text"]);
+        assert_eq!(cited["cited"][0]["locator"]["value"], "417");
         assert_eq!(typed["state"]["screen"]["can_add"], true);
         assert_eq!(
             typed["state"]["screen"]["add_key"],

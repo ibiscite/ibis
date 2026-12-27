@@ -466,6 +466,7 @@ final class PickerStore: ObservableObject {
         if readingScreen { return PickerWords.text(.readingScreenText) }
         return copiedScreenshot ? PickerWords.text(.copiedScreenshot) : state?.readsAs
     }
+    var listNote: String? { readsAs ?? (query.isEmpty ? screen?.emptySearchHint : nil) }
     var isSearchingScreen: Bool { screenSearch != nil }
     var isCapturingScreen: Bool { screenSnip != nil }
 

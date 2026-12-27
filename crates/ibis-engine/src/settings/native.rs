@@ -385,21 +385,19 @@ pub fn change_settings(
             return change(owner, opened, |portable| portable.key_output = format);
         }
         SettingsChangeRequest::FinishWelcome { place, practiced } => {
-            let (saved, _) = owner
-                .change(|settings| {
-                    let memory = &mut settings.device.picker_notices;
-                    if memory.welcome_practiced.is_none() {
-                        memory.welcome_practiced = Some(practiced);
-                        memory.openings = 0;
-                        if let Some(format) = declaration::key_format(place) {
-                            settings.portable.key_output = Some(format.into());
-                            // Show the key unless the person chose otherwise.
-                            settings.portable.row_citekey.get_or_insert(true);
-                        }
-                    }
-                    Ok::<_, SettingsError>(())
-                })
-                .map_err(EngineError::from)?;
+            let saved = save(owner, |settings| {
+                let memory = &mut settings.device.picker_notices;
+                if memory.welcome_practiced.is_some() {
+                    return;
+                }
+                memory.welcome_practiced = Some(practiced);
+                memory.openings = 0;
+                if let Some(format) = declaration::key_format(place) {
+                    settings.portable.key_output = Some(format.into());
+                    // Show the key unless the person chose otherwise.
+                    settings.portable.row_citekey.get_or_insert(true);
+                }
+            })?;
             return result(&saved, owner.path(), opened);
         }
         SettingsChangeRequest::UseRecommended { on, login } => return use_recommended(owner, opened, on, login),
@@ -2336,7 +2334,7 @@ mod tests {
     }
 
     #[test]
-    fn welcome_stays_until_a_library_is_chosen() {
+    fn choosing_a_library_also_ends_the_first_run() {
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("settings.json");
         let mut settings = Settings::default();

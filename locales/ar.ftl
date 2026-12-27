@@ -203,6 +203,8 @@ intent-phrase-search = ابحث في مراجع { $applicationName }
 ## The picker
 
 picker-search-label = ابحث في المراجع
+picker-first-return = اضغط على Return للاستشهاد أو Shift+Return لإضافة مرجع آخر
+picker-first-enter = اضغط على Enter للاستشهاد أو Shift+Enter لإضافة مرجع آخر
 picker-chosen-count =
     { $count ->
         [zero] لم يُختر شيء
@@ -1052,10 +1054,10 @@ settings-unpaywall-email-placeholder = you@example.org
 settings-permission-words = إذن تسهيلات الاستخدام الخصوصية الأمن السماح الوصول permission accessibility
 settings-word-title = Microsoft Word
 settings-word-fields = استشهادات قابلة للتعديل في Word
-settings-word-fields-line = عند تفعيل اللصق، يُدرج المنتقي حقولًا قابلة للتحرير دون الحاجة إلى اللوحة. عطّل هذا الخيار للصق نص عادي.
+settings-word-fields-line = عند تفعيل اللصق، يُدرج المنتقي حقولًا قابلة للتحرير دون الحاجة إلى اللوحة.
 settings-word-fields-words = وورد حقول تحديث تلقائي قابل للتعديل نص عادي word microsoft office fields zotero docx
 settings-word = لوحة Ibis في Word
-settings-word-line = تعرض اللوحة الاختيارية قائمة الاستشهادات. عند الإعداد يُطلب منك الوثوق بشهادة خاصة بهذا الحاسوب.
+settings-word-line = عند إعداد اللوحة الاختيارية، سيُطلب منك الوثوق بشهادة خاصة بهذا الحاسوب.
 settings-word-help = ينشئ Ibis شهادة لا يستخدمها إلا هذا الحاسوب، ويطلب منك الوثوق بها، ويضيف لوحة Ibis إلى Word. تُحفظ الاستشهادات بتنسيق Zotero نفسه، لذا يستطيع Zotero تحديثها أيضًا.
 settings-word-words = وورد إضافة لوحة مكوّن قائمة المراجع حقول word microsoft office add-in pane zotero docx
 settings-word-ready = جاهز · في Word، انقر على Ibis في علامة التبويب «الصفحة الرئيسية». إذا لم يظهر عند بدء Word، فافتح Ibis مرة من «الوظائف الإضافية» › «وظائف المطوّرين الإضافية».

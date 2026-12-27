@@ -106,7 +106,7 @@ const WINDOW: &str = "focus-footer toggle citation-details why-format undo redo 
     reset-text-size larger-picker keep-open reset-position actions practice allow-paste allow-file-access library \
     document:choose-document document:acknowledge-pack document:acknowledge-share document:library-change \
     picker/hello changes/subscribe picker/capture-policy picker/place library/open library/watch picker/practice-open \
-    picker/practice picker/act picker/format picker/why-format picker/drag picker/delivery-receipt write/lookup \
+    picker/practice picker/practice-paper welcome/step picker/act picker/format picker/why-format picker/drag picker/delivery-receipt write/lookup \
     preview/page preview/outline preview/release preview/go-to preview/select preview/place preview/close \
     preview/cancel preview/keys preview/words settings/watch settings/licences system/action \
     system/spotlight-change app/updates home/model home/start home/cancel";

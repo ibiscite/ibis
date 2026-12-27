@@ -8,15 +8,17 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
     private let shortcuts: OpeningShortcuts
     private let loginItem: LoginItem
     private var needsDiscovery = true
-    let setup = WelcomeSetup()
+    let setup: WelcomeSetup
     var dismissPractice: (() -> Void)?
 
     init(engine: EngineClient, shortcuts: OpeningShortcuts, loginItem: LoginItem, libraries: LibrarySources,
          updates: UpdateStatus?, useSource: @escaping (NSWindow, SettingsLibrarySourceId) -> Void,
          tryPractice: @escaping () -> Void,
          applied: @escaping (SettingsResult) -> Void) {
+        let setup = WelcomeSetup(engine: engine)
+        self.setup = setup
         let model = SettingsModel(engine: engine, libraries: libraries, updates: updates) { [weak shortcuts, setup] saved in
-            if setup.firstTime == nil { setup.firstTime = saved.firstRun }
+            setup.start(firstRun: saved.firstRun)
             shortcuts?.restore(saved.shortcut, firstRun: saved.firstRun, keys: saved.keys)
             applied(saved)
         }
@@ -32,9 +34,8 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
         let host = NSHostingController(rootView: WelcomeView(
             model: model, setup: setup, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
             useSource: { [weak window] source in if let window { useSource(window, source) } },
-            practice: tryPractice,
             formatSheet: { [weak self] in await self?.formatSheet() },
-            finish: { [weak self] in self?.finish() },
+            advance: { [weak self] in self?.advance(practice: tryPractice) },
             close: { [weak self] in self?.close() }
         ))
         host.sizingOptions = []
@@ -54,13 +55,19 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
         refreshFacts()
     }
 
-    func finish() {
-        // Seeing the introduction again never changes how the person cites.
-        if setup.firstTime == true, let place = setup.place, place.holdsKeys {
-            guard !model.busy else { return }
-            model.apply(.chooseWritingPlaces(places: [place.writing])) { [weak self] in self?.finished() }
-        } else {
-            finished()
+    func advance(practice: @escaping () -> Void) {
+        setup.send(.next) { [weak self] effect in
+            guard let self, window?.isVisible == true else { return }
+            switch effect {
+            case .none: break
+            case .practice: practice()
+            case .close: finished()
+            case .finish:
+                guard !model.busy, let place = setup.place, let state = setup.state else { return }
+                model.apply(.finishWelcome(place: place.writing, practiced: state.practiced)) { [weak self] in
+                    self?.finished()
+                }
+            }
         }
     }
 
@@ -80,7 +87,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
         }
     }
 
-    private func paper(_ cited: [WelcomeSetup.Cited], output: String) async -> PickerPracticePaper? {
+    private func paper(_ cited: [WelcomeCitation], output: String) async -> PickerPracticePaper? {
         try? await engine.requestPickerPracticePaper(PickerPracticePaperRequest(citations: cited.map(\.items), output: output))
     }
 
@@ -97,12 +104,10 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
     func completePractice(_ citation: String, _ items: [CitationItem]) {
         guard setup.practising else { return }
         setup.land(citation, items)
-        window?.makeKey()
-        AccessibilityNotification.Announcement(setup.sentence(citation)).post()
     }
 
     func showMomentForReview(_ moment: OnboardingMomentId) {
-        setup.show(moment)
+        setup.send(.show(moment: moment))
     }
 
     func recordShortcut() { shortcuts.beginRecording() }
@@ -128,6 +133,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
     /// Skipping the practice page must not leave the shortcut off.
     func windowWillClose(_ notification: Notification) {
         dismissPractice?()
+        setup.returnToPage()
         setup.pause()
         needsDiscovery = true
         shortcuts.enableRegistration()
@@ -139,7 +145,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
     func settingsChanged(_ saved: SettingsResult) { model.settingsChanged(saved) }
 
     var libraryExtensions: [String] { model.saved?.libraryExtensions ?? [] }
-    func loadForReview() -> Bool { !model.busy && model.saved != nil && !model.librarySources.isEmpty }
+    func loadForReview() -> Bool { !model.busy && model.saved != nil && setup.state != nil && !model.librarySources.isEmpty }
     var reviewAnchors: [PickerStore.Anchor: CGRect] { setup.reviewAnchors }
 }
 
@@ -173,44 +179,76 @@ private final class WelcomeHostWindow: NSWindow {
 
 @MainActor
 final class WelcomeSetup: ObservableObject {
-    struct Cited {
-        let moment: OnboardingMomentId
-        let text: String
-        let output: String
-        let items: [CitationItem]
-    }
+    private let engine: EngineClient
+    @Published private(set) var state: WelcomeState?
+    @Published private(set) var problem: String?
+    private var pending: Task<Void, Never>?
+    private var lastProgress: PracticeProgress?
 
-    /// The opening scene runs until a place is chosen. A fixed time holds it still.
-    @Published private(set) var opening = true
+    /// The opening is drawn locally and paused while the window is closed.
     @Published var sceneTime: Double?
     @Published private(set) var sceneStart = Date.now
-    @Published private(set) var step = OnboardingMomentId.cite
-    @Published private(set) var place: OnboardingPlace?
-    @Published private(set) var progress: Set<PracticeProgress> = []
-    @Published private(set) var cited: [Cited] = []
     @Published var papers: [String: PickerPracticePaper] = [:]
-    @Published var style = "apa"
     @Published private(set) var dips = 0
-    private var history: [OnboardingMomentId] = []
-    /// Whether Ibis was new as the introduction opened. Choosing a library ends the first run.
-    var firstTime: Bool?
+    var reviewAnchors: [PickerStore.Anchor: CGRect] = [:]
 
-    private static var moments: [OnboardingMoment] { SettingsDeclaration.onboarding.moments }
-    var moment: OnboardingMoment { Self.moments.first { $0.id == step }! }
+    init(engine: EngineClient) { self.engine = engine }
+
+    private var declaration: Onboarding { SettingsDeclaration.onboarding }
+    var opening: Bool { state?.opening ?? true }
+    var firstTime: Bool? { state?.firstRun }
+    var step: OnboardingMomentId { state?.moment ?? .cite }
+    var moment: OnboardingMoment { declaration.moments.first { $0.id == step }! }
+    var place: OnboardingPlace? { declaration.places.first { $0.id == state?.place } }
     var practising: Bool { !opening && moment.landed != nil }
     var practiceWords: String? { moment.instructions.first { $0.event == .typed }?.key }
-    var landed: Bool { cited.contains { $0.moment == step } }
-    /// The page shows the finished paper, not the keys its file holds.
+    var landed: Bool { state?.landed == true }
+    var cited: [WelcomeCitation] { state?.cited ?? [] }
     var finished: Bool { step == .style && place?.holdsKeys == true && style != place?.output }
-    var output: String { step == .style ? style : place?.output ?? "apa" }
+    var output: String { state?.output ?? "apa" }
+    var style: String {
+        get { state?.style ?? output }
+        set { send(.style(output: newValue)) }
+    }
+    var instruction: OnboardingInstruction? { moment.instructions.first { $0.event == state?.instruction } }
 
-    /// What the person does next in practice.
-    var instruction: OnboardingInstruction? {
-        let event: PracticeProgress = progress.contains(.typed) ? .submitted : progress.contains(.opened) ? .typed : .opened
-        return moment.instructions.first { $0.event == event }
+    /// Apply replies in event order, including a fast Return before the Typed reply.
+    func send(_ action: WelcomeAction, animation: Animation? = nil,
+              then: ((WelcomeEffect) -> Void)? = nil) {
+        let previous = pending
+        pending = Task { [weak self] in
+            await previous?.value
+            guard let self, !Task.isCancelled else { return }
+            do {
+                let result = try await engine.requestWelcomeStep(WelcomeRequest(action: action, state: state))
+                try Task.checkCancellation()
+                let landedNow = result.state.cited != cited
+                if landedNow {
+                    papers.removeAll()
+                    dips += 1
+                }
+                problem = nil
+                withAnimation(animation) {
+                    state = result.state
+                    if result.state.question || !result.state.opening { sceneTime = WelcomeStage.end }
+                }
+                if landedNow, let entry = cited.first(where: { $0.moment == step }) {
+                    AccessibilityNotification.Announcement(sentence(entry.text)).post()
+                }
+                then?(result.effect)
+            } catch {
+                if !Task.isCancelled { problem = pickerError(error) }
+            }
+        }
     }
 
-    /// The opening starts as its window appears, and only once.
+    func settle() async { await pending?.value }
+
+    func start(firstRun: Bool) {
+        guard state == nil, pending == nil || problem != nil else { return }
+        send(.start(firstRun: firstRun, question: sceneTime == WelcomeStage.end))
+    }
+
     func play() {
         guard opening, sceneTime != WelcomeStage.end else { return }
         sceneStart = Date.now.addingTimeInterval(-(sceneTime ?? 0))
@@ -224,67 +262,36 @@ final class WelcomeSetup: ObservableObject {
     }
 
     func returnToPage() {
-        if practising && !landed { progress.removeAll() }
-    }
-
-    func choose(_ place: OnboardingPlace) {
-        sceneTime = WelcomeStage.end
-        self.place = place
-        style = place.output
-        opening = false
-    }
-
-    func next() {
-        guard let index = Self.moments.firstIndex(where: { $0.id == step }), index + 1 < Self.moments.count else { return }
-        go(Self.moments[index + 1].id)
-    }
-
-    func go(_ target: OnboardingMomentId) {
-        history.append(step)
-        progress.removeAll()
-        step = target
-    }
-
-    /// Before the first step stands the choice of a place.
-    func back() {
-        progress.removeAll()
-        if let last = history.popLast() { step = last } else { opening = true }
-    }
-
-    func skip() { go(.library) }
-
-    func show(_ id: OnboardingMomentId) {
-        if let first = place ?? SettingsDeclaration.onboarding.places.first(where: { $0.id == .word }) { choose(first) }
-        step = id
+        if lastProgress != nil {
+            lastProgress = nil
+            send(.cancelPractice)
+        }
     }
 
     func record(_ event: PracticeProgress) {
-        if event == .opened { progress.removeAll() }
-        progress.insert(event)
+        guard event != lastProgress else { return }
+        lastProgress = event
+        switch event {
+        case .opened: send(.opened)
+        case .typed: send(.typed)
+        case .submitted: break // Wait for the actual citation before advancing.
+        }
     }
 
-    /// The page's citations once this one lands: citing again replaces.
     func land(_ citation: String, _ items: [CitationItem]) {
-        let entry = Cited(moment: step, text: citation, output: output, items: items)
-        let others = cited.filter { $0.moment != step }
-        cited = step == .cite ? [entry] + others : others + [entry]
-        papers.removeAll()
-        dips += 1
+        lastProgress = nil
+        send(.land(items: items, text: citation))
     }
 
     func reset() {
-        history.removeAll()
-        step = .cite
-        progress.removeAll()
-        place = nil
-        cited.removeAll()
+        pending?.cancel()
+        pending = nil
+        lastProgress = nil
+        state = nil
         papers.removeAll()
-        opening = true
         sceneTime = nil
-        firstTime = false
+        start(firstRun: false)
     }
-
-    var reviewAnchors: [PickerStore.Anchor: CGRect] = [:]
 
     func sentence(_ citation: String) -> String {
         SettingsDeclaration.text(moment.sentence ?? "", citation)
@@ -298,9 +305,8 @@ private struct WelcomeView: View {
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
     let useSource: (SettingsLibrarySourceId) -> Void
-    let practice: () -> Void
     let formatSheet: () async -> Void
-    let finish: () -> Void
+    let advance: () -> Void
     let close: () -> Void
     @FocusState private var focusedRow: SettingsRowId?
     @FocusState private var choosesStyle: Bool
@@ -329,6 +335,12 @@ private struct WelcomeView: View {
     var body: some View {
         stage
             .background { wash.ignoresSafeArea() }
+            .disabled(setup.state == nil)
+            .overlay(alignment: .top) {
+                if let problem = setup.problem ?? (setup.state == nil ? model.problem : nil) {
+                    SettingsWarning(message: problem)
+                }
+            }
             .ignoresSafeArea(.container, edges: .top)
             .dynamicTypeSize((model.saved?.preferences.textSize ?? .default).dynamicTypeSize)
             .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: setup.step)
@@ -355,14 +367,14 @@ private struct WelcomeView: View {
                                  shortcut: shortcuts.active?.label ?? text(declaration.shortcut.label),
                                  hovered: hovered, focus: focus, choose: choose, hover: { hovered = $0 })
                         .onChange(of: run >= WelcomeStage.end) { _, ended in
-                            if ended, setup.sceneTime == nil { setup.sceneTime = WelcomeStage.end }
+                            if ended, setup.sceneTime == nil { setup.send(.question) }
                         }
                 }
                 .transition(.asymmetric(insertion: .opacity, removal: .opacity.animation(.easeOut(duration: 0.18))))
             } else {
                 desk.transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
-            bar.padding(.bottom, 26)
+            bar.padding(.bottom, WelcomeLayout.barBottom)
                 .environment(\.colorScheme, night && !setup.opening ? .dark : scheme)
         }
         .coordinateSpace(.named("stage"))
@@ -372,7 +384,7 @@ private struct WelcomeView: View {
     private var night: Bool { setup.place?.id == .latex && onPaper && !setup.finished }
 
     private func choose(_ place: OnboardingPlace) {
-        withAnimation(motion(0.55, bounce: 0.18)) { setup.choose(place) }
+        setup.send(.choose(place: place.id), animation: motion(0.55, bounce: 0.18))
     }
 
     /// How far the page goes on past the window.
@@ -380,13 +392,13 @@ private struct WelcomeView: View {
 
     @ViewBuilder private var desk: some View {
         VStack(spacing: 0) {
-            WelcomeBird(size: 56, draws: false, dips: setup.dips).padding(.top, 34)
+            WelcomeBird(size: 56, draws: false, dips: setup.dips).padding(.top, WelcomeLayout.titleTop)
             Text(text(setup.moment.title)).font(.system(size: titleSize, weight: .semibold))
                 .multilineTextAlignment(.center)
                 .accessibilityAddTraits(.isHeader)
                 .contentTransition(.opacity)
                 .modifier(FadesIn())
-                .padding(.top, 10)
+                .padding(.top, DesignTokens.gapRelated)
             if onPaper, let place = setup.place {
                 let width = min(700, stageSize.width - 48)
                 VStack(alignment: .leading, spacing: 0) {
@@ -394,11 +406,11 @@ private struct WelcomeView: View {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 0) {
                             PlaceHeading(place: place, finished: setup.finished)
-                                .padding(.leading, 40).padding(.top, place.id == .anywhere ? 18 : 26)
-                            sheet.padding(.horizontal, 12)
+                                .padding(.leading, WelcomeLayout.paperMargin).padding(.top, place.id == .anywhere ? DesignTokens.gapSection : WelcomeLayout.paperTop)
+                            sheet.padding(.horizontal, DesignTokens.gapGroup)
                             if setup.step != .style {
-                                StageLines(widths: [0.98, 0.93, 1, 0.9, 0.96, 0.5], width: width - 80)
-                                    .padding(.leading, 40).padding(.top, 8)
+                                StageLines(widths: [0.98, 0.93, 1, 0.9, 0.96, 0.5], width: width - 2 * WelcomeLayout.paperMargin)
+                                    .padding(.leading, WelcomeLayout.paperMargin).padding(.top, DesignTokens.gapRelated)
                             }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -409,15 +421,15 @@ private struct WelcomeView: View {
                 .frame(width: width)
                 .background(PlaceBar.paper(place, scheme, finished: setup.finished))
                 .environment(\.colorScheme, night ? .dark : scheme)
-                .clipShape(.rect(cornerRadius: 26, style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: 26, style: .continuous).strokeBorder(.separator) }
+                .clipShape(.rect(cornerRadius: WelcomeLayout.paperRadius, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: WelcomeLayout.paperRadius, style: .continuous).strokeBorder(.separator) }
                 .shadow(color: .black.opacity(scheme == .dark ? 0.4 : 0.14), radius: 26, y: 14)
                 .modifier(GrowsFrom(setup.step == .cite && !setup.landed
                     ? WelcomeStage.frame(of: place.id, focus: focus, in: stageSize) : nil))
-                .padding(.top, 24)
+                .padding(.top, DesignTokens.gapPage)
                 .padding(.bottom, -Self.runsOn)
             } else {
-                ScrollView { setupForm.frame(maxWidth: 600).padding(.horizontal).padding(.top, 24).padding(.bottom, 110) }
+                ScrollView { setupForm.frame(maxWidth: 600).padding(.horizontal).padding(.top, DesignTokens.gapPage).padding(.bottom, WelcomeLayout.barClearance) }
                     .id(setup.step)
                     .scrollBounceBehavior(.basedOnSize)
             }
@@ -429,8 +441,8 @@ private struct WelcomeView: View {
 
     /// The one floating layer: it becomes what the moment needs.
     private var bar: some View {
-        GlassEffectContainer(spacing: 14) {
-            HStack(spacing: 14) {
+        GlassEffectContainer(spacing: WelcomeLayout.barGap) {
+            HStack(spacing: WelcomeLayout.barGap) {
                 if setup.opening {
                     if choosing { dock } else { skipScene }
                 } else {
@@ -443,9 +455,9 @@ private struct WelcomeView: View {
     }
 
     private var skipScene: some View {
-        Button { setup.sceneTime = WelcomeStage.end } label: {
+        Button { setup.send(.question) } label: {
             Text(text(declaration.opening.skip))
-                .padding(.horizontal, 20).padding(.vertical, 10)
+                .padding(.horizontal, DesignTokens.gapSection).padding(.vertical, DesignTokens.gapRelated)
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain)
@@ -455,18 +467,18 @@ private struct WelcomeView: View {
     }
 
     private var dock: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: DesignTokens.gapTight) {
             ForEach(declaration.places, id: \.id) { place in
                 let marked = (hovered ?? focus ?? focusedPlace) == place.id
                 Button { choose(place) } label: {
-                    VStack(spacing: 5) {
+                    VStack(spacing: DesignTokens.gapTight) {
                         place.mark(30).accessibilityHidden(true)
                         Text(text(place.title)).font(.caption).lineLimit(2).multilineTextAlignment(.center)
                     }
                     .frame(width: min(104, (stageSize.width - 48) / CGFloat(declaration.places.count)))
                     .frame(minHeight: 58)
-                    .background(marked ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 20))
-                    .contentShape(.rect(cornerRadius: 20))
+                    .background(marked ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: .rect(cornerRadius: WelcomeLayout.dockItemRadius))
+                    .contentShape(.rect(cornerRadius: WelcomeLayout.dockItemRadius))
                 }
                 .buttonStyle(.plain)
                 .focusable()
@@ -480,8 +492,8 @@ private struct WelcomeView: View {
                 }
             }
         }
-        .padding(6)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 26))
+        .padding(WelcomeLayout.dockInset)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: WelcomeLayout.dockRadius))
         .glassEffectID("bar", in: glass)
         // The arrows go through the pages, and Return opens the one in the middle.
         .onAppear {
@@ -507,7 +519,7 @@ private struct WelcomeView: View {
     }
 
     @ViewBuilder private var tools: some View {
-        Button { withAnimation(motion(0.45)) { setup.back() } } label: {
+        Button { setup.send(.back, animation: motion(0.45)) } label: {
             Image(systemName: "chevron.backward").frame(width: 44, height: 44).contentShape(.circle)
         }
         .buttonStyle(.plain)
@@ -515,12 +527,12 @@ private struct WelcomeView: View {
         .glassEffectID("back", in: glass)
         .accessibilityLabel(text(declaration.back))
         let words = hasWords
-        HStack(spacing: 14) {
+        HStack(spacing: WelcomeLayout.barGap) {
             if setup.step == .style { styles }
             else if setup.landed { if let line = setup.moment.landed?.line { Text(text(line)) } }
             else if let instruction = setup.instruction { say(instruction) }
             Group {
-                let go = Button(action: goOn) { Text(text(next)).padding(.horizontal, 6) }
+                let go = Button(action: advance) { Text(text(next)).padding(.horizontal, WelcomeLayout.wordGap) }
                 // Leaving something for later is never the button that stands out.
                 if later { go.buttonStyle(.borderless).tint(.primary) } else { go.buttonStyle(.borderedProminent) }
             }
@@ -530,14 +542,14 @@ private struct WelcomeView: View {
             .disabled(setup.step == .ready && (model.busy || shortcuts.saving || libraries.isReplacing))
             .anchor(.systemButton, if: ReviewState.requested != nil)
         }
-        .padding(.leading, setup.step == .style ? 10 : words ? 20 : 7)
-        .padding(.trailing, 7)
+        .padding(.leading, setup.step == .style ? DesignTokens.gapGroup : words ? WelcomeLayout.buttonInset : WelcomeLayout.barInset)
+        .padding(.trailing, WelcomeLayout.barInset)
         .frame(minHeight: 44)
         .glassEffect(.regular.interactive(), in: .capsule)
         .glassEffectID("bar", in: glass)
         if setup.practising, !setup.landed, let skip = setup.moment.skip {
-            Button { withAnimation(motion(0.45)) { setup.skip() } } label: {
-                Text(text(skip)).padding(.horizontal, 18).frame(minHeight: 44).contentShape(.capsule)
+            Button { setup.send(.skip, animation: motion(0.45)) } label: {
+                Text(text(skip)).padding(.horizontal, WelcomeLayout.buttonInset).frame(minHeight: 44).contentShape(.capsule)
             }
             .buttonStyle(.plain)
             .glassEffect(.regular.interactive(), in: .capsule)
@@ -558,23 +570,17 @@ private struct WelcomeView: View {
         return moment.next
     }
 
-    private func goOn() {
-        if setup.practising && !setup.landed { practice() }
-        else if setup.step == .ready { finish() }
-        else { setup.next() }
-    }
-
     private func say(_ instruction: OnboardingInstruction) -> some View {
         let key = instruction.key ?? shortcuts.active?.label
         let parts = SettingsDeclaration.parts(text(key == nil ? instruction.withoutShortcut ?? instruction.title : instruction.title))
-        return HStack(spacing: 6) {
+        return HStack(spacing: WelcomeLayout.wordGap) {
             if !parts.before.isEmpty { Text(parts.before.trimmingCharacters(in: .whitespaces)) }
             if let key {
                 if instruction.event == .typed {
                     Text(key).fontWeight(.semibold)
                 } else {
                     // A white cap would vanish on glass over white paper.
-                    Text(key).fontWeight(.medium).padding(.horizontal, 7).padding(.vertical, 2)
+                    Text(key).fontWeight(.medium).padding(.horizontal, DesignTokens.gapRelated).padding(.vertical, WelcomeLayout.keyInset)
                         .background(.quaternary, in: .rect(cornerRadius: DesignTokens.radiusSmall))
                 }
             }
@@ -604,7 +610,7 @@ private struct WelcomeView: View {
 
     @ViewBuilder private var setupForm: some View {
         let moment = setup.moment
-        VStack(spacing: 16) {
+        VStack(spacing: DesignTokens.gapSection) {
             if let line = moment.line {
                 Text(text(line)).font(.title3).foregroundStyle(supportingInk).multilineTextAlignment(.center)
             }
@@ -623,23 +629,24 @@ private struct WelcomeView: View {
             }
             if let problem = model.problem { SettingsWarning(message: problem) }
         }
+        .disabled(setup.firstTime != true)
     }
 
     private func card(@ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Group(subviews: content()) { rows in
                 ForEach(rows) { row in
-                    row.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 11)
+                    row.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, DesignTokens.gapGroup)
                     if row.id != rows.last?.id { Divider() }
                 }
             }
         }
         .labeledContentStyle(CardRow())
-        .padding(.horizontal, 16)
-        .padding(.vertical, 3)
+        .padding(.horizontal, DesignTokens.gapSection)
+        .padding(.vertical, DesignTokens.gapTight)
         .background(Color(nsColor: scheme == .dark ? .quaternarySystemFill : .textBackgroundColor),
-                    in: RoundedRectangle(cornerRadius: 16))
-        .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(.separator) }
+                    in: RoundedRectangle(cornerRadius: DesignTokens.radiusWindow))
+        .overlay { RoundedRectangle(cornerRadius: DesignTokens.radiusWindow).strokeBorder(.separator) }
     }
 
     private var otherSources: [SettingsLibrarySource] {

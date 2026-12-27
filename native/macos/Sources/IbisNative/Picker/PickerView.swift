@@ -128,7 +128,7 @@ struct PickerView: View {
             if store.showsSearchOptions {
                 PickerSearchOptions(store: store, focus: $focusedControl)
             }
-            if !store.showsList, let readsAs = store.readsAs {
+            if !store.showsList, let readsAs = store.listNote {
                 Text(readsAs).macTextStyle(.subheadline).foregroundStyle(supportingInk).lineLimit(1)
                     .measured("readsAs")
                     .pickerTextColumn()
@@ -373,7 +373,7 @@ private struct ResultsList: View {
                         // A count helps only where the rows are a search's; the recent lists are short by design.
                         SectionHeading(title: section.kind.label,
                                        count: section.kind.countsMatches ? section.rows.count(where: \.isReference) : nil,
-                                       note: index == 0 ? store.readsAs : nil)
+                                       note: index == 0 ? store.listNote : nil)
                             .pickerTextColumn()
                     }
                     ForEach(section.rows, id: \.id) { row in

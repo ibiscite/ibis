@@ -538,6 +538,7 @@ enum ReviewState: String, CaseIterable {
             let welcome = welcome()
             welcome.showWindow(nil)
             guard let window = welcome.window else { return }
+            await waitFor("the Welcome window to load", timeout: .seconds(30)) { welcome.loadForReview() }
             switch self {
             case .welcome, .welcomeSmall:
                 if self == .welcomeSmall { window.setContentSize(window.contentMinSize) }
@@ -553,20 +554,22 @@ enum ReviewState: String, CaseIterable {
                 window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2,
                                               y: area.midY - window.frame.height / 2))
             }
-            await waitFor("the Welcome window to load", timeout: .seconds(30)) { welcome.loadForReview() }
+            await welcome.setup.settle()
             if self == .welcomeChosen {
-                guard let file = Self.inventedFile("Field Notes.bib", "@book{reed, title={Marshes}, author={Reed, Mira}, year={2024}}"),
+                guard let file = Self.inventedFile("Invented References.bib", "@book{reed, title={Marshes}, author={Reed, Mira}, year={2024}}"),
                       let saved = try? await engine.chooseLibrary(file) else { trace("could not choose the review library"); return }
                 welcome.didSave(saved)
             }
             if self == .welcomeLanded || self == .welcomePage || self == .welcomeStyle {
                 await citeOnPage(welcome, panel: panel)
                 if self != .welcomeLanded {
-                    welcome.setup.next()
+                    welcome.setup.send(.next)
+                    await welcome.setup.settle()
                     await citeOnPage(welcome, panel: panel)
                 }
                 if self == .welcomeStyle {
-                    welcome.setup.next()
+                    welcome.setup.send(.next)
+                    await welcome.setup.settle()
                     await waitFor("the practice bibliography") {
                         welcome.setup.papers[welcome.setup.output]?.references.count == 2
                     }

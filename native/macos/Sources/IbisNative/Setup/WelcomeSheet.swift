@@ -70,8 +70,8 @@ struct WelcomeSheet: View {
         }
         .textSelection(.enabled)
         .frame(minHeight: choosesStyle ? styledHeight : 0, alignment: .top)
-        .padding(.horizontal, 28)
-        .padding(.vertical, 20)
+        .padding(.horizontal, WelcomeLayout.paperMargin - DesignTokens.gapGroup)
+        .padding(.vertical, DesignTokens.gapSection)
     }
 
     private var list: some View {
@@ -128,7 +128,7 @@ struct LandingInk: TextRenderer {
             let cited = line.filter { $0[Citation.self]?.current == true }.map(\.typographicBounds.rect)
             if let first = cited.first {
                 let rect = cited.dropFirst().reduce(first) { $0.union($1) }.insetBy(dx: -3, dy: -1)
-                landing.fill(Path(roundedRect: rect, cornerRadius: 7), with: .color(.accentColor.opacity(strength)))
+                landing.fill(Path(roundedRect: rect, cornerRadius: DesignTokens.radiusControl), with: .color(.accentColor.opacity(strength)))
             }
             for run in line {
                 if run[Citation.self] != nil || run[AfterCitation.self] != nil { landing.draw(run) } else { context.draw(run) }

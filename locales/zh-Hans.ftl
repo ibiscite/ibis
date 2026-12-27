@@ -203,6 +203,8 @@ intent-phrase-search = 搜索 { $applicationName } 参考文献
 ## The picker
 
 picker-search-label = 搜索参考文献
+picker-first-return = 按 Return 引用，按 Shift+Return 再添加一条
+picker-first-enter = 按 Enter 引用，按 Shift+Enter 再添加一条
 picker-chosen-count = 已选择 { $count } 项
 picker-result-count = { $count ->
    *[other] { $count } 个结果
@@ -941,10 +943,10 @@ settings-unpaywall-email-placeholder = you@example.org
 settings-permission-words = 权限 辅助功能 隐私 安全 允许 访问 permission accessibility privacy security allow access
 settings-word-title = Microsoft Word
 settings-word-fields = Word 中的可编辑引用
-settings-word-fields-line = 开启粘贴后，选取器无需窗格即可插入可编辑的域。关闭此选项可粘贴纯文本。
+settings-word-fields-line = 开启粘贴后，选取器无需窗格即可插入可编辑的域。
 settings-word-fields-words = 域 实时 更新 可编辑 纯文本 word microsoft office fields live update editable plain text zotero docx
 settings-word = Word 中的 Ibis 窗格
-settings-word-line = 可选窗格会列出引用。设置时会询问你是否信任仅供这台电脑使用的证书。
+settings-word-line = 设置可选窗格时，系统会询问你是否信任仅供这台电脑使用的证书。
 settings-word-help = Ibis 会创建一个仅供这台电脑使用的证书，请你信任它，并将 Ibis 窗格添加到 Word。引用以 Zotero 自己的格式保存，因此 Zotero 也可以更新它们。
 settings-word-words = 加载项 窗格 插件 参考文献 域 word microsoft office add-in addin pane plugin bibliography fields zotero docx
 settings-word-ready = 就绪 · 在 Word 的“开始”选项卡上点按 Ibis。如果启动 Word 时没有看到它，请从“加载项”›“开发人员加载项”打开一次 Ibis。

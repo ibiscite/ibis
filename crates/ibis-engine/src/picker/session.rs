@@ -3074,7 +3074,7 @@ impl PickerSession {
             .then(|| library_notice(PickerProblemKind::LibraryWarnings))
             .flatten();
         let teach_keys = quiet
-            && !self.practice
+            && self.opening.ready()
             && self.choices.show_tips
             && self.notice_memory.welcome_practiced == Some(false)
             && (1..=3).contains(&self.notice_memory.openings);
@@ -3370,17 +3370,19 @@ impl PickerSession {
             if !self.word_pane() && self.opening.ready() && !self.practice && !self.online.waits() {
                 screen.scope_suggestions = engine.picker_scopes(&self.query);
             }
-            screen.empty_search_hint = (teach_keys && notice.is_none() && !sections.is_empty()).then(|| {
-                catalogue::say(
-                    language,
-                    if crate::SYSTEM == ibis_core::destination::System::Macos {
-                        "picker-first-return"
-                    } else {
-                        "picker-first-enter"
-                    },
-                    &[],
-                )
-            });
+            screen.empty_search_hint =
+                (teach_keys && notice.is_none() && screen.empty.as_ref().is_none_or(|empty| empty.primary.is_none()))
+                    .then(|| {
+                        catalogue::say(
+                            language,
+                            if crate::SYSTEM == ibis_core::destination::System::Macos {
+                                "picker-first-return"
+                            } else {
+                                "picker-first-enter"
+                            },
+                            &[],
+                        )
+                    });
             screen.chosen_label = (!self.added.is_empty())
                 .then(|| catalogue::count_in(language, "picker-chosen-count", self.added.len()).unwrap_or_default());
             screen.repeat_reference = (!self.added.is_empty() && self.can_repeat(format.as_deref()))

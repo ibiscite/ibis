@@ -273,6 +273,49 @@ fn turning_tips_off_keeps_the_empty_picker_quiet() {
     let mut picker = rig.picker();
     let opened = picker.open(false).1.state;
     assert!(opened.screen.notice.is_none());
+    assert!(opened.screen.empty_search_hint.is_none());
+}
+
+#[test]
+fn only_skipping_practice_teaches_the_keys_for_three_summons() {
+    for (practiced, tips) in [
+        (Some(false), true),
+        (Some(true), true),
+        (None, true),
+        (Some(false), false),
+    ] {
+        let rig = Switching::new();
+        coast(&rig, json!({"show_tips": tips}));
+        if let Some(practiced) = practiced {
+            rig.picker().call(
+                ShellMethod::SettingsChange,
+                json!({
+                    "operation": "finish-welcome", "place": "word", "practiced": practiced
+                }),
+            );
+        }
+        for opening in 1..=4 {
+            let mut picker = rig.picker();
+            let state = picker.open(false).1.state;
+            let teaches = practiced == Some(false) && tips && opening <= 3;
+            let hint = state.screen.empty_search_hint;
+            assert_eq!(
+                hint.is_some(),
+                teaches,
+                "practice {practiced:?}, tips {tips}, opening {opening}"
+            );
+            if let Some(hint) = hint {
+                assert!(hint.contains(if cfg!(target_os = "macos") {
+                    "Shift+Return"
+                } else {
+                    "Shift+Enter"
+                }));
+                assert!(state.screen.notice.is_none());
+                assert_eq!(picker.open(true).1.state.screen.empty_search_hint, Some(hint));
+                assert!(type_in(&mut picker, "Vale").screen.empty_search_hint.is_none());
+            }
+        }
+    }
 }
 
 #[test]

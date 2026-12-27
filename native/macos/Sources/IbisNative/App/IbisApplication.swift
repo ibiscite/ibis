@@ -249,14 +249,15 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         store.practiceChooseLibrary = { [weak self, weak window] in
             self?.panel.dismiss()
             guard let window, window.window?.isVisible == true, window.setup.practising else { return }
-            window.setup.skip()
+            window.setup.send(.skip)
             window.window?.makeKey()
         }
         store.practiceProgress = { [weak window] progress in window?.practiceProgress(progress) }
         store.practiceCompleted = { [weak self, weak window] citation, items in
+            // Queue the citation before returning focus can cancel practice.
+            if let window, window.window?.isVisible == true { window.completePractice(citation, items) }
             self?.panel.dismiss(forDelivery: true)
-            guard let window, window.window?.isVisible == true else { return }
-            window.completePractice(citation, items)
+            if let host = window?.window, host.isVisible { host.makeKey() }
         }
         welcomeWindow = window
         return window

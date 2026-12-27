@@ -1,5 +1,24 @@
 import SwiftUI
 
+/// The floating controls and the paper they sit over have different edges.
+enum WelcomeLayout {
+    static let paperMargin: CGFloat = 40
+    static let paperTop: CGFloat = 26
+    static let paperRadius: CGFloat = 26
+    static let thumbnailRadius: CGFloat = 22
+    static let barBottom: CGFloat = 26
+    static let barClearance: CGFloat = 110
+    static let barGap: CGFloat = 14
+    static let barInset: CGFloat = 7
+    static let buttonInset: CGFloat = 18
+    static let dockInset: CGFloat = 6
+    static let dockItemRadius: CGFloat = 20
+    static let dockRadius = dockItemRadius + dockInset
+    static let titleTop: CGFloat = 34
+    static let wordGap: CGFloat = 6
+    static let keyInset: CGFloat = 2
+}
+
 /// The introduction's opening: a shelf of papers, one key, and the same paper landing in the
 /// shape each place needs. Everything is a function of the time, so it can stop and go anywhere.
 struct WelcomeStage: View {
@@ -138,9 +157,9 @@ struct WelcomeStage: View {
         let shows = out(3.7, 4.05) * (1 - out(Self.press + 0.2, Self.press + 0.5))
         return Text(verbatim: shortcut)
             .font(.system(size: 26, weight: .medium, design: .rounded))
-            .padding(.horizontal, 26)
-            .padding(.vertical, 14)
-            .glassEffect(.regular, in: .rect(cornerRadius: 18))
+            .padding(.horizontal, DesignTokens.gapPage)
+            .padding(.vertical, DesignTokens.gapGroup)
+            .glassEffect(.regular, in: .rect(cornerRadius: DesignTokens.radiusWindow))
             .scaleEffect(1 - down * 0.09)
             .opacity(shows)
             .position(x: size.width / 2, y: size.height * 0.56 + 78)
@@ -215,8 +234,8 @@ struct WelcomeStage: View {
             if let before { StageCitation(place: before).opacity(max(0, 1 - turns * 2.4)) }
             StageCitation(place: place).opacity(before == nil ? 1 : max(0, turns * 2.4 - 1.4))
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.horizontal, DesignTokens.gapGroup)
+        .padding(.vertical, DesignTokens.gapRelated)
         .glassEffect(.regular, in: .capsule)
         .scaleEffect(mix(mix(0.5, 1.25, folded), 1, settles))
         .opacity(time < departs(4) ? visible : 0)
@@ -284,8 +303,8 @@ private struct PlacePage: View {
         }
         .frame(width: Self.size.width, height: Self.size.height)
         .background(PlaceBar.paper(place, scheme))
-        .clipShape(.rect(cornerRadius: 22, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.separator) }
+        .clipShape(.rect(cornerRadius: WelcomeLayout.thumbnailRadius, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: WelcomeLayout.thumbnailRadius, style: .continuous).strokeBorder(.separator) }
         .overlayPreferenceValue(Text.LayoutKey.self) { layouts in
             GeometryReader { proxy in
                 let slot = layouts.lazy.compactMap { shown in
@@ -296,7 +315,7 @@ private struct PlacePage: View {
                 } ?? .zero)
             }
         }
-        .contentShape(.rect(cornerRadius: 22))
+        .contentShape(.rect(cornerRadius: WelcomeLayout.thumbnailRadius))
         .environment(\.colorScheme, night ? .dark : scheme)
     }
 
@@ -306,7 +325,7 @@ private struct PlacePage: View {
                 VStack(alignment: .trailing, spacing: 0) {
                     ForEach(12..<26) { Text(verbatim: "\($0)").frame(height: 28) }
                 }
-                .font(.system(size: 11, design: .monospaced)).foregroundStyle(.tertiary).padding(.leading, 24).padding(.top, 26)
+                .font(.system(size: 11, design: .monospaced)).foregroundStyle(.tertiary).padding(.leading, DesignTokens.gapPage).padding(.top, WelcomeLayout.paperTop)
             }
             VStack(alignment: .leading, spacing: 0) {
                 PlaceHeading(place: place).frame(height: 92, alignment: .topLeading)
@@ -316,7 +335,7 @@ private struct PlacePage: View {
                     .lineSpacing(8)
                     .frame(width: 392, alignment: .topLeading)
                     .fixedSize(horizontal: false, vertical: true)
-                StageLines(widths: [0.98, 0.9, 0.96, 0.82, 0.94, 0.5, 0.97, 0.88, 0.92, 0.7]).padding(.top, 26)
+                StageLines(widths: [0.98, 0.9, 0.96, 0.82, 0.94, 0.5, 0.97, 0.88, 0.92, 0.7]).padding(.top, WelcomeLayout.paperTop)
             }
             .padding(.leading, left)
             .padding(.top, place.id == .anywhere ? 18 : 30)
@@ -341,7 +360,7 @@ struct PlaceHeading: View {
                 .font(.system(size: 22, weight: .semibold, design: .monospaced))
         case .anywhere:
             let mail = SettingsDeclaration.onboarding.opening.mail
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
                 line(mail.to, mail.people)
                 Divider()
                 line(mail.subject, mail.topic)
@@ -355,7 +374,7 @@ struct PlaceHeading: View {
     }
 
     private func line(_ label: String, _ words: String) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: DesignTokens.gapRelated) {
             Text(verbatim: SettingsDeclaration.text(label)).foregroundStyle(.secondary)
             Text(verbatim: SettingsDeclaration.text(words))
         }
@@ -376,14 +395,14 @@ struct PlaceBar: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: DesignTokens.gapRelated) {
             place.mark(20)
             Text(verbatim: SettingsDeclaration.text(finished ? place.finished ?? place.document : place.document))
             Spacer()
         }
         .font(.callout.weight(.medium))
         .foregroundStyle(.secondary)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, DesignTokens.gapSection)
         .frame(height: Self.height)
         .background(.quinary)
         .environment(\.colorScheme, place.id == .latex && !finished ? .dark : scheme)
@@ -395,7 +414,7 @@ struct StageLines: View {
     var width: CGFloat = 372
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
+        VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
             ForEach(widths, id: \.self) { Capsule().fill(.quaternary).frame(width: width * $0, height: 7) }
         }
     }
@@ -453,24 +472,24 @@ private struct StagePage: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: WelcomeLayout.wordGap) {
             Text(verbatim: paper.title)
                 .font(.system(size: 13, weight: .semibold, design: .serif)).lineLimit(4)
                 .fixedSize(horizontal: false, vertical: true)
             Text(verbatim: "\(paper.author), \(paper.year)")
                 .font(.system(size: 9, design: .serif)).foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
                 ForEach([1, 0.94, 0.98, 0.9, 0.96, 0.6], id: \.self) { width in
                     Capsule().fill(.quaternary).frame(width: 118 * width, height: 4)
                 }
             }
-            .padding(.top, 4)
+            .padding(.top, DesignTokens.gapTight)
             Spacer(minLength: 0)
         }
-        .padding(16)
+        .padding(DesignTokens.gapSection)
         .frame(width: 150, height: 196, alignment: .topLeading)
-        .background(Color(nsColor: scheme == .dark ? .underPageBackgroundColor : .textBackgroundColor), in: .rect(cornerRadius: 10))
-        .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(.separator) }
+        .background(Color(nsColor: scheme == .dark ? .underPageBackgroundColor : .textBackgroundColor), in: .rect(cornerRadius: DesignTokens.radiusCard))
+        .overlay { RoundedRectangle(cornerRadius: DesignTokens.radiusCard).strokeBorder(.separator) }
         .compositingGroup()
         .shadow(color: .black.opacity(scheme == .dark ? 0.4 : 0.14), radius: 14, y: 8)
     }
