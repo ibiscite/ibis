@@ -119,6 +119,11 @@ uses the computer, and `--uninstall` stops it.
 Set one build folder for all worktrees in your shell environment:
 `export CARGO_TARGET_DIR="$HOME/ibis-target/dev" CARGO_INCREMENTAL=0`. The cleanup only
 finds folders named `ibis-target*` in the home folder or beside the checkout.
+If Rust names fields or variants that exist only on another branch, retry the
+failed check with this checkout's own output, for example
+`CARGO_TARGET_DIR="$PWD/target" scripts/dev.sh check native`. Keep that setting for
+the rest of this task. Leave the shared folder intact for other builds.
+
 Check for 20 GB of free disk. `scripts/dev.sh` waits for memory and a turn to build,
 then runs tests without the turn. Set `CARGO_BUILD_JOBS` to choose the worker count.
 
