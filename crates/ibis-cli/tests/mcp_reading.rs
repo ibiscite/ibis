@@ -137,6 +137,21 @@ fn exact_evidence_reopens_the_quoted_attachment_and_physical_page() {
     );
     assert_eq!(page["pages"].as_array().unwrap().len(), 1);
     assert_eq!(page["pages"][0]["text"].as_str().unwrap().trim(), claim);
+    assert!(page.get("quote_range").is_none());
+    let mut inspect = |page, quote: &str| {
+        ask(
+            "read",
+            json!({"attachment":id, "first_page":page, "last_page":page, "quote":quote}),
+        )
+    };
+    let marked = inspect(2, claim);
+    assert_eq!(marked["pages"], page["pages"]);
+    assert_eq!(marked["quote_range"], json!({"start":0,"end":claim.chars().count()}));
+    for (page, quote) in [(1, claim), (1, "flow rose"), (1, "ten ten"), (2, "reed beds")] {
+        let unmarked = inspect(page, quote);
+        assert_eq!(unmarked["pages"][0]["pdf_page"], page);
+        assert!(unmarked.get("quote_range").is_none());
+    }
 
     if !ibis_engine::test_support::has_pdfium() {
         return;

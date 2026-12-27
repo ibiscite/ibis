@@ -111,6 +111,10 @@ fn permitted(
 
 fn read_input() -> Value {
     let mut schema = restricted(Method::Read, &["attachment", "first_page", "last_page", "offset"]);
+    schema["properties"]["quote"] = json!({
+        "type": "string", "minLength": 1, "maxLength": 1024,
+        "description": "To locate a verified quotation, pass its quote and set first_page and last_page to its pdf_page."
+    });
     for page in ["first_page", "last_page"] {
         schema["properties"][page]["minimum"] = json!(1);
     }
@@ -231,6 +235,12 @@ fn read_output() -> Value {
             "pages": {"type": "array", "items": page_output()},
             "pages_known": {"type": "boolean"},
             "next": {"type": "object"},
+            "quote_range": {
+                "type": "object",
+                "description": "Unique match on a complete page, in Unicode scalar values of the returned text. Start is zero-based and end is exclusive.",
+                "properties": {"start": {"type": "integer"}, "end": {"type": "integer"}},
+                "required": ["start", "end"]
+            },
             "provenance": {"type": "string"},
             "library_notes": {"type": "array", "items": {"type": "string"}},
             "source_health": health_output(false)
@@ -371,15 +381,26 @@ fn read(
     cancel: &Cancellation,
 ) -> Result<Value, Refusal> {
     let attachment = text_argument(arguments, "attachment")?;
+    let quote = arguments
+        .contains_key("quote")
+        .then(|| text_argument(arguments, "quote"))
+        .transpose()?;
     let request = ReadRequest {
         attachment: attachment.to_owned(),
         first_page: page_argument(arguments, "first_page")?,
         last_page: page_argument(arguments, "last_page")?,
         offset: number_argument(arguments, "offset")?.map(|offset| usize::try_from(offset).unwrap_or(usize::MAX)),
     };
-    with_attachment(engine, session, attachment, |engine| {
-        engine.call::<methods::Read>(request, cancel).map(|reply| reply.data)
-    })
+    let mut range = None;
+    let mut answer = with_attachment(engine, session, attachment, |engine| {
+        let read = engine.call::<methods::Read>(request.clone(), cancel)?.data;
+        range = quote.and_then(|words| read.value.quote_range(&request, words));
+        Ok(read)
+    })?;
+    if let Some(range) = range {
+        answer["quote_range"] = json!(range);
+    }
+    Ok(answer)
 }
 
 fn index_pdfs(

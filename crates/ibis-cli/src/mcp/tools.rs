@@ -239,7 +239,7 @@ fn entry(tool: &Tool, online: bool, searches: bool) -> Value {
         }},
     });
     // Hosts with MCP Apps show these answers in a card; the text stays for the rest.
-    if matches!(tool.name, "search" | "cite") {
+    if matches!(tool.name, "search" | "cite" | "quote") {
         entry["_meta"]["ui"] = json!({"resourceUri": super::resources::CARD_URI});
     }
     entry
