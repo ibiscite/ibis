@@ -220,7 +220,7 @@ impl Work {
             handoff.html = out.html;
         } else {
             let (mut items, path) = self.pack_items(source, saved)?;
-            if let Some(path) = path {
+            if let Some(path) = path.as_deref() {
                 // Only this document's own check says what it cites.
                 let checked = self
                     .checked
@@ -292,7 +292,7 @@ impl Work {
                     shown = if way == Citation { 1 } else { count };
                 }
             }
-            self.stage_files(share, &mut handoff, markdown.as_deref())?;
+            self.stage_files(share, &mut handoff, markdown.as_deref(), path.as_deref())?;
         }
         Ok((count, shown, handoff))
     }
@@ -302,6 +302,7 @@ impl Work {
         share: &mut HomeShare,
         handoff: &mut HomeShareHandoff,
         markdown: Option<&str>,
+        document: Option<&Path>,
     ) -> Result<(), String> {
         let words = self.words;
         let Some(text) = handoff.text.as_deref() else {
@@ -315,7 +316,7 @@ impl Work {
                 .map(str::to_owned)
                 .collect();
         }
-        let stage = self.stage()?;
+        let stage = self.stage(document)?;
         let mut add = |label: String, filename: String, contents: &str| -> Result<(), String> {
             let path = stage.path().join(&filename);
             std::fs::write(&path, contents).map_err(|_| words.get("picker-native-request-failed"))?;

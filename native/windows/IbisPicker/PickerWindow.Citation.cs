@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Data;
 using Microsoft.UI.Xaml.Documents;
 using Windows.UI.Text;
 
@@ -116,7 +117,14 @@ public sealed partial class PickerWindow
     {
         Preview.Inlines.Clear();
         AppendDisplayRuns(Preview.Inlines, missing.Before, singleLine: true);
-        var word = new Hyperlink { Foreground = Preview.Foreground, UnderlineStyle = UnderlineStyle.Single };
+        var word = new Hyperlink { UnderlineStyle = UnderlineStyle.Single };
+        // The preview's theme brush can change after the first citation is drawn.
+        BindingOperations.SetBinding(word, TextElement.ForegroundProperty, new Binding
+        {
+            Source = Preview,
+            Path = new PropertyPath(nameof(Preview.Foreground)),
+            Mode = BindingMode.OneWay,
+        });
         word.Inlines.Add(new Run { Text = missing.Label });
         AutomationProperties.SetName(word, missing.Description);
         word.Click += (_, _) => EditDetails(missing.Target);
