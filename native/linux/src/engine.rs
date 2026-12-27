@@ -465,12 +465,12 @@ impl Stream {
         })
     }
 
-    /// Save a file the Share sheet has ready. The answer is why it was not saved.
+    /// Check a staged handoff and, when given a destination, save it there.
     pub fn home_save_share(
         &mut self,
         library_file: Option<String>,
         path: String,
-        destination: String,
+        destination: Option<String>,
         replace: bool,
     ) -> io::Result<Option<String>> {
         let saved = self.request_home_save_share(&HomeSaveShareRequest {

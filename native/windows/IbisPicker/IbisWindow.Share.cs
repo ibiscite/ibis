@@ -320,7 +320,21 @@ public sealed partial class IbisWindow
 
         async Task Deliver(HomeShare answer, HomeShareMain action, bool share)
         {
-            if (sending || closed || answer.Handoff is not { } handoff) return;
+            bool IsCurrent() => ReferenceEquals(ready, answer) && !closed && !closing.IsCancellationRequested;
+
+            // Without a destination the engine checks each file just before Windows takes it.
+            async Task<bool> SaveOrValidate(HomeShareFile item, string? destination = null, bool replace = false)
+            {
+                var result = await client.HomeSaveShareAsync(new(
+                    Language: client.InterfaceLanguage, Path: item.Path, Replace: replace,
+                    LibraryFile: file, Destination: destination), closing.Token);
+                if (!IsCurrent()) return false;
+                if (result.Problem is not { } problem) return true;
+                Fail(problem);
+                return false;
+            }
+
+            if (sending || !IsCurrent() || answer.Handoff is not { } handoff) return;
             try
             {
                 // Windows shows its own window; only the person knows whether they sent it.
@@ -328,7 +342,14 @@ public sealed partial class IbisWindow
                 if (share)
                 {
                     SetSending(true);
-                    await ShowSystemShareAsync(answer, handoff);
+                    var populate = await SystemSharePayloadAsync(answer, handoff);
+                    if (!IsCurrent()) return;
+                    if (SharesFiles(answer))
+                    {
+                        foreach (var item in handoff.Files)
+                            if (!await SaveOrValidate(item)) return;
+                    }
+                    if (!sharePresenter.Show(this, answer.Scope, populate)) throw new IOException();
                 }
                 else if (action == HomeShareMain.Copy)
                 {
@@ -337,34 +358,23 @@ public sealed partial class IbisWindow
                 }
                 else if (answer.Choice.Folder == true)
                 {
-                    if (LibraryFilePicker.PickFolder(this, words.SaveAs) is not { } parent ||
-                        !ReferenceEquals(ready, answer) || closed || closing.IsCancellationRequested) return;
+                    if (LibraryFilePicker.PickFolder(this, words.SaveAs) is not { } parent || !IsCurrent()) return;
                     var pack = handoff.Files.Single();
                     if (Taken(Path.Combine(parent, pack.Filename))) return;
                     SetSending(true);
-                    await Task.Run(() => SaveFolder(pack, parent));
+                    if (!await SaveOrValidate(pack)) return;
+                    await Task.Run(() => SaveFolder(pack, parent), closing.Token);
                     receipt = pack.Filename;
                 }
                 else
                 {
                     SetSending(true);
                     if (LibraryFilePicker.SaveShare(this, words.SaveAs, handoff.Files, closing.Token) is not { } target ||
-                        !ReferenceEquals(ready, answer) || closed || closing.IsCancellationRequested)
-                    {
-                        SetSending(false);
-                        return;
-                    }
-                    var saved = await client.HomeSaveShareAsync(
-                        new(target.Path, client.InterfaceLanguage, target.File.Path, target.Replace, file), closing.Token);
-                    if (saved.Problem is { } problem)
-                    {
-                        SetSending(false);
-                        Fail(problem);
-                        return;
-                    }
+                        !IsCurrent()) return;
+                    if (!await SaveOrValidate(target.File, target.Path, target.Replace)) return;
                     receipt = Path.GetFileName(target.Path);
                 }
-                if (closing.IsCancellationRequested) return;
+                if (!IsCurrent()) return;
                 if (receipt is not null) ShareReceipt.Message = receipt;
                 ShareReceipt.IsOpen = receipt is not null;
                 sending = false;
@@ -372,8 +382,12 @@ public sealed partial class IbisWindow
             }
             catch (Exception failure) when (PickerWindow.IsShellError(failure))
             {
-                SetSending(false);
-                Fail(SettingsDeclaration.Text("requestFailed"));
+                if (IsCurrent())
+                    Fail(failure is PickerRequestException refusal ? refusal.Error.Text : SettingsDeclaration.Text("requestFailed"));
+            }
+            finally
+            {
+                if (sending && !closed && !closing.IsCancellationRequested) SetSending(false);
             }
         }
 
@@ -419,22 +433,19 @@ public sealed partial class IbisWindow
     private static bool SharesFiles(HomeShare answer) =>
         answer.Choice.Way is HomeShareAs.ReferenceFile or HomeShareAs.Pack;
 
-    private async Task ShowSystemShareAsync(HomeShare answer, HomeShareHandoff handoff)
+    private static async Task<Action<DataPackage>> SystemSharePayloadAsync(HomeShare answer, HomeShareHandoff handoff)
     {
-        Action<DataPackage> populate;
         if (SharesFiles(answer))
         {
             var items = new List<IStorageItem>();
             foreach (var item in handoff.Files)
                 items.Add(answer.Choice.Folder == true ? await StorageFolder.GetFolderFromPathAsync(item.Path)
                     : await StorageFile.GetFileFromPathAsync(item.Path));
-            populate = data => data.SetStorageItems(items);
+            return data => data.SetStorageItems(items);
         }
-        else if (handoff.Text is { } text)
-            populate = data => Copying.Fill(data, text, handoff.Html, handoff.Rtf);
-        else throw new IOException();
-        if (!closing.IsCancellationRequested && !sharePresenter.Show(this, answer.Scope, populate))
-            throw new IOException();
+        if (handoff.Text is { } text)
+            return data => Copying.Fill(data, text, handoff.Html, handoff.Rtf);
+        throw new IOException();
     }
 
     private static void CopyShare(HomeShareHandoff handoff)

@@ -63,7 +63,7 @@ automation.
 
 ### Real Word check
 
-Set `IBIS_CONFIG_DIR` to an empty temporary directory and open a blank Word
+Set `IBIS_CONFIG_DIR` to the path printed by `python scripts/native_check.py profile` and open a blank Word
 document. These commands use Windows. On a Mac, use `mac.mjs` in their place.
 
 ```powershell

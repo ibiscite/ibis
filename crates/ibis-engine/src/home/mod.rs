@@ -21,7 +21,6 @@ use offers::{Change, Memory, Offers};
 pub(crate) use offers::{Rename, Target};
 
 pub(crate) use references::clear_old_packs;
-pub(crate) use saving::save_share;
 
 use crate::catalogue::{self, Audience};
 use crate::events::Subscription;
@@ -237,6 +236,13 @@ struct Job {
     withheld: Option<HomeResult>,
     upload: Option<crate::service::UploadPlan>,
     reviewed: Option<Arc<crate::service::PackedDocument>>,
+    /// Captured before review, even when exclusions delay the handoff.
+    origin: Option<Arc<saving::Origin>>,
+    original_library: Option<PathBuf>,
+    staged: std::collections::BTreeMap<String, Arc<saving::Staged>>,
+    /// A native handoff belongs to the sheet that released these paths.
+    released: Vec<String>,
+    library_file: Option<String>,
     state: Arc<HomeJobState>,
     words: Words,
     cancel: Cancellation,
@@ -284,6 +290,11 @@ impl Job {
             withheld: None,
             upload: None,
             reviewed: None,
+            origin: None,
+            original_library: None,
+            staged: Default::default(),
+            released: Vec::new(),
+            library_file: None,
             state: Arc::new(HomeJobState {
                 id,
                 status: words.get("home-opening"),
@@ -356,6 +367,11 @@ impl Progress {
                         && (checked.pack.is_none() || doc.includes_files())
                     {
                         checked.pack = Some(doc.clone());
+                    }
+                    if let HomeResult::Share { share } = &result
+                        && let Some(handoff) = &share.handoff
+                    {
+                        job.released = handoff.files.iter().map(|file| file.path.clone()).collect();
                     }
                     before_publish(&result, memory);
                     state.status = job.words.get("home-done");
@@ -463,12 +479,21 @@ impl Session {
             None
         };
         // Consume the approval under the lock, then check its sources on the worker.
-        let reviewed = if acknowledged.is_some() || upload.is_some() {
-            state.last.as_mut().and_then(|prior| prior.reviewed.take())
-        } else {
-            None
-        };
-        job.reviewed = reviewed.clone();
+        job.library_file = request.library_file.clone();
+        if (acknowledged.is_some() || upload.is_some())
+            && let Some(prior) = state.last.as_mut()
+        {
+            // The sheet stays open after an upload. Save still refers to the
+            // same reviewed files, even though the upload confirmation is spent.
+            job.origin = prior.origin.take();
+            job.original_library = prior.original_library.take();
+            job.staged = std::mem::take(&mut prior.staged);
+            job.released = std::mem::take(&mut prior.released);
+            job.reviewed = prior.reviewed.take();
+            job.library_file = prior.library_file.take();
+        }
+        let reviewed = job.reviewed.clone();
+        let reviewed_library = job.library_file.clone();
         if matches!(target, Some(Target::ZoteroCollection { confirm: Some(_), .. })) {
             Arc::make_mut(&mut job.state).cancellable = false;
         }
@@ -526,7 +551,7 @@ impl Session {
                 let keep_format = share::keeps_format(&work);
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     if let Some(doc) = reviewed {
-                        work.recheck_pack(&doc, request.library_file.clone())?;
+                        work.recheck_pack(&doc, reviewed_library)?;
                     }
                     if !offered {
                         return Err(words.get("home-report-changed"));
@@ -750,6 +775,13 @@ impl Work {
         let saved = loaded.cites().unwrap_or(&defaults);
         let mut work = request.work;
         let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
+        // Save must protect the library used for this preview even if Settings changes.
+        if matches!(work, PrepareShare { .. } | Share { .. })
+            && let Some(settings::LibrarySetting::Bibtex(file)) = &source
+        {
+            let original = saving::resolved_library(file).map_err(|error| self.words.error(error))?;
+            self.progress.update(|job, _| job.original_library = Some(original));
+        }
         if !matches!(work, ChooseDocument { .. }) && !matches!(target, Some(Target::Archive { .. })) {
             self.phase("home-loading-library")?;
             let profile = saved.device.zotero_profile.as_deref();

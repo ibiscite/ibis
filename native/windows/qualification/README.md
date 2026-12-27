@@ -6,6 +6,10 @@ checkout on an unlocked Windows desktop with Python 3 on PATH. A step that a
 script can take belongs in `scripts/native_check.py`, so the Mac and GNOME run
 it too. What is left here needs a person or Windows itself.
 
+For a disposable profile in a manual check, run
+`$env:IBIS_CONFIG_DIR = python scripts/native_check.py profile` in PowerShell.
+Remove that temporary directory when the check is over.
+
 ## Picker
 
 ```powershell

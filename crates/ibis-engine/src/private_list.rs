@@ -1,6 +1,6 @@
 //! A small private JSON list in the data folder, changed by every Ibis process
 //! under one lock.
-use ibis_os::atomic_file::{AtomicFile, lock_within, open_private};
+use ibis_os::atomic_file::{AtomicFile, FileLock, open_private};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::fs;
 use std::io::{self, Read};
@@ -37,7 +37,7 @@ impl PrivateList {
             fs::create_dir_all(directory)?;
         }
         let lock = open_private(&path.with_extension("json.lock"))?;
-        lock_within(&lock, LOCK_WAIT)?;
+        let _lock = FileLock::acquire(lock, LOCK_WAIT)?;
         // Never erase what cannot be read.
         let mut entries = self.read(path)?;
         if !change(&mut entries) {

@@ -55,7 +55,7 @@ and deployment IDs outside the checkout.
    ```powershell
    $env:CARGO_TARGET_DIR = Join-Path (Get-Location) 'target'
    $env:IBIS_TEST_PROFILE = '1'
-   $env:IBIS_CONFIG_DIR = Join-Path $env:CARGO_TARGET_DIR 'gdocs-test-config'
+   $env:IBIS_CONFIG_DIR = python scripts/native_check.py profile
    cargo build --locked --offline -p ibis
    $env:IBIS = Join-Path $env:CARGO_TARGET_DIR 'debug/ibis.exe'
    node plugins/google-docs/build.mjs
@@ -82,7 +82,7 @@ and deployment IDs outside the checkout.
    the sidebar frame's `self.origin` in DevTools. It may differ from the
    bound spike script.
 3. Launch the test Ibis build with `IBIS_GOOGLE_DOCS_ORIGIN` set to that
-   exact HTTPS origin and a clean `IBIS_CONFIG_DIR`. Choose the invented
+   exact HTTPS origin and a fresh `IBIS_CONFIG_DIR` from the command above. Choose the invented
    library in that profile. The native app runs `ibis gdocs serve` with
    a private input pipe. Without a pinned origin the app leaves the
    listener off. Click **Connect to Ibis**, check the origin in Ibis and

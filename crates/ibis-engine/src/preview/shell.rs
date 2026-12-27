@@ -1930,16 +1930,20 @@ fn before(page: u32, words: &[PreviewRect]) -> PreviewPlace {
     }
 }
 
-pub(super) fn quote_hit(page: u32, text: &PageText, quote: &str) -> Option<PreviewHit> {
-    let words = PageWords::new(&text.text);
-    let query = PageWords::query(quote);
-    let hit = words.matches(&query).next()?;
-    let rects = text_rects(text, hit.chars.start, hit.chars.end);
+pub(super) fn quote_hit(page: u32, text: &PageText, quote: &str, require_unique: bool) -> Option<PreviewHit> {
+    let (range, snippet) = if require_unique {
+        (PageWords::quote_on_pdf(&text.text, quote)?, quote.to_owned())
+    } else {
+        let words = PageWords::new(&text.text);
+        let hit = words.matches(&PageWords::query(quote)).next()?;
+        (hit.chars, hit.quote)
+    };
+    let rects = text_rects(text, range.start, range.end);
     rects.first()?;
     Some(PreviewHit {
         place: before(page, &rects),
         rects,
-        snippet: hit.quote,
+        snippet,
         sentence: None,
     })
 }
@@ -2721,7 +2725,7 @@ mod tests {
         let text = printed("well\u{2}\nknown repre\u{2}sentative\n\nﬁ\u{fffe}sh!");
         let selected = select_pages(1, &select, &[(page, Some(text.clone()))]).unwrap();
         assert_eq!(selected.text, "well-known representative\n\nfish!");
-        assert!(quote_hit(1, &text, &selected.text).is_some());
+        assert!(quote_hit(1, &text, &selected.text, false).is_some());
     }
 
     #[test]
@@ -3203,11 +3207,40 @@ mod tests {
             to: point(a),
             mode: Mode::Text,
         };
-        let hit = quote_hit(9, &text, "αβ").unwrap();
+        let hit = quote_hit(9, &text, "αβ", false).unwrap();
         let selected = select_pages(1, &select, &[(page, Some(text))]).unwrap();
         assert_eq!(selected.text, "αβ");
         assert_eq!(selected.rects[0].rects, [a, b]);
         assert_eq!(hit.rects, [a, b]);
+    }
+
+    #[test]
+    fn verified_quotes_count_expanded_letters_but_highlight_whole_pdf_characters() {
+        let hit = |content: &str, quote: &str| {
+            let text = PageText {
+                text: content.into(),
+                chars: content
+                    .chars()
+                    .enumerate()
+                    .map(|(n, _)| PreviewChar {
+                        rect: Some(PreviewRect {
+                            left: n as i32 * 1000,
+                            top: 0,
+                            right: n as i32 * 1000 + 1000,
+                            bottom: 1000,
+                        }),
+                        font_size: 12000,
+                    })
+                    .collect(),
+                runs: vec![],
+            };
+            quote_hit(1, &text, quote, true)
+        };
+        assert!(hit("ﬁ f", "f").is_none());
+        assert!(hit("ﬁ", "i").is_none());
+        let fish = hit("a ﬁsh", "fish").unwrap();
+        assert_eq!((fish.rects[0].left, fish.rects[0].right), (2000, 5000));
+        assert!(hit("1990\u{2}1995", "1990- 1995").is_some());
     }
 
     #[test]
@@ -3362,7 +3395,7 @@ mod tests {
                 .into(),
             runs: vec![],
         };
-        let hit = quote_hit(5, &text, "Ω").unwrap();
+        let hit = quote_hit(5, &text, "Ω", false).unwrap();
         assert_eq!(hit.rects, [rect]);
         // An inch above the word, so the lines before it are in view.
         assert_eq!(hit.place, PreviewPlace { page: 5, y: 63_000 });

@@ -1,4 +1,6 @@
 /target
+/.test-profile/*
+!/.test-profile/.ibis-test-profile
 /native/linux/target/
 **/*.snap.new
 **/*.pending-snap

@@ -62,11 +62,12 @@ pub(crate) struct PackReview {
     pub html: Option<String>,
 }
 
-/// A desktop pack can wait for approval after the scan has finished.
+/// A desktop export can wait for approval after the scan has finished.
 /// Keep only the identities of its inputs. Never rebuild it under an old approval.
 pub(crate) struct PackedDocument {
     pub path: PathBuf,
     pub fingerprint: Fingerprint,
+    pack: bool,
     records: Vec<(ItemRef, Fingerprint)>,
     unresolved: Vec<String>,
     files: Option<Vec<Attachments<Arc<ReviewedFile>>>>,
@@ -117,6 +118,45 @@ fn review_files(
 }
 
 impl PackedDocument {
+    /// A single-file export uses the same library publication as the preview.
+    /// Resolve the keys in the manuscript's scope, as the save check will.
+    pub(crate) fn for_export(
+        engine: &Engine,
+        path: &Path,
+        fingerprint: &Fingerprint,
+        items: &[ItemRef],
+        missing: usize,
+        previous: Option<&Self>,
+        cancel: &Cancellation,
+    ) -> Result<Self, EngineError> {
+        let mut unresolved = Vec::new();
+        let scanned = engine.scan_for_share(path, cancel, Some(&mut unresolved), false)?;
+        if scanned.fingerprint.as_ref() != Some(fingerprint)
+            || scanned.found().iter().map(|found| &found.item).ne(items)
+            || unresolved.len() != missing
+        {
+            return Err(error(ErrorCode::BadInput));
+        }
+        let snapshot = scanned.state.index.snapshot();
+        let mut records = Vec::with_capacity(items.len());
+        for item in items {
+            let row = snapshot.get(item).ok_or(ErrorCode::NotFound)?;
+            records.push((item.clone(), row.fingerprints.full.clone()));
+        }
+        let document = Self {
+            path: path.to_owned(),
+            fingerprint: fingerprint.clone(),
+            pack: false,
+            records,
+            unresolved,
+            files: None,
+        };
+        if previous.is_some_and(|old| !document.agrees(old)) {
+            return Err(error(ErrorCode::BadInput));
+        }
+        Ok(document)
+    }
+
     pub(crate) fn includes_files(&self) -> bool {
         self.files.is_some()
     }
@@ -131,7 +171,7 @@ impl PackedDocument {
     /// Compare in citation order, including newly resolved and newly ambiguous keys.
     pub(crate) fn matches(&self, engine: &Engine, cancel: &Cancellation) -> Result<bool, EngineError> {
         let mut unresolved = Vec::new();
-        let scanned = engine.pack_manuscript(&self.path, cancel, Some(&mut unresolved))?;
+        let scanned = engine.scan_for_share(&self.path, cancel, Some(&mut unresolved), self.pack)?;
         if unresolved != self.unresolved {
             return Ok(false);
         }
@@ -452,6 +492,7 @@ impl Engine {
             if let Some(review) = review.as_deref_mut() {
                 review.document = Some(PackedDocument {
                     path: document.clone(),
+                    pack: true,
                     fingerprint: scanned.fingerprint.clone().ok_or(ErrorCode::BadInput)?,
                     records: Vec::new(),
                     unresolved: review.unresolved.clone(),

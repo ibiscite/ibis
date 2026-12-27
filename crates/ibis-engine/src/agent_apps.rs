@@ -1821,7 +1821,7 @@ fn edit_file(home: &Home, path: &Path, edit: impl FnOnce(&str) -> Result<String,
     let key = Fingerprint::of_bytes(target.as_os_str().as_encoded_bytes());
     let lock = ibis_os::atomic_file::open_private(&locks.join(key.as_str())).map_err(locked)?;
     // Another Ibis window or command is changing this file.
-    ibis_os::atomic_file::lock_within(&lock, Duration::from_millis(500)).map_err(locked)?;
+    let _lock = ibis_os::atomic_file::FileLock::acquire(lock, Duration::from_millis(500)).map_err(locked)?;
     let before = read_file(path)?;
     let text = before.as_deref().unwrap_or_default();
     let written = edit(text)?;

@@ -173,6 +173,7 @@ if [[ "$replay_shell_replies" == false ]]; then
   fi
 fi
 if [[ "$mode" == test ]]; then
+  export IBIS_CONFIG_DIR="${IBIS_CONFIG_DIR:-$root/.test-profile}"
   if [[ "$replay_shell_replies" == false ]]; then
     unset IBIS_SHELL_REPLIES_DIR
     # In CI, Test Mac core runs the bridge tests with the other Rust tests.
@@ -370,7 +371,7 @@ if [[ ${IBIS_OWN_LIBRARY:-} == 1 ]]; then
   launch=(--env IBIS_OWN_LIBRARY=1)
   if [[ -n "${IBIS_CONFIG_DIR:-}" ]]; then launch+=(--env "IBIS_CONFIG_DIR=$IBIS_CONFIG_DIR"); fi
 else
-  launch=(--env "IBIS_CONFIG_DIR=${IBIS_CONFIG_DIR:-$root/.local/profile}")
+  launch=(--env "IBIS_CONFIG_DIR=${IBIS_CONFIG_DIR:-$root/.test-profile}")
 fi
 
 if [[ "$mode" == install ]]; then
@@ -388,7 +389,8 @@ if [[ "$mode" == shots ]]; then
   mkdir -p "$out"
   out=$(cd "$out" && pwd)
   config=$(mktemp -d "$(dirname "$app")/review.XXXXXX")
-  mkdir -p "$config/contrast-regions"
+  mkdir -p "$config/contrast-regions" "$config/list"
+  touch "$config/list/.ibis-test-profile"
   pid='' baseline=''
   cleanup_shots() {
     if [[ -n "$pid" ]]; then
@@ -434,7 +436,7 @@ if [[ "$mode" == shots ]]; then
 
   capture_shots() {
     local bundle=$1 library=$2 states=$3 destination=$4
-    local state _surface fixture capture _code _name display appearance profile config_dir picture kind place
+    local state _surface fixture capture _code _name display appearance profile picture kind place
     local args=()
     mkdir -p "$destination"
     while IFS=$'\t' read -r state _surface fixture capture _code _name display; do
@@ -442,7 +444,7 @@ if [[ "$mode" == shots ]]; then
         # The picker takes keys without activating. Give the person time to stop typing.
         for _ in $(seq 60); do (( $(idle) >= 3 )) && break; sleep 1; done
         profile=$(mktemp -d "$config/shot.XXXXXX")
-        config_dir=$profile
+        touch "$profile/.ibis-test-profile"
         # Keep OCR fixtures in English, including the mirrored layout.
         # IBIS_SHOT_LANGUAGE (such as zh-Hans or ar) shoots another language to review it.
         args=(--state "$state" --appearance "$appearance" -AppleLanguages "(${IBIS_SHOT_LANGUAGE:-en})")
@@ -462,9 +464,8 @@ if [[ "$mode" == shots ]]; then
           missing) args+=(--file "$config/Missing.csljson");;
           unreadable) args+=(--file "$config/Unreadable.csljson");;
           blockedProfile)
-            # A file in place of the profile directory makes the engine reject the read.
-            touch "$profile/blocked"
-            config_dir="$profile/blocked"
+            # Block the settings directory inside the marked profile.
+            touch "$profile/com.ibiscite.ibis.native"
             ;;
           *) printf 'Unknown fixture for %s: %s\n' "$state" "$fixture" >&2; exit 1;;
         esac
@@ -480,7 +481,7 @@ if [[ "$mode" == shots ]]; then
         rm -f -- "$picture"
         local scenarios=''
         if [[ "$bundle" == "$app" ]]; then scenarios="$review_scenarios"; fi
-        IBIS_CONFIG_DIR="$config_dir" IBIS_REVIEW_SCENARIOS="${scenarios:-}" "$bundle/Contents/MacOS/IbisNative" "${args[@]}" >"$profile/run.log" 2>"$profile/error.log" &
+        IBIS_CONFIG_DIR="$profile" IBIS_REVIEW_SCENARIOS="${scenarios:-}" "$bundle/Contents/MacOS/IbisNative" "${args[@]}" >"$profile/run.log" 2>"$profile/error.log" &
         pid=$!
         for _ in $(seq 450); do
           grep -q '^ready ' "$profile/run.log" && break

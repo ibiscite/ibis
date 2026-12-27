@@ -21,6 +21,32 @@ def ran(filter, test):
 
 
 class Selection(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "The release checks run in Bash on Linux")
+    def test_release_jobs_together_run_the_local_checks_once(self):
+        workflow = (verify.ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as folder:
+            python = Path(folder) / "show-command"
+            python.write_text('#!/bin/sh\necho "$@"\n', encoding="utf-8")
+            python.chmod(0o755)
+            env = dict(os.environ, CI="1", IBIS_PDFIUM="unused", PYTHON=str(python))
+
+            def check(*args):
+                return subprocess.check_output(["bash", "scripts/dev.sh", "check", *args], cwd=verify.ROOT,
+                                               env=env, text=True).splitlines()
+
+            parts = ("zotero", "quick-copy", "lookups")
+            commands = [line for part in parts for line in check("release", part)]
+            self.assertEqual(check("release"), ["scripts/tried.py", *commands])
+            self.assertEqual(len(commands), 4)
+            self.assertIn("what_the_zotero_app_answers", commands[0])
+            self.assertIn("zotero_quick_copy -- --ignored", commands[1])
+            self.assertIn("cargo build", commands[2])
+            self.assertIn("scripts/lookups.py", commands[3])
+            self.assertEqual(check("real"), ["scripts/tried.py", commands[0], *commands[2:]])
+            self.assertIn(f"part: [{', '.join(parts)}]", workflow)
+            self.assertIn('scripts/dev.sh check release "${{ matrix.part }}"', workflow)
+            self.assertIn("needs: [prepare, notices, live]", workflow)
+
     def test_stacked_pull_requests_run_app_checks_without_satisfying_main(self):
         workflow = (verify.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
         pull, push = workflow.split("  pull_request:\n", 1)[1].split("  push:\n", 1)
@@ -58,15 +84,15 @@ class Selection(unittest.TestCase):
             self.assertEqual(check("replies"), [fmt, f"nextest run --locked --fail-fast -E {replies}"])
             self.assertEqual(check("after-replies", "--profile", "quick"),
                              [lint, f"{tests} -E !{replies} --profile quick"])
-            for part, selection in (
-                ("rust", "not package(=ibis)"),
-                ("rust-cli", "package(=ibis) and not binary(=daemon)"),
-                ("rust-daemon", "package(=ibis) and binary(=daemon)"),
+            for part, target, selection in (
+                ("rust", "", "not (binary_id(=ibis::all) or binary_id(=ibis::daemon))"),
+                ("rust-cli", "--test all ", "binary_id(=ibis::all)"),
+                ("rust-daemon", "--test daemon ", "binary_id(=ibis::daemon)"),
             ):
                 env["IBIS_TEST_PART"] = part
                 self.assertEqual(check("after-replies", "--profile", "quick"),
                                  ([lint] if part == "rust" else []) +
-                                 [f"{tests} -E !{replies} and ({selection}) --profile quick"])
+                                 [f"{tests} {target}-E !{replies} and ({selection}) --profile quick"])
             self.assertEqual(check(), [fmt, lint, tests])
 
     def test_slow_tests_run_only_for_their_area(self):

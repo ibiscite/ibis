@@ -23,6 +23,7 @@ final class Fixture {
         library = root.appendingPathComponent("Invented.csljson")
         configuration = root.appendingPathComponent("Config")
         try FileManager.default.createDirectory(at: configuration, withIntermediateDirectories: true)
+        try Data().write(to: configuration.appendingPathComponent(".ibis-test-profile"), options: .withoutOverwriting)
         try Data(Self.records.utf8).write(to: library)
         // Tests never look anything up online; the engine starts offline, as a person
         // who turned online lookups off would see it, whatever the shell that runs them says.
