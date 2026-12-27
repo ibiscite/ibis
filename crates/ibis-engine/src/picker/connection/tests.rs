@@ -825,6 +825,52 @@ fn a_citation_of_the_document_is_shown_as_the_document_holds_it() {
 }
 
 #[test]
+fn a_replaced_writer_copy_keeps_the_correction_apart_from_the_collected_draft() {
+    let rig = coast_library();
+    let mut picker = rig.picker();
+    picker.open(false);
+    type_in(&mut picker, "moss 12");
+    let own = cited(&picker.act(add()));
+    picker.act(PickerIntent::Dismiss);
+    let lost =
+        json!({"type":"book","title":"Lost Lanterns","author":[{"family":"Fen"}],"issued":{"date-parts":[[1999]]}});
+    let asked = held(&json!([{
+        "uris":["http://zotero.org/users/local/invented/items/GONE2345"], "itemData":lost, "locator":"17", "label":"page"
+    }]));
+    let shown = picker.edit(&asked);
+    replace_copy(&mut picker, &shown);
+    assert!(picker.picker.session.corrects());
+    assert_eq!(cited(&picker.act(PickerIntent::Preview)), cited(&shown));
+    assert!(matches!(
+        picker.answer_to().as_slice(),
+        [crate::CorrectedCite::Kept { index: 0, .. }]
+    ));
+    assert_eq!(cited(&rig.picker().open(false).1.state), own);
+    picker.act(PickerIntent::Dismiss);
+    assert_eq!(cited(&picker.open(false).1.state), own);
+}
+
+#[test]
+fn a_replaced_copy_still_lets_undo_bring_back_the_draft_before_an_editor_request() {
+    let rig = coast_library();
+    let mut picker = rig.picker();
+    in_apa(&mut picker);
+    in_document(&mut picker);
+    type_in(&mut picker, "moss 12");
+    let own = cited(&picker.act(add()));
+    let waiting = picker.picker.session.draft();
+    picker.act(PickerIntent::StartOver);
+    type_in(&mut picker, "vale 71");
+    picker.act(add());
+    picker.picker.session.keep_editor_citation(Some(waiting));
+    picker.act(PickerIntent::Dismiss);
+    let shown = picker.open(false).1.state;
+    assert_eq!(titles(&shown), ["Island Atlas"]);
+    replace_copy(&mut picker, &shown);
+    assert_eq!(cited(&picker.act(PickerIntent::Undo)), own);
+}
+
+#[test]
 fn return_sends_a_changed_citation_whole() {
     use crate::CorrectedCite::{Kept, New};
     let rig = Switching::new();
@@ -1852,6 +1898,135 @@ fn coast_library() -> Switching {
     rig
 }
 
+fn replace_copy(picker: &mut Switcher<'_>, state: &PickerState) {
+    let request = delivery_request(state);
+    deliver_request(picker, state, &request);
+    let id = &request["delivery"];
+    picker.call(
+        ShellMethod::DeliveryReceipt,
+        json!({"delivery":id,"effect":{"outcome":"copied"}}),
+    );
+    let retry = picker.call(
+        ShellMethod::DeliveryReceipt,
+        json!({"delivery":id,"effect":delivery::CLIPBOARD_CHANGED}),
+    );
+    assert_eq!(retry["effect"]["outcome"], "write-failed");
+}
+
+#[test]
+fn a_replaced_copy_does_not_revive_a_removed_work_in_a_key_list() {
+    let rig = Switching::new();
+    let books = rig.file(
+        "books.bib",
+        "@book{vale2024,title={Imaginary lanterns},author={Vale, Mira},year={2024}}
+         @book{fen2023,title={Invented bridges},author={Fen, Tavi},year={2023}}",
+    );
+    let mut picker = rig.picker();
+    picker.choose(&books);
+    in_apa(&mut picker);
+    in_document(&mut picker);
+    let query = "fen2023, vale2024";
+    let removed = crate::picker::tests::add_then_remove(&mut picker.picker.session, &picker.picker.engine, query);
+    assert_eq!(removed.screen.preview.as_ref().unwrap().text, "(Vale, 2024)");
+    replace_copy(&mut picker, &removed);
+
+    let retry = picker.act(PickerIntent::Preview);
+    assert!(retry.query.is_empty());
+    assert_eq!(retry.citation.len(), 1);
+    assert_eq!(titles(&retry), ["Imaginary lanterns"]);
+    assert_eq!(retry.screen.preview.unwrap().text, "(Vale, 2024)");
+    let typed = type_in(&mut picker, query);
+    assert_eq!(typed.citation.len(), 2);
+    assert_eq!(typed.screen.preview.unwrap().text, "(Fen, 2023; Vale, 2024)");
+}
+
+#[test]
+fn a_replaced_copy_keeps_missing_papers_in_place_and_the_waiting_draft() {
+    let rig = coast_library();
+    let mut picker = rig.picker();
+    in_apa(&mut picker);
+    in_document(&mut picker);
+    type_in(&mut picker, "fen 13");
+    assert_eq!(titles(&picker.act(add())), ["River Delta"]);
+    let waiting = picker.picker.session.draft();
+    picker.act(PickerIntent::StartOver);
+    for query in ["vale 71", "moss 12"] {
+        type_in(&mut picker, query);
+        picker.act(add());
+    }
+    picker.picker.session.keep_editor_citation(Some(waiting.clone()));
+    picker.act(PickerIntent::Dismiss);
+    let collected = picker.picker.session.draft();
+    assert_eq!(collected.items.len(), 2);
+    assert_eq!(collected.waiting.as_deref(), Some(&waiting));
+    drop(picker);
+
+    let missing = COAST
+        .lines()
+        .filter(|line| !line.contains("Moss"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    rig.file("coast.bib", &missing);
+    let mut picker = rig.picker();
+    let shown = picker.open(false).1.state;
+    assert_eq!(titles(&shown), ["Island Atlas"]);
+    replace_copy(&mut picker, &shown);
+    let recovered = picker.picker.session.draft();
+    assert_eq!(recovered.items, collected.items);
+    assert_eq!(recovered.waiting.as_deref(), Some(&waiting));
+    drop(picker);
+
+    rig.file("coast.bib", COAST);
+    let mut picker = rig.picker();
+    picker.open(false);
+    assert_eq!(picker.picker.session.draft().items, collected.items);
+    assert_eq!(titles(&picker.act(PickerIntent::Undo)), ["River Delta"]);
+}
+
+#[test]
+fn a_replaced_copy_keeps_a_screen_page_only_in_memory() {
+    for staged in [false, true] {
+        let rig = coast_library();
+        let mut picker = rig.picker();
+        in_apa(&mut picker);
+        in_document(&mut picker);
+        let mut state = picker.act(PickerIntent::ScreenText {
+            lines: vec!["vale 71".into()],
+        });
+        if staged {
+            picker.act(add());
+            type_in(&mut picker, "moss 12");
+            state = picker.act(add());
+        }
+        replace_copy(&mut picker, &state);
+        let draft = picker.picker.session.draft();
+        assert_eq!(draft.items[0].details.locator.as_ref().unwrap().value, "71");
+        let saved = std::fs::read_to_string(rig.settings.with_file_name("picker-draft.json")).unwrap_or_default();
+        assert!(!saved.contains("Island Atlas"), "{saved}");
+        assert_eq!(saved.contains("Tide Tables"), staged);
+    }
+}
+
+#[test]
+fn a_replaced_copy_forgets_only_its_repeated_entries_on_clear() {
+    for staged in [false, true] {
+        let rig = coast_library();
+        let (mut picker, mut state) = remembered(&rig);
+        if staged {
+            picker.act(add());
+            type_in(&mut picker, "moss");
+            state = picker.act(add());
+        }
+        replace_copy(&mut picker, &state);
+        assert_eq!(picker.picker.session.draft().items.len(), state.citation.len());
+        rig.picker().picker.history().forget().unwrap();
+        let expected = if staged { vec!["Tide Tables"] } else { vec![] };
+        assert_eq!(titles(&picker.act(PickerIntent::Preview)), expected);
+        let saved = std::fs::read_to_string(rig.settings.with_file_name("picker-draft.json")).unwrap_or_default();
+        assert!(!saved.contains("Island Atlas"), "{saved}");
+    }
+}
+
 #[test]
 fn a_clear_retires_the_marked_row_and_prepared_delivery() {
     for change in [Some(SettingsChangeRequest::ClearHistory {}), Some(history_off()), None] {
@@ -1893,6 +2068,39 @@ fn a_repeat_checks_the_work_and_its_pages_after_reopening() {
         let state = in_document(&mut rig.picker());
         let has_page = listed(&state).iter().any(|row| row.contains("71"));
         assert_eq!(has_page, offered, "{after}");
+    }
+}
+
+#[test]
+fn a_staged_repeat_still_checks_the_work_and_page_after_dismissal() {
+    for (before, after, valid) in [
+        ("10.1234/one", "10.1234/two", false),
+        ("pages={10--80}", "pages={10--20}", false),
+        ("pages={10--80}", "pages={60--90}", true),
+        ("Island Atlas", "Revised charts", true),
+    ] {
+        let rig = coast_library();
+        let old = COAST.replace("year={2022}", "year={2022},pages={10--80},doi={10.1234/one}");
+        rig.file("coast.bib", &old);
+        let (mut picker, _) = remembered(&rig);
+        assert_eq!(titles(&picker.act(add())), ["Island Atlas"]);
+        picker.act(PickerIntent::Dismiss);
+        drop(picker);
+        rig.file("coast.bib", &old.replace(before, after));
+        let mut picker = rig.picker();
+        let restored = picker.open(false).1.state;
+        assert_eq!(cited(&restored).len(), usize::from(valid), "{after}");
+        if valid {
+            assert_eq!(restored.citation[0].details.locator.as_ref().unwrap().value, "71");
+        } else {
+            assert!(
+                restored.citation.iter().all(|entry| entry.details.locator.is_none()),
+                "{after}"
+            );
+        }
+        rig.picker().picker.history().forget().unwrap();
+        picker.act(PickerIntent::Preview);
+        assert!(picker.picker.session.draft().is_empty());
     }
 }
 
@@ -2019,6 +2227,30 @@ fn clearing_removes_only_repeats_and_drops_positional_undo() {
         let expected = if remove { vec![] } else { vec!["Tide Tables"] };
         assert_eq!(titles(&after), expected);
     }
+}
+
+#[test]
+fn reopen_last_keeps_an_unchanged_title_only_work_but_rejects_a_reused_key() {
+    let rig = coast_library();
+    let book = "@book{atlas,title={Island Atlas}}";
+    rig.file("coast.bib", book);
+    let mut picker = rig.picker();
+    picker.open(false);
+    let typed = type_in(&mut picker, "island");
+    deliver(&mut picker, &typed);
+    picker.open(false);
+    let reopened = picker.act(PickerIntent::ReopenLast);
+    assert_eq!(titles(&reopened), ["Island Atlas"]);
+    picker.act(PickerIntent::Dismiss);
+    drop(picker);
+    let mut picker = rig.picker();
+    assert_eq!(titles(&picker.open(false).1.state), ["Island Atlas"]);
+    picker.act(PickerIntent::Dismiss);
+    drop(picker);
+    rig.file("coast.bib", &book.replace("Island Atlas", "Island Atlas of Rivers"));
+    let mut picker = rig.picker();
+    assert!(cited(&picker.open(false).1.state).is_empty());
+    assert!(picker.reply(ShellMethod::Act, json!(PickerIntent::ReopenLast)).is_err());
 }
 
 #[test]

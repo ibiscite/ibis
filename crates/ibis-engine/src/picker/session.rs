@@ -19,7 +19,7 @@ use super::actions::ScreenInput;
 use super::draft::{Missing, Origin};
 use super::{Bibliography, PickerChoices, PickerOpening, RenderedPreview};
 
-mod again;
+pub(super) mod again;
 mod drag;
 mod enter;
 mod notice;
@@ -154,6 +154,8 @@ pub struct PickerSession {
     pub(super) refused: Option<EngineError>,
     /// The screens a press may still name, newest last.
     shown: VecDeque<enter::Shown>,
+    /// What was on the shelf before a reload temporarily hid it.
+    reloading_shelf: Option<Vec<Fingerprint>>,
     query: String,
     /// Nobody typed this search in this opening.
     query_offered: bool,
@@ -351,6 +353,9 @@ impl PickerSession {
         let ready = opening.ready();
         let last_search = std::mem::take(&mut self.last_search);
         *self = Self {
+            reloading_shelf: self.reloading_shelf.take().or_else(|| {
+                (!self.shown.is_empty()).then(|| self.added.iter().map(|entry| entry.row.cite.clone()).collect())
+            }),
             shown_works: self.shown_works.clone(),
             wake: self.wake.take(),
             additions: self.additions.take(),
@@ -432,7 +437,7 @@ impl PickerSession {
         state
     }
 
-    fn resume_citation(&mut self, engine: &Engine, mut resume: PickerResume) {
+    pub(super) fn resume_citation(&mut self, engine: &Engine, mut resume: PickerResume) {
         if let Some(correcting) = resume.correcting.take() {
             self.correct(engine, correcting);
             return;
@@ -453,8 +458,10 @@ impl PickerSession {
             );
         }
         let mut undo = None;
-        let waiting = resume.citation.waiting.take();
-        if let Some(waiting) = &waiting {
+        let mut waiting = resume.citation.waiting.take();
+        if let Some(waiting) = &mut waiting {
+            let generation = *self.opening.history_epoch;
+            waiting.retain(|item| item.origin.repeat.is_none_or(|old| old == generation));
             self.restore_citation(engine, (**waiting).clone());
             undo = self
                 .has_citation()
@@ -721,7 +728,7 @@ impl PickerSession {
         } else {
             return None;
         };
-        let correcting = self.take_correction();
+        let correcting = self.take_correction(None);
         Some(PickerResume {
             not_taken: self.not_taken.take(),
             // One of the document's is never the ordinary draft.
@@ -786,7 +793,7 @@ impl PickerSession {
         self.added.iter().map(|entry| {
             let proposed = entry.proposed.is_some() && entry.proposed == entry.details.locator;
             super::draft::KeptItem {
-                origin: entry.origin,
+                origin: entry.origin.clone(),
                 ..super::draft::KeptItem::new(&entry.row, &entry.details, proposed)
             }
         })
@@ -822,21 +829,82 @@ impl PickerSession {
         }
     }
 
+    /// Which papers on the shelf took details from the search and whether they took a page.
+    fn filled_on_shelf(&self) -> Vec<(ItemRef, bool)> {
+        self.typed_for_added()
+            .map(|(id, typed)| (id.clone(), typed.locator.is_some()))
+            .collect()
+    }
+
+    /// The pending citation starts with the shelf in occurrence order. The
+    /// current search can fill in a page on a previously added paper.
+    fn pending_origins(&self, entries: &[PickerEntry], filled: &[(ItemRef, bool)]) -> Vec<Origin> {
+        let mut repeated = self.marked_origins();
+        entries
+            .iter()
+            .map(|entry| {
+                if let Some(added) = self.added.get(entry.edit_target.index) {
+                    let mut origin = added.origin.clone();
+                    origin.read |= self.read_query && filled.iter().any(|(id, _)| id == &entry.row.id);
+                    origin
+                } else {
+                    repeated.next().unwrap_or(Origin {
+                        read: self.read_query,
+                        ..Origin::default()
+                    })
+                }
+            })
+            .collect()
+    }
+
+    /// A replaced clipboard puts the pending citation back on the shelf.
+    pub(super) fn copy_resume(&mut self) -> PickerResume {
+        let entries = self.pending();
+        let origins = self.pending_origins(&entries, &self.filled_on_shelf());
+        if self.corrects() {
+            // Writer owns these references, including ones only its document has.
+            let shown = entries
+                .into_iter()
+                .zip(origins)
+                .map(|(entry, origin)| {
+                    let proposed = self.proposed_in(&entry).is_some();
+                    (entry.row, entry.details, proposed, origin)
+                })
+                .collect();
+            return PickerResume {
+                correcting: self.take_correction(Some(shown)),
+                ..PickerResume::default()
+            };
+        }
+        let mut draft = self.delivery_draft(entries);
+        for (item, origin) in draft.items.iter_mut().zip(origins) {
+            item.origin = origin;
+        }
+        self.with_missing_and_waiting(draft).into()
+    }
+
     pub(super) fn read_search(&self) -> bool {
         self.read_query || self.added.iter().any(|entry| entry.origin.read)
     }
 
-    pub(super) fn reopen_last(&mut self, engine: &Engine, draft: PickerDraft) -> Result<PickerState, EngineError> {
+    pub(super) fn reopen_last(&mut self, engine: &Engine, mut draft: PickerDraft) -> Result<PickerState, EngineError> {
         if self.asked_from_outside() || self.practice || !self.opening.ready() {
             return Err(ErrorCode::Usage.into());
         }
         let snapshot = engine.snapshot()?;
-        if draft.items.iter().any(|kept| kept.located(&snapshot).is_none()) {
-            return Err(ErrorCode::NotFound.into());
+        for kept in &mut draft.items {
+            let item = kept.located(&snapshot).ok_or(ErrorCode::NotFound)?;
+            if kept.origin.work.is_none() {
+                let record = snapshot
+                    .get(&item)
+                    .and_then(|object| object.object.as_record())
+                    .ok_or(ErrorCode::NotFound)?;
+                kept.origin.work = Some(again::last_work(record, &kept.work).ok_or(ErrorCode::NotFound)?);
+            }
+            kept.origin.repeat = Some(*self.opening.history_epoch);
         }
         self.delivered();
         self.restore_citation(engine, draft);
-        self.mark_repeated();
         Ok(self.refresh(engine))
     }
 
@@ -894,6 +962,11 @@ impl PickerSession {
         self.entries.clear();
         self.query.clear();
         self.read_query = false;
+        // The results and the removals in typed belong to the same search.
+        // A replaced copy must not propose its pasted list a second time.
+        self.found = None;
+        self.searched = None;
+        self.early = None;
         self.typed.clear();
         self.clear_selection();
         self.keep_order = false;
@@ -1424,7 +1497,7 @@ impl PickerSession {
                 page,
                 run_action,
             } => {
-                let Some(press) = self.press(press, shown, variant, copy, seen) else {
+                let Some(press) = self.press(press, shown, variant, copy, seen, clicked.as_ref()) else {
                     return Ok(self.state(engine));
                 };
                 if clicked.is_none() && self.palette_highlight.as_ref().is_some_and(|id| self.unconfirmed(id)) {
@@ -2064,7 +2137,7 @@ impl PickerSession {
         self.added.push(Added {
             origin: Origin {
                 read: self.read_query,
-                repeat: None,
+                ..Origin::default()
             },
             occurrence: self.next_occurrence,
             row,
@@ -2127,13 +2200,11 @@ impl PickerSession {
         if self.blocked() || self.chooses_first(engine, None)? {
             return Ok(());
         }
-        let filled: Vec<_> = self
-            .typed_for_added()
-            .map(|(id, typed)| (id.clone(), typed.locator.is_some()))
-            .collect();
+        let filled = self.filled_on_shelf();
         let keep_order = self.pending_order();
-        let repeated = self.marked_again().is_some();
-        let (added, pending): (Vec<_>, Vec<_>) = self.pending().into_iter().partition(|entry| entry.added);
+        let entries = self.pending();
+        let origins = self.pending_origins(&entries, &filled);
+        let (added, pending): (Vec<_>, Vec<_>) = entries.into_iter().partition(|entry| entry.added);
         let pending: Vec<_> = pending.into_iter().map(|entry| (entry.row, entry.details)).collect();
         if pending.iter().any(|(row, _)| self.lookup_item(&row.id)) {
             self.set_remark(crate::catalogue::say(self.language, "picker-online-save-to-stage", &[]));
@@ -2160,7 +2231,6 @@ impl PickerSession {
             self.keep_order = keep_order;
         }
         for (entry, shown) in self.added.iter_mut().zip(added) {
-            entry.origin.read |= self.read_query && filled.iter().any(|(id, _)| id == &entry.row.id);
             if filled.iter().any(|(id, page)| id == &entry.row.id && *page) {
                 entry.proposed = None;
             }
@@ -2173,8 +2243,8 @@ impl PickerSession {
                 self.stage(row, details);
             }
         }
-        if repeated {
-            self.mark_repeated();
+        for (entry, origin) in self.added.iter_mut().zip(origins) {
+            entry.origin = origin;
         }
         if keep_search {
             Ok(())
@@ -2392,7 +2462,9 @@ impl PickerSession {
     /// The pending citation, and whether it is decided: a highlighted row it
     /// cites is the person's choice or the engine's unambiguous best match for
     /// what is being typed.
-    fn pending_decided(&self) -> (Vec<PickerEntry>, bool) {
+    /// The count is how many pending references come from finished searches
+    /// and pasted lists, independent of the row the person moves to.
+    fn pending_decided(&self) -> (Vec<PickerEntry>, bool, usize) {
         let mut entries: Vec<_> = self
             .added
             .iter()
@@ -2461,11 +2533,12 @@ impl PickerSession {
             .as_ref()
             .and_then(|found| found.segments.last())
             .is_some_and(|segment| !segment.complete && segment.list.is_none());
+        let selection_start = entries.len();
         let mut decided = true;
         let chose_from_empty_search = self.reference_query().trim().is_empty() && self.chosen == self.highlight;
         if let Some(again) = self.marked_again().filter(|_| !self.blocked() && !self.marks_command()) {
             decided = chose_from_empty_search && !self.highlight.as_ref().is_some_and(|id| self.unconfirmed(id));
-            for (row, details) in &again.entries {
+            for (row, details, _) in &again.entries {
                 entries.push(proposed(entries.len(), row, details.clone()));
             }
         } else if !self.blocked()
@@ -2488,6 +2561,7 @@ impl PickerSession {
                 entries.push(proposed(entries.len(), row, self.cited_details(&row.id)));
             }
         }
+        let mut fixed = 0;
         let mut index = 0;
         entries.retain_mut(|entry| {
             if !entry.added && self.removed(&entry.row.id) {
@@ -2496,11 +2570,14 @@ impl PickerSession {
                 }
                 return false;
             }
+            if !entry.added && entry.edit_target.index < selection_start {
+                fixed += 1;
+            }
             entry.edit_target.index = index;
             index += 1;
             true
         });
-        (entries, decided)
+        (entries, decided, fixed)
     }
 
     /// Something typed names no reference: nothing is cited or added until it does.
@@ -2812,7 +2889,9 @@ impl PickerSession {
         self.peeks = peek::Peeks::default();
         self.keep_cited(engine);
         let language = self.language;
-        let (mut entries, citation_decided) = self.pending_decided();
+        let (mut entries, citation_decided, fixed) = self.pending_decided();
+        // Remember draft order before the style arranges the preview.
+        let proposed = enter::Pending::new(&entries, fixed, self.opening.loading());
         for entry in &mut entries {
             entry.note = entry.details.locator.as_ref().map(|locator| {
                 let short = crate::catalogue::say(language, &catalogue::id("locator-short", locator.term), &[]);
@@ -3640,7 +3719,7 @@ impl PickerSession {
             forms: if self.is_editor() { Vec::new() } else { self.forms() },
             status,
         };
-        self.note_shown(&state);
+        self.note_shown(&state, proposed);
         state
     }
 }

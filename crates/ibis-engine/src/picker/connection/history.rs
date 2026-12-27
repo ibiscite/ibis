@@ -192,9 +192,15 @@ impl History {
         if !history.enabled || !Arc::ptr_eq(epoch, &self.refs.lock().epoch()) {
             return false;
         }
-        let citation = delivered.citation.take();
+        let mut citation = delivered.citation.take();
         if let Some(((list, epoch), (draft, ..))) = delivered.reference_list.take().zip(citation.as_ref()) {
             list.record(&epoch, &draft.items);
+        }
+        // Reopen Last needs the same work checks even without a named document.
+        if let Some(((draft, ..), cited)) = citation.as_mut().zip(delivered.repeat.as_ref()) {
+            for (kept, item) in draft.items.iter_mut().zip(&cited.items) {
+                kept.origin.work = Some(item.work.clone());
+            }
         }
         self.refs.lock().record(
             epoch,

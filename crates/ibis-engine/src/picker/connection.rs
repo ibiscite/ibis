@@ -168,7 +168,7 @@ pub struct Connection<'a> {
     editor_listener: Option<Attached>,
     last_delivery: Option<delivery::Granted>,
     /// A copy can be replaced while its confirmation travels back to the picker.
-    confirming_copy: Option<(DeliveryId, PickerDraft)>,
+    confirming_copy: Option<(DeliveryId, PickerResume)>,
     ai_files: Option<watches::Files>,
     ai_dirty: Arc<AtomicBool>,
     library_files: Option<watches::Files>,
@@ -487,9 +487,9 @@ impl<'a> Connection<'a> {
                 if self.last_delivery.is_none()
                     && request.effect == delivery::CLIPBOARD_CHANGED
                     && request.word.is_none()
-                    && let Some((_, draft)) = self.confirming_copy.take_if(|(id, _)| *id == request.delivery)
+                    && let Some((_, resume)) = self.confirming_copy.take_if(|(id, _)| *id == request.delivery)
                 {
-                    self.session.restore_citation(&self.engine, draft);
+                    self.session.resume_citation(&self.engine, resume);
                     self.keep();
                     let mut receipt = delivery::clipboard_changed(self.language);
                     self.session.set_receipt(&mut receipt);

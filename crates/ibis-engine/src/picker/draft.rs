@@ -26,10 +26,13 @@ pub const KEPT_FOR: Duration = Duration::from_secs(PICKER_DRAFT_RETENTION_SECOND
 const MAX_BYTES: u64 = 256 * 1024;
 const VERSION: u32 = 3;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Origin {
     pub read: bool,
     pub repeat: Option<u64>,
+    /// The work recorded at delivery, before a repeat became an editable draft.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work: Option<Fingerprint>,
 }
 
 impl Origin {
@@ -67,7 +70,14 @@ impl KeptItem {
     /// Where the open library has this work today, a merged one where it went.
     pub(crate) fn located(&self, snapshot: &Snapshot) -> Option<ItemRef> {
         let record = snapshot.get(&self.item)?.object.as_record()?;
-        self.work.still(record).then(|| record.id.clone())
+        self.still(record).then(|| record.id.clone())
+    }
+
+    fn still(&self, record: &ibis_core::contract::Record) -> bool {
+        match &self.origin.work {
+            Some(work) => super::session::again::can_repeat(record, work, &self.details),
+            None => self.origin.repeat.is_none() && self.work.still(record),
+        }
     }
 
     /// This work as the open library shows it today.
@@ -76,7 +86,7 @@ impl KeptItem {
         let item = request::ItemSelector::Id(self.located(&snapshot)?);
         let found = engine.show(&request::ShowRequest { item }).ok()?;
         // The library can have been read again since the snapshot.
-        found.object.as_record().filter(|record| self.work.still(record))?;
+        found.object.as_record().filter(|record| self.still(record))?;
         super::row(&found, language, details)
     }
 }
@@ -319,17 +329,22 @@ impl PickerSession {
 
     /// The citation as a draft to save, with what the open library doesn't have.
     pub fn draft(&self) -> PickerDraft {
-        let mut items: Vec<_> = self.kept_added().collect();
-        for missing in self.missing() {
-            let place = missing.place.min(items.len());
-            items.insert(place, missing.kept.clone());
-        }
-        PickerDraft {
-            items,
+        self.with_missing_and_waiting(PickerDraft {
+            items: self.kept_added().collect(),
             keep_order: self.keeps_order(),
             held: self.held_format().map(str::to_owned),
-            waiting: self.waiting().cloned().map(Box::new),
+            waiting: None,
+        })
+    }
+
+    /// These belong to the draft even though the preview cannot cite them.
+    pub(super) fn with_missing_and_waiting(&self, mut draft: PickerDraft) -> PickerDraft {
+        for missing in self.missing() {
+            let place = missing.place.min(draft.items.len());
+            draft.items.insert(place, missing.kept.clone());
         }
+        draft.waiting = self.waiting().cloned().map(Box::new);
+        draft
     }
 
     /// Take back a saved citation in a new opening and redraw. Each reference is

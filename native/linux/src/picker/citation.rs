@@ -2,6 +2,19 @@
 
 use super::*;
 
+// The viewport already follows focus. If the list moves the same adjustment too,
+// quick arrow presses can scroll past the focused row. Keep GTK's page step for PgUp/PgDn.
+fn follow_focus(list: &gtk::ListBox) {
+    if let Some(scroll) = list.adjustment() {
+        let pages = gtk::Adjustment::default();
+        scroll
+            .bind_property("page-increment", &pages, "page-increment")
+            .sync_create()
+            .build();
+        list.set_adjustment(Some(&pages));
+    }
+}
+
 impl Picker {
     pub(super) fn citation_clicked(self: &Rc<Self>) {
         // The shelf is a disclosure: a second click folds the references away again.
@@ -47,6 +60,7 @@ impl Picker {
             Some(scroller) if self.references_shown.get() => scroller.set_child(Some(&list)),
             _ => self.open_details(&list),
         }
+        follow_focus(&list);
         self.references_shown.set(true);
         list.connect_row_selected(glib::clone!(
             #[weak(rename_to = picker)]
@@ -196,4 +210,34 @@ impl Picker {
         locator.grab_focus();
         locator.set_position(-1);
     }
+}
+
+#[cfg(test)]
+#[gtk::test]
+#[ignore = "requires a disposable GTK display"]
+fn rapid_citation_navigation_keeps_the_focused_row_visible() {
+    let list = gtk::ListBox::new();
+    for _ in 0..12 {
+        list.append(&gtk::ListBoxRow::builder().height_request(54).build());
+    }
+    let view = gtk::ScrolledWindow::builder().child(&list).build();
+    let window = gtk::Window::builder().child(&view).default_height(116).build();
+    follow_focus(&list);
+    window.present();
+    let context = glib::MainContext::default();
+    let until = Instant::now() + Duration::from_secs(2);
+    while view.height() == 0 && Instant::now() < until {
+        context.iteration(false);
+    }
+
+    // Move through several rows before GTK can draw the next frame.
+    for index in 0..=5 {
+        list.row_at_index(index).unwrap().grab_focus();
+    }
+    context.block_on(glib::timeout_future(Duration::from_millis(500)));
+    let row = list.row_at_index(5).unwrap();
+    let bounds = row.compute_bounds(&view).unwrap();
+    assert!(row.has_focus());
+    assert!(bounds.y() >= 0. && bounds.y() + bounds.height() <= view.height() as f32);
+    window.destroy();
 }

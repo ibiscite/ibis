@@ -1219,7 +1219,7 @@ fn typed_references_read_as_the_citation_that_will_be_delivered() {
     assert_eq!(state.reads_as, None);
 }
 
-fn add_then_remove(picker: &mut PickerSession, engine: &Engine, query: &str) -> PickerState {
+pub(super) fn add_then_remove(picker: &mut PickerSession, engine: &Engine, query: &str) -> PickerState {
     let found = typed(picker, engine, query);
     let toggle = json!({"intent":"toggle","item":found.highlight});
     act(picker, engine, toggle.clone());

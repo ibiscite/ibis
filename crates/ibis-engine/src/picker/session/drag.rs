@@ -20,7 +20,7 @@ impl PickerSession {
         }
 
         if let Some(again) = request.item.as_ref().and_then(|item| self.again_row(item)) {
-            let entries = again.entries.iter().map(|(row, details)| (row, details));
+            let entries = again.entries.iter().map(|(row, details, _)| (row, details));
             return self.copy(engine, entries.collect(), again.keep_order);
         }
         if let Some(item) = request.item {
@@ -44,7 +44,7 @@ impl PickerSession {
         if self.online.awaits_choice(&row.id) {
             return Err(ErrorCode::BadInput.into());
         }
-        let (entries, _) = self.pending_decided();
+        let entries = self.pending();
         let mut matches = entries.iter().filter(|entry| entry.row.id == row.id);
         let details = match (matches.next(), matches.next()) {
             (None, _) => self.cited_details(&row.id),
