@@ -379,6 +379,7 @@ impl Picker {
             Practice => self.enqueue(Input::StartPractice),
             ClearSearch => self.clear_search(),
             Library | ChooseLibrary => self.open_chooser(false),
+            ChooseManuscript => self.choose_manuscript(),
             // Choosing the file again grants access through the document portal.
             AllowFileAccess => self.open_file_chooser(self.library_file.borrow().as_deref()),
             LocateLibrary => self.open_chooser(true),

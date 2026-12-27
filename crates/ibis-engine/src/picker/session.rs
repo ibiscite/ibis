@@ -1310,6 +1310,9 @@ impl PickerSession {
 
     fn replace_scope(&mut self, scope: PickerFormatScope) {
         self.held_return = None;
+        if self.scope.as_ref() != Some(&scope) {
+            self.opening.document_format = None;
+        }
         self.scope = Some(scope);
         self.held = None;
         self.rendered = None;
@@ -1513,7 +1516,7 @@ impl PickerSession {
                 destination,
                 replace,
             } => return self.save_pdf_copy(engine, &item, &destination, replace),
-            ReopenLast => return Err(ErrorCode::Usage.into()),
+            ReopenLast | SuggestDocument { .. } | UseDocumentLibrary { .. } => return Err(ErrorCode::Usage.into()),
             DismissOnlineResult => self.online.dismiss(),
             ScreenText { lines } => {
                 if let Some(typed) = self.screen_text(&lines)? {
@@ -1697,12 +1700,14 @@ impl PickerSession {
             }
             CiteSuggestion => {
                 self.expire_suggestion();
-                if let Some(card) = self.suggestion_card.take() {
+                if let Some(card) = self.suggestion_card.take()
+                    && let Some(item) = &card.shown.item
+                {
                     if matches!(
                         card.shown.kind,
                         PickerSuggestionKind::Pdf | PickerSuggestionKind::Clipboard | PickerSuggestionKind::Browser
                     ) {
-                        if self.added_index(&card.shown.item, None).is_none() {
+                        if self.added_index(item, None).is_none() {
                             self.save_undo();
                             for (row, details) in card.entries {
                                 self.stage_proposed(row, details);
@@ -2943,6 +2948,7 @@ impl PickerSession {
     fn chosen_format(&self) -> Option<String> {
         self.held
             .clone()
+            .or_else(|| self.opening.document_format.map(str::to_owned))
             .or_else(|| self.scope.as_ref().and_then(|scope| scope.format.clone()))
             .filter(|format| !format.is_empty())
     }
@@ -3764,6 +3770,8 @@ impl PickerSession {
             scope: self.scope.as_ref(),
             format: format.as_deref(),
             held: self.held.is_some(),
+            can_choose_manuscript: self.can_choose_manuscript(),
+            document_format: self.opening.document_format.is_some(),
             can_deliver: offers_delivery,
             can_copy_entry: can_deliver
                 && self

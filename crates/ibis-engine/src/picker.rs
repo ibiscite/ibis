@@ -293,6 +293,8 @@ fn open_result(
         &format_scope,
         PickerOpening {
             editor_form,
+            document_format: None,
+            explicit_library: false,
             library: library.clone(),
             problem: problem.clone(),
             problem_detail,
@@ -352,6 +354,11 @@ fn open_result(
             })
             .collect(),
         paste_enabled: editor_form.is_none() && loaded.cites().is_ok_and(|saved| saved.portable.paste()),
+        manuscript_extensions: TextKind::ALL
+            .into_iter()
+            .flat_map(TextKind::extensions)
+            .map(|ext| (*ext).into())
+            .collect(),
         document_extensions: crate::home::document::EXTENSIONS
             .iter()
             .map(|ext| (*ext).into())
@@ -494,6 +501,8 @@ pub struct PickerOpening {
     pub(crate) corrects: bool,
     pub(crate) presentation: PickerPresentation,
     editor_form: Option<CitationForm>,
+    document_format: Option<&'static str>,
+    explicit_library: bool,
 }
 
 /// What settings choose for the picker, read at each opening and after each

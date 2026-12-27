@@ -25,6 +25,9 @@ impl<'a> Connection<'a> {
     }
 
     fn apply_intent(&mut self, intent: PickerIntent) -> Result<PickerState, EngineError> {
+        if !intent.is_passive() {
+            self.pending_document = None;
+        }
         if self.session.app_reference_list().is_some() {
             self.history().enabled(&self.settings);
         }
@@ -43,6 +46,8 @@ impl<'a> Connection<'a> {
                 .map_err(|error| error.code())?;
         }
         let intent = match intent {
+            PickerIntent::SuggestDocument { path } => return Ok(self.offer_document(Path::new(&path))),
+            PickerIntent::UseDocumentLibrary { shown } => return Ok(self.use_document_library(shown)),
             PickerIntent::AssistantOutput { id, decision, file } => {
                 return self.decide_assistant_output(id, decision, file);
             }

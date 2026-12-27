@@ -176,7 +176,7 @@ impl PickerSession {
             .find(|entry| entry.row.id == *item)
             .and_then(|entry| entry.details.locator);
         let suggestion = self.suggestion_card.as_ref().filter(|card| {
-            card.shown.item == *item
+            card.shown.item.as_ref() == Some(item)
                 && matches!(
                     card.shown.kind,
                     ibis_core::contract::picker::PickerSuggestionKind::ZoteroHighlight

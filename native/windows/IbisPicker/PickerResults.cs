@@ -442,9 +442,12 @@ public sealed partial class PickerWindow
 
     private void HighlightCiteClicked(object sender, RoutedEventArgs args)
     {
-        if (HighlightSuggestion(shownState) is null || !Search.IsEnabled)
+        if (shownState is not { } state || HighlightSuggestion(state) is not { } card)
             return;
-        SubmitAct(new PickerIntentCiteSuggestion());
+        if (card.Kind == PickerSuggestionKind.DocumentLibrary)
+            SubmitAct(new PickerIntentUseDocumentLibrary(state.Revision));
+        else if (Search.IsEnabled)
+            SubmitAct(new PickerIntentCiteSuggestion());
         Search.Focus(FocusState.Programmatic);
     }
 }

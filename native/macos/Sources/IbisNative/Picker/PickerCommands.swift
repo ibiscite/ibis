@@ -33,7 +33,7 @@ extension PickerStore {
         case .whyFormat: settled && !isChangingFormat
         case .referenceList: settled && !isChangingFormat && !choosingForHome
         case .addReference: settled && !inPalette
-        case .chooseLibrary, .locateLibrary: !choosingLibrary
+        case .chooseLibrary, .locateLibrary, .chooseManuscript: !choosingLibrary
         case .copyOnlineResult, .saveCitationKeys: settled
         default: true
         }
@@ -98,6 +98,7 @@ extension PickerStore {
         case .openSource: panel?.openSource()
         case .locateLibrary: panel?.chooseLibrary(locate: true)
         case .chooseLibrary: choosePickerLibrary()
+        case .chooseManuscript: chooseManuscript()
         case .reload: reload()
         case .largerText: changeSize(1)
         case .smallerText: changeSize(-1)

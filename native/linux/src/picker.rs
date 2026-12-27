@@ -363,6 +363,7 @@ pub(crate) struct Picker {
     editor: RefCell<Option<String>>,
     editor_delivering: Cell<bool>,
     library_extensions: RefCell<Vec<String>>,
+    manuscript_extensions: RefCell<Vec<String>>,
     /// Choose Library waits for a discovery read before offering its sheet.
     offering_sources: Cell<bool>,
     process: RefCell<Option<Process>>,

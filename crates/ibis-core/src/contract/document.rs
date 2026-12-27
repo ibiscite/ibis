@@ -34,16 +34,21 @@ impl TextKind {
         Self::deserialize(serde::de::value::StrDeserializer::<serde::de::value::Error>::new(name)).ok()
     }
 
+    pub fn extensions(self) -> &'static [&'static str] {
+        match self {
+            Self::Markdown => &["md", "markdown", "rmd"],
+            Self::Quarto => &["qmd"],
+            Self::Latex => &["tex", "ltx"],
+            Self::Typst => &["typ"],
+        }
+    }
+
     /// The kind a file's extension names.
     pub fn of(path: &Path) -> Option<Self> {
-        let extension = path.extension()?.to_str()?.to_ascii_lowercase();
-        Some(match extension.as_str() {
-            "md" | "markdown" | "rmd" => Self::Markdown,
-            "qmd" => Self::Quarto,
-            "tex" | "ltx" => Self::Latex,
-            "typ" => Self::Typst,
-            _ => return None,
-        })
+        let extension = path.extension()?.to_str()?;
+        Self::ALL
+            .into_iter()
+            .find(|kind| kind.extensions().iter().any(|ext| ext.eq_ignore_ascii_case(extension)))
     }
 }
 

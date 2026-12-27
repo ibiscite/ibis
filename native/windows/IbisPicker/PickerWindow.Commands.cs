@@ -276,6 +276,9 @@ public sealed partial class PickerWindow
             case PickerActionId.Practice:
                 StartPractice();
                 break;
+            case PickerActionId.ChooseManuscript:
+                ChooseManuscript();
+                break;
             case PickerActionId.Library:
             case PickerActionId.ChooseLibrary:
                 if (practiceOwner is { } welcome)

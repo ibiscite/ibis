@@ -1,44 +1,77 @@
 use super::*;
-use crate::chosen::Chosen;
 
-fn manuscript(rig: &Switching, name: &str, text: &str) -> Chosen {
-    crate::chosen::file(Path::new(&rig.file(name, text))).unwrap()
+fn offer(picker: &mut Switcher<'_>, path: &str) -> PickerState {
+    picker.act(PickerIntent::SuggestDocument { path: path.into() })
+}
+
+fn accept(picker: &mut Switcher<'_>, state: &PickerState) -> PickerState {
+    picker.act(PickerIntent::UseDocumentLibrary { shown: state.revision })
+}
+
+fn reopen(picker: &mut Switcher<'_>) -> PickerOpenResult {
+    serde_json::from_value(picker.call(
+        ShellMethod::Open,
+        json!({"language":"en-US", "resume":true, "summoned":false}),
+    ))
+    .unwrap()
 }
 
 #[test]
-fn a_first_opening_offers_only_the_named_sibling_and_its_key_syntax() {
-    let rig = Switching::new();
-    let cancel = Cancellation::default();
-    rig.file("refs.bib", "@book{vale,title={Paper bridges},author={Vale, Ann}}");
-    rig.file("other.bib", "@book{fen,title={River maps}}");
-    let mut picker = rig.picker();
-    picker.call(ShellMethod::Open, json!({"language":"en-US"}));
-    let before = std::fs::read(&rig.settings).ok();
+fn a_first_opening_offers_only_the_named_sibling_and_cites_in_the_documents_syntax() {
     for (name, text, expected) in [
         ("draft.tex", r"\bibliography{refs}", r"\cite{vale}"),
         ("draft.md", "---\nbibliography: refs.bib\n---", "[@vale]"),
         ("draft.qmd", "---\nbibliography: [refs.bib]\n---", "[@vale]"),
         ("draft.typ", r#"#bibliography("refs.bib")"#, "@vale"),
     ] {
-        let document = manuscript(&rig, name, text);
-        let offer = picker.picker.suggest_document_library(&document, &cancel).unwrap();
-        assert_eq!(offer.name(), "refs.bib");
+        let rig = Switching::new();
+        rig.file("refs.bib", "@book{vale,title={Paper bridges},author={Vale, Ann}}");
+        rig.file("other.bib", "@book{fen,title={River maps}}");
+        let path = rig.file(name, text);
+        let mut picker = rig.picker();
+        picker.call(ShellMethod::Open, json!({"language":"en-US"}));
+        picker.act(PickerIntent::OpenPalette { target: None });
+        let command = type_in(&mut picker, "Choose Document for Citations");
+        assert_eq!(
+            command.palette.as_ref().unwrap().action,
+            Some(PickerActionId::ChooseManuscript)
+        );
+        assert_eq!(
+            picker.act(press(&command, None)).effect,
+            Some(PickerEffect::Run {
+                action: PickerActionId::ChooseManuscript
+            })
+        );
+        let before = std::fs::read(&rig.settings).ok();
+        let shown = offer(&mut picker, &path);
+        let card = shown.suggestion.as_ref().unwrap();
+        assert_eq!(card.kind, PickerSuggestionKind::DocumentLibrary);
+        assert!(card.item.is_none());
+        assert_eq!(card.title, "refs.bib");
         assert!(picker.picker.source().is_none());
         assert_eq!(std::fs::read(&rig.settings).ok(), before);
-        let (library, format) = picker
-            .picker
-            .confirm_document_library(offer, &document, &cancel)
-            .unwrap();
-        let engine = Engine::new().unwrap().without_file_watches();
-        crate::picker::open_library(&engine, &library, false, None, &cancel).unwrap();
-        let request = serde_json::from_value(json!({
-            "keys": [{"key":"vale"}], "output": {"kind":"preset", "name":format}
-        }))
-        .unwrap();
-        assert_eq!(
-            engine.cite_keys_checked(&request, &cancel).unwrap().value.text,
-            expected
+        assert_eq!(accept(&mut picker, &shown).effect, Some(PickerEffect::ReopenLibrary {}));
+        let opened = reopen(&mut picker);
+        assert_eq!(opened.libraries[0].name, "refs.bib");
+        let result = type_in(&mut picker, "bridges");
+        assert_eq!(deliver(&mut picker, &result), expected);
+
+        // The permission never becomes a global library choice. Even the same
+        // manuscript needs another press, and only it gets the reminder.
+        let saved = settings::load(&rig.settings);
+        assert!(saved.settings.portable.library.is_none());
+        assert_eq!(saved.settings.device.document_libraries.len(), 1);
+        let mut later = rig.picker();
+        later.call(ShellMethod::Open, json!({"language":"en-US"}));
+        assert!(offer(&mut later, &path).suggestion.unwrap().excerpt.contains("again"));
+        assert!(
+            !offer(&mut later, &rig.file(&format!("other-{name}"), text))
+                .suggestion
+                .unwrap()
+                .excerpt
+                .contains("again")
         );
+        assert!(later.picker.source().is_none());
     }
 }
 
@@ -66,57 +99,104 @@ fn never_guesses_from_the_directory_or_a_partial_list() {
         r"\bibliography{sub/three}",
         r"\bibliography{linked}",
     ] {
-        let document = manuscript(&rig, "draft.tex", text);
         assert!(
-            picker
-                .picker
-                .suggest_document_library(&document, &Cancellation::default())
-                .is_none(),
+            offer(&mut picker, &rig.file("draft.tex", text)).suggestion.is_none(),
             "{text}"
         );
     }
 }
 
 #[test]
-fn a_press_requires_the_same_document_contents_file_and_screen() {
+fn dismissal_stale_presses_and_unreadable_files_preserve_the_open_library() {
     let rig = Switching::new();
     let mut picker = rig.picker();
-    let cancel = Cancellation::default();
     let library = rig.file("open.bib", "@book{fen,title={River maps}}");
     picker.choose(&library);
     picker.open(false);
-    let refs = rig.file("refs.bib", "");
+    let refs = rig.file("refs.bib", HARBOUR);
     let text = r"\bibliography{refs}";
-    let draft = manuscript(&rig, "draft.tex", text);
-    let other = manuscript(&rig, "other.tex", text);
-    let offer = picker.picker.suggest_document_library(&draft, &cancel).unwrap();
-    assert!(picker.picker.confirm_document_library(offer, &other, &cancel).is_none());
-    let offer = picker.picker.suggest_document_library(&draft, &cancel).unwrap();
+    let draft = rig.file("draft.tex", text);
+    let shown = offer(&mut picker, &draft);
+    assert!(shown.suggestion.is_some());
+    picker.act(PickerIntent::DismissSuggestion);
+    assert!(accept(&mut picker, &shown).effect.is_none());
+    let shown = offer(&mut picker, &draft);
+    let other = offer(&mut picker, &rig.file("other.tex", text));
+    assert!(accept(&mut picker, &shown).effect.is_none());
+    assert!(other.suggestion.is_some());
+    let shown = offer(&mut picker, &draft);
     rig.file("draft.tex", &format!("Changed\n{text}"));
-    assert!(picker.picker.confirm_document_library(offer, &draft, &cancel).is_none());
-    let offer = picker.picker.suggest_document_library(&draft, &cancel).unwrap();
-    std::fs::remove_file(refs).unwrap();
-    assert!(picker.picker.confirm_document_library(offer, &draft, &cancel).is_none());
-    rig.file("refs.bib", "");
-    let offer = picker.picker.suggest_document_library(&draft, &cancel).unwrap();
-    type_in(&mut picker, "River");
-    assert!(picker.picker.confirm_document_library(offer, &draft, &cancel).is_none());
+    assert!(accept(&mut picker, &shown).effect.is_none());
+    let shown = offer(&mut picker, &draft);
+    std::fs::remove_file(&refs).unwrap();
+    assert!(accept(&mut picker, &shown).effect.is_none());
+    std::fs::write(&refs, [0xff, 0xfe, 0xff]).unwrap();
+    let shown = offer(&mut picker, &draft);
+    assert!(shown.suggestion.is_some(), "an offer reads no bibliography content");
+    assert!(accept(&mut picker, &shown).effect.is_none());
+    rig.file("refs.bib", HARBOUR);
+    let shown = offer(&mut picker, &draft);
+    let typed = type_in(&mut picker, "River");
+    assert!(typed.suggestion.is_none());
+    assert!(accept(&mut picker, &shown).effect.is_none());
+    picker.act(add());
+    let kept = offer(&mut picker, &draft);
+    assert!(kept.suggestion.is_none());
+    assert_eq!(titles(&kept), ["River maps"]);
     assert_eq!(
         picker.picker.source(),
         Some(&settings::LibrarySetting::Bibtex(library.into()))
     );
+    assert!(
+        settings::load(&rig.settings)
+            .settings
+            .device
+            .document_libraries
+            .is_empty()
+    );
+}
+
+#[test]
+fn only_the_confirmed_opening_uses_the_document_library() {
+    let rig = Switching::new();
+    let mut picker = rig.picker();
+    let library = rig.file("open.bib", "@book{fen,title={River maps}}");
+    picker.choose(&library);
+    picker.open(false);
+    rig.file("refs.bib", HARBOUR);
+    let draft = rig.file("draft.tex", r"\bibliography{refs}");
+    let shown = offer(&mut picker, &draft);
+    assert_eq!(accept(&mut picker, &shown).effect, Some(PickerEffect::ReopenLibrary {}));
+    rig.file("draft.tex", r"\bibliography{open}");
+    assert_eq!(reopen(&mut picker).libraries[0].name, "open.bib");
+    assert!(
+        settings::load(&rig.settings)
+            .settings
+            .device
+            .document_libraries
+            .is_empty()
+    );
+
+    rig.file("draft.tex", r"\bibliography{refs}");
+    let shown = offer(&mut picker, &draft);
+    assert_eq!(accept(&mut picker, &shown).effect, Some(PickerEffect::ReopenLibrary {}));
+    assert_eq!(reopen(&mut picker).libraries[0].name, "refs.bib");
+    assert_eq!(picker.open(false).1.libraries[0].name, "open.bib");
+    let request = json!({"language":"en-US", "file":library});
+    picker.open_with(request);
+    assert!(offer(&mut picker, &draft).suggestion.is_none());
 }
 
 #[test]
 fn a_new_project_invalidates_the_offer_before_a_press() {
     let rig = Switching::new();
     let mut picker = rig.picker();
-    let cancel = Cancellation::default();
-    rig.file("refs.bib", "");
-    let draft = manuscript(&rig, "draft.tex", r"\bibliography{refs}");
+    rig.file("refs.bib", HARBOUR);
+    let draft = rig.file("draft.tex", r"\bibliography{refs}");
     let open = json!({"language":"en-US","app":"org.example.Ink"});
     picker.call(ShellMethod::Open, open.clone());
-    let offer = picker.picker.suggest_document_library(&draft, &cancel).unwrap();
+    let shown = offer(&mut picker, &draft);
+    assert!(shown.suggestion.is_some());
     let app = crate::app_context::app_key(picker.picker.target.as_ref().unwrap());
     picker
         .picker
@@ -128,7 +208,7 @@ fn a_new_project_invalidates_the_offer_before_a_press() {
             Ok::<_, settings::SettingsError>(())
         })
         .unwrap();
-    assert!(picker.picker.confirm_document_library(offer, &draft, &cancel).is_none());
+    assert!(accept(&mut picker, &shown).effect.is_none());
     picker.call(ShellMethod::Open, open);
-    assert!(picker.picker.suggest_document_library(&draft, &cancel).is_none());
+    assert!(offer(&mut picker, &draft).suggestion.is_none());
 }

@@ -1,89 +1,173 @@
-//! A manuscript the person already let Ibis read can suggest a library.
-//! A window title, history identity or editor request grants no such access.
+//! A manuscript chosen in a file dialog can suggest a library. A window
+//! title, history identity or editor request grants no such access.
 use super::*;
 use crate::chosen::Chosen;
-use crate::settings::LibrarySetting;
 use ibis_core::contract::TextKind;
 use ibis_core::contract::settings::WritingPlace;
-use ibis_core::destination::FormatFrom;
 
 /// Keep the path and the exact document behind the row in the engine.
 #[derive(PartialEq, Eq)]
-pub struct DocumentLibrary {
-    revision: u64,
+pub(in crate::picker) struct DocumentLibrary {
     document: Chosen,
     fingerprint: Fingerprint,
-    file: PathBuf,
-    format: &'static str,
+    pub(super) file: PathBuf,
+    pub(super) format: &'static str,
 }
 
 impl DocumentLibrary {
-    pub fn name(&self) -> String {
-        crate::project_name(&self.file)
+    fn identity(&self) -> (Fingerprint, Fingerprint) {
+        let digest = |path: &Path| Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes());
+        (digest(&self.document), digest(&self.file))
     }
 
-    pub fn format(&self) -> &'static str {
-        self.format
-    }
-}
-
-impl Connection<'_> {
-    /// Inspect the granted manuscript and sibling metadata only. The opening
-    /// may have no library yet, but an explicit choice always takes precedence.
-    pub fn suggest_document_library(&self, document: &Chosen, cancel: &Cancellation) -> Option<DocumentLibrary> {
-        let revision = self.session.document_offer_revision()?;
-        let scope = self.session.scope()?;
-        if scope.project.is_some()
-            || matches!(scope.from, FormatFrom::App | FormatFrom::Editor | FormatFrom::Writing)
-            || self.selection.as_ref().is_some_and(|selection| selection.explicit)
-            || self.citing.as_ref() != self.source()
-            || self.practice.is_some()
-            || cancel.is_cancelled()
-        {
-            return None;
-        }
-        let loaded = settings::load_at_once(&self.settings);
-        let saved = loaded.cites().ok()?;
-        if saved.chosen() != self.source()
-            || !crate::picker::scope_is_current(scope, Some(saved), self.target.as_ref(), self.site.as_ref())
-        {
-            return None;
-        }
-        let format = match TextKind::of(document)? {
+    fn resolve(document: Chosen, cancel: &Cancellation) -> Option<Self> {
+        let format = match TextKind::of(&document)? {
             TextKind::Latex => settings::declaration::key_format(WritingPlace::Latex)?,
             TextKind::Markdown | TextKind::Quarto => settings::declaration::key_format(WritingPlace::Markdown)?,
             TextKind::Typst => "typst",
         };
-        let (file, fingerprint) = crate::service::document::sibling_bibliography(document, cancel)?;
-        if matches!(self.source(), Some(LibrarySetting::Bibtex(current)) if current == &file)
-            && scope.format.as_deref() == Some(format)
-        {
-            return None;
-        }
-        Some(DocumentLibrary {
-            revision,
-            document: document.clone(),
+        let (file, fingerprint) = crate::service::document::sibling_bibliography(&document, cancel)?;
+        Some(Self {
+            document,
             fingerprint,
             file,
             format,
         })
     }
 
-    /// On an explicit press, recheck the foreground document, contents,
-    /// library and preferences. This returns a choice for the ordinary
-    /// library-opening path without changing the open library or settings.
-    pub fn confirm_document_library(
-        &self,
-        offered: DocumentLibrary,
-        current: &Chosen,
-        cancel: &Cancellation,
-    ) -> Option<(LibrarySetting, &'static str)> {
-        if current != &offered.document
-            || self.session.document_offer_revision()? != offered.revision
-            || self.suggest_document_library(current, cancel)? != offered
+    fn current(&self, cancel: &Cancellation) -> bool {
+        Self::resolve(self.document.clone(), cancel).as_ref() == Some(self)
+    }
+
+    fn card(&self, language: Language, saved: &settings::Settings) -> Option<PickerSuggestion> {
+        let library = crate::project_name(&self.file);
+        let document = self.document.file_name()?.to_str()?;
+        if document.contains(ibis_core::model::is_hidden) || document.contains(char::is_control) {
+            return None;
+        }
+        let again = saved.device.document_libraries.contains(&self.identity());
+        let label = if again {
+            "picker-manuscript-again"
+        } else {
+            "picker-manuscript-offer"
+        };
+        let excerpt = crate::catalogue::say(language, label, &[("library", &library), ("document", document)]);
+        let output = crate::outputs::find(self.format)?;
+        Some(PickerSuggestion {
+            kind: PickerSuggestionKind::DocumentLibrary,
+            item: None,
+            title: library,
+            excerpt,
+            page: None,
+            citation: Some(crate::picker::output_name(&output, language)),
+            action_label: crate::catalogue::say(language, "picker-manuscript-use", &[]),
+        })
+    }
+}
+
+impl Connection<'_> {
+    fn allows_document(&self, saved: &settings::Settings) -> bool {
+        self.session.can_offer_document()
+            && self.practice.is_none()
+            && self.citing.as_ref() == self.source()
+            && !self.selection.as_ref().is_some_and(|selection| selection.explicit)
+            && saved.chosen() == self.source()
+            && self.session.scope().is_some_and(|scope| {
+                crate::picker::scope_is_current(scope, Some(saved), self.target.as_ref(), self.site.as_ref())
+            })
+    }
+
+    fn document_problem(&mut self, label: &str) -> PickerState {
+        self.session
+            .set_remark(crate::catalogue::say(self.language, label, &[]));
+        self.session.state(&self.engine)
+    }
+
+    pub(super) fn offer_document(&mut self, path: &Path) -> PickerState {
+        self.session.clear_suggestion();
+        let loaded = settings::load_at_once(&self.settings);
+        let offer = loaded.cites().ok().and_then(|saved| {
+            if !self.allows_document(saved) || !path.is_absolute() || TextKind::of(path).is_none() {
+                return None;
+            }
+            let document = crate::chosen::file(path).ok()?;
+            let offer = DocumentLibrary::resolve(document, &Cancellation::default())?;
+            let card = offer.card(self.language, saved)?;
+            Some((offer, card))
+        });
+        let Some((offer, card)) = offer else {
+            return self.document_problem("picker-manuscript-missing");
+        };
+        self.session.offer_document(offer, card);
+        self.session.state(&self.engine)
+    }
+
+    /// Validate in a fresh engine. A failed read never replaces the library
+    /// or its draft. Only the native reopen following this press can take it.
+    pub(super) fn use_document_library(&mut self, shown: u64) -> PickerState {
+        let Some(offer) = self.session.take_document(shown) else {
+            return self.session.state(&self.engine);
+        };
+        let cancel = Cancellation::default();
+        if !settings::load_at_once(&self.settings)
+            .cites()
+            .is_ok_and(|saved| self.allows_document(saved))
+            || !offer.current(&cancel)
+        {
+            return self.document_problem("picker-manuscript-changed");
+        }
+        let session = self.services.checks.session(Some(Selection::file(offer.file.clone())));
+        let read = (self.services.engine)()
+            .and_then(|engine| session.load(engine.with_online_settings(self.settings.clone()), false, &cancel));
+        let Ok(read) = read else {
+            return self.document_problem("picker-manuscript-unavailable");
+        };
+        if !read.engine.reads_current_files() || !offer.current(&cancel) {
+            return self.document_problem("picker-manuscript-changed");
+        }
+        self.pending_document = Some((offer, read));
+        let mut state = self.session.state(&self.engine);
+        state.effect = Some(PickerEffect::ReopenLibrary {});
+        state
+    }
+
+    pub(super) fn reopen_document(
+        &mut self,
+        request: &PickerOpenRequest,
+        saved: Option<&settings::Settings>,
+        correcting: bool,
+    ) -> Option<(DocumentLibrary, library::Loaded)> {
+        let (offer, read) = self.pending_document.take()?;
+        if correcting
+            || request.file.is_some()
+            || request.editor.is_some()
+            || request.summoned != Some(false)
+            || !request.resume
+            || request.reload
+            || request.presentation.as_ref().is_some_and(|shown| shown.word_pane)
+            || request.history_document != self.history_document
+            || request.identity != self.target_identity
+            || crate::picker::open_destination(request) != self.target
+            || crate::picker::open_site(request) != self.site
+            || !self.allows_document(saved?)
+            || !offer.current(&Cancellation::default())
+            || !read.engine.reads_current_files()
         {
             return None;
         }
-        Some((LibrarySetting::Bibtex(offered.file), offered.format))
+        self.owner()
+            .change(|saved| {
+                if !self.allows_document(saved) {
+                    return Err(settings::SettingsError::Changed);
+                }
+                let identity = offer.identity();
+                let recent = &mut saved.device.document_libraries;
+                recent.retain(|(document, _)| document != &identity.0);
+                recent.insert(0, identity);
+                recent.truncate(32);
+                Ok(())
+            })
+            .ok()?;
+        Some((offer, read))
     }
 }

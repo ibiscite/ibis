@@ -13,6 +13,8 @@ pub(super) struct ScreenInput<'a> {
     pub library_problem: Option<&'a PickerStatus>,
     pub library_problem_detail: Option<&'a str>,
     pub practice: bool,
+    pub can_choose_manuscript: bool,
+    pub document_format: bool,
     pub practice_words: &'a str,
     pub presentation: &'a PickerPresentation,
     pub delivery_plan: DeliveryPlan,
@@ -660,6 +662,9 @@ impl ScreenInput<'_> {
         let w = |id, args: &[(&str, &str)]| crate::catalogue::say(self.language, id, args);
         if self.held {
             return Some(w("picker-format-held", &[("format", name)]));
+        }
+        if self.document_format {
+            return Some(w("picker-why-manuscript", &[("format", name)]));
         }
         if let Some(project) = scope.project.as_deref() {
             return Some(w("picker-native-format-project", &[("name", project)]));

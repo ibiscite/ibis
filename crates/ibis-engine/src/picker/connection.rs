@@ -23,7 +23,7 @@ use crate::recents::{Cited, List, RecentGroup, SessionReferences};
 use crate::settings::{self, Owner};
 use crate::{Cancellation, Engine, PreparedFileReload};
 use delivering::Delivered;
-pub use document::DocumentLibrary;
+pub(in crate::picker) use document::DocumentLibrary;
 pub use history::Histories;
 use ibis_core::contract::diagnostics::AnsweringEngine;
 use ibis_core::contract::events::Event;
@@ -119,6 +119,7 @@ pub struct Connection<'a> {
     target: Option<AppId>,
     target_identity: Option<String>,
     history_document: Option<PickerHistoryDocument>,
+    pending_document: Option<(DocumentLibrary, library::Loaded)>,
     _history_files: Option<watches::Files>,
     site: Option<AppId>,
     session: PickerSession,
@@ -213,6 +214,7 @@ impl<'a> Connection<'a> {
             target: None,
             target_identity: None,
             history_document: None,
+            pending_document: None,
             _history_files: None,
             site: None,
             session: PickerSession::default(),
@@ -1112,11 +1114,16 @@ impl<'a> Connection<'a> {
     ) -> Result<PickerOpenResult, EngineError> {
         let saved = settings::load(&self.settings);
         let choice = saved.cites().ok();
-        let selection = super::open_library_setting(&request, choice)?.map(|source| {
-            let mut selection = Selection::new(source, choice);
-            selection.explicit = request.file.is_some();
-            selection
-        });
+        let document = self.reopen_document(&request, choice, asked.is_some());
+        let selection = if let Some((offer, _)) = &document {
+            Some(Selection::file(offer.file.clone()))
+        } else {
+            super::open_library_setting(&request, choice)?.map(|source| {
+                let mut selection = Selection::new(source, choice);
+                selection.explicit = request.file.is_some();
+                selection
+            })
+        };
         let join = self
             .loading
             .as_ref()
@@ -1284,13 +1291,18 @@ impl<'a> Connection<'a> {
                 self.session.suppress_notices();
             }
         }
-        let library = if join {
+        let document_format = document.as_ref().map(|(offer, _)| offer.format);
+        let library = if let (Some((_, read)), Some(selection)) = (document, selection.as_ref()) {
+            self.stop_check();
+            self.take_up(selection.clone(), Ok(read), true)
+        } else if join {
             Library::Loading
         } else {
             let whole = resume.as_ref().is_none_or(|resume| resume.citation.is_empty());
             self.read_library(selection.as_ref(), request.reload, whole)?
         };
         let mut opening = Opening {
+            document_format,
             language: request.language,
             presentation: request.presentation,
             reload: request.reload

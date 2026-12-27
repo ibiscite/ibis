@@ -1076,6 +1076,30 @@ final class PickerStore: ObservableObject {
         }
     }
 
+    func chooseManuscript() {
+        guard !choosingLibrary, let panel, let catalog else { return }
+        let chooser = NSOpenPanel()
+        chooser.allowedContentTypes = catalog.manuscriptExtensions.compactMap { UTType(filenameExtension: $0, conformingTo: .data) }
+        chooser.message = title(.chooseManuscript)
+        if let openDocument, openDocument.isFileURL,
+           catalog.manuscriptExtensions.contains(openDocument.pathExtension.lowercased()) {
+            chooser.directoryURL = openDocument.deletingLastPathComponent()
+            chooser.nameFieldStringValue = openDocument.lastPathComponent
+        }
+        let generation = openingGeneration
+        choosingLibrary = true
+        chooser.beginSheetModal(for: panel) { [weak self] response in
+            guard let self else { return }
+            choosingLibrary = false
+            guard openingGeneration == generation else { return }
+            if response == .OK, let url = chooser.url {
+                highlightHidden = false
+                send(.suggestDocument(path: url.path))
+            }
+            restoreSearchFocus()
+        }
+    }
+
     func choosePickerLibrary(locate: Bool = false) {
         guard !choosingLibrary else { return }
         guard practicing else {
@@ -1311,7 +1335,7 @@ final class PickerStore: ObservableObject {
         guard opening != nil, !isOpening, !isDelivering else { return }
         guard practicing ? intent.practiceRequest != nil
             : intent.press != nil || libraryReady || libraryLoading || inPalette || intent.opensPalette ||
-                intent.isNoticeFeedback || intent.isAddition || intent.isSurface else { return }
+                intent.isNoticeFeedback || intent.isAddition || intent.isSurface || intent.isDocumentChoice else { return }
         if !intent.isPassive, intent.press == nil { inputs &+= 1 }
         if case .type = intent { lastTyped = inputs }
         let copy: RowCopy?
@@ -2323,6 +2347,13 @@ extension PickerEntry {
 
 private extension PickerIntent {
     var opensPalette: Bool { if case .openPalette = self { true } else { false } }
+
+    var isDocumentChoice: Bool {
+        switch self {
+        case .suggestDocument, .useDocumentLibrary, .dismissSuggestion: true
+        default: false
+        }
+    }
 
     var isAddition: Bool {
         switch self {

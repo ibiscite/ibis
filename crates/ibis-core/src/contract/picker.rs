@@ -92,6 +92,7 @@ pub struct PickerOpenResult {
     /// Skip hidden controls. Leaving either end returns to search.
     pub details_tab_order: Vec<PickerDetailControl>,
     pub document_extensions: Vec<String>,
+    pub manuscript_extensions: Vec<String>,
     pub library_extensions: Vec<String>,
     pub paste_enabled: bool,
     pub appearance: Appearance,
@@ -1627,6 +1628,14 @@ pub enum PickerIntent {
         source: PickerSuggestionKind,
         text: String,
     },
+    /// A manuscript chosen in the native file dialog.
+    SuggestDocument {
+        path: String,
+    },
+    /// Confirm only the bibliography actually shown on this screen.
+    UseDocumentLibrary {
+        shown: u64,
+    },
     DismissSuggestion,
     /// Lines recognized on the device, in top-to-bottom reading order.
     ScreenText {
@@ -1907,6 +1916,7 @@ pub enum PickerSuggestionKind {
     ZoteroHighlight,
     /// The references selected in Zotero's window.
     ZoteroSelection,
+    DocumentLibrary,
     Clipboard,
     Pdf,
     Browser,
@@ -1917,8 +1927,8 @@ pub enum PickerSuggestionKind {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerSuggestion {
     pub kind: PickerSuggestionKind,
-    /// The first reference the suggestion cites.
-    pub item: ItemRef,
+    /// Absent for a document library, which cites no reference.
+    pub item: Option<ItemRef>,
     pub title: String,
     pub page: Option<String>,
     pub excerpt: String,
