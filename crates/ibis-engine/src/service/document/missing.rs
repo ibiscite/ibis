@@ -71,7 +71,7 @@ pub(super) fn help(
                     return true;
                 }
                 let indexed = snapshot.objects().iter().filter_map(|item| match &item.object {
-                    LibraryObject::Record(record) if record.answers_to(near) => Some(ClueCandidate::of(record)),
+                    LibraryObject::Record(record) if record.answers_to(near) => Some(ClueCandidate::of(record, None)),
                     _ => None,
                 });
                 let repeated = state
@@ -86,7 +86,7 @@ pub(super) fn help(
             let (candidates, decided) = match library {
                 _ if !choices.is_empty() => (choices, false),
                 Some(open) => match unique(open, &key) {
-                    Some(record) => (vec![ClueCandidate::of(record)], true),
+                    Some(record) => (vec![ClueCandidate::of(record, None)], true),
                     None => {
                         let found = candidates(open, &key, cancel)?;
                         if !found.0.is_empty() {

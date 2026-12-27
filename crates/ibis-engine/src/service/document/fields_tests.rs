@@ -511,6 +511,26 @@ fn a_note_style_numbers_notes_and_shortens_a_repeated_reference() {
 }
 
 #[test]
+fn shown_words_without_an_original_are_kept_on_refresh() {
+    let (engine, _folder) = open(None);
+    let mut request = word_fixture("apa");
+    let field = &mut request.fields[0];
+    field.code = field.code.replace(r#""plainCitation":"#, r#""ignored":"#);
+    field.text = "The hand-written citation".into();
+    assert!(field.corrected());
+    let refreshed = answer(&engine, &request);
+    assert_eq!(refreshed.kept[0].reason, KeptReason::Edited);
+    assert!(refreshed.edits.iter().all(|edit| edit.id != "c1" || edit.code_only));
+    request.fields[0].set = Some(FieldSet::Restore);
+    assert!(
+        answer(&engine, &request)
+            .edits
+            .iter()
+            .any(|edit| edit.id == "c1" && !edit.code_only)
+    );
+}
+
+#[test]
 fn a_citation_edited_by_hand_or_marked_dont_update_is_kept() {
     let (engine, _folder) = open(None);
     let mut request = word_fixture("apa");
