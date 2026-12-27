@@ -330,6 +330,16 @@ pub fn writer_errors() -> std::collections::BTreeMap<String, String> {
         .collect()
 }
 
+/// The saved title can outlive the file. Its content id means nothing to a reader.
+pub fn missing_style(title: &str) -> String {
+    let message = crate::catalogue::say(None, "word-pane-refusal-unknown-style", &[]);
+    if crate::outputs::is_custom_style(title) {
+        message
+    } else {
+        format!("{title}\n{message}")
+    }
+}
+
 /// The add-on this Ibis carries, as a LibreOffice extension file, in the
 /// person's Ibis language: its menu and messages come from the catalogue.
 fn extension() -> Vec<u8> {
@@ -371,6 +381,7 @@ fn extension() -> Vec<u8> {
         ("step-refresh-library", "word-pane-refresh-library"),
         ("library-kept", "app-library-not-refreshed"),
         ("refusal-no-citations", "home-document-no-citations"),
+        ("refusal-unreadable-field", "libreoffice-addon-refusal-unreadable-field"),
         ("apply", "picker-apply"),
         ("cancel", "word-pane-cancel"),
         ("not-saved", "refusal-not-written"),
@@ -380,9 +391,7 @@ fn extension() -> Vec<u8> {
     words.insert("title".into(), title.clone().into());
     for reason in [
         "no-style",
-        "unknown-style",
         "unreadable-prefs",
-        "unreadable-field",
         "zotero-confirmation",
         "second-bibliography",
         "same-id",
@@ -446,7 +455,7 @@ fn extension() -> Vec<u8> {
 fn version() -> String {
     let version = ibis_core::VERSION;
     let release = version.find(['-', '+']).map_or(version, |end| &version[..end]);
-    format!("{release}.12")
+    format!("{release}.14")
 }
 
 /// LibreOffice's `soffice` here, if it is installed where its installers put it.

@@ -30,6 +30,8 @@ from contextlib import suppress
 from pathlib import Path
 from time import monotonic
 
+import build_turn
+
 ROOT = Path(__file__).resolve().parent.parent
 LOGS = ROOT / ".local/verify"
 LIMIT = 30 * 60  # No check takes this long, so one that does hangs and nobody may be watching.
@@ -41,6 +43,8 @@ LISTS = "(package(=ibis-engine) & test(/^(design_scale|parity|catalogue)::|decla
 # Slow tests, and the only places a change can break them. Everything else in a
 # changed crate always runs.
 DOCUMENTS = "crates/ibis-engine/src/service/document/"
+LIBREOFFICE = ("plugins/libreoffice/", "crates/ibis-cli/tests/plugins.rs", "crates/ibis-cli/src/libreoffice.rs",
+               "crates/ibis-engine/src/libreoffice.rs", DOCUMENTS)
 DAEMON = ("crates/ibis-cli/src/daemon", "crates/ibis-cli/src/rpc.rs", "crates/ibis-cli/src/server.rs")
 AREAS = {
     "plugins::word": ("test(=plugins::word)", (
@@ -48,8 +52,19 @@ AREAS = {
     "Word through the daemon": ("(binary_id(=ibis::daemon) & test(/word/))", (
         *DAEMON, "crates/ibis-cli/src/word", "crates/ibis-cli/tests/daemon.rs", "crates/ibis-engine/src/picker/",
         "crates/ibis-engine/src/grants", DOCUMENTS)),
-    "plugins::libreoffice": ("test(/^plugins::libreoffice/)", (
-        "plugins/libreoffice/", "crates/ibis-cli/src/libreoffice.rs", "crates/ibis-engine/src/libreoffice.rs", DOCUMENTS)),
+    "plugins::libreoffice": ("test(/^plugins::libreoffice/)", LIBREOFFICE),
+    # Both groups install the add-on and run `libreoffice edit`, which shares Word's document edits.
+    "live Writer": ("test(/^plugins::writer_leaves_what_a_person_wrote_alone/)", (
+        *LIBREOFFICE, "crates/ibis-cli/tests/all.rs", "crates/ibis-engine/src/test_support.rs",
+        "crates/ibis-cli/src/lib.rs", "crates/ibis-cli/src/main.rs", "crates/ibis-cli/src/word.rs",
+        "crates/ibis-cli/src/word/document.rs", "crates/ibis-engine/src/service/document.rs",
+        "crates/ibis-engine/src/integrations/destinations/libreoffice.rs", "crates/ibis-engine/src/protocol.rs",
+        # Document edits share citation fields, identifiers and file handling across these crates.
+        "crates/ibis-core/", "crates/ibis-os/", "crates/ibis-cli/Cargo.toml", "crates/ibis-engine/Cargo.toml",
+        "crates/ibis-engine/src/picker/correction.rs",
+        "crates/ibis-engine/src/library/identity.rs", "crates/ibis-engine/src/settings/custom_styles.rs",
+        "crates/ibis-csl/", "crates/ibis-engine/src/format", "crates/ibis-engine/src/service/formatting.rs",
+        "crates/ibis-engine/src/outputs.rs", "crates/ibis-engine/src/catalogue.rs", "locales/")),
     "plugins::google_docs": ("test(=plugins::google_docs)", (
         "plugins/google-docs/", "plugins/word/client.mjs", "plugins/word/served.mjs", "plugins/word/session.mjs",
         "plugins/word/deadlines.generated.mjs", "plugins/word/picker-inputs.generated.mjs",
@@ -71,6 +86,8 @@ AREAS = {
     "library size limits": ("test(/^file_sources::record_caps/)", ("crates/ibis-sources/src/", "crates/ibis-sources/tests/")),
 }
 DEPENDENCIES = ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/")
+NEXTEST = ["cargo", "nextest", "run", "--cargo-quiet", "--locked", "--workspace"]
+GENERATE = ["node", "scripts/gen.mjs"]
 GENERATOR_INPUTS = ("scripts/gen", "locales/", "crates/ibis-core/", "crates/ibis-engine/src/", "crates/ibis-cli/src/",
                     "docs/cli.md", "plugins/obsidian/main.js", "native/", "fixtures/engine-contract", "fixtures/cli-", "fixtures/mcp-")
 
@@ -128,13 +145,21 @@ def tests(paths, quick):
     if everything or any(path.startswith("fixtures/") for path in paths):
         chosen.append("all()" if not quick else LISTS)
     elif not quick:
-        changed = {package(path) for path in rust if (ROOT / "/".join(path.split("/")[:2]) / "Cargo.toml").exists()}
+        # These three libraries bundle their top-level tests into integration
+        # programs that check their own membership. Helpers under tests/support
+        # can be included by other crates, so keep their reverse dependencies.
+        integration = {path for path in rust if re.fullmatch(r"crates/ibis-(core|engine|sources)/tests/[^/]+\.rs", path)}
+        changed = {package(path) for path in rust if path not in integration
+                   and (ROOT / "/".join(path.split("/")[:2]) / "Cargo.toml").exists()}
         if any(path.startswith("locales/") for path in paths):
             changed.add("ibis-engine")
+        chosen += [f"(package(={name}) & kind(test))" for name in {package(path) for path in integration} - changed]
         chosen += [f"rdeps(={name})" for name in changed]
     chosen = sorted(set(filter(None, chosen)))
     if not chosen:
         return None
+    if chosen == [LISTS]:
+        return LISTS  # None of the slow tests are in these lists.
     return f"({' + '.join(chosen)})" + (f" - ({' + '.join(slow)})" if slow else "")
 
 
@@ -146,6 +171,29 @@ def app_needs(app, paths):
     return any(path.startswith((*APPS[app], *DEPENDENCIES, "locales/", "scripts/dev.sh", ".github/workflows/ci.yml"))
                or path.startswith("crates/") and "/src/" in path and not re.search(r"(^|[/_])tests?(\.rs|/)", path)
                for path in paths)
+
+
+def script_checks(paths):
+    """Run the known Python consumers, or the whole suite for any other script."""
+    # serial.test imports verify, which imports build_turn.
+    consumers = {
+        "verify.py": ("serial", "verify"),
+        "build_turn.py": ("serial", "verify"),
+        "serial.sh": ("serial",),
+        "why.py": ("why",),
+        "native_check.py": ("native_check",),
+        "kept_clipboard.py": ("kept_clipboard",),
+    }
+    selected = set()
+    for path in paths:
+        name = path.removeprefix("scripts/")
+        if name in consumers:
+            selected.update(consumers[name])
+        elif "/" not in name and name.endswith(".test.py") and (ROOT / path).is_file():
+            selected.add(name.removesuffix(".test.py"))
+        else:
+            return [("script tests", ["bash", "scripts/dev.sh", "check", "scripts", "--no-gen"])]
+    return [(f"{name} tests", [sys.executable, "-B", f"scripts/{name}.test.py"]) for name in sorted(selected)]
 
 
 def plan(paths, system, quick=False):
@@ -160,17 +208,18 @@ def plan(paths, system, quick=False):
             fixes.append((f"{manifest.removesuffix('.toml')}.lock",
                           ["cargo", "metadata", "--quiet", "--format-version", "1", "--manifest-path", manifest]))
     if under(*GENERATOR_INPUTS):
-        fixes.append(("generated files", ["node", "scripts/gen.mjs"]))
+        fixes.append(("generated files", GENERATE))
     # Always the whole workspace: naming one crate gives Cargo another set of
     # features, and it compiles every outside package again.
     if under("crates/", *DEPENDENCIES):
         steps.append(("lint", ["cargo", "clippy", "--quiet", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"]))
     if chosen := tests(paths, quick):
-        steps.append(("tests", ["cargo", "nextest", "run", "--cargo-quiet", "--locked", "--workspace", "--max-fail", "5",
+        # Catalogue and declared_actions live in the library, parity and design_scale in engine.
+        targets = ["--lib", "--test", "engine"] if chosen == LISTS else []
+        steps.append(("tests", [*NEXTEST, *targets, "--max-fail", "5",
                                 "--status-level", "fail", "--final-status-level", "none", "--show-progress", "none",
                                 "--no-tests", "pass", "-E", chosen]))
-    if under("scripts/"):
-        steps.append(("script tests", ["bash", "scripts/dev.sh", "check", "scripts", "--no-gen"]))
+    steps.extend(script_checks(under("scripts/")))
     if under("website/"):
         steps.append(("website", ["node", "website/build.mjs"]))
     if quick:
@@ -257,6 +306,12 @@ def finish(command, limit=None, **options):
             return None
 
 
+def check(command, **options):
+    if command == GENERATE or command[:2] in (["cargo", "clippy"], ["cargo", "nextest"]):
+        return build_turn.run(command, finish, **options)
+    return finish(command, **options)
+
+
 def run(name, command):
     """One line when it works. True, False, or None when the desktop was in use."""
     LOGS.mkdir(parents=True, exist_ok=True)
@@ -267,7 +322,7 @@ def run(name, command):
     if command[0] == "bash":
         command = [shutil.which("bash") or "bash", *command[1:]]
     with log.open("wb") as file:
-        code = finish(command, cwd=ROOT, stdout=file, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        code = check(command, cwd=ROOT, stdout=file, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
     took = f"{monotonic() - start:.0f}s"
     if code == 2 and name.endswith(" app"):
         print(f"--    {name}: not run, the desktop is in use")

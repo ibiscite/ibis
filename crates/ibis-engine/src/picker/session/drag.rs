@@ -11,7 +11,10 @@ impl PickerSession {
             || self.practice
             || self.asked_from_outside()
             || self.palette_input().is_some()
-            || request.item.is_none() && self.pending().iter().any(|entry| self.online.gets_key(&entry.row.id))
+            || request.item.is_none()
+                && (self.pending().iter()).any(|entry| {
+                    self.online.gets_key(&entry.row.id) || !entry.added && self.online.awaits_choice(&entry.row.id)
+                })
         {
             return Err(ErrorCode::BadInput.into());
         }
@@ -34,15 +37,18 @@ impl PickerSession {
     }
 
     pub(super) fn copy_row(&self, engine: &Engine, row: &PickerRow) -> Result<PickerDragResult, EngineError> {
+        if self.online.awaits_choice(&row.id) {
+            return Err(ErrorCode::BadInput.into());
+        }
         let (entries, _) = self.pending_decided();
         let mut matches = entries.iter().filter(|entry| entry.row.id == row.id);
-        let defaults = PickerDetails::default();
-        let details = matches
-            .next()
-            .filter(|_| matches.next().is_none())
-            .map_or(&defaults, |entry| &entry.details);
+        let details = match (matches.next(), matches.next()) {
+            (None, _) => self.cited_details(&row.id),
+            (Some(entry), None) => entry.details.clone(),
+            (Some(_), Some(_)) => PickerDetails::default(),
+        };
         let format = self.format().ok_or(ErrorCode::BadInput)?;
-        let mut draft = citation_draft([(row, details)], &format, false);
+        let mut draft = citation_draft([(row, &details)], &format, false);
         draft.output_locale.clone_from(&self.choices.citation_locale);
         let request = crate::citations::draft_request(draft).map_err(|_| ErrorCode::BadInput)?;
         let prepared = engine.prepare_picker_citation(&request, self.outside().as_ref(), &Cancellation::default())?;

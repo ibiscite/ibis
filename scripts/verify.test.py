@@ -3,7 +3,9 @@
 import contextlib
 import io
 import os
+import re
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,6 +21,80 @@ def ran(filter, test):
 
 
 class Selection(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "The release checks run in Bash on Linux")
+    def test_release_jobs_together_run_the_local_checks_once(self):
+        workflow = (verify.ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as folder:
+            python = Path(folder) / "show-command"
+            python.write_text('#!/bin/sh\necho "$@"\n', encoding="utf-8")
+            python.chmod(0o755)
+            env = dict(os.environ, CI="1", IBIS_PDFIUM="unused", PYTHON=str(python))
+
+            def check(*args):
+                return subprocess.check_output(["bash", "scripts/dev.sh", "check", *args], cwd=verify.ROOT,
+                                               env=env, text=True).splitlines()
+
+            parts = ("zotero", "quick-copy", "lookups")
+            commands = [line for part in parts for line in check("release", part)]
+            self.assertEqual(check("release"), ["scripts/tried.py", *commands])
+            self.assertEqual(len(commands), 4)
+            self.assertIn("what_the_zotero_app_answers", commands[0])
+            self.assertIn("zotero_quick_copy -- --ignored", commands[1])
+            self.assertIn("cargo build", commands[2])
+            self.assertIn("scripts/lookups.py", commands[3])
+            self.assertEqual(check("real"), ["scripts/tried.py", commands[0], *commands[2:]])
+            self.assertIn(f"part: [{', '.join(parts)}]", workflow)
+            self.assertIn('scripts/dev.sh check release "${{ matrix.part }}"', workflow)
+            self.assertIn("needs: [prepare, notices, live]", workflow)
+
+    def test_stacked_pull_requests_run_app_checks_without_satisfying_main(self):
+        workflow = (verify.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        pull, push = workflow.split("  pull_request:\n", 1)[1].split("  push:\n", 1)
+        self.assertNotIn("branches", pull)
+        self.assertIn("synchronize", pull)
+        self.assertIn("branches: [main]", push.split("permissions:", 1)[0])
+        checks = workflow.split("  checks:\n", 1)[1].splitlines()[0]
+        self.assertIn("github.base_ref && github.base_ref != 'main' && 'Checks (stack)' || 'Checks'", checks)
+        self.assertIn("Checks (draft)", checks)
+
+    @unittest.skipIf(os.name == "nt", "Quick check uses a POSIX cargo stand-in")
+    def test_quick_check_runs_each_rust_test_once(self):
+        workflow = (verify.ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        before, after = workflow.split("path: target/shell-replies/*.json")
+        self.assertIn("run: python3 scripts/why.py scripts/dev.sh check replies", map(str.strip, before.splitlines()))
+        self.assertIn("run: python3 scripts/why.py scripts/dev.sh check after-replies --profile quick",
+                      map(str.strip, after.splitlines()))
+
+        self.assertIn("IBIS_TEST_PART: ${{ github.event.pull_request.draft && 'all' || matrix.part }}", after)
+        self.assertIn('["rust", "rust-cli", "rust-daemon", "windows", "linux"]', before)
+        with tempfile.TemporaryDirectory() as folder:
+            cargo = Path(folder) / "cargo"
+            cargo.write_text('#!/bin/sh\necho "$@"\n', encoding="utf-8")
+            cargo.chmod(0o755)
+            env = dict(os.environ, CI="1", IBIS_PDFIUM="unused", PATH=folder + os.pathsep + os.environ["PATH"])
+
+            def check(*args):
+                return subprocess.check_output(["bash", "scripts/dev.sh", "check", *args], cwd=verify.ROOT,
+                                               env=env, text=True).splitlines()
+
+            fmt = "fmt --all --check"
+            lint = "clippy --all-targets --locked -- -D warnings"
+            tests = "nextest run --locked --no-fail-fast"
+            replies = "test(=shell_replies_are_captured_for_the_shells)"
+            self.assertEqual(check("replies"), [fmt, f"nextest run --locked --fail-fast -E {replies}"])
+            self.assertEqual(check("after-replies", "--profile", "quick"),
+                             [lint, f"{tests} -E !{replies} --profile quick"])
+            for part, target, selection in (
+                ("rust", "", "not (binary_id(=ibis::all) or binary_id(=ibis::daemon))"),
+                ("rust-cli", "--test all ", "binary_id(=ibis::all)"),
+                ("rust-daemon", "--test daemon ", "binary_id(=ibis::daemon)"),
+            ):
+                env["IBIS_TEST_PART"] = part
+                self.assertEqual(check("after-replies", "--profile", "quick"),
+                                 ([lint] if part == "rust" else []) +
+                                 [f"{tests} {target}-E !{replies} and ({selection}) --profile quick"])
+            self.assertEqual(check(), [fmt, lint, tests])
+
     def test_slow_tests_run_only_for_their_area(self):
         writer = verify.tests(["crates/ibis-engine/src/write/bib.rs"], quick=False)
         self.assertIn("rdeps(=ibis-engine)", writer)
@@ -28,6 +104,33 @@ class Selection(unittest.TestCase):
         self.assertTrue(ran(pane, "plugins::google_docs"))
         self.assertFalse(ran(pane, "plugins::libreoffice"))
         self.assertNotIn(") - (", verify.tests(["Cargo.lock"], quick=False))
+
+    def test_live_writer_groups_follow_the_addon_and_its_harness(self):
+        names = ["plugins::writer_leaves_what_a_person_wrote_alone",
+                 "plugins::writer_leaves_what_a_person_wrote_alone_second_group"]
+
+        def groups(part):
+            patterns = re.findall(r"test\(/([^/]+)/\)", part)
+            return [name for name in names if any(re.search(pattern, name) for pattern in patterns)]
+
+        for path in ("plugins/libreoffice/writer_live.test.mjs", "plugins/libreoffice/writer_live_test.py",
+                     "plugins/libreoffice/extension/python/ibis.py", "crates/ibis-cli/tests/plugins.rs",
+                     "crates/ibis-cli/src/libreoffice.rs", "crates/ibis-cli/src/word/document.rs",
+                     "crates/ibis-engine/src/libreoffice.rs", "crates/ibis-engine/src/service/document/fields.rs",
+                     "crates/ibis-engine/src/protocol.rs", "crates/ibis-csl/src/lib.rs",
+                     "crates/ibis-core/src/citable.rs", "crates/ibis-core/src/citable/text.rs",
+                     "crates/ibis-os/src/paths.rs", "crates/ibis-cli/Cargo.toml"):
+            for quick in (False, True):
+                with self.subTest(path=path, quick=quick):
+                    chosen, _, left = verify.tests([path], quick).partition(") - (")
+                    self.assertEqual(groups(chosen), names)
+                    self.assertEqual(groups(left), [])
+        for path in ("crates/ibis-engine/src/write/bib.rs", "crates/ibis-cli/tests/records.rs"):
+            with self.subTest(path=path):
+                chosen, _, left = verify.tests([path], quick=False).partition(") - (")
+                self.assertIn("rdeps(", chosen)
+                self.assertEqual(groups(chosen), [])
+                self.assertEqual(groups(left), names)
 
     def test_quick_runs_the_tests_beside_the_change(self):
         quick = verify.tests(["crates/ibis-engine/src/write/bib.rs", "crates/ibis-cli/tests/records.rs"], quick=True)
@@ -39,6 +142,27 @@ class Selection(unittest.TestCase):
     def test_an_app_change_checks_the_lists_every_app_must_match(self):
         self.assertIn(verify.LISTS, verify.tests(["native/macos/Sources/IbisNative/App.swift"], quick=True))
         self.assertIsNone(verify.tests(["GUIDE.md"], quick=False))
+
+    def test_lists_alone_build_libraries_and_the_engine_integration_tests(self):
+        for path, quick in (("native/linux/src/main.rs", False), ("docs/guide.md", True),
+                            ("fixtures/changes.json", True), ("Cargo.lock", True)):
+            with self.subTest(path=path, quick=quick):
+                _, steps, _ = verify.plan([path], "linux", quick)
+                command = dict(steps)["tests"]
+                self.assertIn("--workspace", command)
+                self.assertIn("--lib", command)
+                self.assertEqual(command[command.index("--test") + 1], "engine")
+                self.assertEqual(command[-2:], ["-E", verify.LISTS])
+
+    def test_lists_with_other_tests_keep_all_workspace_targets(self):
+        for path, quick in (("plugins/word/session.mjs", True), ("crates/ibis-cli/tests/daemon.rs", True),
+                            ("fixtures/changes.json", False), ("locales/en-US.ftl", False)):
+            with self.subTest(path=path, quick=quick):
+                _, steps, _ = verify.plan([path], "linux", quick)
+                command = dict(steps)["tests"]
+                self.assertIn("--workspace", command)
+                self.assertNotIn("--lib", command)
+                self.assertNotIn("--test", command)
 
     def test_every_area_still_exists(self):
         """A renamed folder would leave its slow tests out for good."""
@@ -61,6 +185,32 @@ class Selection(unittest.TestCase):
             _, steps, _ = verify.plan(["scripts/dev.sh"], system)
             for command in (command[2] for step, command in steps if "app" in step):
                 self.assertRegex(script, rf"(?m)^  (?:[\w:|]+\|)?{name}:{command}[|)]")
+
+    def test_integration_tests_do_not_change_the_libraries_they_test(self):
+        parity = "crates/ibis-engine/tests/parity.rs"
+        for crate, filename in (("ibis-engine", "parity"), ("ibis-core", "engine_contract"),
+                                ("ibis-sources", "file_sources")):
+            chosen = verify.tests([f"crates/{crate}/tests/{filename}.rs"], quick=False)
+            self.assertIn(f"(package(={crate}) & kind(test))", chosen)
+            self.assertIn(verify.LISTS, chosen)
+            self.assertNotIn("rdeps(", chosen)
+
+        for other in ("crates/ibis-engine/src/lib.rs", "crates/ibis-engine/Cargo.toml",
+                      "crates/ibis-engine/tests/support/zotero.rs", "locales/en-US.ftl"):
+            self.assertIn("rdeps(=ibis-engine)", verify.tests([parity, other], quick=False))
+        self.assertIn("all()", verify.tests([parity, "Cargo.lock"], quick=False))
+        self.assertNotIn("kind(test)", verify.tests([parity], quick=True))
+
+    def test_script_checks_follow_their_imports_and_fall_back_to_the_full_suite(self):
+        def checks(*names):
+            _, steps, _ = verify.plan(["scripts/" + name for name in names], "macos")
+            return [command[-1] for _, command in steps]
+
+        self.assertEqual(checks("verify.py", "verify.test.py"), ["scripts/serial.test.py", "scripts/verify.test.py"])
+        self.assertEqual(checks("build_turn.py", "serial.sh"), ["scripts/serial.test.py", "scripts/verify.test.py"])
+        self.assertEqual(checks("why.py", "native_check.test.py"), ["scripts/native_check.test.py", "scripts/why.test.py"])
+        for other in ("package.sh", "new.py", "missing.test.py", "gen.mjs"):
+            self.assertEqual(checks("verify.py", other), ["--no-gen"])
 
     def test_broader_base_runs_its_checks(self):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()):
@@ -99,6 +249,24 @@ class Selection(unittest.TestCase):
             self.assertIn("sleep 987", said.getvalue())
             left = subprocess.run(["ps", "-o", "stat=", "-p", child.read_text().strip()], capture_output=True, text=True).stdout
         self.assertIn(left.strip()[:1], ("", "Z"))
+
+    def test_planning_and_pushing_do_not_fetch_test_tools(self):
+        with tempfile.TemporaryDirectory() as folder:
+            scripts = Path(folder) / "scripts"
+            scripts.mkdir()
+            (scripts / "dev.sh").write_bytes((verify.ROOT / "scripts/dev.sh").read_bytes())
+            (scripts / "verify.py").write_text("", encoding="utf-8")
+            (scripts / "pdfium.json").write_text('{"build": "123"}', encoding="utf-8")
+            (scripts / "pdfium.py").write_text("open('fetched', 'w').close()", encoding="utf-8")
+            env = dict(os.environ, CI="1", IBIS_PDFIUM="", CARGO_TARGET_DIR="target", PYTHON=sys.executable)
+
+            def run(*args):
+                subprocess.run(["bash", "scripts/dev.sh", "verify", *args], cwd=folder, env=env, check=True)
+                return (Path(folder) / "fetched").exists()
+
+            for option in ("--dry-run", "--needs-macos", "--push"):
+                self.assertFalse(run("HEAD", option), option)
+            self.assertTrue(run("--quick"))
 
     def test_long_values_are_shown_where_they_differ(self):
         same = "a" * 900

@@ -437,17 +437,11 @@ impl<'a> Connection<'a> {
                 if request.desktop {
                     let dirty = self.ai_dirty.clone();
                     let wake = self.services.wake_changes.clone();
-                    self.ai_files = Some(
-                        watches::Files::new(
-                            move || {
-                                if !dirty.swap(true, Ordering::AcqRel) {
-                                    wake();
-                                }
-                            },
-                            true,
-                        )
-                        .map_err(|_| ErrorCode::SourceUnavailable)?,
-                    );
+                    self.ai_files = Some(watches::Files::additions(move || {
+                        if !dirty.swap(true, Ordering::AcqRel) {
+                            wake();
+                        }
+                    }));
                     self.editor_listener = Some(self.editors.attach(&changes));
                     owner.updates.listen(&owner, &changes);
                     owner.additions.listen(&changes, self.language);
@@ -476,8 +470,8 @@ impl<'a> Connection<'a> {
                 if self.pending.as_ref().is_some_and(|(until, _)| Instant::now() >= *until) {
                     return Err(ErrorCode::TimedOut.into());
                 }
-                // A decline or direct send already settled at the grant.
-                if !matches!(expected, delivery::Expected::Failed | delivery::Expected::Sent(..)) {
+                // A refusal or direct send already settled at the grant.
+                if !matches!(expected, delivery::Expected::Refused(_) | delivery::Expected::Sent(..)) {
                     let outcome = crate::delivered::Deliveries::beside(&self.settings)
                         .finish(id, request.effect)
                         .map_err(|_| ErrorCode::SourceUnavailable)?;
@@ -889,7 +883,7 @@ impl<'a> Connection<'a> {
                     &Cancellation::default(),
                 )?;
                 Ok(ibis_core::contract::settings::WelcomeLookupResult {
-                    citation: answer.data.citation,
+                    citation: answer.data.found.ok_or_else(crate::online::not_found)?.citation,
                 })
             }),
             ShellMethod::Diagnostics => {
@@ -985,7 +979,7 @@ impl<'a> Connection<'a> {
         let mut paths: Vec<_> = chosen(&owner.view()).into_iter().collect();
         if self.library_files.is_none() {
             let signal = changes.clone();
-            self.library_files = watches::Files::new(move || signal.advance(), false).ok();
+            self.library_files = watches::Files::libraries(move || signal.advance());
             if let Some(files) = &mut self.library_files {
                 files.bind(paths.clone(), false);
             }

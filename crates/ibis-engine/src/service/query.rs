@@ -1,9 +1,9 @@
 use super::{EngineError, State, library_name};
 use crate::{Cancellation, Engine};
 use ibis_core::{
-    contract::{Collection, ErrorCode, ItemRef, LibraryId, LibraryObject, Snapshot},
+    contract::{Collection, ErrorCode, ItemRef, LibraryId, LibraryObject},
     search::{
-        MatchField, PastedList, RecordHit, SearchOptions, SearchScope, SnapshotIndex, normalize,
+        MatchField, PastedList, RecordHit, SearchOptions, SearchScope, normalize,
         query::{FieldKind, Filter, Holding, ParsedQuery},
     },
 };
@@ -42,9 +42,7 @@ impl Engine {
             for item in state.index.snapshot().objects() {
                 match (&item.object, prefix) {
                     (LibraryObject::Collection(collection), "in:") => {
-                        let qualified =
-                            format!("{}/{}", collection.id.library.as_str(), collection_key(&collection.id));
-                        add(&collection.name, &qualified);
+                        add(collection.name.trim(), &qualified_id(&collection.id));
                     }
                     (LibraryObject::Tag(tag), "#") => add(&tag.name, &tag.name),
                     (LibraryObject::Record(record), "#") => {
@@ -66,17 +64,33 @@ impl Engine {
                 let place = |(_, value): &(String, String)| self.scope_place(&state, prefix, value, whole);
                 alike.iter().map(place).collect()
             };
+            // Even a name with just one row can be another collection's key.
+            let readable = match alike {
+                [(name, id)] if prefix == "in:" => unambiguous_name(&state, name, id),
+                _ => None,
+            };
             let mut near = match alike {
-                [_] => vec![None],
+                [_] if prefix != "in:" || readable.is_some() => vec![None],
                 _ => places(false),
             };
             if near.iter().collect::<HashSet<_>>().len() < alike.len() {
                 near = places(true);
             }
+            // Two libraries may themselves have the same display name.
+            if prefix == "in:" && near.iter().collect::<HashSet<_>>().len() < alike.len() {
+                for (place, (_, id)) in near.iter_mut().zip(alike) {
+                    *place = Some(
+                        place
+                            .as_ref()
+                            .map_or_else(|| id.clone(), |path| format!("{path} / {id}")),
+                    );
+                }
+            }
             alike.iter().zip(near).map(|((name, value), place)| {
-                // The name reads better than an id, where it can mean only this one.
+                // A collection may be renamed or gain a namesake before
+                // this search is restored. Keep its id behind the chip.
                 let clear = match prefix {
-                    "in:" => collections(state.index.snapshot(), name, None).len() == 1,
+                    "in:" => false,
                     "lib:" => self.libraries_named(&state, name).len() == 1,
                     _ => true,
                 };
@@ -113,7 +127,7 @@ impl Engine {
             LibraryObject::Collection(parent) => Some(parent),
             _ => None,
         };
-        let collection = *collections(snapshot, value, None).first()?;
+        let collection = *collections(state, value, None).first()?;
         let mut way: Vec<_> = std::iter::successors(around(collection), |parent| around(parent))
             .take(if whole { 32 } else { 1 })
             .map(|parent| parent.name.clone())
@@ -159,11 +173,23 @@ impl Engine {
         let Ok(state) = self.state() else {
             return FilterName::AsTyped;
         };
-        FilterName::of(
-            collections(state.index.snapshot(), value, None)
-                .into_iter()
-                .map(|collection| collection.name.as_str()),
-        )
+        let found = collections(&state, value, None);
+        let [collection] = found.as_slice() else {
+            return if found.is_empty() {
+                FilterName::Unknown
+            } else {
+                FilterName::AsTyped
+            };
+        };
+        let name = collection.name.trim();
+        let id = qualified_id(&collection.id);
+        if id.eq_ignore_ascii_case(value)
+            && unambiguous_name(&state, name, &id).is_none()
+            && let Some(place) = self.scope_place(&state, "in:", &id, true)
+        {
+            return FilterName::Named(format!("{name} ({place})"));
+        }
+        FilterName::Named(name.to_owned())
     }
 
     pub(crate) fn library_filter_name(&self, value: &str) -> FilterName {
@@ -193,13 +219,29 @@ impl Engine {
     }
 }
 
-pub(super) fn collections<'a>(
-    snapshot: &'a Snapshot,
-    value: &str,
-    libraries: Option<&[LibraryId]>,
-) -> Vec<&'a Collection> {
+fn qualified_id(id: &ItemRef) -> String {
+    format!("{}/{}", id.library.as_str(), collection_key(id))
+}
+
+/// A quoted filter strips quotes and outer spaces. Only offer a name that
+/// survives that reading and resolves to the very row the person picked.
+fn unambiguous_name<'a>(state: &State, name: &'a str, qualified: &str) -> Option<&'a str> {
+    let name = name.trim();
+    if name.is_empty() || name.contains(['"', '“', '”']) || name.contains(char::is_control) {
+        return None;
+    }
+    match collections(state, name, None).as_slice() {
+        [found] if qualified_id(&found.id) == qualified => Some(name),
+        _ => None,
+    }
+}
+
+pub(super) fn collections<'a>(state: &'a State, value: &str, libraries: Option<&[LibraryId]>) -> Vec<&'a Collection> {
     let value = value.trim();
-    let qualified = value.split_once('/');
+    let snapshot = state.index.snapshot();
+    let qualified = value
+        .split_once('/')
+        .filter(|(library, _)| LibraryId::new(library).is_ok_and(|id| state.libraries.contains_key(&id)));
     let name = normalize(value);
     let (mut names, mut keys) = (Vec::new(), Vec::new());
     for item in snapshot.objects() {
@@ -209,10 +251,12 @@ pub(super) fn collections<'a>(
                 continue;
             }
             let key = collection_key(id);
-            if key.eq_ignore_ascii_case(value)
-                || qualified
-                    .is_some_and(|(library, wanted)| id.library.as_str() == library && key.eq_ignore_ascii_case(wanted))
-            {
+            if let Some((library, wanted)) = qualified {
+                // A missing key in a known library must never turn into a name.
+                if id.library.as_str() == library && key.eq_ignore_ascii_case(wanted) {
+                    keys.push(collection);
+                }
+            } else if key.eq_ignore_ascii_case(value) {
                 keys.push(collection);
             } else if normalize(&collection.name) == name {
                 names.push(collection);
@@ -248,8 +292,7 @@ pub(super) struct Reading<'a, 'q> {
 /// the engine has published, and the Library window searches its own rows.
 pub(super) fn read<'a, 'q>(
     engine: &Engine,
-    state: &State,
-    index: &'a SnapshotIndex,
+    state: &'a State,
     text: &'q str,
     scope: SearchScope<'_>,
     cancel: &Cancellation,
@@ -257,13 +300,21 @@ pub(super) fn read<'a, 'q>(
     let stop = || cancel.is_cancelled();
     let cancelled = || EngineError::from(ErrorCode::Cancelled);
     let parsed = ParsedQuery::parse(text, &stop).ok_or_else(cancelled)?;
-    let jumped = index.exact_reference_hits(text, scope, &stop).ok_or_else(cancelled)?;
-    let pasted = if jumped.is_empty() {
-        index.pasted_list_within(text, scope, &stop).ok_or_else(cancelled)?
-    } else {
-        None
-    };
-    let allowed = filter_items(engine, state, index.snapshot(), &parsed, scope, cancel)?;
+    let allowed = filter_items(engine, state, &parsed, scope, cancel)?;
+    let mut jumped = Vec::new();
+    let mut pasted = None;
+    if !parsed.has_filters() {
+        jumped = state
+            .index
+            .exact_reference_hits(text, scope, &stop)
+            .ok_or_else(cancelled)?;
+        if jumped.is_empty() {
+            pasted = state
+                .index
+                .pasted_list_within(text, scope, &stop)
+                .ok_or_else(cancelled)?;
+        }
+    }
     Ok(Reading {
         parsed,
         jumped,
@@ -285,7 +336,7 @@ impl Engine {
             libraries: None,
             items: Some(rows),
         };
-        let found = read(self, &state, index, text, scope, &Cancellation::default())?;
+        let found = read(self, &state, text, scope, &Cancellation::default())?;
         let scope = SearchScope {
             items: found.allowed.as_ref().or(scope.items),
             ..scope
@@ -319,8 +370,7 @@ impl Engine {
 
 fn filter_items<'a>(
     engine: &Engine,
-    state: &State,
-    snapshot: &'a Snapshot,
+    state: &'a State,
     query: &ParsedQuery<'_>,
     scope: SearchScope<'_>,
     cancel: &Cancellation,
@@ -328,12 +378,13 @@ fn filter_items<'a>(
     if query.filters.is_empty() {
         return Ok(None);
     }
+    let snapshot = state.index.snapshot();
     let matches = |filter: &Filter| -> Result<HashSet<&'a ItemRef>, EngineError> {
         let mut items = HashSet::new();
         match filter {
             Filter::Collection(value) => {
                 items.extend(
-                    collections(snapshot, value, scope.libraries)
+                    collections(state, value, scope.libraries)
                         .into_iter()
                         .flat_map(|c| &c.items),
                 );
@@ -442,12 +493,14 @@ fn filter_items<'a>(
 }
 
 pub(super) fn hints(
-    snapshot: &Snapshot,
+    state: &State,
     query: &ParsedQuery<'_>,
     scope: SearchScope<'_>,
     cancel: &Cancellation,
 ) -> Result<Vec<(String, usize)>, EngineError> {
+    let snapshot = state.index.snapshot();
     let Some(field) = query.hint else { return Ok(Vec::new()) };
+    let mut places = Vec::new();
     let mut counts: BTreeMap<String, HashSet<ItemRef>> = BTreeMap::new();
     let mut add = |name: String, id: &ItemRef| {
         if name.trim().is_empty() {
@@ -484,12 +537,27 @@ pub(super) fn hints(
                 }
             }
             (LibraryObject::Collection(collection), FieldKind::Collection) => {
-                for id in collection.items.iter().filter(|id| in_scope(id)) {
-                    add(collection.name.clone(), id);
+                let items: HashSet<_> = collection.items.iter().filter(|id| in_scope(id)).collect();
+                if !items.is_empty() && !collection.name.trim().is_empty() {
+                    places.push((collection, items.len()));
                 }
             }
             _ => {}
         }
+    }
+    // Count each collection separately. Resolve only the five hints we show.
+    if !places.is_empty() {
+        places.sort_by_key(|(place, count)| (std::cmp::Reverse(*count), normalize(&place.name)));
+        return Ok(places
+            .into_iter()
+            .take(5)
+            .map(|(place, count)| {
+                let id = qualified_id(&place.id);
+                let name = unambiguous_name(state, &place.name, &id)
+                    .map_or_else(|| format!("{} ({id})", place.name.trim()), str::to_owned);
+                (name, count)
+            })
+            .collect());
     }
     let mut counts: Vec<_> = counts.into_iter().map(|(name, items)| (name, items.len())).collect();
     counts.sort_by_key(|(name, count)| (std::cmp::Reverse(*count), normalize(name)));

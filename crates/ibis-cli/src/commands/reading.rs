@@ -246,7 +246,9 @@ fn found_lines(found: &ibis_engine::FindInResult) -> Result<(String, Vec<String>
         return Err(Failure::new(ErrorCode::NotFound, cli("cli-find-in-keyless", &[])));
     };
     let mut notes = Vec::new();
-    if found.passages.is_empty() {
+    if let Some(notice) = &found.notice {
+        notes.push(notice.clone());
+    } else if found.passages.is_empty() {
         notes.push(cli("cli-find-in-none", &[]));
     }
     if found.passages.iter().any(|passage| passage.cite_page.is_none()) {
@@ -257,8 +259,12 @@ fn found_lines(found: &ibis_engine::FindInResult) -> Result<(String, Vec<String>
     }
     let mut lines = Vec::new();
     for passage in &found.passages {
-        let place = passage.cite_page.as_ref().map(|page| format!("p. {page}"));
-        let line = keys::line(key, place.as_deref(), None);
+        let place = passage
+            .cite_page
+            .as_deref()
+            .map(|page| keys::place(LocatorTerm::Page, page, None))
+            .transpose()?;
+        let line = keys::line(key, place.as_deref(), None)?;
         if !lines.contains(&line) {
             lines.push(line);
         }

@@ -7,7 +7,7 @@
 use super::super::clues::{ClueCandidate, match_reference};
 use super::super::{Cancellation, State};
 use super::{Finding, Problem};
-use ibis_core::contract::{EngineError, LibraryObject};
+use ibis_core::contract::{Cite, EngineError, LibraryObject};
 use ibis_core::search::year_letter;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -64,9 +64,29 @@ pub(super) fn help(
                 continue;
             }
             cancel.check()?;
+            let mut near_keys = near_keys(&keys, &key);
+            let mut choices = Vec::new();
+            near_keys.retain(|near| {
+                if unique(state, near).is_some() {
+                    return true;
+                }
+                let indexed = snapshot.objects().iter().filter_map(|item| match &item.object {
+                    LibraryObject::Record(record) if record.answers_to(near) => Some(ClueCandidate::of(record)),
+                    _ => None,
+                });
+                let repeated = state
+                    .libraries
+                    .values()
+                    .flat_map(|info| &info.repeats)
+                    .filter(|work| work.key.as_ref() == Some(near))
+                    .cloned();
+                choices.extend(indexed.chain(repeated).take(MAX_CANDIDATES));
+                false
+            });
             let (candidates, decided) = match library {
-                Some(open) => match exact_candidate(open, &key) {
-                    Some(candidate) => (vec![candidate], true),
+                _ if !choices.is_empty() => (choices, false),
+                Some(open) => match unique(open, &key) {
+                    Some(record) => (vec![ClueCandidate::of(record)], true),
                     None => {
                         let found = candidates(open, &key, cancel)?;
                         if !found.0.is_empty() {
@@ -79,7 +99,7 @@ pub(super) fn help(
                 None => candidates(state, &key, cancel)?,
             };
             let help = MissingHelp {
-                near_keys: near_keys(&keys, &key),
+                near_keys,
                 candidates,
                 decided,
             };
@@ -91,26 +111,16 @@ pub(super) fn help(
     Ok(())
 }
 
-fn exact_candidate(state: &State, key: &str) -> Option<ClueCandidate> {
-    let selected = super::super::select(
-        state.index.snapshot(),
-        &state.libraries,
-        &crate::request::ItemSelector::Key(key.to_owned()),
-    )
-    .ok()?;
+fn unique<'a>(state: &'a State, key: &str) -> Option<&'a ibis_core::contract::Record> {
+    let cite = Cite {
+        key: key.to_owned(),
+        ..Cite::default()
+    };
+    let selected = super::select_cited(state, &cite, false).ok()?;
     let LibraryObject::Record(record) = &selected.object else {
         return None;
     };
-    let summary = ibis_core::summary::RecordSummary::citable(&ibis_core::citable::CitableFields::for_shared_file(
-        record.csl.to_map(),
-    ));
-    Some(ClueCandidate {
-        item: record.id.clone(),
-        key: record.citation_key().ok().flatten().map(str::to_owned),
-        title: summary.title,
-        authors: summary.authors.into_iter().map(|author| author.name).collect(),
-        year: summary.year,
-    })
+    Some(record)
 }
 
 /// A suggested work in a line: "Okafor (2019), Tidal Gardens".

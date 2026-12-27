@@ -356,6 +356,9 @@ fn check(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
         ))];
     }
     let findings = array(data, "findings");
+    let complete = data.get("complete").and_then(Value::as_bool) != Some(false);
+    let skipped = strings(data.get("unread_bibliography"));
+    let unread = strings(data.get("unread_files"));
     let count = |name: &str| data.get(name).and_then(Value::as_u64).unwrap_or_default();
     let counted = |count: u64, one: &str, many: &str| format!("{count} {}", if count == 1 { one } else { many });
     let mut lines = vec![format!(
@@ -363,7 +366,7 @@ fn check(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
         counted(count("citations"), "citation", "citations"),
         counted(count("keys"), "key", "keys"),
         match findings.len() as u64 + count("more") {
-            0 => "nothing to fix".to_owned(),
+            0 if complete && skipped.is_empty() && unread.is_empty() => "nothing to fix".to_owned(),
             problems => counted(problems, "problem", "problems"),
         }
     )];
@@ -389,7 +392,7 @@ fn check(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
     if count("more") > 0 {
         lines.push(guidance.keep(format!("{} more; fix these and check again.", count("more"))));
     }
-    if data.get("complete").and_then(Value::as_bool) == Some(false) {
+    if !complete {
         lines.push(guidance.keep("Part of the text was not read, so the check does not settle.".to_owned()));
     }
     if data.get("cites_everything").and_then(Value::as_bool) == Some(true) {
@@ -398,25 +401,26 @@ fn check(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
         );
     }
     let files = strings(data.get("bibliography"));
-    let mut coverage = if files.is_empty() {
-        catalogue::say(None, "home-check-open-library", &[])
-    } else {
-        catalogue::say(None, "home-check-bibliography", &[("files", &files.join(", "))])
-    };
-    let skipped = strings(data.get("unread_bibliography"));
+    let mut coverage = Vec::new();
+    if !files.is_empty() {
+        coverage.push(catalogue::say(
+            None,
+            "home-check-bibliography",
+            &[("files", &files.join(", "))],
+        ));
+    } else if skipped.is_empty() {
+        coverage.push(catalogue::say(None, "home-check-open-library", &[]));
+    }
     if !skipped.is_empty() {
-        coverage.push(' ');
-        coverage.push_str(&guidance.keep(catalogue::say(
+        coverage.push(guidance.keep(catalogue::say(
             None,
             "check-unread-bibliography",
             &[("files", &skipped.join(", "))],
         )));
     }
-    let unread = strings(data.get("unread_files"));
     if !unread.is_empty() {
-        coverage.push(' ');
-        coverage.push_str(
-            &catalogue::counted(
+        coverage.push(
+            catalogue::counted(
                 "check-unread-files",
                 &[("files", &unread.join(", "))],
                 &[("count", unread.len())],
@@ -424,7 +428,7 @@ fn check(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
             .unwrap_or_else(|| format!("Included files weren’t read: {}.", unread.join(", "))),
         );
     }
-    lines.push(coverage);
+    lines.push(coverage.join(" "));
     lines
 }
 
@@ -597,6 +601,11 @@ fn find_in(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
             "{count} passages shown; more hold the words, so use more distinctive words."
         )),
     }];
+    if !passages.is_empty()
+        && let Some(notice) = data.get("notice").and_then(Value::as_str)
+    {
+        lines.push(guidance.keep(line(notice)));
+    }
     if let Some(key) = data.get("citekey").and_then(Value::as_str) {
         lines.push(format!("Citation key: {}", line(key)));
     }
@@ -645,6 +654,33 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn manuscript_guard_counts_problems_without_claiming_an_incomplete_check_is_clean() {
+        let mut result = json!({"complete":true,"findings":[],"unread_bibliography":["books.ris"]});
+        let summary = text("check", &mut result);
+        assert!(summary.contains("0 problems."), "{summary}");
+        assert!(
+            summary.contains("Didn’t check") && summary.contains("books.ris"),
+            "{summary}"
+        );
+
+        let summary = text("check", &mut json!({"complete":false,"findings":[]}));
+        assert!(summary.contains("0 problems."), "{summary}");
+        assert!(summary.contains("Part of the text was not read"), "{summary}");
+
+        let summary = text(
+            "check",
+            &mut json!({"complete":true,"findings":[],"unread_files":["part.tex"]}),
+        );
+        assert!(
+            summary.contains("0 problems.") && summary.contains("part.tex"),
+            "{summary}"
+        );
+
+        let summary = text("check", &mut json!({"complete":true,"findings":[]}));
+        assert!(summary.contains("nothing to fix."), "{summary}");
+    }
+
+    #[test]
     fn highlights_read_one_per_line_with_the_citation_first_and_where_to_go_on() {
         let summary = text(
             "highlights",
@@ -682,9 +718,14 @@ mod tests {
     }
     #[test]
     fn pdf_scan_find_does_not_rule_out_a_match() {
-        let notice = "No matches. Couldn’t search 2 pages";
+        let notice = "No matches. Couldn’t search 2 PDF pages (2, 4)";
         let mut result = json!({"passages": [], "notice": notice});
         assert_eq!(text("find", &mut result), notice);
+        assert_eq!(result["guidance"], notice);
+        let notice = "Couldn’t search 2 PDF pages (2, 4)";
+        let mut result = json!({"passages": [{"pdf_page": 1, "text": "The tide"}], "notice": notice});
+        let summary = text("find", &mut result);
+        assert!(summary.contains(notice) && summary.contains("The tide"));
         assert_eq!(result["guidance"], notice);
     }
 

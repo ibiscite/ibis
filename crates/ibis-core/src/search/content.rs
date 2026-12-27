@@ -37,26 +37,26 @@ pub(super) struct Mark {
     pub page: Option<String>,
 }
 
+impl Mark {
+    /// A complete phrase in the marked words alone. Only push_apart puts
+    /// two spaces in the normalized text, even when there is only a comment.
+    pub(super) fn quotes(&self, phrase: &str) -> bool {
+        let text = self.text.split("  ").next().unwrap_or_default();
+        let bytes = text.as_bytes();
+        text.match_indices(phrase).any(|(at, _)| {
+            (at == 0 || bytes[at - 1] == b' ') && bytes.get(at + phrase.len()).is_none_or(|&next| next == b' ')
+        })
+    }
+}
+
 /// The pages of the highlights that match a search.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HighlightPages {
     /// Each page once, in reading order; unnumbered ones are left out.
     pub known: Vec<String>,
-    /// The page of every match, when no other is possible. None when the paper
-    /// was found by its own fields: its highlight's page is shown, not cited.
+    /// The page of every match, when no other is possible. A metadata hit
+    /// needs a unique full title repeated in the marked words to propose it.
     pub certain: Option<String>,
-}
-
-impl HighlightPages {
-    pub(super) fn of<'m>(marks: impl IntoIterator<Item = &'m Mark>) -> Self {
-        let mut pages = Self::default();
-        for page in marks.into_iter().filter_map(|mark| mark.page.as_ref()) {
-            if !pages.known.contains(page) {
-                pages.known.push(page.clone());
-            }
-        }
-        pages
-    }
 }
 
 #[derive(Clone, Default)]

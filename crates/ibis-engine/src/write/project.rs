@@ -209,7 +209,8 @@ pub(crate) fn append(
         return Ok(None);
     }
     let after = file.append(&entries.join("\n\n"));
-    let undo = bib::replace_while(store, target, text, &after, stands, cancel)?;
+    let check = || stands().then_some(()).ok_or_else(|| WriteProblem::Cancelled.into());
+    let undo = bib::replace_while(store, target, text, &after, check, cancel)?;
     Ok(Some(Appended { keys, undo }))
 }
 

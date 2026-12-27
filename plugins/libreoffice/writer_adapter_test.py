@@ -3,12 +3,17 @@
 from contextlib import contextmanager
 from copy import deepcopy
 import faulthandler
+import hashlib
+from io import BytesIO
 import json
 import os
 from pathlib import Path
 import runpy
+import subprocess
 import sys
 from types import SimpleNamespace
+from tempfile import TemporaryDirectory
+import time
 import unittest
 from unittest.mock import MagicMock, Mock, patch
 
@@ -34,9 +39,50 @@ class WriterAdapterTest(unittest.TestCase):
         self.document.isReadonly.return_value = False
         self.writer.read()
 
-    def test_refresh_and_bibliography_show_the_missing_style(self):
-        words = {"step-refresh": "Refresh", "step-bibliography": "Bibliography",
-                 "refusal-unknown-style": "Add the file in Settings › Citing."}
+    def test_apply_uses_the_marks_it_checked_and_only_trims_the_edit(self):
+        old, new = Mock(), Mock()
+        self.writer.fields = Mock(return_value=[({"id": "b1", "code": "old"}, old),
+                                                ({"id": "b2", "code": "new"}, new)])
+        self.writer.read()
+        self.writer.fields.reset_mock()
+        self.writer.trim = Mock(return_value=new)
+        self.writer.write = Mock()
+        self.writer.apply(None, [{"id": "b2", "expect": "new", "code": "changed"}])
+        self.writer.fields.assert_called_once_with()
+        self.writer.trim.assert_called_once_with({"id": "b2", "code": "new"}, new)
+
+    def test_cursor_follows_the_attached_mark_even_when_names_repeat(self):
+        old, new = Mock(), Mock()
+        self.writer.placeholder_name = "pending"
+        self.writer.fields = Mock(return_value=[({"id": "b1", "code": "pending"}, old)])
+        self.writer.read()
+        self.writer.fields.reset_mock()
+        self.writer.write = Mock(return_value=new)
+        self.writer.apply(None, [{"id": "b1", "expect": "pending", "code": "repeated"}])
+        self.writer.fields.assert_called_once_with()
+        self.view.gotoRange.assert_called_once_with(new.getAnchor().getEnd(), False)
+
+    def test_undo_can_repeat_one_mark_but_two_distinct_marks_cannot_share_a_name(self):
+        name = "ZOTERO_ITEM CSL_CITATION {} RND1"
+        marks = self.document.getReferenceMarks()
+        marks.getElementNames.return_value = [name, name]
+        marks.getCount.return_value = 2
+        first = marks.getByName.return_value
+        first.Name = name
+        self.writer.way.return_value = ([(self.story, 1)], False)
+        first.getAnchor().String = "Island"
+        self.writer.survey.held = set()
+        self.writer.survey.more, self.writer.survey.grown = set(), {}
+        marks.getByIndex.return_value = first
+        self.assertEqual(len(self.writer.read()["fields"]), 1)
+        second = MagicMock(Name=name)
+        second.getAnchor().String = "River"
+        marks.getByIndex.side_effect = [first, second]
+        with self.assertRaisesRegex(WriterError, "field-changed"):
+            self.writer.beside()
+
+    def test_refresh_and_bibliography_show_the_engine_message(self):
+        words = {"step-refresh": "Refresh", "step-bibliography": "Bibliography", "failed": "Failure"}
         build = SimpleNamespace(IBIS="ibis", WORDS=words, MAX_FRAME=64 << 20)
         with patch.dict(sys.modules, ibis_build=build):
             menu = runpy.run_path(str(python / "ibis.py"))
@@ -45,9 +91,22 @@ class WriterAdapterTest(unittest.TestCase):
                 say = Mock()
                 with patch.dict(menu["edit"].__globals__, writer_document=Mock(), ibis_command=Mock(),
                                 working=MagicMock(), Writer=MagicMock(), from_word=Mock(return_value=False),
-                                remember=Mock(), say=say, run=Mock(return_value=(None, "refusal-unknown-style:Lab Notes"))):
+                                remember=Mock(), say=say, run=Mock(return_value=(None, {"message": "Lab Notes"}))):
                     menu[action]()
-                say.assert_called_once_with("Lab Notes\nAdd the file in Settings › Citing.")
+                say.assert_called_once_with("Lab Notes")
+
+    def test_document_closed_during_insert_has_no_window_for_a_message(self):
+        from com.sun.star.lang import DisposedException
+        build = SimpleNamespace(IBIS="ibis", WORDS={"step-insert": "Insert"}, MAX_FRAME=64 << 20)
+        with patch.dict(sys.modules, ibis_build=build):
+            edit = runpy.run_path(str(python / "ibis.py"))["edit"]
+        say = Mock()
+        with patch.dict(edit.__globals__, writer_document=Mock(), ibis_command=Mock(),
+                        working=MagicMock(), Writer=MagicMock(), from_word=Mock(return_value=False),
+                        remember=Mock(side_effect=DisposedException()), say=say,
+                        run=Mock(return_value=(None, "unfinished"))):
+            self.assertFalse(edit("insert", "a" * 32))
+        say.assert_not_called()
 
     def test_changed_selection_with_same_end_is_refused(self):
         self.view.getStart.return_value = 3
@@ -81,6 +140,114 @@ CITATION = {"citationID": "invented", "properties": {}, "schema": "invented", "c
     "id": 1, "uris": ["urn:ibis:invented"], "itemData": {
         "id": 1, "type": "book", "title": "Lanterns", "publisher": "Invented",
         "author": [{"family": "Vale", "given": "Avery"}], "issued": {"date-parts": [["2024"]]}}}]}
+
+
+def island(n):
+    data = deepcopy(CITATION)
+    data["citationID"] = f"island{n}"
+    item = data["citationItems"][0]
+    item["uris"] = [f"urn:ibis:island{n}"]
+    item["itemData"]["title"] = f"Island {n}"
+    return "ZOTERO_ITEM CSL_CITATION " + json.dumps(data) + f" RNDisland{n}"
+
+
+def island_style(styles):
+    xml = ('<style xmlns="http://purl.org/net/xbiblio/csl" version="1.0" class="in-text">'
+           '<info><title>Island Notes</title><id>urn:example:islands</id></info>'
+           '<citation><layout><text variable="title"/></layout></citation></style>')
+    styles.mkdir(exist_ok=True)
+    file = styles / ("custom-" + hashlib.sha256(xml.encode()).hexdigest()[:32] + ".csl")
+    file.write_text(xml)
+    return file
+
+
+class HelperTest(unittest.TestCase):
+    def setUp(self):
+        folder = Path(self.enterContext(TemporaryDirectory()))
+        self.program = folder / "ibis"
+        self.program.touch()
+        build = SimpleNamespace(IBIS=str(self.program), WORDS={}, MAX_FRAME=64 << 20)
+        with patch.dict(sys.modules, ibis_build=build):
+            self.session = runpy.run_path(str(python / "pythonpath" / "ibis_session.py"))["run"].__globals__
+        self.helper = Mock()
+        self.helper.poll.return_value = None
+        self.helper.wait.return_value = 0
+        self.enterContext(patch("threading.Timer"))
+        self.start = self.enterContext(patch("subprocess.Popen", return_value=self.helper))
+        self.session["frames"] = lambda stream: iter([{"done": {}}])
+        self.writer = MagicMock()
+        self.insert()
+
+    def insert(self):
+        self.assertIsNone(self.session["run"](self.writer, "insert", "a" * 32)[1])
+
+    def test_replaced_executable_retires_the_old_process(self):
+        self.program.write_bytes(b"updated")
+        self.insert()
+        self.assertEqual(self.start.call_count, 2)
+        self.helper.wait.assert_called_once()
+
+    def test_removed_executable_leaves_no_idle_process(self):
+        self.program.unlink()
+        with patch("os.path.isfile", return_value=False):
+            self.assertEqual(self.session["run"](self.writer, "insert", "a" * 32)[1], "no-ibis")
+        self.assertFalse(self.session["idle"])
+        self.helper.wait.assert_called_once()
+
+    def test_no_replay_after_a_writer_action(self):
+        self.session["frames"] = lambda stream: iter([{"action": "placeholder"}])
+        self.helper.stdin.write.side_effect = [None, BrokenPipeError()]
+        self.assertEqual(self.session["run"](self.writer, "insert", "a" * 32)[1], "failed")
+        self.writer.placeholder.assert_called_once()
+        self.start.assert_called_once()
+        self.assertFalse(self.session["idle"])
+
+    def test_finish_bounds_both_waits(self):
+        def stuck(timeout=None):
+            self.assertIsNotNone(timeout)
+            raise subprocess.TimeoutExpired("ibis", timeout)
+
+        self.helper.wait.side_effect = stuck
+        self.session["finish"](self.helper)
+        self.helper.kill.assert_called_once()
+        self.assertEqual(self.helper.wait.call_count, 2)
+
+    def test_office_shutdown_reaps_the_idle_helper(self):
+        self.session["watch_front"](MagicMock(), None).disposing(None)
+        self.assertFalse(self.session["idle"])
+        self.helper.wait.assert_called_once()
+
+    def test_shutdown_during_an_insert_does_not_leave_a_new_idle_process(self):
+        front = self.session["watch_front"](MagicMock(), None)
+
+        def frames(stream):
+            front.disposing(None)
+            yield {"done": {}}
+
+        self.session["frames"] = frames
+        self.insert()
+        self.assertFalse(self.session["idle"])
+        self.helper.wait.assert_called_once()
+
+    def test_closing_a_document_drops_its_history_only(self):
+        import ibis_writer
+        front = self.session["watch_front"](MagicMock(), None)
+        for uid in ("first", "second"):
+            doc = MagicMock(RuntimeUID=uid)
+            self.session["once"](doc, "copied")
+            ibis_writer.remember(doc)
+        self.addCleanup(ibis_writer.seen.clear)
+        front.documentEventOccured(SimpleNamespace(Source=doc, EventName="OnUnload"))
+        self.assertEqual(set(ibis_writer.seen), {"first"})
+        self.assertEqual(self.session["told"], {("first", "copied")})
+
+    def test_close_during_write_does_not_raise_or_park(self):
+        self.session["frames"] = lambda stream: iter([{"action": "write"}, {"done": {}}])
+        manager = self.writer.document.getUndoManager()
+        manager.leaveUndoContext.side_effect = RuntimeError("closed")
+        manager.removeUndoManagerListener.side_effect = RuntimeError("closed")
+        self.assertEqual(self.session["run"](self.writer, "insert", "a" * 32)[1], "unfinished")
+        self.assertFalse(self.session["idle"])
 
 
 class Stopped(Exception):
@@ -182,7 +349,181 @@ class StoppedEditTest(unittest.TestCase):
         with patch.dict(sys.modules, ibis_build=build):
             self.addon = runpy.run_path(str(python / "pythonpath" / "ibis_session.py"))["run"].__globals__
 
-    def restyle(self, paper, style, answers=None):
+        folder = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.enterContext(patch.dict(os.environ, IBIS_CONFIG_DIR=str(folder), IBIS_TEST_PROFILE="1"))
+        profile = "com.ibiscite.ibis.native" if sys.platform == "darwin" else "com.ibiscite.ibis.nightly"
+        self.requests = folder / profile / "libreoffice"
+        self.requests.mkdir(parents=True, mode=0o700)
+        self.styles = folder / "styles"
+
+        self.serial = 0
+        self.addCleanup(self.addon["borrow"], None)
+
+    def insert(self, paper, book, style="ieee", refused=False, corrected=None):
+        def place(name, footnote, **_):
+            paper.change()
+            paper.fields.append([name + f" RNDnew{token}", "", footnote])
+            return list(paper.ids())[-1]
+
+        writer = Mock(wraps=paper, document=paper, placeholder=place, beside=lambda: [" ", ""],
+                      selected=None, remove=None)
+        self.serial += 1
+        token = str(self.serial).zfill(32)
+        path = self.requests / f"{token}.json"
+        path.touch(mode=0o600)
+        if isinstance(book, str):
+            identity = "urn:ibis:" + hashlib.sha256(book.encode()).hexdigest()
+            book = {**CITATION["citationItems"][0]["itemData"], "title": book, "id": identity}
+        reference = {"identity": book["id"], "item_data": json.dumps(book)}
+        path.write_text(json.dumps({"token": token, "until_ms": int(time.time() * 1000) + 4900,
+                                    "citation": {"style": style, "references": [reference]}, "corrected": corrected}))
+        _, failed = self.addon["run"](writer, "insert", token)
+        answer = json.loads(path.read_text())
+        if refused:
+            self.assertIn("Refused", answer)
+            return failed
+        self.assertIsNone(failed)
+        self.assertEqual(answer, "Arrived")
+
+    def test_deleted_citation_returns_a_refusal_to_the_picker(self):
+        paper = Paper()
+        code, _, _ = paper.fields.pop()
+        asked = {"document": "writer", "id": "b2", "code": code}
+        corrected = {"asked": asked, "cites": [], "unsorted": False}
+        before = paper.state()
+        self.assertEqual(self.insert(paper, "Island", refused=True, corrected=corrected), "citation-changed")
+        self.assertEqual(paper.state(), before)
+
+    def test_two_windows_never_share_a_busy_pipe(self):
+        first, second = Paper(), Paper()
+        first.fields.clear()
+        second.fields.clear()
+        self.insert(first, "Island")
+        helper = self.addon["idle"][0][1]
+        read = first.read
+
+        def overlap():
+            if not second.fields:
+                self.insert(second, "Valley")
+            return read()
+
+        with patch.object(first, "read", overlap):
+            self.insert(first, "Bay")
+        self.assertEqual([text for _, text, _ in first.fields], ["[1]", "[2]"])
+        self.assertEqual([text for _, text, _ in second.fields], ["[1]"])
+        self.assertIn("Valley", second.fields[0][0])
+        self.assertEqual(len(self.addon["idle"]), 1)
+        self.assertIsNotNone(helper.poll())
+
+    def test_insertions_share_one_helper_until_it_stops(self):
+        paper = Paper()
+        paper.fields.clear()
+        with patch("subprocess.Popen", wraps=subprocess.Popen) as start:
+            self.insert(paper, "Island 1")
+            self.insert(paper, "Island 2")
+            self.assertEqual(start.call_count, 1)
+            helper = self.addon["idle"][0][1]
+            helper.kill()
+            helper.wait(timeout=5)
+            self.insert(paper, "Island 3")
+            self.assertEqual(start.call_count, 2)
+            helper = self.addon["idle"][0][1]
+            helper.kill()
+            helper.wait(timeout=5)
+            # The process died just after poll reported it was still running.
+            with patch.object(helper, "poll", return_value=None):
+                self.insert(paper, "Island 4")
+            self.assertEqual(start.call_count, 3)
+            self.assertEqual([text for _, text, _ in paper.fields], ["[1]", "[2]", "[3]", "[4]"])
+            self.assertEqual(self.addon["run"](MagicMock(), "insert", "0" * 32), (None, "no-citation"))
+
+    def test_warm_insert_after_undo_deletion_and_language_change(self):
+        paper = Paper()
+        paper.fields.clear()
+        self.insert(paper, "Bay")
+        helper = self.addon["idle"][0][1]
+        self.insert(paper, "Tree")
+        paper.undo()
+        self.insert(paper, "Tree")
+        self.assertEqual([text for _, text, _ in paper.fields], ["[1]", "[2]"])
+        paper.fields.pop(0)
+        self.insert(paper, "Hill")
+        self.assertEqual([text for _, text, _ in paper.fields], ["[1]", "[2]"])
+        self.assertIsNone(self.restyle(paper, "apa", language="German (Germany)"))
+        self.insert(paper, {"id": "urn:ibis:bay", "type": "book", "title": "Bay", "author": [{"family": "Vale"}]})
+        self.assertIn("o. J.", " ".join(paper.fields[-1][1].split()))
+        self.assertIs(self.addon["idle"][0][1], helper)
+
+    def test_warm_insert_after_correcting_a_file_switching_libraries_and_removing_a_style(self):
+        settings = self.requests.parent / "settings.json"
+
+        def pick(library, title):
+            path = self.styles.parent / library
+            path.write_text(f"@book{{lee, title={{{title}}}, author={{Lee, Ada}}, year={{2024}}}}")
+            settings.write_text(json.dumps({"schema_version": 2, "library": {"bibtex": str(path)}}))
+            cite = {"item": {"by": "key", "value": "lee"}}
+            params = {"app": "libreoffice", "style": "apa", "fields": [{"id": "one", "set": {"citation": [cite]}}]}
+            # A one-request server exits at EOF. A detached daemon could keep
+            # writing this test's cache while TemporaryDirectory removes it.
+            request = BytesIO()
+            self.addon["send"](SimpleNamespace(stdin=request),
+                               {"jsonrpc": "2.0", "id": 1, "method": "fields", "params": params})
+            output = subprocess.check_output([self.addon["IBIS"], "--app-libraries", "serve", "--stdio"],
+                                             input=request.getvalue(), timeout=30)
+            reply, = self.addon["frames"](BytesIO(output))
+            self.assertNotIn("error", reply)
+            code = reply["result"]["edits"][0]["code"]
+            return json.loads(code[code.index("{"):code.rindex("}") + 1])["citationItems"][0]["itemData"]
+
+        file = island_style(self.styles)
+        first = Paper()
+        first.fields.clear()
+        self.insert(first, pick("one.bib", "Island"), file.stem)
+        helper = self.addon["idle"][0][1]
+        second = Paper()
+        second.fields.clear()
+        self.insert(second, "Bay")
+        self.assertEqual(second.fields[0][1], "[1]")
+        self.insert(first, pick("one.bib", "New Island"))
+        self.assertEqual([text for _, text, _ in first.fields], ["New Island", "New Island"])
+        self.insert(first, pick("two.bib", "Far Island"))
+        self.assertEqual(first.fields[-1][1], "Far Island")
+        self.assertIs(self.addon["idle"][0][1], helper)
+        before = first.state()
+        file.unlink()
+        failed = self.insert(first, "Valley", refused=True)
+        self.assertEqual(first.state(), before)
+        self.assertIn("Island Notes", failed["message"])
+
+    def test_refresh_names_the_damaged_citation_and_missing_style(self):
+        file = island_style(self.styles)
+        for style in ("apa", "ieee", "island notes"):
+            paper = Paper()
+            paper.fields = [[island(n), "", False] for n in range(30)]
+            self.assertIsNone(self.restyle(paper, style))
+            writer = Mock(wraps=paper, document=paper, selected=None, beside=None, placeholder=None, remove=None)
+            code, text, _ = paper.fields[16]
+            self.assertTrue(text)
+            if style == "island notes":
+                file.unlink()
+                self.assertIn("Island Notes", self.addon["run"](writer, "refresh")[1]["message"])
+            for broken in (code[:40], "ZOTERO_ITEM CSL_CITATION {} RNDisland16",
+                           'ZOTERO_ITEM CSL_CITATION {"citationItems":[{"id":"unknown"}]}',
+                           'ZOTERO_ITEM CSL_CITATION {bad}'):
+                with self.subTest(style=style, broken=broken):
+                    paper.fields[16][0] = broken
+                    before = paper.state()
+                    _, failed = self.addon["run"](writer, "refresh")
+                    failed = failed["message"]
+                    self.assertEqual(paper.state(), before)
+                    self.assertIn("17", failed)
+                    self.assertIn(text, failed)
+                    self.assertNotIn("Swap", failed)
+                    if style == "island notes":
+                        self.assertIn("Island Notes", failed)
+                        self.assertIn(".csl", failed)
+
+    def restyle(self, paper, style, answers=None, language=None):
         """Restyles; `ibis` dies after `answers` messages. Returns what stopped it."""
         def frames(stream, frames=self.addon["frames"]):
             for at, message in enumerate(frames(stream)):
@@ -190,12 +531,14 @@ class StoppedEditTest(unittest.TestCase):
                     raise Stopped
                 yield message
 
-        def dialog(styles, selected, **_):
+        def dialog(styles, selected, languages):
             chosen = next(at for at, name in enumerate(styles) if all(word in name.lower() for word in style.split()))
+            if language:
+                selected["language"] = languages.index(language)
             return {**selected, "style": chosen}
 
         # What a restyle never asks for.
-        unused = dict.fromkeys(["selected", "preceding", "following", "placeholder", "remove", "after"])
+        unused = dict.fromkeys(["selected", "beside", "placeholder", "remove"])
         writer = Mock(wraps=paper, document=paper, **unused)
         with patch.dict(self.addon, frames=frames):
             return self.addon["run"](writer, "restyle", title="Restyle", dialog=dialog)[1]

@@ -139,7 +139,7 @@ const LABELS: [Label; 29] = {
 
 /// A short English label for `term`, as a reader writes it before a value:
 /// "ch.", "fig.", "s.v."; empty for a timestamp.
-pub(crate) fn short_label(term: LocatorTerm) -> String {
+pub fn short_label(term: LocatorTerm) -> String {
     match term {
         LocatorTerm::SubVerbo => return "s.v.".into(),
         LocatorTerm::Timestamp => return String::new(),
@@ -190,6 +190,9 @@ pub fn read_leading(text: &str) -> Option<(Locator, &str)> {
         Value::Time => is_value(value, kind),
         _ => value.split([',', '&']).all(|item| {
             is_range(item.trim(), kind)
+                || labelled
+                    && term == LocatorTerm::Page
+                    && (prefixed_page(item.trim()) || prefixed_range(item.trim()).is_some())
                 || labelled && item.split(['-', '–', '—']).count() <= 2 && item.split(['-', '–', '—']).all(is_printed)
         }),
     };
@@ -265,6 +268,25 @@ fn ends_in_word(value: &str) -> bool {
     };
     let last = last.trim();
     last.chars().all(char::is_alphabetic) && (last.chars().count() == 1 || before.contains(char::is_numeric))
+}
+
+/// A letter prefix lets the hyphen belong to the page itself, as in A-3.
+pub fn prefixed_page(text: &str) -> bool {
+    text.split_once('-').is_some_and(|(prefix, number)| {
+        !prefix.is_empty()
+            && prefix.chars().all(char::is_alphabetic)
+            && !number.is_empty()
+            && number.chars().all(char::is_numeric)
+    })
+}
+
+/// The range separator may itself be a hyphen after LaTeX normalization.
+pub fn prefixed_range(text: &str) -> Option<(&str, &str)> {
+    text.match_indices(['-', '–', '—']).find_map(|(at, dash)| {
+        let first = text[..at].trim();
+        let last = text[at + dash.len()..].trim();
+        (prefixed_page(first) && prefixed_page(last)).then_some((first, last))
+    })
 }
 
 /// A printed value with a number in it: `2.1`, `S12`, `e123`, `12f.`, but not

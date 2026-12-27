@@ -745,6 +745,7 @@ extension DeliveryReceipt {
         case .unknown(.wordField): .wordFieldUnconfirmed
         case .unknown(.partialInput): .deliveryPartialInput
         case .unknown(.noAnswer): .deliveryNoAnswer
+        case .stopped: .deliveryStopped
         case .writeFailed: held ? .wordInsertFailed : .deliveryWriteFailed
         }
         return Self(copiedText: nil, countsForLogin: false, effect: effect, fix: nil, needsAttention: true, sayOutside: true, show: true, text: PickerWords.text(word))
@@ -1340,6 +1341,7 @@ enum CopyReason: String, Codable, Hashable, Sendable {
 enum DeliveryAck: String, Codable, Hashable, Sendable {
     case written = "written"
     case declined = "declined"
+    case stopped = "stopped"
     case held = "held"
 }
 
@@ -1355,6 +1357,7 @@ enum DeliveryEffect: Codable, Hashable, Sendable {
     case wordInserted
     case destinationSent(copied: Bool, send: DestinationSend)
     case unknown(uncertainty: PasteUncertainty)
+    case stopped
     case writeFailed
 
     private enum CodingKeys: String, CodingKey {
@@ -1373,6 +1376,7 @@ enum DeliveryEffect: Codable, Hashable, Sendable {
         case "word-inserted": self = .wordInserted
         case "destination-sent": self = .destinationSent(copied: try container.decode(Bool.self, forKey: .copied), send: try container.decode(DestinationSend.self, forKey: .send))
         case "unknown": self = .unknown(uncertainty: try container.decode(PasteUncertainty.self, forKey: .uncertainty))
+        case "stopped": self = .stopped
         case "write-failed": self = .writeFailed
         default: throw DecodingError.dataCorruptedError(forKey: .outcome, in: container, debugDescription: "Unknown DeliveryEffect")
         }
@@ -1395,6 +1399,8 @@ enum DeliveryEffect: Codable, Hashable, Sendable {
         case let .unknown(uncertainty):
             try container.encode("unknown", forKey: .outcome)
             try container.encode(uncertainty, forKey: .uncertainty)
+        case .stopped:
+            try container.encode("stopped", forKey: .outcome)
         case .writeFailed:
             try container.encode("write-failed", forKey: .outcome)
         }
@@ -4265,7 +4271,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case presentation(presentation: PickerPresentation)
     case noticeFeedback(feedback: NoticeFeedback, opening: UInt64, prompt: NoticePrompt)
     case assistantOutput(decision: PickerOutputDecision, file: String?, id: Fingerprint)
-    case savePdfCopy(destination: String, item: ItemRef)
+    case savePdfCopy(destination: String, item: ItemRef, replace: Bool)
     case dismiss
     case startOver
 
@@ -4313,6 +4319,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case decision = "decision"
         case file = "file"
         case destination = "destination"
+        case replace = "replace"
     }
 
     init(from decoder: Decoder) throws {
@@ -4368,7 +4375,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "presentation": self = .presentation(presentation: try container.decode(PickerPresentation.self, forKey: .presentation))
         case "notice-feedback": self = .noticeFeedback(feedback: try container.decode(NoticeFeedback.self, forKey: .feedback), opening: try container.decode(UInt64.self, forKey: .opening), prompt: try container.decode(NoticePrompt.self, forKey: .prompt))
         case "assistant-output": self = .assistantOutput(decision: try container.decode(PickerOutputDecision.self, forKey: .decision), file: try container.decodeIfPresent(String.self, forKey: .file), id: try container.decode(Fingerprint.self, forKey: .id))
-        case "save-pdf-copy": self = .savePdfCopy(destination: try container.decode(String.self, forKey: .destination), item: try container.decode(ItemRef.self, forKey: .item))
+        case "save-pdf-copy": self = .savePdfCopy(destination: try container.decode(String.self, forKey: .destination), item: try container.decode(ItemRef.self, forKey: .item), replace: try container.decode(Bool.self, forKey: .replace))
         case "dismiss": self = .dismiss
         case "start-over": self = .startOver
         default: throw DecodingError.dataCorruptedError(forKey: .intent, in: container, debugDescription: "Unknown PickerIntent")
@@ -4542,10 +4549,11 @@ enum PickerIntent: Codable, Hashable, Sendable {
             try container.encode(decision, forKey: .decision)
             try container.encodeIfPresent(file, forKey: .file)
             try container.encode(id, forKey: .id)
-        case let .savePdfCopy(destination, item):
+        case let .savePdfCopy(destination, item, replace):
             try container.encode("save-pdf-copy", forKey: .intent)
             try container.encode(destination, forKey: .destination)
             try container.encode(item, forKey: .item)
+            try container.encode(replace, forKey: .replace)
         case .dismiss:
             try container.encode("dismiss", forKey: .intent)
         case .startOver:

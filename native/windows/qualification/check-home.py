@@ -477,6 +477,12 @@ def journey(app, env, step):
             raise AssertionError("Expected an empty new library")
         library.write_bytes((check.ROOT / "fixtures/matrix/bibtex.bib").read_bytes())
 
+    paste_result = None
+    if env.get("IBIS_TEST_PROFILE") == "1":
+        # Leave the gate absent. The DEBUG picker records the decision without waiting.
+        gate = Path(env["HOME"]) / "matches-handoff"
+        env = dict(env, IBIS_CHECK_HANDOFF=str(gate))
+        paste_result = gate.with_suffix(".result")
     with check.open_picker(app, env, module, driver) as (process, automation):
         read = check.picker_snapshot(process, automation)
         require, press, act, _ = controls(driver, process, read)
@@ -633,6 +639,8 @@ def journey(app, env, step):
                     press(self.open, 0x28)
 
                 def press_return(self):
+                    if paste_result is not None:
+                        paste_result.unlink(missing_ok=True)
                     # Notepad's one Undo would join this citation to the one undone before it.
                     driver.message(editor.edit, 0x00CD)  # EM_EMPTYUNDOBUFFER
                     press(self.open, check.ENTER)
@@ -648,10 +656,33 @@ def journey(app, env, step):
 
                 def cited(self, seconds=15):
                     text = check.native_check.until(editor.added, seconds=seconds)
+                    # Only an open picker can be waiting for another choice. A hidden one
+                    # may still be handing off, so give Notepad the usual observation time.
+                    if not text and seconds < 15 and self.open not in driver.windows():
+                        text = check.native_check.until(editor.added, seconds=15 - seconds)
+                        seconds = 15
                     if text:
                         editor.press(check.CTRL, 0x5A, suffix=text)
                         wait(process, editor.matches, "one Undo in Notepad")
-                    return text
+                        return text
+                    try:
+                        decision = paste_result.read_text(encoding="ascii") if paste_result is not None else None
+                    except (OSError, UnicodeError):
+                        decision = None
+                    if seconds < 15 and not decision:
+                        return None
+                    if decision not in ("Pasted", "Copied", "PasteOff", "NoTarget", "CopyOnly", "TargetChanged",
+                                        "SecureField", "PasteUnavailable", "ClipboardChanged", "ElevatedApp",
+                                        "PastedCtrlHeld", "PastedVHeld", "PastedCtrlAndVHeld", "PasteExpired", "PartialInput"):
+                        decision = "unavailable"
+                    front = driver.foreground()
+                    where = ("Notepad" if front == editor.window else "picker" if front == self.open else
+                             "Ibis" if front and driver.owner(front) == process.pid else "other")
+                    message = (f"No Notepad citation after {seconds}s. Paste={decision}, "
+                               f"pickerOpen={self.open in driver.windows()}, front={where}")
+                    if decision == "PasteExpired":
+                        raise check.native_check.PasteExpired(message)
+                    raise AssertionError(message)
 
             page = Page(Path(env["HOME"]), driver, process, read, home, found)
             check.native_check.library(page, step)

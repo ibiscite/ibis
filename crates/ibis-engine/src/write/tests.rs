@@ -505,6 +505,86 @@ fn a_relocated_copy_is_not_the_append_named_by_undo() {
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), replacement);
 }
 
+/// An Undo stopped before the file was replaced. It names the library as the addition does: the
+/// temporary folder can be a link, as on the Mac.
+fn begun_undo(proposal: &Proposal, with: &str, after: &str) -> PendingUndo {
+    let Destination::Bibtex { file, .. } = &proposal.target else {
+        panic!("a library")
+    };
+    PendingUndo {
+        before: super::bib::created(&file.path, &file.resolved, with).ok(),
+        after: Fingerprint::of_bytes(after.as_bytes()),
+    }
+}
+
+#[test]
+fn a_stopped_undo_waits_for_the_library_and_reports_the_result() {
+    let fixture = Fixture::new();
+    let store = Proposals::beside(&fixture.settings);
+    let new = json!({"type":"book", "title":"An Invented Crossing"});
+    let Ok(AddOutcome::Added { mut proposal, .. }) = fixture.add_by_person(new) else {
+        panic!("added")
+    };
+    let bib = &fixture.bib;
+    let with = fs::read_to_string(bib).unwrap();
+    proposal.undoing = Some(begun_undo(&proposal, &with, BIB));
+    let recover = || {
+        fixture.state();
+        store.get(&proposal.id).unwrap()
+    };
+    store.save(&proposal).unwrap();
+    let ready = recover();
+    assert!(ready.undoing.is_none());
+    assert_eq!(ready.status, Status::Kept);
+    assert_eq!(fs::read_to_string(bib).unwrap(), with);
+    assert!(store.interrupted(Language::English).unwrap().contains("Undo"));
+    store.save(&proposal).unwrap();
+    let away = bib.with_extension("away");
+    fs::rename(bib, &away).unwrap();
+    assert_eq!(recover(), *proposal);
+    fs::write(bib, BIB).unwrap();
+    assert!(store.interrupted(Language::English).unwrap().contains("Undo"));
+    let done = recover();
+    assert_eq!(done.status, Status::Undone);
+    assert!(done.undoing.is_none());
+}
+
+#[test]
+fn an_undo_that_broke_off_never_takes_out_an_equal_entry_added_since() {
+    let fixture = messy(MESSY);
+    let store = Proposals::beside(&fixture.settings);
+    let new = json!({"type":"book", "title":"Quiet Signals of the Coast"});
+    let add = || match fixture.add_by_person(new.clone()) {
+        Ok(AddOutcome::Added { proposal, .. }) => proposal,
+        _ => panic!("added"),
+    };
+    let undo = |id: &str| (fixture.engine).undo_addition(&fixture.settings, id, &Cancellation::default());
+    let text = || fs::read_to_string(&fixture.bib).unwrap();
+    let first = add();
+    let with = text();
+    // Stopped just before the file is replaced: the same file takes the next try.
+    let mut begun = first.clone();
+    begun.undoing = Some(begun_undo(&first, &with, MESSY));
+    store.save(&begun).unwrap();
+    assert_eq!(undo(&first.id).unwrap().status, Status::Undone);
+    assert_eq!(text(), MESSY);
+    // Stopped just after it, and the person pastes the entry back.
+    store.save(&begun).unwrap();
+    let pasted = fixture.bib.with_file_name("pasted.bib");
+    fs::write(&pasted, &with).unwrap();
+    fs::rename(&pasted, &fixture.bib).unwrap();
+    assert_eq!(undo(&first.id).unwrap_err().kind(), WriteProblem::Changed);
+    assert_eq!(text(), with);
+    // Or adds it again: the next addition finds the first one gone.
+    fs::write(&fixture.bib, MESSY).unwrap();
+    let second = add();
+    assert_eq!(text(), with);
+    assert_eq!(undo(&first.id).unwrap_err().kind(), WriteProblem::Decided);
+    assert_eq!(text(), with);
+    assert_eq!(undo(&second.id).unwrap().status, Status::Undone);
+    assert_eq!(text(), MESSY);
+}
+
 #[test]
 fn undo_leaves_the_added_text_where_it_became_part_of_another_entry() {
     let fixture = messy(MESSY);
@@ -740,4 +820,308 @@ fn an_entry_that_is_never_closed_stops_an_addition_and_is_named() {
     let there = json!({"type":"article-journal", "title":"Folded ladder", "DOI":"10.0000/ladder"});
     assert!(matches!(fixture.add_by_person(there), Ok(AddOutcome::Existing(_))));
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), text);
+}
+
+#[test]
+fn a_swapped_pdf_stops_the_addition_that_would_reuse_it() {
+    let fixture = Fixture::new();
+    let engine = &fixture.engine;
+    let settings = &fixture.settings;
+    let store = Proposals::beside(settings);
+    let _lock = store.lock().unwrap();
+    let cancel = &Cancellation::default();
+    let target = engine.add_destination(settings, None).unwrap();
+    let fields = json!({"type":"book", "title":"Invented Crossing"});
+    let proposal = Proposal::by_person(target, fields.as_object().unwrap().clone());
+    let mut proposal = store.create(proposal, vec![]).unwrap();
+    let original = b"%PDF-1.7 invented";
+    let pdf = || Pdf {
+        title: "Crossing".into(),
+        bytes: original.to_vec(),
+    };
+    let plan = |proposal: &Proposal| {
+        let Planned::New(plan) = engine.plan_add(settings, proposal, None, Some(pdf()), cancel).unwrap() else {
+            panic!("new")
+        };
+        *plan
+    };
+    let Plan::Bibtex { pdfs, .. } = plan(&proposal) else {
+        panic!("file")
+    };
+    let name = pdfs.first().unwrap();
+    let path = fixture.bib.parent().unwrap().join(&name);
+    let folder = path.parent().unwrap();
+    fs::create_dir_all(folder).unwrap();
+    fs::write(&path, original).unwrap();
+    let reuse = plan(&proposal);
+    fs::write(&path, b"%PDF-1.7 switched").unwrap();
+    let refused = engine
+        .commit_add(settings, &store, &mut proposal, reuse, cancel)
+        .unwrap_err();
+    assert_eq!(refused.files(), &[name.as_str()]);
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
+    assert_eq!(fs::read(&path).unwrap(), b"%PDF-1.7 switched");
+    fs::write(&path, original).unwrap();
+    let reuse = plan(&proposal);
+    engine
+        .commit_add(settings, &store, &mut proposal, reuse, cancel)
+        .unwrap();
+    assert!(fs::read_to_string(&fixture.bib).unwrap().contains(&name));
+    assert_eq!(fs::read_dir(folder).unwrap().count(), 1);
+}
+
+#[test]
+fn a_batch_reuses_its_numbered_pdfs_after_a_stop() {
+    let fixture = Fixture::new();
+    let engine = &fixture.engine;
+    let target = engine.add_destination(&fixture.settings, None).unwrap();
+    let folder = fixture.bib.parent().unwrap().join("PDFs");
+    fs::create_dir(&folder).unwrap();
+    let fields = json!({"type":"book","title":"An Invented Strait"})
+        .as_object()
+        .unwrap()
+        .clone();
+    let taken = folder.join(crate::service::fields_file_name(&fields, Path::new("new.pdf")));
+    fs::write(&taken, "someone else").unwrap();
+    let add = || {
+        let pdf = |n| Pdf {
+            title: "Strait".into(),
+            bytes: format!("%PDF {n}").into_bytes(),
+        };
+        let work = NewWork {
+            fields: fields.clone(),
+            key: Some("strait".into()),
+            apart: false,
+            pdfs: vec![pdf(1), pdf(2), pdf(1)],
+        };
+        engine
+            .add_works(&fixture.settings, &target, |_| Ok(vec![work]), &Cancellation::default())
+            .unwrap()
+    };
+    add();
+    let text = fs::read_to_string(&fixture.bib).unwrap();
+    assert_eq!(text.matches(".pdf").count(), 2);
+    fs::write(&fixture.bib, BIB).unwrap();
+    add();
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), text);
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 3);
+    assert_eq!(fs::read_to_string(&taken).unwrap(), "someone else");
+}
+
+#[test]
+fn a_batch_refused_a_write_keeps_the_library_and_reuses_its_copies() {
+    let fixture = Fixture::new();
+    let engine = &fixture.engine;
+    let target = engine.add_destination(&fixture.settings, None).unwrap();
+    let add = || {
+        let work = NewWork {
+            fields: json!({"type":"book","title":"An Invented Cove"})
+                .as_object()
+                .unwrap()
+                .clone(),
+            key: None,
+            apart: false,
+            pdfs: vec![Pdf {
+                title: "Cove".into(),
+                bytes: b"%PDF cove".to_vec(),
+            }],
+        };
+        engine.add_works(&fixture.settings, &target, |_| Ok(vec![work]), &Cancellation::default())
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = fixture.bib.parent().unwrap().join("PDFs");
+        fs::create_dir(&folder).unwrap();
+        let original = fs::metadata(&folder).unwrap().permissions();
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
+        if fs::File::create(folder.join("probe")).is_err() {
+            assert!(add().is_err());
+            assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
+            assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
+        } else {
+            fs::remove_file(folder.join("probe")).unwrap();
+        }
+        fs::set_permissions(&folder, original).unwrap();
+    }
+    let original = fs::metadata(&fixture.bib).unwrap().permissions();
+    let mut read_only = original.clone();
+    read_only.set_readonly(true);
+    fs::set_permissions(&fixture.bib, read_only).unwrap();
+    let Err(refusal) = add() else { panic!("read-only file") };
+    fs::set_permissions(&fixture.bib, original).unwrap();
+    assert_eq!(refusal.kind(), WriteProblem::NotWritten);
+    assert_eq!(refusal.pdfs().len(), 1);
+    let folder = fixture.bib.parent().unwrap().join("PDFs");
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
+    let store = Proposals::beside(&fixture.settings);
+    assert!(store.interrupted(Language::English).is_none());
+    add().unwrap();
+    assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+}
+
+#[test]
+#[cfg(debug_assertions)]
+fn a_second_process_finds_the_batch_only_after_the_writer_stops() {
+    const CHILD: &str = "IBIS_TEST_BATCH_FOLDER";
+    if let Some(root) = std::env::var_os(CHILD) {
+        let root = PathBuf::from(root);
+        let engine = Engine::new().unwrap().without_file_watches();
+        let cancel = &Cancellation::default();
+        engine.open_file(&root.join("lanterns.bib"), cancel).unwrap();
+        let settings = root.join("settings.json");
+        let target = engine.add_destination(&settings, None).unwrap();
+        let works = ["Fjord", "Shore"].map(|name| NewWork {
+            fields: json!({"type":"book","title":name}).as_object().unwrap().clone(),
+            key: None,
+            apart: false,
+            pdfs: vec![Pdf {
+                title: name.into(),
+                bytes: format!("%PDF {name}").into_bytes(),
+            }],
+        });
+        engine
+            .add_works(&settings, &target, |_| Ok(works.into()), cancel)
+            .unwrap();
+        return;
+    }
+    let fixture = Fixture::new();
+    let root = fixture.bib.parent().unwrap();
+    let store = Proposals::beside(&fixture.settings);
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "write::tests::a_second_process_finds_the_batch_only_after_the_writer_stops",
+        ])
+        .env(CHILD, root)
+        .env("IBIS_TEST_SLOW_DISK", "lanterns.bib")
+        .spawn()
+        .unwrap();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !root.join("lanterns.bib.tmp-1").exists() && std::time::Instant::now() < until {
+        assert!(child.try_wait().unwrap().is_none());
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let busy = fs::File::open(store.dir().join(".lock")).unwrap().try_lock();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    assert!(matches!(busy, Err(fs::TryLockError::WouldBlock)));
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
+    let desktop = std::sync::Arc::new(crate::events::Feed::default().subscribe(None, || {}).unwrap());
+    let additions = crate::additions::Additions::new(fixture.settings.clone());
+    additions.listen(&desktop, Language::English);
+    let message = desktop
+        .snapshot()
+        .changes
+        .into_iter()
+        .find_map(|change| match change.event {
+            ibis_core::contract::events::Event::ProjectAdditions {
+                notice: Some(notice), ..
+            } => Some(notice.text),
+            _ => None,
+        })
+        .unwrap();
+    for name in ["Fjord", "Shore"] {
+        assert!(message.contains(&format!("{name}.pdf")), "{message}");
+        assert_eq!(
+            fs::read_to_string(root.join(format!("PDFs/{name}.pdf"))).unwrap(),
+            format!("%PDF {name}")
+        );
+    }
+}
+
+#[test]
+fn stopped_undo_after_an_edit_retires_the_receipt_and_tells_the_desktop_once() {
+    use AiAdditionDecision::*;
+    for paste in [true, false] {
+        let fixture = Fixture::new();
+        let store = Proposals::beside(&fixture.settings);
+        let id = fixture.add("codex", "Invented hills").unwrap().id;
+        fixture.decide(Add { id: id.clone() }).unwrap();
+        let mut begun = store.get(&id).unwrap();
+        let bib = &fixture.bib;
+        let with = fs::read_to_string(bib).unwrap();
+        begun.undoing = Some(begun_undo(&begun, &with, BIB));
+        fixture.decide(Remove { id: id.clone() }).unwrap();
+        store.save(&begun).unwrap();
+        let edited = if paste { with } else { BIB.replace("Atlas", "Map") };
+        fs::write(bib, &edited).unwrap();
+        fixture.state();
+        let old = store.get(&id).unwrap();
+        assert!(old.undoing.is_none());
+        assert!(old.outcome().unwrap().undo.is_none());
+        assert!(store.to_review(Language::English).is_empty());
+        assert_eq!(old.status, if paste { Status::Kept } else { Status::Undone });
+        let refused = fixture
+            .engine
+            .undo_addition(&fixture.settings, &id, &Cancellation::default());
+        assert_eq!(refused.unwrap_err().kind(), WriteProblem::Decided);
+        assert_eq!(fs::read_to_string(bib).unwrap(), edited);
+        let message = store.interrupted(Language::English).unwrap();
+        assert!(
+            message.contains("Undo") && message.contains("lanterns.bib"),
+            "{message}"
+        );
+        assert!(store.interrupted(Language::English).is_none());
+
+        let _lock = store.lock().unwrap();
+        let mut newer = old.clone();
+        newer.decided_ms = Some(u64::MAX);
+        let mut history = vec![newer; 200];
+        history.push(old.clone());
+        store
+            .create(Proposal::by_person(old.target, old.fields), history)
+            .unwrap();
+        assert_eq!(store.get(&id).unwrap_err().kind(), WriteProblem::UnknownProposal);
+    }
+}
+
+#[test]
+fn a_batch_plans_before_taking_the_writer_lock() {
+    let fixture = Fixture::new();
+    let engine = &fixture.engine;
+    let target = engine.add_destination(&fixture.settings, None).unwrap();
+    let store = Proposals::beside(&fixture.settings);
+    let choose = |_: &[_]| {
+        let lock = fs::File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(store.dir().join(".lock"))
+            .unwrap();
+        lock.try_lock().unwrap();
+        fs::write(&fixture.bib, "a later edit").unwrap();
+        Ok(vec![NewWork {
+            fields: json!({"type":"book","title":"Invented Hill"})
+                .as_object()
+                .unwrap()
+                .clone(),
+            key: None,
+            apart: false,
+            pdfs: vec![Pdf {
+                title: "Hill".into(),
+                bytes: b"%PDF hill".to_vec(),
+            }],
+        }])
+    };
+    drop(store.lock().unwrap());
+    let result = engine.add_works(&fixture.settings, &target, choose, &Cancellation::default());
+    assert_eq!(result.err().unwrap().kind(), WriteProblem::Changed);
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), "a later edit");
+    assert!(!fixture.bib.parent().unwrap().join("PDFs").exists());
+}
+
+#[test]
+fn a_pdf_refusal_explains_what_to_check_even_when_the_file_is_unreadable() {
+    let problem = WriteError::naming(WriteProblem::FilesReplaced, ["bay.pdf"].into_iter());
+    let words = crate::catalogue::message_in(
+        Language::English,
+        &problem.problem().info.message,
+        crate::catalogue::Audience::App,
+    );
+    assert!(
+        words.contains("check") && words.contains("bay.pdf") && !words.contains("were replaced"),
+        "{words}"
+    );
 }

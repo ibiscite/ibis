@@ -17,7 +17,7 @@ mod give_back;
 
 #[cfg(test)]
 use super::windows_clipboard::sequence;
-pub use super::windows_clipboard::{ClipboardMark, write};
+pub use super::windows_clipboard::{ClipboardMark, ReaderWait};
 pub use give_back::GiveBack;
 
 static NAME_WORKER: LazyLock<QueryWorker> = LazyLock::new(QueryWorker::default);

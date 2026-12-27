@@ -20,7 +20,7 @@ use std::rc::Rc;
 
 use super::Budget;
 use super::dates::{DATE_PARTS, merge_dates};
-use super::lexer::{Part, RawEntry};
+use super::lexer::{Field, Part, RawEntry};
 
 /// Fields that hold dates; digits in other scripts are converted to ASCII
 /// before parsing so every script is read the same way.
@@ -245,7 +245,7 @@ pub(crate) struct Resolver<'a, 's> {
     parent_cache_bytes: Cell<usize>,
     entries: &'a [RawEntry<'s>],
     index: HashMap<String, usize>,
-    index_folded: HashMap<String, usize>,
+    index_folded: HashMap<String, Option<usize>>,
 }
 
 /// An entry ready for parsing, plus problems found while resolving it.
@@ -275,7 +275,10 @@ impl<'a, 's> Resolver<'a, 's> {
                 break;
             }
             index.entry(entry.key.clone()).or_insert(i);
-            index_folded.entry(entry.key.to_lowercase()).or_insert(i);
+            index_folded
+                .entry(entry.key.to_lowercase())
+                .and_modify(|slot| *slot = None)
+                .or_insert(Some(i));
         }
         // Versions are retained once, not as a cloned environment per entry.
         // The epoch bounds each use to definitions already seen at that point.
@@ -302,10 +305,10 @@ impl<'a, 's> Resolver<'a, 's> {
         }
     }
 
-    fn find(&self, key: &str) -> Option<usize> {
+    pub(super) fn find(&self, key: &str) -> Option<usize> {
         self.index
             .get(key)
-            .or_else(|| self.index_folded.get(&key.to_lowercase()))
+            .or_else(|| self.index_folded.get(&key.to_lowercase())?.as_ref())
             .copied()
     }
 
@@ -317,13 +320,19 @@ impl<'a, 's> Resolver<'a, 's> {
 
     /// Resolve entry `i` into one flat entry with inherited fields applied.
     pub(crate) fn resolve(&self, i: usize) -> Resolved {
+        self.resolve_with(i, None)
+    }
+
+    /// Preview one field without writing the entry or sharing the hypothetical
+    /// parent's values with a later resolution.
+    pub(super) fn resolve_with(&self, i: usize, offer: Option<(usize, &Field<'s>)>) -> Resolved {
         let mut walk = Walk {
             path: vec![i],
             memo: HashMap::new(),
             evaluations: 0,
             problems: Vec::new(),
         };
-        let fields = self.effective(i, MAX_DEPTH, &mut walk);
+        let fields = self.effective(i, MAX_DEPTH, &mut walk, offer);
         let entry = &self.entries[i];
         let mut problems = walk.problems;
         // The completed root belongs to this walk. Release its memo before
@@ -390,7 +399,7 @@ impl<'a, 's> Resolver<'a, 's> {
 
     /// Fields of entry `idx` after inheritance, following at most `remaining`
     /// further levels. Memoized by (entry, remaining depth).
-    fn effective(&self, idx: usize, remaining: usize, walk: &mut Walk) -> Fields {
+    fn effective(&self, idx: usize, remaining: usize, walk: &mut Walk, offer: Option<(usize, &Field<'s>)>) -> Fields {
         if !self.budget.charge(0) {
             return Rc::default();
         }
@@ -404,7 +413,7 @@ impl<'a, 's> Resolver<'a, 's> {
             line: origin,
             ..Problem::new(cause, Some(field))
         };
-        if !root {
+        if !root && offer.is_none() {
             let cached = self.parent_cache.borrow().get(&(idx, remaining)).cloned();
             if let Some(cached) = cached {
                 // Charge before touching the local memo, so replay is atomic on exhaustion.
@@ -423,7 +432,7 @@ impl<'a, 's> Resolver<'a, 's> {
             }
         }
         // An empty memo at the first parent makes its completed snapshot self-contained.
-        let cacheable = !root && walk.path.len() == 2 && walk.memo.is_empty();
+        let cacheable = offer.is_none() && !root && walk.path.len() == 2 && walk.memo.is_empty();
         walk.evaluations += 1;
         // Problems in the entry itself, or in an `@xdata` helper it uses
         // (helpers are not loaded on their own), are reported.
@@ -432,7 +441,13 @@ impl<'a, 's> Resolver<'a, 's> {
         let mut own_positions: HashMap<&str, usize> = HashMap::new();
         let mut xdata_keys = Vec::new();
         let mut crossref_key = None;
-        for field in &entry.fields {
+        let added = offer.and_then(|(at, field)| (at == idx).then_some(field));
+        for field in entry
+            .fields
+            .iter()
+            .filter(|f| added.is_none_or(|a| a.name != f.name))
+            .chain(added)
+        {
             if !self
                 .budget
                 .charge(field.name.len().saturating_mul(4).saturating_add(256))
@@ -560,7 +575,7 @@ impl<'a, 's> Resolver<'a, 's> {
                 break;
             }
             walk.path.push(t);
-            let inherited = self.effective(t, remaining - 1, walk);
+            let inherited = self.effective(t, remaining - 1, walk, offer);
             walk.path.pop();
             let parent_kind = is_crossref.then(|| self.entries[t].kind.as_str());
             parents.push((inherited, parent_kind));
@@ -693,6 +708,29 @@ impl<'a, 's> Resolver<'a, 's> {
         problems: &mut Vec<Problem>,
         report: bool,
     ) -> String {
+        let mut out = self.expand_raw(field, parts, epoch, problems, report);
+        if DATE_FIELDS.contains(&field) && !out.is_ascii() {
+            out = ascii_digits(&out);
+        }
+        let out = match dotless_to_plain(&out) {
+            Cow::Borrowed(_) => out,
+            Cow::Owned(plain) => plain,
+        };
+        match encode_literals(&out) {
+            Cow::Borrowed(_) => out,
+            Cow::Owned(encoded) => encoded,
+        }
+    }
+
+    /// A literal to write back to BibTeX, before encoding for the parser.
+    pub(super) fn expand_raw(
+        &self,
+        field: &str,
+        parts: &[Part<'_>],
+        epoch: usize,
+        problems: &mut Vec<Problem>,
+        report: bool,
+    ) -> String {
         let mut x = Expansion::default();
         for part in parts {
             match part {
@@ -736,18 +774,7 @@ impl<'a, 's> Resolver<'a, 's> {
             }
             return String::new();
         }
-        let mut out = x.out;
-        if DATE_FIELDS.contains(&field) && !out.is_ascii() {
-            out = ascii_digits(&out);
-        }
-        let out = match dotless_to_plain(&out) {
-            Cow::Borrowed(_) => out,
-            Cow::Owned(plain) => plain,
-        };
-        match encode_literals(&out) {
-            Cow::Borrowed(_) => out,
-            Cow::Owned(encoded) => encoded,
-        }
+        x.out
     }
 
     fn expand_macro(

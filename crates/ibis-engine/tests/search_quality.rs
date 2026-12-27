@@ -185,7 +185,6 @@ fn search_quality() {
     // Search through a real source, including private text arriving after the
     // reference search is usable. An agent needs a grant for attachment text.
     let zotero = zotero::Server::new();
-    zotero.attachment.lock().unwrap()["data"]["linkMode"] = json!("linked_file");
     for (_, text) in &fixture.attachments {
         zotero.fulltext.lock().unwrap()["content"] = json!(text);
     }
@@ -241,15 +240,22 @@ fn search_quality() {
             .is_empty()
     );
     assert!(client.search_for_agent(&note, &muted, &cancel).unwrap().hits.is_empty());
-    let library = client.libraries().unwrap().libraries[0].id.clone();
-    assert_eq!(
-        client
-            .search_for_agent(&attachment, &BTreeSet::from([library]), &cancel)
-            .unwrap()
-            .hits
-            .len(),
-        1
-    );
+    // The grant starts a separate index, even with the person's search ready.
+    let granted = BTreeSet::from([client.libraries().unwrap().libraries[0].id.clone()]);
+    let deadline = Instant::now() + Duration::from_secs(4);
+    loop {
+        let reply = client.search_for_agent(&attachment, &granted, &cancel).unwrap();
+        if !reply
+            .unread
+            .iter()
+            .any(|u| u.reason == ibis_engine::UnreadReason::StillReading)
+        {
+            assert_eq!(reply.hits.len(), 1);
+            break;
+        }
+        assert!(Instant::now() < deadline, "the agent's attachment index did not finish");
+        std::thread::sleep(Duration::from_millis(10));
+    }
 
     let bibdesk = Engine::new().unwrap().without_file_watches();
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/matrix/bibdesk.bib");

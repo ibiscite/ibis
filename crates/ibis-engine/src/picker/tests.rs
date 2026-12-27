@@ -2380,7 +2380,7 @@ fn picker_screen_does_not_offer_paste_without_a_citation() {
     );
     assert_eq!(
         empty.detail.as_deref().map(crate::catalogue::unmarked).as_deref(),
-        Some("Nothing in “references” matches. Looking it up online sends “zzznevermatched”.")
+        Some("Nothing in “references” matches. Looking it up online sends “zzznevermatched” to OpenAlex.")
     );
     assert!(matches!(empty.secondary.unwrap().id, PickerActionId::ClearSearch));
     let deliver = missed
@@ -2394,22 +2394,33 @@ fn picker_screen_does_not_offer_paste_without_a_citation() {
 }
 
 #[test]
-fn the_whole_text_a_lookup_sends_shows_before_anyone_presses() {
+fn the_very_words_a_lookup_sends_show_before_anyone_presses() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");
     let long = "zebras of the northern marsh and the slow return of their invented quiet herds";
+    // The words that name a work, at most six.
+    let words = "zebras northern marsh return invented quiet";
     let doi = "10.5555/zzz.never.matched";
-    for (typed, sent) in [
-        (long.to_owned(), long),
+    for (typed, sent, to) in [
+        (long.to_owned(), words, "OpenAlex"),
         // A search's own places and tags stay here.
-        (format!("{long} #private in:Secret"), long),
-        (doi.to_owned(), doi),
+        (format!("{long} #private in:Secret"), words, "OpenAlex"),
+        (doi.to_owned(), doi, "Crossref and DataCite"),
         // An identifier goes in its plain form, without the address it was copied as.
-        (format!("https://doi.org/{}", doi.to_uppercase()), doi),
-        ("ISBN 978-0-306-40615-7".to_owned(), "9780306406157"),
+        (
+            format!("https://doi.org/{}", doi.to_uppercase()),
+            doi,
+            "Crossref and DataCite",
+        ),
+        (
+            "ISBN 978-0-306-40615-7".to_owned(),
+            "9780306406157",
+            "Open Library, Crossref and DataCite",
+        ),
         (
             "Vale, M., & Okafor, T. (2020). Zebras of the quiet marsh. Journal of Invented Birds, 4, 1-9.".to_owned(),
             "Zebras of the quiet marsh vale 2020",
+            "Crossref and DataCite, OpenAlex",
         ),
     ] {
         let missed = act(&mut picker, &engine, json!({"intent":"type","query":typed}));
@@ -2421,9 +2432,22 @@ fn the_whole_text_a_lookup_sends_shows_before_anyone_presses() {
         );
         assert_eq!(
             empty.detail.as_deref().map(crate::catalogue::unmarked).unwrap(),
-            format!("Nothing in “references” matches. Looking it up online sends “{sent}”.")
+            format!("Nothing in “references” matches. Looking it up online sends “{sent}” to {to}.")
         );
     }
+
+    // A very long address says how much more goes than the line holds.
+    let address = format!("https://example.org/page?private={}", "a".repeat(400));
+    let missed = act(&mut picker, &engine, json!({"intent":"type","query":address}));
+    let line = crate::catalogue::unmarked(&missed.screen.empty.unwrap().detail.unwrap());
+    let more = address.len() - 300;
+    assert!(
+        line.ends_with(&format!(
+            "{}… and {more} more characters” to example.org.",
+            &address[280..300]
+        )),
+        "{line}"
+    );
 
     // When a filter hides the match, the lookup is still offered, so the line stays.
     let hidden = act(
@@ -2435,7 +2459,7 @@ fn the_whole_text_a_lookup_sends_shows_before_anyone_presses() {
     assert_eq!(empty.secondary.unwrap().id, PickerActionId::LookupOnline);
     assert_eq!(
         empty.detail.as_deref().map(crate::catalogue::unmarked).unwrap(),
-        "1 reference matches without that filter. Looking it up online sends “lanterns”."
+        "1 reference matches without that filter. Looking it up online sends “lanterns” to OpenAlex."
     );
 
     // An entry is read here: nothing leaves, so nothing is named.
@@ -2452,8 +2476,8 @@ fn the_whole_text_a_lookup_sends_shows_before_anyone_presses() {
         json!({"intent":"online","command":"lookup-online"}),
     );
     let notice = crate::catalogue::unmarked(&asked.screen.notice.unwrap().text);
-    assert!(notice.contains(&format!("“{long}”")), "{notice}");
-    assert!(!asked.screen.empty.unwrap().detail.unwrap().contains(long));
+    assert!(notice.contains(&format!("“{words}”")), "{notice}");
+    assert!(!asked.screen.empty.unwrap().detail.unwrap().contains(words));
 }
 
 #[test]
@@ -4083,7 +4107,7 @@ fn every_native_picker_completes_scopes_from_the_screen_it_showed() {
     let mut picker = session(&engine, "apa");
     for (query, label, completed, count) in [
         ("vale #ni", "Night Shift", r#"vale #"Night Shift" "#.to_owned(), 1),
-        ("in:東", "東京", r#"in:"東京" "#.to_owned(), 1),
+        ("in:東", "東京", r#"in:"invented/LEAF0001" "#.to_owned(), 1),
         ("lib:", "北.csljson", r#"lib:"北.csljson" "#.to_owned(), 2),
     ] {
         let state = act(&mut picker, &engine, json!({"intent":"type","query":query}));
@@ -4104,6 +4128,205 @@ fn every_native_picker_completes_scopes_from_the_screen_it_showed() {
     );
     let pane = act(&mut picker, &engine, json!({"intent":"type","query":"#ni"}));
     assert!(pane.screen.scope_suggestions.is_none());
+}
+
+#[test]
+fn a_collection_filter_keeps_the_paper_of_the_row_chosen() {
+    use crate::request::SearchRequest;
+    use ibis_core::contract::Collection;
+
+    let item = |library: &str, key: &str| ItemRef {
+        library: LibraryId::new(library).unwrap(),
+        key: key.into(),
+    };
+    let paper = |library: &str, key: &str| {
+        LibraryObject::Record(
+            serde_json::from_value(json!({
+                "id":item(library,key), "csl":{"type":"book","title":format!("Paper {key}")}
+            }))
+            .unwrap(),
+        )
+    };
+    let collection = |library: &str, key: &str, name: &str, parent: Option<&str>, paper: &str| {
+        let id = |key: &str| item(library, &format!("collection:{key}"));
+        LibraryObject::Collection(Collection {
+            id: id(key),
+            name: name.into(),
+            parent: parent.map(id),
+            items: vec![item(library, paper)],
+        })
+    };
+    let snapshot = Snapshot::new(vec![
+        paper("Mine", "A"),
+        paper("Mine", "B"),
+        paper("mine", "C"),
+        collection("Mine", "ABCD1234", "Thesis", None, "A"),
+        collection("Mine", "BOOK0002", "ABCD1234", None, "B"),
+        collection("Mine", "NOTES001", "Reading", Some("ABCD1234"), "A"),
+        collection("Mine", "NOTES002", "Reading", Some("BOOK0002"), "B"),
+        collection("Mine", "QUOTE001", "A \"blue\" day", None, "A"),
+        collection("Mine", "FIELD001", "  Café: Field work  ", None, "B"),
+        collection("Mine", "COAST001", "Coast", None, "A"),
+        collection("mine", "COAST001", "Coast", None, "C"),
+        collection("mine", "BOOK0002", "Other", None, "C"),
+    ])
+    .unwrap();
+    let engine = Engine::from_snapshot(std::sync::Arc::new(snapshot));
+    let mut picker = session(&engine, "apa");
+    picker.set_choices(
+        &engine,
+        PickerChoices {
+            remember_search: true,
+            ..Default::default()
+        },
+    );
+    for (typed, label, value, key) in [
+        ("in:abcd", "ABCD1234 (Library)", "Mine/BOOK0002", "B"),
+        ("in:th", "Thesis", "Mine/ABCD1234", "A"),
+        ("in:read", "Reading (Thesis)", "Mine/NOTES001", "A"),
+        ("in:read", "Reading (ABCD1234)", "Mine/NOTES002", "B"),
+        ("in:a", "A \"blue\" day (Library)", "Mine/QUOTE001", "A"),
+        ("in:CAFE\u{301}", "Café: Field work", "Mine/FIELD001", "B"),
+        ("in:co", "Coast (Library / Mine/COAST001)", "Mine/COAST001", "A"),
+        ("in:co", "Coast (Library / mine/COAST001)", "mine/COAST001", "C"),
+    ] {
+        let state = act(&mut picker, &engine, json!({"intent":"type","query":typed}));
+        let choices = state.screen.scope_suggestions.unwrap();
+        let index = choices.iter().position(|choice| choice.label == label).unwrap();
+        let done = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"complete-scope","shown":state.revision,"index":index}),
+        );
+        assert_eq!(done.query, format!("in:\"{value}\" "));
+        assert_eq!(picker.last_search(), Some(done.query.as_str()));
+        let chip = &done.screen.filters[0].label;
+        assert!(chip.contains(label.split(" (").next().unwrap()), "{chip}");
+        if label.starts_with("Reading") {
+            assert!(chip.contains(if key == "A" { "Thesis" } else { "ABCD1234" }));
+        }
+        let rows: Vec<_> = done.screen.sections.iter().flat_map(|section| &section.rows).collect();
+        assert_eq!(rows.len(), 1, "{label}");
+        assert_eq!(rows[0].id.key, key, "{label}");
+    }
+
+    let hints = find(&engine, "in:", &[], Language::English).hint.unwrap();
+    assert!(hints.contains("ABCD1234 (Mine/BOOK0002) (1)"));
+    assert!(hints.contains("Coast (Mine/COAST001) (1)"));
+    assert!(hints.contains("Coast (mine/COAST001) (1)"));
+
+    // The CLI and connected apps take the same filter outside the query, too.
+    let cancel = Cancellation::default();
+    for (value, expected) in [("abcd1234", "A"), ("Mine/book0002", "B"), ("mine/BOOK0002", "C")] {
+        let request: SearchRequest = serde_json::from_value(json!({"query":"","collection":value})).unwrap();
+        for result in [
+            engine.search(&request, &cancel).unwrap(),
+            engine.search_for_agent(&request, &Default::default(), &cancel).unwrap(),
+        ] {
+            assert_eq!(result.hits.len(), 1);
+            assert_eq!(result.hits[0].item.object.id().key, expected);
+        }
+    }
+    // A second library arrives after the suggestion was drawn. Replaying
+    // the choice still names the same collection, even after a rename.
+    let shown = typed(&mut picker, &engine, "in:th");
+    let refreshed = |name: Option<&str>| {
+        let mut objects = vec![
+            paper("Mine", "A"),
+            paper("Group", "C"),
+            collection("Group", "BOOK0002", "Thesis", None, "C"),
+            collection("Group", "BOOK0003", "Mine/ABCD1234", None, "C"),
+            collection("Group", "BOOK0004", "Maps/Charts", None, "C"),
+        ];
+        if let Some(name) = name {
+            objects.push(collection("Mine", "ABCD1234", name, None, "A"));
+        }
+        Engine::from_snapshot(std::sync::Arc::new(Snapshot::new(objects).unwrap()))
+    };
+    let both = refreshed(Some("Thesis"));
+    let chosen = act(
+        &mut picker,
+        &both,
+        json!({"intent":"complete-scope","shown":shown.revision,"index":0}),
+    );
+    let saved = picker.last_search().unwrap().to_owned();
+    assert_eq!(saved, r#"in:"Mine/ABCD1234" "#);
+    assert_eq!(titles(&chosen).len(), 1);
+    assert_eq!(titles(&chosen)[0].0.key, "A");
+    assert_eq!(titles(&typed(&mut picker, &both, "in:Thesis ")).len(), 2);
+    let renamed = refreshed(Some("Books"));
+    let restored = typed(&mut picker, &renamed, &saved);
+    assert_eq!(titles(&restored)[0].0.key, "A");
+    assert!(restored.screen.filters[0].label.contains("Books"));
+    let missing = refreshed(None);
+    let gone = typed(&mut picker, &missing, &saved);
+    assert!(titles(&gone).is_empty());
+    assert!(gone.screen.empty.is_some());
+    assert_eq!(titles(&typed(&mut picker, &missing, "in:Maps/Charts "))[0].0.key, "C");
+    for params in [json!({"query":saved}), json!({"query":"","collection":"Mine/ABCD1234"})] {
+        let request: SearchRequest = serde_json::from_value(params).unwrap();
+        assert!(missing.search(&request, &cancel).unwrap().hits.is_empty());
+        assert!(
+            missing
+                .search_for_agent(&request, &Default::default(), &cancel)
+                .unwrap()
+                .hits
+                .is_empty()
+        );
+    }
+}
+
+#[test]
+fn a_literal_citation_key_never_overrides_a_filter() {
+    use ibis_core::contract::Collection;
+    let item = |key: &str| ItemRef {
+        library: LibraryId::new("Mine").unwrap(),
+        key: key.into(),
+    };
+    let paper = |key: &str, title: &str, keys: &[&str]| {
+        let keys: Vec<_> = keys
+            .iter()
+            .map(|value| json!({"value":value,"source":"bibtex"}))
+            .collect();
+        LibraryObject::Record(
+            serde_json::from_value(json!({
+                "id":item(key), "csl":{"type":"book","title":title}, "citation_keys":keys
+            }))
+            .unwrap(),
+        )
+    };
+    let qualified = r#"in:"Mine/BOOK0001""#;
+    let name = r#"in:"Thesis""#;
+    let snapshot = Snapshot::new(vec![
+        paper("A", "Atlas", &[]),
+        paper("B", "Bridges", &[name, qualified, "t:atlas", "atlas"]),
+        LibraryObject::Collection(Collection {
+            id: item("collection:BOOK0001"),
+            name: "Thesis".into(),
+            parent: None,
+            items: vec![item("A")],
+        }),
+    ])
+    .unwrap();
+    let engine = Engine::from_snapshot(std::sync::Arc::new(snapshot));
+    let mut picker = session(&engine, "apa");
+    let shown = typed(&mut picker, &engine, "in:th");
+    let chosen = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"complete-scope","shown":shown.revision,"index":0}),
+    );
+    assert_eq!(titles(&chosen), [(item("A"), "Atlas".to_owned())]);
+    for query in [name, qualified, "t:atlas"] {
+        assert_eq!(
+            titles(&typed(&mut picker, &engine, query)),
+            [(item("A"), "Atlas".to_owned())]
+        );
+    }
+    assert_eq!(
+        titles(&typed(&mut picker, &engine, "atlas")),
+        [(item("B"), "Bridges".to_owned())]
+    );
 }
 
 #[test]
