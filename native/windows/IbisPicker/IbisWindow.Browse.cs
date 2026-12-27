@@ -418,7 +418,7 @@ public sealed partial class IbisWindow
         Command("LibraryAttachPdf", w.AttachPdf, Symbol.Attach, () => AttachPdfAsync(single!, w)).IsEnabled = single is { CanAttach: true };
         Command("LibrarySelectAll", w.SelectAll, Symbol.SelectAll, SelectAllLibraryAsync, "Ctrl+A").IsEnabled = view.CanSelectAll;
         if (view.Undo is { } undo)
-            Command("LibraryUndo", undo.Label, Symbol.Undo, () => ChangeLibraryAsync(new HomeLibraryChangeUndo(undo.Change)));
+            Command("LibraryUndo", undo.Label, Symbol.Undo, () => ChangeLibraryAsync(new HomeLibraryChangeUndo(undo.Change)), receipt: undo);
         more.Add(new AppBarSeparator());
         Command("LibraryBibliography", loaded.Words.CopyBibliography, Symbol.List, () => CopyBibliographyAsync(ids), list: true).IsEnabled = view.Total > 0;
         Menu("LibraryStyle", loaded.Words.CitationStyle, styles);
@@ -442,11 +442,12 @@ public sealed partial class IbisWindow
         }
         Command("LibraryRefresh", loaded.Words.Refresh, Symbol.Refresh, () => RunAsync(ReadLibraryAsync), "F5");
 
-        AppBarButton Command(string id, string label, Symbol symbol, Func<Task> action, string keys = "", bool list = false)
+        AppBarButton Command(string id, string label, Symbol symbol, Func<Task> action, string keys = "", bool list = false,
+            HomeLibraryUndo? receipt = null)
         {
             var button = new AppBarButton { Label = label, Icon = new SymbolIcon(symbol), KeyboardAcceleratorTextOverride = keys };
             AutomationProperties.SetAutomationId(button, id);
-            button.Click += async (_, _) => await WhenFreeAsync(action, query, list && ids.Length == 0);
+            button.Click += async (_, _) => await WhenFreeAsync(action, query, list && ids.Length == 0, receipt);
             more.Add(button);
             return button;
         }

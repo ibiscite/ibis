@@ -628,11 +628,13 @@ public sealed partial class IbisWindow : Window
         RefreshControls();
     }
 
-    private async Task WhenFreeAsync(Func<Task> action, HomeLibraryQuery? query = null, bool wholeList = false)
+    private async Task WhenFreeAsync(Func<Task> action, HomeLibraryQuery? query = null, bool wholeList = false,
+        HomeLibraryUndo? receipt = null)
     {
         var source = libraryGeneration;
         while (busy && !closing.IsCancellationRequested) await Task.Delay(50);
-        if (closing.IsCancellationRequested || source != libraryGeneration || query?.IsCurrent(libraryQuery) == false) return;
+        if (closing.IsCancellationRequested || source != libraryGeneration ||
+            query?.AllowsCommand(libraryQuery, receipt, libraryView?.Undo) == false) return;
         if (wholeList && libraryView?.Limit is { } limit) ShowProblem(limit);
         else await action();
     }
