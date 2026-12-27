@@ -10,7 +10,9 @@ fn start(first_run: bool, question: bool) -> WelcomeState {
     WelcomeState {
         first_run,
         opening: true,
-        question,
+        // The writing choices are ready immediately. Help can replay the
+        // full story unless the shell asks to skip motion or narration.
+        question: first_run || question,
         place: None,
         moment: OnboardingMomentId::Cite,
         history: Vec::new(),
@@ -151,6 +153,30 @@ mod tests {
         Action::Land {
             items: vec![],
             text: text.into(),
+        }
+    }
+
+    #[test]
+    fn first_launch_starts_at_the_choices_and_help_can_replay_the_story() {
+        for (first_run, question, immediate) in [
+            (true, false, true),
+            (true, true, true),
+            (false, false, false),
+            (false, true, true),
+        ] {
+            let mut state = start(false, false);
+            let effect = turn(&mut state, Action::Start { first_run, question });
+            assert_eq!(effect, Effect::None);
+            assert!(state.opening);
+            assert_eq!(state.question, immediate);
+            assert!(state.cited.is_empty() && !state.practiced);
+            if !immediate {
+                turn(&mut state, Action::Skip);
+            }
+            turn(&mut state, Action::Choose { place: Word });
+            assert_eq!(state.moment, Cite);
+            assert!(!state.landed && !state.practiced);
+            assert_eq!(turn(&mut state, Action::Next), Effect::Practice);
         }
     }
 
