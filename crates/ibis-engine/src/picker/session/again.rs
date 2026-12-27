@@ -3,9 +3,10 @@
 //! with the papers cited and added last. So does an opening without a document.
 use super::*;
 use crate::recents::{Cited, CitedItem};
+use crate::service::verification::ConfirmedWork;
 use ibis_core::contract::LibraryId;
 
-pub(super) fn work(record: &Record) -> Option<Fingerprint> {
+fn work(record: &Record) -> Option<Fingerprint> {
     let doi = ibis_core::identifier::record_doi(record);
     let authors = record.csl.get("author");
     let year = ibis_core::summary::issued_year(record.csl.get("issued"));
@@ -19,9 +20,23 @@ pub(super) fn work(record: &Record) -> Option<Fingerprint> {
     ))
 }
 
+/// Reopen Last also has the title shown at delivery. A title alone can
+/// identify an unchanged entry there, without offering it in document history.
+pub(super) fn last_work(record: &Record, shown: &ConfirmedWork) -> Option<Fingerprint> {
+    if let Some(title) = shown.title_only() {
+        return (ConfirmedWork::read(record).title_only() == Some(title)).then(|| title_work(title));
+    }
+    work(record)
+}
+
+fn title_work(title: &str) -> Fingerprint {
+    Fingerprint::of_bytes(format!("title:{title}").as_bytes())
+}
+
 /// A saved repeat keeps the same requirements on the shelf as in the list.
 pub(in crate::picker) fn can_repeat(record: &Record, expected: &Fingerprint, details: &PickerDetails) -> bool {
-    if work(record).as_ref() != Some(expected) {
+    let current = work(record).or_else(|| ConfirmedWork::read(record).title_only().map(title_work));
+    if current.as_ref() != Some(expected) {
         return false;
     }
     if let Some(page) = &details.locator
