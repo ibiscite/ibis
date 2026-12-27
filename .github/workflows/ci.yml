@@ -141,9 +141,7 @@ jobs:
       # First, so that they wait for the Mac app's tests and never the other way round.
       - name: Record the engine's replies for the Mac app
         if: matrix.part == 'rust'
-        run: |
-          cargo fmt --all --check
-          python3 scripts/why.py cargo nextest run --locked -E 'test(=shell_replies_are_captured_for_the_shells)'
+        run: python3 scripts/why.py scripts/dev.sh check replies
       - name: Upload the engine's replies
         if: matrix.part == 'rust'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -153,7 +151,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - if: matrix.part == 'rust'
-        run: python3 scripts/why.py scripts/dev.sh check rust --profile quick
+        run: python3 scripts/why.py scripts/dev.sh check after-replies --profile quick
       # The suite has no licence, so it is fetched and never kept in the repository.
       - name: Test citations against the CSL project's own suite
         if: matrix.part == 'rust'
