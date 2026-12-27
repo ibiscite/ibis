@@ -35,6 +35,21 @@ pub(super) mod diagnosis {
     }
 }
 
+/// Keyboard focus belongs to the captured window and travels with its ticket.
+/// Several UI Automation elements can share one native control.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Focus {
+    pub active: usize,
+    pub control: Option<std::num::NonZeroUsize>,
+    /// Optional at capture. Once observed, it must be proved again.
+    pub runtime: Option<Vec<i32>>,
+}
+
+pub struct Field {
+    pub password: bool,
+    pub runtime: Option<Vec<i32>>,
+}
+
 /// Windows checks that can be exercised with fake HWNDs on every host.
 pub trait TicketDesk {
     type Window;
@@ -46,7 +61,10 @@ pub trait TicketDesk {
     fn frontmost(&self) -> Option<Front>;
     /// UI Automation checks the focused field in the target process. Failure
     /// or timeout is unproven, not evidence of a password field.
-    fn secure_field(&self, pid: i32) -> Option<bool>;
+    fn focused_field(&self, pid: i32) -> Option<Field>;
+    fn captured_focus(window: &Self::Window) -> &Focus;
+    /// Native input queue only, also sampled under the injection locks.
+    fn focused_control(&self, window: usize) -> Option<std::num::NonZeroUsize>;
     fn wait(&self, time: Duration);
     fn generation(&self) -> u64;
     /// Also called under destination and injection locks. Must use native
@@ -58,7 +76,7 @@ pub trait TicketDesk {
     /// Check the ticket after any injection lock/recovery wait, immediately
     /// before sending fresh key-downs. Releasing old keys needs no ticket.
     /// `last` runs after every other check and probe, as the very last step:
-    /// the ticket's own clipboard sequence and window, nothing that waits.
+    /// the ticket's own clipboard sequence, window and focus, nothing that waits.
     fn post_if(&self, pid: i32, ready: impl Fn() -> bool, last: impl Fn() -> bool) -> bool;
     /// The saved per-app choice, read again just before the paste posts.
     fn app_choice(&self, captured: &super::Captured) -> Result<Option<ibis_core::destination::AppPaste>, CopyReason> {
@@ -104,13 +122,28 @@ impl<D: TicketDesk> TicketDeskGuard<'_, D> {
         front
     }
 
+    fn focused(&self) -> bool {
+        if !self.in_front() {
+            return false;
+        }
+        let matches = self.ticket.target.window.as_ref().is_some_and(|window| {
+            let focus = D::captured_focus(window);
+            focus.control.is_some() && self.desk.focused_control(focus.active) == focus.control
+        });
+        #[cfg(debug_assertions)]
+        if !matches {
+            diagnosis::guard("focus");
+        }
+        matches
+    }
+
     fn target_in_front(&self, request: &DeliveryRequest) -> Result<(), CopyReason> {
         self.current()?;
         let back = self
             .desk
             .frontmost()
             .is_some_and(|front| front.pid == request.pid && front.id.as_deref() == Some(&request.id))
-            && self.in_front();
+            && self.focused();
         // The front-app and clipboard probes can wait, and a clipboard manager
         // can replace the citation meanwhile: the clipboard is checked last.
         self.current()?;
@@ -187,14 +220,23 @@ impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
         if let Err(result) = self.checked(&request) {
             return result;
         }
-        let secure = self.desk.secure_field(request.pid);
+        let field = self.desk.focused_field(request.pid);
         if let Err(result) = self.checked(&request) {
             return result;
         }
-        match secure {
-            Some(true) => return PostResult::Copied(CopyReason::SecureField),
-            None => return PostResult::Refused,
-            Some(false) => {}
+        let Some(field) = field else {
+            return PostResult::Refused;
+        };
+        if field.password {
+            return PostResult::Copied(CopyReason::SecureField);
+        }
+        if let Some(window) = self.ticket.target.window.as_ref()
+            && let Some(expected) = &D::captured_focus(window).runtime
+            && field.runtime.as_ref() != Some(expected)
+        {
+            #[cfg(debug_assertions)]
+            diagnosis::guard("focus");
+            return PostResult::Copied(CopyReason::TargetChanged);
         }
         // Remember the failure that actually prevented injection, rather than
         // re-querying mutable evidence and inventing a different refusal reason.
@@ -202,7 +244,7 @@ impl<D: TicketDesk> Desk for TicketDeskGuard<'_, D> {
         let last = || {
             let result = if self.desk.check_clipboard(self.ticket.clipboard).is_err() {
                 Some(PostResult::Copied(CopyReason::ClipboardChanged))
-            } else if !self.in_front() {
+            } else if !self.focused() {
                 Some(PostResult::Copied(CopyReason::TargetChanged))
             } else {
                 None

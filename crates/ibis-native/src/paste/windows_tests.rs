@@ -1,6 +1,8 @@
 use super::*;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::num::NonZeroUsize;
+use tickets::{Field, Focus};
 
 struct Fake {
     stamp: Cell<SafetyStamp>,
@@ -18,6 +20,9 @@ struct Fake {
     generation: Cell<u64>,
     hidden: Cell<bool>,
     window: Cell<usize>,
+    control: Cell<Option<NonZeroUsize>>,
+    runtime: Option<Vec<i32>>,
+    before_last: Option<fn(&Fake)>,
     restorable: Cell<bool>,
     sequence: Cell<Option<u32>>,
     restores: RefCell<Vec<(usize, i32)>>,
@@ -52,6 +57,9 @@ impl Fake {
             generation: Cell::new(11),
             hidden: Cell::new(true),
             window: Cell::new(100),
+            control: Cell::new(NonZeroUsize::new(101)),
+            runtime: Some(vec![11, 22]),
+            before_last: None,
             restorable: Cell::new(true),
             sequence: Cell::new(Some(if clipboard == "other text" { 18 } else { 17 })),
             restores: RefCell::default(),
@@ -106,7 +114,7 @@ impl Fake {
 }
 
 impl TicketDesk for Fake {
-    type Window = usize;
+    type Window = Focus;
     fn stamp(&self) -> SafetyStamp {
         self.stamp.get()
     }
@@ -137,15 +145,25 @@ impl TicketDesk for Fake {
         }
         front
     }
-    fn secure_field(&self, pid: i32) -> Option<bool> {
+    fn focused_field(&self, pid: i32) -> Option<Field> {
         if let Some(change) = self.after_password {
             change(self);
         }
         let password = self.password;
-        match &self.password_queries {
+        let password = match &self.password_queries {
             Some(queries) => queries.run(pid, Duration::from_secs(1), move || password).flatten(),
             None => password,
-        }
+        }?;
+        Some(Field {
+            password,
+            runtime: self.runtime.clone(),
+        })
+    }
+    fn captured_focus(window: &Focus) -> &Focus {
+        window
+    }
+    fn focused_control(&self, window: usize) -> Option<NonZeroUsize> {
+        (self.window.get() == window).then(|| self.control.get()).flatten()
     }
     fn wait(&self, _: Duration) {
         let mut fronts = self.fronts.borrow_mut();
@@ -163,29 +181,45 @@ impl TicketDesk for Fake {
     fn picker_hidden(&self) -> bool {
         self.hidden.get()
     }
-    fn restore(&self, window: &usize, pid: i32) -> bool {
-        self.restores.borrow_mut().push((*window, pid));
+    fn restore(&self, window: &Focus, pid: i32) -> bool {
+        self.restores.borrow_mut().push((window.active, pid));
         self.restorable.get()
     }
-    fn window_in_front(&self, window: &usize) -> bool {
-        self.window.get() == *window
+    fn window_in_front(&self, window: &Focus) -> bool {
+        self.window.get() == window.active
     }
     fn check_clipboard(&self, ticket: i64) -> Result<(), CopyReason> {
         let sequence = self.sequence.get().ok_or(CopyReason::PasteUnavailable)?;
         super::check_clipboard(ticket, Some(i64::from(sequence)))
     }
     fn post_if(&self, pid: i32, ready: impl Fn() -> bool, last: impl Fn() -> bool) -> bool {
-        self.post_when_ready(pid, || ready() && last())
+        self.post_when_ready(pid, || {
+            if !ready() {
+                return false;
+            }
+            if let Some(change) = self.before_last {
+                change(self);
+            }
+            last()
+        })
     }
 }
 
-fn ticket() -> DeliveryTicket<usize> {
+fn focus(window: usize) -> Focus {
+    Focus {
+        active: window,
+        control: NonZeroUsize::new(window + 1),
+        runtime: Some(vec![11, 22]),
+    }
+}
+
+fn ticket() -> DeliveryTicket<Focus> {
     DeliveryTicket {
         policy: PolicyProof::default(),
         token: 17,
         target: CopyTarget {
             captured: Some(writer("winword.exe")),
-            window: Some(100),
+            window: Some(focus(100)),
             presentation: 10,
         },
         clipboard: 17,
@@ -260,6 +294,73 @@ fn enter_posts_exactly_one_paste_to_the_captured_app_once_it_is_back_in_front() 
         assert_eq!(*desk.restores.borrow(), [(100, 42)]);
         assert_eq!(*desk.posts.borrow(), [42]);
     }
+}
+
+#[test]
+fn another_control_in_the_same_window_stops_the_paste_even_at_the_last_guard() {
+    for point in 0..3 {
+        let mut desk = Fake::new("[@synthetic]");
+        let move_focus = |desk: &Fake| desk.control.set(NonZeroUsize::new(102));
+        match point {
+            0 => move_focus(&desk),
+            1 => desk.after_password = Some(move_focus),
+            _ => desk.before_last = Some(move_focus),
+        }
+        assert_eq!(
+            deliver_ticket(&desk, &ticket(), consent(true)),
+            copied("target-changed")
+        );
+        assert_eq!(desk.posts.borrow().len(), usize::from(point == 2));
+        assert!(desk.input_requests.borrow().is_empty());
+        #[cfg(debug_assertions)]
+        assert_eq!(tickets::diagnosis::last(), ("post.queue", "focus"));
+    }
+}
+
+#[test]
+fn missing_keyboard_focus_never_matches_even_when_both_reads_fail() {
+    for (captured, current) in [(0, 0), (0, 101), (101, 0)] {
+        let desk = Fake::new("[@synthetic]");
+        let mut ticket = ticket();
+        if let Some(focus) = &mut ticket.target.window {
+            focus.control = NonZeroUsize::new(captured);
+        }
+        desk.control.set(NonZeroUsize::new(current));
+        assert_eq!(deliver_ticket(&desk, &ticket, consent(true)), copied("target-changed"));
+        assert!(desk.input_requests.borrow().is_empty());
+    }
+}
+
+#[test]
+fn elements_sharing_a_control_must_still_match_the_captured_runtime_id() {
+    for runtime in [Some(vec![11, 23]), None] {
+        let desk = Fake {
+            runtime,
+            ..Fake::new("[@synthetic]")
+        };
+        assert_eq!(
+            deliver_ticket(&desk, &ticket(), consent(true)),
+            copied("target-changed")
+        );
+        assert!(desk.posts.borrow().is_empty());
+    }
+}
+
+#[test]
+fn a_stable_control_can_paste_without_an_optional_runtime_id() {
+    let desk = Fake {
+        runtime: None,
+        ..Fake::new("[@synthetic]")
+    };
+    let mut ticket = ticket();
+    if let Some(focus) = &mut ticket.target.window {
+        focus.runtime = None;
+    }
+    assert!(matches!(
+        deliver_ticket(&desk, &ticket, consent(true)),
+        Delivered::Pasted { .. }
+    ));
+    assert_eq!(desk.input_requests.borrow().len(), 1);
 }
 
 #[test]
@@ -366,7 +467,7 @@ fn a_delayed_capture_cannot_overwrite_or_adopt_the_generation_of_a_newer_capture
         &mut kept,
         CopyTarget {
             captured: Some(app_b.clone()),
-            window: Some(200),
+            window: Some(focus(200)),
             presentation: 11,
         },
         11,
@@ -374,28 +475,28 @@ fn a_delayed_capture_cannot_overwrite_or_adopt_the_generation_of_a_newer_capture
     publish_capture(&mut kept, delayed_a, 11);
     let b = kept.as_ref().unwrap_or_else(|| panic!("B capture"));
     assert_eq!(b.captured.as_ref(), Some(&app_b));
-    assert_eq!(b.window, Some(200));
+    assert_eq!(b.window, Some(focus(200)));
     assert_eq!(b.presentation, 11);
     // Showing again with Ibis in front retains B, with that show's epoch.
     publish_capture(
         &mut kept,
         CopyTarget {
             captured: None,
-            window: Some(7),
+            window: Some(focus(7)),
             presentation: 12,
         },
         12,
     );
     let retained = kept.unwrap_or_else(|| panic!("retained B"));
     assert_eq!(retained.captured, Some(app_b));
-    assert_eq!(retained.window, Some(200));
+    assert_eq!(retained.window, Some(focus(200)));
     assert_eq!(retained.presentation, 12);
 }
 
 #[test]
 fn overlapping_copy_deliveries_leave_the_newer_windows_ticket_available() {
     let desk = Fake::new("[@synthetic]");
-    let state = std::sync::Mutex::new(TargetState::<usize>::default());
+    let state = std::sync::Mutex::new(TargetState::<Focus>::default());
     let writes = std::sync::Mutex::new(());
     // Even a repeated native sequence cannot alias a write token.
     let write = |target| {
