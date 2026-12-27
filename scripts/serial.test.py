@@ -141,7 +141,8 @@ with build_turn.turn():
             verify.check(generate)
             verify.check(lint)
             verify.check(tests)
-        self.assertEqual(calls, [(generate, True), (lint, True), ([*verify.NEXTEST, "-E", tests[-1], "--no-run"], True),
+        build = [*verify.NEXTEST, "--lib", "--test", "engine", "-E", tests[-1], "--no-run"]
+        self.assertEqual(calls, [(generate, True), (lint, True), (build, True),
                                  (tests, False), (generate, False), (lint, False), (tests, False)])
         del os.environ["CI"]
         with mock.patch.object(verify, "finish", return_value=9) as failed:
