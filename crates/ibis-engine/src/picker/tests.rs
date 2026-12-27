@@ -4841,6 +4841,44 @@ fn add_behind_a_search_stages_only_the_new_match() {
 }
 
 #[test]
+fn delayed_adds_keep_down_then_shift_return_and_the_next_paper() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"garden","title":"Lantern gardens","author":[{"family":"Vale"}],"type":"book"}),
+        json!({"id":"maps","title":"Maps of islands","author":[{"family":"Vale"}],"type":"book"}),
+        json!({"id":"clouds","title":"Clockwork clouds","type":"book"}),
+    ]);
+    for delayed in [true, false] {
+        let mut picker = session(&engine, "apa");
+        let empty = typed(&mut picker, &engine, "");
+        assert_eq!(crate::keys::written(empty.screen.add_key.as_slice()), ["Shift+Return"]);
+        let matches = typed(&mut picker, &engine, "Vale");
+        let rows = titles(&matches);
+        assert_eq!(rows.len(), 2);
+        // With the relay paused the shell sends the empty screen's revision
+        // for Down and both Adds, even as the engine processes new typing.
+        let shown = if delayed { empty.revision } else { matches.revision };
+        let down = act(&mut picker, &engine, json!({"intent":"move","step":1,"shown":shown}));
+        assert_eq!(down.highlight.as_ref(), Some(&rows[1].0));
+        assert_eq!(down.citation_decided, !delayed);
+        let first = act(&mut picker, &engine, json!({"intent":"add","shown":shown}));
+        assert!(first.query.is_empty() && first.citation[0].added);
+        assert_eq!(first.citation[0].row.id, rows[1].0);
+        let next = typed(&mut picker, &engine, "Clockwork clouds");
+        let second = if delayed { empty.revision } else { next.revision };
+        let done = act(&mut picker, &engine, json!({"intent":"add","shown":second}));
+        assert!(done.query.is_empty());
+        assert_eq!(done.citation.len(), 2);
+        assert!(
+            done.citation
+                .iter()
+                .all(|entry| entry.added && entry.details.locator.is_none())
+        );
+        assert!(done.citation.iter().any(|entry| entry.row.id == rows[1].0));
+        assert!(done.citation.iter().any(|entry| entry.row.title == "Clockwork clouds"));
+    }
+}
+
+#[test]
 fn add_takes_pending_references_even_when_there_is_no_highlight() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");
@@ -6954,6 +6992,42 @@ fn a_stale_press_cannot_confirm_the_other_kind_of_row_for_the_same_paper() {
         let add = act(&mut picker, &engine, json!({"intent":"add","shown":old.revision}));
         assert!(!add.citation.iter().any(|entry| entry.added));
     }
+}
+
+#[test]
+fn delayed_adds_do_not_take_an_unseen_passage_or_its_page() {
+    let (_home, engine) = indexed_birds(BIRD_SENTENCE);
+    for arrow in [false, true] {
+        let mut picker = bird_picker(&engine);
+        let old = typed(&mut picker, &engine, "");
+        let late = bird_passages(&mut picker, &engine);
+        assert!(late.highlight.is_none());
+        if arrow {
+            let down = act(
+                &mut picker,
+                &engine,
+                json!({"intent":"move","step":1,"shown":old.revision}),
+            );
+            assert!(!down.citation_decided);
+        }
+        let add = act(&mut picker, &engine, json!({"intent":"add","shown":old.revision}));
+        assert_eq!(add.query, BIRD_QUERY);
+        assert!(
+            add.citation
+                .iter()
+                .all(|entry| !entry.added && entry.details.locator.is_none())
+        );
+    }
+    let mut picker = bird_picker(&engine);
+    let late = bird_passages(&mut picker, &engine);
+    act(
+        &mut picker,
+        &engine,
+        json!({"intent":"move","step":1,"shown":late.revision}),
+    );
+    let chosen = act(&mut picker, &engine, json!({"intent":"add","shown":late.revision}));
+    assert_eq!(chosen.citation.len(), 1);
+    assert!(chosen.citation[0].added && chosen.citation[0].details.locator.is_none());
 }
 
 #[test]

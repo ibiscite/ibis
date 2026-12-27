@@ -336,6 +336,48 @@ impl PickerSession {
             && self.pending().iter().any(|entry| !entry.added && entry.row.id == *item)
     }
 
+    /// Type, Down and Shift+Return can all arrive before the first reply.
+    /// Add may stage that move within the new exact results. Return still waits
+    /// for a redraw, as do guesses and pages the person has not seen.
+    pub(super) fn queued_move_for_add(&self, shown: Option<u64>, item: &ItemRef) -> bool {
+        let Some(moved) = &self.unconfirmed else { return false };
+        if Some(moved.shown) != shown
+            || &moved.item != item
+            || self.moved_to() != Some(item)
+            || self.passage_locations.contains_key(item)
+            || self.proposed_page(item).is_some()
+            || !self
+                .shown
+                .iter()
+                .any(|s| s.revision == moved.shown && !s.shelf_changed && s.query != self.query)
+        {
+            return false;
+        }
+        let Some(found) = self.found.as_ref().filter(|found| !found.near) else {
+            return false;
+        };
+        let Some(row) = found
+            .sections
+            .iter()
+            .filter(|s| s.kind == PickerSectionKind::Best)
+            .flat_map(|s| &s.rows)
+            .find(|row| &row.id == item)
+        else {
+            return false;
+        };
+        // A reload can put a different work under the same key.
+        self.shown
+            .iter()
+            .rfind(|s| s.revision == moved.revision && s.query == self.query)
+            .is_some_and(|s| {
+                !s.shelf_changed
+                    && s.rows
+                        .iter()
+                        .zip(&s.row_cites)
+                        .any(|(id, cite)| id == item && cite == &row.cite)
+            })
+    }
+
     /// An arrow after a click starts from the row that was clicked.
     pub(super) fn point_on_screens(&mut self, item: &ItemRef) {
         for screen in &mut self.shown {
@@ -406,8 +448,10 @@ impl PickerSession {
             return None;
         }
         // A page typed after seeing the fallback keeps that choice too.
-        self.unconfirmed = self.unconfirmed.take().filter(|(item, moved)| {
-            !screen.is_some_and(|screen| screen.revision > *moved && screen.highlight.as_ref() == Some(item))
+        self.unconfirmed = self.unconfirmed.take().filter(|moved| {
+            !screen.is_some_and(|screen| {
+                screen.revision > moved.revision && screen.highlight.as_ref() == Some(&moved.item)
+            })
         });
         let seen =
             seen.filter(|item| screen.is_none_or(|screen| screen.query == self.query) && !self.unconfirmed(item));
@@ -1473,6 +1517,30 @@ mod tests {
             )
             .unwrap();
         assert_eq!(copy.effect, Some(PickerEffect::CopyCitation { content }));
+    }
+
+    #[test]
+    fn delayed_adds_wait_for_an_unseen_highlight_page() {
+        let (_dir, engine) = library(vec![
+            json!({"id":"vale", "title":"Imaginary lanterns", "type":"book"}),
+            json!({"id":"fen", "title":"Imaginary bridges", "type":"book"}),
+        ]);
+        let mut picker = session(&engine, "apa");
+        let empty = picker.state(&engine);
+        let found = act(&mut picker, &engine, json!({"intent":"type","query":"imaginary"}));
+        let second = &found.screen.sections[0].rows[1].id;
+        propose(&mut picker, second, Some("37"));
+        let down = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"move","step":1,"shown":empty.revision}),
+        );
+        assert_eq!(page(&down), Some("37"));
+        let queued = act(&mut picker, &engine, json!({"intent":"add","shown":empty.revision}));
+        assert!(!queued.citation[0].added);
+        let seen = act(&mut picker, &engine, json!({"intent":"add","shown":down.revision}));
+        assert!(seen.citation[0].added);
+        assert_eq!(page(&seen), Some("37"));
     }
 
     #[test]

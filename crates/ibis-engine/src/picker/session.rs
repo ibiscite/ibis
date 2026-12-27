@@ -167,6 +167,13 @@ impl PassageJob {
     }
 }
 
+/// An arrow fell back to the newer list while the shell still showed an older one.
+struct Unconfirmed {
+    item: ItemRef,
+    shown: u64,
+    revision: u64,
+}
+
 #[derive(Default)]
 pub struct PickerSession {
     pub(crate) shown_works: crate::home::Shown,
@@ -242,7 +249,7 @@ pub struct PickerSession {
     chosen: Option<ItemRef>,
     /// The row an arrow fell back to in a list nobody had seen, and the revision it had then.
     /// Only a later screen can have shown the person that choice.
-    unconfirmed: Option<(ItemRef, u64)>,
+    unconfirmed: Option<Unconfirmed>,
     added: Vec<Added>,
     next_occurrence: u64,
     focused_occurrence: Option<u64>,
@@ -1573,13 +1580,17 @@ impl PickerSession {
                 let target = self.move_on_screen(shown, step);
                 let rows = self.listed(self.palette_input().is_some());
                 let meant = target.filter(|id| rows.contains(id));
-                let known = meant.is_some() || shown.is_none();
+                let fallback = shown.filter(|_| meant.is_none());
                 let marked = self.palette_highlight.as_ref().or(self.highlight.as_ref());
                 if let Some(item) = meant.or_else(|| moved(&rows, marked, step))
                     && (marked != Some(&item) || !self.removed(&item))
                 {
                     self.mark(item.clone());
-                    self.unconfirmed = (!known).then_some((item, self.revision));
+                    self.unconfirmed = fallback.map(|shown| Unconfirmed {
+                        item,
+                        shown,
+                        revision: self.revision,
+                    });
                 }
             }
             Backspace { shown } => self.backspace(shown),
@@ -1591,9 +1602,9 @@ impl PickerSession {
                     && details.as_ref().is_none_or(|item| self.proposed_on(shown, item))
                     && (self.pending_decided().1
                         || self.highlight.as_ref().is_some_and(|id| {
-                            // A stale arrow blocks Return, but an Add without
-                            // a screen can still stage an unambiguous typed match.
-                            (shown.is_none() && self.typed_best(id)) || self.proposed_on(shown, id)
+                            (shown.is_none() && self.typed_best(id))
+                                || self.proposed_on(shown, id)
+                                || self.queued_move_for_add(shown, id)
                         }))
                 {
                     self.add_pending(engine, false)?;
@@ -2144,7 +2155,7 @@ impl PickerSession {
 
     /// An arrow reached this row or command in a list nobody has seen yet.
     fn unconfirmed(&self, item: &ItemRef) -> bool {
-        self.unconfirmed.as_ref().is_some_and(|(moved_to, _)| moved_to == item)
+        self.unconfirmed.as_ref().is_some_and(|moved| &moved.item == item)
     }
 
     /// The person moved to a row.
