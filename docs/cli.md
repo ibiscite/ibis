@@ -2075,6 +2075,16 @@ to compare a statement with the exact words on a source page. Ibis checks
 the wording. The app interprets the passage and should tell you what it
 couldn't check. Choosing the prompt grants no access to files.
 
+Choose `evidence-table` with a `question` and optional `sources` to compare
+observations. For example, ask “How much water did each trial save, and over
+what period?” The app should keep the value, unit and conditions together.
+Keep the numbered source entries with the table. To revisit a row in the
+same library, pass its `attachment`, `pdf_page` and `quote` back to `quote`,
+then use `read` with that page as both `first_page` and `last_page`. A changed
+library or file can invalidate an attachment ID. Check the source again
+before using the row. The table is produced by the client and can contain
+mistakes even if the wording matches.
+
 `completion/complete` offers
 style ids from every official CSL style and the supported manuscript kinds.
 It reads no library, so the prompt sends the agent to `search` for the reference.
