@@ -26,6 +26,8 @@ pub struct RecordHit<'a> {
     pub partial: bool,
     /// Pages of matching highlights, even when the title matched too.
     pub highlight: Option<HighlightPages>,
+    /// The files whose words support an agent hit.
+    pub attachments: Vec<Arc<str>>,
 }
 
 /// Exact matches in paste order, with unmatched explicit citation keys.
@@ -576,6 +578,7 @@ impl SnapshotIndex {
                     typo: false,
                     partial: false,
                     highlight: None,
+                    attachments: vec![],
                 });
             }
         }
@@ -724,6 +727,7 @@ impl SnapshotIndex {
                                 typo: false,
                                 partial: false,
                                 highlight,
+                                attachments: vec![],
                             },
                         ),
                     );
@@ -771,6 +775,7 @@ impl SnapshotIndex {
                         typo: false,
                         partial: false,
                         highlight: None,
+                        attachments: vec![],
                     })
                     .into_iter()
                     .collect(),
@@ -787,6 +792,7 @@ impl SnapshotIndex {
                     typo: false,
                     partial: false,
                     highlight: None,
+                    attachments: vec![],
                 })
                 .collect(),
         )
@@ -878,6 +884,7 @@ impl SnapshotIndex {
                     typo: hit.typo,
                     partial: hit.partial,
                     highlight: hit.highlight,
+                    attachments: hit.attachments,
                 })
                 .collect(),
             total,

@@ -719,3 +719,243 @@ fn removal_between_processes_retires_pdf_words_on_the_next_open() {
     assert_eq!(code, 0, "{out}{err}");
     assert!(!words.exists());
 }
+
+fn pdf_library(home: &Home) -> PathBuf {
+    // The private words cache must be outside the library folder.
+    let shelf = home.home.path().join("shelf");
+    std::fs::create_dir(&shelf).unwrap();
+    let library = shelf.join("birds.bib");
+    std::fs::write(&library, "@book{vale,title={Imaginary coast},file={:birds.pdf:PDF}}").unwrap();
+    let pdf = ibis_sources::pdf::invented::invented_pdf(&["A cobalt lantern."], None);
+    std::fs::write(shelf.join("birds.pdf"), pdf).unwrap();
+    library
+}
+
+fn profile_library_id(home: &Home, library: &Path) -> String {
+    // Library IDs use the profile's key. Listing the library does not search its PDFs.
+    let output = home
+        .command(&["libraries", "--json", "--file"])
+        .arg(library)
+        .output()
+        .unwrap();
+    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    reply["data"]["libraries"][0]["id"].as_str().unwrap().to_owned()
+}
+
+// Make the private daemon directory unavailable, leaving the profile writable.
+fn local_search(home: &Home, library: &Path, query: &str) -> Command {
+    let mut command = home.command(&["search", query, "--file"]);
+    command.arg(library);
+    #[cfg(target_os = "macos")]
+    {
+        // A short socket path avoids falling back to the system temp folder.
+        let runtime = tempfile::tempdir_in("/tmp").unwrap();
+        // The missing parent prevents the socket directory from being created.
+        command.env("TMPDIR", runtime.path().join("absent"));
+    }
+    #[cfg(target_os = "linux")]
+    command.env_remove("XDG_RUNTIME_DIR");
+    #[cfg(windows)]
+    command.env_remove("LOCALAPPDATA");
+    command
+}
+
+#[test]
+fn local_search_reads_a_fresh_pdf() {
+    if !ibis_engine::test_support::has_pdfium() {
+        return;
+    }
+    let home = Home::new();
+    let library = pdf_library(&home);
+    let output = local_search(&home, &library, "cobalt").arg("--json").output().unwrap();
+    let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(answer["data"]["hits"].as_array().unwrap().len(), 1, "{answer}");
+}
+
+#[test]
+fn local_search_replaces_an_old_pdf_cache_entry() {
+    use ibis_core::contract::Fingerprint;
+    if !ibis_engine::test_support::has_pdfium() {
+        return;
+    }
+    let home = Home::new();
+    let library = pdf_library(&home);
+    let id = profile_library_id(&home, &library);
+    let name = Fingerprint::of_bytes(format!("{}:attachment:record:vale:0", id.as_str()).as_bytes());
+    let revision = Fingerprint::of_bytes(&std::fs::read(library.with_extension("pdf")).unwrap());
+    let body = r#"["Old words."]"#;
+    let checksum = Fingerprint::of_bytes(body.as_bytes());
+    let root = home.home.config_dir().join("cache/com.ibiscite.ibis");
+    let words = root.join("pdf-words");
+    std::fs::create_dir_all(&words).unwrap();
+    ibis_os::atomic_file::open_private(&root.join("pdf-words.lock")).unwrap();
+    let path = words.join(name.as_str());
+    write!(
+        ibis_os::atomic_file::open_private(&path).unwrap(),
+        "page-words-1 {} {}\n{body}",
+        revision.as_str(),
+        checksum.as_str()
+    )
+    .unwrap();
+    let output = local_search(&home, &library, "cobalt").arg("--json").output().unwrap();
+    let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(answer["data"]["hits"].as_array().unwrap().len(), 1, "{answer}");
+    let entry = std::fs::read_to_string(path).unwrap();
+    assert!(entry.starts_with("page-lines-2 ") && entry.contains("cobalt"));
+}
+
+#[test]
+fn partial_search_shows_unread_pdfs_when_extraction_is_unavailable() {
+    let home = Home::new();
+    let library = pdf_library(&home);
+    let output = local_search(&home, &library, "imaginary coast lighthouse")
+        .env("IBIS_PDFIUM", home.home.path().join("absent"))
+        .output()
+        .unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("No reference matches every word"), "{text}");
+    assert!(text.contains("1 PDF (couldn’t be opened)"), "{text}");
+}
+
+#[test]
+fn mcp_search_reads_a_fresh_pdf_only_with_permission() {
+    if !ibis_engine::test_support::has_pdfium() {
+        return;
+    }
+    let home = Home::new();
+    let library = pdf_library(&home);
+    let id = profile_library_id(&home, &library);
+    let search = |allowed| mcp_call(&home, &library, allowed, "search", json!({"query":"cobalt"}));
+    let denied = search(json!([]));
+    assert_eq!(denied["structuredContent"]["hits"], json!([]), "{denied}");
+    assert_eq!(
+        denied["structuredContent"]["unread"][0]["reason"], "switched-off",
+        "{denied}"
+    );
+    let words = home.home.config_dir().join("cache/com.ibiscite.ibis/pdf-words");
+    assert!(!words.exists() || words.read_dir().unwrap().next().is_none());
+    let allowed = search(json!([id]));
+    assert_eq!(
+        allowed["structuredContent"]["hits"].as_array().unwrap().len(),
+        1,
+        "{allowed}"
+    );
+}
+
+fn mcp_call(home: &Home, library: &Path, allowed: Value, name: &str, arguments: Value) -> Value {
+    home.settings(
+        PROFILE,
+        &json!({
+            "schema_version":2, "library":{"bibtex":library}, "attachment_text":allowed,
+        })
+        .to_string(),
+    );
+    let mut child = home
+        .command(&["mcp", "--app-libraries"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(
+        child.stdin.take().unwrap(),
+        "{}",
+        json!({
+            "jsonrpc":"2.0", "id":1, "method":"tools/call",
+            "params":{"name":name,"arguments":arguments,"_meta":{
+                "io.modelcontextprotocol/protocolVersion":ibis::mcp::PROTOCOL_VERSION,
+                "io.modelcontextprotocol/clientCapabilities":{}
+            }}
+        })
+    )
+    .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    serde_json::from_slice::<Value>(&output.stdout).unwrap()["result"].take()
+}
+
+#[test]
+fn search_reuses_cached_pages_and_keeps_guesses_separate() {
+    use ibis_core::contract::Fingerprint;
+    use ibis_os::atomic_file::open_private;
+    let home = Home::new();
+    let dir = home.home.path().join("shelf");
+    std::fs::create_dir_all(&dir).unwrap();
+    let library = dir.join("refs.bib");
+    std::fs::write(&library, "@book{vale, title={Imaginary coast}, file={:birds.pdf:PDF}}").unwrap();
+    let sentence = "Nesting gulls shelter from winter storms.";
+    let pdf = ibis_sources::pdf::invented::invented_pdf(&["Cover", sentence], None);
+    std::fs::write(dir.join("birds.pdf"), &pdf).unwrap();
+    home.choose(PROFILE, &library);
+    let search = |query: &str| {
+        let (status, out, err) = home.run(&["search", query, "--json"]);
+        assert_eq!(status, 0, "{out}{err}");
+        serde_json::from_str::<Value>(&out).unwrap()["data"].take()
+    };
+    let id = profile_library_id(&home, &library);
+    // The private cache as written by the picker, in a different process.
+    let root = home.home.config_dir().join("cache/com.ibiscite.ibis");
+    let words = root.join("pdf-words");
+    std::fs::create_dir_all(&words).unwrap();
+    open_private(&root.join("pdf-words.lock")).unwrap();
+    let name = Fingerprint::of_bytes(format!("{id}:attachment:record:vale:0").as_bytes());
+    let body = json!(["Cover", "Nest-\ning gulls shelter from winter storms."]).to_string();
+    let revision = Fingerprint::of_bytes(&pdf);
+    let checksum = Fingerprint::of_bytes(body.as_bytes());
+    let mut file = open_private(&words.join(name.as_str())).unwrap();
+    write!(file, "page-lines-2 {} {}\n{body}", revision.as_str(), checksum.as_str()).unwrap();
+    drop(file);
+    let exact = search("nesting gulls shelter");
+    assert_eq!(exact["hits"].as_array().unwrap().len(), 1, "{exact}");
+    assert_eq!(exact["closest_passages"], json!([]));
+    let query = "The gull nests were sheltered during the winter gales";
+    let check = |data: &Value| {
+        assert_eq!(data["hits"], json!([]), "{data}");
+        let found = &data["closest_passages"][0];
+        assert_eq!(found["key"], "vale", "{data}");
+        assert_eq!(found["ref"], exact["hits"][0]["ref"]);
+        assert!(found["ref"].as_str().unwrap().starts_with("vale#"));
+        assert_eq!(found["near_page"], 2);
+        assert_eq!(found["exact"], false);
+        assert!(found.get("page").is_none());
+        assert!(found["note"].as_str().unwrap().contains("Similar, not exact"));
+        assert_eq!(found["sentence"], sentence);
+        assert!(found["note"].as_str().unwrap().contains("before citing"));
+    };
+    check(&search(query));
+    let (status, text, err) = home.run(&["search", query]);
+    assert_eq!(status, 0, "{err}");
+    assert!(
+        text.contains("Similar, not exact") && text.contains("near page 2"),
+        "{text}"
+    );
+
+    let mcp = |allowed, name: &str, arguments| mcp_call(&home, &library, allowed, name, arguments);
+    let denied = mcp(json!([]), "search", json!({"query":query}));
+    assert_eq!(denied["structuredContent"]["closest_passages"], json!([]), "{denied}");
+    assert!(!denied.to_string().contains(sentence));
+    let answer = mcp(json!([id]), "search", json!({"query":query}));
+    check(&answer["structuredContent"]);
+    assert!(answer["content"].to_string().contains("near page 2"), "{answer}");
+    let reference = answer["structuredContent"]["closest_passages"][0]["ref"].clone();
+    let cited = mcp(json!([id]), "cite", json!({"items":[{"ref":reference}],"style":"apa"}));
+    assert_eq!(cited["isError"], false, "{cited}");
+    assert!(!cited["content"].to_string().contains("p. 2"), "{cited}");
+    std::fs::write(home.home.path().join("outside.pdf"), &pdf).unwrap();
+    std::fs::write(
+        &library,
+        "@book{vale, title={Imaginary coast}, file={:../outside.pdf:PDF}}",
+    )
+    .unwrap();
+    for words in [query, "nesting gulls shelter"] {
+        let blocked = mcp(json!([id]), "search", json!({"query":words}));
+        assert_eq!(blocked["structuredContent"]["hits"], json!([]), "{blocked}");
+        assert_eq!(blocked["structuredContent"]["closest_passages"], json!([]));
+        assert!(!blocked.to_string().contains(sentence));
+    }
+    std::fs::write(&library, "@book{vale, title={Another invented work}}").unwrap();
+    let refused = mcp(json!([id]), "cite", json!({"items":[{"ref":reference}],"style":"apa"}));
+    assert_eq!(
+        refused["structuredContent"]["error"]["code"], "invalid-stale-reference",
+        "{refused}"
+    );
+}

@@ -891,6 +891,7 @@ enum PickerWord {
     case previewShare
     case previewShortcuts
     case previewSidebar
+    case previewSimilarPassage
     case previewSinceCited
     case previewTryAgain
     case previewUnverified
@@ -1854,6 +1855,7 @@ enum PickerWords {
             .previewShare: "مشاركة",
             .previewShortcuts: "في المعاينة",
             .previewSidebar: "إظهار الشريط الجانبي أو إخفاؤه",
+            .previewSimilarPassage: "Select words in the PDF to cite their page.",
             .previewSinceCited: "من آخر استشهاد لك حتى هذه الصفحة",
             .previewTryAgain: "حاول مجددًا",
             .previewUnverified: "Ibis used the page you entered but couldn’t verify the passage on that page.",
@@ -2753,6 +2755,7 @@ enum PickerWords {
             .previewShare: "Share",
             .previewShortcuts: "In Preview",
             .previewSidebar: "Toggle Sidebar",
+            .previewSimilarPassage: "Select words in the PDF to cite their page.",
             .previewSinceCited: "From your last citation through this page",
             .previewTryAgain: "Try Again",
             .previewUnverified: "Ibis used the page you entered but couldn’t verify the passage on that page.",
@@ -3652,6 +3655,7 @@ enum PickerWords {
             .previewShare: "Compartir",
             .previewShortcuts: "En la vista previa",
             .previewSidebar: "Mostrar u ocultar la barra lateral",
+            .previewSimilarPassage: "Select words in the PDF to cite their page.",
             .previewSinceCited: "Desde tu última cita hasta esta página",
             .previewTryAgain: "Volver a intentarlo",
             .previewUnverified: "Ibis used the page you entered but couldn’t verify the passage on that page.",
@@ -4551,6 +4555,7 @@ enum PickerWords {
             .previewShare: "共有",
             .previewShortcuts: "プレビュー内",
             .previewSidebar: "サイドバーを表示／非表示",
+            .previewSimilarPassage: "Select words in the PDF to cite their page.",
             .previewSinceCited: "前回の引用箇所からこのページまで",
             .previewTryAgain: "再試行",
             .previewUnverified: "Ibis used the page you entered but couldn’t verify the passage on that page.",
@@ -5450,6 +5455,7 @@ enum PickerWords {
             .previewShare: "共享",
             .previewShortcuts: "在预览中",
             .previewSidebar: "显示或隐藏边栏",
+            .previewSimilarPassage: "Select words in the PDF to cite their page.",
             .previewSinceCited: "从上次引用处到此页",
             .previewTryAgain: "重试",
             .previewUnverified: "Ibis used the page you entered but couldn’t verify the passage on that page.",

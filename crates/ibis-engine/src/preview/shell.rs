@@ -85,6 +85,10 @@ struct View {
     offset: Option<i32>,
     place: Option<PreviewPlace>,
     unplaced: Option<Unplaced>,
+    // A matched excerpt is only a navigation aid, even if the Reader
+    // finds the exact words of that excerpt on a single page.
+    similar: bool,
+    place_confirmed: bool,
     leases: BTreeMap<u64, TileLease>,
     selection: Option<Selection>,
     /// An unfinished, empty or refused read is not a clear.
@@ -149,12 +153,53 @@ pub(crate) struct Shell {
 #[derive(Clone)]
 struct IssuedAnchor {
     item: ItemRef,
+    attachment: Option<Fingerprint>,
     picker: u64,
     anchor: PreviewAnchor,
     sought: Option<Sought>,
+    similar: bool,
+}
+
+impl PreviewTarget {
+    /// Both kinds of passage select a PDF. Only the picker's late suggestions
+    /// require the reader to confirm a page before citing it.
+    fn locate_passage(
+        &mut self,
+        suggested: Option<Passage>,
+        exact: impl FnOnce() -> Option<Passage>,
+    ) -> (Option<Passage>, bool) {
+        let similar = suggested.is_some();
+        let passage = suggested.or_else(exact);
+        if let Self::Item { attachment, .. } = self
+            && let Some((id, _)) = passage.as_ref().and_then(|p| p.source.as_ref())
+        {
+            *attachment = Some(id.clone());
+        }
+        (passage, similar)
+    }
 }
 
 impl IssuedAnchor {
+    fn handoff(
+        &self,
+        target: &mut PreviewTarget,
+        picker: u64,
+        anchor: &PreviewAnchor,
+    ) -> Result<Box<Self>, EngineError> {
+        let PreviewTarget::Item {
+            item: ItemSelector::Id(item),
+            attachment,
+        } = target
+        else {
+            return Err(ErrorCode::BadInput.into());
+        };
+        if !self.issued(item, picker, anchor) {
+            return Err(ErrorCode::BadInput.into());
+        }
+        attachment.clone_from(&self.attachment);
+        Ok(Box::new(self.clone()))
+    }
+
     fn issued(&self, item: &ItemRef, picker: u64, anchor: &PreviewAnchor) -> bool {
         &self.item == item && self.picker == picker && &self.anchor == anchor
     }
@@ -403,10 +448,19 @@ impl Shell {
                 if !(1..=count).contains(&place.page) {
                     return Err(ErrorCode::BadInput.into());
                 }
-                view.place = Some(PreviewPlace {
+                // A page-only report cannot confirm a move within the guessed page.
+                let guess = view
+                    .place
+                    .filter(|old| view.similar && !view.place_confirmed && old.page == place.page);
+                let current = PreviewPlace {
                     page: place.page,
-                    y: place.y.unwrap_or_default().max(0),
-                });
+                    y: place.y.or_else(|| guess.map(|old| old.y)).unwrap_or_default().max(0),
+                };
+                // Closing the Reader echoes its initial position even without a move.
+                if view.place != Some(current) {
+                    view.place_confirmed = true;
+                }
+                view.place = Some(current);
                 view.remember(place.page, None, &mut cx);
                 self.cancel_reading(doc, Some(place.page));
                 return Ok(Reply::Empty {});
@@ -598,7 +652,7 @@ impl Shell {
         let Some(pool) = POOL.get_or_init(|| PreviewPool::new(std::env::current_exe().ok()?).ok()) else {
             return Err(unavailable());
         };
-        let (target, title) = match open.target {
+        let (mut target, title) = match open.target {
             // Only a file the person picked comes this way; a reference's own
             // file is asked for by its item and is never followed.
             Target::File { path } => {
@@ -625,13 +679,8 @@ impl Shell {
                     return Err(ErrorCode::BadInput.into());
                 };
                 if let Some(anchor) = handoff {
-                    let peek = self.last_peek.as_ref().filter(|p| p.issued(id, revision, &anchor));
-                    (
-                        None,
-                        None,
-                        None,
-                        Some(Box::new(peek.ok_or(ErrorCode::BadInput)?.clone())),
-                    )
+                    let peek = self.last_peek.as_ref().ok_or(ErrorCode::BadInput)?;
+                    (None, None, None, Some(peek.handoff(&mut target, revision, &anchor)?))
                 } else {
                     let picker = cx.picker.as_ref().ok_or(ErrorCode::BadInput)?;
                     let at = picker.peek_location(revision, id)?;
@@ -641,9 +690,12 @@ impl Shell {
             (None, Some(_)) => return Err(ErrorCode::BadInput.into()),
             (None, None) => (open.printed, None, open.words, None),
         };
-        let passage = match (&item, words) {
-            (Some(ItemSelector::Id(id)), Some(words)) => cx.engine.passage(&words, id),
-            _ => None,
+        let (passage, similar) = match (&item, words) {
+            (Some(ItemSelector::Id(id)), Some(words)) => {
+                let shown = cx.picker.as_ref().and_then(|picker| picker.shown_passage(id, &words));
+                target.locate_passage(shown, || cx.engine.passage(&words, id))
+            }
+            _ => (None, false),
         };
         let known = match &item {
             Some(ItemSelector::Id(id)) => Some(cx.engine.snapshot()?.get(id).is_some()),
@@ -656,7 +708,10 @@ impl Shell {
         }
         // A reference can have been added since that library was read.
         let added_since = cx.loaded && known == Some(false) && open.peek.is_none() && open.library_file.is_none();
-        let mut view = View::default();
+        let mut view = View {
+            similar: similar || handoff.as_ref().is_some_and(|peek| peek.similar),
+            ..View::default()
+        };
         if item.is_none() {
             view.links = std::mem::take(&mut cx.links);
             if let Some(file) = open.library_file.take() {
@@ -878,7 +933,7 @@ impl Shell {
         };
         let session = self.session.as_mut().ok_or_else(unavailable)?;
         let mut tried = Tried::default();
-        let result = if matches!(pending.reply, ReplyTo::Link(_)) && !session.pending(pending.job) {
+        let mut result = if matches!(pending.reply, ReplyTo::Link(_)) && !session.pending(pending.job) {
             Ok(PreviewResult::NoLink)
         } else {
             session.finish(pending.job).and_then(|reply| {
@@ -888,8 +943,9 @@ impl Shell {
         };
         if let (ReplyTo::Open { peek, handoff, .. }, Ok(PreviewResult::Opened(info))) = (&pending.reply, &result) {
             let source = &info.source;
-            // A Peek still beside the picker belongs to the row it shows now.
-            if handoff.is_none()
+            if handoff.as_ref().is_some_and(|p| p.anchor.revision != info.revision) {
+                result = Err(PreviewError::Stale);
+            } else if handoff.is_none()
                 && peek.is_some_and(|revision| {
                     !source
                         .reference
@@ -968,7 +1024,6 @@ impl Shell {
                     .or(remembered_place)
                     .unwrap_or(PreviewPlace { page: 1, y: 0 });
                 let expanded = handoff.is_some();
-                let handoff = handoff.filter(|peek| peek.anchor.revision == info.revision);
                 let (anchor, sought) = handoff.map(|peek| (peek.anchor, peek.sought)).unwrap_or_else(|| {
                     let anchor = PreviewAnchor {
                         revision: info.revision.clone(),
@@ -986,9 +1041,11 @@ impl Shell {
                 if let (Some(picker), Some(item)) = (peek.filter(|_| !expanded), &source.reference) {
                     self.last_peek = Some(IssuedAnchor {
                         item: item.clone(),
+                        attachment: source.selected.clone(),
                         picker,
                         anchor: anchor.clone(),
                         sought,
+                        similar: view.similar,
                     });
                 }
                 view.place = Some(anchor.place);
@@ -1040,7 +1097,11 @@ impl Shell {
                         peek_open_label: peek.map(|_| word("preview-open", &[])),
                         zotero,
                         choose,
-                        passage: sought.and_then(passage_notice),
+                        passage: if view.similar {
+                            Some(word("preview-similar-passage", &[]))
+                        } else {
+                            sought.and_then(passage_notice)
+                        },
                     }),
                 };
                 view.opening = id;
@@ -1364,6 +1425,9 @@ impl View {
             rects_by_page: selection.rects.clone(),
             pages: selection.pages.clone(),
         };
+        if !selection.text.trim().is_empty() {
+            self.place_confirmed = true;
+        }
         self.selection = Some(selection);
         self.selection_unresolved = false;
         Reply::Selection { value }
@@ -1501,6 +1565,9 @@ impl View {
 
     /// Keeps the place on this device, and the number a person read off `page`.
     fn remember(&mut self, page: u32, printed: Option<String>, cx: &mut Context<'_>) {
+        if self.similar && !self.place_confirmed {
+            return;
+        }
         if let Some(label) = &printed {
             self.offset = crate::picker::pdf_places::learned_offset(page, label).or(self.offset);
             self.confirmed.insert(page, label.clone());
@@ -1715,6 +1782,16 @@ impl View {
                 _ => return ready(refused("preview-page-not-citable")),
             },
         };
+        // A rectangle, the auto-filled page field and a repeated press
+        // are not confirmation of a passage. CiteThrough uses the current
+        // page rather than the bounds of a text selection.
+        if self.similar
+            && (matches!(act.action, Action::CiteThrough)
+                || (selection.is_none_or(|s| s.text.trim().is_empty())
+                    && !matches!((&act.action, &typed), (Action::Cite, Some(None)))))
+        {
+            return ready(refused("preview-similar-passage"));
+        }
         if typed.is_none()
             && selection.is_none()
             && self.unplaced.as_ref().is_some_and(|unplaced| unplaced.page == page)
@@ -2937,6 +3014,32 @@ mod tests {
                 _ => panic!(),
             }
         };
+        view.similar = true;
+        let choose = Err(word("preview-similar-passage", &[]));
+        for action in ["cite", "cite-through", "copy-with-citation"] {
+            let press = json!({"doc":1,"action":action,"page":1,"pages":{"text":"41","filled":"41"}});
+            assert_eq!(act(&mut view, press.clone()), choose);
+            assert_eq!(act(&mut view, press), choose);
+        }
+        view.selection = Some(Selection {
+            id: 5,
+            text: "The tide".into(),
+            first: 2,
+            last: 2,
+            pages: "42".into(),
+            rects: vec![],
+            region: None,
+        });
+        assert!(
+            act(&mut view, json!({"doc":1,"action":"cite","page":1,"selection":5}))
+                .unwrap()
+                .contains("42")
+        );
+        // A page-only action is refused while the previous selection is live.
+        assert!(view.missing_selection(Action::Cite));
+        view.selection = None;
+        view.similar = false;
+        view.unplaced = unplaced(true);
         let asked = Err(word("preview-passage-unplaced", &[]));
         for action in ["cite", "cite-through"] {
             assert_eq!(act(&mut view, json!({"doc":1,"action":action,"page":1})), asked);
@@ -3381,6 +3484,82 @@ mod tests {
     }
 
     #[test]
+    fn expanding_a_passage_keeps_the_second_pdf() {
+        let root = crate::test_support::scratch().unwrap();
+        let bib = root.path().join("two.bib");
+        std::fs::write(&bib, "@book{two,title={Two},file={:main.pdf:PDF;:other.pdf:PDF}}").unwrap();
+        std::fs::write(root.path().join("main.pdf"), b"%PDF-1.7\nfirst").unwrap();
+        std::fs::write(root.path().join("other.pdf"), b"%PDF-1.7\nother").unwrap();
+        let engine = Engine::new().unwrap().without_file_watches();
+        let cancel = Cancellation::default();
+        engine.open_file_id(&bib, &cancel).unwrap();
+        let target = |attachment| PreviewTarget::Item {
+            item: ItemSelector::Key("two".into()),
+            attachment,
+        };
+        let (main, _, _) = engine.preview_snapshot(target(None), &cancel).unwrap();
+        let item = main.reference.unwrap();
+        let index = ibis_core::search::SnapshotIndex::new(engine.snapshot().unwrap());
+        let mut content = ibis_core::search::SearchContent::default();
+        let sentence = "Nesting gulls shelter from winter storms.";
+        for (name, pages) in [
+            ("main.pdf", &["Gulls nest here."][..]),
+            ("other.pdf", &["Title", "Preface", sentence][..]),
+        ] {
+            let path = main.path.with_file_name(name);
+            let key = Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes());
+            content.add_pdf(item.clone(), key.as_str(), pages, Some(1), None);
+        }
+        for approximate in [false, true] {
+            let mut peek = PreviewTarget::Item {
+                item: ItemSelector::Id(item.clone()),
+                attachment: None,
+            };
+            let suggested = approximate.then(|| {
+                let mut passage = Passage::sentence(sentence).unwrap();
+                passage.source = Some((main.attachments[1].id.clone(), Some(3)));
+                passage
+            });
+            let (passage, similar) =
+                peek.locate_passage(suggested, || index.passage(sentence, &item, &content, &|| false));
+            assert_eq!(similar, approximate);
+            let passage = passage.unwrap();
+            assert_eq!(passage.source, Some((main.attachments[1].id.clone(), Some(3))));
+            let (source, revision, _) = engine.preview_snapshot(peek, &cancel).unwrap();
+            assert_eq!(source.identity, main.attachments[1].id);
+            let text = PageText {
+                text: sentence.into(),
+                chars: vec![],
+                runs: vec![],
+            };
+            let hit = passage_hit(passage.source.as_ref().unwrap().1.unwrap(), &text, &passage).unwrap();
+            let issued = IssuedAnchor {
+                item: item.clone(),
+                picker: 8,
+                attachment: source.selected,
+                anchor: PreviewAnchor {
+                    revision,
+                    place: hit.place,
+                    hit: Some(hit),
+                    quote: None,
+                },
+                sought: None,
+                similar,
+            };
+            let mut reader = PreviewTarget::Item {
+                item: ItemSelector::Id(item.clone()),
+                attachment: None,
+            };
+            let expanded = issued.handoff(&mut reader, 8, &issued.anchor).unwrap();
+            assert_eq!(expanded.similar, approximate);
+            assert_eq!(expanded.anchor.hit.unwrap().place.page, 3);
+            let (opened, revision, _) = engine.preview_snapshot(reader, &cancel).unwrap();
+            assert_eq!(opened.identity, source.identity);
+            assert_eq!(revision, issued.anchor.revision);
+        }
+    }
+
+    #[test]
     fn handoff_keeps_visible_coordinates_and_refuses_a_replayed_or_modified_hit() {
         let rect = PreviewRect {
             left: 700_000,
@@ -3413,8 +3592,10 @@ mod tests {
         let issued = IssuedAnchor {
             item: item.clone(),
             picker: 8,
+            attachment: None,
             anchor: anchor.clone(),
             sought: None,
+            similar: true,
         };
         assert!(issued.issued(&item, 8, &anchor));
         assert!(!issued.issued(&item, 9, &anchor));

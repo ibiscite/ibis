@@ -1,7 +1,6 @@
 //! Disposable search text. The lock generation prevents an extraction started
 //! before a purge from putting the words back afterwards.
 use super::*;
-use ibis_core::search::PageWords;
 use ibis_os::{
     atomic_file::{AtomicFile, FileLock, open_private},
     paths::{open_private_file, private_cache_folder, private_folder},
@@ -15,7 +14,9 @@ use std::{
 
 const LIMIT: u64 = 64 * 1024 * 1024;
 const ENTRY: u64 = 20 * 1024 * 1024;
-const VERSION: &str = "page-words-1";
+// Version 1 held joined PageWords text. Passage detection needs physical
+// lines, so cache extractor output and reject entries without those lines.
+const VERSION: &str = "page-lines-2";
 
 pub(super) struct Session {
     root: PathBuf,
@@ -156,35 +157,28 @@ impl Session {
     fn read(&self, path: &Path, revision: &str) -> Option<Vec<String>> {
         let _lock = self.lock()?;
         let meta = fs::symlink_metadata(path).ok()?;
-        let decode = || {
-            if !meta.is_file() || meta.len() > ENTRY {
-                return None;
-            }
-            let mut data = String::new();
-            open_private_file(path)
-                .ok()?
-                .take(ENTRY + 1)
-                .read_to_string(&mut data)
-                .ok()?;
-            let (header, body) = data.split_once('\n')?;
-            if header
-                != format!(
-                    "{VERSION} {revision} {}",
-                    Fingerprint::of_bytes(body.as_bytes()).as_str()
-                )
-            {
-                return None;
-            }
-            serde_json::from_str(body).ok()
-        };
-        let pages = decode();
-        if pages.is_none() {
-            let _ = fs::remove_file(path);
+        if !meta.is_file() || meta.len() > ENTRY {
+            return None;
         }
-        pages
+        let mut data = String::new();
+        open_private_file(path)
+            .ok()?
+            .take(ENTRY + 1)
+            .read_to_string(&mut data)
+            .ok()?;
+        let (header, body) = data.split_once('\n')?;
+        if header
+            != format!(
+                "{VERSION} {revision} {}",
+                Fingerprint::of_bytes(body.as_bytes()).as_str()
+            )
+        {
+            return None;
+        }
+        serde_json::from_str(body).ok()
     }
 
-    fn write(&self, path: &Path, revision: &str, pages: &[String]) -> Option<()> {
+    fn write(&self, path: &Path, revision: &str, pages: &[String], permitted: &dyn Fn() -> bool) -> Option<()> {
         let body = serde_json::to_string(pages).ok()?;
         let data = format!(
             "{VERSION} {revision} {}\n{body}",
@@ -195,15 +189,22 @@ impl Session {
             return None;
         }
         let _lock = self.lock()?;
+        if !permitted() {
+            return None;
+        }
         let mut entries = Vec::new();
+        let mut temporary = Vec::new();
         for entry in fs::read_dir(path.parent()?).ok()? {
             let entry = entry.ok()?;
             if !owned(&entry) {
                 continue;
             }
             let meta = entry.metadata().ok()?;
-            if entry.path() == path || entry.file_name().to_str()?.contains(".tmp") {
-                fs::remove_file(entry.path()).ok()?;
+            if entry.path() == path {
+                continue;
+            }
+            if entry.file_name().to_str()?.contains(".tmp") {
+                temporary.push(entry.path());
                 continue;
             }
             total = total.checked_add(meta.len())?;
@@ -212,6 +213,14 @@ impl Session {
         if total > LIMIT {
             entries.sort_unstable();
         }
+        let staged = AtomicFile::new(path, data.as_bytes()).ok()?;
+        if !permitted() {
+            return None;
+        }
+        staged.replace_unflushed().ok()?;
+        for file in temporary {
+            let _ = fs::remove_file(file);
+        }
         for (_, file, len) in entries {
             if total <= LIMIT {
                 break;
@@ -219,7 +228,7 @@ impl Session {
             fs::remove_file(file).ok()?;
             total -= len;
         }
-        AtomicFile::new(path, data.as_bytes()).ok()?.replace_unflushed().ok()
+        Some(())
     }
 }
 
@@ -229,9 +238,19 @@ pub(super) fn pages(
     reader: &PdfReader,
     path: &Path,
     stop: Arc<dyn Fn() -> bool + Send + Sync>,
-) -> Result<Vec<String>, Refusal> {
-    let bytes = PdfReader::attachment_bytes(path, stop.clone())?;
+    grant: &Revision,
+    observed: &mut Option<ibis_sources::pdf::PdfStamp>,
+) -> Result<(FileText, Vec<String>), Refusal> {
+    if !grant.permitted() {
+        return Err(Refusal::Unavailable);
+    }
+    let (stamp, bytes) = PdfReader::attachment_snapshot(path, stop.clone())?;
+    *observed = Some(stamp);
     let revision = Fingerprint::of_bytes(&bytes);
+    let read = FileText {
+        path: path.into(),
+        digest: revision.clone(),
+    };
     let file = cache.map(|cache| {
         let name = Fingerprint::of_bytes(format!("{}:{}", id.library.as_str(), id.key).as_bytes());
         (cache, cache.root.join("pdf-words").join(name.as_str()))
@@ -239,20 +258,19 @@ pub(super) fn pages(
     if let Some((cache, file)) = &file
         && let Some(pages) = cache.read(file, revision.as_str())
     {
-        return Ok(pages);
+        return Ok((read, pages));
     }
-    let raw = reader.snapshot_text(Arc::new(bytes), &*stop)?;
-    let mut pages = Vec::new();
-    for page in raw {
-        if stop() {
-            return Err(Refusal::TimedOut);
-        }
-        pages.push(PageWords::new(&page).text);
+    if !grant.permitted() {
+        return Err(Refusal::Unavailable);
+    }
+    let pages = reader.snapshot_text(Arc::new(bytes), &*stop)?;
+    if stop() || !grant.permitted() {
+        return Err(Refusal::Unavailable);
     }
     if let Some((cache, file)) = file {
-        let _ = cache.write(&file, revision.as_str(), &pages);
+        let _ = cache.write(&file, revision.as_str(), &pages, &|| !stop() && grant.permitted());
     }
-    Ok(pages)
+    Ok((read, pages))
 }
 
 #[cfg(test)]
@@ -293,13 +311,13 @@ mod tests {
         let child = std::env::var("IBIS_CACHE_CHILD").unwrap();
         if child == "writes" {
             for _ in 0..12 {
-                let _ = session.write(&file, "v", &["words".into()]);
+                let _ = session.write(&file, "v", &["words".into()], &|| true);
             }
             return;
         }
         #[cfg(unix)]
         if child == "read-only" {
-            session.write(&file, "v", &["words".into()]).unwrap();
+            session.write(&file, "v", &["words".into()], &|| true).unwrap();
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&words, fs::Permissions::from_mode(0o500)).unwrap();
             // Permissions stop no one who runs as root.
@@ -323,12 +341,20 @@ mod tests {
             let _lock = session.lock().unwrap();
             File::create(&large).unwrap().set_len(LIMIT).unwrap();
         }
-        session.write(&file, "v", &["words".into()]).unwrap();
+        session.write(&file, "v", &["words".into()], &|| true).unwrap();
         assert!(!large.exists());
+        assert!(session.write(&file, "next", &["denied".into()], &|| false).is_none());
+        assert!(file.exists(), "a denied write removed cached words");
+        let first = std::cell::Cell::new(true);
+        assert!(
+            session
+                .write(&file, "next", &["denied".into()], &|| first.replace(false))
+                .is_none()
+        );
         assert_eq!(session.read(&file, "v").unwrap(), ["words"]);
         clear();
-        assert!(session.write(&file, "v", &["stale".into()]).is_none());
+        assert!(session.write(&file, "v", &["stale".into()], &|| true).is_none());
         let fresh = open(&[]).unwrap();
-        fresh.write(&file, "v", &["words".into()]).unwrap();
+        fresh.write(&file, "v", &["words".into()], &|| true).unwrap();
     }
 }

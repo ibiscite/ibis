@@ -1,6 +1,5 @@
-//! Where in a PDF the words of a search are. A search knows only that a
-//! reference's PDF holds its words. This finds them again in the text of one
-//! page, by the same rules: folded letters, each word from its start.
+//! Locate the words in one indexed PDF page, then find them again in the
+//! Reader by the same rules: folded letters, each word from its start.
 
 use std::ops::Range;
 
@@ -8,12 +7,22 @@ use super::{
     MatchField, Query, SearchContent, SnapshotIndex, Term, TextAccess, best_in, in_text, is_cjk_char, is_optional_mark,
     normalize, occurrences, query::ParsedQuery,
 };
-use crate::{contract::ItemRef, model::reading_text};
+use crate::{
+    contract::{Fingerprint, ItemRef},
+    model::reading_text,
+};
 use unicode_normalization::char::is_combining_mark;
+
+/// One attachment of one reference, the same across openings and library edits.
+pub fn pdf_key(item: &ItemRef, attachment: &str) -> Fingerprint {
+    Fingerprint::of_bytes(format!("ibis pdf place\0{}\0{}\0{attachment}", item.library.as_str(), item.key).as_bytes())
+}
 
 /// The words of a search that only the text of a reference's PDF has.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Passage {
+    /// Stable attachment identity and physical page, independent of printed labels.
+    pub source: Option<(Fingerprint, Option<u32>)>,
     /// Every word as typed, also those the title or another field has.
     typed: Vec<String>,
     /// What the page must have. A quoted phrase is one entry of several words.
@@ -61,11 +70,23 @@ impl SnapshotIndex {
         let parsed = ParsedQuery::parse(search, stop)?;
         let query = Query::compile(&parsed, TextAccess::default(), stop)?;
         let n = self.entry_of(item)?;
-        let text = content.document(item)?.text(MatchField::Attachment);
+        let text = content.document(item)?.words(MatchField::Attachment)?;
         let wanted = self.unexplained(&query, n, true, stop)?;
-        // The same test that made the reference a result.
-        let held = |term: &&Term| term.fields & MatchField::Attachment.bit() != 0 && in_text(term, text);
-        wanted.iter().all(held).then(|| Passage::new(&parsed, &wanted))?
+        if wanted
+            .iter()
+            .any(|term| term.fields & MatchField::Attachment.bit() == 0)
+        {
+            return None;
+        }
+        let mut passage = Passage::new(&parsed, &wanted)?;
+        let near = passage
+            .excerpts(text, &wanted, stop)
+            .filter_map(|(text, source)| source.map(|source| (text, source)));
+        let (_, (attachment, page), _) = passage.best(near)?;
+        if !attachment.is_empty() {
+            passage.source = Some((pdf_key(item, attachment), *page));
+        }
+        Some(passage)
     }
 
     /// For each result that was found by what it says rather than by its title, people or dates,
@@ -113,35 +134,21 @@ impl SnapshotIndex {
             MatchField::Abstract => {
                 let record = self.snapshot().get(item)?.object.as_record()?;
                 let text = reading_text(record.csl.get("abstract")?.as_str()?);
-                passage.best(field, [(text.as_str(), None)])
+                passage.said(field, [(text.as_str(), None)])
             }
             MatchField::Highlight => {
                 let marks = &content?.marks_of(item)?.list;
                 let near = marks
                     .iter()
                     .filter(|mark| wanted.iter().all(|term| in_text(term, &mark.text)));
-                passage.best(field, near.map(|mark| (mark.read.as_str(), mark.page.as_deref())))
+                passage.said(field, near.map(|mark| (mark.read.as_str(), mark.page.as_deref())))
             }
             _ => {
                 let text = content?.document(item)?.words(field)?;
-                // The words side by side, else wherever the longest of them is.
-                let folded = text.folded();
-                let anchor = wanted.iter().max_by_key(|term| term.text.len())?;
-                let together = [passage.typed.join(" "), passage.wanted.concat().join(" ")]
-                    .into_iter()
-                    .filter_map(|words| {
-                        let mut found = folded.match_indices(words.as_str()).map(|(at, _)| at);
-                        found.find(|at| starts_word(folded, *at))
-                    });
-                let mut near = together.chain(starts(anchor, folded)).map(|at| text.around(at));
-                let mut last = std::ptr::null();
-                // Words apart in a long text are in many places; the first few that have them all do.
-                let near = std::iter::from_fn(|| {
-                    near.by_ref()
-                        .take_while(|_| !stop())
-                        .find(|text| std::mem::replace(&mut last, text.as_ptr()) != text.as_ptr())
-                });
-                passage.best(field, near.take(PLACES).map(|text| (text, None)))
+                passage.said(
+                    field,
+                    passage.excerpts(text, &wanted, stop).map(|(text, _)| (text, None)),
+                )
             }
         }
     }
@@ -226,12 +233,41 @@ impl Passage {
                 ordered.extend(piece.filter(|piece| !ordered.contains(piece)));
             }
         }
-        (!ordered.is_empty()).then_some(Self { typed, wanted: ordered })
+        (!ordered.is_empty()).then_some(Passage {
+            source: None,
+            typed,
+            wanted: ordered,
+        })
+    }
+
+    fn excerpts<'a>(
+        &self,
+        text: &'a super::content::Text,
+        wanted: &'a [&Term],
+        stop: &'a dyn Fn() -> bool,
+    ) -> impl Iterator<Item = (&'a str, Option<&'a super::content::PdfSource>)> {
+        // The words side by side, else wherever the longest of them is.
+        let folded = text.folded();
+        let anchor = wanted.iter().copied().max_by_key(|term| term.text.len());
+        let together = [self.typed.join(" "), self.wanted.concat().join(" ")]
+            .into_iter()
+            .filter_map(move |words| {
+                let mut found = folded.match_indices(words.as_str()).map(|(at, _)| at);
+                found.find(|at| starts_word(folded, *at))
+            });
+        let mut last = std::ptr::null();
+        // Words apart in a long text are in many places; the first few that have them all do.
+        together
+            .chain(anchor.into_iter().flat_map(move |term| starts(term, folded)))
+            .take_while(move |_| !stop())
+            .map(move |at| text.around(at))
+            .filter(move |(text, _)| std::mem::replace(&mut last, text.as_ptr()) != text.as_ptr())
+            .take(PLACES)
     }
 
     /// The first text that answers the search best.
-    fn best<'t>(&self, field: MatchField, texts: impl IntoIterator<Item = (&'t str, Option<&'t str>)>) -> Option<Said> {
-        let mut best: Option<(&str, Option<&str>, PassagePlace)> = None;
+    fn best<'t, T>(&self, texts: impl IntoIterator<Item = (&'t str, T)>) -> Option<(&'t str, T, PassagePlace)> {
+        let mut best: Option<(&str, T, PassagePlace)> = None;
         for (text, page) in texts {
             let Some(place) = self.place(text) else { continue };
             if best.as_ref().is_none_or(|(_, _, best)| place.beats(best)) {
@@ -242,7 +278,11 @@ impl Passage {
                 }
             }
         }
-        let (text, page, place) = best?;
+        best
+    }
+
+    fn said<'t>(&self, field: MatchField, texts: impl IntoIterator<Item = (&'t str, Option<&'t str>)>) -> Option<Said> {
+        let (text, page, place) = self.best(texts)?;
         Some(Said {
             field,
             page: page.map(str::to_owned),
@@ -313,6 +353,17 @@ impl<'a> PassageSearch<'a> {
 }
 
 impl Passage {
+    /// A sentence chosen from a PDF stays one phrase even if the abstract
+    /// also contains it or the search index has since been replaced.
+    pub fn sentence(text: &str) -> Option<Self> {
+        let typed: Vec<_> = normalize(text).split_ascii_whitespace().map(String::from).collect();
+        (!typed.is_empty()).then(|| Self {
+            source: None,
+            wanted: vec![typed.clone()],
+            typed,
+        })
+    }
+
     /// The best place for the words on a page with this text.
     pub fn place(&self, text: &str) -> Option<PassagePlace> {
         let words = words(text);
@@ -442,6 +493,7 @@ mod tests {
     fn passage(typed: &str, wanted: &[&str]) -> Passage {
         let split = |text: &str| text.split(' ').map(String::from).collect::<Vec<_>>();
         Passage {
+            source: None,
             typed: split(typed),
             wanted: wanted.iter().map(|text| split(text)).collect(),
         }
