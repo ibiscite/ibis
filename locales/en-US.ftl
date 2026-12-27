@@ -173,6 +173,7 @@ reason-quote-needs-pdf = Choose a PDF attachment to quote from.
 reason-quote-multiple-pages = These words appear on more than one PDF page. Choose a PDF page or give more of the quotation.
 reason-page-images-unavailable = Ibis can’t draw PDF pages here. On a Mac or Windows, install the Ibis app. On Linux, install Poppler.
 reason-destination-exists = Something is already there with that name. Choose another name or place; Ibis never replaces it.
+reason-destination-in-use = Ibis reads this file itself, so it never replaces it. Choose another name.
 reason-destination-changed = Someone changed this file, or an earlier Ibis wrote it, so Ibis left it alone. Move it or choose another name.
 reason-destination-unwritable = Ibis couldn’t write there. Choose a folder that exists and that you can write to, with room left on its disk.
 reason-document-citations = Ibis couldn’t read and resolve all the citation keys. Run ibis check on the manuscript for details.
@@ -811,7 +812,7 @@ maintenance-step-ai-remove = Take Ibis out of { $target }
 maintenance-step-ai-repair = Update Ibis in { $target }
 maintenance-step-cache-remove = Delete downloaded data Ibis can fetch again
 maintenance-step-failed = { $step }: didn’t finish. { $detail }
-settings-density-words = rows spacing compact comfortable list size
+settings-density-words = rows small medium large size spacing compact list
 settings-about = About Ibis
 
 settings-citing = Citing
@@ -860,8 +861,11 @@ settings-double-click-words = mouse click paste copy citation
 settings-commands-in-search = Show commands as you search
 settings-commands-in-search-line = Type the name of a command, such as Settings, and it shows below your references.
 settings-commands-in-search-words = command palette actions
+settings-always-add-page = Always offer “add page”
+settings-always-add-page-line = When off, it shows only where a page is likely wanted, such as a quotation.
+settings-always-add-page-words = page number locator quotation missing
 settings-item-type = Show item type
-settings-item-type-line = Show an icon for each reference’s type beside its title.
+settings-item-type-line = Show in each row whether a reference is an article, a book or something else.
 settings-item-type-words = icon book article kind type row fields
 settings-picker-size = Picker size
 settings-picker-size-line = Choose how much space the picker takes on screen.
@@ -1003,9 +1007,11 @@ general-login-refused = The system didn’t let { $name } change this. You can c
 general-login-unreadable = { $name } couldn’t check whether it starts when you { general-login-when }. Look in { general-login-place }.
 
 general-placement = Where Ibis opens
-general-placement-description = On the display you’re working on, unless you’ve moved Ibis there.
-general-placement-words = position screen display corner centre center opens
-general-placement-centre = Center
+general-placement-description = In the middle where an app doesn’t show Ibis which sentence you’re writing.
+general-placement-words = position screen display corner side sentence cursor centre center middle opens
+general-placement-sentence = Under Your Sentence
+general-placement-centre = Middle
+general-placement-side = Side
 general-placement-top-left = Top Left
 general-placement-top-right = Top Right
 general-placement-bottom-left = Bottom Left
@@ -1026,9 +1032,10 @@ general-paste-guide-why =
     }
 general-paste-open = Open System Settings
 
-general-rows-description = Comfortable rows show two lines for each reference; compact rows show one, so more fit.
-general-density-compact = Compact
-general-density-comfortable = Comfortable
+general-rows-description = Small rows show one line, medium rows two, and large rows add a sentence from the paper.
+general-density-small = Small
+general-density-medium = Medium
+general-density-large = Large
 
 shortcuts-description = Click the shortcut, then type a new one. Esc cancels.
 shortcuts-record = Type a shortcut…
@@ -1254,6 +1261,21 @@ setup-samples = Try Sample References
 setup-sample-title = Sample references
 # The Welcome window on first run and in the Help menu. $value is the step's number and $count how many there are.
 onboarding-title = Welcome to Ibis
+welcome-not-now = Not Now
+welcome-more-sources = More Sources
+welcome-practice-title = Make your first citation
+welcome-practice-line = Practice here with a few famous papers. Your documents stay untouched.
+welcome-skip = Skip
+welcome-press = Press
+welcome-type = Type
+welcome-landed = That's all it takes
+welcome-real-mac = In your document, press your shortcut or open Ibis from the menu bar.
+welcome-real-windows = In your document, press your shortcut or open Ibis from the notification area.
+welcome-real-linux = In your document, press your shortcut or open Ibis from Activities.
+welcome-look = Look at the paper first
+welcome-commands = Find any command
+welcome-before-writing = Before you write
+welcome-editors = Word, LibreOffice and Obsidian
 onboarding-progress = Step { $value } of { $count }
 onboarding-back = Back
 onboarding-next = Continue
@@ -1421,6 +1443,8 @@ picker-format-held = { $format } applies to this paste only.
 picker-pick-heading-default = Default format
 picker-citation-details = Citation Details
 picker-details = Details
+picker-edit-citation = Edit citation
+picker-works = { $count } works
 picker-undo = Undo
 picker-dismiss = Dismiss
 picker-references = References
@@ -1431,6 +1455,28 @@ picker-results = Results
 picker-native-read-date = read { $date }
 picker-add-named = Add { $name } to citation
 picker-remove-named = Remove { $name } from citation
+picker-cited-heading = Cited in this document
+picker-cited-now = just now
+picker-cited-works =
+    { $count ->
+        [one] { $title }, and 1 more
+       *[other] { $title }, and { $count } more
+    }
+picker-cited-minutes =
+    { $count ->
+        [one] 1 minute ago
+       *[other] { $count } minutes ago
+    }
+picker-cited-hours =
+    { $count ->
+        [one] 1 hour ago
+       *[other] { $count } hours ago
+    }
+picker-cited-days =
+    { $count ->
+        [one] 1 day ago
+       *[other] { $count } days ago
+    }
 picker-best-matches = Best matches
 picker-pasted-list = Pasted list
 # The delivery bar's one action: what Enter does, naming where the citation goes and never its format.
@@ -1532,6 +1578,18 @@ picker-matched-highlight =
         [one-page] Highlight, p. { $pages }
        *[pages] Highlight, pp. { $pages }
     }
+# Where the sentence shown for a found reference stands. $field is abstract, note, highlight, page or attachment.
+picker-sentence-place =
+    { $field ->
+        [abstract] In the abstract
+        [note] In a note
+        [highlight] Highlight
+        [page] Highlight, p. { $page }
+       *[attachment] In the PDF
+    }
+# Stands in the previewed citation where its page will go, and is pressed to type the page.
+picker-add-page = add page
+picker-add-page-description = Add a page to this citation
 # The list's heading when it shows recent references; $state is cited or added.
 picker-recent-heading =
     { $state ->
@@ -1656,7 +1714,6 @@ picker-delivery-stopped = The citation stayed in the picker.
 picker-delivery-write-failed = The clipboard didn’t accept the citation. Try again.
 picker-delivery-not-taken = Not inserted. { $app } didn’t answer. The citation is still in the picker.
 picker-delivery-waiting = Waiting for { $app }…
-picker-word-insert-editable = Insert Editable Citation
 picker-word-inserted = Inserted an editable citation in Word.
 picker-word-insert-failed = Not inserted. Word couldn’t add the citation. It’s still in the picker.
 picker-damaged-kept = Citation { $position } “{ $text }” couldn’t be read and was left unchanged — check it before refreshing.
@@ -2202,6 +2259,15 @@ palette-library = This library
 palette-ibis = Ibis
 palette-word = This Word document
 picker-online-lookup = Look Up Online
+picker-look-online = Look Online
+picker-look-for = Look online for “{ $query }”
+picker-look-sends = Sends only “{ $query }” to { $to }.
+picker-only-word = Only { $word }
+picker-see-all =
+    { $count ->
+        [one] 1 paper
+       *[other] See all { $count }
+    }
 picker-online-enable-lookup = Turn On and Look Up
 picker-online-confirm-lookup = Turn on Online actions to add references? Online lookup sends the submitted identifier, URL, or search text. Ibis reads pasted legal citations on this device.
 picker-online-sends = Looking it up online sends “{ $query }” to { $to }.
@@ -2998,6 +3064,9 @@ picker-suggestion-zotero-selection =
 picker-missing-style = Style missing
 picker-native-format-value = Format, { $format }
 picker-native-search-hint = Search by anything in your library.
+picker-try-search = Try an author, title or DOI
+picker-first-return = Return cites, Shift+Return adds another
+picker-first-enter = Enter cites, Shift+Enter adds another
 picker-native-resumed-other-app = Your draft is open in a different app.
 picker-citation-missing =
     { $count ->
@@ -3005,8 +3074,8 @@ picker-citation-missing =
        *[other] { $count } papers aren’t in the open library.
     }
 # One line under the preview. $what is loss-locator, such as “the page or location”.
-picker-left-out-numbered = This style cites by number, so you get the full reference here, without { $what }.
-picker-left-out-year-letters = Two of these works share author and year. Take the letters, such as 2026a and 2026b, from your document’s reference list.
+picker-left-out-numbered = Numbered styles give the full reference here, without { $what }.
+picker-left-out-year-letters = Year letters are left out. Use the letters from your reference list.
 picker-chosen-references = Chosen references
 picker-chosen-count = { $count } chosen
 picker-keyboard-help = Keyboard Shortcuts
@@ -3202,13 +3271,14 @@ picker-token-two-authors = { $first } & { $last }
 picker-native-unmatched-segment = Choose a reference for “{ $query }”.
 picker-native-token = Citation: { $citation }
 picker-native-locator-type = Locator type
+# Stands inside the citation, where the page number will be: (Vale, 2024, add page)
 picker-native-edit-page = Edit Page or Locator
 picker-native-return = Return
 picker-native-open-source = Open Source
 picker-native-text-larger = Larger Text
 picker-native-text-smaller = Smaller Text
 picker-native-text-reset = Default Text Size
-picker-native-density = Row density
+picker-native-density = Row size
 # macOS and Windows: search the library for text recognized on screen.
 picker-native-search-from-screen = Search from Screen
 picker-native-snip-no-text = No text found in that area.
@@ -3221,7 +3291,7 @@ picker-native-screen-area = Drag over the text to read. Press Escape to cancel.
 # Windows: the snipping overlay would not open.
 picker-native-ocr-language = Install text recognition for your language in Windows Settings, or type your search.
 picker-native-ocr-unavailable = Windows couldn’t read this image. Type your search instead.
-picker-native-suggest-clipboard = Find a reference from the clipboard
+picker-native-suggest-clipboard = Find Reference from Clipboard
 picker-native-snip-unavailable = Windows couldn’t open its snipping tool. Copy a screenshot with Print Screen, then choose Use Copied Screenshot.
 picker-native-screen-recording-required = To draw a box, allow Screen Recording for Ibis in System Settings. You can also copy a screenshot with Control-Shift-Command-4, then choose Search from Screen again and select Use Copied Screenshot.
 picker-allow-screen-recording = Open Screen Recording Settings
@@ -3437,7 +3507,7 @@ settings-custom-style-load = Load Style…
 settings-custom-style-folder = Installed style files
 settings-open-folder = Open Folder
 settings-recent-citations = Citation history
-settings-recent-citations-line = Remember recently cited references on this computer.
+settings-recent-citations-line = Remember what you cited recently, with its pages, on this computer.
 settings-clear-history = Clear citation history
 settings-clear-history-line = Remove the recent references Ibis has saved.
 settings-learn-search = Learn from what I cite
@@ -4164,6 +4234,7 @@ preview-cite-through-page = Cite Through This Page
 preview-since-cited = From your last citation through this page
 preview-selection-no-text = Page { $page } has no text to read. Select text on one side of that page.
 preview-selection-gap = Ibis can’t read text on page { $page }. Select text on one side of that page.
+pdf-selection-required = Ibis needs the selected passage. Select it again or clear the selection.
 preview-cite-selection = Cite Selection
 preview-copy-selection = Copy
 preview-copy = Copy
@@ -4203,6 +4274,7 @@ preview-error-slow = This PDF took too long to open
 preview-error-unavailable = Ibis couldn’t open this PDF
 preview-error-page = Couldn’t draw this page
 preview-error-image = Part of this page is too large to draw
+preview-error-share-space = There isn’t enough disk space to share this file. Free some space and try again.
 preview-inferred = Inferred
 preview-choose-file = Choose PDF…
 preview-copied = Copied
@@ -4401,3 +4473,43 @@ home-export-short-dates = { $count ->
 }
 home-document-changed = The document changed. Check it again.
 home-reference-changed = “{ $title }” changed in your library. Choose it again.
+home-share-as = As
+home-share-format = File Format
+home-share-pdfs = Include PDFs and other attached files
+home-share-files = Include Reference Files
+home-share-folder = Folder Instead of ZIP
+home-share-continue = Continue Without Them
+home-share-file = Reference File
+home-share-bundle = Pack
+home-share-limit = Choose up to { $count } references at a time.
+home-share-no-link = “{ $title }” has no web address.
+home-share-more = and { $count } more
+home-share-selected = { $count ->
+    [one] 1 selected reference
+   *[other] { $count } selected references
+}
+home-share-picker = { $count ->
+    [one] 1 reference from the picker
+   *[other] { $count } references from the picker
+}
+home-share-library = { $count ->
+    [one] 1 reference in your library
+   *[other] { $count } references in your library
+}
+home-share-matching = { $count ->
+    [one] 1 matching reference
+   *[other] { $count } matching references
+}
+home-share-document = { $count ->
+    [one] 1 reference cited in { $name }
+   *[other] { $count } references cited in { $name }
+}
+home-share-file-count = { $count ->
+    [one] 1 file
+   *[other] { $count } files
+}
+home-share-no-links = None of these references have a web address. Choose another way to share.
+home-share-unresolved = { $count ->
+    [one] Ibis couldn’t find one cited reference.
+   *[other] Ibis couldn’t find { $count } cited references.
+}

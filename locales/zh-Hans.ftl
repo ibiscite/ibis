@@ -215,6 +215,24 @@ picker-bar-paste = 粘贴到 { $app }
 picker-copied = 已拷贝
 picker-clear-search = 清除搜索
 picker-commands = 命令
+picker-cited-heading = 本文档中的引文
+picker-cited-now = 刚刚
+picker-cited-works =
+    { $count ->
+       *[other] { $title }，以及另外 { $count } 篇
+    }
+picker-cited-minutes =
+    { $count ->
+       *[other] { $count } 分钟前
+    }
+picker-cited-hours =
+    { $count ->
+       *[other] { $count } 小时前
+    }
+picker-cited-days =
+    { $count ->
+       *[other] { $count } 天前
+    }
 picker-best-matches = 最佳匹配
 picker-closest-matches = 最接近的匹配
 picker-references = 参考文献
@@ -355,6 +373,16 @@ picker-matched-highlight =
         [one-page] 高亮，第 { $pages } 页
        *[pages] 高亮，第 { $pages } 页
     }
+picker-sentence-place =
+    { $field ->
+        [abstract] 摘要中
+        [note] 笔记中
+        [highlight] 高亮
+        [page] 高亮，第 { $page } 页
+       *[attachment] PDF 中
+    }
+picker-add-page = 添加页码
+picker-add-page-description = 为此引用添加页码
 picker-recent-heading =
     { $state ->
         [cited] 最近在此引用
@@ -434,7 +462,6 @@ picker-delivery-ctrl-and-v-held = Ibis 已发送粘贴。请按下并松开 Ctrl
 picker-delivery-write-failed = 剪贴板未接受该引用。请重试。
 picker-delivery-not-taken = 未插入。{ $app } 没有响应。引用仍在选取器中。
 picker-delivery-waiting = 正在等待 { $app }…
-picker-word-insert-editable = 插入可编辑引用
 picker-word-inserted = 已在 Word 中插入可编辑的引用。
 picker-word-insert-failed = 未插入。Word 无法添加此引用。引用仍在选取器中。
 picker-damaged-kept = 无法读取第 { $position } 条引文“{ $text }”，已保留原文，请在刷新前检查。
@@ -670,7 +697,7 @@ picker-native-open-source = 打开来源
 picker-native-text-larger = 放大文字
 picker-native-text-smaller = 缩小文字
 picker-native-text-reset = 默认文字大小
-picker-native-density = 行密度
+picker-native-density = 行大小
 picker-native-search-from-screen = 从屏幕搜索
 picker-native-snip-no-text = 该区域中没有找到文本。
 picker-native-ocr-language = 请在 Windows 设置中安装适用于你的语言的文字识别功能，或手动输入搜索词。
@@ -980,7 +1007,7 @@ settings-reset-all-confirm = 要重置所有设置吗？
 settings-reset-all-confirm-line = 你的偏好设置将恢复为默认值。你可以在八秒内撤销重置。
 settings-reset-all-confirm-button = 重置
 settings-reset-all-done = 已重置所有设置。
-settings-density-words = 行 间距 紧凑 舒适 列表 大小 rows spacing compact comfortable list size
+settings-density-words = 行 小 中 大 大小 间距 紧凑 列表 rows size spacing compact
 settings-citing = 引用
 settings-more = 更多选项
 settings-library-source = 来源
@@ -1025,8 +1052,11 @@ settings-double-click-words = 鼠标 点按 粘贴 拷贝 引用 mouse click pas
 settings-commands-in-search = 搜索时显示命令
 settings-commands-in-search-line = 输入命令的名称，例如“设置”，它会显示在参考文献下方。
 settings-commands-in-search-words = 命令 面板 操作 command palette actions
+settings-always-add-page = 始终显示“添加页码”
+settings-always-add-page-line = 关闭后，仅在可能需要页码时显示，例如引用原文。
+settings-always-add-page-words = 页码 定位 原文 引用 page number
 settings-item-type = 显示条目类型
-settings-item-type-line = 在每条参考文献的标题旁显示其类型图标。
+settings-item-type-line = 在每一行中显示参考文献是文章、图书还是其他类型。
 settings-item-type-words = 图标 书籍 文章 类型 行 字段 icon book article kind type row fields
 settings-picker-size = 选取器大小
 settings-picker-size-line = 选择选取器在屏幕上所占的空间。
@@ -1239,7 +1269,7 @@ settings-custom-style-load = 载入样式…
 settings-custom-style-folder = 已安装的样式文件
 settings-open-folder = 打开文件夹
 settings-recent-citations = 引用历史
-settings-recent-citations-line = 在这台电脑上记住最近引用的参考文献。
+settings-recent-citations-line = 在这台电脑上记住最近的引文及其页码。
 settings-clear-history = 清除引用历史
 settings-clear-history-line = 移除 Ibis 保存的最近参考文献。
 settings-learn-search = 从我的引用中学习
@@ -1307,9 +1337,11 @@ general-login-needs-approval = macOS 正在等待你的批准。请在{ general-
 general-login-refused = 系统不允许 { $name } 更改此项。你可以在{ general-login-place }中更改。
 general-login-unreadable = { $name } 无法检查自己是否会在你{ general-login-when }时启动。请在{ general-login-place }中查看。
 general-placement = Ibis 的打开位置
-general-placement-description = 在你正在使用的显示器上，除非你已将 Ibis 移到那里。
-general-placement-words = 位置 屏幕 显示器 角落 中央 打开 position screen display corner centre center opens
-general-placement-centre = 中央
+general-placement-description = 如果应用不向 Ibis 显示你正在写的句子，则在中间打开。
+general-placement-words = 位置 屏幕 显示器 角落 中央 打开 position screen display corner centre center opens 句子 侧边
+general-placement-sentence = 在你的句子下方
+general-placement-centre = 中间
+general-placement-side = 侧边
 general-placement-top-left = 左上角
 general-placement-top-right = 右上角
 general-placement-bottom-left = 左下角
@@ -1327,9 +1359,10 @@ general-paste-guide-why =
         [macos] 为了安全地粘贴，Ibis 需要辅助功能权限来检查哪个窗口正在接收键盘输入，并需要按 ⌘V 的权限。它绝不会读取你输入的内容。
        *[other] 为了直接粘贴，Ibis 会检查哪个窗口正在接收键盘输入并按 Ctrl+V。它绝不会读取你输入的内容。
     }
-general-rows-description = 舒适行为每条参考文献显示两行；紧凑行只显示一行，可容纳更多。
-general-density-compact = 紧凑
-general-density-comfortable = 舒适
+general-rows-description = 小行显示一行，中行显示两行，大行再加上论文中的一句话。
+general-density-small = 小
+general-density-medium = 中
+general-density-large = 大
 general-small-surprises-label = 小惊喜
 general-small-surprises-description = 达到里程碑时显示一条简短提示。
 general-show-tips-label = 显示提示

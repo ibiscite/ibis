@@ -562,7 +562,7 @@ settings-reset-all-confirm = すべての設定をリセットしますか？
 settings-reset-all-confirm-line = 設定がデフォルトに戻ります。8秒以内なら取り消せます。
 settings-reset-all-confirm-button = リセット
 settings-reset-all-done = すべての設定をリセットしました。
-settings-density-words = 行 間隔 コンパクト ゆったり リスト サイズ
+settings-density-words = 行 小 中 大 大きさ サイズ 間隔 コンパクト リスト
 settings-about = Ibisについて
 
 settings-citing = 引用
@@ -609,8 +609,11 @@ settings-double-click-words = マウス クリック ペースト コピー 引�
 settings-commands-in-search = 検索中にコマンドを表示
 settings-commands-in-search-line = 「設定」などのコマンド名を入力すると、参考文献の下に表示されます。
 settings-commands-in-search-words = コマンド パレット アクション
+settings-always-add-page = 「ページを追加」を常に表示
+settings-always-add-page-line = オフのときは、原文の引用など、ページが必要そうなときだけ表示します。
+settings-always-add-page-words = ページ番号 引用箇所 原文 page
 settings-item-type = 文献の種類を表示
-settings-item-type-line = タイトルの横に参考文献の種類を示すアイコンを表示します。
+settings-item-type-line = 各行に、参考文献が論文、書籍、その他のどれであるかを表示します。
 settings-item-type-words = アイコン 書籍 論文 種類 行 フィールド
 settings-picker-size = ピッカーのサイズ
 settings-picker-size-line = 画面上でのピッカーの大きさを選びます。
@@ -712,9 +715,11 @@ general-login-refused = システムにより、{ $name } はこの設定を変�
 general-login-unreadable = { general-login-when }ときに起動するかどうかを { $name } で確認できませんでした。{ general-login-place }で確認してください。
 
 general-placement = Ibisを開く位置
-general-placement-description = 作業中のディスプレイにIbisが開きます。そのディスプレイでIbisを移動したことがある場合は、前回の位置に開きます。
-general-placement-words = 位置 画面 ディスプレイ 角 中央 起動
+general-placement-description = 書いている文をアプリがIbisに示さない場合は、中央に開きます。
+general-placement-words = 位置 画面 ディスプレイ 角 中央 起動 文 横
+general-placement-sentence = 書いている文の下
 general-placement-centre = 中央
+general-placement-side = 横
 general-placement-top-left = 左上
 general-placement-top-right = 右上
 general-placement-bottom-left = 左下
@@ -735,9 +740,10 @@ general-paste-guide-why =
     }
 general-paste-open = システム設定を開く
 
-general-rows-description = 「ゆったり」では参考文献1件を2行で表示します。「コンパクト」では1行で表示するため、一度に多くの結果が表示されます。
-general-density-compact = コンパクト
-general-density-comfortable = ゆったり
+general-rows-description = 「小」は1行、「中」は2行で表示し、「大」は論文の一文を加えます。
+general-density-small = 小
+general-density-medium = 中
+general-density-large = 大
 
 shortcuts-description = ショートカットをクリックして、新しいキーを入力します。Escキーでキャンセルできます。
 shortcuts-record = ショートカットを入力…
@@ -1011,6 +1017,24 @@ picker-results = 結果
 picker-native-read-date = 読み込み日時：{ $date }
 picker-add-named = { $name }を引用に追加
 picker-remove-named = { $name }を引用から削除
+picker-cited-heading = この文書での引用
+picker-cited-now = たった今
+picker-cited-works =
+    { $count ->
+       *[other] { $title }、ほか { $count } 件
+    }
+picker-cited-minutes =
+    { $count ->
+       *[other] { $count } 分前
+    }
+picker-cited-hours =
+    { $count ->
+       *[other] { $count } 時間前
+    }
+picker-cited-days =
+    { $count ->
+       *[other] { $count } 日前
+    }
 picker-best-matches = 関連度の高い結果
 picker-pasted-list = ペーストしたリスト
 # The delivery bar's one action: what Enter does, naming where the citation goes and never its format.
@@ -1099,6 +1123,16 @@ picker-matched-highlight =
         [one-page] ハイライト、{ $pages }ページ
        *[pages] ハイライト、{ $pages }ページ
     }
+picker-sentence-place =
+    { $field ->
+        [abstract] 要旨
+        [note] メモ
+        [highlight] ハイライト
+        [page] ハイライト、{ $page }ページ
+       *[attachment] PDF内
+    }
+picker-add-page = ページを追加
+picker-add-page-description = この引用にページを追加
 # The list's heading when it shows recent references; $state is cited or added.
 picker-recent-heading =
     { $state ->
@@ -1220,7 +1254,6 @@ picker-delivery-ctrl-and-v-held = ペーストの操作を送信しました。C
 picker-delivery-write-failed = 引用をクリップボードに書き込めませんでした。もう一度お試しください。
 picker-delivery-not-taken = 挿入されませんでした。{ $app }が応答しませんでした。引用はピッカーに残っています。
 picker-delivery-waiting = { $app }を待っています…
-picker-word-insert-editable = 編集可能な引用を挿入
 picker-word-inserted = Wordに編集可能な引用を挿入しました。
 picker-word-insert-failed = 挿入されませんでした。Wordで引用を追加できませんでした。引用はピッカーに残っています。
 picker-damaged-kept = 引用 { $position }「{ $text }」は読み取れず変更していないため、更新前に確認してください。
@@ -1949,7 +1982,7 @@ picker-native-open-source = 出典を開く
 picker-native-text-larger = 文字を大きくする
 picker-native-text-smaller = 文字を小さくする
 picker-native-text-reset = デフォルトの文字サイズ
-picker-native-density = 行の間隔
+picker-native-density = 行の大きさ
 # macOS and Windows: search the library for text recognized on screen.
 picker-native-search-from-screen = 画面から検索
 picker-native-snip-no-text = 指定した範囲にテキストが見つかりませんでした。
@@ -2105,7 +2138,7 @@ settings-custom-style-load = スタイルを読み込む…
 settings-custom-style-folder = インストール済みのスタイルファイル
 settings-open-folder = フォルダを開く
 settings-recent-citations = 引用履歴
-settings-recent-citations-line = このコンピュータで最近引用した参考文献を記録します。
+settings-recent-citations-line = 最近の引用をページ番号とともにこのコンピュータに記録します。
 settings-clear-history = 引用履歴を消去
 settings-clear-history-line = Ibisが記録した最近の引用履歴を消去します。
 settings-learn-search = 引用履歴を検索に反映

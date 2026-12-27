@@ -114,12 +114,19 @@ pub enum PreviewAction {
     ReadPage,
     Open,
     Zotero,
+    /// Discard the passage, including a read that has not finished.
+    ClearSelection,
+    /// Cite the displayed page. The selection ID still guards against replacement.
+    CitePage,
 }
 
 impl PreviewAction {
     /// Whether it ends in a citation, which needs a linked reference.
     pub fn cites(self) -> bool {
-        matches!(self, Self::Cite | Self::CiteThrough | Self::CopyWithCitation)
+        matches!(
+            self,
+            Self::Cite | Self::CitePage | Self::CiteThrough | Self::CopyWithCitation
+        )
     }
 }
 
@@ -159,6 +166,8 @@ pub enum PreviewCommandNeeds {
 #[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[schemars(rename = "PreviewWirePageReply")]
 pub struct PreviewPageReply {
+    /// The main action for this document and the current picker session.
+    pub cite_label: String,
     pub page: u32,
     pub width: i32,
     pub height: i32,
@@ -177,6 +186,17 @@ pub struct PreviewHit {
     pub place: PreviewPlace,
     pub rects: Vec<PreviewRect>,
     pub snippet: String,
+    /// The sentence a search's words are in, for Peek to show above the page.
+    pub sentence: Option<Vec<PreviewWords>>,
+}
+
+/// Words of a sentence, and whether the search found them.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(rename = "PreviewWireWords")]
+pub struct PreviewWords {
+    pub text: String,
+    pub found: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]

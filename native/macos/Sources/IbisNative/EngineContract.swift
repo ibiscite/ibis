@@ -146,6 +146,7 @@ enum ActionId: String, Codable, Hashable, Sendable {
     case homeRecord = "home/record"
     case homeBrowse = "home/browse"
     case homeOverview = "home/overview"
+    case homeSaveShare = "home/save-share"
     case homeStart = "home/start"
 }
 
@@ -259,6 +260,14 @@ enum PickerPeekMethod: ReconnectableRPC {
     static let deadlineMs = 10000
     typealias Parameters = PickerPeekRequest
     typealias Reply = PickerPeek
+}
+
+/// Where the picker opens, without covering the sentence being written.
+enum PickerPlaceMethod: ReconnectableRPC {
+    static let name = "picker/place"
+    static let deadlineMs = 10000
+    typealias Parameters = PickerPlaceRequest
+    typealias Reply = PickerPlace
 }
 
 /// Read the native drag representations for a row or the whole citation on this revision.
@@ -710,6 +719,15 @@ enum HomeOverviewMethod: ReconnectableRPC {
     typealias Reply = HomeLibraryOverview
 }
 
+/// Recheck a staged handoff, including a document's attachments, and save a file if asked.
+enum HomeSaveShareMethod: PickerRPC {
+    static let action = ActionId.homeSaveShare
+    static let name = action.rawValue
+    static let deadlineMs = 900000
+    typealias Parameters = HomeSaveShareRequest
+    typealias Reply = HomeSaveShareResult
+}
+
 /// Start a window job on this connection.
 enum HomeStartMethod: PickerRPC {
     static let action = ActionId.homeStart
@@ -791,6 +809,9 @@ extension EngineClient {
     }
     func requestPickerPeek(_ request: PickerPeekRequest) async throws -> PickerPeek {
         try await sendRead(PickerPeekMethod.self, request)
+    }
+    func requestPickerPlace(_ request: PickerPlaceRequest) async throws -> PickerPlace {
+        try await sendRead(PickerPlaceMethod.self, request)
     }
     func requestPickerDrag(_ request: PickerDragRequest) async throws -> PickerDragResult {
         try await sendRead(PickerDragMethod.self, request)
@@ -891,6 +912,9 @@ extension EngineClient {
     func requestHomeOverview(_ request: HomeOverviewRequest) async throws -> HomeLibraryOverview {
         try await sendRead(HomeOverviewMethod.self, request)
     }
+    func requestHomeSaveShare(_ request: HomeSaveShareRequest) async throws -> HomeSaveShareResult {
+        try await sendChange(HomeSaveShareMethod.self, request)
+    }
     func requestHomeStart(_ request: HomeStartRequest) async throws -> HomeJobState {
         try await sendChange(HomeStartMethod.self, request)
     }
@@ -968,6 +992,7 @@ let pickerMethods: [any PickerRPC.Type] = [
     PickerFormatPreviewMethod.self,
     PickerWhyFormatMethod.self,
     PickerPeekMethod.self,
+    PickerPlaceMethod.self,
     PickerDragMethod.self,
     PreviewOpenMethod.self,
     PreviewPageMethod.self,
@@ -1019,6 +1044,7 @@ let pickerMethods: [any PickerRPC.Type] = [
     HomeRecordMethod.self,
     HomeBrowseMethod.self,
     HomeOverviewMethod.self,
+    HomeSaveShareMethod.self,
     HomeStartMethod.self,
     HomeCancelMethod.self,
 ]
@@ -1528,8 +1554,9 @@ enum DeliveryVariant: String, Codable, Hashable, Sendable {
 }
 
 enum Density: String, Codable, Hashable, Sendable {
-    case comfortable = "comfortable"
-    case compact = "compact"
+    case small = "small"
+    case medium = "medium"
+    case large = "large"
 }
 
 struct DesktopRow: Codable, Hashable, Sendable {
@@ -1789,6 +1816,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case quoteMultiplePages = "quote-multiple-pages"
     case pageImagesUnavailable = "page-images-unavailable"
     case destinationExists = "destination-exists"
+    case destinationInUse = "destination-in-use"
     case destinationChanged = "destination-changed"
     case destinationUnwritable = "destination-unwritable"
     case documentCitations = "document-citations"
@@ -2660,6 +2688,7 @@ struct HomeModel: Codable, Hashable, Sendable {
     let libraryImportExtensions: [String]
     let packDefaults: HomePackOptions
     let sections: [HomeSectionRow]
+    let share: HomeShareModel
     let styles: [SettingsCatalogueOption]
     let words: HomeWords
 
@@ -2670,6 +2699,7 @@ struct HomeModel: Codable, Hashable, Sendable {
         case libraryImportExtensions = "library_import_extensions"
         case packDefaults = "pack_defaults"
         case sections = "sections"
+        case share = "share"
         case styles = "styles"
         case words = "words"
     }
@@ -2720,6 +2750,7 @@ struct HomePackOptions: Codable, Hashable, Sendable {
 
 enum HomePackSource: Codable, Hashable, Sendable {
     case checkedDocument(path: String)
+    case shown(query: HomeLibraryQuery)
     case draft(items: [ItemRef])
     case document(path: String)
     case selection(items: [ItemRef])
@@ -2727,6 +2758,7 @@ enum HomePackSource: Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case source = "source"
         case path = "path"
+        case query = "query"
         case items = "items"
     }
 
@@ -2734,6 +2766,7 @@ enum HomePackSource: Codable, Hashable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .source) {
         case "checked-document": self = .checkedDocument(path: try container.decode(String.self, forKey: .path))
+        case "shown": self = .shown(query: try container.decode(HomeLibraryQuery.self, forKey: .query))
         case "draft": self = .draft(items: try container.decode([ItemRef].self, forKey: .items))
         case "document": self = .document(path: try container.decode(String.self, forKey: .path))
         case "selection": self = .selection(items: try container.decode([ItemRef].self, forKey: .items))
@@ -2747,6 +2780,9 @@ enum HomePackSource: Codable, Hashable, Sendable {
         case let .checkedDocument(path):
             try container.encode("checked-document", forKey: .source)
             try container.encode(path, forKey: .path)
+        case let .shown(query):
+            try container.encode("shown", forKey: .source)
+            try container.encode(query, forKey: .query)
         case let .draft(items):
             try container.encode("draft", forKey: .source)
             try container.encode(items, forKey: .items)
@@ -2785,6 +2821,7 @@ struct HomeReport: Codable, Hashable, Sendable {
 }
 
 enum HomeResult: Codable, Hashable, Sendable {
+    case share(share: HomeShare)
     case pack(pack: HomePack)
     case document(document: HomeDocument)
     case report(report: HomeReport)
@@ -2799,6 +2836,7 @@ enum HomeResult: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case outcome = "outcome"
+        case share = "share"
         case pack = "pack"
         case document = "document"
         case report = "report"
@@ -2816,6 +2854,7 @@ enum HomeResult: Codable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .outcome) {
+        case "share": self = .share(share: try container.decode(HomeShare.self, forKey: .share))
         case "pack": self = .pack(pack: try container.decode(HomePack.self, forKey: .pack))
         case "document": self = .document(document: try container.decode(HomeDocument.self, forKey: .document))
         case "report": self = .report(report: try container.decode(HomeReport.self, forKey: .report))
@@ -2834,6 +2873,9 @@ enum HomeResult: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
+        case let .share(share):
+            try container.encode("share", forKey: .outcome)
+            try container.encode(share, forKey: .share)
         case let .pack(pack):
             try container.encode("pack", forKey: .outcome)
             try container.encode(pack, forKey: .pack)
@@ -2893,6 +2935,26 @@ struct HomeSave: Codable, Hashable, Sendable {
     }
 }
 
+struct HomeSaveShareRequest: Codable, Hashable, Sendable {
+    let destination: String?
+    let language: Language
+    let libraryFile: String?
+    let path: String
+    let replace: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case destination = "destination"
+        case language = "language"
+        case libraryFile = "library_file"
+        case path = "path"
+        case replace = "replace"
+    }
+}
+
+struct HomeSaveShareResult: Codable, Hashable, Sendable {
+    let problem: String?
+}
+
 enum HomeSection: String, Codable, Hashable, Sendable {
     case library = "library"
     case thisDocument = "this-document"
@@ -2901,6 +2963,130 @@ enum HomeSection: String, Codable, Hashable, Sendable {
 struct HomeSectionRow: Codable, Hashable, Sendable {
     let section: HomeSection
     let title: String
+}
+
+struct HomeShare: Codable, Hashable, Sendable {
+    let acknowledge: UInt64?
+    let canCopy: Bool
+    let choice: HomeShareChoice
+    let detail: String?
+    let exclusions: [String]
+    let formats: [HomeExport]
+    let handoff: HomeShareHandoff?
+    let hasStyle: Bool
+    let main: HomeShareMain
+    let more: String?
+    let preview: [String]
+    let scope: String
+    let ways: [HomeShareWay]
+
+    enum CodingKeys: String, CodingKey {
+        case acknowledge = "acknowledge"
+        case canCopy = "can_copy"
+        case choice = "choice"
+        case detail = "detail"
+        case exclusions = "exclusions"
+        case formats = "formats"
+        case handoff = "handoff"
+        case hasStyle = "has_style"
+        case main = "main"
+        case more = "more"
+        case preview = "preview"
+        case scope = "scope"
+        case ways = "ways"
+    }
+}
+
+enum HomeShareAs: String, Codable, Hashable, Sendable {
+    case bibliography = "bibliography"
+    case citation = "citation"
+    case links = "links"
+    case referenceFile = "reference-file"
+    case pack = "pack"
+}
+
+struct HomeShareChoice: Codable, Hashable, Sendable {
+    let folder: Bool?
+    let format: HomeExportFormat?
+    let numbered: Bool?
+    let pdfs: Bool?
+    let referenceFiles: Bool?
+    let style: String?
+    let way: HomeShareAs?
+
+    enum CodingKeys: String, CodingKey {
+        case folder = "folder"
+        case format = "format"
+        case numbered = "numbered"
+        case pdfs = "pdfs"
+        case referenceFiles = "reference_files"
+        case style = "style"
+        case way = "way"
+    }
+}
+
+struct HomeShareFile: Codable, Hashable, Sendable {
+    let filename: String
+    let label: String
+    let path: String
+}
+
+struct HomeShareHandoff: Codable, Hashable, Sendable {
+    let files: [HomeShareFile]
+    let html: String?
+    let rtf: String?
+    let text: String?
+    let uploads: [HomeUploadOffer]
+}
+
+enum HomeShareMain: String, Codable, Hashable, Sendable {
+    case copy = "copy"
+    case save = "save"
+}
+
+struct HomeShareModel: Codable, Hashable, Sendable {
+    let words: HomeShareWords
+}
+
+struct HomeShareWay: Codable, Hashable, Sendable {
+    let label: String
+    let way: HomeShareAs
+}
+
+struct HomeShareWords: Codable, Hashable, Sendable {
+    let asLabel: String
+    let cancel: String
+    let continueWithout: String
+    let copied: String
+    let copy: String
+    let fileFormat: String
+    let folder: String
+    let numbered: String
+    let openWith: String
+    let pdfs: String
+    let referenceFiles: String
+    let saveAs: String
+    let share: String
+    let style: String
+    let title: String
+
+    enum CodingKeys: String, CodingKey {
+        case asLabel = "as_label"
+        case cancel = "cancel"
+        case continueWithout = "continue_without"
+        case copied = "copied"
+        case copy = "copy"
+        case fileFormat = "file_format"
+        case folder = "folder"
+        case numbered = "numbered"
+        case openWith = "open_with"
+        case pdfs = "pdfs"
+        case referenceFiles = "reference_files"
+        case saveAs = "save_as"
+        case share = "share"
+        case style = "style"
+        case title = "title"
+    }
 }
 
 struct HomeStartRequest: Codable, Hashable, Sendable {
@@ -3132,12 +3318,14 @@ enum HomeWork: Codable, Hashable, Sendable {
     case openDocument(path: String)
     case checkDocument(path: String)
     case checkDocumentLocal(path: String)
-    case exportDocument(destination: String, format: HomeExportFormat, path: String, style: String?)
-    case finishDocument(destination: String, path: String, style: String?)
+    case exportDocument(destination: String, format: HomeExportFormat, path: String, replace: Bool, style: String?)
+    case finishDocument(destination: String, path: String, replace: Bool, style: String?)
     case copyCitation(app: String?, items: [ItemRef])
     case reviewBibliography(items: [ItemRef], style: String?)
     case openReference(item: ItemRef)
-    case exportReferences(destination: String, format: HomeExportFormat, items: [ItemRef], style: String?)
+    case exportReferences(destination: String, format: HomeExportFormat, items: [ItemRef], replace: Bool, style: String?)
+    case prepareShare(choice: HomeShareChoice, source: HomePackSource)
+    case acknowledgeShare(revision: UInt64)
     case share(options: HomePackOptions, source: HomePackSource)
     case acknowledgePack(revision: UInt64)
     case upload(confirmation: String)
@@ -3151,13 +3339,15 @@ enum HomeWork: Codable, Hashable, Sendable {
         case path = "path"
         case destination = "destination"
         case format = "format"
+        case replace = "replace"
         case style = "style"
         case app = "app"
         case items = "items"
         case item = "item"
-        case options = "options"
+        case choice = "choice"
         case source = "source"
         case revision = "revision"
+        case options = "options"
         case confirmation = "confirmation"
         case offer = "offer"
         case change = "change"
@@ -3171,12 +3361,14 @@ enum HomeWork: Codable, Hashable, Sendable {
         case "open-document": self = .openDocument(path: try container.decode(String.self, forKey: .path))
         case "check-document": self = .checkDocument(path: try container.decode(String.self, forKey: .path))
         case "check-document-local": self = .checkDocumentLocal(path: try container.decode(String.self, forKey: .path))
-        case "export-document": self = .exportDocument(destination: try container.decode(String.self, forKey: .destination), format: try container.decode(HomeExportFormat.self, forKey: .format), path: try container.decode(String.self, forKey: .path), style: try container.decodeIfPresent(String.self, forKey: .style))
-        case "finish-document": self = .finishDocument(destination: try container.decode(String.self, forKey: .destination), path: try container.decode(String.self, forKey: .path), style: try container.decodeIfPresent(String.self, forKey: .style))
+        case "export-document": self = .exportDocument(destination: try container.decode(String.self, forKey: .destination), format: try container.decode(HomeExportFormat.self, forKey: .format), path: try container.decode(String.self, forKey: .path), replace: try container.decode(Bool.self, forKey: .replace), style: try container.decodeIfPresent(String.self, forKey: .style))
+        case "finish-document": self = .finishDocument(destination: try container.decode(String.self, forKey: .destination), path: try container.decode(String.self, forKey: .path), replace: try container.decode(Bool.self, forKey: .replace), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "copy-citation": self = .copyCitation(app: try container.decodeIfPresent(String.self, forKey: .app), items: try container.decode([ItemRef].self, forKey: .items))
         case "review-bibliography": self = .reviewBibliography(items: try container.decode([ItemRef].self, forKey: .items), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "open-reference": self = .openReference(item: try container.decode(ItemRef.self, forKey: .item))
-        case "export-references": self = .exportReferences(destination: try container.decode(String.self, forKey: .destination), format: try container.decode(HomeExportFormat.self, forKey: .format), items: try container.decode([ItemRef].self, forKey: .items), style: try container.decodeIfPresent(String.self, forKey: .style))
+        case "export-references": self = .exportReferences(destination: try container.decode(String.self, forKey: .destination), format: try container.decode(HomeExportFormat.self, forKey: .format), items: try container.decode([ItemRef].self, forKey: .items), replace: try container.decode(Bool.self, forKey: .replace), style: try container.decodeIfPresent(String.self, forKey: .style))
+        case "prepare-share": self = .prepareShare(choice: try container.decode(HomeShareChoice.self, forKey: .choice), source: try container.decode(HomePackSource.self, forKey: .source))
+        case "acknowledge-share": self = .acknowledgeShare(revision: try container.decode(UInt64.self, forKey: .revision))
         case "share": self = .share(options: try container.decode(HomePackOptions.self, forKey: .options), source: try container.decode(HomePackSource.self, forKey: .source))
         case "acknowledge-pack": self = .acknowledgePack(revision: try container.decode(UInt64.self, forKey: .revision))
         case "upload": self = .upload(confirmation: try container.decode(String.self, forKey: .confirmation))
@@ -3203,16 +3395,18 @@ enum HomeWork: Codable, Hashable, Sendable {
         case let .checkDocumentLocal(path):
             try container.encode("check-document-local", forKey: .action)
             try container.encode(path, forKey: .path)
-        case let .exportDocument(destination, format, path, style):
+        case let .exportDocument(destination, format, path, replace, style):
             try container.encode("export-document", forKey: .action)
             try container.encode(destination, forKey: .destination)
             try container.encode(format, forKey: .format)
             try container.encode(path, forKey: .path)
+            try container.encode(replace, forKey: .replace)
             try container.encodeIfPresent(style, forKey: .style)
-        case let .finishDocument(destination, path, style):
+        case let .finishDocument(destination, path, replace, style):
             try container.encode("finish-document", forKey: .action)
             try container.encode(destination, forKey: .destination)
             try container.encode(path, forKey: .path)
+            try container.encode(replace, forKey: .replace)
             try container.encodeIfPresent(style, forKey: .style)
         case let .copyCitation(app, items):
             try container.encode("copy-citation", forKey: .action)
@@ -3225,12 +3419,20 @@ enum HomeWork: Codable, Hashable, Sendable {
         case let .openReference(item):
             try container.encode("open-reference", forKey: .action)
             try container.encode(item, forKey: .item)
-        case let .exportReferences(destination, format, items, style):
+        case let .exportReferences(destination, format, items, replace, style):
             try container.encode("export-references", forKey: .action)
             try container.encode(destination, forKey: .destination)
             try container.encode(format, forKey: .format)
             try container.encode(items, forKey: .items)
+            try container.encode(replace, forKey: .replace)
             try container.encodeIfPresent(style, forKey: .style)
+        case let .prepareShare(choice, source):
+            try container.encode("prepare-share", forKey: .action)
+            try container.encode(choice, forKey: .choice)
+            try container.encode(source, forKey: .source)
+        case let .acknowledgeShare(revision):
+            try container.encode("acknowledge-share", forKey: .action)
+            try container.encode(revision, forKey: .revision)
         case let .share(options, source):
             try container.encode("share", forKey: .action)
             try container.encode(options, forKey: .options)
@@ -3615,7 +3817,9 @@ enum OnlineService: String, Codable, Hashable, Sendable {
 }
 
 enum OpeningPlacement: String, Codable, Hashable, Sendable {
+    case sentence = "sentence"
     case centre = "centre"
+    case side = "side"
     case topLeft = "top-left"
     case topRight = "top-right"
     case bottomLeft = "bottom-left"
@@ -3742,6 +3946,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case referenceList = "reference-list"
     case rowMenu = "row-menu"
     case clearSearch = "clear-search"
+    case suggestClipboard = "suggest-clipboard"
     case searchFromScreen = "search-from-screen"
     case respondToNotice = "respond-to-notice"
     case dismissNotice = "dismiss-notice"
@@ -3789,6 +3994,14 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case addLookupZotero = "add-lookup-zotero"
     case saveCitationKeys = "save-citation-keys"
     case undoLookup = "undo-lookup"
+}
+
+struct PickerAddPage: Codable, Hashable, Sendable {
+    let after: [DisplayRun]
+    let before: [DisplayRun]
+    let description: String
+    let label: String
+    let target: PickerEditTarget
 }
 
 struct PickerAddition: Codable, Hashable, Sendable {
@@ -3847,6 +4060,13 @@ struct PickerAnnouncement: Codable, Hashable, Sendable {
 struct PickerAssistantOutput: Codable, Hashable, Sendable {
     let id: Fingerprint
     let kind: PickerOutputKind
+}
+
+struct PickerBox: Codable, Hashable, Sendable {
+    let height: Int64
+    let width: Int64
+    let x: Int64
+    let y: Int64
 }
 
 struct PickerCapturePolicyRequest: Codable, Hashable, Sendable {
@@ -3937,6 +4157,7 @@ struct PickerDeliverRequest: Codable, Hashable, Sendable {
 }
 
 struct PickerDeliverResult: Codable, Hashable, Sendable {
+    let authorizeSend: Bool?
     let destinationSend: DestinationSend?
     let editor: PickerEditorDelivery?
     let giveBack: Bool
@@ -3948,6 +4169,7 @@ struct PickerDeliverResult: Codable, Hashable, Sendable {
     let word: PickerWordCitation?
 
     enum CodingKeys: String, CodingKey {
+        case authorizeSend = "authorize_send"
         case destinationSend = "destination_send"
         case editor = "editor"
         case giveBack = "give_back"
@@ -4365,6 +4587,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case saveCitationKeys(offer: Fingerprint)
     case lookupPdf(path: String)
     case lookupText(text: String)
+    case addReference(sends: String?, text: String)
     case lookupBibtex(path: String)
     case confirmLookup(confirm: Fingerprint)
     case cancelLookupPreview
@@ -4469,6 +4692,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "save-citation-keys": self = .saveCitationKeys(offer: try container.decode(Fingerprint.self, forKey: .offer))
         case "lookup-pdf": self = .lookupPdf(path: try container.decode(String.self, forKey: .path))
         case "lookup-text": self = .lookupText(text: try container.decode(String.self, forKey: .text))
+        case "add-reference": self = .addReference(sends: try container.decodeIfPresent(String.self, forKey: .sends), text: try container.decode(String.self, forKey: .text))
         case "lookup-bibtex": self = .lookupBibtex(path: try container.decode(String.self, forKey: .path))
         case "confirm-lookup": self = .confirmLookup(confirm: try container.decode(Fingerprint.self, forKey: .confirm))
         case "cancel-lookup-preview": self = .cancelLookupPreview
@@ -4610,6 +4834,10 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case let .lookupText(text):
             try container.encode("lookup-text", forKey: .intent)
             try container.encode(text, forKey: .text)
+        case let .addReference(sends, text):
+            try container.encode("add-reference", forKey: .intent)
+            try container.encodeIfPresent(sends, forKey: .sends)
+            try container.encode(text, forKey: .text)
         case let .lookupBibtex(path):
             try container.encode("lookup-bibtex", forKey: .intent)
             try container.encode(path, forKey: .path)
@@ -4697,6 +4925,11 @@ enum PickerLibraryCondition: String, Codable, Hashable, Sendable {
     case loading = "loading"
 }
 
+struct PickerLinePart: Codable, Hashable, Sendable {
+    let priority: UInt64
+    let text: String
+}
+
 struct PickerLocator: Codable, Hashable, Sendable {
     let name: String
     let shortName: String
@@ -4707,6 +4940,11 @@ struct PickerLocator: Codable, Hashable, Sendable {
         case shortName = "short_name"
         case term = "term"
     }
+}
+
+struct PickerMark: Codable, Hashable, Sendable {
+    let line: String
+    let ranges: [PickerRange]
 }
 
 struct PickerMenuAction: Codable, Hashable, Sendable {
@@ -4872,8 +5110,11 @@ struct PickerPeek: Codable, Hashable, Sendable {
     let fileUri: String?
     let heading: String
     let history: [String]?
+    let menu: [PickerPeekSection]
     let note: String?
     let pending: Bool
+    let publication: [String]
+    let sentence: PickerSentence?
 
     enum CodingKeys: String, CodingKey {
         case citation = "citation"
@@ -4881,8 +5122,11 @@ struct PickerPeek: Codable, Hashable, Sendable {
         case fileUri = "file_uri"
         case heading = "heading"
         case history = "history"
+        case menu = "menu"
         case note = "note"
         case pending = "pending"
+        case publication = "publication"
+        case sentence = "sentence"
     }
 }
 
@@ -4898,12 +5142,37 @@ struct PickerPeekRequest: Codable, Hashable, Sendable {
     }
 }
 
+enum PickerPeekSection: String, Codable, Hashable, Sendable {
+    case key = "key"
+    case citation = "citation"
+    case bibliography = "bibliography"
+    case note = "note"
+    case history = "history"
+}
+
 struct PickerPeekText: Codable, Hashable, Sendable {
     let display: DisplayTree
     let html: String?
     let label: String
     let rtf: String?
     let text: String
+}
+
+struct PickerPlace: Codable, Hashable, Sendable {
+    let frame: PickerBox
+    let placement: OpeningPlacement
+    let room: PickerBox
+}
+
+struct PickerPlaceRequest: Codable, Hashable, Sendable {
+    let area: PickerBox
+    let document: PickerBox?
+    let height: UInt64?
+    let placement: OpeningPlacement
+    let saved: PickerBox?
+    let sentence: PickerBox?
+    let size: PickerSize
+    let width: UInt64?
 }
 
 struct PickerPracticeOpenRequest: Codable, Hashable, Sendable {
@@ -5021,6 +5290,11 @@ enum PickerProblemKind: String, Codable, Hashable, Sendable {
     case settingsUnreadable = "settings-unreadable"
 }
 
+struct PickerRange: Codable, Hashable, Sendable {
+    let end: UInt64
+    let start: UInt64
+}
+
 struct PickerReferenceList: Codable, Hashable, Sendable {
     let detail: String?
     let plan: DeliveryPlan
@@ -5041,9 +5315,11 @@ struct PickerResultAnnouncement: Codable, Hashable, Sendable {
 }
 
 struct PickerRow: Codable, Hashable, Sendable {
+    let about: String?
     let authorCount: UInt64
     let authors: [String]
     let bylines: [String]
+    let citation: DisplayTree?
     let citationKey: String?
     let cite: String
     let command: PickerActionId?
@@ -5056,14 +5332,19 @@ struct PickerRow: Codable, Hashable, Sendable {
     let journal: String?
     let kind: PickerRowKind
     let kindLabel: String
+    let lineParts: [PickerLinePart]
+    let marks: [PickerMark]?
     let matchReasons: [String]
+    let sentence: PickerSentence?
     let title: String
     let year: String?
 
     enum CodingKeys: String, CodingKey {
+        case about = "about"
         case authorCount = "author_count"
         case authors = "authors"
         case bylines = "bylines"
+        case citation = "citation"
         case citationKey = "citation_key"
         case cite = "cite"
         case command = "command"
@@ -5076,7 +5357,10 @@ struct PickerRow: Codable, Hashable, Sendable {
         case journal = "journal"
         case kind = "kind"
         case kindLabel = "kind_label"
+        case lineParts = "line_parts"
+        case marks = "marks"
         case matchReasons = "match_reasons"
+        case sentence = "sentence"
         case title = "title"
         case year = "year"
     }
@@ -5155,11 +5439,14 @@ struct PickerScopeSuggestion: Codable, Hashable, Sendable {
 struct PickerScreen: Codable, Hashable, Sendable {
     let actions: [PickerAction]
     let addKey: PickerKeyChord?
+    let addPage: PickerAddPage?
     let addition: PickerAddition?
     let canAdd: Bool?
     let chosenLabel: String?
     let deliveryPlan: DeliveryPlan
+    let disclosure: String?
     let empty: PickerEmpty?
+    let emptySearchHint: String?
     let enterAction: PickerEnterAction?
     let escapeSteps: [PickerEscapeStep]
     let filters: [PickerFilter]
@@ -5169,6 +5456,9 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let formatOwner: String?
     let keepOpen: Bool
     let keys: [PickerKey]
+    let leftOut: String?
+    let lookupLine: String?
+    let lookupSends: String?
     let notice: PickerNotice?
     let peekTarget: PickerRow?
     let preview: PickerPreviewResult?
@@ -5193,11 +5483,14 @@ struct PickerScreen: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case actions = "actions"
         case addKey = "add_key"
+        case addPage = "add_page"
         case addition = "addition"
         case canAdd = "can_add"
         case chosenLabel = "chosen_label"
         case deliveryPlan = "delivery_plan"
+        case disclosure = "disclosure"
         case empty = "empty"
+        case emptySearchHint = "empty_search_hint"
         case enterAction = "enter_action"
         case escapeSteps = "escape_steps"
         case filters = "filters"
@@ -5207,6 +5500,9 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case formatOwner = "format_owner"
         case keepOpen = "keep_open"
         case keys = "keys"
+        case leftOut = "left_out"
+        case lookupLine = "lookup_line"
+        case lookupSends = "lookup_sends"
         case notice = "notice"
         case peekTarget = "peek_target"
         case preview = "preview"
@@ -5233,8 +5529,10 @@ struct PickerScreen: Codable, Hashable, Sendable {
 struct PickerSection: Codable, Hashable, Sendable {
     let heading: Bool?
     let kind: PickerSectionKind
+    let more: String?
     let rows: [PickerRow]
     let title: String?
+    let word: String?
 }
 
 enum PickerSectionKind: String, Codable, Hashable, Sendable {
@@ -5244,6 +5542,11 @@ enum PickerSectionKind: String, Codable, Hashable, Sendable {
     case citedHere = "cited-here"
     case recentlyAdded = "recently-added"
     case pasted = "pasted"
+}
+
+struct PickerSentence: Codable, Hashable, Sendable {
+    let place: String
+    let words: [PreviewWireWords]
 }
 
 enum PickerShelf: Codable, Hashable, Sendable {
@@ -5537,6 +5840,8 @@ enum PreviewWireAction: String, Codable, Hashable, Sendable {
     case cite = "cite"
     case citeThrough = "cite-through"
     case resume = "resume"
+    case clearSelection = "clear-selection"
+    case citePage = "cite-page"
 }
 
 struct PreviewWireAnchor: Codable, Hashable, Sendable {
@@ -5744,6 +6049,7 @@ struct PreviewWireHighlights: Codable, Hashable, Sendable {
 struct PreviewWireHit: Codable, Hashable, Sendable {
     let place: PdfRenderPreviewPlace
     let rects: [PdfRenderPreviewRect]
+    let sentence: [PreviewWireWords]?
     let snippet: String
 }
 
@@ -5907,6 +6213,7 @@ struct PreviewWirePageField: Codable, Hashable, Sendable {
 }
 
 struct PreviewWirePageReply: Codable, Hashable, Sendable {
+    let citeLabel: String
     let description: String
     let height: Int64
     let indicator: String
@@ -5916,6 +6223,19 @@ struct PreviewWirePageReply: Codable, Hashable, Sendable {
     let short: String
     let through: String?
     let width: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case citeLabel = "cite_label"
+        case description = "description"
+        case height = "height"
+        case indicator = "indicator"
+        case label = "label"
+        case page = "page"
+        case rotation = "rotation"
+        case short = "short"
+        case through = "through"
+        case width = "width"
+    }
 }
 
 struct PreviewWirePageRequest: Codable, Hashable, Sendable {
@@ -6181,6 +6501,11 @@ struct PreviewWireTileRequest: Codable, Hashable, Sendable {
     let page: UInt64
     let prefetch: Bool?
     let scale: UInt64
+}
+
+struct PreviewWireWords: Codable, Hashable, Sendable {
+    let found: Bool
+    let text: String
 }
 
 enum PreviousNightlyZotero: String, Codable, Hashable, Sendable {
@@ -7555,6 +7880,7 @@ enum SettingsPreference: String, Codable, Hashable, Sendable {
     case rowTags = "row_tags"
     case doubleClickSends = "double_click_sends"
     case commandsInSearch = "commands_in_search"
+    case alwaysAddPage = "always_add_page"
     case showItemType = "show_item_type"
     case pickerSize = "picker_size"
     case rememberSearch = "remember_search"
@@ -7573,6 +7899,7 @@ enum SettingsPreference: String, Codable, Hashable, Sendable {
 
 struct SettingsPreferences: Codable, Hashable, Sendable {
     let accent: Accent
+    let alwaysAddPage: Bool
     let appearance: Appearance
     let bibliographyFormat: BibliographyFormat
     let commandsInSearch: Bool
@@ -7607,6 +7934,7 @@ struct SettingsPreferences: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case accent = "accent"
+        case alwaysAddPage = "always_add_page"
         case appearance = "appearance"
         case bibliographyFormat = "bibliography_format"
         case commandsInSearch = "commands_in_search"
@@ -7789,6 +8117,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case citationLocale = "citation-locale"
     case doubleClickSends = "double-click-sends"
     case commandsInSearch = "commands-in-search"
+    case alwaysAddPage = "always-add-page"
     case showItemType = "show-item-type"
     case pickerSize = "picker-size"
     case rememberSearch = "remember-search"
@@ -7872,6 +8201,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case keyCopyEntry = "key-copy-entry"
     case keyReferenceList = "key-reference-list"
     case keyClearSearch = "key-clear-search"
+    case keySuggestClipboard = "key-suggest-clipboard"
     case keySearchFromScreen = "key-search-from-screen"
     case keyRespondToNotice = "key-respond-to-notice"
     case keyDismissNotice = "key-dismiss-notice"

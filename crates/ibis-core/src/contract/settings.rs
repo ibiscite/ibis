@@ -41,6 +41,7 @@ macro_rules! settings_rows {
             CitationLocale,
             DoubleClickSends,
             CommandsInSearch,
+    AlwaysAddPage,
             ShowItemType,
             PickerSize,
             RememberSearch,
@@ -315,6 +316,9 @@ macro_rules! preference_table {
             CommandsInSearch commands_in_search: bool(true) {
                 "settings-commands-in-search", "settings-commands-in-search-line",
                 ["settings-commands-in-search-words"], Always },
+            AlwaysAddPage always_add_page: bool(false) {
+                "settings-always-add-page", "settings-always-add-page-line",
+                ["settings-always-add-page-words"], Always },
             ShowItemType show_item_type: bool(true) {
                 "settings-item-type", "settings-item-type-line",
                 ["settings-item-type-words"], Always },
@@ -435,9 +439,10 @@ declared_choice! {
 }
 
 declared_choice! {
-    Density, default Comfortable,
-    Comfortable => ("comfortable", "general-density-comfortable"),
-    Compact => ("compact", "general-density-compact"),
+    Density, default Medium,
+    Small => ("small", "general-density-small"),
+    Medium => ("medium", "general-density-medium"),
+    Large => ("large", "general-density-large"),
 }
 
 declared_choice! {
@@ -485,8 +490,10 @@ declared_choice! {
 }
 
 declared_choice! {
-    OpeningPlacement, default Centre,
+    OpeningPlacement, default Sentence,
+    Sentence => ("sentence", "general-placement-sentence"),
     Centre => ("centre", "general-placement-centre"),
+    Side => ("side", "general-placement-side"),
     TopLeft => ("top-left", "general-placement-top-left"),
     TopRight => ("top-right", "general-placement-top-right"),
     BottomLeft => ("bottom-left", "general-placement-bottom-left"),

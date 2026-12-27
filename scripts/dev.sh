@@ -316,7 +316,11 @@ case "$system:$command" in
     exec python -c '
 import subprocess, sys
 for check in ("tray-menu", "picker-commands"):
-    subprocess.run([sys.argv[1], "--check-" + check], check=True, timeout=30)
+    # A window program has no error output of its own unless it is given one.
+    done = subprocess.run([sys.argv[1], "--check-" + check], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
+    if done.returncode:
+        print(done.stdout.decode("utf-8", "replace"))
+        sys.exit(f"--check-{check} failed with exit code {done.returncode}")
 ' "$windows_app" ;;
 
   *) sed -n '2,/^# Screens/{ /^# Screens/d; s/^# \{0,1\}//p; }' "$0" >&2; exit 2 ;;

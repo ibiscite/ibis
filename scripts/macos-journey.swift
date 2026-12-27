@@ -107,6 +107,13 @@ func controls(_ roots: [AXUIElement], _ roles: Set<String>, _ name: String = "")
     return found
 }
 
+func frame(_ element: AXUIElement) -> CGRect {
+    var origin = CGPoint.zero, size = CGSize.zero
+    if let value = attribute(element, kAXPositionAttribute) { AXValueGetValue(value as! AXValue, .cgPoint, &origin) }
+    if let value = attribute(element, kAXSizeAttribute) { AXValueGetValue(value as! AXValue, .cgSize, &size) }
+    return CGRect(origin: origin, size: size)
+}
+
 /// Ibis's own windows but the picker, and any menu open over them.
 func pages(_ app: AXUIElement) -> [AXUIElement] {
     elements(app, kAXWindowsAttribute).filter { string($0, kAXTitleAttribute) != pickerTitle }
@@ -124,7 +131,7 @@ func press(_ element: AXUIElement) -> Bool {
 let pickerTitle = "Ibis, citation picker"
 let menuButtons: Set<String> = [kAXMenuButtonRole, kAXPopUpButtonRole]
 let keyCodes: [String: CGKeyCode] = ["a": 0, "s": 1, "f": 3, "g": 5, "z": 6, "x": 7, "v": 9, "q": 12, "w": 13, "y": 16,
-                                     "return": 36, "delete": 51, "escape": 53, "down": 125]
+                                     "return": 36, "k": 40, "delete": 51, "escape": 53, "down": 125]
 
 func post(_ code: CGKeyCode, _ flags: CGEventFlags, unicode: [UniChar] = [], to target: pid_t? = nil) {
     let source = CGEventSource(stateID: .hidSystemState)
@@ -279,7 +286,16 @@ case "menu":
     out(["done": true])
 case "rows":
     guard arguments.count == 2, let target = pid_t(arguments[1]) else { fail("usage") }
-    out(["rows": controls(pages(AXUIElementCreateApplication(target)), [kAXRowRole]).map { strings([$0])["strings"] as Any }])
+    // A list that slid out of its window still names its rows, and nobody can see them.
+    let lists = pages(AXUIElementCreateApplication(target)).flatMap { page in
+        controls([page], [kAXScrollAreaRole]).filter { frame(page).insetBy(dx: -1, dy: -1).contains(frame($0)) }
+    }
+    out(["rows": controls(lists, [kAXRowRole]).map { strings([$0])["strings"] as Any }])
+case "chosen":
+    // chosen PID: how many rows are selected in the lists after the first, which is the sidebar's.
+    guard arguments.count == 2, let target = pid_t(arguments[1]) else { fail("usage") }
+    out(["counts": controls(pages(AXUIElementCreateApplication(target)), [kAXOutlineRole, kAXTableRole]).dropFirst()
+        .map { elements($0, kAXSelectedRowsAttribute).count }])
 case "select-rows":
     // select-rows PID TITLE...: select only the list rows that show these titles.
     guard arguments.count >= 3, let target = pid_t(arguments[1]) else { fail("usage") }

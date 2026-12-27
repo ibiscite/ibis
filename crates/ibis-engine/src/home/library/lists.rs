@@ -48,7 +48,7 @@ pub(super) fn read(beside: Beside<'_>, snapshot: &Snapshot, words: Words) -> Lis
     let on = crate::settings::load(beside.settings)
         .cites()
         .is_ok_and(|saved| saved.portable.recent_citations());
-    let history = recents::List::open(beside.settings.with_file_name("recents.json"), on);
+    let history = recents::List::beside(beside.settings, on);
     let empty = words.get(if on { "home-no-citations" } else { "home-history-off" });
     let list = |id: HomeLibraryListId, title: String, app: Option<String>, items: Vec<ItemRef>| List {
         row: HomeLibraryList {

@@ -66,6 +66,8 @@ fn section(snapshot: &Snapshot, count: usize) -> PickerSection {
         .take(count)
         .collect();
     PickerSection {
+        word: None,
+        more: None,
         kind: PickerSectionKind::Best,
         title: None,
         heading: false,

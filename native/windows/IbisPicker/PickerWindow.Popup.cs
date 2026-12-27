@@ -1,11 +1,8 @@
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using System.Runtime.InteropServices;
-using Windows.ApplicationModel.DataTransfer;
 using Windows.Graphics;
-using Windows.System;
 
 namespace IbisPicker;
 
@@ -49,7 +46,6 @@ public sealed partial class PickerWindow
             presenter.SetBorderAndTitleBar(false, false);
         }
 
-        SystemBackdrop = new DesktopAcrylicBackdrop();
         if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
         {
             uint preference = RoundedCorners;
@@ -70,9 +66,9 @@ public sealed partial class PickerWindow
             SetWindowPos(Handle, 0, 0, 0, 0, 0, FrameChanged);
             notificationArea = new NotificationArea(Handle, () => OpeningLabel, (command, previous) =>
             {
-                if (command.Command == NotificationArea.Command.Open)
-                    CancelDelivery();
-                dispatcher.TryEnqueue(() => RunNotificationCommand(command, previous));
+                if (command.Command == NotificationArea.Command.Open) CancelDelivery();
+                var press = command.Command == NotificationArea.Command.Recent ? BeginPress() : null;
+                dispatcher.TryEnqueue(() => RunNotificationCommand(command, previous, press));
             });
         }
     }
@@ -133,7 +129,8 @@ public sealed partial class PickerWindow
         DwmSetWindowAttribute(Handle, ImmersiveDarkMode, in dark, sizeof(uint));
     }
 
-    private void ShowPopup(bool forceForeground = false, bool openLibrary = true, nint? pressedIn = null)
+    private void ShowPopup(bool forceForeground = false, bool openLibrary = true, nint? pressedIn = null,
+        PopupFrame? frame = null)
     {
         if (closing.IsCancellationRequested)
             return;
@@ -152,7 +149,7 @@ public sealed partial class PickerWindow
             editorRequest = null;
             nint foreground = GetForegroundWindow();
             TakeTarget(foreground, pressedIn);
-            PresentPopup(foreground, openLibrary: openLibrary);
+            PresentPopup(foreground, openLibrary: openLibrary, frame: frame);
         }
         else
             Activate();
@@ -179,15 +176,18 @@ public sealed partial class PickerWindow
         captureSuperseded = false;
     }
 
-    private void PresentPopup(nint foreground, string[]? screenLines = null, bool openLibrary = true)
+    private void PresentPopup(nint foreground, string[]? screenLines = null, bool openLibrary = true,
+        PopupFrame? frame = null)
     {
         pendingScreenLines = screenLines;
         // NativePaste retains the previous capture when the picker itself is in front.
         if (foreground != Handle)
             targetWindow = foreground;
-        PlacePopup(foreground);
-        AppWindow.IsShownInSwitchers = true;
         showing++;
+        // Capture can outlast another foreground change. Keep screen search's explicit source.
+        nint displayWindow = frame is null ? foreground : GetForegroundWindow();
+        PlacePopup(displayWindow, frame: frame?.Window == foreground && displayWindow == foreground ? frame : null);
+        AppWindow.IsShownInSwitchers = true;
         AppWindow.Show();
         if (savedSettings is { } saved && welcomeWindow is null)
             UseOpeningShortcut(saved.Shortcut ?? OpeningShortcut.Default);
@@ -334,38 +334,87 @@ public sealed partial class PickerWindow
         NativePaste.Hidden();
     }
 
-    private void PlacePopup(nint foreground, bool reset = false)
+    private void PlacePopup(nint foreground, bool reset = false, PopupFrame? frame = null)
+    {
+        // A new editor request can replace a visible picker. Reset is also a fresh placement.
+        openingSize = null;
+        openingBounds = null;
+        openedBesideLine = frame?.Place.Placement == OpeningPlacement.Sentence;
+        if (frame is not null)
+        {
+            pickerSize = frame.Size;
+            var area = frame.Display.Work;
+            var normal = FittedSize(LayoutTokens.PickerFrame(pickerSize), frame.Scale,
+                area.Right - area.Left, area.Bottom - area.Top);
+            RectInt32 bounds;
+            if (!openedBesideLine && SavedPosition(frame.Display, frame.Scale, normal) is { } saved)
+                bounds = new RectInt32(saved.X, saved.Y, normal.Width, normal.Height);
+            else
+            {
+                var box = frame.Place.Frame;
+                openingSize = (frame.Size, (int)box.Width, (int)box.Height);
+                bounds = ScreenFrame(box, area, frame.Scale);
+                openingBounds = bounds;
+            }
+            // Let Windows apply a change of DPI before setting the final size.
+            if (DisplayScale != frame.Scale)
+                AppWindow.Move(new PointInt32(bounds.X, bounds.Y));
+            AppWindow.MoveAndResize(bounds);
+        }
+        else
+            PlaceWithoutLine(foreground, reset);
+    }
+
+    private async void PlaceWithoutLine(nint foreground, bool reset)
     {
         if (!DisplayFor(foreground != 0 ? foreground : Handle, out var info))
+        {
+            Resize();
             return;
+        }
 
         var work = info.Work;
         int width = work.Right - work.Left;
         int height = work.Bottom - work.Top;
-        if (!AppWindow.IsVisible)
-        {
-            // The frame is fitted to the display the picker is on: go there first.
+        // The frame is fitted to the display the picker is on: go there first.
+        if (!AppWindow.IsVisible || !reset && foreground != 0 &&
+            MonitorFromWindow(Handle, NearestMonitor) != MonitorFromWindow(foreground, NearestMonitor))
             AppWindow.Move(new PointInt32(work.Left, work.Top));
-            Resize();
-        }
+        Resize();
         var popup = AppWindow.Size;
-        double header = Math.Max(SearchArea.ActualHeight, SearchArea.MinHeight);
-        if (PositionFile(info) is { } file)
-        {
-            if (reset)
-                SavePosition(file, null);
-            else if (ReadPosition(file) is { } offset &&
-                RestorePosition(info, offset, DisplayScale, popup.Width, Pixels(header, DisplayScale)) is { } position)
-            {
-                AppWindow.Move(position);
-                return;
-            }
-        }
-        // Centred across the target app's display, with the search field's midpoint a quarter of the way down.
-        int search = Pixels(header / 2, DisplayScale) + (popup.Height - AppWindow.ClientSize.Height);
-        AppWindow.Move(new PointInt32(
+        double scale = DisplayScale;
+        PointInt32? saved = null;
+        if (!reset)
+            saved = SavedPosition(info, scale, popup);
+        else if (PositionFile(info) is { } file)
+            SavePosition(file, null);
+        // Keep the whole window accessible even while the engine starts.
+        int search = Pixels(Math.Max(SearchArea.ActualHeight, SearchArea.MinHeight) / 2, scale);
+        var initial = saved ?? new PointInt32(
             work.Left + Math.Max(0, (width - popup.Width) / 2),
-            work.Top + Math.Max(0, Math.Min(height - popup.Height, height / 4 - search))));
+            work.Top + Math.Max(0, Math.Min(height - popup.Height, height / 4 - search)));
+        AppWindow.Move(initial);
+        long opening = showing;
+        if (!EnsureEngine() || engine is not { } client)
+            return;
+        long Points(int pixels) => (long)Math.Round(pixels / scale);
+        var area = new PickerBox(Points(height), Points(width), 0, 0);
+        var box = saved is { } point ? new PickerBox(Points(popup.Height), Points(popup.Width),
+            Points(point.X - work.Left), Points(point.Y - work.Top)) : null;
+        var request = new PickerPlaceRequest(area, OpeningPlacement.Centre, pickerSize,
+            Height: (ulong)Points(popup.Height), Width: (ulong)Points(popup.Width), Saved: box);
+        try
+        {
+            var frame = (await client.PickerPlaceAsync(request, closing.Token)).Frame;
+            if (opening != showing || closing.IsCancellationRequested || moveStart is not null ||
+                !AppWindow.Position.Equals(initial) || !AppWindow.Size.Equals(popup))
+                return;
+            AppWindow.Move(new PointInt32(
+                work.Left + Math.Clamp(Pixels(frame.X, scale), 0, Math.Max(0, width - popup.Width)),
+                work.Top + Math.Clamp(Pixels(frame.Y, scale), 0, Math.Max(0, height - popup.Height))));
+            FollowPeek();
+        }
+        catch (Exception error) when (IsEngineError(error)) { }
     }
 
     private void HideIfInactive()
@@ -377,6 +426,8 @@ public sealed partial class PickerWindow
         if (foreground == Handle || pickerPreview is { } reader && foreground == WinRT.Interop.WindowNative.GetWindowHandle(reader))
             return;
 
+        if (!handingOff && !OwnWindowActive(foreground))
+            CancelDelivery();
         if (screen?.KeepOpen == true && HighlightSuggestion(shownState) is not null)
             SubmitAct(new PickerIntentDismissSuggestion());
         foreach (var rule in screen?.StayRules ?? [])
@@ -555,6 +606,7 @@ public sealed partial class PickerWindow
         pickerDialog?.Hide();
         openFlyout?.Hide();
         HidePeek();
+        ClearSheet();
         EndPractice();
         if (shown && !forDelivery && !keepCapture)
         {
@@ -595,6 +647,9 @@ public sealed partial class PickerWindow
 
     private nint PopupWindowMessage(nint hwnd, uint message, nuint key, nint data, nuint id, nuint reference)
     {
+        // WM_ACTIVATEAPP also catches leaving from the PDF window.
+        if (message == 0x001C && key == 0 && AppWindow.IsVisible)
+            presses.Deactivated(ownWindow: false, handingOff: handingOff);
         if (message == 0x0016 && key != 0) // WM_ENDSESSION, confirmed sign-out or shutdown
         {
             Close();
@@ -663,7 +718,7 @@ public sealed partial class PickerWindow
         });
     }
 
-    private void RunNotificationCommand(NotificationArea.Selection selection, nint previous)
+    private void RunNotificationCommand(NotificationArea.Selection selection, nint previous, DeliveryPresses.Press? press)
     {
         if (closing.IsCancellationRequested)
             return;
@@ -742,15 +797,18 @@ public sealed partial class PickerWindow
             case NotificationArea.Command.Preview when selection.Preview is { } preview:
                 OpenPreviewWindow(preview.Target, libraryFile: preview.LibraryFile);
                 break;
-            case NotificationArea.Command.Recent when selection.Copy is { } copy:
+            case NotificationArea.Command.Recent when selection.Copy is { } copy && press is not null:
                 RunTrayChange(async client =>
                 {
                     var request = new SystemActionRecent(copy);
                     if (await client.SystemActionAsync(request, closing.Token)
                         is not SystemActionResultCitation result)
                         return SettingsDeclaration.Text("requestFailed");
-                    return Copying.Put(result.Citation.Text, result.Citation.Html, result.Citation.Rtf)
-                        ? null : SettingsDeclaration.Text("requestFailed");
+                    if (!presses.Current(press)) return null;
+                    var citation = result.Citation;
+                    var receipt = await NativePaste.WriteAsync(NativePaste.Begin(null, press.Id), citation.Text, citation.Html,
+                        citation.Rtf, false, false, () => presses.Current(press), closing.Token);
+                    return receipt == 0 ? SettingsDeclaration.Text("requestFailed") : null;
                 });
                 break;
             case NotificationArea.Command.Help when selection.Help is { } help:

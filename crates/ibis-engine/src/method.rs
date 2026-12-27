@@ -980,6 +980,8 @@ rows! {
         WhyFormat "picker/why-format": PickerWhyFormatRequest => PickerWhyFormat { action: WhyFormat, turn: Read, deadline: Read }
         /// Render one visible reference independently of the citation to deliver.
         Peek "picker/peek": PickerPeekRequest => PickerPeek { action: Peek, turn: Read, deadline: Read }
+        /// Where the picker opens, without covering the sentence being written.
+        Place "picker/place": PickerPlaceRequest => PickerPlace { turn: Read, deadline: Read }
         /// Read the native drag representations for a row or the whole citation on this revision.
         Drag "picker/drag": PickerDragRequest => PickerDragResult { action: Drag, turn: Read, deadline: Read }
         /// Open a PDF preview, optionally at a printed page.
@@ -1083,6 +1085,8 @@ rows! {
         /// The Library page the window starts on with no document.
         HomeOverview "home/overview": ibis_core::contract::home::HomeOverviewRequest => ibis_core::contract::home::HomeLibraryOverview { action: HomeOverview, turn: Read, deadline: Read }
 
+        /// Recheck a staged handoff, including a document's attachments, and save a file if asked.
+        HomeSaveShare "home/save-share": ibis_core::contract::home::HomeSaveShareRequest => ibis_core::contract::home::HomeSaveShareResult { action: HomeSaveShare, turn: Change, deadline: Document }
         /// Start a window job on this connection.
         HomeStart "home/start": HomeStartRequest => HomeJobState { action: HomeStart, turn: Change, deadline: Change }
         /// Cancel a window job on the connection that started it.

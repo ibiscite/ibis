@@ -295,6 +295,9 @@ pub enum ErrorReason {
     /// Something is already where a pack of references was to be written;
     /// Ibis never replaces it.
     DestinationExists,
+    /// The person chose to replace a file that holds their library or the
+    /// document itself; Ibis never replaces either.
+    DestinationInUse,
     /// Ibis wrote the `.bib` there and someone changed it since; Ibis never
     /// replaces their work.
     DestinationChanged,

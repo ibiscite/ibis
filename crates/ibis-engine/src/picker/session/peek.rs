@@ -4,7 +4,9 @@ use crate::{
     Cancellation, Engine,
     outputs::{self, OutputInfo},
 };
-use ibis_core::contract::picker::{PickerDetails, PickerEntry, PickerPeek, PickerPeekRequest, PickerPeekText};
+use ibis_core::contract::picker::{
+    PickerDetails, PickerEntry, PickerPeek, PickerPeekRequest, PickerPeekText, PickerSentence,
+};
 use ibis_core::contract::{CitationForm, EngineError, ErrorCode, ItemRef, Language, OutputSpec};
 use std::collections::BTreeMap;
 use std::sync::mpsc;
@@ -61,7 +63,12 @@ impl PickerSession {
                 &[("key", key), ("sources", &sources)],
             ))
         });
+        let sentence = self.peek_sentence(&row.id).cloned();
+        use ibis_core::contract::picker::PickerPeekSection::*;
         let mut peek = PickerPeek {
+            sentence,
+            menu: vec![Key, Citation, Bibliography, Note, History],
+            publication: Vec::new(),
             pending: false,
             heading: row.kind_label.clone(),
             citation: None,
@@ -149,6 +156,13 @@ impl PickerSession {
         Some((self.revision, item, peek))
     }
 
+    fn peek_sentence(&self, item: &ItemRef) -> Option<&PickerSentence> {
+        if self.found.as_ref()?.evidence.pdf_sentences.contains(item) {
+            return None;
+        }
+        self.rows().find(|row| &row.id == item)?.sentence.as_ref()
+    }
+
     pub(crate) fn peek_location(&self, revision: u64, item: &ItemRef) -> Result<PeekLocation, EngineError> {
         if self.revision != revision || self.reference_target().map(|r| &r.id) != Some(item) {
             return Err(ErrorCode::BadInput.into());
@@ -176,7 +190,9 @@ impl PickerSession {
         Ok(PeekLocation {
             printed,
             quote,
-            words: suggestion.is_none().then(|| self.words_for(item)).flatten(),
+            words: (suggestion.is_none() && self.peek_sentence(item).is_none())
+                .then(|| self.words_for(item))
+                .flatten(),
         })
     }
 
@@ -188,7 +204,15 @@ impl PickerSession {
         if self.pending().iter().any(named) {
             return None;
         }
-        self.searched.clone().filter(|words| !words.trim().is_empty())
+        let section = self
+            .found
+            .as_ref()?
+            .sections
+            .iter()
+            .find(|section| section.rows.iter().any(|row| &row.id == item));
+        section
+            .and_then(|section| section.word.clone())
+            .or_else(|| self.searched.clone().filter(|words| !words.trim().is_empty()))
     }
 }
 
@@ -211,6 +235,31 @@ pub(crate) fn render(
     cancel: &Cancellation,
 ) -> PickerPeek {
     let w = |id| crate::catalogue::say(lang, id, &[]);
+    if let Ok(snapshot) = engine.snapshot()
+        && let Some(item) = snapshot.get(&row.id)
+        && item.fingerprints.cite == row.cite
+        && let Some(record) = item.object.as_record()
+    {
+        let text = |name| crate::picker::csl_text(&record.csl, name);
+        let publication = [
+            text("publisher").filter(|publisher| Some(publisher) != row.journal.as_ref()),
+            crate::picker::journal_details(&record.csl, None),
+            text("page"),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
+        peek.publication.extend(text("abstract"));
+        if !publication.is_empty() {
+            peek.publication.push(publication);
+        }
+        peek.publication.extend(
+            ibis_core::identifier::of_record(record)
+                .into_iter()
+                .map(|id| format!("{} {}", id.kind.to_uppercase(), id.value)),
+        );
+    }
     let Some(output) = output else {
         append_note(&mut peek, w("picker-peek-choose-format"));
         return peek;

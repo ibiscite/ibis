@@ -28,7 +28,7 @@ impl super::PickerSession {
             return None;
         }
         if let Some(item) = &self.highlight {
-            return self.rows().find(|row| &row.id == item);
+            return self.rows().find(|row| row.is_reference() && &row.id == item);
         }
         let item = self.chosen.as_ref()?;
         self.added

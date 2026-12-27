@@ -61,7 +61,10 @@ impl Picker {
 
     /// The row runs a command rather than standing for a reference.
     pub(super) fn is_command(&self, item: &ItemRef) -> bool {
-        self.rows.borrow().iter().any(|row| row.command.is_some() && row.id == *item)
+        self.rows
+            .borrow()
+            .iter()
+            .any(|row| row.command.is_some() && row.id == *item)
     }
 
     /// `selected`: the next key replaces it.
@@ -193,6 +196,7 @@ impl Picker {
         self.show_filters(&state.query, &state.screen.filters);
         self.show_citation_menu(&state.screen.actions);
         self.row_actions.replace(state.screen.actions.clone());
+        self.lookup_sends.replace(state.screen.lookup_sends.take());
         self.row_menu_target.replace(state.screen.row_menu_target.take());
         self.row_menus.replace(std::mem::take(&mut state.screen.row_menus));
         self.pastes
@@ -341,7 +345,8 @@ impl Picker {
         }
         self.repeat_reference.replace(state.screen.repeat_reference.take());
         self.shelf.replace(state.screen.shelf.take());
-        self.peek_target.replace(state.screen.peek_target.take());
+        self.peek_target
+            .replace(state.screen.peek_target.take().filter(Row::is_reference));
         let previous = self.entries.replace(state.citation);
         if self.references_shown.get() && previous != *self.entries.borrow() {
             let index = restored_selection(&previous, &self.entries.borrow(), self.details_selection.get());
@@ -371,7 +376,7 @@ impl Picker {
         self.show_notice_controls(notice.as_ref());
         self.schedule_notice_refresh(notice.as_ref());
         let notice = notice.map(|notice| notice.text);
-        let (rows, heads) = section_rows(std::mem::take(&mut state.screen.sections));
+        let (rows, heads) = section_rows(std::mem::take(&mut state.screen.sections), &state.query);
         let highlight = state.highlight.and_then(|id| rows.iter().position(|row| row.id == id));
         self.accept_row_input.set(false);
         // An added row shows a check, as on the Mac.
@@ -494,8 +499,12 @@ impl Picker {
         let warnings = warnings.as_deref().unwrap_or_default();
         self.preview
             .set_tooltip_text((!warnings.is_empty()).then_some(warnings));
+        let loss = state.screen.left_out.as_deref().unwrap_or_default();
+        self.left_out.set_text(loss);
+        self.left_out.set_visible(!loss.is_empty());
+        let spoken = joined([preview_text, loss], " ");
         self.details_button.update_property(&[
-            gtk::accessible::Property::Label(preview_text),
+            gtk::accessible::Property::Label(&spoken),
             gtk::accessible::Property::Description(warnings),
         ]);
         if let Some(app) = gio::Application::default().and_downcast::<gtk::Application>() {
@@ -508,7 +517,11 @@ impl Picker {
             }
         }
         let copy = action(&state.screen, PickerActionId::Copy);
-        if let Some(deliver) = action(&state.screen, PickerActionId::Deliver) {
+        let lookup = state.screen.lookup_line.as_deref();
+        self.lookup_line.set_text(lookup.unwrap_or_default());
+        if let Some(online) = action(&state.screen, PickerActionId::LookupOnline).filter(|_| lookup.is_some()) {
+            self.copy.set_label(&online.short_label);
+        } else if let Some(deliver) = action(&state.screen, PickerActionId::Deliver) {
             self.copy.set_label(&deliver.label);
         }
         let ticket = state
@@ -518,10 +531,10 @@ impl Picker {
             .filter(|_| copy.is_some_and(|copy| copy.enabled));
         // Return waits for a citation still being formatted, so its button stays.
         let deliverable = ticket.is_some() || pending;
-        self.copy.set_sensitive(deliverable);
+        self.copy.set_sensitive(deliverable || lookup.is_some());
         let bar = !self.practice.get() && state.screen.show_action_row;
-        self.copy
-            .set_visible(bar && deliverable && matches!(state.screen.enter_action, Some(PickerEnterAction::Deliver)));
+        let delivers = deliverable && matches!(state.screen.enter_action, Some(PickerEnterAction::Deliver));
+        self.copy.set_visible(bar && (delivers || lookup.is_some()));
         self.details_copy.set_sensitive(copy.is_some_and(|copy| copy.enabled));
         self.footer_shown.set(bar || self.practice.get() && !palette);
         self.update_footer();
@@ -531,7 +544,7 @@ impl Picker {
         self.ticket.replace(ticket);
         self.stream.set(Some(stream));
         if let Some(effect) = state.effect {
-            self.perform_effect(effect);
+            self.perform_effect(effect, None);
         }
         timing_end("input-to-rows", rows_started);
         self.next();
@@ -545,6 +558,8 @@ impl Picker {
             .set_visible(!in_format && !in_details && self.scopes.first_child().is_some());
         self.filters
             .set_visible(!in_format && !in_details && self.filters.first_child().is_some());
+        self.lookup_line
+            .set_visible(!in_format && !self.lookup_line.text().is_empty());
         self.footer.set_visible(!in_format && self.footer_shown.get());
         self.format.footer.set_visible(in_format);
         self.format.button.set_visible(!in_details && !practice);
@@ -562,7 +577,7 @@ impl Picker {
         let icon = show_type.then(|| icons::type_icon(row.kind, row.item_type.as_deref()));
         let (view, trailing) = reference_row(row, mark.and_then(|(_, note)| note.as_deref()), icon, mark.is_some());
         view.set_focusable(false);
-        if self.practice.get() {
+        if self.practice.get() || !row.is_reference() {
             return view;
         }
         let check = gtk::Image::from_icon_name("object-select-symbolic");

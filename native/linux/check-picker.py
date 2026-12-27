@@ -290,7 +290,8 @@ def preview_attachment(frame, _citation, _reopen, _app):
     assert not chosen(), "the key that opens the Reader cited in it"
     key("Return")
     wait(chosen, "Return in the Reader did not cite the page")
-    key("alt+F4")
+    wait(lambda: named(frame, say("picker-search-label")).getState().contains(pyatspi.STATE_FOCUSED),
+         "citing in the Reader did not go back to the picker")
 
 
 def single_result(frame, citation, _reopen, _app):
@@ -333,10 +334,19 @@ def single_result(frame, citation, _reopen, _app):
     assert search.queryText().getNSelections() == 0, "returning from the footer selected the query"
 
     key("ctrl+a")
+    type_text("signals zzqxv")
+    wait(lambda: any(result_rows(frame, ("Synthetic signals",)))
+         and selected(frame, say("picker-look-for", query="signals zzqxv"))
+         and named(frame, say("picker-look-online"), pyatspi.ROLE_PUSH_BUTTON)
+         and showing(frame, say("picker-look-sends", query="signals zzqxv", to="OpenAlex")),
+         "the online row, button and disclosure did not agree")
+    key("Up")
+    wait(lambda: selected(frame, "Synthetic signals") and named(frame, expected),
+         "moving to a near paper did not restore the citation")
+    key("ctrl+a")
     type_text("zz-no-such-reference")
     key("Return")
-    no_matches = say("picker-no-matches-for", query="zz-no-such-reference")
-    wait(lambda: named(frame, no_matches), "the empty result state was not visible")
+    wait(lambda: showing(frame, "zz-no-such-reference"), "the lookup or its consent was not visible")
     assert clipboard() == b"clipboard sentinel", "Return copied the preceding query's citation"
 
     key("ctrl+a")
@@ -359,7 +369,7 @@ def single_result(frame, citation, _reopen, _app):
 MENU_TITLES = {f"Synthetic signals {n:02}": f"Example{n:02}" for n in range(12)}
 
 
-def row_menu_keys(frame, _citation, _reopen, _app):
+def row_menu_keys(frame, _citation, _reopen, process):
     # The Menu key opens the highlighted row's menu with the keyboard in it, as GNOME menus do.
     type_text("Synthetic signals")
     def ordered_titles():
@@ -378,6 +388,21 @@ def row_menu_keys(frame, _citation, _reopen, _app):
         return next((plain(node.name) for node in walk(app) if node.getRole() in (pyatspi.ROLE_MENU, pyatspi.ROLE_MENU_ITEM)
                      and node.getState().contains(pyatspi.STATE_FOCUSED)), None)
 
+    def geometry(*command):
+        return dict(line.split("=") for line in output("xdotool", *command).splitlines())
+
+    def first_item_position():
+        # GTK reports no desktop coordinates for popovers. Find the mapped X11 menu.
+        windows = output("xdotool", "search", "--onlyvisible", "--pid", str(process.pid)).split()
+        menu = next((w for w in windows if output("xprop", "-id", w, "_NET_WM_WINDOW_TYPE").endswith("_MENU")), None)
+        first = named(app, say("key-add-to-citation"), pyatspi.ROLE_MENU_ITEM)
+        if menu and first:
+            bounds = geometry("getwindowgeometry", "--shell", menu)
+            box = first.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+            return str(int(bounds["X"]) + box.width // 2), str(int(bounds["Y"]) + box.height // 2)
+
+    # Keep the pointer outside for the single-step checks.
+    output("xdotool", "mousemove", "10", "10")
     # Xwayland maps function keys on multiple levels. xdotool can silently add
     # Alt by name, so use the X11 evdev keycodes (KEY_F9 and KEY_F10 plus 8).
     f9, f10 = 67 + 8, 68 + 8
@@ -390,26 +415,48 @@ def row_menu_keys(frame, _citation, _reopen, _app):
             output("xdotool", "keyup", f"shift+{f10}")
         key("Escape")
         wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED), "Escape did not return to Search")
-    key("Menu")
-    current = wait(focused_item, "Menu did not focus a named action")
-    for destination in ("picker-native-copy", "picker-native-copy-key"):
-        visited = set()
-        while current != say(destination):
-            assert current not in visited, f"the row menu has no {say(destination)}"
-            visited.add(current)
-            key("Down")
-            current = wait(lambda: (name := focused_item()) and name not in visited and name,
-                           "Down did not focus another named row action")
-        if destination == "picker-native-copy":
-            key("Right")
-            # A GNOME submenu opens on its title row, which leads back.
-            wait(lambda: any(node.getRole() == pyatspi.ROLE_MENU_ITEM and plain(node.name) == say("picker-native-copy-key")
-                             and node.getState().contains(pyatspi.STATE_SHOWING) for node in walk(app)),
-                 "Right did not open the Copy submenu")
-    key("Return")
-    wait(lambda: clipboard() == expected_key, "Return did not copy the bottom row's citation key")
-    wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED), "the row action did not return to Search")
-    print("The row menu exposed named actions and returned focus to Search.")
+
+    def copy_key(over_menu=False):
+        # The first copy can already be on the clipboard when we try the second.
+        subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before row copy", check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        wait(lambda: clipboard() == b"before row copy", "the clipboard marker was not set")
+        key("Menu")
+        current = wait(focused_item, "Menu did not focus a named action")
+        position = wait(first_item_position, "the row menu did not map")
+        if over_menu:
+            pointer = geometry("getmouselocation", "--shell")
+            assert (pointer["X"], pointer["Y"]) == position, "the menu did not reopen under the stationary pointer"
+        for destination in ("picker-native-copy", "picker-native-copy-key"):
+            visited = set()
+            for _ in range(10):
+                if current == say(destination):
+                    break
+                visited.add(current)
+                key("Down")
+                if over_menu:
+                    # GTK can keep focus on the item under the pointer for the first presses.
+                    until(lambda: (name := focused_item()) and name != current, seconds=0.5)
+                    current = wait(focused_item, "Down left the row menu")
+                else:
+                    current = wait(lambda: (name := focused_item()) and name not in visited and name,
+                                   "Down did not focus another named row action")
+            assert current == say(destination), f"Down did not reach {say(destination)} from {current}"
+            if destination == "picker-native-copy":
+                key("Right")
+                # A GNOME submenu opens on its title row, which leads back.
+                wait(lambda: any(node.getRole() == pyatspi.ROLE_MENU_ITEM and plain(node.name) == say("picker-native-copy-key")
+                                 and node.getState().contains(pyatspi.STATE_SHOWING) for node in walk(app)),
+                     "Right did not open the Copy submenu")
+        key("Return")
+        wait(lambda: clipboard() == expected_key, "Return did not copy the bottom row's citation key")
+        wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED), "the row action did not return to Search")
+        return position
+
+    position = copy_key()
+    output("xdotool", "mousemove", *position)
+    copy_key(over_menu=True)
+    print("The row menu copied the key and returned focus to Search with the pointer outside and over the menu.")
     key("shift+Return")
     search = named(frame, say("picker-search-label"))
     wait(lambda: search.queryText().getText(0, -1) == "", "Shift+Enter did not add the work to the shelf")
@@ -940,8 +987,8 @@ def details_and_headings(frame, _citation, _reopen, _app):
     title = "Lantern gardens and the rhythm of imaginary cities"
     type_text("lantern")
     wait(lambda: selected(frame, title), "the lantern gardens result was not selected")
-    # A lone list of matches stands without a heading, as the engine says.
-    assert not named(frame, say("picker-best-matches")), "a lone list of matches showed a heading"
+    # Matches stand under a heading too, so typing never moves the first row.
+    assert named(frame, say("picker-best-matches")), "the list of matches had no heading"
     key("shift+Return")
     wait(lambda: search.queryText().getText(0, -1) == "", "Shift+Enter did not clear the search for the next one")
     shelf_button = wait(lambda: next((node for node in walk(frame)
@@ -1663,7 +1710,7 @@ def x11_paste(binary, wm):
                     key("ctrl+a")
                     type_text("zznosuchwork")
                     key("Return")
-                    wait(lambda: named(frame, say("picker-no-matches-for", query="zznosuchwork")),
+                    wait(lambda: showing(frame, "zznosuchwork"),
                          "Return on a miss did not leave the picker open")
                     assert not editor_text() and clipboard() == before, "Return pasted the previous match"
                     key("ctrl+a")
@@ -1693,7 +1740,7 @@ def x11_paste(binary, wm):
                              search.getState().contains(pyatspi.STATE_FOCUSED), "Search was not ready")
                         if missed:
                             type_text("zznosuchwork")
-                            wait(lambda: named(frame, say("picker-no-matches-for", query="zznosuchwork")),
+                            wait(lambda: showing(frame, "zznosuchwork"),
                                  "the picker did not say that nothing matched")
                             key("ctrl+a")
                         type_text("Synthetic signals")

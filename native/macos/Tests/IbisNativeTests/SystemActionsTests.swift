@@ -83,10 +83,12 @@ final class SystemActionsTests: XCTestCase {
         defer { panel.dismiss() }
 
         XCTAssertFalse(panel.pickerIsOpen)
-        XCTAssertTrue(panel.beginLookup(.lookupText(text: "@book{invented,title={Invented Atlas}}")))
-        try await eventually { store.settled && store.screen?.notice?.command == .enableOnlineLookup }
-        XCTAssertTrue(store.run(.enableOnlineLookup))
+        let entry = "@book{invented,title={Invented Atlas}}"
+        XCTAssertTrue(panel.beginLookup(.lookupText(text: entry)))
         try await eventually { store.settled && store.screen?.addition?.citation.contains("Invented Atlas") == true }
+        XCTAssertEqual(store.query, entry)
+        XCTAssertNil(store.screen?.lookupLine)
+        XCTAssertNotEqual(store.screen?.notice?.command, .enableOnlineLookup)
     }
 
     @MainActor

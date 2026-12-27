@@ -270,6 +270,39 @@ fn say_leaving(language: Language, id: &str, query: &str, to: &[To], more: &[(&s
     catalogue::say(language, id, &values)
 }
 
+/// Only ordinary searches can be tried one word at a time.
+pub(crate) fn by_word(text: &str) -> bool {
+    let text = outgoing(text);
+    pasted_format(&text).is_none() && Route::of(&text).is_none() && !crate::service::verification::is_reference(&text)
+}
+
+/// Whether a lookup of `text` is one the picker offers as its own row: about one work, and
+/// from a service that is on. A pasted reference keeps the full review.
+pub(crate) fn offers_row(engine: &Engine, text: &str) -> bool {
+    let text = outgoing(text);
+    if Route::of(&text).is_none() && crate::service::verification::is_reference(&text) {
+        return false;
+    }
+    let Some((_, to)) = leaves(&text) else { return false };
+    let first = match to.first() {
+        // Opening a pasted address is separate from checking a library’s links.
+        Some(To::Host(_)) => return true,
+        Some(To::Service(name)) => super::OnlineService::ALL
+            .into_iter()
+            .find(|service| service.id() == *name),
+        None => None,
+    };
+    // With online actions off, the next press asks for consent.
+    first.is_some_and(|service| {
+        crate::resting::service_offered(service)
+            && !engine.settings_path().is_some_and(|path| {
+                crate::settings::load(path).cites().is_ok_and(|settings| {
+                    settings.portable.online_actions() && !settings.portable.online_service(service)
+                })
+            })
+    })
+}
+
 /// Whether a lookup of `text` waits until the person has seen what it sends. An
 /// identifier such as a DOI goes at once: asking about it is what they did. A page's
 /// address doesn't, because it can hold more than the page's name.

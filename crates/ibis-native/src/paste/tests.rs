@@ -811,6 +811,29 @@ fn a_plain_copy_retires_the_citations_ticket_on_every_system() {
 }
 
 #[test]
+fn confirmation_needs_the_same_receipt_and_count() {
+    let written = (7, COUNT);
+    assert_eq!(check_clipboard(written, Some(written)), Ok(()));
+    for current in [Some((7, COUNT + 1)), Some((8, COUNT)), None] {
+        assert_eq!(check_clipboard(written, current), Err(CopyReason::ClipboardChanged));
+    }
+}
+
+#[test]
+fn counted_writes_require_proof_even_without_a_paste() {
+    let last = LastTarget::default();
+    last.begin_presentation(Some(writer("com.microsoft.word")));
+    let attempt = || last.begin_copy(|| 0, |_| Ok(Some(AppPaste::Paste)));
+    let prior = last
+        .write_counted(Some(attempt()), || Ok(Some(COUNT)))
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(last.write_counted(None, || Ok(None)).is_err());
+    assert!(last.take_ticket(Some(prior)).is_none());
+    assert!(last.write_counted(Some(attempt()), || Ok(None)).is_err());
+    assert!(last.write_counted(None, || Ok(Some(COUNT))).is_ok());
+}
+
+#[test]
 fn linux_writes_keep_ordered_receipts_and_never_a_ticket_or_a_paste() {
     let last = LastTarget::default();
     last.begin_presentation(Some(writer("com.microsoft.word")));

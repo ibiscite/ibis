@@ -150,6 +150,7 @@ mod tests {
                     work: crate::service::verification::ConfirmedWork::read(record),
                     details: Default::default(),
                     page_proposed: false,
+                    origin: Default::default(),
                 })
                 .collect()
         };

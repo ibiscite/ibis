@@ -1168,6 +1168,7 @@ impl Engine {
                 .collect(),
             cites_everything: false,
             unread_files: Vec::new(),
+            unresolved_includes: false,
         };
         let kind = match kind {
             ibis_sources::document::Kind::Docx => ManuscriptKind::Docx,
@@ -1255,9 +1256,21 @@ impl Engine {
         cancel: &Cancellation,
         exclusions: Option<&mut Vec<String>>,
     ) -> Result<Scanned, EngineError> {
+        self.scan_for_share(document, cancel, exclusions, true)
+    }
+
+    /// A reference export can include just the explicitly checked citations,
+    /// even when a whole-document pack would be incomplete.
+    pub(super) fn scan_for_share(
+        &self,
+        document: &Path,
+        cancel: &Cancellation,
+        exclusions: Option<&mut Vec<String>>,
+        pack: bool,
+    ) -> Result<Scanned, EngineError> {
         let unresolved = || EngineError::because(ErrorCode::BadInput, ErrorReason::DocumentCitations);
         let scanned = self.scan_manuscript(document, cancel)?.map_err(|_| unresolved())?;
-        if !scanned.manuscript.complete() || scanned.manuscript.cites_everything {
+        if pack && (!scanned.manuscript.complete() || scanned.manuscript.cites_everything) {
             return Err(unresolved());
         }
         // Only the interactive pack can ask for consent to omit unresolved keys.

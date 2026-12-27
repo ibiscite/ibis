@@ -122,7 +122,7 @@ final class DemoSession: ObservableObject {
                                   insertWord: { citation, _ in
             WordPane.insert(citation, binary: binary, configuration: folder,
                             destination: .init(path: wordDocument.path, title: nil),
-                            until: .now + .milliseconds(PickerDeliveryReceiptMethod.deadlineMs))
+                            until: .now + .milliseconds(PickerDeliveryReceiptMethod.deadlineMs)) ?? .refused(reason: .failed)
         })
         self.engine = engine
         let receiver = DemoReceiver()

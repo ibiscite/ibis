@@ -80,7 +80,7 @@ public sealed partial class PickerWindow
     {
         container.Tapped += (_, args) =>
         {
-            if (container.Content is not PickerResult { Toggles: false } command ||
+            if (container.Content is not PickerResult { IsCommand: true } command ||
                 shownState?.Query != Search.Text || !Search.IsEnabled)
                 return;
             args.Handled = true;
@@ -90,7 +90,7 @@ public sealed partial class PickerWindow
         container.CanDrag = true;
         container.DragStarting += (_, args) =>
         {
-            if (container.Content is PickerResult { Toggles: true } result)
+            if (container.Content is PickerResult { IsCommand: false } result)
                 StartCitationDrag(args, result.Row.Id);
             else
                 args.Cancel = true;
@@ -98,7 +98,7 @@ public sealed partial class PickerWindow
         container.ContextRequested += (_, args) =>
         {
             args.Handled = true;
-            if (container.Content is not PickerResult { Toggles: true } result || !Search.IsEnabled)
+            if (container.Content is not PickerResult { Row.IsReference: true } result || !Search.IsEnabled)
                 return;
             ChooseResult(result);
             ShowTargetRowMenu(result.Row.Id);

@@ -274,7 +274,9 @@ pub(super) fn learned(intent: &ibis_core::contract::picker::PickerIntent) -> Vec
             .collect(),
         PickerIntent::OpenPalette { .. } => vec![CommandsTip],
         PickerIntent::Type { query } if filter_tokens(query).next().is_some() => vec![FieldTip],
-        PickerIntent::LookupPdf { .. } | PickerIntent::LookupText { .. } => vec![LookupTip],
+        PickerIntent::LookupPdf { .. } | PickerIntent::LookupText { .. } | PickerIntent::AddReference { .. } => {
+            vec![LookupTip]
+        }
         _ => Vec::new(),
     }
 }
@@ -452,15 +454,8 @@ pub(super) fn left_out(language: Language, citation: &PreparedCitation, live: bo
         if numbered && loss.field == LossField::Locator {
             return Some(catalogue::say(language, "picker-left-out-numbered", &[("what", &what)]));
         }
-        let several = citation.items().len() > 1;
-        let reference = loss.item.filter(|_| several).and_then(|item| citation.item_label(item));
-        return match &reference {
-            Some(reference) => {
-                let args = [("what", what.as_str()), ("reference", reference)];
-                catalogue::text_in(language, "app-loss", Some("named"), &args)
-            }
-            None => Some(catalogue::say(language, "app-loss", &[("what", &what)])),
-        };
+        // The same line can leave the picker on a receipt. Keep titles in the details.
+        return Some(catalogue::say(language, "app-loss", &[("what", &what)]));
     }
     (!live && result.notices.contains(&Notice::YearSuffixWithheld))
         .then(|| catalogue::say(language, "picker-left-out-year-letters", &[]))
@@ -691,6 +686,9 @@ impl NoticeOpening {
                 return Some(notice);
             }
         }
+        if self.selected_offer.is_some() {
+            return None;
+        }
         teach(daily_tip, self)
     }
 }
@@ -711,7 +709,7 @@ impl NoticeMemory {
         if let Some((chosen_day, prompt)) = self.daily_tip
             && chosen_day == day
         {
-            return (!self.is_retired(prompt)).then_some(prompt);
+            return (available(prompt) && !self.is_retired(prompt)).then_some(prompt);
         }
         let prompt = TIPS
             .iter()
@@ -998,5 +996,11 @@ mod tests {
         assert_eq!(memory.daily_tip(102), None);
         memory.record(DetailsTip, NoticeFeedback::Dismissed, None);
         assert_eq!(memory.choose_daily_tip(101, all), None);
+        let next = memory.choose_daily_tip(102, all).unwrap();
+        for _ in 0..3 {
+            memory.record(next, NoticeFeedback::Shown, None);
+        }
+        assert_eq!(memory.daily_tip(102), None);
+        assert_eq!(memory.choose_daily_tip(102, all), None);
     }
 }

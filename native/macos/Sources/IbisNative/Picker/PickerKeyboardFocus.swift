@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum PickerControl: Hashable {
-    case actions, format, citation, delivery
+    case actions, format, citation, delivery, lookup
     case noMatch(PickerActionId)
     case filter(UInt64)
     case completeScope(String)
@@ -24,6 +24,7 @@ extension PickerStore {
         case .format: footer && (canRun(.format) || reopening)
         case .delivery: footer && screen?.enterAction == .deliver
             && (choosingForHome ? settled && !citation.isEmpty : (canRun(.deliver) || reopening))
+        case .lookup: footer && screen?.lookupLine != nil && canRun(.lookupOnline)
         case .actions: footer
         case .citation: canOpenCitationDetails
         case .noMatch(let action): settled && !inPalette && screen?.empty?.kind == .noMatches
@@ -50,7 +51,7 @@ extension PickerStore {
         let notices = shownNoticeCommands.filter { anchors[.noticeAction($0)] != nil }.map { PickerControl.notice($0) }
         let fixes = screenRecordingFixes.map { PickerControl.clientFix($0) }
         let earlierControls = scope + filters + additionControls.map(PickerControl.addition)
-        let order = earlierControls + noMatches + fixes + notices + [.citation, .format, .actions, .delivery]
+        let order = earlierControls + noMatches + fixes + notices + [.citation, .format, .actions, .delivery, .lookup]
         guard let next = order.first(where: { canHoldFocus($0, focused: nil) }) else { return false }
         moveKeyboardFocus(to: next)
         return true

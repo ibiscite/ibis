@@ -185,12 +185,12 @@ def library(app, step):
         opens = (say("picker-add-reference"),)
         switch_to(shelf)
         until(lambda: app.offered(*opens), "Add Reference in the empty picker")
-        look(app.picture)
         until(lambda: app.offered(undo_switch), "Undo in the picker after switching the library")
         app.take(undo_switch)
         until(lambda: not app.offered(*opens), "the library from before")
         switch_to(shelf)
         until(lambda: app.offered(*opens), "the empty library again")
+        look(app.picture)  # Last, for Undo is offered only for a few seconds.
     with step("library-add") as look:
         app.to_library()
         app.menu(add, say("home-add-reference"))
@@ -377,13 +377,34 @@ class PasteExpired(AssertionError):
     """Windows proved the paste deadline passed without sending the keys."""
 
 
+def paste_guard(path):
+    """Only the debug picker's fixed labels may reach the test log."""
+    if path is None:
+        return ""
+    try:
+        stage, guard = path.read_text(encoding="ascii").split()
+    except (OSError, ValueError):
+        return ""
+    if stage not in ("prepare", "readiness", "readiness.timeout", "post.queue") or guard not in (
+        "generation", "picker", "capture", "window", "app", "foreground", "keys", "clipboard-busy", "process",
+    ):
+        return ""
+    return f", stage={stage}, guard={guard}"
+
+
 def matches(app, look):
     """Return cites the row that is on screen, however fast a person types."""
     atlas, census = "Quartzite atlas", "A quartz census"
     cited = {atlas: "(Taylor, 2026)", census: "(Vale, 2020)", "Basalt notes, east": "(Okoro, 2021)", "Basalt notes, west": "(Fen, 2021)"}
     basalt = [title for title in cited if title.startswith("Basalt")]
 
+    round_number = 0
+
     def run_round(play, *args):
+        nonlocal round_number
+        round_number += 1
+        # Identify even the fast variants without printing the keys or the query.
+        app.matches_round = f"{play.__name__}-{round_number}"
         try:
             play(*args)
         except PasteExpired as error:
@@ -472,6 +493,7 @@ def matches(app, look):
         run_round(sorted_by, order)
 
     # Of two pasted keys Ibis has only one. Choosing a row for that one must not hide that the other is missing.
+    app.matches_round = "missing"
     app.picker()
     app.typed("@atlas @nobody2020")
     until(lambda: app.listed(atlas), "the reference that was pasted by its key")

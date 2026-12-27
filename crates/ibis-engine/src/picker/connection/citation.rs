@@ -117,7 +117,7 @@ impl<'a> Connection<'a> {
         }
         let enabled = self.history().enabled(&self.settings);
         let draft = if enabled {
-            self.session.draft()
+            self.session.saved_draft()
         } else {
             PickerDraft::default()
         };

@@ -10,7 +10,8 @@ use ibis_core::contract::{
 };
 use ibis_core::destination::AppId;
 use ibis_os::atomic_file::AtomicFile;
-use std::{fs, io, path::PathBuf, time::Duration};
+use std::path::{Path, PathBuf};
+use std::{fs, io, time::Duration};
 
 /// Removes staged packs older than a day and returns their folder, which it does not create.
 pub(crate) fn clear_old_packs() -> io::Result<PathBuf> {
@@ -37,15 +38,7 @@ pub(super) fn record_title(snapshot: &Snapshot, item: &ItemRef) -> Option<String
     let LibraryObject::Record(record) = &snapshot.get(item)?.object else {
         return None;
     };
-    Some(
-        record
-            .csl
-            .get("title")
-            .and_then(serde_json::Value::as_str)
-            .map(ibis_core::model::strip_markup)
-            .filter(|title| !title.is_empty())
-            .unwrap_or_else(|| item.key.clone()),
-    )
+    Some(record.summary().title.unwrap_or_else(|| item.key.clone()))
 }
 
 impl Work {
@@ -165,7 +158,7 @@ impl Work {
         Ok(report(summary, Vec::new(), Some(destination)))
     }
 
-    fn cite(
+    pub(super) fn cite(
         &self,
         items: Vec<ItemRef>,
         output: OutputSpec,
@@ -188,12 +181,32 @@ impl Work {
             .map_err(|error| self.words.error(error))
     }
 
-    pub(super) fn share(
+    pub(super) fn stage(&self, document: Option<&Path>) -> Result<tempfile::TempDir, String> {
+        let origin = document
+            .map(|path| super::saving::Origin::read(&self.engine, path, &self.cancel))
+            .transpose()
+            .map_err(|error| self.words.error(error))?;
+        let origin = origin.map(std::sync::Arc::new);
+        self.progress.update(|job, _| job.origin = origin);
+        clear_old_packs()
+            .and_then(|root| {
+                ibis_os::paths::private_folder(&root)?;
+                tempfile::Builder::new().prefix("ibis-pack-").tempdir_in(root)
+            })
+            .map_err(|_| self.words.get("picker-native-request-failed"))
+    }
+
+    pub(super) fn remember_document(&self, document: crate::service::PackedDocument) {
+        let reviewed = std::sync::Arc::new(document);
+        self.progress.update(|job, _| job.reviewed = Some(reviewed));
+    }
+
+    pub(super) fn stage_pack(
         &self,
         source: HomePackSource,
         choice: HomePackOptions,
         saved: &settings::Settings,
-    ) -> Result<HomeResult, String> {
+    ) -> Result<(HomePack, HomeHandoff, Vec<String>, u64), String> {
         self.phase("home-packing")?;
         let (items, document) = self.pack_items(source, saved)?;
         let mut filename = document
@@ -205,12 +218,7 @@ impl Work {
         if !choice.folder {
             filename.push_str(".zip");
         }
-        let stage = clear_old_packs()
-            .and_then(|root| {
-                ibis_os::paths::private_folder(&root)?;
-                tempfile::Builder::new().prefix("ibis-pack-").tempdir_in(root)
-            })
-            .map_err(|_| self.words.get("picker-native-request-failed"))?;
+        let stage = self.stage(document.as_deref())?;
         let path = stage.path().join(&filename);
         let mut review = crate::service::PackReview {
             previous: self.checked.as_ref().and_then(|doc| doc.pack.clone()),
@@ -220,18 +228,19 @@ impl Work {
         if let Some(checked) = &self.checked
             && document.as_deref() == Some(std::path::Path::new(&checked.path))
         {
-            review.expected = Some((checked.fingerprint.clone(), checked.items.clone()));
+            review.expected = Some((checked.fingerprint.clone(), checked.items()));
         }
         let own = match document.as_deref() {
-            Some(path) => self.named_bibliography(path)?,
-            None => None,
+            // Read again, the bibliography could hold another work under a key that was compared.
+            Some(path) if !self.compared => self.named_bibliography(path)?,
+            _ => None,
         };
         let pack = own
             .as_ref()
             .unwrap_or(&self.engine)
             .share_with_review(
                 &ShareRequest {
-                    items,
+                    items: items.into_iter().map(crate::request::ItemSelector::Id).collect(),
                     document,
                     pdfs: choice.pdfs,
                     reference_files: choice.reference_files,
@@ -256,9 +265,9 @@ impl Work {
                 }
             })?
             .value;
+        self.remember_pack(&path, choice.folder, &pack.files)?;
         if let Some(doc) = review.document {
-            self.progress
-                .update(|job, _| job.reviewed = Some(std::sync::Arc::new(doc)));
+            self.remember_document(doc);
         }
         let mut exclusions = Vec::new();
         for key in review.unresolved {
@@ -306,7 +315,7 @@ impl Work {
             text: review.text,
             html: review.html,
         };
-        Ok(self.review_pack(
+        Ok((
             HomePack {
                 acknowledge: None,
                 handoff: None,
@@ -317,6 +326,8 @@ impl Work {
                 exclusions,
             },
             handoff,
+            review.preview,
+            pack.total_bytes,
         ))
     }
 

@@ -1529,6 +1529,11 @@
           "const": "destination-exists"
         },
         {
+          "description": "The person chose to replace a file that holds their library or the\ndocument itself; Ibis never replaces either.",
+          "type": "string",
+          "const": "destination-in-use"
+        },
+        {
           "description": "Ibis wrote the `.bib` there and someone changed it since; Ibis never\nreplaces their work.",
           "type": "string",
           "const": "destination-changed"

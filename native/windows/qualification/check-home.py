@@ -217,6 +217,8 @@ class LibraryPage:
         self.reader = self.wait(opened, "the Reader")
         # The page takes the keyboard once it has loaded, which would close a menu opened before.
         self.wait(lambda: self.look(self.reader, id="Viewport").get("focused"), "the keyboard on the page")
+        self.wait(lambda: self.look(self.reader, id="PreviewShare").get("name") == say("preview-share"),
+                  "Share visible beside the reader commands")
         self.go(self.reader, id="MoreButton")
         self.go(self.reader, name=say("preview-page-text"))
         self.wait(lambda: words in (self.page_words().get("text") or ""), f"{words} in Page Text")
@@ -540,6 +542,17 @@ def journey(app, env, step):
                 wait(process, lambda: act(home, "HomeLibraryFocus", reviewQuery={"id": "LibraryAdd"}),
                      "Add in My Library")
                 look(picture(home))
+                # Share is reachable without More. The first answer already has a bibliography.
+                wait(process, lambda: read(home, action="HomeReviewControl",
+                                           reviewQuery={"id": "LibraryShare", "focus": True}).get("focused"),
+                     "Share beside the Library commands")
+                press(home, check.ENTER)
+                wait(process, lambda: read(home, action="HomeReviewControl",
+                                           reviewQuery={"id": "SharePreview", "scrolled": True}).get("name"),
+                     "the bibliography preview without a Review step")
+                press(home, check.ESCAPE)
+                wait(process, lambda: act(home, "HomeLibraryFocus", reviewQuery={"id": "LibraryAdd"}),
+                     "Escape to return to the Library")
                 press(home, check.CTRL, 0xBC)
                 settings = window("Ibis Settings")
                 wait(process, lambda: read(settings, settingsPage="General").get("settings"), "Settings to be ready for keys")
@@ -641,6 +654,11 @@ def journey(app, env, step):
                 def press_return(self):
                     if paste_result is not None:
                         paste_result.unlink(missing_ok=True)
+                        self.guard = paste_result.with_suffix(".guard")
+                        try:
+                            self.guard.unlink(missing_ok=True)
+                        except OSError:
+                            self.guard = None  # Never attribute a previous refusal to this Return.
                     # Notepad's one Undo would join this citation to the one undone before it.
                     driver.message(editor.edit, 0x00CD)  # EM_EMPTYUNDOBUFFER
                     press(self.open, check.ENTER)
@@ -679,7 +697,9 @@ def journey(app, env, step):
                     where = ("Notepad" if front == editor.window else "picker" if front == self.open else
                              "Ibis" if front and driver.owner(front) == process.pid else "other")
                     message = (f"No Notepad citation after {seconds}s. Paste={decision}, "
-                               f"pickerOpen={self.open in driver.windows()}, front={where}")
+                               f"pickerOpen={self.open in driver.windows()}, frontAtTimeout={where}")
+                    if decision == "TargetChanged":
+                        message += f", round={self.matches_round}" + check.native_check.paste_guard(self.guard)
                     if decision == "PasteExpired":
                         raise check.native_check.PasteExpired(message)
                     raise AssertionError(message)
