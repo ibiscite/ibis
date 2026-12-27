@@ -982,8 +982,11 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
     {
         if (request is SettingsChangeRequestFinishWelcome)
         {
-            WelcomeSaved?.Invoke(problem is null);
-            WelcomeSaved = null;
+            // A failed save leaves Done available for another attempt in this window.
+            var finished = WelcomeSaved;
+            if (problem is null || closed)
+                WelcomeSaved = null;
+            finished?.Invoke(problem is null);
             ShowProblem(problem);
         }
         else if (request is SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetAppDelivery
