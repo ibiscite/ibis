@@ -38,7 +38,7 @@ fn exact_evidence_reopens_the_quoted_attachment_and_physical_page() {
     use ibis_engine::preview::{PreviewError, PreviewPool, PreviewResult, PreviewTarget, PreviewWork};
     use ibis_sources::pdf::invented::invented_pdf;
 
-    let directory = tempfile::tempdir().unwrap();
+    let directory = ibis_engine::test_support::scratch().unwrap();
     let root = directory.path();
     let claim = "Reed beds cut peak flow by half";
     let contrary = "Reed beds did not cut peak flow by half";
