@@ -391,7 +391,7 @@ impl PickerSession {
             .filter(|screen| screen.query != self.query)
             .and_then(|screen| screen.highlight.clone());
         let unchanged = screen.filter(|screen| screen.query == self.query);
-        let pending = screen.and_then(|screen| screen.pending_for(self));
+        let mut pending = screen.and_then(|screen| screen.pending_for(self));
         // An arrow or click can choose a row that wasn't in the preview.
         // While loading even the highlighted row is still only in the list.
         let selected = screen.and_then(|screen| {
@@ -399,6 +399,17 @@ impl PickerSession {
             let index = screen.rows.iter().position(|row| row == item)?;
             Some((item.clone(), screen.row_cites.get(index)?.clone()))
         });
+        // Backspace can leave the removed paper highlighted but out of the
+        // preview. Clicking it explicitly restores that exact visible work.
+        // Return alone still leaves it out, and earlier papers must agree.
+        if let Some((item, cite)) = &selected
+            && clicked == Some(item)
+            && self.removed(item)
+            && let Some(pending) = &mut pending
+            && pending.items.len() == pending.fixed
+        {
+            pending.items.push((item.clone(), cite.clone()));
+        }
         // A pane has no button of its own to hold to: only what it cites must have been on screen.
         if self.word_pane() {
             return Some(Press {
@@ -856,6 +867,37 @@ mod tests {
             let sent = act(&mut picker, &engine, press(&changed, false, false));
             assert_eq!(delivered(&engine, &sent).items(), [shown.citation[1].row.id.clone()]);
         }
+    }
+
+    #[test]
+    fn clicking_a_removed_result_cannot_restore_a_replacement_under_its_key() {
+        let mut book = json!({"id":"fen", "citation-key":"fen2023", "type":"book", "title":"Fen charts"});
+        let (dir, engine) = library(vec![book.clone()]);
+        let mut picker = session(&engine, "apa");
+        let found = act(&mut picker, &engine, json!({"intent":"type","query":"fen 17"}));
+        let added = act(&mut picker, &engine, json!({"intent":"toggle","item":found.highlight}));
+        let empty = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"backspace","shown":added.revision}),
+        );
+        assert!(empty.citation.is_empty());
+        assert!(empty.highlight.is_some());
+
+        book["title"] = json!("Fen plants");
+        let path = dir.path().join("invented.csljson");
+        std::fs::write(&path, serde_json::to_vec(&vec![book]).unwrap()).unwrap();
+        engine.open_file_id(&path, &Cancellation::default()).unwrap();
+        picker.refresh(&engine);
+        let changed = act(&mut picker, &engine, press(&empty, false, true));
+        assert_eq!(changed.highlight, empty.highlight);
+        assert_eq!(changed.citation[0].row.title, "Fen plants");
+        assert!(changed.deliver.is_none());
+        assert!(
+            act(&mut picker, &engine, press(&changed, false, true))
+                .deliver
+                .is_some()
+        );
     }
 
     #[test]
