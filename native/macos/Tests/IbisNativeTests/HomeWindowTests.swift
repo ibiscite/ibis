@@ -5,6 +5,33 @@ import XCTest
 
 final class HomeWindowTests: XCTestCase {
     @MainActor
+    func testSettingsReviewFollowsWaitingAdditionsAndIgnoresStalePresses() async throws {
+        let fixture = try Fixture()
+        var opened = 0
+        let additions = AiAdditions(engine: fixture.client()) { opened += 1 }
+        defer { additions.stop() }
+        let request = AiAdditionConfirmation(explanation: "Invented book", id: "waiting", title: "Invented app")
+        func show(_ count: UInt64) {
+            let state = AiAdditionState(authorizeZotero: false, confirmation: count == 0 ? nil : request,
+                                        count: count, keepAll: nil, label: "Invented count \(count)", next: nil,
+                                        previous: nil, receipt: nil, unreviewed: [], zoteroStatus: nil)
+            additions.changed(state) { _ in nil }
+            XCTAssertEqual(additions.state?.label, state.label)
+        }
+        show(2)
+        show(1)
+        additions.showReview()
+        XCTAssertEqual(opened, 1)
+        show(0)
+        additions.showReview()
+        show(1)
+        additions.changed(nil) { _ in nil }
+        XCTAssertNil(additions.state)
+        additions.showReview()
+        XCTAssertEqual(opened, 1)
+    }
+
+    @MainActor
     func testOpeningTheWindowLoadsSectionsAndFollowsTheirToolbarTitles() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
@@ -12,7 +39,7 @@ final class HomeWindowTests: XCTestCase {
         try fixture.identifyDaemon()
         let store = HomeStore(engine: fixture.client(), libraryFile: fixture.library, openPicker: {},
                               useLibrary: { _ in }, dropPDF: { _ in })
-        let additions = AiAdditions(engine: fixture.client())
+        let additions = AiAdditions(engine: fixture.client(), openReview: { store.show(.addedByAi) })
         let controller = HomeWindow(store: store, additions: additions, closed: {})
         controller.showWindow(nil)
         defer { controller.close() }

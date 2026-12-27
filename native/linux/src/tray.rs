@@ -310,9 +310,12 @@ pub fn set_project_additions(append: Option<ProjectAppendUndo>, open: Vec<Projec
 }
 
 /// Show the additions that need review or confirmation.
-pub fn set_ai_additions(additions: &AiAdditionState) {
-    let label = (additions.count > 0).then(|| additions.label.clone());
-    change(|state| state.ai_additions = label);
+pub fn ai_additions_label(additions: &AiAdditionState) -> Option<&str> {
+    (additions.count > 0).then_some(additions.label.as_str())
+}
+
+pub fn set_ai_additions(label: Option<&str>) {
+    change(|state| state.ai_additions = label.map(str::to_owned));
 }
 
 pub fn remember_preview(
