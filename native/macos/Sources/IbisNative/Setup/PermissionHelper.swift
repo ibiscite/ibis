@@ -1,8 +1,8 @@
 import AppKit
 import CIbisNative
 
-/// The first ask, at a paste or from Settings, is macOS's own prompt: it puts
-/// Ibis in the Accessibility list. Later ones from Settings open that list.
+/// The first request uses the system prompt. Only a deliberate request in
+/// Settings or the menu can show recovery instructions after that.
 @MainActor
 final class PermissionHelper {
     static let shared = PermissionHelper()
@@ -14,7 +14,7 @@ final class PermissionHelper {
     private(set) var isShowing = false
 
     init(defaults: PreferenceStore = OwnPreferences.store,
-         granted: @escaping () -> Bool = { ibis_native_paste_granted() },
+         granted: @escaping () -> Bool = { ibis_native_full_paste_granted() },
          requestAccess: @escaping () -> Void = { ibis_native_request_paste_access() }) {
         self.defaults = defaults
         self.grantCheck = granted
@@ -31,7 +31,7 @@ final class PermissionHelper {
     func show(ifEnabled enabled: Bool = true) {
         guard enabled, !isShowing, !isGranted else { return }
         // The list has no Ibis to turn on until macOS has asked once.
-        guard asked else { return showAtPaste() }
+        guard asked else { return requestOnce() }
         let alert = Self.alert()
         isShowing = true
         recordAsked()
@@ -39,15 +39,20 @@ final class PermissionHelper {
         let answer = alert.runModal()
         isShowing = false
         guard answer == .alertFirstButtonReturn else { return }
-        if let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+        if Self.usesProtectionOverride {
+            // The Accessibility pane no longer lists Ibis on these systems.
+            if let settings = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.systempreferences") {
+                NSWorkspace.shared.openApplication(at: settings, configuration: .init())
+            }
+        } else if let pane = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(pane)
         }
     }
 
-    /// The first paste that needs access asks through the system prompt, unless
-    /// the person was asked already; later ones only copy and say so.
-    func showAtPaste() {
-        guard !asked, !isGranted else { return }
+    /// Called after the first setup is saved, or at a later paste when setup
+    /// was skipped. Declining the system prompt leaves manual paste available.
+    func requestOnce(ifEnabled enabled: Bool = true) {
+        guard enabled, !asked, !isGranted else { return }
         recordAsked()
         requestAccess()
     }
@@ -68,11 +73,17 @@ final class PermissionHelper {
         ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String
         ?? PickerWords.text(.app)
 
-    static func alert() -> NSAlert {
+    private nonisolated static var usesProtectionOverride: Bool {
+        if #available(macOS 27.3, *) { return true }
+        return false
+    }
+
+    static func alert(protectionOverride: Bool = usesProtectionOverride) -> NSAlert {
         let alert = NSAlert()
         alert.messageText = PickerWords.text(.accessTitle, appName)
-        alert.informativeText = PickerWords.text(.accessWhy, appName)
-            + " " + PickerWords.text(.accessReadd, appName)
+        alert.informativeText = protectionOverride
+            ? PickerWords.text(.accessOverride, appName)
+            : PickerWords.text(.accessWhy, appName) + " " + PickerWords.text(.accessReadd, appName)
         alert.addButton(withTitle: PickerWords.text(.openSystemSettings))
         alert.addButton(withTitle: PickerWords.text(.cancel))
         return alert

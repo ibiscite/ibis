@@ -610,7 +610,11 @@ struct SettingsRowView: View {
 
     @ViewBuilder private func label(_ line: String) -> some View {
         Text(title).macTextStyle(.body)
-        if !line.isEmpty { Text(line).macTextStyle(.subheadline).lineLimit(2).foregroundStyle(supportingInk) }
+        if !line.isEmpty {
+            Text(line).macTextStyle(.subheadline)
+                .lineLimit(!offersReset && row.id == .paste ? nil : 2)
+                .foregroundStyle(supportingInk)
+        }
     }
 
     private var isOn: Binding<Bool>? {
@@ -688,7 +692,10 @@ struct SettingsRowView: View {
     private func statusState(_ states: [SettingsStatusState]) -> SettingsStatusState? {
         let id: String? = switch row.binding {
         case .native(.pasteAccess):
-            model.saved?.preferences.paste != true ? "copying" : model.pasteGranted ? "allowed" : "needed"
+            if model.saved?.preferences.paste != true { "copying" }
+            else if model.pasteGranted { "allowed" }
+            else if model.pasteLimited { "limited" }
+            else { "needed" }
         case .native(.screenReading): model.screenGranted ? "allowed" : "needed"
         default: nil
         }

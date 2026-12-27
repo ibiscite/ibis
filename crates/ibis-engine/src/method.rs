@@ -968,6 +968,8 @@ rows! {
         PracticeOpen "picker/practice-open": PickerPracticeOpenRequest => PickerPracticeResult { action: PracticeOpen, turn: Read, deadline: Read }
         /// The practice's typing, moves and completion.
         Practice "picker/practice": PickerPracticeRequest => PickerPracticeResult { action: Practice, turn: Change, deadline: Change }
+        /// The practice sheet's citations and reference list in one output.
+        PracticePaper "picker/practice-paper": PickerPracticePaperRequest => PickerPracticePaper { action: PracticePaper, turn: Read, deadline: Read }
         /// One intent to the picker session.
         Act "picker/act": PickerIntent => PickerState { turn: Change, deadline: Change }
         /// The session again, with the format scope its destination has now.
@@ -1070,6 +1072,8 @@ rows! {
         SettingsImport "settings/import": SettingsBackupRequest => SettingsBackupResult { action: SettingsImport, turn: Change, deadline: Change }
         /// Export portable settings to a file chosen by the person.
         SettingsExport "settings/export": SettingsBackupRequest => SettingsBackupResult { action: SettingsExport, turn: Change, deadline: Change }
+        /// Advance the introduction without changing any settings.
+        WelcomeStep "welcome/step": WelcomeRequest => WelcomeResult { turn: Read, deadline: Read }
         /// Cite a public DOI from Welcome using the person's online setting.
         WelcomeLookup "welcome/lookup": WelcomeLookupRequest => WelcomeLookupResult { action: WelcomeLookup, turn: Read, deadline: Read }
         /// The diagnostics report, with the shell's own facts.

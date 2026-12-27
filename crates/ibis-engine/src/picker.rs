@@ -320,7 +320,7 @@ fn open_result(
             .ok()
             .map(|saved| settings::declaration::tray_paste(language, saved.portable.paste())),
         revision: state.revision,
-        first_run: source.is_none() && loaded.cites().is_ok(),
+        first_run: source.is_none() && loaded.cites().is_ok_and(|saved| saved.first_run()),
         libraries: library.into_iter().collect(),
         status: problem.into_iter().collect(),
         format_scope,

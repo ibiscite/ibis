@@ -42,6 +42,11 @@ enum ReviewState: String, CaseIterable {
     case welcomePractice = "welcome-practice"
     case welcomeLanded = "welcome-landed"
     case welcomeRecording = "welcome-recording"
+    case welcomeSmall = "welcome-small"
+    case welcomePage = "welcome-page"
+    case welcomeStyle = "welcome-style"
+    case welcomeChosen = "welcome-chosen"
+    case welcomeReady = "welcome-ready"
 
     case empty, chosen, palette, welcome
     case formatPopover = "format-popover"
@@ -176,18 +181,19 @@ enum ReviewState: String, CaseIterable {
 
     private var showsWelcome: Bool {
         switch self {
-        case .welcome, .welcomeLibrary, .welcomePractice, .welcomeLanded, .welcomeRecording: true
+        case .welcome, .welcomeSmall, .welcomeLibrary, .welcomePractice, .welcomeLanded,
+             .welcomePage, .welcomeStyle, .welcomeChosen, .welcomeReady, .welcomeRecording: true
         default: false
         }
     }
 
     private var fixture: Fixture {
+        if showsWelcome { return .none }
         if let scenario = Self.scenarioList?.scenarios.first(where: { $0.id == rawValue }) {
             return scenario.library == "ready" ? .library : Fixture(rawValue: scenario.library) ?? .none
         }
         switch self {
         case .choose, .practice, .permission,
-             .welcome, .welcomeLibrary, .welcomePractice, .welcomeLanded, .welcomeRecording,
              .demoLatex, .demoMarkdown, .demoWord, .demoAi, .demoAiEnd, .demoPicker, .demoTour, .demoPresentation, .demoCheck, .demoShare, .demoOutput, .demoIntro, .demoSlide, .demoFit, .demoWordWays,
              .demoNotes, .demoReveal: return .none
         case .missingLibrary: return .missing
@@ -304,6 +310,14 @@ enum ReviewState: String, CaseIterable {
     /// A small invented `.bib` with a journal spelled two ways, unprotected capitals and loose keys.
     /// Review uses only invented replies. It never requests vault access.
     private func showIntegrationsForReview() {
+        if self == .welcomeReady || self == .welcomeRecording {
+            let button = IntegrationButton(action: .setUpWord, before: nil, label: PickerWords.text(.settingsWordSetUp),
+                                           open: nil, progress: nil)
+            IntegrationPane.word.showForReview(IntegrationResult(
+                button: button, copies: nil, problem: nil, status: PickerWords.text(.settingsWordNeeded),
+                vaults: [], wordServer: nil))
+            return
+        }
         guard self == .settingsObsidian else { return }
         let folder = "/Users/mira/Documents/"
         let update = IntegrationButton(action: .updateVault(path: folder + "Lecture Notes"), before: nil,
@@ -523,23 +537,44 @@ enum ReviewState: String, CaseIterable {
         if showsWelcome {
             let welcome = welcome()
             welcome.showWindow(nil)
-            if self == .welcomePractice || self == .welcomeLanded || self == .welcomeRecording {
-                welcome.showStepForReview(.practice)
-            }
             guard let window = welcome.window else { return }
+            await waitFor("the Welcome window to load", timeout: .seconds(30)) { welcome.loadForReview() }
+            switch self {
+            case .welcome, .welcomeSmall:
+                if self == .welcomeSmall { window.setContentSize(window.contentMinSize) }
+                welcome.setup.sceneTime = WelcomeStage.end
+                await waitFor("the sample citation to land") { welcome.setup.sampleReady }
+            case .welcomeLibrary, .welcomeChosen:
+                welcome.showMomentForReview(.library)
+            case .welcomeReady, .welcomeRecording:
+                welcome.showMomentForReview(.ready)
+            default:
+                welcome.showMomentForReview(.cite)
+            }
             if let area = screen?.visibleFrame {
                 window.setFrameOrigin(NSPoint(x: area.midX - window.frame.width / 2,
                                               y: area.midY - window.frame.height / 2))
             }
-            await waitFor("the Welcome window to load", timeout: .seconds(30)) { welcome.loadForReview() }
-            if self == .welcomeLanded {
-                panel.summonPractice()
-                await waitFor("the sample picker to load") { panel.store.settled && panel.store.practicing }
-                panel.store.type("shannon")
-                await waitFor("the sample citation preview") { panel.store.settled && panel.store.practiceResult?.preview != nil }
-                panel.store.deliver()
-                await waitFor("the sample citation to land") { panel.store.practiceResult?.completed != nil }
-                await waitFor("the sample picker to close") { !panel.pickerIsOpen }
+            await welcome.setup.settle()
+            if self == .welcomeChosen {
+                guard let file = Self.inventedFile("Invented References.bib", "@book{reed, title={Marshes}, author={Reed, Mira}, year={2024}}"),
+                      let saved = try? await engine.chooseLibrary(file) else { trace("could not choose the review library"); return }
+                welcome.didSave(saved)
+            }
+            if self == .welcomeLanded || self == .welcomePage || self == .welcomeStyle {
+                await citeOnPage(welcome, panel: panel)
+                if self != .welcomeLanded {
+                    welcome.setup.send(.next)
+                    await welcome.setup.settle()
+                    await citeOnPage(welcome, panel: panel)
+                }
+                if self == .welcomeStyle {
+                    welcome.setup.send(.next)
+                    await welcome.setup.settle()
+                    await waitFor("the practice bibliography") {
+                        welcome.setup.papers[welcome.setup.output]?.references.count == 2
+                    }
+                }
             }
             await readyKeyWindow(window)
             if self == .welcomeRecording { welcome.recordShortcut() }
@@ -1187,6 +1222,16 @@ enum ReviewState: String, CaseIterable {
         } while clock.now < deadline
         trace("timeout waiting for \(step)\(detail())")
         exit(1)
+    }
+
+    private func citeOnPage(_ welcome: WelcomeWindow, panel: PickerPanel) async {
+        guard let words = welcome.setup.practiceWords else { return }
+        panel.summonPractice(welcome.setup)
+        await waitFor("the sample picker to load") { panel.store.settled && panel.store.practicing }
+        panel.store.type(words)
+        await waitFor("the sample citation preview") { panel.store.settled && panel.store.practiceResult?.preview != nil }
+        panel.submit()
+        await waitFor("the sample citation on the page") { welcome.setup.landed && !panel.pickerIsOpen }
     }
 
     private func readyKeyWindow(_ window: NSWindow) async {

@@ -3,21 +3,26 @@ import SwiftUI
 
 @MainActor
 final class WelcomeWindow: NSWindowController, NSWindowDelegate {
+    private let engine: EngineClient
     private let model: SettingsModel
     private let shortcuts: OpeningShortcuts
     private let loginItem: LoginItem
     private var needsDiscovery = true
-    let setup = WelcomeSetup()
+    let setup: WelcomeSetup
+    var dismissPractice: (() -> Void)?
 
     init(engine: EngineClient, shortcuts: OpeningShortcuts, loginItem: LoginItem, libraries: LibrarySources,
          updates: UpdateStatus?, useSource: @escaping (NSWindow, SettingsLibrarySourceId) -> Void,
-         openSettings: @escaping (SettingsPane) -> Void = { _ in },
          tryPractice: @escaping () -> Void,
          applied: @escaping (SettingsResult) -> Void) {
-        let model = SettingsModel(engine: engine, libraries: libraries, updates: updates) { [weak shortcuts] saved in
+        let setup = WelcomeSetup(engine: engine)
+        self.setup = setup
+        let model = SettingsModel(engine: engine, libraries: libraries, updates: updates) { [weak shortcuts, setup] saved in
+            setup.start(firstRun: saved.firstRun)
             shortcuts?.restore(saved.shortcut, firstRun: saved.firstRun, keys: saved.keys)
             applied(saved)
         }
+        self.engine = engine
         self.model = model
         self.shortcuts = shortcuts
         self.loginItem = loginItem
@@ -26,57 +31,97 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         super.init(window: window)
         window.delegate = self
+        let size = window.contentRect(forFrameRect: window.frame).size
         let host = NSHostingController(rootView: WelcomeView(
             model: model, setup: setup, shortcuts: shortcuts, loginItem: loginItem, libraries: libraries,
             useSource: { [weak window] source in if let window { useSource(window, source) } },
-            openSettings: openSettings, practice: tryPractice,
-            finish: { [weak self] in self?.finish() },
+            formatSheet: { [weak self] in await self?.formatSheet() },
+            advance: { [weak self] in self?.advance(practice: tryPractice) },
             close: { [weak self] in self?.close() }
-        ))
-        host.sizingOptions = []
+        ).frame(minWidth: min(760, size.width), minHeight: min(540, size.height)))
+        // The stage fills the title bar. SwiftUI supplies the minimum again on every layout.
+        host.safeAreaRegions = []
+        host.sizingOptions = [.minSize]
         window.keepSize(showing: host)
     }
 
     required init?(coder: NSCoder) { nil }
 
     override func showWindow(_ sender: Any?) {
-        // Closing keeps the step and what was done there; only finishing starts over.
-        if window?.isVisible != true { window?.center() }
+        // Closing keeps the moment and what was done there; only finishing starts over.
+        if window?.isVisible != true {
+            window?.center()
+            setup.play()
+        }
         super.showWindow(sender)
         window?.makeKeyAndOrderFront(sender)
         refreshFacts()
     }
 
-    private func finish() {
+    func advance(practice: @escaping () -> Void) {
+        setup.send(.next) { [weak self] effect in
+            guard let self, window?.isVisible == true else { return }
+            switch effect {
+            case .none: break
+            case .practice: practice()
+            case .close: finished()
+            case .finish:
+                guard !model.busy, let place = setup.place, let state = setup.state else { return }
+                model.apply(.finishWelcome(place: place.writing, practiced: state.practiced)) { [weak self] in
+                    guard let self else { return }
+                    let ask = state.firstRun && window?.isVisible == true && model.saved?.firstRun == false
+                        && model.saved?.preferences.paste == true && ReviewState.requested == nil && !OwnPreferences.forTests
+                    finished()
+                    PermissionHelper.shared.requestOnce(ifEnabled: ask)
+                }
+            }
+        }
+    }
+
+    private func finished() {
         close()
         setup.reset()
     }
 
+    /// The whole page in every style the place offers, so that a change is at once.
+    private func formatSheet() async {
+        guard !setup.cited.isEmpty, let place = setup.place else { return }
+        let revision = setup.dips
+        for style in place.styles where setup.papers[style.output] == nil {
+            guard let paper = await paper(setup.cited, output: style.output) else { continue }
+            guard !Task.isCancelled, setup.dips == revision, !setup.cited.isEmpty else { return }
+            setup.papers[style.output] = paper
+        }
+    }
+
+    private func paper(_ cited: [WelcomeCitation], output: String) async -> PickerPracticePaper? {
+        try? await engine.requestPickerPracticePaper(PickerPracticePaperRequest(citations: cited.map(\.items), output: output))
+    }
+
     var answersShortcut: Bool {
-        window?.isKeyWindow == true && setup.step == .practice && !shortcuts.recording
+        window?.isKeyWindow == true && setup.practising && !shortcuts.recording
     }
 
     func practiceProgress(_ progress: PracticeProgress) {
-        guard window?.isVisible == true, setup.step == .practice else { return }
+        guard window?.isVisible == true, setup.practising else { return }
         setup.record(progress)
     }
 
-    func practiceLanded(_ citation: String) -> Bool {
-        guard window?.isVisible == true, setup.step == .practice else { return false }
-        setup.landed = citation
-        // Read once, as it lands: the finished sentence, which holds the citation.
-        AccessibilityNotification.Announcement(setup.sentence(citation)).post()
-        return true
+    /// The picker already formatted this citation. Other styles can follow.
+    func completePractice(_ citation: String, _ items: [CitationItem]) {
+        guard setup.practising else { return }
+        setup.land(citation, items)
     }
 
-    func showStepForReview(_ step: OnboardingStepId) {
-        setup.step = step
+    func showMomentForReview(_ moment: OnboardingMomentId) {
+        setup.send(.show(moment: moment))
     }
 
     func recordShortcut() { shortcuts.beginRecording() }
 
     /// Also as the window opens: behind another app it never becomes key.
     private func refreshFacts() {
+        model.refreshPasteAccess()
         loginItem.refresh()
         model.read()
         // Discovery omits the chosen file. Keep this list until the window closes.
@@ -86,10 +131,17 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
         }
     }
 
-    func windowDidBecomeKey(_ notification: Notification) { refreshFacts() }
+    func windowDidBecomeKey(_ notification: Notification) {
+        dismissPractice?()
+        setup.returnToPage()
+        refreshFacts()
+    }
 
     /// Skipping the practice page must not leave the shortcut off.
     func windowWillClose(_ notification: Notification) {
+        dismissPractice?()
+        setup.returnToPage()
+        setup.pause()
         needsDiscovery = true
         shortcuts.enableRegistration()
     }
@@ -100,7 +152,7 @@ final class WelcomeWindow: NSWindowController, NSWindowDelegate {
     func settingsChanged(_ saved: SettingsResult) { model.settingsChanged(saved) }
 
     var libraryExtensions: [String] { model.saved?.libraryExtensions ?? [] }
-    func loadForReview() -> Bool { !model.busy && model.saved != nil && !model.librarySources.isEmpty }
+    func loadForReview() -> Bool { !model.busy && model.saved != nil && setup.state != nil && !model.librarySources.isEmpty }
     var reviewAnchors: [PickerStore.Anchor: CGRect] { setup.reviewAnchors }
 }
 
@@ -116,7 +168,6 @@ private final class WelcomeHostWindow: NSWindow {
         super.init(contentRect: NSRect(origin: .zero, size: size),
                    styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                    backing: .buffered, defer: false)
-        contentMinSize = NSSize(width: CGFloat(LayoutTokens.settingsMinWidth), height: CGFloat(LayoutTokens.settingsMinHeight))
         titlebarAppearsTransparent = true
         titleVisibility = .hidden
     }
@@ -134,28 +185,123 @@ private final class WelcomeHostWindow: NSWindow {
 
 @MainActor
 final class WelcomeSetup: ObservableObject {
-    @Published var step = OnboardingStepId.library
-    @Published private(set) var progress: Set<PracticeProgress> = []
-    @Published var landed: String?
+    private let engine: EngineClient
+    @Published private(set) var state: WelcomeState?
+    @Published private(set) var problem: String?
+    private var pending: Task<Void, Never>?
+    private var lastProgress: PracticeProgress?
+
+    /// The opening is drawn locally and paused while the window is closed.
+    @Published var sceneTime: Double?
+    @Published private(set) var sceneStart = Date.now
+    @Published var papers: [String: PickerPracticePaper] = [:]
+    @Published private(set) var dips = 0
+    var reviewAnchors: [PickerStore.Anchor: CGRect] = [:]
+    var sampleReady = false
+
+    init(engine: EngineClient) { self.engine = engine }
+
+    private var declaration: Onboarding { SettingsDeclaration.onboarding }
+    var opening: Bool { state?.opening ?? true }
+    var firstTime: Bool? { state?.firstRun }
+    var step: OnboardingMomentId { state?.moment ?? .cite }
+    var moment: OnboardingMoment { declaration.moments.first { $0.id == step }! }
+    var place: OnboardingPlace? { declaration.places.first { $0.id == state?.place } }
+    var practising: Bool { !opening && moment.landed != nil }
+    var practiceWords: String? { moment.instructions.first { $0.event == .typed }?.key }
+    var landed: Bool { state?.landed == true }
+    var cited: [WelcomeCitation] { state?.cited ?? [] }
+    var finished: Bool { step == .style && place?.holdsKeys == true && style != place?.output }
+    var output: String { state?.output ?? "apa" }
+    var style: String {
+        get { state?.style ?? output }
+        set { send(.style(output: newValue)) }
+    }
+    var instruction: OnboardingInstruction? { moment.instructions.first { $0.event == state?.instruction } }
+
+    /// Apply replies in event order, including a fast Return before the Typed reply.
+    func send(_ action: WelcomeAction, animation: Animation? = nil,
+              then: ((WelcomeEffect) -> Void)? = nil) {
+        let previous = pending
+        pending = Task { [weak self] in
+            await previous?.value
+            guard let self, !Task.isCancelled else { return }
+            do {
+                let result = try await engine.requestWelcomeStep(WelcomeRequest(action: action, state: state))
+                try Task.checkCancellation()
+                let landedNow = result.state.cited != cited
+                if landedNow {
+                    papers.removeAll()
+                    dips += 1
+                }
+                problem = nil
+                withAnimation(animation) {
+                    self.state = result.state
+                    if result.state.question || !result.state.opening { self.sceneTime = WelcomeStage.end }
+                }
+                if landedNow, let entry = cited.first(where: { $0.moment == self.step }) {
+                    AccessibilityNotification.Announcement(sentence(entry.text)).post()
+                }
+                then?(result.effect)
+            } catch {
+                if !Task.isCancelled { problem = pickerError(error) }
+            }
+        }
+    }
+
+    func settle() async { await pending?.value }
+
+    func start(firstRun: Bool) {
+        guard state == nil, pending == nil || problem != nil else { return }
+        send(.start(firstRun: firstRun, question: sceneTime == WelcomeStage.end))
+    }
+
+    func play() {
+        guard opening, sceneTime != WelcomeStage.end else { return }
+        sceneStart = Date.now.addingTimeInterval(-(sceneTime ?? 0))
+        sceneTime = nil
+    }
+
+    func pause() {
+        if opening, sceneTime == nil {
+            sceneTime = min(WelcomeStage.end, Date.now.timeIntervalSince(sceneStart))
+        }
+    }
+
+    func returnToPage() {
+        if lastProgress != nil {
+            lastProgress = nil
+            send(.cancelPractice)
+        }
+    }
 
     func record(_ event: PracticeProgress) {
-        if event == .opened {
-            progress.removeAll()
-            landed = nil
+        guard event != lastProgress else { return }
+        lastProgress = event
+        switch event {
+        case .opened: send(.opened)
+        case .typed: send(.typed)
+        case .submitted: break // Wait for the actual citation before advancing.
         }
-        progress.insert(event)
+    }
+
+    func land(_ citation: String, _ items: [CitationItem]) {
+        lastProgress = nil
+        send(.land(items: items, text: citation))
     }
 
     func reset() {
-        step = .library
-        progress.removeAll()
-        landed = nil
+        pending?.cancel()
+        pending = nil
+        lastProgress = nil
+        state = nil
+        papers.removeAll()
+        sceneTime = nil
+        start(firstRun: false)
     }
 
-    var reviewAnchors: [PickerStore.Anchor: CGRect] = [:]
-
     func sentence(_ citation: String) -> String {
-        SettingsDeclaration.text(SettingsDeclaration.onboarding.trySentence, citation)
+        SettingsDeclaration.text(moment.sentence ?? "", citation)
     }
 }
 
@@ -166,94 +312,359 @@ private struct WelcomeView: View {
     @ObservedObject var loginItem: LoginItem
     @ObservedObject var libraries: LibrarySources
     let useSource: (SettingsLibrarySourceId) -> Void
-    let openSettings: (SettingsPane) -> Void
-    let practice: () -> Void
-    let finish: () -> Void
+    let formatSheet: () async -> Void
+    let advance: () -> Void
     let close: () -> Void
     @FocusState private var focusedRow: SettingsRowId?
+    @FocusState private var choosesStyle: Bool
+    @FocusState private var focusedPlace: OnboardingPlaceId?
     @State private var showsMore = false
-    @State private var showInk = false
+    @State private var lastFocus: OnboardingPlaceId?
+    @State private var dockHeight = WelcomeLayout.dockItemHeight + 2 * WelcomeLayout.dockInset
+    @State private var stageSize = MacLayout.welcomeSize
+    @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 28
+    @Namespace private var glass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilityShowBorders) private var showBorders
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private var declaration: Onboarding { SettingsDeclaration.onboarding }
-    private var library: Bool { setup.step == .library }
-    private var page: OnboardingStep { declaration.pages[library ? 0 : 1] }
-    private var landed: Bool { !library && setup.landed != nil }
-    private var current: OnboardingStep { landed ? declaration.landed : page }
-
     private func text(_ id: String) -> String { SettingsDeclaration.text(id) }
+    private var onPaper: Bool { ![.library, .ready].contains(setup.step) }
+    private var focus: OnboardingPlaceId {
+        focusedPlace ?? lastFocus ?? setup.place?.id ?? declaration.opening.samplePlace
+    }
+    private var choosing: Bool { reduceMotion || voiceOver || setup.sceneTime == WelcomeStage.end }
+    private func motion(_ duration: Double, bounce: Double = 0.2) -> Animation? {
+        reduceMotion ? nil : .spring(duration: duration, bounce: bounce)
+    }
 
     var body: some View {
+        stage
+            .background { wash.ignoresSafeArea() }
+            .disabled(setup.state == nil)
+            .overlay(alignment: .top) {
+                if let problem = setup.problem ?? (setup.state == nil ? model.problem : nil) {
+                    SettingsWarning(message: problem)
+                }
+            }
+            .ignoresSafeArea(.container, edges: .top)
+            .dynamicTypeSize((model.saved?.preferences.textSize ?? .default).dynamicTypeSize)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: setup.step)
+            .onExitCommand(perform: close)
+            .onPreferenceChange(AnchorFrames.self) { setup.reviewAnchors = $0 }
+            .onAppear { shortcuts.enableRegistration() }
+            .onChange(of: setup.opening) { _, opening in
+                if !opening { lastFocus = nil }
+            }
+            .task(id: [String(setup.dips), setup.place?.id.rawValue ?? ""]) { await formatSheet() }
+    }
+
+    // MARK: The stage
+
+    private var stage: some View {
+        ZStack(alignment: .bottom) {
+            if setup.state == nil {
+                // The engine decides whether this is a first launch or a replay.
+                Color.clear
+            } else if setup.opening {
+                TimelineView(.animation(paused: choosing || setup.sceneTime != nil)) { context in
+                    let run = min(WelcomeStage.end, context.date.timeIntervalSince(setup.sceneStart))
+                    WelcomeStage(time: choosing ? WelcomeStage.end : setup.sceneTime ?? run,
+                                 shortcut: shortcuts.active?.label ?? text(declaration.shortcut.label),
+                                 focus: focus, dockHeight: dockHeight,
+                                 firstSample: setup.firstTime == true && setup.place == nil && !voiceOver,
+                                 onSampleReady: { setup.sampleReady = true }, choose: choose)
+                        .onChange(of: run >= WelcomeStage.end) { _, ended in
+                            if ended, setup.sceneTime == nil { setup.send(.question) }
+                        }
+                }
+                .transition(.asymmetric(insertion: .opacity, removal: .opacity.animation(.easeOut(duration: 0.18))))
+            } else {
+                desk.transition(.asymmetric(insertion: .identity, removal: .opacity))
+            }
+            if setup.state != nil {
+                bar.padding(.bottom, WelcomeLayout.barBottom)
+                    .environment(\.colorScheme, night && !setup.opening ? .dark : scheme)
+            }
+        }
+        .coordinateSpace(.named("stage"))
+        .onGeometryChange(for: CGSize.self, of: \.size) { stageSize = $0 }
+    }
+
+    private var night: Bool { setup.place?.id == .latex && onPaper && !setup.finished }
+
+    private func choose(_ place: OnboardingPlace) {
+        setup.send(.choose(place: place.id), animation: motion(0.55, bounce: 0.18))
+    }
+
+    /// How far the page goes on past the window.
+    private static let runsOn: CGFloat = 40
+
+    @ViewBuilder private var desk: some View {
         VStack(spacing: 0) {
-            Form {
-                if library { choices }
-                else { practicePage.onAppear { shortcuts.enableRegistration() } }
-                if let problem = model.problem ?? libraries.replacementMessage {
-                    Section { SettingsWarning(message: problem) }
+            WelcomeBird(size: 56, draws: false, dips: setup.dips).padding(.top, WelcomeLayout.titleTop)
+            Text(text(setup.moment.title)).font(.system(size: titleSize, weight: .semibold))
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+                .contentTransition(.opacity)
+                .modifier(FadesIn())
+                .padding(.top, DesignTokens.gapRelated)
+            if onPaper, let place = setup.place {
+                let width = min(700, stageSize.width - 48)
+                VStack(alignment: .leading, spacing: 0) {
+                    PlaceBar(place: place, finished: setup.finished)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            PlaceHeading(place: place, finished: setup.finished)
+                                .padding(.leading, WelcomeLayout.paperMargin).padding(.top, place.id == .anywhere ? DesignTokens.gapSection : WelcomeLayout.paperTop)
+                            sheet.padding(.horizontal, DesignTokens.gapGroup)
+                            if setup.step != .style {
+                                StageLines(widths: [0.98, 0.93, 1, 0.9, 0.96, 0.5], width: width - 2 * WelcomeLayout.paperMargin)
+                                    .padding(.leading, WelcomeLayout.paperMargin).padding(.top, DesignTokens.gapRelated)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .contentMargins(.bottom, 90 + Self.runsOn, for: .scrollContent)
+                }
+                .frame(width: width)
+                .background(PlaceBar.paper(place, scheme, finished: setup.finished))
+                .environment(\.colorScheme, night ? .dark : scheme)
+                .clipShape(.rect(cornerRadius: WelcomeLayout.paperRadius, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: WelcomeLayout.paperRadius, style: .continuous).strokeBorder(.separator) }
+                .shadow(color: .black.opacity(scheme == .dark ? 0.4 : 0.14), radius: 26, y: 14)
+                .modifier(GrowsFrom(setup.step == .cite && !setup.landed
+                    ? WelcomeStage.sampleFrame(in: stageSize, dockHeight: dockHeight) : nil))
+                .padding(.top, DesignTokens.gapPage)
+                .padding(.bottom, -Self.runsOn)
+            } else {
+                ScrollView { setupForm.frame(maxWidth: 600).padding(.horizontal).padding(.top, DesignTokens.gapPage).padding(.bottom, WelcomeLayout.barClearance) }
+                    .id(setup.step)
+                    .scrollBounceBehavior(.basedOnSize)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // A narrow window has no room for papers beside the rows.
+        .background { if !onPaper, stageSize.width >= 860 { StageShelf().transition(.opacity) } }
+    }
+
+    /// The one floating layer: it becomes what the moment needs.
+    private var bar: some View {
+        GlassEffectContainer(spacing: WelcomeLayout.barGap) {
+            HStack(spacing: WelcomeLayout.barGap) {
+                if setup.opening {
+                    if choosing { dock } else { skipScene }
+                } else {
+                    tools
                 }
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            .id(setup.step)
-            navigation
         }
-        .ignoresSafeArea(.container, edges: .top)
-        // The form insets its cards on each side.
-        .frame(maxWidth: CGFloat(declaration.columnWidth) + 2 * DesignTokens.gapPage)
-        .dynamicTypeSize((model.saved?.preferences.textSize ?? .default).dynamicTypeSize)
-        .onExitCommand(perform: close)
-        .onPreferenceChange(AnchorFrames.self) { setup.reviewAnchors = $0 }
+        .animation(motion(0.45), value: choosing)
+        .animation(motion(0.45), value: setup.landed)
     }
 
-    private var header: some View {
-        let size = CGFloat(declaration.birdSize)
-        return VStack(spacing: DesignTokens.gapTight) {
-            // The mark has a tenth of clear space on each side.
-            Color.clear.frame(height: size).overlay { MacBrandMark(size: size / 0.8) }
-            ZStack(alignment: .top) {
-                heading(current)
-                if !library { heading(landed ? page : declaration.landed).hidden() }
-            }
+    private var skipScene: some View {
+        Button { setup.send(.question) } label: {
+            Text(text(declaration.opening.skip))
+                .padding(.horizontal, DesignTokens.gapSection).padding(.vertical, DesignTokens.gapRelated)
+                .contentShape(.capsule)
         }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .glassEffectID("bar", in: glass)
+        .keyboardShortcut(.defaultAction)
     }
 
-    private func heading(_ step: OnboardingStep) -> some View {
-        VStack(spacing: DesignTokens.gapTight) {
-            Text(text(step.title)).font(.largeTitle.bold()).foregroundStyle(.primary).accessibilityAddTraits(.isHeader)
-            Text(text(step.line)).font(.body).foregroundStyle(supportingInk)
-        }
-    }
-
-    private var navigation: some View {
-        HStack {
-            if !library {
-                Button(text(declaration.back)) { setup.step = declaration.pages[0].id }
-            }
-            Spacer()
-            if let other = current.other {
-                Button(text(other)) {
-                    if library { close() }
-                    else if landed { practice() }
-                    else { finish() }
+    private var dock: some View {
+        let count = CGFloat(declaration.places.count)
+        let space = stageSize.width - 2 * (DesignTokens.gapPage + WelcomeLayout.dockInset) - (count - 1) * DesignTokens.gapTight
+        return HStack(alignment: .top, spacing: DesignTokens.gapTight) {
+            ForEach(declaration.places, id: \.id) { place in
+                let marked = focus == place.id
+                Button { choose(place) } label: {
+                    VStack(spacing: DesignTokens.gapTight) {
+                        place.mark(30).accessibilityHidden(true)
+                        Text(text(place.title)).macTextStyle(.callout)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.top, DesignTokens.gapTight)
+                    .frame(width: max(0, min(112, space / count)))
+                    .frame(minHeight: WelcomeLayout.dockItemHeight, alignment: .top)
+                    .background(marked ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: .rect(cornerRadius: WelcomeLayout.dockItemRadius))
+                    .overlay {
+                        if showBorders || contrast == .increased {
+                            RoundedRectangle(cornerRadius: WelcomeLayout.dockItemRadius)
+                                .strokeBorder(marked ? Color.primary : Color.secondary, lineWidth: marked ? 2 : 1)
+                        }
+                    }
+                    .contentShape(.rect(cornerRadius: WelcomeLayout.dockItemRadius))
                 }
+                .buttonStyle(.plain)
+                .focusable()
+                .focused($focusedPlace, equals: place.id)
+                .accessibilityValue(Text(verbatim: marked ? place.sample.spoken : place.citation))
             }
-            Button(text(current.next)) {
-                if library { setup.step = declaration.pages[1].id }
-                else if landed { finish() }
-                else { practice() }
+        }
+        .padding(WelcomeLayout.dockInset)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: WelcomeLayout.dockRadius))
+        .glassEffectID("bar", in: glass)
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { dockHeight = $0 }
+        // The example, highlight and Return always follow the same keyboard choice.
+        .onAppear { focusedPlace = setup.place?.id ?? declaration.opening.samplePlace }
+        .onMoveCommand { direction in
+            guard direction == .left || direction == .right else { return }
+            let places = declaration.places.map(\.id)
+            let at = places.firstIndex(of: focus) ?? 0
+            let forward = (direction == .right) == (self.direction == .leftToRight)
+            focusedPlace = places[min(places.count - 1, max(0, at + (forward ? 1 : -1)))]
+        }
+        .onKeyPress(.return) {
+            guard let place = declaration.places.first(where: { $0.id == focus }) else { return .ignored }
+            choose(place)
+            return .handled
+        }
+        .onChange(of: focusedPlace) { _, place in
+            if let place { lastFocus = place }
+        }
+    }
+
+    @ViewBuilder private var tools: some View {
+        Button { setup.send(.back, animation: motion(0.45)) } label: {
+            Image(systemName: "chevron.backward").frame(width: 44, height: 44).contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .glassEffectID("back", in: glass)
+        .accessibilityLabel(text(declaration.back))
+        let words = hasWords
+        HStack(spacing: WelcomeLayout.barGap) {
+            if setup.step == .style { styles }
+            else if setup.landed { if let line = setup.moment.landed?.line { Text(text(line)) } }
+            else if let instruction = setup.instruction { say(instruction) }
+            Group {
+                let go = Button(action: advance) { Text(text(next)).padding(.horizontal, WelcomeLayout.wordGap) }
+                // Leaving something for later is never the button that stands out.
+                if later { go.buttonStyle(.borderless).tint(.primary) } else { go.buttonStyle(.borderedProminent) }
             }
-            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
             .keyboardShortcut(.defaultAction)
+            .disabled(setup.step == .ready && (model.busy || shortcuts.saving || libraries.isReplacing))
             .anchor(.systemButton, if: ReviewState.requested != nil)
         }
-        .padding(.horizontal, DesignTokens.gapPage)
-        .padding(.vertical, DesignTokens.gapGroup)
+        .padding(.leading, setup.step == .style ? DesignTokens.gapGroup : words ? WelcomeLayout.buttonInset : WelcomeLayout.barInset)
+        .padding(.trailing, WelcomeLayout.barInset)
+        .frame(minHeight: 44)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .glassEffectID("bar", in: glass)
+        if setup.practising, !setup.landed, let skip = setup.moment.skip {
+            Button { setup.send(.skip, animation: motion(0.45)) } label: {
+                Text(text(skip)).padding(.horizontal, WelcomeLayout.buttonInset).frame(minHeight: 44).contentShape(.capsule)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .glassEffectID("skip", in: glass)
+        }
     }
 
-    // MARK: References
+    private var hasWords: Bool {
+        setup.practising && (!setup.landed || setup.moment.landed?.line != nil)
+    }
+
+    private var later: Bool { setup.step == .library && libraries.saved == nil }
+
+    private var next: String {
+        let moment = setup.moment
+        if setup.practising, setup.landed { return moment.landed?.next ?? moment.next }
+        if later { return moment.skip ?? moment.next }
+        return moment.next
+    }
+
+    private func say(_ instruction: OnboardingInstruction) -> some View {
+        let key = instruction.key ?? shortcuts.active?.label
+        let parts = SettingsDeclaration.parts(text(key == nil ? instruction.withoutShortcut ?? instruction.title : instruction.title))
+        return HStack(spacing: WelcomeLayout.wordGap) {
+            if !parts.before.isEmpty { Text(parts.before.trimmingCharacters(in: .whitespaces)) }
+            if let key {
+                if instruction.event == .typed {
+                    Text(key).fontWeight(.semibold)
+                } else {
+                    // A white cap would vanish on glass over white paper.
+                    Text(key).fontWeight(.medium).padding(.horizontal, DesignTokens.gapRelated).padding(.vertical, WelcomeLayout.keyInset)
+                        .background(.quaternary, in: .rect(cornerRadius: DesignTokens.radiusSmall))
+                }
+            }
+            if !parts.after.isEmpty { Text(parts.after.trimmingCharacters(in: .whitespaces)) }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var wash: some View {
+        let dark = scheme == .dark
+        return Color(nsColor: .windowBackgroundColor)
+            .overlay {
+                if !opaque && contrast != .increased {
+                    LinearGradient(colors: [dark ? Color.ibisScarletOnDark : Color.ibisScarlet, .clear],
+                                   startPoint: .top, endPoint: UnitPoint(x: 0.5, y: 0.62))
+                        .keyframeAnimator(initialValue: 0.0, trigger: reduceMotion ? 0 : setup.dips) { [reduceMotion] glow, warmth in
+                            glow.opacity((dark ? 0.13 : 0.10) + (reduceMotion ? 0 : warmth))
+                        } keyframes: { _ in
+                            KeyframeTrack {
+                                CubicKeyframe(0.10, duration: 0.2)
+                                CubicKeyframe(0, duration: 0.9)
+                            }
+                        }
+                }
+            }
+    }
+
+    @ViewBuilder private var setupForm: some View {
+        let moment = setup.moment
+        VStack(spacing: DesignTokens.gapSection) {
+            if let line = moment.line {
+                Text(text(line)).font(.title3).foregroundStyle(supportingInk).multilineTextAlignment(.center)
+            }
+            if setup.step == .library {
+                if model.librarySources.isEmpty {
+                    Button(text(declaration.choose)) { useSource(.file) }
+                } else {
+                    card { choices }
+                }
+                if let problem = libraries.replacementMessage { SettingsWarning(message: problem) }
+            } else {
+                if let place = setup.place {
+                    Text(text(place.line)).font(.callout).foregroundStyle(supportingInk).multilineTextAlignment(.center)
+                }
+                card { ForEach(declaration.ready + (setup.place?.setup ?? []), id: \.id) { settingsRow($0) } }
+            }
+            if let problem = model.problem { SettingsWarning(message: problem) }
+        }
+        .disabled(setup.firstTime != true)
+    }
+
+    private func card(@ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Group(subviews: content()) { rows in
+                ForEach(rows) { row in
+                    row.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, DesignTokens.gapGroup)
+                    if row.id != rows.last?.id { Divider() }
+                }
+            }
+        }
+        .labeledContentStyle(CardRow())
+        .padding(.horizontal, DesignTokens.gapSection)
+        .padding(.vertical, DesignTokens.gapTight)
+        .background(Color(nsColor: scheme == .dark ? .quaternarySystemFill : .textBackgroundColor),
+                    in: RoundedRectangle(cornerRadius: DesignTokens.radiusWindow))
+        .overlay { RoundedRectangle(cornerRadius: DesignTokens.radiusWindow).strokeBorder(.separator) }
+    }
 
     private var otherSources: [SettingsLibrarySource] {
         model.librarySources.filter { declaration.secondarySources.contains($0.id) }
@@ -287,8 +698,6 @@ private struct WelcomeView: View {
                 }
             }
             .disabled(model.busy || libraries.isReplacing)
-        } header: {
-            sectionHeader(declaration.choicesTitle)
         }
     }
 
@@ -322,106 +731,54 @@ private struct WelcomeView: View {
         }
     }
 
-    // MARK: Practice
+    // MARK: The sheet
 
-    @ViewBuilder private var practicePage: some View {
-        Section {
-            VStack(spacing: DesignTokens.gapGroup) {
-                paper
-                ZStack {
-                    instructions.opacity(landed ? 0 : 1).accessibilityHidden(landed)
-                    moves.opacity(landed ? 1 : 0).accessibilityHidden(!landed)
-                }
+    private var sheet: some View {
+        let paper = setup.papers[setup.output]
+        let lines: [CitedWords.Line] = declaration.moments.compactMap { entry in
+            guard let sentence = entry.sentence else { return nil }
+            let index = setup.cited.firstIndex { $0.moment == entry.id }
+            guard index != nil || entry.id == setup.step else { return nil }
+            let citation = index.flatMap { at -> String? in
+                if let paper, paper.citations.indices.contains(at) { return paper.citations[at] }
+                let cited = setup.cited[at]
+                return cited.output == setup.output ? cited.text : nil
             }
-            .padding(.vertical, DesignTokens.gapTight)
-        } header: {
-            header
+            return .init(sentence: text(sentence), citation: citation, current: entry.id == setup.step)
         }
-        Section(text(declaration.beforeWriting)) {
-            settingsRow(declaration.shortcut)
-            settingsRow(declaration.login)
-            // Integration status describes add-ins, not which editors are installed.
-            SettingsDisclosure(action: { openSettings(declaration.editorsPage) }, value: nil) {
-                Text(text(declaration.editorsLabel))
-            }
-        }
+        return WelcomeSheet(lines: lines, references: setup.step == .style ? paper?.references ?? [] : [],
+                            design: setup.finished ? .serif : setup.place?.design ?? .serif,
+                            choosesStyle: setup.step == .style, dips: setup.dips)
     }
 
-    private var paper: some View {
-        let parts = text(declaration.trySentence).components(separatedBy: "{IBIS_VALUE}")
-        let prefix = parts[0].trimmingCharacters(in: CharacterSet(charactersIn: " \u{2068}"))
-        return Group {
-            if let citation = setup.landed {
-                let ink = reduceMotion || showInk ? Color.accentColor : Color.clear
-                let cited = Text(citation.replacing("(", with: "(\u{2060}")).foregroundStyle(ink)
-                Text("\(Text(parts[0]))\(cited)\(Text(parts.last ?? ""))")
-                    .onAppear {
-                        if !reduceMotion { withAnimation(.easeOut(duration: 0.18)) { showInk = true } }
-                    }
-                    .onDisappear { showInk = false }
-            } else {
-                Text("\(prefix)\(Text("|").foregroundStyle(Color.accentColor))")
-                    .accessibilityLabel(prefix)
+    private var styles: some View {
+        let picker = Picker(text(setup.moment.title), selection: $setup.style.animation(reduceMotion ? nil : .smooth(duration: 0.3))) {
+            ForEach(setup.place?.styles ?? [], id: \.output) { style in
+                Text(text(style.title)).tag(style.output).disabled(setup.papers[style.output] == nil)
             }
         }
-        .font(.system(.title3, design: .serif))
-        .textSelection(.enabled)
-        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-        .padding(.horizontal, DesignTokens.gapPage)
-        .padding(.vertical, DesignTokens.gapRelated)
-        .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: DesignTokens.radiusControl))
-    }
-
-    private var instructions: some View {
-        let shortcut = shortcuts.active?.label
-        let next = declaration.instructions.first { !setup.progress.contains($0.event) }?.event
-        return HStack {
-            ForEach(declaration.instructions.indices, id: \.self) { index in
-                let item = declaration.instructions[index]
-                let key = item.key ?? shortcut ?? text(page.next)
-                let done = setup.progress.contains(item.event)
-                HStack {
-                    Image(systemName: done ? "checkmark.circle.fill" : "\(index + 1).circle")
-                        .foregroundStyle(done ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                    Text(text(item.title))
-                    PickerKeycap(glyph: key)
-                }
-                // One step at a time: the next one stands out, the others wait.
-                .opacity(item.event == next ? 1 : 0.5)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: next)
-                .frame(maxWidth: .infinity)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(text(item.title)) \(key)")
-                .accessibilityValue(done ? PickerWords.text(.done) : "")
-            }
+        return ViewThatFits(in: .horizontal) {
+            picker.pickerStyle(.segmented).fixedSize()
+            picker.pickerStyle(.menu)
         }
-    }
-
-    private var moves: some View {
-        HStack(alignment: .top) {
-            ForEach(declaration.nextMoves, id: \.command) { tip in
-                let binding = model.saved?.keys.first { $0.command == tip.command }
-                let key = PickerActionKey(binding?.keys.first)?.glyph ?? tip.keys ?? ""
-                VStack(spacing: DesignTokens.gapTight) {
-                    PickerKeycap(glyph: key)
-                    Text(text(tip.title)).multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(text(tip.title)) \(key)")
-            }
-        }
-    }
-
-    private func sectionHeader(_ id: String) -> some View {
-        VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
-            header
-            Text(text(id)).accessibilityAddTraits(.isHeader)
-        }
+        .labelsHidden()
+        .focused($choosesStyle)
+        .onAppear { choosesStyle = true }
     }
 
     private func settingsRow(_ row: SettingsRow) -> some View {
         SettingsRowView(row: row, model: model, shortcuts: shortcuts, loginItem: loginItem,
                         libraries: libraries, reloadLibrary: {}, focus: $focusedRow, offersReset: false)
+    }
+}
+
+/// A setting outside a form keeps its control at the far edge, as in one.
+private struct CardRow: LabeledContentStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: DesignTokens.gapGroup) {
+            VStack(alignment: .leading, spacing: 0) { configuration.label }
+            Spacer(minLength: 0)
+            configuration.content
+        }
     }
 }

@@ -49,6 +49,7 @@ public sealed partial class PickerWindow
             ChoosePeekSide(needed - 1, needed - 1, PeekWidth) != PeekSide.Inline)
             throw new InvalidOperationException("Peek needs the full paper width and gap beside the picker.");
 
+        WelcomeWindow.CheckIntroduction();
         var picker = new PickerWindow(connectServices: false);
         try
         {

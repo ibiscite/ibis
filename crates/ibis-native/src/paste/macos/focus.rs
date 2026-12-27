@@ -504,9 +504,10 @@ fn query<P: Provider>(
 // from masquerading as equality, and CFEqual supplies public AX identity.
 #[allow(unsafe_code)]
 mod native;
+pub use native::captured_accessibility;
 pub(crate) use native::captured_window;
 
-pub(super) use native::{capture, current, refused, request_trust, selection_unchanged, trusted};
+pub(super) use native::{any_access, capture, current, refused, request_trust, selection_unchanged, trusted};
 
 #[cfg(test)]
 mod tests {
@@ -922,6 +923,19 @@ mod tests {
         };
         assert_eq!(fake.query(), Err(CopyReason::AccessibilityRequired));
         assert!(fake.reads.borrow().is_empty());
+    }
+
+    #[test]
+    fn revoked_destination_access_stops_before_the_final_focus_reads_or_selection() {
+        let fake = Fake {
+            revoke_trust_after_initial_reads: true,
+            ..Fake::selecting("invented selection")
+        };
+        assert_eq!(fake.query(), Err(CopyReason::AccessibilityRequired));
+        assert_eq!(fake.reads.borrow().len(), 5);
+        assert_eq!(fake.selection(), Err(CopyReason::AccessibilityRequired));
+        assert!(fake.selection_reads.borrow().is_empty());
+        assert_eq!(fake.manual_calls.get(), 0);
     }
 
     #[test]

@@ -131,8 +131,7 @@ impl PickerSession {
     ) -> Option<PickerSection> {
         let found = self.found.as_ref();
         let listens = self.choices.commands_in_search
-            && self.opening.ready()
-            && !self.practice
+            && (self.opening.ready() || self.practice_words.is_some())
             && !self.word_pane()
             && !self.online.has_lookup()
             // Asked to add this text, the person sees what a lookup sends, not a command.
@@ -144,7 +143,17 @@ impl PickerSession {
         } else {
             Vec::new()
         };
-        let lookup = lookup.filter(|_| actions.is_empty());
+        if self.practice {
+            // Welcome can change the sample draft or open help, never deliver or share.
+            use PickerActionId::*;
+            actions.retain(|action| {
+                matches!(
+                    action.id,
+                    Undo | Redo | StartOver | LargerPicker | KeyboardHelp | Settings | ChooseLibrary
+                )
+            });
+        }
+        let lookup = lookup.filter(|_| actions.is_empty() && !self.practice);
         if lookup.is_some() {
             let action = |id| screen.actions.iter().find(|action| action.id == id && action.enabled);
             actions.push(action(PickerActionId::LookupOnline)?);
@@ -178,6 +187,10 @@ impl PickerSession {
             title: heading.then(|| crate::catalogue::say(language, "palette-actions-title", &[])),
             rows,
         })
+    }
+
+    pub(in crate::picker) fn practice_command(&self, item: &ItemRef) -> bool {
+        self.practice && self.palette_commands.contains_key(item)
     }
 
     /// The papers' sections as the list shows them.

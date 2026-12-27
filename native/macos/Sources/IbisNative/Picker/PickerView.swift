@@ -125,13 +125,10 @@ struct PickerView: View {
     /// own gap below it, so the rhythm holds whichever are shown.
     @ViewBuilder private var referenceHeader: some View {
         Group {
-            if !store.showsList, store.query.isEmpty, let hint = store.screen?.emptySearchHint {
-                Text(hint).macTextStyle(.caption).foregroundStyle(supportingInk).pickerTextColumn()
-            }
             if store.showsSearchOptions {
                 PickerSearchOptions(store: store, focus: $focusedControl)
             }
-            if !store.showsList, let readsAs = store.readsAs {
+            if !store.showsList, let readsAs = store.listNote {
                 Text(readsAs).macTextStyle(.subheadline).foregroundStyle(supportingInk).lineLimit(1)
                     .measured("readsAs")
                     .pickerTextColumn()

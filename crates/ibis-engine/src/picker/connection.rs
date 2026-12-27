@@ -136,6 +136,8 @@ pub struct Connection<'a> {
     preview_picker_open: bool,
     spotlight: crate::system_actions::Spotlight,
     practice: Option<PickerPractice>,
+    /// The sample references, kept while the practice sheet changes style.
+    samples: Option<Engine>,
     /// The language the shell speaks: the one it named in `picker/hello`, else
     /// the one it last opened in, else English. Every word of a turn uses it.
     language: Language,
@@ -223,6 +225,7 @@ impl<'a> Connection<'a> {
             preview_picker_open: false,
             spotlight: crate::system_actions::Spotlight::default(),
             practice: None,
+            samples: None,
             language: Language::default(),
             greeted: false,
             saved: None,
@@ -413,7 +416,12 @@ impl<'a> Connection<'a> {
         if self.practice.is_some()
             && !matches!(
                 method,
-                ShellMethod::Hello | ShellMethod::Open | ShellMethod::PracticeOpen | ShellMethod::Practice
+                ShellMethod::Hello
+                    | ShellMethod::Open
+                    | ShellMethod::PracticeOpen
+                    | ShellMethod::Practice
+                    | ShellMethod::PracticePaper
+                    | ShellMethod::WelcomeStep
             )
         {
             return Ok(Turned::Reply(Err(self.refusal(ErrorCode::Usage.into()))));
@@ -606,11 +614,21 @@ impl<'a> Connection<'a> {
             ShellMethod::LibraryWatch => {
                 answer::<shell_methods::LibraryWatch>(params, |request| self.watch_libraries(request.after))
             }
+            ShellMethod::WelcomeStep => {
+                answer::<shell_methods::WelcomeStep>(params, |request| Ok(settings::welcome::step(request)))
+            }
             ShellMethod::PracticeOpen => {
                 answer::<shell_methods::PracticeOpen>(params, |request| self.open_practice(request))
             }
             ShellMethod::Practice => answer::<shell_methods::Practice>(params, |request| {
                 self.practice.as_mut().ok_or(ErrorCode::BadInput)?.act(request)
+            }),
+            ShellMethod::PracticePaper => answer::<shell_methods::PracticePaper>(params, |request| {
+                let samples = match &self.samples {
+                    Some(samples) => samples,
+                    None => self.samples.insert(super::practice::samples()?),
+                };
+                super::practice::paper(samples, request)
             }),
             ShellMethod::Act => answer::<shell_methods::Act>(params, |intent| self.act_announced(intent)),
             ShellMethod::Format => answer::<shell_methods::Format>(params, |_| {
