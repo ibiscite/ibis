@@ -1462,6 +1462,12 @@ pub(crate) fn search(
                 finished.proposed = page.flatten();
             }
         }
+        if let Some(typing) = chosen.get(index)
+            && finished.row.as_ref().is_some_and(|row| !typing.accepts_row(row))
+        {
+            finished.row = None;
+            finished.unresolved = true;
+        }
         if finished.unresolved && status.is_empty() {
             status.push(blocking(&unmatched(piece, &found), &found));
         }

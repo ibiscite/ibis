@@ -605,12 +605,15 @@ fn a_reload_keeps_a_typed_page_off_other_papers() {
         let paper = &rows.iter().find(|row| row.title == "Marsh Lanterns").unwrap().id;
         picker.act(PickerIntent::Highlight { item: paper.clone() });
         let typed = type_in(&mut picker, "lanterns, p. 23");
-        assert_eq!(typed.screen.preview.unwrap().text, "(Vale, 2022, p. 23)");
+        assert_eq!(typed.screen.preview.as_ref().unwrap().text, "(Vale, 2022, p. 23)");
 
         rig.file("lanterns.bib", &format!("{fen}\n{replacement}"));
         let ready = return_while_loading(&mut picker, paper);
+        let stale = picker.act(press(&typed, Some(paper.clone())));
         let again = picker.act(press(&ready, None));
-        for state in [&ready, &again] {
+        for state in [&ready, &stale, &again] {
+            assert_eq!(state.query, "lanterns, p. 23");
+            assert!(!state.screen.can_add);
             assert!(state.deliver.is_none(), "{title}");
             assert!(state.screen.preview.is_none(), "{title}");
             assert!(state.screen.shown_preview.is_none(), "{title}");
@@ -623,6 +626,28 @@ fn a_reload_keeps_a_typed_page_off_other_papers() {
         assert!(sent.deliver.is_some());
         assert_eq!(deliver(&mut picker, &sent), expected);
     }
+}
+
+#[test]
+fn a_reload_checks_pages_before_a_semicolon_too() {
+    let rig = Switching::new();
+    let original = "@book{marsh,title={Marsh Lanterns},author={Vale, Ann},year={2022}}";
+    let file = rig.file("lanterns.bib", original);
+    std::fs::write(
+        &rig.settings,
+        json!({"library":{"bibtex":file},"output":"apa"}).to_string(),
+    )
+    .unwrap();
+    let mut picker = rig.picker();
+    picker.open(false);
+    let typed = type_in(&mut picker, "lanterns, p. 23;");
+    assert_eq!(typed.citation[0].details.locator.as_ref().unwrap().value, "23");
+    rig.file("lanterns.bib", &original.replace("Vale", "Reed"));
+    let ready = picker.open(true).1.state;
+    assert!(ready.citation.is_empty());
+    assert!(ready.screen.preview.is_none());
+    assert!(!ready.status.is_empty());
+    assert!(picker.act(press(&ready, None)).deliver.is_none());
 }
 
 #[test]
