@@ -33,6 +33,10 @@ pub struct QuoteLocation {
 }
 
 impl QuoteLocation {
+    pub(crate) fn pdf_page(&self) -> u32 {
+        self.pdf_page
+    }
+
     pub(crate) fn library(&self, engine: &Engine) -> Result<LibraryId, EngineError> {
         engine.attachment_library(&self.attachment)
     }

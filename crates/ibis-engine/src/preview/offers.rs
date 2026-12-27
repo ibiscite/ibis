@@ -122,14 +122,15 @@ impl Offers {
             return None;
         }
         self.shown.clone_from(&offer);
-        let label = match latest
-            .and_then(|p| p.session.app.as_deref())
-            .and_then(crate::agent_apps::label)
-        {
-            Some(app) => catalogue::text("preview-quote-from-app", None, &[("app", app)]),
-            None => catalogue::text("preview-quote-from-assistant", None, &[]),
-        }
-        .unwrap_or_default();
+        let label = latest
+            .and_then(|pending| {
+                let page = pending.location.pdf_page().to_string();
+                match pending.session.app.as_deref().and_then(crate::agent_apps::label) {
+                    Some(app) => catalogue::text("preview-quote-from-app", None, &[("app", app), ("page", &page)]),
+                    None => catalogue::text("preview-quote-from-assistant", None, &[("page", &page)]),
+                }
+            })
+            .unwrap_or_default();
         Some(Event::QuoteOffer { offer, label })
     }
 

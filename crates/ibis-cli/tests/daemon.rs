@@ -895,7 +895,8 @@ fn a_verified_mcp_quote_opens_once_on_the_live_desktop() {
     assert_eq!(answer["isError"], false, "{answer}");
     let event = desktop_event(&mut desktop, "quote-offer");
     let offer = event["offer"].as_str().unwrap();
-    assert!(event["label"].as_str().unwrap().contains("Codex"));
+    let label = event["label"].as_str().unwrap();
+    assert!(label.contains("Codex") && label.contains("PDF page") && label.contains('2'));
     assert!(!event.to_string().contains("brass lantern"));
     assert!(!event.to_string().contains("atlas.pdf"));
     assert!(!answer.to_string().contains(offer));

@@ -4210,8 +4210,8 @@ home-library-checked-days = { $count ->
 ## PDF previews
 preview-window = Preview
 preview-open = Open PDF
-preview-quote-from-app = Open quotation from { $app } in Reader
-preview-quote-from-assistant = Open quotation from AI app in Reader
+preview-quote-from-app = Open quotation from { $app } · PDF page { $page }
+preview-quote-from-assistant = Open quotation from AI app · PDF page { $page }
 preview-similar-passage = Select words in the PDF to cite their page.
 preview-passage-missing = Ibis couldn’t find the page with your words. Check the page before you cite it.
 preview-passage-partly = This PDF is long, so Ibis didn’t check every page. Your words may be on another page too.

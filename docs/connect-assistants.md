@@ -28,5 +28,16 @@ Test search with a reference the person knows. Treat `closest_passages` as
 reading suggestions only. Check the source and printed page before citing.
 Never pass `near_page` to the cite tool as a locator.
 
+To check a quotation in Reader, keep Ibis open before asking the assistant
+to verify the words. For a single exact match on a PDF page, switch to Ibis
+and choose **Open quotation** for that app and PDF page. Ibis checks the
+source again locally. No additional PDF text goes to the assistant.
+
+You can open the quotation once within five minutes. Closing the assistant's
+connection, quitting Ibis or revoking access cancels a pending offer.
+A newer verified quote in the same connection replaces the earlier offer.
+**Show text of PDF page** in the assistant asks for another read and
+requires permission of its own.
+
 Ask before changing settings, adding a reference or sharing library or
 document content outside the computer. Read the [CLI details](cli.md#ai-agents-mcp).
