@@ -284,27 +284,45 @@ impl PdfReader {
         labels_only: bool,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Result<PdfDocument, Refusal> {
+        self.read_stamped(path, labels_only, cancelled, None, &mut None)
+    }
+
+    /// Keep the stamp from the same handle or index entry as the answer,
+    /// including a scan for which there is no text yet.
+    pub(crate) fn read_stamped(
+        &self,
+        path: &Path,
+        labels_only: bool,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+        expected: Option<&PdfRevision>,
+        observed: &mut Option<PdfStamp>,
+    ) -> Result<PdfDocument, Refusal> {
+        *observed = None;
         if let Some(index) = &self.index {
-            if let Some(cached) = index.cached(path, cancelled.clone())? {
+            if let Some((stamp, cached)) = index.cached(path, cancelled.clone(), expected)? {
                 match cached {
                     Ok(mut ready) => {
                         if labels_only {
                             ready.text = None;
                         }
+                        *observed = Some(stamp);
                         return Ok(ready);
                     }
-                    Err(refusal) if !labels_only || refusal == Refusal::Indexing => return Err(refusal),
+                    Err(refusal) if !labels_only || refusal == Refusal::Indexing => {
+                        *observed = Some(stamp);
+                        return Err(refusal);
+                    }
                     Err(_) => {}
                 }
             }
-            let result = self.read_uncached(path, labels_only, cancelled.clone());
+            let result = self.read_uncached(path, labels_only, cancelled.clone(), observed);
             if result == Err(Refusal::NoText) && self.ocr.is_some() {
                 index.enqueue(path, cancelled)?;
                 return Err(Refusal::Indexing);
             }
             return result;
         }
-        self.read_uncached(path, labels_only, cancelled)
+        self.read_uncached(path, labels_only, cancelled, observed)
     }
 
     fn read_uncached(
@@ -312,9 +330,11 @@ impl PdfReader {
         path: &Path,
         labels_only: bool,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+        observed: &mut Option<PdfStamp>,
     ) -> Result<PdfDocument, Refusal> {
         let ask = if labels_only { Ask::Labels } else { Ask::Text };
-        let (answer, before) = self.exchange(path, ask, cancelled)?;
+        let (answer, before, stamp) = self.exchange(path, ask, cancelled)?;
+        *observed = stamp;
         Self::checked_read(answer, &before, labels_only)
     }
 
@@ -387,11 +407,20 @@ impl PdfReader {
         path: &Path,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Result<(PdfStamp, Vec<u8>), Refusal> {
+        Self::bounded_snapshot(path, MAX_FILE_BYTES, cancelled, DEADLINE)
+    }
+
+    fn bounded_snapshot(
+        path: &Path,
+        max_bytes: u64,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+        deadline: Duration,
+    ) -> Result<(PdfStamp, Vec<u8>), Refusal> {
         use crate::zotero_local::closed::with_local_file;
         let stop = cancelled.clone();
         let started = Instant::now();
-        with_local_file(path, cancelled, DEADLINE, move |mut file| {
-            whole(&mut file, &|| stop() || started.elapsed() >= DEADLINE)
+        with_local_file(path, cancelled, deadline, move |mut file| {
+            whole(&mut file, max_bytes, &|| stop() || started.elapsed() >= deadline)
         })?
         .ok_or(Refusal::Missing)?
     }
@@ -423,7 +452,7 @@ impl PdfReader {
 
     /// What the PDF at `path` says about itself.
     pub fn details(&self, path: &Path, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Result<PdfDetails, Refusal> {
-        let (answer, before) = self.exchange(path, Ask::Details, cancelled)?;
+        let (answer, before, _) = self.exchange(path, Ask::Details, cancelled)?;
         let mut details = match answer {
             Answer::Details(said) => checked_details(*said)?,
             Answer::Read(_) => return Err(Refusal::Damaged),
@@ -440,13 +469,15 @@ impl PdfReader {
         path: &Path,
         ask: Ask,
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
-    ) -> Result<(Answer, String), Refusal> {
+    ) -> Result<(Answer, String, Option<PdfStamp>), Refusal> {
         use crate::zotero_local::closed::with_local_file;
         let started = Instant::now();
         let reader = self.clone();
         let stop = cancelled.clone();
         with_local_file(path, cancelled, self.deadline, move |mut file| {
-            let before = stamp(&mut file)?;
+            let metadata = checked_metadata(&mut file)?;
+            let before = version(&metadata);
+            let stamp = handle_stamp(&file, &metadata);
             let answer = reader.run(
                 PdfInput::File(file.try_clone().map_err(|_| Refusal::NotLocal)?),
                 ask,
@@ -454,10 +485,10 @@ impl PdfReader {
                 &*stop,
             )?;
             // A file changed while parsing cannot publish what was read.
-            if stamp(&mut file)? != before {
+            if version(&checked_metadata(&mut file)?) != before {
                 return Err(Refusal::NotLocal);
             }
-            Ok((answer, format!("{before:?}")))
+            Ok((answer, format!("{before:?}"), stamp))
         })?
         .ok_or(Refusal::Missing)?
     }
@@ -687,8 +718,11 @@ impl LocalPdf {
 }
 
 /// All of an open PDF's bytes, and its stamp, which held while they were read.
-fn whole(file: &mut std::fs::File, stop: &dyn Fn() -> bool) -> Result<(PdfStamp, Vec<u8>), Refusal> {
+fn whole(file: &mut std::fs::File, max_bytes: u64, stop: &dyn Fn() -> bool) -> Result<(PdfStamp, Vec<u8>), Refusal> {
     let before = stamp_of(file, true)?;
+    if before.bytes > max_bytes {
+        return Err(Refusal::TooLarge);
+    }
     let bytes = read_exact_size(file, before.bytes, stop)?;
     if stamp_of(file, true)? != before {
         return Err(Refusal::NotLocal);
@@ -719,6 +753,87 @@ fn read_exact_size(file: &mut std::fs::File, size: u64, stop: &dyn Fn() -> bool)
     Ok(bytes)
 }
 
+/// A selected attachment must still be the same file with the same contents.
+/// A stamp alone cannot detect edits that restore the modification time.
+#[derive(PartialEq, Eq)]
+pub struct PdfRevision {
+    stamp: PdfStamp,
+    content: Fingerprint,
+}
+
+impl std::fmt::Debug for PdfRevision {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PdfRevision { private }")
+    }
+}
+
+impl PdfRevision {
+    /// Stream the file once for an explicit attachment id, independently of
+    /// whether a text or label extractor is available.
+    pub(crate) fn read(path: &Path, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Result<Self, Refusal> {
+        use crate::zotero_local::closed::with_local_file;
+        let stop = cancelled.clone();
+        let started = Instant::now();
+        with_local_file(path, cancelled, DEADLINE, move |mut file| {
+            let stamp = stamp_of(&mut file, true)?;
+            let mut input = (&mut file).take(stamp.bytes);
+            let content = Self::digest(&mut input, &|| stop() || started.elapsed() >= DEADLINE)?;
+            if input.limit() != 0 || stamp_of(&mut file, true)? != stamp {
+                return Err(Refusal::NotLocal);
+            }
+            Ok(Self { stamp, content })
+        })?
+        .ok_or(Refusal::Missing)?
+    }
+
+    fn digest(input: impl Read, stop: &dyn Fn() -> bool) -> Result<Fingerprint, Refusal> {
+        Fingerprint::of_reader(input, stop).map_err(|error| match error.kind() {
+            std::io::ErrorKind::Interrupted => Refusal::TimedOut,
+            _ => Refusal::NotLocal,
+        })
+    }
+
+    pub(crate) fn stamp(&self) -> PdfStamp {
+        self.stamp
+    }
+
+    pub fn fingerprint(&self) -> Fingerprint {
+        Fingerprint::of_bytes(format!("{}:{}", self.stamp.fingerprint().as_str(), self.content.as_str()).as_bytes())
+    }
+
+    /// Check a Reader snapshot without hashing the displayed bytes twice.
+    pub fn matches_snapshot(&self, stamp: PdfStamp, content: &Fingerprint) -> bool {
+        self.stamp == stamp && &self.content == content
+    }
+
+    /// Freeze and verify the exact bytes for a page or whole-file response.
+    /// None means the selected attachment has since changed.
+    pub fn bytes(
+        &self,
+        path: &Path,
+        max_bytes: u64,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<Option<Vec<u8>>, Refusal> {
+        self.verified_bytes(path, max_bytes, cancelled, DEADLINE)
+    }
+
+    fn verified_bytes(
+        &self,
+        path: &Path,
+        max_bytes: u64,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+        deadline: Duration,
+    ) -> Result<Option<Vec<u8>>, Refusal> {
+        let started = Instant::now();
+        let (stamp, bytes) = PdfReader::bounded_snapshot(path, max_bytes, cancelled.clone(), deadline)?;
+        if stamp != self.stamp {
+            return Ok(None);
+        }
+        let content = Self::digest(bytes.as_slice(), &|| cancelled() || started.elapsed() >= deadline)?;
+        Ok((content == self.content).then_some(bytes))
+    }
+}
+
 /// Identity, size and modification time from a validated PDF handle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PdfStamp {
@@ -746,9 +861,8 @@ impl PdfStamp {
 
 /// The open reader's size and modification time, preserving the revision
 /// used by the reader's attachment IDs.
-fn stamp(file: &mut std::fs::File) -> Result<(u64, Option<std::time::SystemTime>), Refusal> {
-    let metadata = checked_metadata(file)?;
-    Ok((metadata.len(), metadata.modified().ok()))
+fn version(metadata: &std::fs::Metadata) -> (u64, Option<std::time::SystemTime>) {
+    (metadata.len(), metadata.modified().ok())
 }
 
 fn stamp_of(file: &mut std::fs::File, pdf: bool) -> Result<PdfStamp, Refusal> {
@@ -757,12 +871,14 @@ fn stamp_of(file: &mut std::fs::File, pdf: bool) -> Result<PdfStamp, Refusal> {
     } else {
         sized_metadata(file)?
     };
-    let identity = crate::zotero_local::closed::unlinked_file_identity(file, &metadata).ok_or(Refusal::NotLocal)?;
-    let modified = metadata.modified().map_err(|_| Refusal::NotLocal)?;
-    Ok(PdfStamp {
-        identity,
+    handle_stamp(file, &metadata).ok_or(Refusal::NotLocal)
+}
+
+fn handle_stamp(file: &std::fs::File, metadata: &std::fs::Metadata) -> Option<PdfStamp> {
+    Some(PdfStamp {
+        identity: crate::zotero_local::closed::unlinked_file_identity(file, metadata)?,
         bytes: metadata.len(),
-        modified,
+        modified: metadata.modified().ok()?,
     })
 }
 
