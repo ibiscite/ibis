@@ -6,8 +6,8 @@
 //! the proposal writer: its cross-process lock, a refusal if the file changed
 //! since it was read, and backups before replacing an existing bibliography.
 
-use super::change::{Edit, Plan};
 use super::bib;
+use super::change::{Edit, Plan};
 use super::{Locked, Proposals, Target, WriteError, WriteProblem};
 use crate::{Cancellation, Engine};
 use ibis_core::citable::CitableFields;

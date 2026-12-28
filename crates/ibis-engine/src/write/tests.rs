@@ -1341,7 +1341,9 @@ fn a_helper_holding_the_journal_descriptor_cannot_block_the_next_write() {
     let inherited = writer.file().try_clone().unwrap();
     drop(writer);
     let next = store.lock().unwrap();
-    store.put_note("invented-", "0123456789abcdef", &"second write").unwrap();
+    store
+        .put_note("invented-", "0123456789abcdef", &"second write")
+        .unwrap();
     drop(next);
     drop(inherited);
 }

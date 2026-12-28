@@ -18,9 +18,7 @@ use crate::write::{Proposals, WriteProblem};
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::events::{Event, ProjectNotice};
 use ibis_core::contract::home::UndoOffer;
-use ibis_core::contract::picker::{
-    DeliveryId, ProjectOpenReference, ProjectReferenceAction, ProjectReferenceDecision,
-};
+use ibis_core::contract::picker::{DeliveryId, ProjectOpenReference, ProjectReferenceAction, ProjectReferenceDecision};
 use ibis_core::contract::{
     CitationError, CitationKey, CitationKeySource, EngineError, ErrorCode, Fingerprint, ItemRef, Language, LibraryId,
     Record,
@@ -658,9 +656,8 @@ impl Shared {
                     return;
                 }
                 let project = rows[0].project.clone();
-                let label = crate::catalogue::text_in(state.language, "picker-project-undo", None, &[(
-                    "project", &project,
-                )]);
+                let label =
+                    crate::catalogue::text_in(state.language, "picker-project-undo", None, &[("project", &project)]);
                 let label = label.unwrap_or_default();
                 state.undo = Some(LastAddition {
                     offer: UndoOffer { change: undo, label },

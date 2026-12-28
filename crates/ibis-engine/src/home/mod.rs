@@ -16,8 +16,8 @@ mod shown;
 pub(crate) use shown::Shown;
 
 pub(crate) use checked_documents::CheckedDocuments;
-pub use library::record_form;
 pub(crate) use library::Beside;
+pub use library::record_form;
 use offers::{Change, Memory, Offers};
 pub(crate) use offers::{Rename, Target};
 

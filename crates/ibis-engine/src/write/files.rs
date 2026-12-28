@@ -198,11 +198,7 @@ pub(super) fn check_named(
 
 /// Give each file its new name, or its old one `back`, until one can't: it
 /// moved, or the name is taken by now. Returns how many have it.
-pub(super) fn rename(
-    bib: &Path,
-    renamed: &[(RenamedFile, Traits)],
-    back: bool,
-) -> (usize, Result<(), WriteError>) {
+pub(super) fn rename(bib: &Path, renamed: &[(RenamedFile, Traits)], back: bool) -> (usize, Result<(), WriteError>) {
     if renamed.is_empty() {
         return (0, Ok(()));
     }
@@ -211,7 +207,11 @@ pub(super) fn rename(
     };
     let mut done = 0;
     let moved = renamed.iter().try_for_each(|(file, traits)| {
-        let (from, to) = if back { (&file.to, &file.from) } else { (&file.from, &file.to) };
+        let (from, to) = if back {
+            (&file.to, &file.from)
+        } else {
+            (&file.from, &file.to)
+        };
         let (from, to) = inside(&base, from)
             .zip(target(&base, to))
             .filter(|(from, _)| traits.still(from))

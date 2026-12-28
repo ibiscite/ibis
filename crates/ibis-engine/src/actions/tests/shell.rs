@@ -216,7 +216,7 @@ fn system_actions(s: &mut Session<'_>, item: &Value, file: &str) {
     let key = Fingerprint::of_bytes(b"unknown project");
     let undo = s
         .request::<ProjectUndo>(
-            json!({"language":language,"append":{"file":"missing.bib","project":"Missing","title":"Undo","token":key}}),
+            json!({"language":language,"undo":key}),
         )
         .unwrap();
     assert_eq!(undo["undone"], false);

@@ -152,4 +152,3 @@ pub(super) fn token(path: &Path, before: &str, after: &str) -> Fingerprint {
         .concat(),
     )
 }
-
