@@ -14,11 +14,12 @@ Keep out what is not needed for it: a second fault found on the way becomes its 
 2. **Find the place** with a search, and read only the functions the change touches.
 3. **Build it in the core**, with one test that failed before. If the same rule lives in
    three apps, move it to the core first.
-4. **Try the hardest real case in one real app**, on the computer where it is most likely to
-   break, before the other two are built: a long paper, a messy library, a slow computer, a
-   closed Zotero. Wait for what is visible, not for a number of seconds.
+4. **Test the hardest real case** before the other two apps are built: a long paper, a messy
+   library, a slow computer, a closed Zotero. Use a real app when the risk is in that app.
+   Wait for what is visible, not for a number of seconds.
 5. **Build it in the other two apps.** Run `scripts/dev.sh verify` once. After a failure run
-   only the tests it names. Do what it says still needs a device, or hand that over by name.
+   only the tests it names. List in the pull request what it says still needs a device: that
+   waits for [one round of tries](../../../docs/decisions.md#the-first-release).
 6. **Get one review** where AGENTS.md asks for it. Fix what loses work, cites wrongly or
    stops a person; the rest becomes an issue or nothing.
 7. **Push once**, mark the pull request ready and turn on squash auto-merge.
