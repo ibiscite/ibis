@@ -38,6 +38,7 @@ final class HomeWindow: NSWindowController, NSWindowDelegate {
     }
 
     private func adopt(_ window: HomeKeyWindow) {
+        window.store = store
         window.press = { [weak store] in store?.press($0, typing: $1) == true }
         window.delegate = self
         store.window = window
@@ -90,8 +91,9 @@ final class HomeWindow: NSWindowController, NSWindowDelegate {
 }
 
 @MainActor
-private final class HomeKeyWindow: NSWindow {
+final class HomeKeyWindow: NSWindow {
     var press: ((NSEvent, Bool) -> Bool)?
+    weak var store: HomeStore?
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let typing = firstResponder is NSTextView

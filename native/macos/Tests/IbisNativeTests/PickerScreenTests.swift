@@ -138,7 +138,7 @@ final class PickerScreenTests: XCTestCase {
         store.searchInput("citation details")
         try await eventually { store.settled && store.rows.contains { $0.command == .citationDetails } }
         let details = try XCTUnwrap(store.rows.first { $0.command == .citationDetails })
-        XCTAssertEqual(store.key(for: .citationDetails)?.glyph, "⌘I")
+        XCTAssertNil(store.key(for: .citationDetails))
         XCTAssertTrue(store.runPalette(row: details.id))
         try await eventually { store.settled && store.citationDetailsOpen }
         XCTAssertEqual(store.query, "north")
