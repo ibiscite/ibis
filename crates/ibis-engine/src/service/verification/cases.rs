@@ -59,6 +59,11 @@ pub(super) fn check(
                 row.problems.push(TitleMismatch);
                 row.status = NotFound;
             }
+            Holds::Unclear { link, .. } => {
+                row.status = Multiple;
+                row.problems.push(Ambiguous);
+                row.candidates = link.into_iter().collect();
+            }
             Holds::Several { links, .. } => {
                 row.status = Multiple;
                 row.problems.push(Ambiguous);

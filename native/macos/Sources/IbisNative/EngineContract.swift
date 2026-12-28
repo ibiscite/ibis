@@ -3507,6 +3507,7 @@ enum HomeWork: Codable, Hashable, Sendable {
     case openDocument(path: String)
     case checkDocument(path: String)
     case checkDocumentLocal(path: String)
+    case recheckDocument(path: String)
     case compareReply(path: String, reply: String)
     case checkDocumentForShortcut(path: String)
     case exportDocument(destination: String, format: HomeExportFormat, path: String, replace: Bool, style: String?)
@@ -3560,6 +3561,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         case "open-document": self = .openDocument(path: try container.decode(String.self, forKey: .path))
         case "check-document": self = .checkDocument(path: try container.decode(String.self, forKey: .path))
         case "check-document-local": self = .checkDocumentLocal(path: try container.decode(String.self, forKey: .path))
+        case "recheck-document": self = .recheckDocument(path: try container.decode(String.self, forKey: .path))
         case "compare-reply": self = .compareReply(path: try container.decode(String.self, forKey: .path), reply: try container.decode(String.self, forKey: .reply))
         case "check-document-for-shortcut": self = .checkDocumentForShortcut(path: try container.decode(String.self, forKey: .path))
         case "export-document": self = .exportDocument(destination: try container.decode(String.self, forKey: .destination), format: try container.decode(HomeExportFormat.self, forKey: .format), path: try container.decode(String.self, forKey: .path), replace: try container.decode(Bool.self, forKey: .replace), style: try container.decodeIfPresent(String.self, forKey: .style))
@@ -3599,6 +3601,9 @@ enum HomeWork: Codable, Hashable, Sendable {
             try container.encode(path, forKey: .path)
         case let .checkDocumentLocal(path):
             try container.encode("check-document-local", forKey: .action)
+            try container.encode(path, forKey: .path)
+        case let .recheckDocument(path):
+            try container.encode("recheck-document", forKey: .action)
             try container.encode(path, forKey: .path)
         case let .compareReply(path, reply):
             try container.encode("compare-reply", forKey: .action)

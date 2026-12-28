@@ -1591,14 +1591,24 @@ impl Words {
             Case { decided: None }
             | Several {
                 parties: Parties::Cited,
+                decided: None,
                 ..
             } => return None,
-            Case { decided: Some(year) } => (decided(year), None),
+            Case { decided: Some(year) }
+            | Several {
+                parties: Parties::Cited,
+                decided: Some(year),
+                ..
+            } => (decided(year), None),
+            Unclear { name, link, .. } => (
+                self.with("home-check-case-unsure", &[("citation", citation), ("name", name)]),
+                link.clone(),
+            ),
             Another { name, link, .. } => (
                 self.with("home-check-case-another", &[("citation", citation), ("name", name)]),
                 link.clone(),
             ),
-            Several { links, parties } => (
+            Several { links, parties, .. } => (
                 self.with(
                     if *parties == Parties::Unknown {
                         "home-check-case-unclear"

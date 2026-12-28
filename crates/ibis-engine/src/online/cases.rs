@@ -34,23 +34,31 @@ pub(crate) enum Holds {
         link: Option<String>,
         decided: Option<i32>,
     },
+    /// A case whose parties may be the cited ones.
+    Unclear {
+        name: String,
+        link: Option<String>,
+        decided: Option<i32>,
+    },
     /// Several cases begin on that page.
     Several {
         links: Vec<String>,
         parties: Parties,
+        /// The year of the case with the cited parties, when the citation gives another.
+        decided: Option<i32>,
     },
     Nothing,
     /// It didn't answer for this citation.
     Unanswered,
 }
 
-/// Whether one of several cases has the cited parties.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Whether a case has the cited parties, from the least to the most sure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Parties {
-    Cited,
     Others,
-    /// The citation or a case on that page has no name to compare.
+    /// A name is missing, or only a common word, an initial or the start of a word fits.
     Unknown,
+    Cited,
 }
 
 impl Case {
@@ -79,10 +87,7 @@ impl Case {
         };
         match (entry["status"].as_u64(), clusters.as_slice()) {
             (Some(404), []) => Holds::Nothing,
-            (Some(300), _) | (Some(200), [_, _, ..]) => Holds::Several {
-                links: clusters.iter().filter_map(link).take(MAX_LINKS).collect(),
-                parties: self.among(clusters),
-            },
+            (Some(300), _) | (Some(200), [_, _, ..]) => self.among(clusters),
             (Some(200), [cluster]) => self.one(cluster).unwrap_or(Holds::Unanswered),
             _ => Holds::Unanswered,
         }
@@ -90,11 +95,7 @@ impl Case {
 
     fn one(&self, cluster: &Value) -> Option<Holds> {
         let name = cluster["case_name"].as_str().filter(|name| !name.trim().is_empty())?;
-        let decided = cluster["date_filed"]
-            .as_str()?
-            .parse::<jiff::civil::Date>()
-            .ok()?
-            .year();
+        let decided = year(cluster)?;
         cluster["citations"]
             .as_array()?
             .iter()
@@ -102,40 +103,52 @@ impl Case {
                 legal::matches_reporter(Some(&self.citation), &cite["volume"], &cite["reporter"], &cite["page"])
             })
             .then_some(())?;
-        let decided = (self.year.is_some_and(|year| year != i32::from(decided))).then(|| i32::from(decided));
-        Some(if self.names(cluster) != Some(false) {
-            Holds::Case { decided }
-        } else {
-            Holds::Another {
-                name: ibis_core::model::strip_markup(name),
-                link: link(cluster),
-                decided,
-            }
+        let decided = self.other_year(decided);
+        let (name, link) = (ibis_core::model::strip_markup(name), link(cluster));
+        Some(match self.names(cluster) {
+            None | Some(Parties::Cited) => Holds::Case { decided },
+            Some(Parties::Unknown) => Holds::Unclear { name, link, decided },
+            Some(Parties::Others) => Holds::Another { name, link, decided },
         })
     }
 
-    fn among(&self, clusters: &[Value]) -> Parties {
-        let named: Vec<_> = clusters.iter().map(|cluster| self.names(cluster)).collect();
-        if named.contains(&Some(true)) {
-            Parties::Cited
-        } else if named.is_empty() || named.contains(&None) {
-            Parties::Unknown
-        } else {
-            Parties::Others
+    fn other_year(&self, decided: i32) -> Option<i32> {
+        self.year.is_some_and(|year| year != decided).then_some(decided)
+    }
+
+    fn among(&self, clusters: &[Value]) -> Holds {
+        let parties = clusters
+            .iter()
+            .map(|cluster| self.names(cluster).unwrap_or(Parties::Unknown))
+            .max()
+            .unwrap_or(Parties::Unknown);
+        let years: Vec<_> = clusters
+            .iter()
+            .filter(|cluster| self.names(cluster) == Some(Parties::Cited))
+            .map(year)
+            .collect();
+        // Another of them with these parties can be the one from the cited year.
+        let decided = years
+            .iter()
+            .all(|year| year.is_some_and(|year| self.other_year(year).is_some()))
+            .then(|| years.first().copied().flatten())
+            .flatten();
+        Holds::Several {
+            links: clusters.iter().filter_map(link).take(MAX_LINKS).collect(),
+            parties,
+            decided,
         }
     }
 
-    /// Whether the cited name can be the cluster's, or `None` when either has
-    /// no name. Writers shorten parties as they like, so each side needs only
-    /// one telling word in common.
-    fn names(&self, cluster: &Value) -> Option<bool> {
+    /// Whether the cited name can be the cluster's, or `None` when either has no name.
+    fn names(&self, cluster: &Value) -> Option<Parties> {
         let cited = self.name.as_deref().filter(|name| !words(name).is_empty())?;
-        let held: Vec<_> = ["case_name", "case_name_full"]
+        ["case_name", "case_name_full"]
             .into_iter()
             .filter_map(|field| cluster[field].as_str())
             .filter(|name| !words(name).is_empty())
-            .collect();
-        (!held.is_empty()).then(|| held.iter().any(|held| same_parties(cited, held)))
+            .map(|held| same_parties(cited, held))
+            .max()
     }
 }
 
@@ -174,7 +187,12 @@ fn link(cluster: &Value) -> Option<String> {
     ))
 }
 
-fn same_parties(cited: &str, held: &str) -> bool {
+fn year(cluster: &Value) -> Option<i32> {
+    let decided = cluster["date_filed"].as_str()?.parse::<jiff::civil::Date>().ok()?;
+    Some(decided.year().into())
+}
+
+fn same_parties(cited: &str, held: &str) -> Parties {
     let sides = |name: &str| {
         let name = ibis_core::model::strip_markup(name)
             .to_lowercase()
@@ -185,25 +203,54 @@ fn same_parties(cited: &str, held: &str) -> bool {
         name.split(" v. ").map(words).collect::<Vec<_>>()
     };
     let (cited, held) = (sides(cited), sides(held));
-    // "In re Vale" against "Vale v. Northwind" and the like: any party will do.
+    // "In re Vale" against "Vale v. Northwind": a party in common says no more than that.
     if cited.len() != held.len() {
-        return shared(&cited.concat(), &held.concat());
+        return same_party(&cited.concat(), &held.concat()).min(Parties::Unknown);
     }
-    cited.iter().zip(&held).all(|(a, b)| shared(a, b))
+    let all = |held: &mut dyn Iterator<Item = &Vec<String>>| {
+        cited
+            .iter()
+            .zip(held)
+            .map(|(a, b)| same_party(a, b))
+            .min()
+            .unwrap_or(Parties::Unknown)
+    };
+    match all(&mut held.iter()) {
+        // On appeal the parties can change sides.
+        Parties::Others => all(&mut held.iter().rev()).min(Parties::Unknown),
+        same => same,
+    }
 }
 
 /// The words of a party's name, without the ones that join them.
 fn words(side: &str) -> Vec<String> {
-    const JOINING: [&str; 14] = [
-        "of", "the", "and", "in", "re", "ex", "rel", "inc", "co", "corp", "llc", "ltd", "et", "al",
-    ];
+    const JOINING: [&str; 9] = ["of", "the", "and", "in", "re", "ex", "parte", "rel", "et"];
     let words: Vec<_> = normalize(&side.replace(['\'', '’'], ""))
         .split(|c: char| !c.is_alphanumeric())
         .filter(|word| !word.is_empty())
         .flat_map(|word| match word {
             "us" | "usa" => vec!["united", "states"],
+            "assn" => vec!["association"],
+            "auth" => vec!["authority"],
             "bd" => vec!["board"],
+            "commn" => vec!["commission"],
+            "co" => vec!["company"],
+            "corp" => vec!["corporation"],
             "cty" => vec!["county"],
+            "dept" => vec!["department"],
+            "dist" => vec!["district"],
+            "educ" => vec!["education"],
+            "govt" => vec!["government"],
+            "inc" => vec!["incorporated"],
+            "ins" => vec!["insurance"],
+            "intl" => vec!["international"],
+            "ltd" => vec!["limited"],
+            "mfg" => vec!["manufacturing"],
+            "natl" => vec!["national"],
+            "rr" => vec!["railroad"],
+            "ry" => vec!["railway"],
+            "sch" => vec!["school"],
+            "univ" => vec!["university"],
             _ => vec![word],
         })
         .map(str::to_owned)
@@ -216,85 +263,125 @@ fn words(side: &str) -> Vec<String> {
     if telling.is_empty() { words } else { telling }
 }
 
-/// Words that many parties share, so that one alone names none of them.
-fn shared_by_many(word: &str) -> bool {
-    const KINDS: [&str; 42] = [
-        "state",
-        "states",
-        "united",
-        "america",
-        "people",
-        "commonwealth",
-        "city",
-        "county",
-        "town",
-        "township",
-        "village",
-        "borough",
-        "district",
-        "dist",
-        "government",
-        "govt",
-        "department",
-        "dept",
-        "board",
-        "commission",
-        "commn",
-        "comm",
-        "committee",
-        "agency",
-        "bureau",
-        "office",
-        "authority",
-        "auth",
-        "school",
-        "sch",
-        "education",
-        "educ",
-        "university",
-        "univ",
-        "national",
-        "natl",
-        "american",
-        "association",
-        "assn",
-        "company",
-        "bank",
-        "matter",
-    ];
-    KINDS.contains(&word)
-}
+/// A government by itself, as in State v. Vale, is the full name's short form.
+const GOVERNMENTS: [&str; 6] = ["state", "states", "united", "america", "people", "commonwealth"];
 
-/// Whether both can be one party: they share a telling word, or one is only a
-/// kind of party, as State or Board of Education, and the other is of that kind.
-fn shared(a: &[String], b: &[String]) -> bool {
+/// Words that many parties share, so that one alone names none of them.
+const COMMON: &[&str] = &[
+    "agency",
+    "al",
+    "american",
+    "association",
+    "authority",
+    "bank",
+    "board",
+    "borough",
+    "brothers",
+    "bureau",
+    "church",
+    "city",
+    "college",
+    "commission",
+    "commissioner",
+    "committee",
+    "company",
+    "corporation",
+    "county",
+    "department",
+    "director",
+    "district",
+    "education",
+    "enterprises",
+    "estate",
+    "foundation",
+    "fund",
+    "government",
+    "group",
+    "holdings",
+    "hospital",
+    "incorporated",
+    "industries",
+    "insurance",
+    "international",
+    "limited",
+    "litigation",
+    "llc",
+    "llp",
+    "lp",
+    "manufacturing",
+    "matter",
+    "national",
+    "office",
+    "partners",
+    "plc",
+    "products",
+    "railroad",
+    "railway",
+    "school",
+    "secretary",
+    "services",
+    "sheriff",
+    "society",
+    "systems",
+    "town",
+    "township",
+    "trading",
+    "trust",
+    "union",
+    "university",
+    "village",
+    "warden",
+];
+
+/// The same party needs an equal telling word, and no telling word on both
+/// sides that the other lacks. The lists above can't name every common word.
+fn same_party(a: &[String], b: &[String]) -> Parties {
+    let government = |word: &String| GOVERNMENTS.contains(&word.as_str());
+    let initial = |word: &String| word.chars().count() == 1;
     let telling = |words: &[String]| {
         words
             .iter()
-            .filter(|word| !shared_by_many(word))
+            .filter(|word| !government(word) && !initial(word) && !COMMON.contains(&word.as_str()))
             .cloned()
             .collect::<Vec<_>>()
     };
-    let held = |word: &String, by: &[String]| by.iter().any(|other| same_word(word, other));
-    let of_kind = |kind: &[String], by: &[String]| !kind.is_empty() && kind.iter().all(|word| held(word, by));
+    let within = |some: &[String], all: &[String]| some.iter().all(|word| all.contains(word));
+    let fits = |word: &String, by: &[String]| by.iter().any(|other| alike(word, other));
+    if a == b {
+        return Parties::Cited;
+    }
     let (tells_a, tells_b) = (telling(a), telling(b));
-    match (tells_a.is_empty(), tells_b.is_empty()) {
-        (false, false) => tells_a.iter().any(|word| held(word, &tells_b)),
-        (true, false) => of_kind(a, b),
-        (false, true) => of_kind(b, a),
-        (true, true) => of_kind(a, b) || of_kind(b, a),
+    if !tells_a.is_empty() && !tells_b.is_empty() {
+        return if !tells_a.iter().any(|word| fits(word, &tells_b)) {
+            Parties::Others
+        } else if tells_a.iter().any(|word| tells_b.contains(word))
+            && (tells_a.iter().all(|word| fits(word, &tells_b)) || tells_b.iter().all(|word| fits(word, &tells_a)))
+        {
+            Parties::Cited
+        } else {
+            Parties::Unknown
+        };
+    }
+    let names_kind = |short: &[String], long: &[String], tells: &[String]| {
+        within(short, long) && !short.iter().any(initial) && (tells.is_empty() || short.iter().all(government))
+    };
+    if names_kind(a, b, &tells_b) || names_kind(b, a, &tells_a) {
+        Parties::Cited
+    } else if a.iter().chain(b).any(initial) || a.iter().any(|word| b.contains(word)) {
+        Parties::Unknown
+    } else {
+        Parties::Others
     }
 }
 
-/// "Educ" stands for Education and "Natl" for National.
-fn same_word(a: &str, b: &str) -> bool {
+/// Equal, or one can be short for the other: the same first two letters, then
+/// the rest in order.
+fn alike(a: &str, b: &str) -> bool {
     let (short, long) = if a.len() < b.len() { (a, b) } else { (b, a) };
-    a == b || short.chars().count() >= 3 && abbreviates(short, long)
-}
-
-/// Same first two letters, then the rest in order: Educ, Natl, Dept, Commn.
-fn abbreviates(short: &str, long: &str) -> bool {
-    if !short.chars().zip(long.chars()).take(2).all(|(a, b)| a == b) {
+    if a == b {
+        return true;
+    }
+    if short.chars().count() < 3 || !short.chars().zip(long.chars()).take(2).all(|(a, b)| a == b) {
         return false;
     }
     let mut rest = long.chars();
@@ -343,6 +430,10 @@ mod tests {
             ("Vale v. Northwind", "Fen v. Northwind"),
             ("Vale Co. v. Fen", "Eastwind Co. v. Fen"),
             ("In re Vale", "In re Fen"),
+            ("Ex parte Vale", "Ex parte Fen"),
+            ("Northwind Trading LLC v. Vale", "Southwind Trading LLC v. Vale"),
+            ("Northwind Insurance Co. v. Vale", "Southwind Insurance Co. v. Vale"),
+            ("Estate of Vale v. Fen", "Estate of Moss v. Fen"),
             ("State of Northwind v. Vale", "State of Southwind v. Vale"),
             ("United States v. Vale", "State of Northwind v. Vale"),
             ("City of Northwind v. Vale", "City of Southwind v. Vale"),
@@ -352,6 +443,22 @@ mod tests {
             ),
         ] {
             assert!(matches!(asked(cited, held), Holds::Another { .. }), "{cited} / {held}");
+        }
+    }
+
+    #[test]
+    fn a_name_that_only_looks_alike_is_neither_the_same_nor_another() {
+        for (cited, held) in [
+            ("A. B. v. Vale", "A. C. v. Vale"),
+            ("A.B. v. Vale", "AB v. Vale"),
+            ("Fen v. Vale", "Fenton v. Vale"),
+            ("Vale v. Fen", "Fen v. Vale"),
+            ("Bank of Northwind v. Vale", "Bank v. Vale"),
+            // No list knows that lamps are common.
+            ("Northwind Lamp Co. v. Vale", "Southwind Lamp Co. v. Vale"),
+            ("In re Vale", "Vale v. Northwind"),
+        ] {
+            assert!(matches!(asked(cited, held), Holds::Unclear { .. }), "{cited} / {held}");
         }
     }
 
@@ -376,6 +483,33 @@ mod tests {
             Parties::Others
         );
         assert_eq!(asked(None, &["Reed v. Fen", "In re Reed"]), Parties::Unknown);
+    }
+
+    #[test]
+    fn the_case_that_fits_among_several_answers_for_its_year() {
+        let decided = |held: &[(&str, &str)]| {
+            let case = Case {
+                citation: "123 F.3d 456".into(),
+                name: Some("Vale v. Fen".into()),
+                year: Some(1999),
+            };
+            let clusters: Vec<_> = held
+                .iter()
+                .map(|(held, filed)| json!({"id": 7, "case_name": held, "date_filed": filed}))
+                .collect();
+            match case.read(&json!([{"citation": "123 F.3d 456", "status": 300, "clusters": clusters}])) {
+                Holds::Several { decided, .. } => decided,
+                other => panic!("{other:?}"),
+            }
+        };
+        let reed = ("Reed v. Moss", "1999-02-01");
+        assert_eq!(decided(&[reed, ("Vale v. Fen", "1999-05-01")]), None);
+        assert_eq!(decided(&[reed, ("Vale v. Fen", "1987-05-01")]), Some(1987));
+        assert_eq!(
+            decided(&[("Vale v. Fen", "1987-05-01"), ("Vale v. Fen", "1999-05-01")]),
+            None
+        );
+        assert_eq!(decided(&[reed]), None);
     }
 
     #[test]

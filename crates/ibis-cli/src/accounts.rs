@@ -44,8 +44,7 @@ pub(crate) fn run(args: &ArgMatches, input: &mut impl BufRead, terminal: bool) -
             let unreadable = |_| EngineError::new(ErrorCode::BadInput);
             let token = if terminal {
                 // Typed or pasted here, it must not stay on the screen.
-                eprint!("{} ", said("cli-accounts-type"));
-                console::Term::stderr().read_secure_line().map_err(unreadable)?
+                hidden_line(input, &format!("{} ", said("cli-accounts-type")))?
             } else {
                 let mut token = String::new();
                 input.read_line(&mut token).map_err(unreadable)?;
@@ -78,4 +77,68 @@ pub(crate) fn run(args: &ArgMatches, input: &mut impl BufRead, terminal: bool) -
         }
     };
     Ok(crate::success(json!({"account": name}), Some(text)))
+}
+
+/// One line from the terminal, read through the input this run already holds.
+/// Ctrl+C arrives as a byte, so every way out gives the terminal back.
+#[cfg(unix)]
+fn hidden_line(input: &mut impl BufRead, question: &str) -> Result<String, EngineError> {
+    use nix::sys::termios::{LocalFlags, SetArg, SpecialCharacterIndices, Termios, tcgetattr, tcsetattr};
+
+    struct Shown(Termios);
+    impl Drop for Shown {
+        fn drop(&mut self) {
+            let _ = tcsetattr(std::io::stdin(), SetArg::TCSANOW, &self.0);
+            eprintln!();
+        }
+    }
+
+    let unreadable = |_| EngineError::new(ErrorCode::BadInput);
+    let mut hidden = tcgetattr(std::io::stdin()).map_err(unreadable)?;
+    let _shown = Shown(hidden.clone());
+    hidden
+        .local_flags
+        .remove(LocalFlags::ECHO | LocalFlags::ECHONL | LocalFlags::ICANON | LocalFlags::ISIG);
+    hidden.control_chars[SpecialCharacterIndices::VMIN as usize] = 1;
+    hidden.control_chars[SpecialCharacterIndices::VTIME as usize] = 0;
+    tcsetattr(std::io::stdin(), SetArg::TCSANOW, &hidden).map_err(unreadable)?;
+    eprint!("{question}");
+
+    let mut line = Vec::new();
+    loop {
+        let byte = input
+            .fill_buf()
+            .map_err(|_| EngineError::new(ErrorCode::BadInput))?
+            .first()
+            .copied();
+        input.consume(usize::from(byte.is_some()));
+        match byte {
+            None | Some(b'\r' | b'\n' | CTRL_D) => break,
+            Some(CTRL_C) => return Err(ErrorCode::Cancelled.into()),
+            Some(CTRL_U) => line.clear(),
+            Some(BACKSPACE | DELETE) => drop(line.pop()),
+            Some(byte) => line.push(byte),
+        }
+    }
+    String::from_utf8(line).map_err(|_| ErrorCode::BadInput.into())
+}
+
+#[cfg(unix)]
+const CTRL_C: u8 = 0x03;
+#[cfg(unix)]
+const CTRL_D: u8 = 0x04;
+#[cfg(unix)]
+const BACKSPACE: u8 = 0x08;
+#[cfg(unix)]
+const CTRL_U: u8 = 0x15;
+#[cfg(unix)]
+const DELETE: u8 = 0x7f;
+
+/// Windows reads the console's keys, not the input this run holds.
+#[cfg(not(unix))]
+fn hidden_line(_: &mut impl BufRead, question: &str) -> Result<String, EngineError> {
+    eprint!("{question}");
+    console::Term::stderr()
+        .read_secure_line()
+        .map_err(|_| ErrorCode::BadInput.into())
 }

@@ -2376,6 +2376,7 @@ home-check-case-several = Several cases begin at { $citation }, and none has the
 home-check-case-token = Cases weren’t checked. Add your CourtListener token in Settings › { settings-libraries } › { settings-online-services }.
 home-check-case-unclear = Several cases begin at { $citation }, and Ibis can’t tell whether one is the case you cite
 home-check-case-unavailable = Couldn’t check { $citation } with CourtListener
+home-check-case-unsure = CourtListener has { $name } at { $citation }. Ibis can’t tell whether that is the case you cite.
 home-check-case-year = CourtListener says { $citation } was decided in { $year }
 home-check-link-dead = Broken link: { $url }
 home-check-link-unavailable = Couldn’t check this link: { $url }
