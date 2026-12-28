@@ -539,6 +539,7 @@ impl Picker {
             .delivery
             .enabled
             .set(opened.tray_paste.as_ref().is_some_and(|paste| paste.enabled));
+        picker.placement.preference.set(Some(opened.picker_placement));
         picker.apply_picker_preferences(opened.picker_size, opened.search_icon, opened.double_click_sends);
         picker.apply_look(opened.appearance, opened.accent, opened.density, opened.text_size);
         picker.show_item_type.set(opened.show_item_type);

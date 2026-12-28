@@ -1,5 +1,8 @@
 //! Compare opaque window identities. Wayland's RemoteDesktop portal sends
 //! keyboard events to the seat, so a grant alone is insufficient to paste.
+mod line;
+pub(crate) use line::WritingWindow;
+
 use crate::{Compositor, kwin};
 use futures_util::StreamExt;
 use gtk::{gdk, glib, prelude::*};
@@ -491,7 +494,7 @@ fn paste_x11(connection: &RustConnection, target: u32, group: u32) -> Paste {
     run().unwrap_or(Paste::Refused(CopyReason::PasteUnavailable))
 }
 
-async fn watch(current: &RefCell<Option<Target>>, pid: &Cell<Option<u32>>) -> Result<(), Box<dyn std::error::Error>> {
+async fn accessibility_bus() -> Result<Connection, Box<dyn std::error::Error>> {
     let session = Connection::session().await?;
     let address: String = session
         .call_method(
@@ -507,6 +510,26 @@ async fn watch(current: &RefCell<Option<Target>>, pid: &Cell<Option<u32>>) -> Re
     let bus = zbus::connection::Builder::address(address.parse::<Address>()?)?
         .build()
         .await?;
+    Ok(bus)
+}
+
+async fn sender_pid(bus: &Connection, sender: &str) -> Option<u32> {
+    bus.call_method(
+        Some("org.freedesktop.DBus"),
+        "/org/freedesktop/DBus",
+        Some("org.freedesktop.DBus"),
+        "GetConnectionUnixProcessID",
+        &(sender,),
+    )
+    .await
+    .ok()?
+    .body()
+    .deserialize()
+    .ok()
+}
+
+async fn watch(current: &RefCell<Option<Target>>, pid: &Cell<Option<u32>>) -> Result<(), Box<dyn std::error::Error>> {
+    let bus = accessibility_bus().await?;
     let rule = MatchRule::builder()
         .msg_type(Type::Signal)
         .interface("org.a11y.atspi.Event.Window")?
@@ -531,17 +554,7 @@ async fn watch(current: &RefCell<Option<Target>>, pid: &Cell<Option<u32>>) -> Re
             "Activate" => {
                 // The bus knows which process sent the event; a sandboxed
                 // app's proxy names no app.
-                let process = bus
-                    .call_method(
-                        Some("org.freedesktop.DBus"),
-                        "/org/freedesktop/DBus",
-                        Some("org.freedesktop.DBus"),
-                        "GetConnectionUnixProcessID",
-                        &(sender.as_str(),),
-                    )
-                    .await
-                    .ok()
-                    .and_then(|reply| reply.body().deserialize::<u32>().ok());
+                let process = sender_pid(&bus, sender.as_str()).await;
                 current.replace(Some(target));
                 pid.set(process);
             }

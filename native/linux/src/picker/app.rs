@@ -46,6 +46,9 @@ impl PickerApplication {
                 };
                 let picker = &window.picker;
                 if changed.is_active() {
+                    if changed == window.window.upcast_ref::<gtk::Window>() {
+                        picker.placement.activated(&window.window);
+                    }
                     picker.escape_held.set(false);
                     return;
                 }
@@ -1034,7 +1037,12 @@ impl PickerApplication {
                         }
                     }
                 });
-                if may_show_welcome {
+                // A library named at launch skips Welcome. On X11 wait for
+                // its opening preference too, before taking the writer's focus.
+                let place = Compositor::current() == Compositor::X11
+                    && editor.is_none()
+                    && window.picker.delivery.focus.captured();
+                if may_show_welcome || place {
                     let owner = Rc::downgrade(self);
                     let weak_window = Rc::downgrade(&window);
                     let stay_open = app.hold();
@@ -1045,7 +1053,7 @@ impl PickerApplication {
                         if let (Some(owner), Some(window), Some(app)) =
                             (owner.upgrade(), weak_window.upgrade(), app.upgrade())
                         {
-                            if first_run {
+                            if may_show_welcome && first_run {
                                 owner.show_ibis_window(&app, Vec::new(), Some(HomeSection::Library));
                                 window.picker.show_welcome(
                                     &window.window,
