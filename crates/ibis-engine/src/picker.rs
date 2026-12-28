@@ -114,6 +114,7 @@ pub fn open_library(
             .prepare_zotero_reload(reload, Some(libraries.libraries()), profile, cancel)
             .and_then(|prepared| engine.accept_zotero_reload(prepared)),
         LibrarySetting::ZoteroWeb(libraries) => engine.open_zotero_web(Some(libraries.libraries()), reload, cancel),
+        LibrarySetting::SharedBib(bib) => engine.open_shared_bib(bib, reload, cancel),
     }
 }
 
@@ -168,6 +169,7 @@ fn open_result(
                 LibraryKind::ZoteroWeb,
                 None,
             ),
+            LibrarySetting::SharedBib(bib) => (bib.name(), LibraryKind::SharedBib, None),
         };
         let condition = match (source, &error) {
             _ if loading => PickerLibraryCondition::Loading,
@@ -243,6 +245,12 @@ fn open_result(
                         PickerFix::AllowFileAccess,
                     )
                 }
+                // The address is chosen already: fetching it is what is left to do.
+                PickerLibraryCondition::Unreadable if library.kind == LibraryKind::SharedBib => (
+                    PickerProblemKind::LibraryUnreadable,
+                    "picker-native-library-unreadable",
+                    PickerFix::ReloadLibrary,
+                ),
                 PickerLibraryCondition::Unreadable => (
                     PickerProblemKind::LibraryUnreadable,
                     "picker-native-library-unreadable",
@@ -274,6 +282,7 @@ fn open_result(
             LibrarySetting::Bibtex(_) => crate::library::LoadError::File(error),
             LibrarySetting::Zotero(_) => crate::library::LoadError::Zotero(error),
             LibrarySetting::ZoteroWeb(_) => crate::library::LoadError::ZoteroWeb(error),
+            LibrarySetting::SharedBib(_) => crate::library::LoadError::SharedBib(error),
         };
         let reason = crate::catalogue::say(language, load.message_id(), &[]);
         let mut chars = reason.chars();
@@ -943,12 +952,14 @@ fn search_row(
         &hit.matched,
         hit.highlight.as_ref(),
         hit.typo,
-        hit.partial,
+        hit.partial.then_some(hit.clues.as_slice()),
         hidden,
         language,
     );
     row.sentence = hit.said.as_ref().map(|said| sentence(said, language));
-    show_match(&mut row);
+    // Keep the missing search clues visible even in a compact row.
+    let missing = hit.partial && hit.clues.iter().any(|clue| !clue.matched);
+    show_match(&mut row, missing);
     if let LibraryObject::Record(record) = &hit.item.object {
         let retracted = zotero.is_some_and(|zotero| zotero.retracted(&record.id));
         row.flag = flag(status, record, retracted, language).map(|(flag, _)| flag);
@@ -956,13 +967,21 @@ fn search_row(
     Some(row)
 }
 
-fn show_match(row: &mut PickerRow) {
+fn show_match(row: &mut PickerRow, missing: bool) {
     let tail = match &row.sentence {
         Some(sentence) => sentence.place.clone(),
-        None => row.match_reasons.join(" · "),
+        None => row.match_reasons[usize::from(missing)..].join(" · "),
     };
-    if !tail.is_empty() {
+    if missing || !tail.is_empty() {
         row.line_parts.retain(|part| part.priority != 0);
+    }
+    if missing {
+        row.line_parts.push(PickerLinePart {
+            text: row.match_reasons[0].clone(),
+            priority: 3,
+        });
+    }
+    if !tail.is_empty() {
         row.line_parts.push(PickerLinePart {
             text: tail,
             priority: 0,
@@ -1127,7 +1146,7 @@ pub(crate) fn search_display(
             &hit.matched,
             hit.highlight.as_ref(),
             hit.typo,
-            hit.partial,
+            hit.partial.then_some(hit.clues.as_slice()),
             false,
             language,
         ),
@@ -1152,19 +1171,41 @@ fn hidden_author_match(row: &PickerRow, query: &ibis_core::search::query::QueryE
         })
 }
 
+/// The words typed that a closest match has, or those it lacks, as one reason.
+fn clue_reason(clues: &[ibis_core::search::Clue], matched: bool, language: Language) -> Option<String> {
+    use crate::catalogue::say;
+    let words = clues
+        .iter()
+        .filter(|clue| clue.matched == matched)
+        .map(|clue| say(language, "picker-clue", &[("clue", &clue.text)]))
+        .reduce(|before, clue| say(language, "picker-clue-list", &[("before", &before), ("clue", &clue)]))?;
+    let id = if matched {
+        "picker-clues-matched"
+    } else {
+        "picker-clues-missing"
+    };
+    Some(say(language, id, &[("clues", &words)]))
+}
+
+/// `closest` holds the words typed when the record matches only some of them.
 fn match_reasons(
     matched: &[ibis_core::search::MatchField],
     highlight: Option<&ibis_core::search::HighlightPages>,
     typo: bool,
-    partial: bool,
+    closest: Option<&[ibis_core::search::Clue]>,
     hidden_author: bool,
     language: Language,
 ) -> Vec<String> {
     use ibis_core::search::MatchField::*;
 
     let mut reasons = Vec::new();
-    if partial {
-        reasons.push(crate::catalogue::say(language, "picker-closest-match", &[]));
+    if let Some(clues) = closest {
+        if let Some(missing) = clue_reason(clues, false, language) {
+            reasons.push(missing);
+            reasons.extend(clue_reason(clues, true, language));
+        } else {
+            reasons.push(crate::catalogue::say(language, "picker-closest-match", &[]));
+        }
     } else if typo {
         reasons.push(crate::catalogue::say(language, "picker-spelling-match", &[]));
     }
@@ -1288,6 +1329,29 @@ fn pieces(typed: &str) -> Vec<&str> {
     } else {
         // Keep the final space, which ends a tag prefix.
         ibis_core::search::query::split(typed, |ch| ch == ';').collect()
+    }
+}
+
+/// A coverage note can last as long as a scanned page is in the library.
+/// Keep the warning about this particular query in front of it.
+fn search_hint(result: &mut crate::service::SearchResult, language: Language) -> Option<String> {
+    let warning = held_twice(result, language).or_else(|| {
+        let issue = result.ignored.first()?;
+        if result.has_completions
+            && result.ignored.len() == 1
+            && matches!(issue.reason, ibis_core::search::query::QueryIssueKind::MissingValue)
+        {
+            return None;
+        }
+        Some(format!(
+            "{} “{}”",
+            issue.message(),
+            issue.token.chars().take(80).collect::<String>()
+        ))
+    });
+    match (warning, result.hint.take()) {
+        (Some(warning), Some(line)) => Some(format!("{warning} · {line}")),
+        (warning, line) => warning.or(line),
     }
 }
 
@@ -1550,18 +1614,7 @@ pub(crate) fn search(
         if result.hits.is_empty() {
             empty_search = crate::no_matches_unread(&result.unread, language);
         }
-        hint = result
-            .hint
-            .clone()
-            .or_else(|| held_twice(&result, language))
-            .or_else(|| {
-                let issue = result.ignored.first()?;
-                Some(format!(
-                    "{} “{}”",
-                    issue.message(),
-                    issue.token.chars().take(80).collect::<String>()
-                ))
-            });
+        hint = search_hint(&mut result, language);
         // Sorting changes the list order, not the evidence used to decide
         // whether Return can cite a result the person has yet to choose.
         let current = if sort == PickerSort::Relevance || result.list.is_some() {
@@ -1608,12 +1661,17 @@ pub(crate) fn search(
                 .as_ref()
                 .is_none_or(|list| list.alone && result.hits.is_empty())
             && result.hits.iter().all(|hit| hit.partial || hit.typo);
-        if near && result.hits.first().is_none_or(|hit| hit.partial) {
-            let picked = chosen.last().and_then(|typed| typed.picked.as_ref());
+        // A paper with two of the words is likelier meant than one with either alone.
+        let together = near && result.hits.first().is_some_and(near::together);
+        let picked = chosen.last().and_then(|typed| typed.picked.as_ref());
+        if near && !together && result.hits.first().is_none_or(|hit| hit.partial) {
             sample = near::request(&words, &result, picked);
         }
         {
-            let rows = result.hits.iter().filter_map(|hit| draw(&result, hit)).collect();
+            let mut rows: Vec<_> = result.hits.iter().filter_map(|hit| draw(&result, hit)).collect();
+            if together {
+                near::limit(&mut rows, near::ROWS, picked);
+            }
             (
                 vec![PickerSection {
                     word: None,
@@ -1621,7 +1679,7 @@ pub(crate) fn search(
                     heading: false,
                     kind,
                     // A sorted list says how it is sorted, rather than "Best matches".
-                    title: (kind != PickerSectionKind::Pasted && sort != PickerSort::Relevance).then(|| {
+                    title: (kind == PickerSectionKind::Best && sort != PickerSort::Relevance).then(|| {
                         let order = catalogue::say(
                             language,
                             match sort {
@@ -1635,7 +1693,7 @@ pub(crate) fn search(
                     }),
                     rows,
                 }],
-                Some(total),
+                (!together).then_some(total),
                 result.source_health,
             )
         }

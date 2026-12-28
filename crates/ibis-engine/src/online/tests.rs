@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, Weak};
 use ureq::unversioned::transport::{Buffers, ConnectionDetails, Connector, LazyBuffers, NextTimeout, Transport};
 
 mod catalogues;
+mod shared_bib;
 mod web_legal;
 mod wikidata;
 
@@ -189,6 +190,10 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
     }
     if let Some(reply) = wikidata::reply(path, target) {
         send_reply(socket, "200 OK", "", &reply);
+        return request;
+    }
+    if let Some((status, extra, reply)) = shared_bib::reply(path) {
+        send_reply(socket, status, extra, reply);
         return request;
     }
     if let Some((status, extra, reply)) = web_legal::reply(path, target) {

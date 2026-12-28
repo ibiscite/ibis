@@ -714,8 +714,8 @@ pub fn rekey(file: &BibFile<'_>, renames: &[(String, String)]) -> (String, Vec<S
 
 mod merge;
 pub use merge::{
-    Difference, Label, LinkEffect, MergeProblem, Merged, NewReference, RenameReason, Renamed, invalid_day, merge,
-    missing_link,
+    Difference, Label, LinkEffect, MergeProblem, Merged, NewReference, RenameReason, Renamed, file_is_inherited,
+    invalid_day, merge, missing_link,
 };
 
 /// What each entry of a file says of its work, by its lowercase key, with

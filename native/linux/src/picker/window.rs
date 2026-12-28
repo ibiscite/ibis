@@ -608,6 +608,7 @@ impl Picker {
             numbers: RefCell::default(),
             numbering: Cell::default(),
             picker_size: Cell::new(PickerSize::default()),
+            placement: placement::Placement::default(),
             double_click_sends: Cell::new(true),
             new_connection: Cell::new(false),
             presentation: Cell::new(0),
@@ -1456,6 +1457,7 @@ impl Picker {
         // GTK's default size includes the decorations. A different size is a manual resize.
         let size = window.default_size();
         if resize
+            && !self.placement.constrained()
             && !self
                 .rows
                 .borrow()

@@ -412,7 +412,7 @@ impl Online {
                 };
                 let mut row = super::super::row(read?.get(&work.item)?, language, details)?;
                 row.match_reasons = work.work.grants.iter().map(|grant| grant.line(language)).collect();
-                super::super::show_match(&mut row);
+                super::super::show_match(&mut row, false);
                 Some(row)
             })
             .collect();
