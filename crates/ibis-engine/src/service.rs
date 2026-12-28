@@ -444,6 +444,7 @@ pub enum Reply {
     Retractions(crate::online::RetractionResult),
     Links(crate::online::LinkResult),
     Archive(crate::online::ArchiveResult),
+    NewWorks(crate::online::NewWorksResult),
     OpenAccess(crate::online::OpenAccessResult),
     Changes(crate::online::Suggestions),
     Bib(Box<crate::write::bibtools::BibResult>),

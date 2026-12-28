@@ -304,8 +304,7 @@ pub fn change_settings(
             return read_settings(SettingsReadRequest::Read {}, owner, opened);
         }
         SettingsChangeRequest::SetOnlineService { service, on } => {
-            return change(owner, opened, |portable| {
-                let services = portable.edit_online_services();
+            return change_services(owner, opened, |services| {
                 if on {
                     services.insert(service);
                 } else {
@@ -795,10 +794,36 @@ fn change(
     let saved = save(owner, |settings| {
         change(&mut settings.portable);
     })?;
+    changed(&saved, owner, opened)
+}
+
+fn change_services(
+    owner: &Owner,
+    opened: Option<&Opened>,
+    edit: impl FnOnce(&mut std::collections::BTreeSet<OnlineService>),
+) -> Result<SettingsResult, EngineError> {
+    // Validate in the same transaction as the grant, even for a stale Settings page.
+    let (saved, ()) = owner.change(|settings| {
+        let services = settings.portable.edit_online_services();
+        let lab = crate::online::catalogue_search::LAB.configured(&settings.device);
+        // A stale, manually edited grant must not prevent revoking other grants.
+        if lab.is_err() {
+            services.remove(&OnlineService::Lab);
+        }
+        edit(services);
+        if services.contains(&OnlineService::Lab) {
+            lab?;
+        }
+        Ok::<_, EngineError>(())
+    })?;
+    changed(&saved, owner, opened)
+}
+
+fn changed(saved: &Settings, owner: &Owner, opened: Option<&Opened>) -> Result<SettingsResult, EngineError> {
     if !saved.portable.recent_citations() || !saved.portable.learn_search() {
         crate::recents::clear_disabled(owner.path()).map_err(|_| ErrorCode::SourceUnavailable)?;
     }
-    result(&saved, owner.path(), opened)
+    result(saved, owner.path(), opened)
 }
 
 /// How a preference is kept in the saved file.
@@ -1522,10 +1547,35 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
             "editor_endpoint" => SettingsChangeRequest::SetEditorEndpoint { on: boolean()? },
             "unpaywall_email" => SettingsChangeRequest::SetUnpaywallEmail { email: choice()? },
             "backup_folder" => SettingsChangeRequest::SetBackupFolder { folder: choice()? },
+            "lab_catalogue" => {
+                let lab: Option<crate::online::catalogue_search::LabCatalogue> =
+                    serde_json::from_value(value).map_err(|_| ErrorCode::BadInput)?;
+                if let Some(catalogue) = &lab {
+                    catalogue.validate()?;
+                }
+                return change_device(owner, |settings| {
+                    if settings.device.lab_catalogue != lab {
+                        settings.portable.edit_online_services().remove(&OnlineService::Lab);
+                        settings.device.lab_catalogue = lab;
+                    }
+                });
+            }
+            "bnf_endpoint" => {
+                let address = choice()?;
+                if let Some(url) = &address {
+                    crate::online::catalogue_search::validate_endpoint(url, OnlineService::Bnf)?;
+                }
+                return change_device(owner, |settings| {
+                    if settings.device.bnf_endpoint != address {
+                        settings.portable.edit_online_services().remove(&OnlineService::Bnf);
+                        settings.device.bnf_endpoint = address;
+                    }
+                });
+            }
             "online_services" => {
                 let services: std::collections::BTreeSet<OnlineService> =
                     serde_json::from_value(value).map_err(|_| ErrorCode::BadInput)?;
-                return change(owner, None, |portable| *portable.edit_online_services() = services).map(drop);
+                return change_services(owner, None, |selected| *selected = services).map(drop);
             }
             "pinned_styles" => {
                 let pins: Vec<String> = serde_json::from_value(value).map_err(|_| ErrorCode::BadInput)?;
@@ -1663,6 +1713,8 @@ fn structured_key(key: &str) -> bool {
             | "ai_log_queries"
             | "attachment_text"
             | "attachment_text_once"
+            | "lab_catalogue"
+            | "bnf_endpoint"
             | "online_services"
             | "unpaywall_email"
     ) || attachment_key(key).is_some()

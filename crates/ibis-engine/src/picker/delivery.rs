@@ -25,6 +25,8 @@ type Destination<'a> = Option<(&'a AppId, Option<&'a str>)>;
 /// The target and native proofs for this opening. Policy is checked again
 /// under both writer leases before an effect can paste.
 pub(super) struct Context<'a> {
+    /// Plain text approved on the matching picker screen. Never a field or a project entry.
+    pub placeholder: Option<&'a str>,
     pub additions: &'a crate::additions::Additions,
     pub session: Option<&'a str>,
     /// The collected citation, if this delivers one that is kept for a restart.
@@ -60,6 +62,7 @@ static NO_ADDITIONS: std::sync::LazyLock<crate::additions::Additions> =
 impl Default for Context<'_> {
     fn default() -> Self {
         Self {
+            placeholder: None,
             additions: &NO_ADDITIONS,
             session: None,
             draft: None,
@@ -785,10 +788,24 @@ pub(super) fn deliver(
     } else {
         None
     };
-    let checked = engine
-        .citations()
-        .commit(SessionId::PICKER, &request.ticket, &request.content_hash)?;
-    let items = checked.citation().items();
+    let checked = match context.placeholder {
+        Some(_)
+            if context.editor.is_some()
+                || context.corrected.is_some()
+                || context.word_pane
+                || bibliography.is_some() =>
+        {
+            return Err(ErrorCode::BadInput.into());
+        }
+        Some(_) => None,
+        None => Some(
+            engine
+                .citations()
+                .commit(SessionId::PICKER, &request.ticket, &request.content_hash)?,
+        ),
+    };
+    let citation = checked.as_ref().map(|checked| checked.citation());
+    let items = citation.map(|citation| citation.items()).unwrap_or_default();
     settings::with_delivery_settings(settings_path, |saved| {
         if !format_is_current(saved) {
             return Err(SessionError::SnapshotChanged);
@@ -800,10 +817,11 @@ pub(super) fn deliver(
             .project
             .filter(|_| !sidebar)
             .and_then(|name| saved.and_then(|saved| settings::writings::find(saved, name).ok()));
-        if checked.citation().uses_citation_keys()
+        if let Some(citation) = citation
+            && citation.uses_citation_keys()
             && let Some(writing) = writing
             && let Some(known) = context.additions.known(writing)
-            && !checked.citation().project_evidence(&known, |_, _| {}).can_copy()
+            && !citation.project_evidence(&known, |_, _| {}).can_copy()
         {
             // The person may be about to correct the file: look at it again.
             context
@@ -814,11 +832,15 @@ pub(super) fn deliver(
             );
         }
         let _publication = engine.lock_picker_delivery(&items)?;
-        let guard = checked.check(engine)?;
-        let content = bibliography.map_or_else(
-            || guard.content(),
-            |entry| ClipboardContent::new(&entry.content.text, entry.html.as_deref(), entry.rtf.as_deref()),
-        );
+        let guard = checked.as_ref().map(|checked| checked.check(engine)).transpose()?;
+        let content = match (context.placeholder, bibliography, &guard) {
+            (Some(text), _, _) => ClipboardContent::new(text, None, None),
+            (_, Some(entry), _) => {
+                ClipboardContent::new(&entry.content.text, entry.html.as_deref(), entry.rtf.as_deref())
+            }
+            (_, _, Some(guard)) => guard.content(),
+            _ => return Err(SessionError::SnapshotChanged),
+        };
         let enabled = saved.is_some_and(|settings| settings.portable.paste());
         let mut lease = None;
         // Only Writer can recheck the model and saved location. Keep the
@@ -882,7 +904,8 @@ pub(super) fn deliver(
         // Claim before even an engine-side effect (LyX, Writer).
         let word_fields = saved.is_none_or(|settings| settings.portable.word_fields());
         // The button offered the insert, and the add-on can do it without a paste.
-        let inserts = !writer_copy
+        let inserts = citation.is_some()
+            && !writer_copy
             && matches!(
                 request.intent,
                 DeliveryIntent::Return {
@@ -896,9 +919,13 @@ pub(super) fn deliver(
                     inserts_in_writer(app, saved.and_then(|settings| settings.portable.paste))
                 }));
         let action = if inserts { DeliveryAction::Paste } else { plan.action };
-        let route = context.write_plan(action, request.intent, word_fields);
+        let route = if citation.is_some() {
+            context.write_plan(action, request.intent, word_fields)
+        } else {
+            Write::Clipboard
+        };
         let word = (bibliography.is_none() && matches!(route, Write::Word | Write::Pane { fields: true }))
-            .then(|| checked.citation().word_citation())
+            .then(|| citation?.word_citation())
             .flatten();
         // The button promised an editable citation. If a setting changed since, draw it again first.
         // A corrected one goes into its document or nowhere.
@@ -916,8 +943,11 @@ pub(super) fn deliver(
         };
         check_time()?;
         let mut owed = writing
-            .filter(|writing| bibliography.is_none() && crate::additions::Additions::wants(writing, checked.citation()))
-            .map(|writing| context.additions.owe(&request.delivery, writing, checked.citation()))
+            .zip(citation)
+            .filter(|(writing, citation)| {
+                bibliography.is_none() && crate::additions::Additions::wants(writing, citation)
+            })
+            .map(|(writing, citation)| context.additions.owe(&request.delivery, writing, citation))
             .transpose()?;
         if !claims
             .claim(&request.delivery, target, context.session)
@@ -963,7 +993,7 @@ pub(super) fn deliver(
             Write::Lyx(id) => citation_keys(engine, &items)
                 .and_then(|keys| crate::lyx::cite(&keys, id, until, &mut authorize))
                 .map(Ok),
-            Write::Writer => checked.citation().word_citation().and_then(|citation| {
+            Write::Writer => citation?.word_citation().and_then(|citation| {
                 let whole = crate::Deadline::Delivery.duration();
                 let pressed = context.entered.or_else(|| context.until.checked_sub(whole));
                 let corrected = match context.corrected {
@@ -1024,7 +1054,9 @@ pub(super) fn deliver(
             && matches!(context.system, System::Macos | System::Windows)
             && saved.is_some_and(|settings| settings.portable.give_back_clipboard());
         let plain_bibliography = (bibliography.is_some()
-            || checked.citation().request_form() == ibis_core::contract::CitationForm::BibliographyOnly)
+            || citation.is_some_and(|citation| {
+                citation.request_form() == ibis_core::contract::CitationForm::BibliographyOnly
+            }))
             && saved.is_some_and(|saved| {
                 saved.portable.bibliography_format() == ibis_core::contract::settings::BibliographyFormat::PlainText
             });
@@ -1358,6 +1390,49 @@ mod tests {
             policy(System::Linux, Some(&app), true, true, || Ok(None)),
             Err(CopyReason::NoTarget)
         );
+    }
+
+    #[test]
+    fn a_word_placeholder_stays_plain_text_and_a_lost_target_still_forces_copy() {
+        let (dir, engine) = tests::two_books();
+        let settings = dir.path().join("settings.json");
+        std::fs::write(&settings, r#"{"paste":true,"word_fields":true}"#).unwrap();
+        let app = AppId::named("com.microsoft.Word", System::Macos);
+        let mark = "[cite: Rivera, marsh maps, p. 42]";
+        for (id, refusal, action) in [
+            ("a", None, DeliveryAction::Paste),
+            ("b", Some(CopyReason::TargetChanged), DeliveryAction::Copy),
+        ] {
+            let request = PickerDeliverRequest {
+                ticket: "placeholder-1".into(),
+                content_hash: Fingerprint::of_bytes(mark.as_bytes()).as_str().into(),
+                intent: return_to(DeliveryAction::Paste),
+                refusal,
+                delivery: id.repeat(32).try_into().unwrap(),
+            };
+            let context = Context {
+                placeholder: Some(mark),
+                system: app.system,
+                destination: Some((&app, None)),
+                ..Context::default()
+            };
+            let delivered = deliver(
+                &engine,
+                &settings,
+                request,
+                context,
+                |_| true,
+                |grant| {
+                    assert_eq!(grant.plan.action, action);
+                    assert_eq!(grant.text, mark);
+                    assert!(grant.word.is_none() && grant.destination_send.is_none() && !grant.authorize_send);
+                    Ok(DeliveryAck::Written)
+                },
+            )
+            .unwrap();
+            assert!(delivered.items.is_empty());
+            assert_eq!(delivered.ack.unwrap(), DeliveryAck::Written);
+        }
     }
 
     #[test]

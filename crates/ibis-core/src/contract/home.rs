@@ -249,6 +249,11 @@ pub enum HomeWork {
     Offered {
         offer: HomeOffer,
     },
+    /// Carry out the offer of a report's `HomeForm`, with one value for each field.
+    Answered {
+        offer: HomeOffer,
+        values: Vec<RecordValue>,
+    },
     /// Check every DOI and ISBN of the open library, ask ORCID for fuller
     /// names and Unpaywall for free copies, as far as each is switched on.
     CheckLibrary {},
@@ -1116,6 +1121,9 @@ pub struct HomeReport {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tools: Option<Box<HomeDocumentTools>>,
     pub message: String,
+    /// What to fill in before the report's work can start. Draw it below the message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub form: Option<Box<HomeForm>>,
     pub findings: Vec<HomeFinding>,
     pub files: Vec<String>,
     pub saved: Option<String>,
@@ -1138,6 +1146,16 @@ pub struct HomeReport {
     /// The manuscript change this work made, with its undo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub undo: Option<Box<HomeUndo>>,
+}
+
+/// A few fields and the button that sends them as `HomeWork::Answered`. When a
+/// value can't be used, the next report has the form again with its problem.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeForm {
+    pub offer: HomeOffer,
+    pub fields: Vec<RecordField>,
+    pub submit: String,
+    pub help: String,
 }
 
 /// One citation as the document writes it, where it is, and the references
@@ -1296,4 +1314,6 @@ pub enum HomeFindingKind {
     Name,
     FreeCopy,
     Duplicate,
+    /// A newer work that shares references with the document. Nothing is wrong with it.
+    NewWork,
 }

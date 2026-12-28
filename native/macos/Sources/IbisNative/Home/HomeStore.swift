@@ -995,8 +995,8 @@ final class HomeStore: ObservableObject {
                 uploadEnded(report, problem: nil)
             } else {
                 reports[destination] = report
+                if destination == .thisDocument { evidence = nil }
                 if let tools = report.tools {
-                    evidence = nil
                     if case .openDocument = work { remember(URL(fileURLWithPath: tools.path)) }
                     pendingBibliography = (destination, tools.items)
                 }
@@ -1119,6 +1119,7 @@ final class HomeStore: ObservableObject {
     }
 
     private func clearDocumentReport() {
+        evidence = nil
         reports[.thisDocument] = nil
         bibliographies[.thisDocument] = nil
         savedFiles[.thisDocument] = nil

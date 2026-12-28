@@ -10,6 +10,7 @@ mod integrate;
 pub(crate) mod legal;
 pub(crate) mod lookup_input;
 mod medical;
+mod new_works;
 mod place;
 mod providers;
 mod review;
@@ -45,9 +46,13 @@ use http::{Http, location};
 pub use integrate::{AddRequest, AddUndo, Added, AdditionPreview, Destination, UndoRequest, Undone};
 pub(crate) use integrate::{add, undo, zotero_item};
 pub(crate) use legal::identity as legal_identity;
-pub(crate) use lookup_input::{accepts_text, outgoing, say_sent, say_sent_identifier, sent, shows_first};
+#[cfg(test)]
+pub(crate) use lookup_input::sent;
+pub(crate) use lookup_input::{Disclosure, accepts_text, outgoing, say_sent, say_sent_identifier, shows_first};
 pub(crate) use lookup_input::{local_pdf_reference, pdf_draft, pdf_identifier};
 pub(crate) use lookup_wayback::archive;
+pub use new_works::{NewWork, NewWorksRequest, NewWorksResult, SharedReference, baseline};
+pub(crate) use new_works::{asked, document_dois, months_ago, new_works, new_works_label, search as search_new_works};
 pub(crate) use place::may_leave;
 pub(crate) use providers::person;
 pub(crate) use providers::search_works;
@@ -391,26 +396,59 @@ fn answer<T: Serialize>(data: T, text: String, findings: bool) -> Answer<T> {
     .bounded()
 }
 
+/// Direct CLI lookups supply the prefix themselves. The picker also binds
+/// the request to the words and destination on the screen that was pressed.
+pub(crate) fn picker_lookup(
+    engine: &Engine,
+    request: LookupRequest,
+    pressed: Option<&str>,
+    cancel: &Cancellation,
+) -> Answer<LookupResult> {
+    if let Some(query) = lookup_input::requested_search(&request.identifier) {
+        return catalogue_lookup(engine, request, query, Some(pressed.ok_or_else(input)?), cancel);
+    }
+    engine.call::<crate::method::methods::Lookup>(request, cancel)
+}
+
+fn catalogue_lookup(
+    engine: &Engine,
+    request: LookupRequest,
+    query: Result<(catalogue_search::Source, String), EngineError>,
+    pressed: Option<&str>,
+    cancel: &Cancellation,
+) -> Answer<LookupResult> {
+    if engine.for_ai_app || request.related.is_some() || request.pdf.is_some() || request.cff.is_some() {
+        return Err(input());
+    }
+    let (source, words) = query?;
+    let http = engine.online_http(cancel)?;
+    let destination = source.destination(engine)?;
+    http.require(source.service)?;
+    let search = source.search_at(&words, find::OFFERED, destination)?;
+    if pressed.is_some_and(|token| token != lookup_input::catalogue_consent(&search, &words)) {
+        return Err(input());
+    }
+    let bytes = http.search(&search)?;
+    cancel.check()?;
+    let today = jiff::Timestamp::now().strftime("%Y-%m-%d").to_string();
+    let result = search.read(&bytes, &today)?;
+    let language = crate::catalogue::language();
+    let name = format!("settings-online-service-{}", search.service().id());
+    let source = search
+        .configured_label()
+        .unwrap_or_else(|| crate::catalogue::say(language, &name, &[]));
+    let text = crate::catalogue::say(
+        language,
+        "online-catalogue-choices",
+        &[("source", &source), ("works", &offered(&result.choices))],
+    );
+    answer(result, text, false)
+}
+
 pub(crate) fn lookup(engine: &Engine, request: LookupRequest, cancel: &Cancellation) -> Answer<LookupResult> {
     cancel.check()?;
-    if let Some(search) = lookup_input::requested_search(&request.identifier) {
-        if engine.for_ai_app || request.related.is_some() || request.pdf.is_some() || request.cff.is_some() {
-            return Err(input());
-        }
-        let search = search?;
-        let bytes = engine.online_http(cancel)?.search(&search)?;
-        cancel.check()?;
-        let today = jiff::Timestamp::now().strftime("%Y-%m-%d").to_string();
-        let result = search.read(&bytes, &today)?;
-        let language = crate::catalogue::language();
-        let name = format!("settings-online-service-{}", search.service().id());
-        let source = crate::catalogue::say(language, &name, &[]);
-        let text = crate::catalogue::say(
-            language,
-            "online-catalogue-choices",
-            &[("source", &source), ("works", &offered(&result.choices))],
-        );
-        return answer(result, text, false);
+    if let Some(query) = lookup_input::requested_search(&request.identifier) {
+        return catalogue_lookup(engine, request, query, None, cancel);
     }
     let related = request
         .related

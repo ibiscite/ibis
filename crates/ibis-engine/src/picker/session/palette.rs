@@ -24,6 +24,9 @@ impl PickerSession {
         else {
             return Ok(self.state(engine));
         };
+        if matches!(command(action).run, Run::Placeholder) {
+            return self.leave_placeholder(engine, press);
+        }
         if self.palette_open {
             let selected = self.reference_target().map(|row| row.id.clone());
             self.close_palette(engine)?;
@@ -160,6 +163,7 @@ impl PickerSession {
             if self.rows().next().is_none() {
                 actions.extend(action(PickerActionId::AddReference));
             }
+            actions.extend(action(PickerActionId::LeavePlaceholder));
         }
         let mut rows = self.list_commands(&actions, &Links::default(), None);
         if lookup.is_some()
@@ -379,7 +383,7 @@ pub(in crate::picker) fn named<'a>(
             action.enabled
                 && cmd.palette
                 && !about_reference(cmd)
-                && !matches!(action.id, ClearSearch | FocusFooter)
+                && !matches!(action.id, ClearSearch | FocusFooter | LeavePlaceholder)
                 && (chosen
                     || !matches!(cmd.run, Run::Deliver(_)) && !matches!(action.id, CitationDetails | ShareReferences))
         })

@@ -1,0 +1,25 @@
+{
+  "success": true,
+  "result": {
+    "count": 2,
+    "results": [
+      {
+        "id": "invented-tides",
+        "type": "dataset",
+        "title": "Copper tides",
+        "author": "Tide Survey Office",
+        "metadata_created": "2024-02-01T08:30:00",
+        "metadata_modified": "2024-04-04T10:30:00"
+      },
+      {
+        "id": "invented-coves",
+        "type": "dataset",
+        "title": "Coves of Lantern Bay",
+        "author": "Vale Research Group",
+        "organization": {"title": "Lantern Bay Institute"},
+        "metadata_created": "2025-01-07T12:00:00",
+        "extras": [{"key": "issued", "value": "2022-05-16"}]
+      }
+    ]
+  }
+}

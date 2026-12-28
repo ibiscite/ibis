@@ -731,7 +731,7 @@ public sealed partial class IbisWindow : Window
         if (job.Result is null)
             ShowProblem(job.Status);
         // The new report takes the place of the one its action came from.
-        if (work is HomeWorkOffered && job.Result is HomeResultReport) ClearFindings();
+        if (work is (HomeWorkOffered or HomeWorkAnswered) && job.Result is HomeResultReport) ClearFindings();
         if (job.Result is HomeResultReport { Report.Tools: { } checkedTools })
         {
             tools = checkedTools;
@@ -777,6 +777,7 @@ public sealed partial class IbisWindow : Window
         ReportNote.Visibility = report.Note is null ? Visibility.Collapsed : Visibility.Visible;
         ShowEvidence(report, null);
         Citations.Children.Clear();
+        if (report.Form is { } form) DrawForm(form);
         foreach (var action in report.Actions ?? [])
         {
             var button = new Button { Content = action.Label };

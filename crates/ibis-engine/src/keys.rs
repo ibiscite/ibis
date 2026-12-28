@@ -586,7 +586,7 @@ mod tests {
             }
             assert_eq!(
                 crate::test_support::engine_runs(id),
-                row.intent(None, None).is_some() || matches!(row.run, Run::Item(_))
+                row.intent(None, None).is_some() || matches!(row.run, Run::Item(_) | Run::Placeholder)
             );
             if matches!(row.run, Run::Item(_)) {
                 assert!(row.target == Subject::Reference);
