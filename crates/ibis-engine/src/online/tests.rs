@@ -3440,7 +3440,7 @@ fn upload_reviews_bind_text_and_attachments_to_one_native_account_and_never_retr
 #[test]
 fn citing_everything_sends_only_the_documents_own_bibliography() {
     let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
+    let folder = crate::test_support::scratch().unwrap();
     let engine = server.engine(folder.path(), true);
     let open = |name: &str, key: &str| {
         let path = folder.path().join(name);
