@@ -1102,25 +1102,33 @@ export function mountPane(page, office, word, host, platform) {
   // Return as in the desktop pickers: the engine checks the citation and
   // grants it as Word's citation fields hold it, the pane writes it, then
   // says the write ended. Text before it, such as a quotation, goes in first.
-  // From a passage, the clicked paper is its own, so nothing goes in without it.
-  async function insertCitation(before, clicked = null, passage = false) {
-    if (chosenDetails()) {
-      // Return ahead of the answer: the rows come up to choose from, as for any guess nobody saw.
-      if (!clicked && !library.seen()) return void await library.settle();
-      if (!await addHighlighted(clicked)) {
-        if (passage) throw new Error(words.passageMoved);
-        return;
+  // A passage brings its paper and page, and nothing goes in without that very paper: another
+  // work can take its key at any time. The page is never put in the options, and leaves the
+  // citation when Ibis grants none, so the next paper can't get it.
+  async function insertCitation(before, clicked = null, passage = null) {
+    const chosen = chosenDetails();
+    const details = passage?.locator ? { ...chosen, locator: passage.locator } : chosen;
+    // Return ahead of the answer: the rows come up to choose from, as for any guess nobody saw.
+    if (details && !clicked && !library.seen()) return void await library.settle();
+    let staged = false;
+    let state;
+    try {
+      staged = Boolean(details && await stageReference(library, details, clearDetails, clicked, words.alreadyAdded));
+      if (!details || staged) {
+        const shown = library.state()?.revision;
+        // A clicked row with details is in the citation now.
+        const row = staged ? null : clicked;
+        state = await library.act({ intent: "enter", seen: row ?? library.seen(), shown, clicked: row, page: null, run_action: false });
       }
-      // The clicked row is in the citation now, with its details.
-      clicked = null;
-    }
-    const shown = library.state()?.revision;
-    const seen = clicked ?? library.seen();
-    const state = await library.act({ intent: "enter", seen, shown, clicked, page: null, run_action: false });
-    if (!state.deliver || !state.screen.preview) {
-      if (passage) throw new Error(words.passageMoved);
+      const granted = state?.deliver && state.screen.preview;
+      if (passage && !(granted && state.citation.some(({ row }) => sameItem(row.id, clicked) && row.cite === passage.cite))) {
+        throw new Error(words.passageMoved);
+      }
       // A guess the person has not seen stays up to choose from.
-      return;
+      if (!granted) return;
+    } catch (error) {
+      if (passage && staged) await library.act({ intent: "remove", item: clicked, occurrence: null }).catch(() => {});
+      throw error;
     }
     const { preview, delivery_plan: plan } = state.screen;
     let result;
@@ -1165,7 +1173,7 @@ export function mountPane(page, office, word, host, platform) {
   function offerPdf(row) {
     clearTimeout(pdfCheck);
     // The passages belong to one paper, so they close when the search moves to another.
-    if (!sameItem(pdf?.item, row?.id)) {
+    if (!sameItem(pdf?.item, row?.id) || pdf.cite !== row.cite) {
       pdf = null;
       pdfPanel.hidden = true;
     }
@@ -1176,7 +1184,7 @@ export function mountPane(page, office, word, host, platform) {
         const { attachments } = await rpc("attachments", { item: { by: "id", value: row.id } });
         const found = attachments.find((file) => file.media_type === "application/pdf" && file.text === "available");
         if (found && sameItem(library.state()?.highlight, row.id)) {
-          pdf = { item: row.id, title: row.title, attachment: found.id };
+          pdf = { item: row.id, cite: row.cite, title: row.title, attachment: found.id };
           findPdf.hidden = false;
         }
       } catch {
@@ -1218,7 +1226,7 @@ export function mountPane(page, office, word, host, platform) {
     return found.endsWith("…") ? `${found.slice(0, found.lastIndexOf(" ", found.length - 2)).trim()}…` : found;
   }
   function passageRow({ text, quote, cite_page: printed, pdf_page: physical }) {
-    const { item, attachment } = pdf;
+    const { item, cite: work, attachment } = pdf;
     const row = element("li", "passage");
     row.append(element("span", "row-meta", printed ? words.printedPage(printed) : words.pdfPage(physical)));
     // The sentence that holds the words, with them marked; the whole passage on hover.
@@ -1242,9 +1250,9 @@ export function mountPane(page, office, word, host, platform) {
       const { highlight } = await library.act({ intent: "highlight", item });
       if (!sameItem(highlight, item)) throw new Error(words.passageMoved);
       // Only a printed page is cited. Without one, a page the person typed stands.
-      if (found.cite_page) citeLocator.set({ term: "page", value: found.cite_page });
+      const locator = found.cite_page ? { term: "page", value: found.cite_page } : null;
       pdfPanel.hidden = true;
-      await insertCitation(quoting ? `“${shown.startsWith("…") ? "…" : ""}${found.quote}${shown.endsWith("…") ? "…" : ""}”` : null, item, true);
+      await insertCitation(quoting ? `“${shown.startsWith("…") ? "…" : ""}${found.quote}${shown.endsWith("…") ? "…" : ""}”` : null, item, { cite: work, locator });
       if (found.notice) tell(found.notice, "warning");
     });
     // The whole page as text, to read around the words without opening the PDF.

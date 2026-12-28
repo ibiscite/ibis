@@ -2,15 +2,13 @@
 
 use super::super::project::LINKS;
 use super::super::resolve::Resolver;
-use super::super::{Budget, edit::EditProblem};
+use super::super::{Budget, edit::EditProblem, lexer::RawEntry};
 use super::merge::{Definition, Parsed, parse};
 use super::{BibFile, Part, order_with_parents, parents, split_blocks};
 use std::collections::{BTreeSet, HashMap};
 
 /// How often `@string` blocks may be written again before the file counts as damaged.
 const MAX_AGAIN: usize = 100_000;
-/// How deep abbreviations may stand in one another, as the reader allows.
-const MAX_DEPTH: usize = 64;
 
 /// The `@string` definitions of a file, and the one each name has where the new
 /// file ends so far.
@@ -39,34 +37,62 @@ impl<'f> Strings<'f> {
         }
     }
 
-    /// Write again what `name` meant after the first `epoch` definitions, unless it
-    /// means that now. A name defined only later takes that one meaning.
-    fn restore(&mut self, name: &str, epoch: usize, depth: usize, out: &mut Vec<&'f str>) -> Option<()> {
-        let Some(ids) = self.versions.get(name) else {
-            return Some(());
-        };
-        let Some(&id) = ids[..ids.partition_point(|&id| id < epoch)].last() else {
-            return Some(());
-        };
-        let definition = &self.definitions[id];
-        if self.now.get(name) == Some(&id) {
+    /// The definition `name` had after the first `epoch` ones.
+    fn meant(&self, name: &str, epoch: usize) -> Option<usize> {
+        let ids = self.versions.get(name)?;
+        ids[..ids.partition_point(|&id| id < epoch)].last().copied()
+    }
+
+    /// Give `names` the meanings they had after the first `epoch` definitions. Unless
+    /// they all have them now, every definition they rest on is written again in the
+    /// order of the file, so putting one right never undoes another.
+    fn restore(&mut self, names: &[&str], epoch: usize, out: &mut Vec<&'f str>) -> Option<()> {
+        let mut waiting: Vec<_> = names.iter().filter_map(|name| self.meant(name, epoch)).collect();
+        if waiting
+            .iter()
+            .all(|&id| self.now.get(self.definitions[id].name.as_str()) == Some(&id))
+        {
             return Some(());
         }
-        self.left = self.left.checked_sub(1)?;
-        for used in &definition.uses {
-            self.restore(used, id, depth.checked_sub(1)?, out)?;
+        let mut needed = BTreeSet::new();
+        while let Some(id) = waiting.pop() {
+            if needed.insert(id) {
+                self.left = self.left.checked_sub(1)?;
+                waiting.extend(self.definitions[id].uses.iter().filter_map(|used| self.meant(used, id)));
+            }
         }
-        out.push(definition.text);
-        self.now.insert(&definition.name, id);
+        for id in needed {
+            out.push(self.definitions[id].text);
+            self.now.insert(&self.definitions[id].name, id);
+        }
         Some(())
     }
+}
+
+/// How the reader understands these entries: each with everything it inherits and every
+/// name spelled out, then the keys it names.
+fn understood(
+    resolver: &Resolver<'_, '_>,
+    entries: &[RawEntry<'_>],
+    order: impl Iterator<Item = usize>,
+) -> Vec<(String, Vec<String>)> {
+    order
+        .map(|index| {
+            let named = resolver.linked(index, &LINKS).into_iter();
+            (
+                resolver.resolve(index).source,
+                named.map(|at| entries[at].key.clone()).collect(),
+            )
+        })
+        .collect()
 }
 
 /// A file of only the entries `keys` names, with the `@string` and
 /// `@preamble` blocks they may use and the entries they name themselves, sorted
 /// by key so the same keys always give the same bytes. Where one `@string` name
-/// has several meanings, the entry's own is written again before it. Returns the
-/// text and the keys that no entry has, or that fit two.
+/// has several meanings, the entry's own is written again before it. The result is read
+/// again, and refused where the reader would understand any entry differently. Returns
+/// the text and the keys that no entry has, or that fit two.
 pub fn extract(file: &BibFile<'_>, keys: &[String]) -> Result<(String, Vec<String>), EditProblem> {
     let Parsed {
         entries: raw,
@@ -107,22 +133,34 @@ pub fn extract(file: &BibFile<'_>, keys: &[String]) -> Result<(String, Vec<Strin
         .map(|block| block.text)
         .collect();
     let mut strings = Strings::new(&definitions);
-    for index in order_with_parents(&parents, chosen.iter().map(|&index| (index, &entries[index]))) {
-        for name in raw[index]
+    let order = order_with_parents(&parents, chosen.iter().map(|&index| (index, &entries[index])));
+    for &index in &order {
+        let names: Vec<_> = raw[index]
             .fields
             .iter()
             .flat_map(|field| &field.parts)
             .filter_map(Part::name)
-        {
-            strings
-                .restore(name, raw[index].macro_epoch, MAX_DEPTH, &mut blocks)
-                .ok_or(EditProblem::Damaged)?;
-        }
+            .collect();
+        strings
+            .restore(&names, raw[index].macro_epoch, &mut blocks)
+            .ok_or(EditProblem::Damaged)?;
         blocks.push(entries[index].text());
     }
     let mut text = blocks.join("\n\n");
     if !text.is_empty() {
         text.push('\n');
+    }
+    let before = understood(&resolver, &raw, order.iter().copied());
+    let Parsed {
+        entries: again, macros, ..
+    } = parse(&text).map_err(|_| EditProblem::Damaged)?;
+    let limit = Budget::for_input(text.len());
+    let after = understood(&Resolver::new(macros, &again, &limit), &again, 0..again.len());
+    if budget.exhausted() || limit.exhausted() {
+        return Err(EditProblem::Damaged);
+    }
+    if before != after {
+        return Err(EditProblem::Altered);
     }
     Ok((text, missing))
 }
