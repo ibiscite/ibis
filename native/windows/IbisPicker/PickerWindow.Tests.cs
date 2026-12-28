@@ -401,6 +401,14 @@ public sealed partial class PickerWindow
         var about = (TextBlock)row.FindName("RowAbout");
         var source = new PickerRow(1, ["Ada Vale"], ["Ada Vale"], "", "", new("lamp", "papers"),
             PickerRowKind.Book, "Book", [], [], new string('T', 140), About: "A summary");
+        var opened = new PickerEditTarget(Index: 1, Item: source.Id, Revision: 3, Occurrence: 8);
+        var moved = new PickerEntry(Added: true, Details: new(), Row: source, LocatorKind: default,
+            EditTarget: opened with { Revision = 4, Index = 0 });
+        var other = moved with { EditTarget = moved.EditTarget with { Index = 1, Occurrence = 7 } };
+        if (CurrentCitationEntry([moved, other], opened)?.EditTarget != moved.EditTarget ||
+            CurrentCitationEntry([other], opened) is not null)
+            throw new InvalidOperationException("Late results must keep the draft on the same occurrence.");
+
         var match = new PickerSentence("In the PDF", [new(false, new string('x', 120)), new(true, "lantern")]);
         var hit = new PickerResult(source with { Sentence = match });
         ShowDensity(paper, hit);

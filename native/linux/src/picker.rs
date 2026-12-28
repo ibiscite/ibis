@@ -865,27 +865,128 @@ mod tests {
         .unwrap()
     }
 
-    #[test]
-    fn details_follow_a_repeated_occurrence_through_reorder_and_removal() {
-        let entry = |id| PickerEntry {
+    fn citation_entry(id: u64, index: usize, revision: u64) -> PickerEntry {
+        PickerEntry {
             row: invented_row("2024"),
             details: Default::default(),
             added: true,
             edit_target: PickerEditTarget {
                 item: invented_row("2024").id,
-                index: 0,
-                revision: 1,
+                index,
+                revision,
                 occurrence: Some(id),
             },
             note: None,
             locator_kind: ibis_core::contract::LocatorTerm::Page,
-        };
-        let before = [entry(7), entry(9), entry(12)];
-        let after = [entry(9), entry(7), entry(12)];
+        }
+    }
+
+    #[test]
+    fn details_follow_a_repeated_occurrence_through_reorder_and_removal() {
+        let before = [
+            citation_entry(7, 0, 1),
+            citation_entry(9, 1, 1),
+            citation_entry(12, 2, 1),
+        ];
+        let after = [
+            citation_entry(9, 0, 2),
+            citation_entry(7, 1, 2),
+            citation_entry(12, 2, 2),
+        ];
+        let opened = &before[1].edit_target;
+        assert_eq!(
+            citation::current_occurrence(&after, opened).as_ref(),
+            Some(&after[0].edit_target)
+        );
+        assert!(citation::current_occurrence(&after[1..], opened).is_none());
         assert_eq!(restored_selection(&before, &after, 1), 0);
         assert_eq!(restored_selection(&before, &after, 0), 1);
         assert_eq!(restored_selection(&after, &after[1..], 0), 0);
         assert_eq!(restored_selection(&after, &after[..2], 2), 1);
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn late_results_leave_focus_in_the_draft_and_return_sends_the_current_occurrence() {
+        adw::init().unwrap();
+        let app = adw::Application::builder()
+            .application_id("org.ibiscite.Test.CitationDraft")
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(gio::Cancellable::NONE).unwrap();
+        let PickerWindow { window, picker } = Picker::new_window(&app, None);
+        picker.locators.replace(vec![PickerLocator {
+            term: ibis_core::contract::LocatorTerm::Page,
+            name: "Page".into(),
+            short_name: "p.".into(),
+        }]);
+        picker.details_button.set_visible(true);
+        window.present();
+        let opened = citation_entry(9, 1, 1);
+        picker.update_citation(vec![citation_entry(7, 0, 1), opened.clone()]);
+        picker.show_references(1);
+        let until = Instant::now() + Duration::from_secs(2);
+        while picker.details_header.width() == 0 && Instant::now() < until {
+            glib::MainContext::default().iteration(false);
+        }
+        picker.open_editor(&opened.edit_target, true, None);
+        let page = picker.field().unwrap();
+        page.set_text("73");
+        let moved = citation_entry(9, 0, 2);
+        picker.update_citation(vec![moved.clone(), citation_entry(7, 1, 2)]);
+        assert_eq!(picker.field().as_ref(), Some(&page));
+        assert_eq!(picker.details_selection.get(), 0);
+        let row = page.ancestor(adw::EntryRow::static_type()).unwrap();
+        row.emit_by_name::<()>("entry-activated", &[]);
+        let pending = picker.pending.borrow();
+        assert!(matches!(
+            pending.back(),
+            Some(Input::Press(_, PickerIntent::Enter { .. }))
+        ));
+        assert!(matches!(pending.iter().rev().nth(1),
+            Some(Input::Edit(PickerIntent::Details { target, details, .. }))
+            if target == &moved.edit_target && details.locator.as_ref().unwrap().value == "73"));
+        drop(pending);
+        window.destroy();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn popover_rejects_held_return_and_opens_the_staged_paper() {
+        use gdk::ModifierType as Mod;
+        adw::init().unwrap();
+        let app = adw::Application::builder()
+            .application_id("org.ibiscite.Test.CitationKeys")
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(gio::Cancellable::NONE).unwrap();
+        let PickerWindow { window, picker } = Picker::new_window(&app, None);
+        let item = invented_row("2024").id;
+        picker.action_keys.replace(vec![
+            (
+                PickerActionId::OpenReference,
+                vec![Binding::parse("Control+Return").unwrap()],
+            ),
+            (PickerActionId::Page, vec![Binding::parse("Alt+Return").unwrap()]),
+        ]);
+        picker.add_key.replace(Binding::parse("Shift+Return"));
+        let press = |modifiers| {
+            picker.citation_popover_key(gdk::Key::Return, 36, modifiers, &item, || {
+                panic!("A held key applied the draft")
+            })
+        };
+        picker.pending.borrow_mut().clear();
+        assert_eq!(press(Mod::empty()), glib::Propagation::Proceed);
+        for modifiers in [Mod::empty(), Mod::ALT_MASK, Mod::SHIFT_MASK] {
+            assert_eq!(press(modifiers), glib::Propagation::Stop);
+        }
+        picker.held_key.set(None);
+        assert_eq!(press(Mod::CONTROL_MASK), glib::Propagation::Stop);
+        assert!(matches!(picker.pending.borrow().back(),
+            Some(Input::Edit(PickerIntent::OpenReference { item: Some(id) })) if id == &item));
+        assert_eq!(press(Mod::CONTROL_MASK), glib::Propagation::Stop);
+        assert_eq!(picker.pending.borrow().len(), 1);
+        window.destroy();
     }
 
     #[gtk::test]

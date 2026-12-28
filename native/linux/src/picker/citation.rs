@@ -15,6 +15,15 @@ fn follow_focus(list: &gtk::ListBox) {
     }
 }
 
+pub(super) fn current_occurrence(entries: &[PickerEntry], opened: &PickerEditTarget) -> Option<PickerEditTarget> {
+    let occurrence = opened.occurrence?;
+    entries
+        .iter()
+        .map(|row| &row.edit_target)
+        .find(|target| target.item == opened.item && target.occurrence == Some(occurrence))
+        .cloned()
+}
+
 impl Picker {
     pub(super) fn citation_clicked(self: &Rc<Self>) {
         // The shelf is a disclosure: a second click folds the references away again.
@@ -29,6 +38,20 @@ impl Picker {
             }),
             Some(PickerShelf::References {}) => self.show_references(0),
             None => {}
+        }
+    }
+
+    pub(super) fn update_citation(self: &Rc<Self>, entries: Vec<PickerEntry>) {
+        let previous = self.entries.replace(entries);
+        if self.references_shown.get() && previous != *self.entries.borrow() {
+            let index = restored_selection(&previous, &self.entries.borrow(), self.details_selection.get());
+            // A late search reply refreshes the targets, but rebuilding the list would take
+            // focus from the field. Rebuild with the new targets when the popover closes.
+            if self.details_popover.borrow().is_some() {
+                self.details_selection.set(index);
+            } else {
+                self.show_references(index);
+            }
         }
     }
 
@@ -92,11 +115,11 @@ impl Picker {
     }
 
     pub(super) fn close_details(&self) -> bool {
+        self.references_shown.set(false);
         let dismissed = self.dismiss_citation_popover();
         let Some(child) = self.details_open.take() else {
             return dismissed;
         };
-        self.references_shown.set(false);
         self.details_item.take();
         self.update_footer();
         self.details_page.remove(&child);
@@ -171,16 +194,31 @@ impl Picker {
             .collect();
         // Only an explicit acceptance sends the popover's draft. GTK dismisses it on Escape.
         let draft = Rc::new(RefCell::new(None));
+        let opened = target.clone();
         let apply = glib::clone!(
             #[weak(rename_to = picker)]
             self,
             #[strong]
             draft,
+            #[upgrade_or]
+            false,
             move || {
                 picker.close_details();
-                if let Some(intent) = draft.take() {
-                    picker.enqueue(Input::Edit(intent));
+                if !in_context {
+                    return true;
                 }
+                // Late results can change both the revision and index before the first edit.
+                let Some(target) = current_occurrence(&picker.entries.borrow(), &opened) else {
+                    return false;
+                };
+                if let Some(details) = draft.take() {
+                    picker.enqueue(Input::Edit(PickerIntent::Details {
+                        target,
+                        details,
+                        keep_search: None,
+                    }));
+                }
+                true
             }
         );
         let (editor, locator) = details::editor(
@@ -188,16 +226,21 @@ impl Picker {
             &self.locators.borrow(),
             &choices,
             &self.details_tab_order.borrow(),
-            apply.clone(),
+            glib::clone!(
+                #[strong]
+                apply,
+                move || {
+                    apply();
+                }
+            ),
             glib::clone!(
                 #[weak(rename_to = picker)]
                 self,
-                move |intent| {
-                    if in_context {
-                        draft.replace(Some(intent));
-                    } else {
-                        picker.enqueue(Input::Edit(intent));
+                move |intent| match intent {
+                    PickerIntent::Details { details, .. } if in_context => {
+                        draft.replace(Some(details));
                     }
+                    intent => picker.enqueue(Input::Edit(intent)),
                 }
             ),
             glib::clone!(
@@ -206,10 +249,9 @@ impl Picker {
                 #[strong]
                 apply,
                 move || {
-                    if in_context {
-                        apply();
+                    if !in_context || apply() {
+                        picker.submit(None, DeliveryVariant::Primary);
                     }
-                    picker.submit(None, DeliveryVariant::Primary);
                 }
             ),
         );
@@ -226,8 +268,9 @@ impl Picker {
                     #[strong]
                     apply,
                     move |_| {
-                        apply();
-                        picker.enqueue(Input::Edit(PickerIntent::Repeat { occurrence }));
+                        if apply() {
+                            picker.enqueue(Input::Edit(PickerIntent::Repeat { occurrence }));
+                        }
                     }
                 ));
                 actions.append(&repeat);
@@ -258,7 +301,12 @@ impl Picker {
         locator.set_position(-1);
     }
 
-    fn show_citation_popover(self: &Rc<Self>, editor: &gtk::Box, item: &ItemRef, apply: impl Fn() + Clone + 'static) {
+    fn show_citation_popover(
+        self: &Rc<Self>,
+        editor: &gtk::Box,
+        item: &ItemRef,
+        apply: impl Fn() -> bool + Clone + 'static,
+    ) {
         self.dismiss_citation_popover();
         let actions = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
         actions.set_halign(gtk::Align::End);
@@ -300,7 +348,9 @@ impl Picker {
         done.connect_clicked(glib::clone!(
             #[strong]
             apply,
-            move |_| apply()
+            move |_| {
+                apply();
+            }
         ));
         let item = item.clone();
         let keys = gtk::EventControllerKey::new();
@@ -310,23 +360,15 @@ impl Picker {
             self,
             #[upgrade_or]
             glib::Propagation::Proceed,
-            move |_, key, code, modifiers| {
-                let key = keys::latin(key, code, modifiers);
-                let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
-                let page = picker
-                    .action_keys
-                    .borrow()
-                    .iter()
-                    .any(|(id, binding)| *id == PickerActionId::Page && keys::matches(binding, key, modifiers));
-                let add = picker.adds(key, modifiers);
-                if !page && !add {
-                    return glib::Propagation::Proceed;
+            move |_, key, code, modifiers| picker.citation_popover_key(key, code, modifiers, &item, &apply)
+        ));
+        keys.connect_key_released(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            move |_, _, code, _| {
+                if picker.held_key.get() == Some(code) {
+                    picker.held_key.set(None);
                 }
-                apply();
-                if add {
-                    picker.add_from(Some(item.clone()));
-                }
-                glib::Propagation::Stop
             }
         ));
         popover.add_controller(keys);
@@ -342,8 +384,8 @@ impl Picker {
                 picker
                     .details_button
                     .update_state(&[gtk::accessible::State::Expanded(Some(picker.references_shown.get()))]);
-                if let Some(row) = row.as_ref().filter(|row| row.is_mapped()) {
-                    row.grab_focus();
+                if picker.references_shown.get() {
+                    picker.show_references(picker.details_selection.get());
                 } else if !picker.closed.get() && picker.search.is_mapped() {
                     picker.search.grab_focus_without_selecting();
                 }
