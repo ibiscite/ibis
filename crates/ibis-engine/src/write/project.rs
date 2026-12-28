@@ -177,7 +177,7 @@ pub(crate) fn append(
     cancel: &Cancellation,
 ) -> Result<Option<Appended>, WriteError> {
     let Fresh { target, read, text } = file;
-    let _lock = store.lock()?;
+    let store = store.lock()?;
     let file = BibFile::read(text).map_err(bib::problem)?;
     if !read.current_complete() {
         return Err(WriteProblem::Damaged.into());
@@ -210,7 +210,7 @@ pub(crate) fn append(
     }
     let after = file.append(&entries.join("\n\n"));
     let check = || stands().then_some(()).ok_or_else(|| WriteProblem::Cancelled.into());
-    let undo = bib::append_while(store, target, text, &after, &keys, check, cancel)?;
+    let undo = bib::replace_while(&store, target, text, &after, check, cancel)?;
     Ok(Some(Appended { keys, undo }))
 }
 

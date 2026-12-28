@@ -195,7 +195,7 @@ impl crate::Engine {
         let pdf = std::fs::canonicalize(pdf).ok().filter(|pdf| is_pdf && pdf.is_file());
         let pdf = pdf.ok_or(WriteProblem::Unreadable)?;
         let store = super::Proposals::beside(settings);
-        let _lock = store.lock()?;
+        let store = store.lock()?;
         let before = super::bib::read(&file.path)?;
         let bibliography = BibFile::read(&before).map_err(super::bib::problem)?;
         let current = super::bib::sound(&file, &before)?;
@@ -573,7 +573,7 @@ mod tests {
         let restart = || store.interrupted(Language::English);
         let after = "@book{a,file={reef.pdf}}\n@book{b,file={bay.pdf}}\n";
         let begin = || {
-            let _lock = store.lock().unwrap();
+            let store = store.lock().unwrap();
             let pdfs = ["reef.pdf", "bay.pdf"].map(|name| (name.into(), named_bytes(Sha256::digest(name)), None));
             let target = crate::write::bib::target(crate::chosen::Chosen::saved(&bib)).unwrap();
             let plan = Plan {

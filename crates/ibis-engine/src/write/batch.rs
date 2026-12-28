@@ -144,12 +144,11 @@ impl Engine {
         }
         let after = pdfs.attached(after)?;
         let plan = change::Plan {
-            keys: keys.clone(),
             ..pdfs.plan(file, &before, &after)?
         };
-        let lock = store.lock()?;
+        let store = store.lock()?;
         let token = change::write(&store, plan, |_| Ok(()), || Ok(()), cancel)?;
-        drop(lock);
+        drop(store);
         let _ = self.reload_libraries(Some(&file.library), &Cancellation::default());
         let items = self
             .snapshot()
@@ -291,7 +290,7 @@ impl Engine {
         let mut why = None;
         for id in ids.into_iter().rev() {
             let gone = cancelled(cancel).map_err(WriteError::from).and_then(|()| {
-                let _lock = store.lock()?;
+                let store = store.lock()?;
                 self.take_out(settings, &store, &id, cancel)
             });
             if let Err(error) = gone {

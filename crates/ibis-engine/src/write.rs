@@ -33,6 +33,7 @@ pub use ibis_core::contract::write::{
 pub(crate) use key::KeyStyle;
 pub use key::citation_key;
 pub(crate) use review::{authorize_zotero, state as review_state, state_with_pending};
+pub(crate) use store::Locked;
 pub use store::{MAX_BACKUPS, Proposals};
 pub(crate) use zotero::authorized as zotero_allows;
 
@@ -748,7 +749,7 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<AddOutcome, WriteError> {
         let store = Proposals::beside(settings_path);
-        let _lock = store.lock()?;
+        let store = store.lock()?;
         permit_commit(settings_path, &proposal, |_| Ok(()))?;
         let entries = store.list()?;
         let unsure = entries.iter().filter(|other| other.broke_off());
@@ -984,7 +985,7 @@ impl Engine {
     fn commit_add(
         &self,
         settings_path: &Path,
-        store: &Proposals,
+        store: &Locked,
         proposal: &mut Proposal,
         plan: Plan,
         cancel: &Cancellation,
@@ -1018,7 +1019,6 @@ impl Engine {
                 ) => {
                     let plan = change::Plan {
                         entry: Some(change::Entry::new(&key, &before, &after)),
-                        keys: vec![key],
                         ..pdfs.plan(file, &before, &after)?
                     };
                     let noted = |change: &Fingerprint| {

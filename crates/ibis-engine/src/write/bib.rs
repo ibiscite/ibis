@@ -1,5 +1,5 @@
 //! Bounded reads and byte-preserving writes for bibliography files.
-use super::{Proposals, Target, WriteError, WriteProblem, change};
+use super::{Locked, Target, WriteError, WriteProblem, change};
 use crate::Cancellation;
 use crate::chosen::Chosen;
 use ibis_core::citable::CitableFields;
@@ -157,7 +157,7 @@ pub(super) fn token(path: &Path, before: &str, after: &str) -> Fingerprint {
 /// file still holds `before`. The caller holds the store's writer lock. The
 /// token returned undoes exactly this replacement with [`super::change::undo`].
 pub(crate) fn replace(
-    store: &Proposals,
+    store: &Locked,
     target: &Target,
     before: &str,
     after: &str,
@@ -168,7 +168,7 @@ pub(crate) fn replace(
 
 /// Run the last checks after flushing the new text and the backup.
 pub(super) fn replace_while(
-    store: &Proposals,
+    store: &Locked,
     target: &Target,
     before: &str,
     after: &str,
@@ -176,22 +176,4 @@ pub(super) fn replace_while(
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
     change::write(store, change::Plan::edit(target, before, after), |_| Ok(()), check, cancel)
-}
-
-/// Append cited entries under their chosen keys. The caller holds the writer
-/// lock, but may have read the library before taking it.
-pub(super) fn append_while(
-    store: &Proposals,
-    file: &Target,
-    before: &str,
-    after: &str,
-    keys: &[String],
-    check: impl FnOnce() -> Result<(), WriteError>,
-    cancel: &Cancellation,
-) -> Result<Fingerprint, WriteError> {
-    let plan = change::Plan {
-        keys: keys.to_vec(),
-        ..change::Plan::edit(file, before, after)
-    };
-    change::write(store, plan, |_| Ok(()), check, cancel)
 }

@@ -25,6 +25,29 @@ pub struct Proposals {
     dir: PathBuf,
 }
 
+/// The writer lock, and with it the only way to write to a person's files:
+/// [`super::change`] takes nothing else.
+pub(crate) struct Locked {
+    store: Proposals,
+    #[cfg_attr(not(test), expect(dead_code, reason = "held until this is dropped"))]
+    lock: FileLock,
+}
+
+#[cfg(test)]
+impl Locked {
+    pub(super) fn file(&self) -> &fs::File {
+        self.lock.file()
+    }
+}
+
+impl std::ops::Deref for Locked {
+    type Target = Proposals;
+
+    fn deref(&self) -> &Proposals {
+        &self.store
+    }
+}
+
 impl Proposals {
     pub fn new(dir: PathBuf) -> Self {
         Self { dir }
@@ -90,15 +113,19 @@ impl Proposals {
     /// A stuck writer leaves other requests free to retry. The holder ends its
     /// change before it lets go, so one still open here was cut short: it is put
     /// right first, and nobody works on top of half a change.
-    pub(crate) fn lock(&self) -> Result<FileLock, WriteError> {
+    pub(crate) fn lock(&self) -> Result<Locked, WriteError> {
         self.folder()?;
         let file = open_private(&self.dir.join(".lock")).map_err(|_| WriteProblem::NotSaved)?;
         let lock = FileLock::acquire(file, std::time::Duration::from_secs(3))
             .map_err(|_| WriteError::from(WriteProblem::NotSaved))?;
+        let locked = Locked {
+            store: self.clone(),
+            lock,
+        };
         for id in self.notes(super::change::OPEN) {
-            super::change::settle(self, &id);
+            super::change::settle(&locked, &id);
         }
-        Ok(lock)
+        Ok(locked)
     }
 
     /// Put right what a crash cut short, before a file is only read.
@@ -159,6 +186,23 @@ impl Proposals {
             fs::rename(path, damaged).ok()?;
             None
         })
+    }
+
+    /// A note as it is, setting nothing aside. One that can't be read now is an
+    /// error: it may hold any file.
+    pub(super) fn look_at<T: serde::de::DeserializeOwned>(
+        &self,
+        prefix: &str,
+        id: &str,
+    ) -> Result<Option<T>, WriteError> {
+        for path in [self.note(prefix, id), self.waiting_note(prefix, id)] {
+            match fs::read(&path) {
+                Ok(bytes) => return Ok(serde_json::from_slice(&bytes).ok()),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(_) => return Err(WriteProblem::StoreUnreadable.into()),
+            }
+        }
+        Ok(None)
     }
 
     /// Keep trying when the drive returns, without repeating the same warning.
@@ -319,10 +363,11 @@ pub(super) fn valid_id(id: &str) -> bool {
 /// Earlier texts kept of each file: as many changes as Undo steps back through.
 pub const MAX_BACKUPS: usize = 20;
 
-/// Only called after a change, while holding the writer lock.
-pub(super) fn prune_backups(newest: &Path) {
+/// Returns how many it removed.
+pub(super) fn prune_backups(newest: &Path) -> usize {
     let Some(Ok(backups)) = newest.parent().map(backups) else {
-        return ibis_os::sync::log(format_args!("Ibis could not list old library backups"));
+        ibis_os::sync::log(format_args!("Ibis could not list old library backups"));
+        return 0;
     };
     let excess = backups.len().saturating_sub(MAX_BACKUPS);
     for (_, path) in backups.into_iter().take(excess) {
@@ -330,6 +375,7 @@ pub(super) fn prune_backups(newest: &Path) {
             ibis_os::sync::log(format_args!("Ibis could not remove an old library backup"));
         }
     }
+    excess
 }
 
 fn private_folder(dir: &Path) -> std::io::Result<()> {
