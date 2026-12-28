@@ -1735,6 +1735,16 @@ runs of missing PDF pages, such as 2–7 and 10. For more runs it gives the
 count alone. The warning goes to standard error with `--keys` and appears in
 `notice` with `--json`.
 
+To locate a quotation in a replacement edition, run
+`ibis find vale2024lanterns "The lanterns guide every ship" --quotation`.
+Use the citation key or a current attachment ID. The old ID stays retired.
+The results put exact wording first and show each occurrence in context.
+For four or more words, Ibis also looks for one word added, omitted or
+changed. Differences in case or punctuation can also give an approximate
+match. In `--json`, each passage has an `exact` flag. Compare the passages
+before choosing one. This search leaves your original citation alone and
+cannot be combined with `--keys`.
+
 `quote` finds the exact words together on one PDF page and prints them in
 quotation marks followed by the citation. It keeps the PDF's wording and
 case, joins wrapped lines and words split by line-end hyphens, and expands

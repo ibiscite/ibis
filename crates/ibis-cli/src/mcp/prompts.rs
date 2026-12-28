@@ -137,7 +137,8 @@ fn get(params: &Value) -> Result<Value, &'static str> {
                      Show one row per observation with source, conditions, value, unit, exact wording, PDF page, printed page and status. Keep conflicting observations separate. \
                      Mark inaccessible or ambiguous evidence unverified and say why. Keep notices, incomplete searches and source warnings visible. Never infer a printed page from a PDF page.\n\
                      Give each checked row a number and a matching JSON entry with the source title, citekey when known, attachment, one-based pdf_page, cite_page (null if unknown) and quote. Never include file paths. \
-                     To reopen a row, recheck attachment, pdf_page and quote with Ibis quote before reading that page. If the source changed or access ended, stop and flag the row for review."
+                     To reopen a row, recheck attachment, pdf_page and quote with Ibis quote before reading that page. If the source changed or access ended, stop and flag the row for review. \
+                     Require identical wording and a unique quote_range from read with the original quote on that page. If missing or ambiguous, keep the original citation unverified. Ask me to compare the words in Reader’s Find using quotation marks."
                 ),
             )
         }

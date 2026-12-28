@@ -456,11 +456,18 @@ final class PreviewReader: ObservableObject {
                     let result = try await client.find(value, from: from, in: document.doc)
                     try Task.checkCancellation()
                     guard let self, self.document?.doc == document.doc else { return }
-                    let hadSeveral = self.matches.count > 1
+                    let previousCount = self.matches.count
                     self.matches.append(contentsOf: result.hits)
                     self.searchNotice = result.notice ?? result.incomplete ?? self.searchNotice
-                    if !hadSeveral, self.matches.count > 1, self.showFind { self.sidebar = .matches }
-                    if self.jumpsToMatch, !self.matches.isEmpty { self.chooseMatch(0) }
+                    if result.review {
+                        if previousCount == 0, !self.matches.isEmpty, self.showFind {
+                            self.sidebar = .matches
+                            self.columns = .all
+                        }
+                    } else {
+                        if previousCount < 2, self.matches.count > 1, self.showFind { self.sidebar = .matches }
+                        if self.jumpsToMatch, !self.matches.isEmpty { self.chooseMatch(0) }
+                    }
                     if result.done || result.searchedPages <= from { break }
                     from = result.searchedPages
                 } while !Task.isCancelled
@@ -1449,8 +1456,8 @@ private struct PreviewRoot: View {
 
     private var findBar: some View {
         HStack {
-            NativeTextField(text: reader.query, focusOnAttach: true, placeholder: reader.word("find"),
-                            label: reader.word("find"), style: .search, register: { reader.findField = $0 },
+            NativeTextField(text: reader.query, focusOnAttach: true, placeholder: reader.word("find-hint"),
+                            label: reader.word("find-hint"), style: .search, register: { reader.findField = $0 },
                             change: {
                                 reader.query = $0
                                 reader.find($0, moveToFirst: true)

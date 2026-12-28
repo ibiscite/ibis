@@ -1038,8 +1038,8 @@ fn finding_kind(problem: DocumentProblem) -> HomeFindingKind {
         | CitesEverything
         | BibliographyCaseDuplicate
         | BibliographyNotClosed => HomeFindingKind::Document,
-        QuoteNotFound | QuoteOnOtherPage | QuotePageDiffers | QuotePageRange | QuoteBeginning | QuotePageUnknown
-        | QuoteUnchecked | QuoteWithoutLocator => HomeFindingKind::Quote,
+        QuoteNotFound | QuoteSimilar | QuoteOnOtherPage | QuotePageDiffers | QuotePageRange | QuoteBeginning
+        | QuotePageUnknown | QuoteUnchecked | QuoteWithoutLocator => HomeFindingKind::Quote,
         _ => HomeFindingKind::Citation,
     }
 }

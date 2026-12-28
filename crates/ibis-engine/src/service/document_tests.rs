@@ -704,7 +704,8 @@ fn a_quotation_is_checked_against_the_cited_page_of_the_source() {
          \"Tides turn\" [@vale2024, p. 11].\n\n\
          \"The lanterns \u{2026} home\" [@vale2024, pp. 10-12].\n\n\
          \"Lanterns never fail\" [@vale2024].\n\n\
-         \"Clouds gather\" [@fen2023].\n",
+         \"Clouds gather\" [@fen2023].\n\n\
+         \"Tides turn when the moon is high\" [@vale2024, p. 12].\n",
     );
     let request = CheckRequest {
         document: Some(draft),
@@ -731,6 +732,7 @@ fn a_quotation_is_checked_against_the_cited_page_of_the_source() {
             (Some(7), Problem::QuoteNotFound, vec![]),
             (Some(9), Problem::QuoteWithoutLocator, vec![]),
             (Some(9), Problem::QuoteUnchecked, vec![]),
+            (Some(11), Problem::QuoteSimilar, vec!["12".to_owned()]),
         ]
     );
 }

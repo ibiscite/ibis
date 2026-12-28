@@ -17,7 +17,7 @@ use crate::model::{Name, is_cjk_char};
 
 mod content;
 mod page;
-pub use page::PageWords;
+pub use page::{PageWords, QuoteCandidate};
 mod passage;
 mod pasted;
 pub mod query;

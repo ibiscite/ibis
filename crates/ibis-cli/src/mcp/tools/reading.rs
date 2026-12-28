@@ -456,6 +456,7 @@ fn find_in(
 ) -> Result<Value, Refusal> {
     let attachment = text_argument(arguments, "attachment")?;
     let request = FindInRequest {
+        quotation: false,
         attachment: attachment.to_owned(),
         query: text_argument(arguments, "query")?.to_owned(),
     };

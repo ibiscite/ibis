@@ -4,12 +4,45 @@ use super::{UnicodeNormalization, is_cjk_char};
 use crate::model::is_hidden;
 use std::{collections::HashSet, convert::Infallible, ops::Range};
 
+mod wording;
+
+/// A place to inspect in a current edition. Even an exact candidate carries
+/// no authority to cite or reopen a file.
+#[derive(Debug, PartialEq, Eq)]
+pub struct QuoteCandidate {
+    pub chars: Range<usize>,
+    pub bytes: Range<usize>,
+    pub exact: bool,
+}
+
 #[derive(Default)]
 pub struct PageWords {
     pub text: String,
     folded: String,
     origins: Vec<(u32, u32)>,
     breaks: Vec<usize>,
+}
+
+impl QuoteCandidate {
+    /// Mark the occurrence in its own surroundings, including when two
+    /// identical quotations occur in a single sentence.
+    pub fn context(&self, page: &PageWords) -> String {
+        let before = &page.text[..self.bytes.start];
+        let after = &page.text[self.bytes.end..];
+        let start = before.char_indices().rev().nth(35).map_or(0, |(at, _)| at);
+        let end = after.char_indices().nth(36).map_or(after.len(), |(at, _)| at);
+        format!(
+            "{}{}“{}”{}{}",
+            if start == 0 { "" } else { "…" },
+            &before[start..],
+            &page.text[self.bytes.clone()],
+            &after[..end],
+            if end == after.len() { "" } else { "…" }
+        )
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+    }
 }
 
 pub struct PageMatch {
@@ -254,6 +287,83 @@ impl PageWords {
         Self::new(text).folded
     }
 
+    /// Locate the original wording first, including overlapping occurrences.
+    /// A changed word, case or punctuation is only a suggestion for review.
+    pub fn quote_candidates(&self, original: &str, limit: usize, stop: &dyn Fn() -> bool) -> Vec<QuoteCandidate> {
+        let wanted = Self::new(original);
+        let mut found = Vec::new();
+        let mut from = 0;
+        let mut exact_count = 0;
+        let inside = |at| {
+            let part = |c: char| c.is_alphanumeric() && !is_cjk_char(c);
+            let (left, right) = self.text.split_at(at);
+            left.ends_with(part) && right.starts_with(part)
+                || left.ends_with(char::is_numeric)
+                    && right
+                        .strip_prefix(['.', ','])
+                        .is_some_and(|tail| tail.starts_with(char::is_numeric))
+                || right.starts_with(char::is_numeric)
+                    && left
+                        .strip_suffix(['.', ','])
+                        .is_some_and(|head| head.ends_with(char::is_numeric))
+        };
+        while exact_count < limit && !wanted.folded.is_empty() && !stop() {
+            let Some(hit) = self.matches_until(&wanted.folded, from..usize::MAX, stop).next() else {
+                break;
+            };
+            from = hit.chars.start + 1;
+            if inside(hit.bytes.start) || inside(hit.bytes.end) {
+                continue;
+            }
+            let exact = self.text[hit.bytes.clone()]
+                .split_whitespace()
+                .eq(wanted.text.split_whitespace());
+            if found.len() == limit {
+                if !exact {
+                    continue;
+                }
+                // A later exact occurrence displaces an earlier difference in case.
+                if let Some(i) = found.iter().rposition(|hit: &QuoteCandidate| !hit.exact) {
+                    found.remove(i);
+                }
+            }
+            exact_count += usize::from(exact);
+            found.push(QuoteCandidate {
+                exact,
+                chars: hit.chars,
+                bytes: hit.bytes,
+            });
+        }
+        if found.len() < limit {
+            let literal = found.len();
+            for span in wording::nearby(&self.folded, &wanted.folded, stop) {
+                // A compatibility expansion can contain punctuation inside one PDF character.
+                let splits = |i: usize| i > 0 && self.origins[i - 1].1 == self.origins[i].1;
+                if splits(span.start) || splits(span.end) {
+                    continue;
+                }
+                let bytes = self.origins[span.start].0 as usize..self.origins[span.end].0 as usize;
+                if inside(bytes.start) || inside(bytes.end) {
+                    continue;
+                }
+                let at = found[..literal].partition_point(|hit| hit.bytes.end <= bytes.start);
+                if found[..literal].get(at).is_some_and(|hit| hit.bytes.start < bytes.end) {
+                    continue;
+                }
+                found.push(QuoteCandidate {
+                    chars: self.source(bytes.clone()),
+                    bytes,
+                    exact: false,
+                });
+                if found.len() == limit {
+                    break;
+                }
+            }
+        }
+        found.sort_by_key(|hit| (!hit.exact, hit.bytes.start));
+        found
+    }
+
     /// A verified quotation must keep its wording and identify one passage.
     /// Restart one character after the first start: matches() skips overlaps.
     pub fn unique_quote(&self, quote: &str) -> Option<PageMatch> {
@@ -459,4 +569,40 @@ fn long_book_work_can_stop_even_when_there_is_no_hit() {
     polls.set(0);
     assert_eq!(book.matches_until("z", 0..usize::MAX, &stop).count(), 0);
     assert_eq!(polls.get(), 3);
+}
+
+#[test]
+fn quotation_candidates_keep_the_actual_words_and_distinct_occurrences() {
+    let page = PageWords::new("Été. The boats reached port. The ships reached port. The ships reached port.");
+    let found = page.quote_candidates("The ships reached port", 10, &|| false);
+    assert_eq!(found.len(), 3);
+    assert!(found[0].exact && found[1].exact && !found[2].exact);
+    assert!(found[0].chars.end < found[1].chars.start);
+    assert_eq!(&page.text[found[2].bytes.clone()], "The boats reached port");
+    assert_eq!(found[2].chars.start, 5);
+    assert!(
+        page.quote_candidates("the ships reached port", 10, &|| false)
+            .iter()
+            .all(|hit| !hit.exact)
+    );
+    assert!(page.quote_candidates("The ships reached port", 10, &|| true).is_empty());
+    assert!(page.quote_candidates("ship", 10, &|| false).is_empty());
+    assert!(PageWords::new("sea sea Sea").quote_candidates("Sea", 1, &|| false)[0].exact);
+    let measure = PageWords::new("Depth increased to 3.45 feet");
+    assert!(
+        !measure
+            .quote_candidates("Depth increased to 3", 10, &|| false)
+            .iter()
+            .any(|hit| hit.exact)
+    );
+    assert!(measure.quote_candidates("45 feet", 10, &|| false).is_empty());
+    assert_eq!(
+        PageWords::new("ten ten ten")
+            .quote_candidates("ten ten", 10, &|| false)
+            .len(),
+        2
+    );
+    assert!(
+        PageWords::new("The ﬁsh swam off-\nshore").quote_candidates("The fish swam offshore", 1, &|| false)[0].exact
+    );
 }

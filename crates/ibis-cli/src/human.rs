@@ -461,6 +461,10 @@ fn find_in_summary(data: &ibis_engine::FindInResult) -> String {
         .iter()
         .map(|passage| {
             let mut text = field(&passage.text);
+            if let Some(exact) = passage.exact {
+                let label = cli(if exact { "quote-exact" } else { "quote-approximate" }, &[]);
+                text = format!("{label}\t{text}");
+            }
             if let Some(key) = &data.citekey {
                 text.push_str(&format!("\t@{}", field(key)));
             }
@@ -989,6 +993,7 @@ fn check_finding(finding: &Finding) -> String {
         DocumentProblem::ProjectKeyChanged => cli("cli-set-key-changed", &[("key", &key)]),
         DocumentProblem::CitesEverything => cli("cli-check-cites-everything", &[]),
         DocumentProblem::QuoteNotFound
+        | DocumentProblem::QuoteSimilar
         | DocumentProblem::QuoteOnOtherPage
         | DocumentProblem::QuotePageDiffers
         | DocumentProblem::QuotePageRange

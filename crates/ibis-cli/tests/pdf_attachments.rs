@@ -338,6 +338,46 @@ fn contradicting_pdf_labels_give_no_cite_pages_in_outline_read_or_find_in() {
 }
 
 #[test]
+fn a_quotation_can_be_compared_with_a_replacement_without_reusing_the_old_attachment() {
+    let library = Library::new();
+    let words = "holds a brass lantern";
+    let old = library.json(&["find", "atlas2026", words]);
+    let old_id = old["data"]["attachment"].as_str().unwrap();
+    let pages = [
+        "The guide holds a bronze lantern.",
+        "A new chapter.",
+        "The tide turned.",
+        "East holds a brass lantern. West holds a brass lantern.",
+    ];
+    std::fs::write(
+        library.root.join("papers/atlas.pdf"),
+        ibis_sources::pdf::invented::invented_pdf(&pages, Some(&[(0, Some("D"), "", 31)])),
+    )
+    .unwrap();
+    assert_ne!(library.run(&["find", old_id, words, "--quotation"]).0, 0);
+    let review = library.json(&["find", "atlas2026", words, "--quotation"]);
+    let current = &review["data"];
+    assert_ne!(current["attachment"], old_id);
+    let hits = current["passages"].as_array().unwrap();
+    assert_eq!(hits.len(), 3, "{current}");
+    for hit in &hits[..2] {
+        assert_eq!(hit["exact"], true);
+        assert_eq!(hit["quote"], words);
+        assert_eq!(hit["pdf_page"], 4);
+        assert_eq!(hit["cite_page"], "34");
+    }
+    assert_ne!(hits[0]["text"], hits[1]["text"]);
+    assert_eq!(hits[2]["exact"], false);
+    assert_eq!(hits[2]["quote"], "holds a bronze lantern");
+    assert_eq!(hits[2]["pdf_page"], 1);
+    assert_ne!(library.run(&["quote", "atlas2026", words, "--pdf-page", "1"]).0, 0);
+    assert_ne!(library.run(&["find", "atlas2026", words, "--quotation", "--keys"]).0, 0);
+    let missing = library.json(&["find", "atlas2026", "The moon rose at midnight", "--quotation"]);
+    assert_eq!(missing["data"]["passages"], serde_json::json!([]));
+    assert!(missing["data"]["notice"].as_str().unwrap().contains("unchanged"));
+}
+
+#[test]
 fn quote_uses_a_verified_printed_label_or_a_page_supplied_by_the_reader() {
     let library = Library::new();
     let path = library.root.join("papers/atlas.pdf");

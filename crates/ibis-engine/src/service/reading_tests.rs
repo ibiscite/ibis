@@ -197,7 +197,7 @@ fn cite_pages_come_only_from_the_pdfs_labels() {
         pages.iter().map(|page| page.cite_page.as_deref()).collect::<Vec<_>>(),
         [Some("xii"), Some("1"), None]
     );
-    let (passages, _, _) = find_passages(&text, "lantern", &Cancellation::default()).unwrap();
+    let (passages, _, _) = find_passages(&text, "lantern", false, &Cancellation::default()).unwrap();
     assert_eq!(
         (passages[0].pdf_page, passages[0].cite_page.as_deref()),
         (Some(2), Some("1"))
@@ -310,7 +310,7 @@ fn find_in_ignores_case_and_line_breaks_and_gives_short_one_line_passages() {
     let page = format!("{filler}a Brass\n  LANTERN glows {filler}");
     let text = paged(&["Nothing here.", &page]);
     let query = PageWords::query("brass lantern");
-    let (passages, complete, _) = find_passages(&text, &query, &Cancellation::default()).unwrap();
+    let (passages, complete, _) = find_passages(&text, &query, false, &Cancellation::default()).unwrap();
     assert!(complete);
     assert_eq!(passages.len(), 1);
     assert_eq!(passages[0].pdf_page, Some(2));
@@ -323,10 +323,25 @@ fn find_in_ignores_case_and_line_breaks_and_gives_short_one_line_passages() {
 }
 
 #[test]
+fn a_later_exact_quotation_survives_a_page_of_suggestions_and_a_gap() {
+    let repeated = "The ships reached land. ".repeat(MAX_PASSAGES + 1);
+    let text = paged(&[&repeated, "", "The ships reached port."]);
+    let (hits, complete, coverage) =
+        find_passages(&text, "The ships reached port", true, &Cancellation::default()).unwrap();
+    assert!(!complete);
+    assert_eq!(hits.len(), MAX_PASSAGES);
+    assert_eq!(hits[0].exact, Some(true));
+    assert_eq!(hits[0].pdf_page, Some(3));
+    assert_eq!(hits[0].cite_page, None);
+    assert_eq!(hits[1].exact, Some(false));
+    assert_eq!(coverage.ranges(), ["2"]);
+}
+
+#[test]
 fn a_find_match_preserves_punctuation_and_case_and_rejoins_wrapped_words() {
     let text = paged(&["The “surprisingly eﬃ‐ \n  cient” lantern warms the room."]);
     let query = passage_query("“surprisingly efficient”").unwrap();
-    let (passages, _, _) = find_passages(&text, &query, &Cancellation::default()).unwrap();
+    let (passages, _, _) = find_passages(&text, &query, false, &Cancellation::default()).unwrap();
     assert_eq!(passages[0].quote, "“surprisingly efficient”");
 }
 
@@ -381,6 +396,7 @@ fn a_files_pdf_is_read_by_the_child_and_only_while_the_file_holds_the_reference(
     // A kind of file Ibis does not read waits.
     assert_eq!(found.attachments[1].text, TextAvailability::NotYet);
     let request = FindInRequest {
+        quotation: false,
         attachment: pdf.id.clone(),
         query: "lantern".into(),
     };
@@ -693,6 +709,7 @@ fn a_passage_checks_the_citation_fingerprint_and_rejects_a_replaced_pdf() {
     let (engine, directory, attachment) = quoting(r#"["i","1","2"]"#, &pages);
     let cancel = Cancellation::default();
     let search = FindInRequest {
+        quotation: false,
         attachment: attachment.clone(),
         query: "holds a brass LANTERN".into(),
     };
@@ -1000,6 +1017,7 @@ fn a_bib_librarys_web_page_and_text_notes_are_read_and_searchable() {
         engine
             .find_in(
                 &FindInRequest {
+                    quotation: false,
                     attachment: found.attachments[attachment].id.clone(),
                     query: query.into(),
                 },
@@ -1032,7 +1050,7 @@ fn page_words_return_the_matching_spelling() {
         ("wellknown", "wellknown"),
         ("representative", "representative"),
     ] {
-        let (hits, _, _) = find_passages(&text, &passage_query(query).unwrap(), &cancel).unwrap();
+        let (hits, _, _) = find_passages(&text, &passage_query(query).unwrap(), false, &cancel).unwrap();
         assert_eq!(hits[0].quote, expected);
         assert!(!quote_pages(&text, query, &cancel).unwrap().is_empty());
     }
@@ -1145,7 +1163,7 @@ fn a_bare_number_on_a_middle_page_is_neither_a_hit_nor_a_bridge() {
         let mut text = paged(&["The tide", "12", "turned late.", "In 1204", "At dusk."]);
         text.cite_pages = Some(vec![None, label, None, None, None]);
         let cancel = Cancellation::default();
-        let (hits, _, coverage) = find_passages(&text, "12", &cancel).unwrap();
+        let (hits, _, coverage) = find_passages(&text, "12", false, &cancel).unwrap();
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].pdf_page, Some(4));
         assert_eq!(coverage.ranges(), ["2"]);
