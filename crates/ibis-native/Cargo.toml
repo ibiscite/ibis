@@ -45,8 +45,9 @@ winsafe = { version = "0.0.29", features = ["user", "advapi", "version", "comctl
 # uiautomation 0.25.1 compiles its input module always, so it needs "input"
 # and, for that module's WindowsAndMessaging imports, "dialog" beside "pattern".
 uiautomation = { version = "0.25.1", default-features = false, features = ["input", "dialog", "pattern"] }
-# UI Automation starts from the HWND already checked.
-windows = { version = "0.62.2", default-features = false, features = ["Win32_Foundation"] }
+# UI Automation starts from the HWND already checked. Keys pressed since the
+# picker hid come from GetAsyncKeyState, whose winsafe form drops that bit.
+windows = { version = "0.62.2", default-features = false, features = ["Win32_Foundation", "Win32_UI_Input_KeyboardAndMouse"] }
 
 [target.'cfg(target_os = "windows")'.dev-dependencies]
 tempfile = "3.27.0"
@@ -54,7 +55,7 @@ windows = { version = "0.62.2", default-features = false, features = ["Win32_Sys
 
 # `forbid` cannot be narrowed by a module allowance. Match the workspace
 # policy, with unsafe allowed only in paste/macos/secure_input.rs, safety.rs,
-# paste/windows/give_back.rs, focus/native.rs, site/macos.rs and the Windows
+# paste/windows/give_back.rs, paste/windows/input.rs, focus/native.rs, site/macos.rs and the Windows
 # BSTR test.
 [lints.rust]
 unsafe_code = "deny"
