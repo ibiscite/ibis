@@ -3,6 +3,7 @@
 //! No methods here are exposed through public RPC, MCP, Word or shell dispatch.
 mod cache;
 pub mod contract;
+mod evidence;
 mod jobs;
 mod links;
 pub(crate) mod offers;
@@ -22,6 +23,7 @@ use std::{
 };
 
 pub use cache::TileLease;
+pub use evidence::{EvidenceRow, EvidenceTicket};
 pub use ibis_sources::pdf::render::{
     Bookmark, ObjectBounds, PageInfo, PageText, PixelRect, PreviewChar, PreviewPlace, PreviewRect, PreviewRun,
     RenderError, Tile,
@@ -204,6 +206,12 @@ pub enum PreviewWork {
         attachment: String,
         pdf_page: u32,
         quote: String,
+    },
+    /// Read the library again, then recheck a saved row like any quotation.
+    OpenEvidence {
+        row: EvidenceRow,
+        library: Option<crate::settings::LibrarySetting>,
+        profile: Option<String>,
     },
     OpenConfigured {
         target: PreviewTarget,
@@ -543,6 +551,7 @@ impl Document {
             | PreviewWork::Labels(_)
             | PreviewWork::Open(_)
             | PreviewWork::OpenQuote { .. }
+            | PreviewWork::OpenEvidence { .. }
             | PreviewWork::OpenLocation(_)
             | PreviewWork::OpenConfigured { .. }
             | PreviewWork::Print(None) => {

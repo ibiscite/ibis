@@ -97,6 +97,21 @@ ibis preview atlas-study
 The desktop app opens or focuses Preview. `--page` takes the printed label,
 such as `17` or `iv`. A citation key or DOI uses the app’s selected library.
 
+```sh
+ibis preview --evidence rows.json --row 2
+ibis preview --evidence rows.json --row 2 --file trials.bib
+```
+
+`--evidence` opens the passage behind a row of a saved
+[evidence table](#ai-agents-mcp). The AI app that made the table need not be
+running and gets nothing. Ibis reads the library and the PDF again and marks
+the words on the row's `pdf_page`, the file's own page. It never uses
+`cite_page`, the printed one, to find them. It refuses a row whose words occur
+more than once on that page, and one whose PDF or library entry changed, even
+if the words are still there. Give the `.bib` file with `--file` unless the
+app has that library selected. The CLI reports `opened` once the desktop app
+accepts the request. The Reader shows the match or explains why it refused the row.
+
 ## Install
 
 The Mac app includes the matching `ibis` command. Install a standalone copy
@@ -751,6 +766,8 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `TARGET` | PDF path, citation key, or DOI |
 | `--page LABEL` | Go to a printed page |
 | `--find QUERY` | Find text or a caption in the PDF |
+| `--evidence FILE` | Check a row of a saved evidence table again and open its passage; FILE holds its JSON, or - for stdin |
+| `--row N` | The row to open, by its number in the table |
 | `--app PATH` | Use a specific Ibis app |
 
 **`ibis toggle`**: Show or hide the desktop picker
@@ -2254,7 +2271,18 @@ couldn't check. Choosing the prompt grants no access to files.
 Choose `evidence-table` with a `question` and optional `sources` to compare
 observations. For example, ask “How much water did each trial save, and over
 what period?” The app should keep the value, unit and conditions together.
-Keep the numbered source entries with the table. To revisit a row in the
+Save the numbered source entries as JSON beside the table. Each keeps the value,
+unit, conditions, exact words, `pdf_page` and printed `cite_page` of one row:
+
+```json
+[{"row": 1, "source": "Invented tides", "citekey": "lee2026", "conditions": "at dawn",
+  "value": "30", "unit": "litres", "attachment": "att:…", "pdf_page": 2,
+  "cite_page": "417", "quote": "The tank held 30 litres at dawn."}]
+```
+
+Later, `ibis preview --evidence rows.json --row 1` opens that passage in Ibis
+without the AI app. It needs no AI access, since nothing is sent; the setting
+for files outside library folders still applies. To revisit a row in the AI app, in the
 same library, pass its `attachment`, `pdf_page` and `quote` back to `quote`,
 then use `read` with that page as both `first_page` and `last_page`. A changed
 library or file can invalidate an attachment ID. Check the source again
