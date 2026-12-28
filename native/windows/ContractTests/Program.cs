@@ -137,7 +137,8 @@ try
     engine.Changed -= SampleReady;
     var paper = near.References.Single();
     if (near.Screen.Sections.First().Word != "lantern" || near.Screen.LookupLine is null ||
-        near.Highlight != near.Rows.Last().Id || near.Screen.PeekTarget is not null ||
+        near.Highlight != near.Rows.Single(row => row.Command == PickerActionId.LookupOnline).Id ||
+        near.Rows.Last().Command != PickerActionId.LeavePlaceholder || near.Screen.PeekTarget is not null ||
         !paper.Marked(paper.Title).SequenceEqual([("Invented ", false), ("Lantern", true)]))
         throw new Exception("The word heading, marked title and online selection must agree.");
     var chinese = paper with { Title = "𠀀研究中国历史", Marks = [new PickerMark("𠀀研究中国历史", [new PickerRange(5, 3)])] };
