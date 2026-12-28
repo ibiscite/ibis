@@ -6,6 +6,28 @@ const SERVICES: &str = r#"{"online_actions":true,"online_services":["clinical-tr
 
 pub(super) fn reply(path: &str, target: &str) -> Option<&'static str> {
     Some(match path {
+        "/works" if target.contains("filter=award.number%3A") => {
+            // Deliberately return the near matches even with a funder filter.
+            r#"{"message":{"total-results":6,"items":[
+                {"DOI":"10.5555/quay","type":"journal-article","title":["The invented quay"],
+                 "author":[{"family":"Fen"}],"issued":{"date-parts":[[2024]]},
+                 "funder":[{"name":"Vale Trust","DOI":"10.13039/999991","award":["AB-420","AB-42"]}]},
+                {"DOI":"10.5555/tide","type":"journal-article","title":["An invented tide"],
+                 "author":[{"family":"Moss"}],"issued":{"date-parts":[[2025]]},
+                 "funder":[{"name":"Mist Fund","DOI":"10.13039/999992","award":["AB-4"]},
+                           {"name":"Vale Trust","DOI":"10.13039/999991","award":["AB-42"]}]},
+                {"DOI":"10.5555/mist","type":"book","title":["Mist study"],
+                 "editor":[{"family":"Quill"}],"translator":[{"family":"Reed"}],"ISBN":["9780306406157"],
+                 "funder":[{"name":"Vale Trust","DOI":"10.13039/999991","award":["AB-420"]},
+                           {"name":"Mist Fund","DOI":"10.13039/999992","award":["AB-42"]}]},
+                {"DOI":"10.5555/unnamed","type":"dataset","title":["Tide readings"],
+                 "funder":[{"award":["AB-42"]}]},
+                {"DOI":"10.5555/near","type":"book","title":["AB-42"],
+                 "funder":[{"name":"Vale Trust","DOI":"10.13039/999991","award":["AB42","AB-420","ab-42"]}]},
+                {"DOI":"10.5555/none","type":"book","title":["AB-42"],
+                 "funder":[{"name":"AB-42","DOI":"10.13039/999991"}]}
+            ]}}"#
+        }
         "/sru/dnb" if target.contains("nohits") => {
             r#"<searchRetrieveResponse xmlns="http://www.loc.gov/zing/srw/"><numberOfRecords>0</numberOfRecords></searchRetrieveResponse>"#
         }
@@ -298,8 +320,9 @@ fn explicit_catalogues_send_only_disclosed_words_and_offer_even_a_single_hit() {
 }
 
 #[test]
-fn catalogue_names_in_titles_are_not_search_instructions() {
+fn titles_are_not_instructions_to_search_a_catalogue_or_grant() {
     for title in [
+        "Grant: A Biography",
         "Canada: A History of Imagined Islands",
         "Canada : une histoire des îles",
         "Lab: A Memoir",
@@ -410,6 +433,168 @@ fn the_picker_discloses_a_catalogue_before_sending_and_waits_for_a_choice() {
     assert!(result.deliver.is_none());
     assert_eq!(result.screen.sections[0].rows.len(), 2);
     assert_eq!(std::fs::read_to_string(path).unwrap(), contents);
+}
+
+#[test]
+fn grant_lookup_finds_the_work_left_out_of_a_report_without_crossing_funders() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let lookup = |query| engine.dispatch(Method::Lookup, &json!({"identifier":query}), &Cancellation::default());
+    let found = lookup("grant:AB-42 funder:10.13039/999991 in:Private").unwrap();
+    let report = ["10.5555/quay"];
+    let choices = found.data["choices"].as_array().unwrap();
+    assert!(found.data.get("record").is_none());
+    assert_eq!(choices.len(), 2);
+    let omitted: Vec<_> = choices
+        .iter()
+        .filter_map(|choice| {
+            let doi = choice["record"]["DOI"].as_str()?;
+            (!report.contains(&doi)).then_some(doi)
+        })
+        .collect();
+    assert_eq!(omitted, ["10.5555/tide"]);
+    for choice in choices {
+        assert_eq!(
+            choice["grants"],
+            json!([{
+                "source":"crossref", "number":"AB-42", "funder":"Vale Trust", "funder_doi":"10.13039/999991"
+            }])
+        );
+        assert!(choice["record"].get("funder").is_none());
+    }
+    let text = crate::catalogue::unmarked(&found.text.unwrap());
+    assert!(text.contains("An invented tide (Moss, 2025) 10.5555/tide"), "{text}");
+    assert!(
+        text.contains("Crossref · AB-42 · Vale Trust · 10.13039/999991"),
+        "{text}"
+    );
+    let asked = std::mem::take(&mut *server.requests.lock().unwrap());
+    assert_eq!(asked.len(), 1);
+    assert!(
+        asked[0]
+            .line
+            .starts_with("GET /works?filter=award.number%3AAB-42%2Caward.funder%3A10.13039%2F999991&")
+    );
+    assert!(!asked[0].line.contains("Private"));
+    assert_eq!(
+        lookup("grant:AB-042").unwrap_err().reason,
+        Some(ErrorReason::OnlineNotFound)
+    );
+    assert_eq!(server.requests.lock().unwrap().len(), 1);
+    let one = lookup("grant:AB-42 funder:10.13039/999992").unwrap().data;
+    assert!(one.get("record").is_none());
+    assert_eq!(one["choices"].as_array().unwrap().len(), 1);
+    let book = &one["choices"][0]["record"];
+    assert_eq!(book["DOI"], "10.5555/mist");
+    assert_eq!(book["editor"][0]["family"], "Quill");
+    assert_eq!(book["translator"][0]["family"], "Reed");
+    assert_eq!(book["ISBN"], "9780306406157");
+}
+
+#[test]
+fn grant_lookup_reduces_the_page_size_only_for_oversized_metadata() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let result = engine
+        .dispatch(
+            Method::Lookup,
+            &json!({"identifier":"grant:AB-420"}),
+            &Cancellation::default(),
+        )
+        .unwrap();
+    let dois: Vec<_> = result.data["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|choice| choice["record"]["DOI"].as_str().unwrap())
+        .collect();
+    assert_eq!(dois, ["10.5555/quay", "10.5555/mist", "10.5555/near"]);
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert!(requests[0].line.contains("rows=100&"));
+    assert_eq!(requests[0].line.replace("rows=100&", "rows=20&"), requests[1].line);
+    assert!(requests[1].line.contains("editor%2Ctranslator%2CISBN"));
+}
+
+#[test]
+fn grant_picker_shows_the_destination_then_the_funder_even_when_one_is_missing() {
+    use ibis_core::contract::picker::PickerIntent;
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let path = folder.path().join("invented.bib");
+    let before = "@book{elsewhere, title={Invented Place}}\n";
+    std::fs::write(&path, before).unwrap();
+    engine.open_file(&path, &Cancellation::default()).unwrap();
+    let mut session = over_a_file(&path, |_| {}, &engine);
+    let query = "grant:AB-42";
+    assert!(shows_first(query));
+    assert!(!lookup_input::by_word(query));
+    let shown = session
+        .act(&engine, PickerIntent::LookupText { text: query.into() })
+        .unwrap();
+    let detail = shown
+        .screen
+        .lookup_line
+        .as_ref()
+        .or_else(|| shown.screen.empty.as_ref()?.detail.as_ref())
+        .unwrap();
+    let detail = crate::catalogue::unmarked(detail);
+    assert!(
+        detail.contains("award.number:AB-42") && detail.contains("api.crossref.org"),
+        "{detail}"
+    );
+    assert!(server.requests.lock().unwrap().is_empty());
+    let found = session.act(&engine, press_lookup(&shown)).unwrap();
+    let rows = &found.screen.sections[0].rows;
+    assert_eq!(rows.len(), 4);
+    assert_eq!(rows[1].title, "An invented tide");
+    assert!(rows[1].match_reasons[0].contains("Vale Trust"));
+    assert!(rows[2].match_reasons[0].contains("Mist Fund"));
+    assert_eq!(rows[3].match_reasons, ["Crossref · AB-42 · Funder unknown"]);
+    assert!(found.screen.addition.is_none() && found.screen.preview.is_none());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+}
+
+#[test]
+fn grant_lookup_never_sends_invalid_input_or_tries_another_service() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), false);
+    let lookup = |query| engine.dispatch(Method::Lookup, &json!({"identifier":query}), &Cancellation::default());
+    assert_eq!(
+        lookup("grant:AB-42").unwrap_err().reason,
+        Some(ErrorReason::OnlineActionsOff)
+    );
+    std::fs::write(
+        folder.path().join("settings.json"),
+        r#"{"online_actions":true,"online_services":["openalex"]}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        lookup("grant:AB-42").unwrap_err().reason,
+        Some(ErrorReason::OnlineServiceOff)
+    );
+    for invalid in [
+        "grant:",
+        "grant:in:Hidden",
+        "grant:AB-42 year:2024",
+        "grant:AB-42 author:Fen",
+        "grant:AB-42 title:Bridge",
+        "in:Hidden grant:AB-42",
+        "dnb: grant:AB-42",
+        "grant:10.13039/999991",
+        "grant:AB-42 funder:10.5555/tide",
+        "grant:AB-42,award.funder:10.13039/999991",
+        "grant:/Users/Private/draft.pdf",
+        "grant:AB-42\nPrivate",
+    ] {
+        assert!(sent(invalid).is_none(), "{invalid}");
+        assert_eq!(lookup(invalid).unwrap_err().code, ErrorCode::BadInput, "{invalid}");
+    }
+    assert!(server.requests.lock().unwrap().is_empty());
 }
 
 #[test]

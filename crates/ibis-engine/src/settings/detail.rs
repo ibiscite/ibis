@@ -317,8 +317,13 @@ fn online_services(saved: &SettingsResult, engine: &crate::Engine) -> Page {
             };
             let ready = config.is_ok();
             let on = saved.online_services.contains(&service);
+            let mut help = crate::catalogue::say(None, &format!("{id}-line"), &[]);
+            if service == ibis_core::contract::settings::OnlineService::Crossref {
+                help.push(' ');
+                help.push_str(&crate::catalogue::say(None, "settings-online-grants", &[]));
+            }
             let mut row = Row::new(name, crate::catalogue::say(None, &id, &[]))
-                .help(crate::catalogue::say(None, &format!("{id}-line"), &[]))
+                .help(help)
                 .key("online_services")
                 .toggle(
                     ready && on,

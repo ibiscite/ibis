@@ -83,7 +83,7 @@ struct Lookup {
     saved: bool,
 }
 
-/// The works a search by words found, best first. None is looked at as the one meant,
+/// The works an online search found. None is looked at as the one meant,
 /// so none can be cited or saved, until the person chooses it.
 struct Offered {
     query: String,
@@ -411,9 +411,17 @@ impl Online {
                 } else {
                     offered.snapshot.as_deref()
                 };
-                super::super::row(read?.get(&work.item)?, language, details)
+                let mut row = super::super::row(read?.get(&work.item)?, language, details)?;
+                row.match_reasons = work.work.grants.iter().map(|grant| grant.line(language)).collect();
+                super::super::show_match(&mut row, false);
+                Some(row)
             })
             .collect();
+        let heading = if offered.works.iter().any(|work| !work.work.grants.is_empty()) {
+            "picker-online-grants"
+        } else {
+            "picker-online-choose"
+        };
         found.count_label = catalogue::count_in(language, "picker-result-count", rows.len());
         found.segments = vec![super::super::PickerSegment {
             row: rows.first().cloned(),
@@ -430,7 +438,7 @@ impl Online {
             more: None,
             heading: true,
             kind: PickerSectionKind::Best,
-            title: Some(catalogue::say(language, "picker-online-choose", &[])),
+            title: Some(catalogue::say(language, heading, &[])),
             rows,
         }];
         found.status.retain(|status| status.kind != PickerStatusKind::Citation);

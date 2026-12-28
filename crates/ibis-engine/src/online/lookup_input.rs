@@ -1,7 +1,8 @@
 //! Classify a single reference before deciding what, if anything, goes online.
 use super::{
-    LookupRequest, catalogue_search, find, http, input, legal, lookup_arxiv, lookup_crossref, lookup_open_library,
-    lookup_openalex, lookup_pubmed, lookup_websites, lookup_wikidata, normalize_record, path, place, software,
+    LookupRequest, catalogue_search, find, grant::Grant, http, input, legal, lookup_arxiv, lookup_crossref,
+    lookup_open_library, lookup_openalex, lookup_pubmed, lookup_websites, lookup_wikidata, normalize_record, path,
+    place, software,
 };
 use crate::service::reading::Said;
 use crate::{Cancellation, Engine, catalogue};
@@ -42,6 +43,16 @@ pub(crate) fn outgoing(text: &str) -> String {
     let text = text.trim_start_matches('\u{feff}').trim();
     if pasted_format(text).is_some() {
         text.to_owned()
+    } else if let Some(number) = grant_query(text) {
+        if text.len() > MAX_INPUT || number.contains(['\r', '\n']) {
+            return "grant:".to_owned();
+        }
+        // A year or a title filter is not part of the award number. Drop
+        // library filters, but keep other field prefixes for Grant to reject.
+        let words = ibis_core::search::query::split(number, char::is_whitespace)
+            .filter(|token| !token.is_empty() && !public_words(token).is_empty())
+            .collect::<Vec<_>>();
+        format!("grant:{}", words.join(" "))
     } else if let Some((source, words)) = prefix(text) {
         if text.len() > MAX_INPUT
             || text.as_bytes().get(source.id().len()) != Some(&b':')
@@ -54,12 +65,21 @@ pub(crate) fn outgoing(text: &str) -> String {
         format!("{}: {}", source.id(), words.trim())
     } else {
         let words = public_words(text);
-        // Removing a filter must never manufacture a catalogue request.
+        // Removing a filter must never manufacture a catalogue or grant request.
+        if grant_query(words.trim()).is_some() {
+            return "grant:".to_owned();
+        }
         if let Some((source, _)) = prefix(words.trim()) {
             return format!("{}:", source.id());
         }
         words.trim().to_owned()
     }
+}
+
+/// A grant search can return several works. Never import its query as a title.
+pub(crate) fn grant_query(text: &str) -> Option<&str> {
+    // “Grant: A Biography” is a title, including when pasted into Add.
+    text.strip_prefix("grant:")
 }
 
 pub(super) fn prefix(text: &str) -> Option<(catalogue_search::Source, &str)> {
@@ -100,6 +120,7 @@ fn explicit_search(text: &str) -> Option<Result<(catalogue_search::Source, &str)
         || words.contains("://")
         || !words.chars().any(char::is_alphanumeric)
         || prefix(words).is_some()
+        || grant_query(words).is_some()
     {
         return Some(Err(input()));
     }
@@ -108,6 +129,7 @@ fn explicit_search(text: &str) -> Option<Result<(catalogue_search::Source, &str)
 
 /// Where one identifier, reference text or address leads, before anything is asked.
 enum Route {
+    Grant(Grant),
     Trial(crate::trials::Registry, String),
     FederalRegister(String),
     Pmc(String),
@@ -134,6 +156,9 @@ impl Route {
         if place::is(text) {
             return Some(Err(path()));
         }
+        if let Some(value) = grant_query(text) {
+            return Some(Grant::parse(value).map(Self::Grant));
+        }
         if let Some(route) = catalogue(text) {
             return Some(route);
         }
@@ -158,6 +183,7 @@ impl Route {
 
     fn to(&self) -> Vec<To> {
         vec![match self {
+            Self::Grant(_) => To::Host("api.crossref.org".into()),
             Self::Trial(crate::trials::Registry::Isrctn, _) => To::Service("crossref"),
             Self::Trial(..) => To::Service("clinical-trials"),
             Self::FederalRegister(_) => To::Service("federal-register"),
@@ -182,6 +208,7 @@ impl Route {
     /// What it sends, in the form that leaves.
     fn sends(self) -> Option<String> {
         Some(match self {
+            Self::Grant(grant) => grant.filter(),
             Self::Trial(_, number) | Self::FederalRegister(number) => number,
             Self::Pmc(id) | Self::Wikidata(id) => id,
             Self::Software(package) => package.name,
@@ -193,11 +220,15 @@ impl Route {
         })
     }
 
-    fn read(self, engine: &Engine, cancel: &Cancellation) -> Result<(Value, Option<String>), EngineError> {
+    fn read(self, engine: &Engine, cancel: &Cancellation) -> Result<Found, EngineError> {
         let http = || engine.online_http(cancel);
         let record = match self {
             Self::Here(record) => record,
-            Self::OpenAlex(digits) => return lookup_openalex::by_id(&http()?, &digits),
+            Self::Grant(grant) => return lookup_crossref::by_grant(&http()?, &grant).map(Found::Grants),
+            Self::OpenAlex(digits) => {
+                let (record, pdf) = lookup_openalex::by_id(&http()?, &digits)?;
+                return Ok(Found::Named(record, pdf));
+            }
             Self::Trial(registry, number) => super::medical::trial(&http()?, registry, &number)?,
             Self::FederalRegister(number) => legal::federal_register(&http()?, &number)?,
             Self::Pmc(id) => lookup_pubmed::summary(&http()?, "pmc", &id[3..])?,
@@ -206,7 +237,7 @@ impl Route {
             Self::Identifier(identifier) => identified(engine, identifier, cancel)?,
             Self::Page(page) => lookup_websites::record(engine, &page, cancel)?,
         };
-        Ok((record, None))
+        Ok(Found::Named(record, None))
     }
 }
 
@@ -387,13 +418,15 @@ pub(crate) fn by_word(text: &str) -> bool {
 /// from a service that is on. A pasted reference keeps the full review.
 pub(crate) fn offers_row(engine: &Engine, text: &str) -> bool {
     let text = outgoing(text);
-    if Route::of(&text).is_none() && crate::service::verification::is_reference(&text) {
+    let route = Route::of(&text);
+    if route.is_none() && crate::service::verification::is_reference(&text) {
         return false;
     }
     let Some(Disclosure { to, .. }) = Disclosure::new(engine, &text) else {
         return false;
     };
     let first = match to.first() {
+        Some(To::Host(_)) if matches!(route, Some(Ok(Route::Grant(_)))) => Some(super::OnlineService::Crossref),
         // Opening a pasted address is separate from checking a library’s links.
         Some(To::Host(_)) => return true,
         Some(To::Service(name) | To::Configured(name, _)) => super::OnlineService::ALL
@@ -414,9 +447,10 @@ pub(crate) fn offers_row(engine: &Engine, text: &str) -> bool {
 
 /// Whether a lookup of `text` waits until the person has seen what it sends. An
 /// identifier such as a DOI goes at once: asking about it is what they did. A page's
-/// address doesn't, because it can hold more than the page's name.
+/// address and an award search both wait for the exact request to be shown.
 pub(crate) fn shows_first(text: &str) -> bool {
-    leaves(text).is_some() && !matches!(Route::of(&outgoing(text)), Some(Ok(route)) if !matches!(route, Route::Page(_)))
+    leaves(text).is_some()
+        && !matches!(Route::of(&outgoing(text)), Some(Ok(route)) if !matches!(route, Route::Page(_) | Route::Grant(_)))
 }
 
 fn searchable(text: &str) -> Result<(), EngineError> {
@@ -487,26 +521,25 @@ fn unknown_prefix(text: &str) -> bool {
     })
 }
 
-/// The record a file, reference text, identifier, case or address names.
-/// `None` when only a search could find it, which sends the text itself.
-pub(crate) fn named(
+/// A file, identifier or explicit catalogue request. `None` for a search by words.
+pub(crate) fn routed(
     engine: &Engine,
     request: &LookupRequest,
     cancel: &Cancellation,
-) -> Result<Option<(Value, Option<String>)>, EngineError> {
+) -> Result<Option<Found>, EngineError> {
     let text = &*outgoing(&request.identifier);
     if let Some(cff) = &request.cff {
         if !text.is_empty() || request.pdf.is_some() {
             return Err(input());
         }
-        return software::cff_file(cff).map(|record| Some((record, None)));
+        return software::cff_file(cff).map(|record| Some(Found::Named(record, None)));
     }
     if let Some(pdf) = &request.pdf {
         if !text.is_empty() {
             return Err(input());
         }
         engine.check_online_actions(cancel)?;
-        return from_pdf(engine, pdf, cancel).map(|record| Some((record, None)));
+        return from_pdf(engine, pdf, cancel).map(|record| Some(Found::Named(record, None)));
     }
     if text.len() > MAX_INPUT {
         return Err(EngineError::new(ErrorCode::ResourceLimit));
@@ -519,15 +552,16 @@ pub(crate) fn named(
 }
 
 /// What a lookup found: the one work an identifier or a whole reference names, or
-/// the works a search by words offers, the best first, for a person to choose from.
+/// the works a search by words or an award offers for a person to choose from.
 pub(crate) enum Found {
     Named(Value, Option<String>),
     Offered(Vec<find::Work>),
+    Grants(Vec<super::LookupChoice>),
 }
 
 pub(crate) fn look_up(engine: &Engine, request: &LookupRequest, cancel: &Cancellation) -> Result<Found, EngineError> {
-    if let Some((record, open_pdf)) = named(engine, request, cancel)? {
-        return Ok(Found::Named(record, open_pdf));
+    if let Some(found) = routed(engine, request, cancel)? {
+        return Ok(found);
     }
     let text = &*outgoing(&request.identifier);
     // Several references: one lookup saves one record, so none is guessed.
