@@ -158,10 +158,11 @@ impl Passage {
 
     pub fn press(&mut self, mut params: PreviewActRequest, origin: Origin) -> Outcome {
         let action = params.action;
-        let selected = matches!(
-            action,
-            Action::Copy | Action::CopyWithCitation | Action::Cite | Action::Share
-        );
+        let selected = origin == Origin::Selection
+            || matches!(
+                action,
+                Action::Copy | Action::CopyWithCitation | Action::Cite | Action::Share
+            );
         let needs = origin == Origin::Selection || matches!(action, Action::Copy | Action::CopyWithCitation);
         if selected && let State::Refused(reason) = &self.state {
             return Outcome::Say(reason.clone());
@@ -323,6 +324,26 @@ mod tests {
             panic!("expected one action")
         };
         intent
+    }
+
+    #[test]
+    fn two_languages_waits_for_the_selected_words() {
+        for action in [Action::UseOriginal, Action::CompareTranslation] {
+            let mut state = Passage::default();
+            let turn = state.begin(1);
+            release(&mut state);
+            assert!(matches!(press(&mut state, action, Origin::Selection, 1), Outcome::Wait));
+            let Outcome::Run(intent) = state.finish(turn, words(23, "La mer")) else {
+                panic!()
+            };
+            assert_eq!(intent.params.selection, Some(23));
+            assert_eq!(intent.params.action, action);
+            state.reset();
+            assert!(matches!(
+                press(&mut state, action, Origin::Selection, 1),
+                Outcome::Say(_)
+            ));
+        }
     }
 
     #[test]

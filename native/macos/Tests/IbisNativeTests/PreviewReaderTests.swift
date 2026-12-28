@@ -321,6 +321,32 @@ final class PreviewReaderTests: XCTestCase {
         XCTAssertEqual(reader.pagesWanted, 0)
     }
 
+    @MainActor
+    func testTwoLanguagesNeedsAnotherPDFAndTheOriginalSelection() async throws {
+        let fixture = try Fixture()
+        let reader = try tidalReader(fixture)
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 400, height: 400),
+                              styleMask: [], backing: .buffered, defer: true)
+        reader.window = window
+        reader.open()
+        defer { reader.close(); withExtendedLifetime(window) {} }
+        try await eventually { reader.isReady && !reader.commands.joined().isEmpty }
+        let original = try XCTUnwrap(reader.commands.joined().first { $0.action == .useOriginal })
+        let compare = try XCTUnwrap(reader.commands.joined().first { $0.action == .compareTranslation })
+        XCTAssertFalse(reader.allows(original))
+        XCTAssertFalse(reader.allows(compare))
+        let drag = PreviewCanvasDrag(from: .init(page: 1, point: CGPoint(x: 60, y: 60)),
+                                     to: .init(page: 1, point: CGPoint(x: 500, y: 700)), mode: .text)
+        reader.setSelection(drag)
+        reader.run(original)
+        try await eventually(observed: reader.status) { reader.status == reader.word("original-ready") }
+        reader.run(compare)
+        try await eventually(observed: reader.status) { reader.status == reader.word("different-pdf") }
+        reader.setSelection(drag)
+        reader.run(compare)
+        try await eventually(observed: reader.status) { reader.status == reader.word("original-needed") }
+    }
+
     /// Share pressed before the engine has read the passage sends the passage, never the whole PDF.
     @MainActor
     func testShareWaitsForThePassageJustSelected() async throws {

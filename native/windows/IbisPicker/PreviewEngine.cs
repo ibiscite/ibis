@@ -69,7 +69,7 @@ internal class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) : Previe
             onCancelled: _ => throw new OperationCanceledException(),
             onEmpty: Keep, onFailure: failure => throw new PreviewFailure(failure),
             onLink: Keep, onLinked: Keep, onOpen: Keep, onPage: Keep, onTile: Keep,
-            onOutline: Keep, onHits: Keep, onGoTo: Keep, onText: Keep, onHighlights: Keep, onSelection: Keep,
+            onOutline: Keep, onHits: Keep, onGoTo: Keep, onText: Keep, onHighlights: Keep, onSelection: Keep, onParallel: Keep,
             onCitation: Keep, onEffect: Keep, onKeys: Keep, onWords: Keep);
     }
 
@@ -180,9 +180,9 @@ internal class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) : Previe
             ? result.Value : throw InvalidReply();
 
     internal Task<PreviewWireReply> ActionReply(ulong doc, string action, uint? page, PreviewWirePageField? pages, ulong? selection,
-        CancellationToken token, bool? preview = null, string? revision = null) =>
+        CancellationToken token, bool? preview = null, string? revision = null, string? original = null) =>
         PreviewActAsync(new(PreviewWireActionConverter.Parse(action) ?? throw InvalidReply(),
-            doc, Page: page, Pages: pages, Preview: preview, Revision: revision, Selection: selection), token);
+            doc, Original: original, Page: page, Pages: pages, Preview: preview, Revision: revision, Selection: selection), token);
 
     internal Task<PreviewWireReply> Link(PreviewWireLinkRequest request) =>
         PreviewLinkAsync(request, CancellationToken.None);

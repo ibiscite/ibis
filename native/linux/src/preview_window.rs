@@ -27,6 +27,7 @@ use std::{
 
 mod cite;
 mod link;
+mod parallel;
 mod passage;
 use passage::{Intent, Origin, Outcome, Passage};
 
@@ -2491,6 +2492,15 @@ impl Reader {
     fn send_action(self: &Rc<Self>, Intent { mut params, save }: Intent) {
         let doc = params.doc;
         let action = params.action;
+        if matches!(action, Action::UseOriginal | Action::CompareTranslation) {
+            let reader = self.clone();
+            glib::spawn_future_local(async move {
+                if let Err(message) = reader.two_languages(action, params.selection).await {
+                    reader.say(&message);
+                }
+            });
+            return;
+        }
         let submitting = action.cites() || action == Action::Resume;
         let context = self.page_context();
         if submitting && self.pages_field.submitting.get() == Some(context) {

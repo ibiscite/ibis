@@ -961,7 +961,7 @@ public sealed partial class PreviewWindow
         var token = action == "share" ? passage.ReviewToken : read?.Token ?? lifetime.Token;
         try
         {
-            bool ofSelection = action is "copy" or "copy-with-citation" or "cite" or "share";
+            bool ofSelection = requiresSelection || action is "copy" or "copy-with-citation" or "cite" or "share";
             int turn = passage.Turn;
             uint physical = place.Page;
             bool onPassage = passage.OnPage(physical);
@@ -998,6 +998,11 @@ public sealed partial class PreviewWindow
                 field = PageInput;
             }
             if (attempt != actionTurn || navigation != navigationTurn) return;
+            if (action is "use-original" or "compare-translation")
+            {
+                await TwoLanguages(action, turn);
+                return;
+            }
             var originatingPicker = refreshPicker;
             var reply = await engine.ActionReply(opened.Doc, request, physical, field, selectionId, token,
                 revision: primary ? citationRevision : null);
@@ -1101,6 +1106,65 @@ public sealed partial class PreviewWindow
         {
             if (read is not null && ReferenceEquals(reading, read)) StopReading();
         }
+    }
+
+    // The original is a live selection in its own window, possibly on a different connection.
+    private static (WeakReference<PreviewWindow> Window, int Turn)? originalPassage;
+
+    private bool HasPassage(int turn) => !lifetime.IsCancellationRequested && turn == passage.Turn
+        && selectionOrigin is null && selection is not null;
+
+    private async Task<PreviewWireParallelPassage?> CheckedPassage(int turn, string? originalRevision = null)
+    {
+        if (!HasPassage(turn) || document is not { } opened || selection is not { } chosen) return null;
+        var reply = await engine.ActionReply(opened.Doc, originalRevision is null ? "use-original" : "compare-translation",
+            null, null, chosen.Id, lifetime.Token, original: originalRevision);
+        return HasPassage(turn) && opened.SameHandle(document) && reply is PreviewWireReplyParallel result
+            ? result.Value : null;
+    }
+
+    private async Task TwoLanguages(string action, int turn)
+    {
+        if (action == "use-original")
+        {
+            if (await CheckedPassage(turn) is null) return;
+            originalPassage = (new(this), turn);
+            SetNotice(Word("preview-original-ready"));
+            return;
+        }
+        if (originalPassage is not { } pin || !pin.Window.TryGetTarget(out var reader)
+            || await reader.CheckedPassage(pin.Turn) is not { } first)
+        {
+            SetNotice(Word("preview-original-needed"));
+            return;
+        }
+        if (await CheckedPassage(turn, first.Revision) is not { } second) return;
+        if (!reader.HasPassage(pin.Turn)) { SetNotice(Word("preview-original-needed")); return; }
+        var parts = new StackPanel { Spacing = 12 };
+        foreach (var part in new[] { first, second })
+        {
+            parts.Children.Add(new TextBlock { Text = part.Source, TextWrapping = TextWrapping.Wrap });
+            var text = new TextBox { AcceptsReturn = true, IsReadOnly = true, Text = part.Text,
+                TextWrapping = TextWrapping.Wrap, MaxHeight = 150, MinWidth = 280 };
+            AutomationProperties.SetName(text, part.Source);
+            parts.Children.Add(text);
+        }
+        var choice = await ShowDialog(new ContentDialog
+        {
+            Title = Word("preview-two-languages"), Content = parts,
+            PrimaryButtonText = Word("preview-show-original"),
+            SecondaryButtonText = Word("preview-show-translation"),
+            CloseButtonText = Word("onboarding-card-close"),
+        });
+        if (choice == ContentDialogResult.None || lifetime.IsCancellationRequested) return;
+        var (target, selected) = choice == ContentDialogResult.Primary ? (reader, pin.Turn) : (this, turn);
+        if (await target.CheckedPassage(selected) is not { } confirmed)
+        {
+            SetNotice(Word("preview-original-needed"));
+            return;
+        }
+        target.NavigateTo(PreviewEngine.Place(confirmed.Place));
+        target.Activate();
     }
 
     /// The page's words, to read and copy.
