@@ -88,7 +88,13 @@ pub enum LibrarySetting {
     /// on this computer: `{"zotero-web": [{"user": 475}, {"group": 42}]}`.
     #[serde(rename = "zotero-web")]
     ZoteroWeb(WebLibraries),
+    /// A group's `.bib` at a web address, read only and kept on this
+    /// computer: `{"shared-bib": "https://group.example/refs.bib"}`.
+    #[serde(rename = "shared-bib")]
+    SharedBib(SharedBib),
 }
+
+pub use crate::service::SharedBib;
 
 /// One or more zotero.org libraries, in the order chosen, each at most once.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]

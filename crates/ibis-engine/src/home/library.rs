@@ -26,6 +26,7 @@ fn check_key(source: Option<&LibrarySetting>) -> String {
         Some(LibrarySetting::Bibtex(path)) => path.to_string_lossy().into_owned(),
         Some(LibrarySetting::Zotero(_)) => "zotero".into(),
         Some(LibrarySetting::ZoteroWeb(_)) => "zotero.org".into(),
+        Some(LibrarySetting::SharedBib(bib)) => bib.digest().as_str().to_owned(),
     }
 }
 
@@ -82,6 +83,7 @@ impl Work {
                 self.words.get("home-library-kind-zotero"),
                 None,
             ),
+            Some(LibrarySetting::SharedBib(bib)) => (bib.name(), self.words.get("settings-shared-bib"), None),
         };
         let problem = problem.map(|error| self.words.error(error));
         let references = if problem.is_none() {

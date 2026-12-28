@@ -56,6 +56,7 @@ pub use ibis_sources::pdf::IndexProgress;
 pub use verification::typed::{TypedRequest, TypedResult};
 pub use verification::{MAX_VERIFY_BYTES, Verification, VerifyRequest};
 pub(crate) mod share;
+pub(crate) mod shared_bib;
 mod shorthand;
 pub use bibfile::*;
 pub use choices::Choices;
@@ -81,6 +82,7 @@ pub use project::{
 pub use reading::*;
 pub use search_content::{UnreadPdfs, UnreadReason, no_matches_unread, unread_summary};
 pub use share::*;
+pub use shared_bib::SharedBib;
 pub use zotero_web::{ZoteroWebAccount, ZoteroWebChoice};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -2036,6 +2038,7 @@ fn library_name(info: &LibraryInfo, path: Option<&std::path::Path>) -> String {
         LibraryKind::Adapter => "Reference manager",
         LibraryKind::Folder => "PDF folder",
         LibraryKind::ZoteroWeb => "zotero.org",
+        LibraryKind::SharedBib => "Shared bibliography",
     }
     .to_owned()
 }

@@ -62,8 +62,8 @@ pub use csl_json::{RequestRecords, request_records};
 pub use file::{
     FileLoads, MAX_LIBRARY_BYTES, SourceError, SourceRevision, SourceSnapshot, SourceWatch, attachment_file,
     attachment_files, attachment_files_named, attachment_locations, attachment_parents, file_kind, inspect_import,
-    inspect_io, is_file, library_file_extensions, library_id, load_file, load_file_snapshot, load_text,
-    named_library_id, names_a_library, openable_file, original_entry, plain_disk, plain_path, reload_file,
+    inspect_io, is_file, library_file_extensions, library_id, load_file, load_file_snapshot, load_shared_bib,
+    load_text, named_library_id, names_a_library, openable_file, original_entry, plain_disk, plain_path, reload_file,
     reload_file_snapshot,
 };
 
