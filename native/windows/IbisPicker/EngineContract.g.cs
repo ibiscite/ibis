@@ -4004,7 +4004,7 @@ public sealed partial record PickerAction(
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
 
 [JsonConverter(typeof(PickerActionIdConverter))]
-public enum PickerActionId { FocusFooter, Toggle, Page, CitationDetails, AddReference, Peek, QuickLookPdf, OpenReference, Format, WhyFormat, KeepOrder, Undo, Redo, StartOver, ReopenLast, DeliverBibliography, CopyEntry, ReferenceList, RowMenu, ClearSearch, SuggestClipboard, SearchFromScreen, RespondToNotice, DismissNotice, OpenSource, OpenIbisWindow, ShareReferences, VerifyCitations, LocateLibrary, ChooseLibrary, ChooseManuscript, Reload, SortRelevance, SortYear, SortDateAdded, CitedSinceOpening, LargerText, SmallerText, ResetTextSize, LargerPicker, KeepOpen, ResetPosition, Settings, Actions, KeyboardHelp, Copy, Deliver, Practice, LookupOnline, RetractionCheck, FindFreeCopy, DeadLinkCheck, ArchiveLink, SaveArchiveLink, CopyOnlineResult, WordBibliography, WordRefresh, WordRestyle, ReviewAiAdditions, AllowPaste, AllowFileAccess, Library, OpenAtPage, RevealInZotero, EnableOnlineLookup, AddLookupBibtex, AddLookupZotero, SaveCitationKeys, UndoLookup }
+public enum PickerActionId { FocusFooter, Toggle, Page, CitationDetails, AddReference, Peek, QuickLookPdf, OpenReference, Format, WhyFormat, KeepOrder, Undo, Redo, StartOver, ReopenLast, DeliverBibliography, CopyEntry, ReferenceList, RowMenu, ClearSearch, SuggestClipboard, SearchFromScreen, RespondToNotice, DismissNotice, OpenSource, OpenIbisWindow, ShareReferences, VerifyCitations, LocateLibrary, ChooseLibrary, ChooseManuscript, Reload, SortRelevance, SortYear, SortDateAdded, CitedSinceOpening, LargerText, SmallerText, ResetTextSize, LargerPicker, KeepOpen, ResetPosition, Settings, Actions, KeyboardHelp, Copy, Deliver, Practice, LookupOnline, RetractionCheck, FindFreeCopy, DeadLinkCheck, ArchiveLink, SaveArchiveLink, CopyOnlineResult, WordBibliography, WordRefresh, WordRestyle, LeavePlaceholder, ReviewAiAdditions, AllowPaste, AllowFileAccess, Library, OpenAtPage, RevealInZotero, EnableOnlineLookup, AddLookupBibtex, AddLookupZotero, SaveCitationKeys, UndoLookup }
 
 internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
 {
@@ -4068,6 +4068,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         "word-bibliography" => PickerActionId.WordBibliography,
         "word-refresh" => PickerActionId.WordRefresh,
         "word-restyle" => PickerActionId.WordRestyle,
+        "leave-placeholder" => PickerActionId.LeavePlaceholder,
         "review-ai-additions" => PickerActionId.ReviewAiAdditions,
         "allow-paste" => PickerActionId.AllowPaste,
         "allow-file-access" => PickerActionId.AllowFileAccess,
@@ -4142,6 +4143,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         PickerActionId.WordBibliography => "word-bibliography",
         PickerActionId.WordRefresh => "word-refresh",
         PickerActionId.WordRestyle => "word-restyle",
+        PickerActionId.LeavePlaceholder => "leave-placeholder",
         PickerActionId.ReviewAiAdditions => "review-ai-additions",
         PickerActionId.AllowPaste => "allow-paste",
         PickerActionId.AllowFileAccess => "allow-file-access",
@@ -4272,6 +4274,7 @@ public sealed partial record PickerDelivery(
     [property: JsonPropertyName("intent"), JsonRequired] DeliveryIntent Intent,
     [property: JsonPropertyName("press"), JsonRequired] ulong Press,
     [property: JsonPropertyName("ticket"), JsonRequired] string Ticket,
+    [property: JsonPropertyName("placeholder")] bool? Placeholder = null,
     [property: JsonPropertyName("waiting")] string? Waiting = null);
 
 public sealed partial record PickerDeliveryReceiptRequest(

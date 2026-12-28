@@ -4087,6 +4087,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case wordBibliography = "word-bibliography"
     case wordRefresh = "word-refresh"
     case wordRestyle = "word-restyle"
+    case leavePlaceholder = "leave-placeholder"
     case reviewAiAdditions = "review-ai-additions"
     case allowPaste = "allow-paste"
     case allowFileAccess = "allow-file-access"
@@ -4303,6 +4304,7 @@ struct PickerDeliverResult: Codable, Hashable, Sendable {
 struct PickerDelivery: Codable, Hashable, Sendable {
     let contentHash: String
     let intent: DeliveryIntent
+    let placeholder: Bool?
     let press: UInt64
     let ticket: String
     let waiting: String?
@@ -4310,6 +4312,7 @@ struct PickerDelivery: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case contentHash = "content_hash"
         case intent = "intent"
+        case placeholder = "placeholder"
         case press = "press"
         case ticket = "ticket"
         case waiting = "waiting"
