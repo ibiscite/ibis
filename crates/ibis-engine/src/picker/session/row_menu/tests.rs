@@ -20,7 +20,7 @@ impl IndexedPdfs {
     }
 
     fn menus(&self, session: &PickerSession, engine: &Engine, sections: &[PickerSection]) -> Vec<PickerRowMenu> {
-        session.row_menus_with_files(engine, &self.snapshot, sections, &[], |item| RowFiles {
+        session.row_menus_with_files(engine, &self.snapshot, sections, &[], &[], |item| RowFiles {
             pdf: self.parents.contains(item),
             choose: false,
         })
@@ -109,7 +109,7 @@ fn pdf_row_menus_follow_snapshot_refresh() {
     let first = IndexedPdfs::new(engine.snapshot().unwrap());
     let sections = [section(&first.snapshot, 2)];
     let session = PickerSession::default();
-    let original = session.row_menus(&engine, &sections, &[]);
+    let original = session.row_menus(&engine, &sections, &[], &[]);
     assert_eq!(pdf_rows(&original), [item("work-00000".into())]);
     assert_same_menus(&original, &first.menus(&session, &engine, &sections));
 
@@ -129,7 +129,7 @@ fn pdf_row_menus_follow_snapshot_refresh() {
         ))
         .unwrap();
     let refreshed = IndexedPdfs::new(engine.snapshot().unwrap());
-    let updated = session.row_menus(&engine, &sections, &[]);
+    let updated = session.row_menus(&engine, &sections, &[], &[]);
     assert_eq!(pdf_rows(&updated), [item("work-00001".into())]);
     assert_same_menus(&updated, &refreshed.menus(&session, &engine, &sections));
     assert_same_menus(&original, &first.menus(&session, &engine, &sections));

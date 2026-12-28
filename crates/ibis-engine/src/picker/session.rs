@@ -4165,7 +4165,7 @@ impl PickerSession {
             }
         }
         if palette.is_none() && !self.practice && self.opening.ready() {
-            screen.row_menus = self.row_menus(engine, &sections, &screen.actions);
+            screen.row_menus = self.row_menus(engine, &sections, &screen.actions, &entries);
             if !self.added.is_empty() {
                 screen.tokens = entries
                     .iter()

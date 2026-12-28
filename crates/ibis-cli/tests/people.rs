@@ -93,6 +93,31 @@ fn an_unknown_file_is_refused_with_supported_formats_and_a_next_step() {
 }
 
 #[test]
+fn show_at_prints_only_a_supported_recording_link() {
+    let lab = Lab::new();
+    let file = lab.file("media.csl.json", r#"[
+        {"id":"film","citation-key":"coast","title":"Coastal field film","type":"motion_picture","URL":"https://youtu.be/coast?list=waves"},
+        {"id":"book","citation-key":"marsh","title":"Marsh","type":"book","URL":"https://youtu.be/marsh"}
+    ]"#);
+    let show = |key, time| lab.run(&["show", key, "--at", time, "--file", &file]);
+    let (code, text, error) = show("coast", "1:02:03");
+    assert_eq!(code, 0, "{error}");
+    assert_eq!(text.trim(), "https://youtu.be/coast?list=waves&t=3723s");
+    let (code, json, error) = lab.run(&["show", "coast", "--at", "12:34", "--file", &file, "--json"]);
+    assert_eq!(code, 0, "{error}");
+    let response: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(
+        response["data"],
+        serde_json::json!({"uri":"https://youtu.be/coast?list=waves&t=754s"})
+    );
+    for (key, time) in [("marsh", "1:02"), ("coast", "1:02-1:04"), ("coast", "1:60")] {
+        let (code, text, error) = show(key, time);
+        assert_ne!(code, 0);
+        assert!(text.is_empty() && error.contains("timestamp"), "{text} {error}");
+    }
+}
+
+#[test]
 fn show_prints_a_reference_for_reading_and_json_keeps_everything() {
     let lab = Lab::new();
     let file = lab.file("refs.bib", BIB);

@@ -1333,6 +1333,8 @@ pub enum PickerRowAction {
     CopyAiQuestion,
     /// The DOI or web page in the browser.
     OpenLink,
+    /// The recording at the single timestamp on this citation.
+    OpenAtTimestamp,
     /// List this reference's local files for an explicit choice.
     Attachments,
     /// The local PDF in the system's PDF app.

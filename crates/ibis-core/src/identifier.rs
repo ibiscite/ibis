@@ -1,5 +1,8 @@
 //! Recognition, identity and public links for pasted identifiers.
 
+mod recording;
+pub use recording::recording_link;
+
 use crate::citable::PublicUrl;
 use crate::scan::Work;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};

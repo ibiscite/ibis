@@ -314,6 +314,17 @@ pub fn read_time(text: &str) -> Option<Locator> {
     })
 }
 
+/// Only a single playback position can be opened. Lists and ranges can still be cited.
+pub(crate) fn playback_seconds(locator: &Locator) -> Option<u32> {
+    let text = locator.value.trim();
+    if locator.term != LocatorTerm::Timestamp || text.len() > MAX_LOCATOR_LEN || !is_time(text) {
+        return None;
+    }
+    text.split(':').try_fold(0u32, |seconds, part| {
+        seconds.checked_mul(60)?.checked_add(part.parse().ok()?)
+    })
+}
+
 /// A typed timestamp can also hold a list or range of playback times.
 pub(crate) fn valid_timestamp(text: &str) -> bool {
     let text = text.trim();
@@ -779,6 +790,29 @@ mod tests {
             let (locator, left) = read_leading(text).unwrap();
             assert_eq!((locator.value.as_str(), left), (value, rest), "{text}");
         }
+    }
+
+    #[test]
+    fn playback_seconds_require_one_clock_time_that_fits() {
+        for (value, seconds) in [("0:00", 0), ("12:34", 754), ("1:02:03", 3723), ("100:00:00", 360000)] {
+            assert_eq!(playback_seconds(&read_time(value).unwrap()), Some(seconds));
+        }
+        for value in ["1:60", "1:02-1:03", "1:02, 1:03", "99999999999:00:00", "1193046:28:16"] {
+            assert_eq!(
+                playback_seconds(&Locator {
+                    term: LocatorTerm::Timestamp,
+                    value: value.into()
+                }),
+                None
+            );
+        }
+        assert_eq!(
+            playback_seconds(&Locator {
+                term: LocatorTerm::Page,
+                value: "1:02".into()
+            }),
+            None
+        );
     }
 
     #[test]
