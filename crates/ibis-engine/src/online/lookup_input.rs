@@ -43,6 +43,11 @@ pub(crate) fn outgoing(text: &str) -> String {
     let text = text.trim_start_matches('\u{feff}').trim();
     if pasted_format(text).is_some() {
         text.to_owned()
+    } else if let Some(number) = grant_query(text) {
+        if text.len() > MAX_INPUT || number.contains(['\r', '\n']) {
+            return "grant:".to_owned();
+        }
+        format!("grant:{}", public_words(number).trim())
     } else if let Some((source, words)) = prefix(text) {
         if text.len() > MAX_INPUT
             || text.as_bytes().get(source.id().len()) != Some(&b':')
@@ -55,7 +60,10 @@ pub(crate) fn outgoing(text: &str) -> String {
         format!("{}: {}", source.id(), words.trim())
     } else {
         let words = public_words(text);
-        // Removing a filter must never manufacture a catalogue request.
+        // Removing a filter must never manufacture a catalogue or grant request.
+        if grant_query(words.trim()).is_some() {
+            return "grant:".to_owned();
+        }
         if let Some((source, _)) = prefix(words.trim()) {
             return format!("{}:", source.id());
         }

@@ -541,6 +541,9 @@ fn grant_lookup_never_sends_invalid_input_or_tries_another_service() {
     );
     for invalid in [
         "grant:",
+        "grant:in:Hidden",
+        "in:Hidden grant:AB-42",
+        "dnb: grant:AB-42",
         "grant:10.13039/999991",
         "grant:AB-42 funder:10.5555/tide",
         "grant:AB-42,award.funder:10.13039/999991",
