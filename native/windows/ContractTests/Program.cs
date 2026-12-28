@@ -468,6 +468,11 @@ static async Task<PickerLaunch> CheckActivation()
         PickerLaunch.Parse(["--startup"]) is not null)
         throw new Exception("Only open files Home accepts as manuscripts.");
     const string pickerLink = "ibis://cite?q=Invented%20Book";
+    var token = new string('b', 32);
+    var writer = PickerLaunch.Parse(["--writer", token]);
+    if (writer != new PickerLaunch(token, Kind: LaunchKind.Writer) ||
+        PickerLaunch.Parse(["--writer", manuscript]) is not null)
+        throw new Exception("Only an opening token can launch the picker for Writer.");
     var cold = PickerLaunch.Parse([pickerLink]);
     if (cold is not { Kind: LaunchKind.PickerLink, Target: pickerLink }) throw new Exception("Lost the cold picker link.");
     string reference = "id:" + new string('a', 64);
@@ -477,7 +482,7 @@ static async Task<PickerLaunch> CheckActivation()
     var preview = PickerLaunch.Parse(["--preview", pdf, "--page", "3", "--file", "atlas.bib"]);
     if (preview != new PickerLaunch(pdf, "3", LibraryFile: "atlas.bib"))
         throw new Exception("Lost the Reader's explicit library.");
-    PickerLaunch?[] requests = [null, reader, document, cold, launch, preview];
+    PickerLaunch?[] requests = [null, reader, document, cold, launch, preview, writer];
     foreach (bool accept in new[] { false, true })
     {
         string pipe = "ibis-invented-" + Guid.NewGuid().ToString("N");

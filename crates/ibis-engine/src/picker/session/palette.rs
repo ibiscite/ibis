@@ -249,6 +249,7 @@ impl Links {
     pub(crate) fn can_open(record: &ibis_core::contract::Record, zotero: Option<&Engine>) -> bool {
         super::row_menu::link(record).is_some()
             || zotero.is_some_and(|engine| Self::reveal(engine, &record.id, &Cancellation::default()).is_some())
+            || crate::online::legal::record_case_link(&record.csl).is_some()
     }
 
     pub fn for_reference(
@@ -263,7 +264,12 @@ impl Links {
         let open = pdf(None)
             .map(|(uri, _)| uri)
             .or_else(|| Self::web(engine, item))
-            .or_else(|| zotero.clone());
+            .or_else(|| zotero.clone())
+            // An opinion search is a last resort, never a link to copy or share.
+            .or_else(|| {
+                let snapshot = engine.snapshot().ok()?;
+                crate::online::legal::record_case_link(&snapshot.get(item)?.object.as_record()?.csl)
+            });
         Self {
             open,
             page: page.and_then(|page| pdf(Some(page))),

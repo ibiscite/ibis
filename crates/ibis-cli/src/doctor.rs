@@ -32,7 +32,8 @@ pub(super) fn run(
         || !groups.is_empty()
         || personal
         || !source_values::<String>(matches, "source").is_empty()
-        || !source_values::<settings::WebLibrary>(matches, "zotero-web").is_empty();
+        || !source_values::<settings::WebLibrary>(matches, "zotero-web").is_empty()
+        || super::named_shared_bib(matches).is_some();
     let asked = matches.get_flag("app-libraries");
     if asked && defaults == Defaults::None {
         return Err(Failure::new(
@@ -426,6 +427,7 @@ fn look(
             .iter()
             .map(|_| unchecked(LibraryKind::ZoteroWeb, None)),
     );
+    looked.extend(super::named_shared_bib(matches).map(|_| unchecked(LibraryKind::SharedBib, None)));
     if let Some(Ok(chosen)) = app {
         use ibis_engine::settings::LibrarySetting::*;
         match &chosen.choice {
@@ -436,6 +438,7 @@ fn look(
                     .iter()
                     .map(|_| unchecked(LibraryKind::ZoteroWeb, Some(chosen.app))),
             ),
+            SharedBib(_) => looked.push(unchecked(LibraryKind::SharedBib, Some(chosen.app))),
         }
     }
     Ok(looked)

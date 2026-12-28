@@ -35,6 +35,8 @@ pub(super) struct Owners {
     zotero: Mutex<ZoteroSource>,
     /// The open zotero.org libraries and any refresh waiting for a search or opening.
     pub(super) web: super::zotero_web::WebLock,
+    /// The address of the open shared bibliography, for a reload the person asks for.
+    pub(super) shared_bib: Mutex<Option<super::shared_bib::SharedBib>>,
     zotero_port: Option<u16>,
     // An isolated endpoint can host different profiles on the same port.
     fixed_profile: Option<LibraryId>,

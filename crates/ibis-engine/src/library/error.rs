@@ -18,6 +18,8 @@ pub enum LoadError {
     Zotero(EngineError),
     /// Reading zotero.org failed.
     ZoteroWeb(EngineError),
+    /// Fetching a shared bibliography, or reading its kept copy, failed.
+    SharedBib(EngineError),
 }
 
 impl LoadError {
@@ -74,6 +76,16 @@ impl LoadError {
                 (_, ErrorCode::Cancelled) => "app-library-zotero-cancelled",
                 (_, ErrorCode::ResourceLimit) => "app-library-zotero-work-limit",
                 _ => "app-library-zotero-web-try-again",
+            },
+            Self::SharedBib(error) => match (error.reason, error.code) {
+                (Some(ErrorReason::SharedBibUnread), _) => "app-library-shared-bib-unread",
+                (Some(ErrorReason::SharedBibAddress), _) => "app-library-shared-bib-address",
+                (Some(ErrorReason::SharedBibNotFound), _) => "app-library-shared-bib-not-found",
+                (Some(ErrorReason::UnknownFormat), _) => "app-library-shared-bib-format",
+                (Some(ErrorReason::OnlineActionsOff), _) => "app-library-shared-bib-online-off",
+                (Some(ErrorReason::OnlineOffline), _) => "app-library-shared-bib-offline",
+                (_, ErrorCode::ResourceLimit) => "app-library-shared-bib-too-large",
+                _ => "app-library-shared-bib-try-again",
             },
         }
     }
@@ -144,9 +156,11 @@ mod tests {
                 LoadError::File(error),
                 LoadError::FileRefresh(error),
                 LoadError::Zotero(error),
+                LoadError::SharedBib(error),
             ]);
             loads.extend(every::<ErrorReason>().into_iter().flat_map(|reason| {
-                [LoadError::Zotero, LoadError::File].map(|load| load(EngineError::because(code, reason)))
+                [LoadError::Zotero, LoadError::File, LoadError::SharedBib]
+                    .map(|load| load(EngineError::because(code, reason)))
             }));
         }
         for error in loads {

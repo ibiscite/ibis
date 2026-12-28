@@ -22,6 +22,97 @@ sys.path.insert(0, str(python / "pythonpath"))
 from ibis_writer import Writer, WriterError  # noqa: E402
 
 
+class WriterOpeningTest(unittest.TestCase):
+    def setUp(self):
+        build = SimpleNamespace(IBIS="ibis", WORDS={}, MAX_FRAME=64 << 20)
+        with patch.dict(sys.modules, ibis_build=build):
+            from ibis_session import Front
+            self.menu = runpy.run_path(str(python / "ibis.py"))
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.file = Path(folder.name, "Invented notes #1.odt")
+        self.file.touch()
+        self.document = Mock(RuntimeUID="first")
+        self.document.getLocation.return_value = self.file.as_uri()
+        self.context = Mock()
+        self.context.getDocument.return_value = self.document
+        self.controller = self.context.getDesktop().getActiveFrame().getController()
+        self.controller.getModel.return_value = self.document
+        self.front = Front(MagicMock(), self.document)
+        self.front.started = 1
+        self.edit = Mock(return_value=True)
+        self.menu["add_citation"].__globals__.update(
+            XSCRIPTCONTEXT=self.context, ibis_command=lambda: "ibis", watch_front=lambda *_: self.front, edit=self.edit)
+        command = patch("subprocess.run", return_value=SimpleNamespace(returncode=0))
+        self.launch = command.start()
+        self.addCleanup(command.stop)
+
+    def test_saved_file_is_private_and_only_the_same_opening_can_insert(self):
+        self.menu["add_citation"]()
+        command = self.launch.call_args
+        self.assertEqual(command.args[0], ["ibis", "libreoffice", "open"])
+        payload = json.loads(command.kwargs["input"])
+        self.assertEqual(payload["document"], {
+            "identity": hashlib.sha256(str(self.file).encode()).hexdigest(), "name": self.file.name})
+        self.assertNotIn(str(self.file.parent), repr(command))
+        token = payload["token"]
+
+        def deliver():
+            self.menu["insert_for"]("a" * 32, "2", "1", token)
+
+        deliver()
+        self.edit.assert_called_once_with("insert", "a" * 32, document=self.document)
+        self.edit.reset_mock()
+        self.document.RuntimeUID = "reopened"
+        deliver()
+        self.document.RuntimeUID = "first"
+        other = self.file.parent / "other" / self.file.name
+        other.parent.mkdir()
+        other.touch()
+        self.document.getLocation.return_value = other.as_uri()
+        deliver()
+        self.document.getLocation.return_value = self.file.as_uri()
+        self.menu["add_citation"]()
+        deliver()
+        self.edit.assert_not_called()
+
+    def test_return_after_visiting_another_document_still_checks_the_original(self):
+        self.menu["add_citation"]()
+        opening = self.front.opening[0]
+        other = Mock(RuntimeUID="second")
+        other.getLocation.return_value = self.file.as_uri()
+
+        def focus(document, moment):
+            self.context.getDocument.return_value = document
+            self.controller.getModel.return_value = document
+            with patch("time.time", return_value=moment):
+                self.front.documentEventOccured(SimpleNamespace(Source=document, EventName="OnFocus"))
+
+        focus(other, 2)
+        self.menu["insert_for"]("a" * 32, "2100", "2", opening)
+        focus(self.document, 3)
+        # A switch after the key press still rules out the delayed insertion.
+        self.menu["insert_for"]("b" * 32, "2900", "2", opening)
+        self.edit.assert_not_called()
+        self.menu["insert_for"]("c" * 32, "3100", "2", opening)
+        self.edit.assert_called_once_with("insert", "c" * 32, document=self.document)
+
+    def test_unsaved_remote_missing_and_conflicting_documents_have_no_scope(self):
+        for location in ["", "https://example.org/notes.odt", "file://server/notes.odt",
+                         self.file.with_name("Missing.odt").as_uri(), "file:relative.odt"]:
+            self.document.getLocation.return_value = location
+            self.menu["add_citation"]()
+            self.assertEqual(self.launch.call_args.args[0], ["ibis", "toggle"])
+            self.assertIsNone(self.front.opening)
+        self.document.getLocation.return_value = self.file.as_uri()
+        self.controller.getModel.return_value = Mock(RuntimeUID="another")
+        self.menu["add_citation"]()
+        self.assertIsNone(self.front.opening)
+        self.menu["change_citation"]()
+        self.edit.assert_called_once_with("change")
+        self.assertEqual(self.launch.call_args.args[0], ["ibis", "toggle"])
+
+
 class WriterAdapterTest(unittest.TestCase):
     def setUp(self):
         self.document = MagicMock(RecordChanges=True)
@@ -305,6 +396,13 @@ class HelperTest(unittest.TestCase):
         self.insert()
         self.assertFalse(self.session["idle"])
         self.helper.wait.assert_called_once()
+
+    def test_save_as_retires_the_writer_opening(self):
+        first = SimpleNamespace(RuntimeUID="first")
+        front = self.session["watch_front"](MagicMock(), first)
+        front.opening = ("a" * 32, "first", {})
+        front.documentEventOccured(SimpleNamespace(Source=first, EventName="OnSaveAsDone"))
+        self.assertIsNone(front.opening)
 
     def test_closing_a_document_drops_its_history_only(self):
         import ibis_writer

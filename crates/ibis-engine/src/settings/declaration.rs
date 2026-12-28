@@ -752,6 +752,13 @@ pub(super) fn platform_pages(platform: Platform) -> Vec<Page> {
                             Some("settings-zotero-web-set-up"),
                             Detail::ZoteroWeb {},
                         ),
+                        detail(
+                            R::SharedBib,
+                            "settings-shared-bib",
+                            "settings-shared-bib-row-line",
+                            Some("settings-zotero-web-set-up"),
+                            Detail::SharedBib {},
+                        ),
                         row(Preference::SearchLibrary),
                     ],
                 ),
@@ -1154,6 +1161,7 @@ fn detail(id: RowId, label: &'static str, line: &'static str, button: Option<&'s
             "attachment-text-outside-label",
         ],
         Detail::ZoteroWeb {} => &["settings-zotero-web-key", "settings-zotero-web-sync"],
+        Detail::SharedBib {} => &["settings-shared-bib-address"],
         Detail::Projects {} => &[
             "settings-project-format",
             "settings-project-bibliography",
@@ -2816,6 +2824,7 @@ mod tests {
             ("adding to zotero", RowId::LibraryDetails),
             ("better bibtex", RowId::LibraryDetails),
             ("api key", RowId::ZoteroWeb),
+            ("shared bibliography", RowId::SharedBib),
         ] {
             let hits = declaration.search(words);
             assert!(hits.iter().any(|hit| hit.row == row), "{words}: {hits:?}");

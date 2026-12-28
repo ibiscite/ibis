@@ -175,6 +175,7 @@ impl<'a> Connection<'a> {
                     }
                 }),
                 promised_editable: placeholder.is_none() && session.promises_editable(),
+                writer_binding: &self.writer_binding,
                 corrected: corrects.then_some(&corrected),
                 entered,
                 shares_references: placeholder.is_none() && session.shares_references(),

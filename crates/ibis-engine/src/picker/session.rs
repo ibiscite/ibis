@@ -17,7 +17,7 @@ use std::time::{Instant, SystemTime};
 
 use super::actions::ScreenInput;
 use super::draft::{Missing, Origin, RepeatOf};
-use super::{Bibliography, PickerChoices, PickerOpening, RenderedPreview};
+use super::{Bibliography, PickerChoices, PickerOpening, RenderedPreview, WriterBinding};
 
 pub(super) mod again;
 mod drag;
@@ -706,6 +706,12 @@ impl PickerSession {
 
     pub(super) fn paste_ready(&self) -> bool {
         self.presentation.paste_ready
+    }
+
+    fn can_paste_text(&self) -> bool {
+        // The native window alone cannot prove which Writer document is
+        // active. Only an editable citation can go through insert_for.
+        self.paste_ready() && self.opening.writer_binding == WriterBinding::Ordinary
     }
 
     pub(super) fn word_pane(&self) -> bool {
@@ -3639,11 +3645,12 @@ impl PickerSession {
                 crate::SYSTEM,
                 self.delivery_target(),
                 if shares { None } else { self.delivery_refusal() },
-                !(offers_delivery || saves_and_cites) || !self.paste_ready(),
+                !(offers_delivery || saves_and_cites) || !self.can_paste_text(),
                 shares,
             )
         };
         let writer = self.opening.writer_ready
+            && self.opening.writer_binding != WriterBinding::Unverified
             && (self.choices.word_fields || self.corrects())
             && offers_delivery
             && !shares
@@ -3933,7 +3940,7 @@ impl PickerSession {
                     crate::SYSTEM,
                     self.delivery_target(),
                     self.delivery_refusal(),
-                    !self.paste_ready(),
+                    !self.can_paste_text(),
                     false,
                 );
                 (list.items.len(), plan)

@@ -165,6 +165,11 @@ device. Ibis uses Screen Recording only to capture the box you draw.
 - **Citation history:** engine-owned `recents.json` keeps up to 20 recent groups
   of 30 item identities each, with the target app and available document
   identity and name. **Clear citation history** removes these groups.
+  With history on, LibreOffice Writer’s Add Citation passes a file name and
+  a digest of its local path to the picker through a private `.opening` file.
+  Ibis removes it when read or if the launch fails. Unclaimed requests
+  expire after 20 seconds. A later Writer request clears leftovers older
+  than a minute.
 - **Search learning:** the same local file keeps up to 192 confirmed deliveries
   as item identities, opaque app and document scopes, and timestamps. The
   file as a whole is bounded to 256 KiB. **Learn from what I cite** controls
@@ -298,8 +303,10 @@ from Microsoft separately from these local requests.
 | Other app updates | Until 1.0, automatic checks are on by default, shown as a switch on the welcome screen before any check runs and in Settings › General › Updates. Check for Updates… checks on request. GitHub receives the IP address and app version. Downloads require agreement and a valid channel signature. |
 | Windows installation | Downloads Microsoft's WebView2 bootstrapper/runtime if missing. Microsoft's runtime updates are separate. |
 | Feedback | Opens GitHub in your browser with app version and OS; you decide whether to submit. |
+| Open Reference | When you choose Open Reference for an identifier, your browser opens the corresponding website. For a reported case, the browser searches CourtListener by volume, reporter and page only. This works independently of the online lookup switch and API token. |
 | Look up an identifier | DOI to `doi.org` and its supported Crossref or DataCite resolver. PMID or PMCID to NCBI’s citation exporter or E-utilities. NCT number to ClinicalTrials.gov, ISRCTN as its registry DOI to Crossref, and Federal Register document number to federalregister.gov. Scanning a manuscript for trial numbers stays offline. arXiv ID to arXiv or DataCite. ISBN to Open Library or Crossref. Ibis extracts identifiers from publisher URLs and dropped PDFs on this computer. |
 | Look up software | `pypi:`, `cran:`, `npm:`, `github:` and Zenodo lookups send only the package, repository or record name to pypi.org, crandb.r-pkg.org (CRAN), registry.npmjs.org, api.github.com and raw.githubusercontent.com, or zenodo.org. A local `CITATION.cff` file is read on this computer. |
+| Shared bibliography | The `https` address you choose in Settings › Libraries or with `ibis shared-bib`, and any public `https` address it redirects to. With Online Actions on, Ibis requests it when you choose it and when you reload the library, never while you search or cite. The site receives your IP address and the address itself, never a search, key or email address. Ibis keeps a copy in the `shared-bib` folder of its cache and never writes to the site. The address is saved in Ibis’s settings, so exported and synced settings include it. |
 | Look up a web page or media URL | Ibis fetches the pasted URL. YouTube, Vimeo, Spotify and Apple Podcasts media also send that URL to the provider’s oEmbed endpoint. Ibis skips redirects and resources linked by the page. |
 | Read a pasted legal citation | Ibis parses the printed citation on this computer. |
 | Look up a title or search phrase | OpenAlex receives the words Ibis shows before the lookup, at most six and a year, and returns metadata and any freely available PDF link. Ibis puts the works in order on your computer. |

@@ -15,7 +15,9 @@ use super::correction::Correcting;
 pub use super::delivery::held_effect;
 use super::editors::{self, Attached, Editors};
 use super::watches;
-use super::{Drafts, PdfPlaces, PickerDraft, PickerPractice, PickerResume, PickerSession, assistant, delivery};
+use super::{
+    Drafts, PdfPlaces, PickerDraft, PickerPractice, PickerResume, PickerSession, WriterBinding, assistant, delivery,
+};
 use crate::citations::SessionId;
 use crate::diagnostics::{self, Problems};
 use crate::method::{ShellMethod, ShellRow, shell_methods};
@@ -120,6 +122,7 @@ pub struct Connection<'a> {
     target: Option<AppId>,
     target_identity: Option<String>,
     history_document: Option<PickerHistoryDocument>,
+    writer_binding: WriterBinding,
     pending_document: Option<(DocumentLibrary, library::Loaded)>,
     active_document: Option<DocumentLibrary>,
     _history_files: Option<watches::Files>,
@@ -219,6 +222,7 @@ impl<'a> Connection<'a> {
             target: None,
             target_identity: None,
             history_document: None,
+            writer_binding: WriterBinding::Ordinary,
             pending_document: None,
             active_document: None,
             _history_files: None,
@@ -739,9 +743,14 @@ impl<'a> Connection<'a> {
                 Ok(SettingsWatchResult { generation, snapshot })
             }),
             ShellMethod::SettingsChange => answer::<shell_methods::SettingsChange>(params, |request| {
-                use ibis_core::contract::settings::SettingsChangeRequest;
+                use ibis_core::contract::settings::{SettingsChangeRequest, SettingsEntryPurpose};
                 // Secret entry and removal never reach the settings owner or its history.
                 let account = match &request {
+                    // An address is a library choice, saved with Undo like any other.
+                    SettingsChangeRequest::Enter {
+                        purpose: SettingsEntryPurpose::SharedBib,
+                        ..
+                    } => None,
                     SettingsChangeRequest::Enter { purpose, text } => Some((*purpose, Some(text.as_str()))),
                     SettingsChangeRequest::ForgetAccount { purpose } => Some((*purpose, None)),
                     _ => None,
@@ -813,7 +822,14 @@ impl<'a> Connection<'a> {
                                 folder_without_pdfs = kept.kept == 0 && kept.retried.is_empty() && !kept.cut_short;
                             }
                         }
-                        if let Err(error) = super::open_library(&engine, library, false, profile, &cancel) {
+                        // Choosing an address is the request to fetch it, and nothing is saved unless it reads.
+                        let opened = match library {
+                            settings::LibrarySetting::SharedBib(bib) => {
+                                engine.fetch_shared_bib(bib, &cancel).map(|_| ())
+                            }
+                            _ => super::open_library(&engine, library, false, profile, &cancel),
+                        };
+                        if let Err(error) = opened {
                             if folder_without_pdfs && error.reason == Some(ErrorReason::MissingFile) {
                                 return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::UnknownFormat));
                             }
@@ -1135,11 +1151,45 @@ impl<'a> Connection<'a> {
     /// `asked` is a citation of the open Writer document, to be changed.
     fn open_on(
         &mut self,
-        request: PickerOpenRequest,
+        mut request: PickerOpenRequest,
         asked: Option<crate::libreoffice::Asked>,
     ) -> Result<PickerOpenResult, EngineError> {
         let saved = settings::load(&self.settings);
         let choice = saved.cites().ok();
+        let writer_binding = request.writer_token.take().map_or(WriterBinding::Ordinary, |token| {
+            let fresh = request.summoned.unwrap_or(!request.resume);
+            // Only the launch bearing this token can take the add-on's document.
+            // A reload may continue it on this connection, never another summon.
+            let document = if fresh {
+                crate::libreoffice::opened(&self.settings, &token)
+            } else if self.writer_binding.token() == Some(token.as_str()) {
+                self.history_document.clone()
+            } else {
+                None
+            };
+            if request.editor.is_some() || request.presentation.as_ref().is_some_and(|shown| shown.word_pane) {
+                return WriterBinding::Ordinary;
+            }
+            // Focus could have moved between the menu command and a cold
+            // launch. Never send keys to whichever window replaced Writer.
+            let captured = request.history_document.take();
+            if !super::open_destination(&request)
+                .as_ref()
+                .is_some_and(delivery::is_writer)
+            {
+                return WriterBinding::Unverified;
+            }
+            request.history_document = document.filter(|doc| {
+                asked.is_none()
+                    && choice.is_some_and(|saved| saved.portable.recent_citations() && saved.portable.word_fields())
+                    && captured.as_ref().is_none_or(|native| native.identity == doc.identity)
+            });
+            if request.history_document.is_some() {
+                WriterBinding::Verified(token)
+            } else {
+                WriterBinding::Unverified
+            }
+        });
         let document_requested = self.pending_document.is_some() || request.reload && self.active_document.is_some();
         let document = self.reopen_document(&request, choice, asked.is_some());
         let mut document_notice = (document_requested && document.is_none())
@@ -1184,6 +1234,7 @@ impl<'a> Connection<'a> {
                 request.identity,
             )
         };
+        self.writer_binding = writer_binding;
         self.history_document = request.history_document;
         self.rows_first = request.rows_first;
         self.memory_only_draft |= request

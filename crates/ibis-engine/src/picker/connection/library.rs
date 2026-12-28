@@ -171,6 +171,9 @@ impl LibrarySession {
         deadline: Instant,
         reload: bool,
     ) -> Result<Publication, EngineError> {
+        // Opening a PDF is no request to go online.
+        let shared = |chosen: &Selection| matches!(chosen.source, settings::LibrarySetting::SharedBib(_));
+        let reload = reload && !self.selection.as_ref().is_some_and(shared);
         let fresh = || Ok::<_, EngineError>(host.isolated()?.with_online_settings(path.to_owned()));
         self.checks
             .reads
@@ -199,7 +202,11 @@ pub fn current_library(engine: Engine, path: &Path, cancel: &Cancellation) -> Re
     match choice.chosen() {
         Some(settings::LibrarySetting::Zotero(libraries)) => crate::service::sources::picker::Cache::default()
             .read_current(&mut engine, libraries.libraries(), profile, cancel)?,
-        Some(source) => crate::picker::open_library(&engine, source, true, profile, cancel)?,
+        // Only the person's own Reload fetches a shared bibliography.
+        Some(source) => {
+            let reload = !matches!(source, settings::LibrarySetting::SharedBib(_));
+            crate::picker::open_library(&engine, source, reload, profile, cancel)?;
+        }
         None => {}
     }
     Ok(engine)
@@ -275,6 +282,10 @@ impl<'a> Connection<'a> {
                 })
                 .min()
                 .flatten(),
+            settings::LibrarySetting::SharedBib(_) => open
+                .first()
+                .filter(|info| info.refresh_error.is_none())
+                .map(|info| SystemTime::UNIX_EPOCH + Duration::from_millis(info.updated_at_ms)),
             // A watched file is read again as soon as it changes.
             settings::LibrarySetting::Bibtex(_) => open
                 .iter()
@@ -296,6 +307,10 @@ impl<'a> Connection<'a> {
     /// Check beside the opening. A stalled read of another selection can use
     /// a worker slot, but it cannot hold this connection's check or cooldown.
     pub(super) fn start_check(&mut self, source: &settings::LibrarySetting, whole: bool) {
+        // A check would go online, and only the person's own Reload may.
+        if matches!(source, settings::LibrarySetting::SharedBib(_)) {
+            return;
+        }
         let waiting = self
             .found
             .lock()
@@ -341,6 +356,7 @@ impl<'a> Connection<'a> {
                 settings::LibrarySetting::Bibtex(path) => {
                     engine.prepare_file_reload(&path, &worker_cancel).map(Found::File)
                 }
+                settings::LibrarySetting::SharedBib(_) => Ok(Found::Healthy),
             }
         });
         let spawned = std::thread::Builder::new()
@@ -645,6 +661,16 @@ impl<'a> Connection<'a> {
         self.retained_failure = None;
         match read {
             Ok(Loaded { engine, looked }) => {
+                // A shared list can open successfully from its saved copy
+                // even though the requested refresh failed.
+                if matches!(selection.source, settings::LibrarySetting::SharedBib(_)) {
+                    self.retained_failure = engine.libraries().ok().and_then(|result| {
+                        let info = result.libraries.first()?;
+                        let mut failure = EngineError::new(info.refresh_error?);
+                        failure.reason = info.refresh_reason;
+                        Some(failure)
+                    });
+                }
                 self.engine = engine;
                 self.looked = looked;
                 if looked.is_none() {
