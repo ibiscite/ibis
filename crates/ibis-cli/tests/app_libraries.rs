@@ -701,6 +701,7 @@ fn doctor_lists_named_offline_sources() {
     for (flag, value, kind) in [
         ("--source", "endnote=Invented.enl", "adapter"),
         ("--zotero-web", "user/475", "zotero-web"),
+        ("--shared-bib", "https://group.example/refs.bib", "shared-bib"),
     ] {
         let (status, out, err) = home.run(&["doctor", flag, value, "--json"]);
         assert_eq!(status, 0, "{err}");
@@ -728,6 +729,36 @@ fn doctor_lists_saved_web_libraries() {
         assert_eq!(source["kind"], "zotero-web");
         assert_eq!(source["status"], "not-checked");
     }
+}
+
+#[test]
+fn a_shared_bibliography_is_read_from_its_kept_copy_and_never_replaced() {
+    let home = Home::new();
+    home.choose(PROFILE, &home.library("chosen.bib"));
+    let address = "https://group.example/refs.bib?token=quiet";
+    // Without a copy the command says how to get one, and never reads the app's library instead.
+    let (code, out, err) = home.run(&["search", "tides", "--shared-bib", address]);
+    assert_ne!(code, 0, "{out}");
+    assert!(err.contains("ibis shared-bib") && !out.contains("chosen"), "{out}{err}");
+
+    let kept = home.home.config_dir().join("cache/com.ibiscite.ibis/shared-bib");
+    std::fs::create_dir_all(&kept).unwrap();
+    std::fs::write(
+        kept.join(format!(
+            "{}.bib",
+            ibis_core::contract::Fingerprint::of_bytes(address.as_bytes()).as_str()
+        )),
+        "@book{vale2020, title={Invented Tides}, author={Vale, Ana}, year={2020}}",
+    )
+    .unwrap();
+    let (code, out, err) = home.run(&["search", "tides", "--shared-bib", address]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("Invented Tides") && !out.contains("quiet"), "{out}");
+
+    let (code, _, _) = home.run(&["search", "tides", "--shared-bib", "http://group.example/refs.bib"]);
+    assert_ne!(code, 0);
+    let (code, _, _) = home.run(&["search", "tides", "--shared-bib", address, "--app-libraries"]);
+    assert_ne!(code, 0);
 }
 
 fn with_pdf_words() -> (Home, PathBuf, PathBuf) {

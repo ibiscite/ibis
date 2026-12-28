@@ -340,6 +340,15 @@ pub enum ErrorReason {
     /// The app's settings couldn't be read or saved for a moment, such as
     /// while another Ibis saves them. Nothing changed.
     SettingsUnavailable,
+    /// A shared bibliography has no copy on this computer yet, and opening
+    /// a library never goes online by itself.
+    SharedBibUnread,
+    /// The text given for a shared bibliography is not a public `https`
+    /// address without a user name or password in it.
+    SharedBibAddress,
+    /// The web address of a shared bibliography has nothing there, or only
+    /// answers people who sign in.
+    SharedBibNotFound,
 }
 
 /// A fixed database identifier, never a name supplied by an untrusted source.

@@ -58,6 +58,7 @@ pub mod rpc;
 /// Ordered JSON-RPC execution with cancellation.
 pub mod server;
 mod settings_backup;
+mod shared_bib;
 mod sources;
 mod toggle;
 mod uninstall;
@@ -320,6 +321,16 @@ pub fn command() -> Command {
                 "Read a zotero.org library, user/ID or group/ID, with the key `ibis zotero-web key` saved; repeat for several",
             ),
     );
+    root = root.arg(
+        Arg::new("shared-bib")
+            .long("shared-bib")
+            .global(true)
+            .value_name("URL")
+            .value_parser(|text: &str| text.parse::<ibis_engine::settings::SharedBib>())
+            .help_heading(LIBRARIES)
+            .display_order(1007)
+            .help("Read the copy of a shared .bib that `ibis shared-bib URL` fetched; never goes online"),
+    );
     root = root.arg(group.clone()).arg(source.clone()).arg(profile.clone()).arg(
         Arg::new("app-libraries")
             .long("app-libraries")
@@ -417,6 +428,7 @@ pub fn command() -> Command {
         .subcommand(proposals::command())
         .subcommand(sources::command())
         .subcommand(zotero_web::command())
+        .subcommand(shared_bib::command())
         // The sidebar's build and tests use it while people are not offered it.
         .subcommand(
             word::gdocs::command([&file, &group, &source, &profile]).hide(!Resting::LiveGoogleDocs.offered()),
@@ -702,6 +714,11 @@ fn library_arguments(matches: &ArgMatches) -> Vec<String> {
     options
 }
 
+/// The shared bibliography a command names; one at a time.
+fn named_shared_bib(matches: &ArgMatches) -> Option<ibis_engine::settings::SharedBib> {
+    source_values(matches, "shared-bib").pop()
+}
+
 fn source_arguments(matches: &ArgMatches) -> Vec<String> {
     let mut options = Vec::new();
     for path in source_values::<PathBuf>(matches, "file") {
@@ -715,6 +732,9 @@ fn source_arguments(matches: &ArgMatches) -> Vec<String> {
     }
     for web in source_values::<ibis_engine::settings::WebLibrary>(matches, "zotero-web") {
         options.extend(["--zotero-web".into(), web.to_string()]);
+    }
+    if let Some(bib) = named_shared_bib(matches) {
+        options.extend(["--shared-bib".into(), bib.to_string()]);
     }
     for source in source_values::<String>(matches, "source") {
         options.extend(["--source".into(), source]);
@@ -1174,6 +1194,9 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
     if name == "zotero-web" {
         return Ok(Execution::Result(local(zotero_web::run(&backend, args, input)?), None));
     }
+    if name == "shared-bib" {
+        return Ok(Execution::Result(local(shared_bib::run(args)?), None));
+    }
     if name == "proposals" {
         return Ok(Execution::Result(local(proposals::run(args)?), None));
     }
@@ -1464,8 +1487,13 @@ fn open_libraries_using(
     let named_personal = matches.get_flag("zotero");
     let sources = source_values::<String>(matches, "source");
     let web = source_values::<ibis_engine::settings::WebLibrary>(matches, "zotero-web");
-    let mut named =
-        !files.is_empty() || !named_groups.is_empty() || named_personal || !sources.is_empty() || !web.is_empty();
+    let shared = named_shared_bib(matches);
+    let mut named = !files.is_empty()
+        || !named_groups.is_empty()
+        || named_personal
+        || !sources.is_empty()
+        || !web.is_empty()
+        || shared.is_some();
     let mut allow_partial = false;
     let mut unread_bibliography = Vec::new();
     // A manuscript checked or packed with no library named goes by the .bib
@@ -1514,6 +1542,10 @@ fn open_libraries_using(
             cli("cli-app-libraries-unavailable", &[]),
         ));
     }
+    // Both would be the one chosen library: never read one in place of the other.
+    if asked && shared.is_some() {
+        return Err(Failure::new(ErrorCode::Usage, cli("cli-shared-bib-with-app", &[])));
+    }
     // Records sent on stdin are cited with no library: none is opened.
     if matches
         .subcommand_matches("cite")
@@ -1557,7 +1589,9 @@ fn open_libraries_using(
     };
     use ibis_engine::settings::LibrarySetting::*;
     let mut selection = app_libraries::Selection {
-        chosen: app.as_ref().map(|app| app.choice.clone()),
+        chosen: shared
+            .map(SharedBib)
+            .or_else(|| app.as_ref().map(|app| app.choice.clone())),
         files,
         adapter_directory: (!sources.is_empty() || transient)
             .then(|| std::env::current_dir().ok())
@@ -1621,12 +1655,15 @@ fn open_libraries_using(
         ),
         Some(Zotero(_)) => zotero_failure(error),
         Some(ZoteroWeb(_)) => zotero_web::open_failure(error),
+        Some(SharedBib(_)) => shared_bib::failure(error),
         None => Failure::from(error),
     };
     let lifetime = match name {
         "mcp" => headless::Lifetime::Session,
         // Do not reuse a cached copy of a bibliography that failed to reopen.
         _ if allow_partial || transient || (asked && named) => headless::Lifetime::Transient,
+        // A shared session would go on with the copy it read before the last fetch.
+        _ if matches!(selection.chosen, Some(SharedBib(_))) => headless::Lifetime::Transient,
         _ => headless::Lifetime::Shared,
     };
     let mut scope = selection.clone();
@@ -1642,6 +1679,12 @@ fn open_libraries_using(
                 None => format!("Library chosen in {}", app.app),
             };
             names.insert(library.id.as_str().to_owned(), shown);
+        }
+    } else if let Some(SharedBib(bib)) = &selection.chosen {
+        for library in engine.libraries()?.libraries {
+            if library.kind == ibis_core::contract::LibraryKind::SharedBib {
+                names.insert(library.id.as_str().to_owned(), bib.name());
+            }
         }
     }
     for path in &selection.files {
