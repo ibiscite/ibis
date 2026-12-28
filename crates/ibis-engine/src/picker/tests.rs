@@ -5449,6 +5449,14 @@ fn filter_chips_remove_the_exact_token_and_sort_keeps_the_citation_choice() {
     assert!(added.screen.sections[0].rows[0].title.ends_with("Old"));
     assert_eq!(added.highlight, chosen.highlight);
     assert!(added.citation_decided);
+
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"sort","sort":"year"}));
+    let year = typed(&mut picker, &engine, "lantern, p. 23");
+    let added = act(&mut picker, &engine, json!({"intent":"sort","sort":"date-added"}));
+    assert_ne!(year.highlight, added.highlight);
+    assert_eq!(added.highlight.as_ref(), Some(&added.screen.sections[0].rows[0].id));
+    assert_eq!(added.citation[0].details.locator.as_ref().unwrap().value, "23");
 }
 
 #[test]
@@ -7939,6 +7947,17 @@ fn unavailable_style_stays_visible_and_cannot_be_copied() {
         assert!(!state.screen.preview_pending && state.screen.shown_preview.is_none());
         assert!(state.screen.preview.is_none());
     }
+}
+
+#[test]
+fn a_page_does_not_decide_a_tie_at_a_semicolon() {
+    let (_dir, engine) = ambiguous_books();
+    let mut picker = session(&engine, "apa");
+    let page = typed(&mut picker, &engine, "imaginary, p. 23");
+    assert!(!page.citation_decided);
+    let next = typed(&mut picker, &engine, "imaginary, p. 23;");
+    assert!(next.citation.is_empty());
+    assert!(press_return(&mut picker, &engine, &next).deliver.is_none());
 }
 
 #[test]
