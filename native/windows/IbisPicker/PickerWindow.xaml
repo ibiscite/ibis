@@ -45,18 +45,17 @@
                      TextChanged="QueryChanged"
                      TextCompositionStarted="CompositionStarted"
                      TextCompositionEnded="CompositionEnded" />
-            <BitmapIcon x:Name="IbisSearchMark" UriSource="ms-appx:///Assets/PickerMark.png"
-                        ShowAsMonochrome="True"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Width="24" Height="24"
-                        Margin="{StaticResource GapRelatedRightInset}"
-                        HorizontalAlignment="Left"
-                        VerticalAlignment="Center"
-                        IsHitTestVisible="False"
-                        AutomationProperties.AccessibilityView="Raw" />
-            <TextBlock x:Name="FormatMark" Visibility="Collapsed" Width="24" FontSize="{StaticResource RowTitleText}" TextAlignment="Center"
-                       Margin="{StaticResource GapRelatedRightInset}" HorizontalAlignment="Left" VerticalAlignment="Center"
-                       IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
+            <!-- Keep the query on the title column even with no mark. -->
+            <Grid x:Name="SearchMarkSlot" Width="24" Margin="{StaticResource GapRelatedRightInset}"
+                  VerticalAlignment="Center" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                <BitmapIcon x:Name="IbisSearchMark" UriSource="ms-appx:///Assets/PickerMark.png"
+                            ShowAsMonochrome="True" Height="24" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            AutomationProperties.AccessibilityView="Raw" />
+                <SymbolIcon x:Name="MagnifierMark" Symbol="Find" Visibility="Collapsed"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw" />
+                <TextBlock x:Name="FormatMark" Visibility="Collapsed" FontSize="{StaticResource RowTitleText}"
+                           TextAlignment="Center" AutomationProperties.AccessibilityView="Raw" />
+            </Grid>
             <!-- The tools give their space back to the field as soon as typing starts. -->
             <StackPanel x:Name="SearchTools" Grid.Column="2" Orientation="Horizontal" Spacing="{StaticResource GapTight}" Margin="{StaticResource GapTightRightInset}"
                         HorizontalAlignment="Right" VerticalAlignment="Center">

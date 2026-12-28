@@ -35,6 +35,8 @@ pub struct Settings {
     window: adw::Window,
     split: adw::NavigationSplitView,
     shortcut: adw::ActionRow,
+    additions: adw::PreferencesGroup,
+    additions_row: adw::ActionRow,
     pub library: LibraryRow,
     search_grants: gtk::Box,
     preferences: Vec<Rc<PreferenceRow>>,
@@ -219,6 +221,16 @@ impl Settings {
         let select_preference: Rc<dyn Fn(Preference, PreferenceValue)> = Rc::new(select_preference);
         let select: Rc<dyn Fn(LibraryChoice)> = Rc::new(select);
         let mut shortcut = None;
+        let additions = adw::PreferencesGroup::builder().visible(false).build();
+        let additions_row = adw::ActionRow::builder().use_markup(false).build();
+        let review = gtk::Button::builder()
+            .label(word("picker-native-review-additions"))
+            .action_name("app.review-ai-additions")
+            .valign(gtk::Align::Center)
+            .build();
+        additions_row.add_suffix(&review);
+        additions_row.set_activatable_widget(Some(&review));
+        additions.add(&additions_row);
         let mut library = None;
         let search_grants = crate::system_search::grants();
         let mut preferences = Vec::new();
@@ -253,6 +265,9 @@ impl Settings {
                 .title(text(page.title))
                 .icon_name(page.symbol)
                 .build();
+            if page.id == PageId::Ai {
+                shown.add(&additions);
+            }
             for group in &page.groups {
                 let section = adw::PreferencesGroup::new();
                 let mut drawn = false;
@@ -563,6 +578,8 @@ impl Settings {
             window,
             split,
             shortcut: shortcut.expect("the Linux Settings declaration has an opening shortcut"),
+            additions,
+            additions_row,
             search_grants,
             library: library.expect("the Linux Settings declaration has a library"),
             preferences,
@@ -578,6 +595,14 @@ impl Settings {
             portal,
             detail,
         }
+    }
+
+    pub fn set_ai_additions(&self, label: Option<&str>) {
+        self.additions_row.set_title(label.unwrap_or_default());
+        if let Some(button) = self.additions_row.activatable_widget() {
+            button.update_property(&[gtk::accessible::Property::Description(label.unwrap_or_default())]);
+        }
+        self.additions.set_visible(label.is_some());
     }
 
     pub fn open_page(&self, page: PageId) {
@@ -1863,6 +1888,39 @@ mod tests {
 
         let citing = pages.child_by_name("settings-citing").unwrap();
         let editors = pages.child_by_name("settings-editor-title").unwrap();
+        settings.open_page(PageId::Ai);
+        let additions = &settings.additions_row;
+        assert_eq!(
+            additions.ancestor(adw::PreferencesPage::static_type()),
+            pages.visible_child()
+        );
+        assert!(!settings.additions.get_visible());
+        let review = additions.activatable_widget().and_downcast::<gtk::Button>().unwrap();
+        assert_eq!(review.action_name().as_deref(), Some("app.review-ai-additions"));
+        assert_eq!(review.label().unwrap(), word("picker-native-review-additions"));
+        let actions = gio::SimpleActionGroup::new();
+        let open = gio::SimpleAction::new("review-ai-additions", None);
+        let presses = Rc::new(Cell::new(0));
+        let count = presses.clone();
+        open.connect_activate(move |_, _| count.set(count.get() + 1));
+        actions.add_action(&open);
+        settings.window.insert_action_group("app", Some(&actions));
+        for label in ["Two invented additions", "One invented addition"] {
+            settings.set_ai_additions(Some(label));
+            assert!(settings.additions.get_visible());
+            assert_eq!(additions.title(), label);
+            assert!(gtk::test_accessible_has_property(
+                &review,
+                gtk::AccessibleProperty::Description
+            ));
+        }
+        assert_eq!(presses.get(), 0);
+        review.emit_clicked();
+        assert_eq!(presses.get(), 1);
+        settings.set_ai_additions(None);
+        assert!(!settings.additions.get_visible());
+        assert!(additions.title().is_empty());
+
         let access = settings.paste_access.as_ref().unwrap();
         assert_eq!(
             access.row.ancestor(adw::PreferencesPage::static_type()).as_ref(),

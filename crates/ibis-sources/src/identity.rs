@@ -129,7 +129,20 @@ fn saved(path: &Path, create: bool) -> io::Result<Key> {
     }
     let directory = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     std::fs::create_dir_all(directory)?;
-    match AtomicFile::new(path, hex(&random()).as_bytes())?.create() {
+    publish(path, AtomicFile::new(path, hex(&random()).as_bytes()))
+}
+
+fn publish(path: &Path, staged: io::Result<AtomicFile>) -> io::Result<Key> {
+    // Windows can deny reuse of a temporary name while another writer's
+    // sibling is being deleted. Accept only a readable key that won the race.
+    #[cfg(windows)]
+    if let Err(error) = &staged
+        && error.raw_os_error() == Some(windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED.cast_signed())
+        && let Ok(Some(key)) = read(path)
+    {
+        return Ok(key);
+    }
+    match staged?.create() {
         Err(error) if error.kind() != io::ErrorKind::AlreadyExists => Err(error),
         _ => read(path)?.ok_or(io::ErrorKind::InvalidData.into()),
     }
@@ -200,6 +213,32 @@ mod tests {
         let blocked = dir.path().join("file");
         std::fs::write(&blocked, "").unwrap();
         assert!(saved(&blocked.join("library-ids.key"), true).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn denied_staging_accepts_only_a_readable_winner() {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library-ids.key");
+        let code = ERROR_ACCESS_DENIED.cast_signed();
+        let denied = || publish(&path, Err(io::Error::from_raw_os_error(code)));
+        assert_eq!(denied().unwrap_err().raw_os_error(), Some(code));
+        assert!(!path.exists());
+        std::fs::write(&path, "broken").unwrap();
+        assert_eq!(denied().unwrap_err().raw_os_error(), Some(code));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "broken");
+
+        let winner = [42; KEY_BYTES];
+        std::fs::write(&path, hex(&winner)).unwrap();
+        let locked = std::fs::File::options().read(true).share_mode(0).open(&path).unwrap();
+        assert_eq!(denied().unwrap_err().raw_os_error(), Some(code));
+        drop(locked);
+        assert_eq!(denied().unwrap(), winner);
+        assert_eq!(saved(&path, false).unwrap(), winner);
+        assert!(publish(&path, Err(io::ErrorKind::Other.into())).is_err());
     }
 
     #[test]

@@ -188,7 +188,13 @@ public sealed partial class PickerWindow
 
         Control? returnFocus = AppWindow.IsVisible ? origin : null;
         var window = new SettingsWindow(SubmitSettingsChange, ChooseLibraryFile, ReloadLibrary, OpeningHost, SearchSettings, OpenSettingsFile,
-            CopyDiagnostics, saved => ConfirmSettings(saved));
+            CopyDiagnostics, saved => ConfirmSettings(saved), () =>
+            {
+                // A screen reader can queue a press just before the last proposal disappears.
+                if (additionsLabel is not null)
+                    Execute(PickerActionId.ReviewAiAdditions);
+            });
+        window.ShowAiAdditions(additionsLabel);
         window.ShowPreviewKeys(previewKeys);
         window.Rows.Quit = Close;
         settingsWindow = window;
@@ -503,6 +509,7 @@ public sealed partial class PickerWindow
         SetAppearance(state.Preferences.Appearance);
         SetAccent(state.Preferences.Accent);
         ApplyLook(state.Preferences.TextSize, state.Preferences.Density);
+        ShowSearchMark(state.Preferences.SearchIcon);
         if (showItemType != state.Preferences.ShowItemType)
         {
             showItemType = state.Preferences.ShowItemType;
