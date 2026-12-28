@@ -165,6 +165,11 @@ device. Ibis uses Screen Recording only to capture the box you draw.
 - **Citation history:** engine-owned `recents.json` keeps up to 20 recent groups
   of 30 item identities each, with the target app and available document
   identity and name. **Clear citation history** removes these groups.
+  With history on, LibreOffice Writer’s Add Citation passes a file name and
+  a digest of its local path to the picker through a private `.opening` file.
+  Ibis removes it when read or when the launch ends. After a crash, an
+  unclaimed request expires after 20 seconds. A later Writer request
+  clears leftovers older than a minute.
 - **Search learning:** the same local file keeps up to 192 confirmed deliveries
   as item identities, opaque app and document scopes, and timestamps. The
   file as a whole is bounded to 256 KiB. **Learn from what I cite** controls

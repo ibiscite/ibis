@@ -38,6 +38,7 @@ pub(super) struct Context<'a> {
     pub refusal: Option<CopyReason>,
     /// The button said Word or Writer would get an editable citation.
     pub promised_editable: bool,
+    pub writer_token: Option<&'a str>,
     /// The document's own citation this changes. It goes there and nowhere else.
     pub corrected: Option<Corrects<'a>>,
     /// When Return was pressed, if the engine saw it.
@@ -69,6 +70,7 @@ impl Default for Context<'_> {
             target_label: None,
             refusal: None,
             promised_editable: false,
+            writer_token: None,
             corrected: None,
             entered: None,
             shares_references: false,
@@ -890,7 +892,8 @@ pub(super) fn deliver(
         // The button promised an editable citation. If a setting changed since, draw it again first.
         // A corrected one goes into its document or nowhere.
         let promised = matches!(request.intent, DeliveryIntent::Return { .. })
-            && (context.corrected.is_some() || context.promised_editable && action == DeliveryAction::Paste);
+            && (context.corrected.is_some()
+                || (context.promised_editable || context.writer_token.is_some()) && action == DeliveryAction::Paste);
         if promised && word.is_none() && route != Write::Writer {
             return Err(SessionError::SnapshotChanged);
         }
@@ -960,6 +963,7 @@ pub(super) fn deliver(
                 crate::libreoffice::cite(
                     &citation,
                     corrected.as_ref(),
+                    context.writer_token,
                     pressed.unwrap_or(until),
                     until,
                     &mut authorize,

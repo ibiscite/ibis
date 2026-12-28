@@ -5127,6 +5127,7 @@ struct PickerOpenRequest: Codable, Hashable, Sendable {
     let rowsFirst: Bool?
     let site: String?
     let summoned: Bool?
+    let writerToken: String?
 
     enum CodingKeys: String, CodingKey {
         case app = "app"
@@ -5142,6 +5143,7 @@ struct PickerOpenRequest: Codable, Hashable, Sendable {
         case rowsFirst = "rows_first"
         case site = "site"
         case summoned = "summoned"
+        case writerToken = "writer_token"
     }
 }
 

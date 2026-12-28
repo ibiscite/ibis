@@ -21,7 +21,7 @@ public sealed partial class PickerWindow
     private bool preferencesChanged;
     private bool choosingLibraryFile;
 
-    internal void Summon(bool fromShortcut = false, bool forceForeground = false, string? pickerLink = null)
+    internal void Summon(bool fromShortcut = false, bool forceForeground = false, string? pickerLink = null, string? writerToken = null)
     {
         CancelDelivery();
         if (closing.IsCancellationRequested || (summonPending && pickerLink is null) || choosingLibraryFile)
@@ -88,7 +88,7 @@ public sealed partial class PickerWindow
                     var frame = placement is { IsCompletedSuccessfully: true } && known is not null &&
                         known.PickerPlacement == state.Preferences.PickerPlacement && known.PickerSize == state.Preferences.PickerSize
                         ? placement.Result : null;
-                    ShowSavedLibrary(forceForeground, pressedIn, frame);
+                    ShowSavedLibrary(forceForeground, pressedIn, frame, writerToken);
                 }
                 else if (editorRequest is null && !composing && !formatOpen)
                 {
@@ -121,13 +121,13 @@ public sealed partial class PickerWindow
         });
     }
 
-    private void ShowSavedLibrary(bool forceForeground, nint? pressedIn, PopupFrame? frame = null)
+    private void ShowSavedLibrary(bool forceForeground, nint? pressedIn, PopupFrame? frame = null, string? writerToken = null)
     {
         welcomeWindow?.Close();
         if (settingsWindow is { } settings)
             BringForward(settings, forceForeground);
         else
-            ShowPopup(forceForeground, pressedIn: pressedIn, frame: frame);
+            ShowPopup(forceForeground, pressedIn: pressedIn, frame: frame, writerToken: writerToken);
     }
 
     private static void BringForward(Window window, bool fromShortcut)

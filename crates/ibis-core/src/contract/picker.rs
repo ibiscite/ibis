@@ -29,6 +29,9 @@ pub struct PickerOpenRequest {
     /// A local document's display name and an opaque identity, if the shell knows them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub history_document: Option<PickerHistoryDocument>,
+    /// The one-use handoff from Writer's Add Citation command.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub writer_token: Option<String>,
     pub app: Option<String>,
     /// An opaque identifier for the lifetime of the picker app process.
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -83,6 +83,7 @@ class Front(unohelper.Base, XDocumentEventListener):
     picker, a menu or a dialog is no change."""
 
     def __init__(self, context, document):
+        self.opening = None
         self.closed = False
         self.document, self.changed, self.started = document and document.RuntimeUID, None, now()
         context.getValueByName("/singletons/com.sun.star.frame.theGlobalEventBroadcaster").addDocumentEventListener(self)
@@ -90,8 +91,11 @@ class Front(unohelper.Base, XDocumentEventListener):
     def documentEventOccured(self, event):
         document = getattr(event.Source, "RuntimeUID", None)
         if event.EventName == "OnFocus" and document and document != self.document:
+            self.opening = None
             self.document, self.changed = document, now()
-        elif event.EventName == "OnUnload":
+        if event.EventName in ("OnSaveAsDone", "OnUnload") and self.opening and self.opening[1] == document:
+            self.opening = None
+        if event.EventName == "OnUnload":
             seen.pop(document, None)
             told.difference_update({entry for entry in told if entry[0] == document})
 

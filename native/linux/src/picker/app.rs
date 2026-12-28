@@ -21,7 +21,18 @@ pub(crate) fn is_picker_scheme(value: &str) -> bool {
     value.get(..5).is_some_and(|s| s.eq_ignore_ascii_case("ibis:"))
 }
 
+enum Source {
+    Desktop,
+    Editor(String),
+    Search(String),
+    Writer(String),
+}
+
 impl PickerApplication {
+    pub(crate) fn open_writer(self: &Rc<Self>, app: &adw::Application, token: String) {
+        self.show_for(app, None, None, false, Source::Writer(token));
+    }
+
     pub(crate) fn open_query(self: &Rc<Self>, app: &adw::Application, query: &str) {
         self.show(app, None, None, false);
         if let Some(window) = self.window.borrow().as_ref() {
@@ -219,7 +230,7 @@ impl PickerApplication {
             let (Some(state), Some(app)) = (opener.upgrade(), application.upgrade()) else {
                 return;
             };
-            state.show_for(&app, None, token.as_deref(), false, None, Some(query));
+            state.show_for(&app, None, token.as_deref(), false, Source::Search(query));
         });
         let quit = gio::SimpleAction::new("quit", None);
         quit.connect_activate(glib::clone!(
@@ -700,7 +711,7 @@ impl PickerApplication {
                         && !window.picker.welcome.get().is_some_and(|view| view.is_visible())
                 })
             {
-                owner.show_for(app, None, None, false, Some(request.clone()), None);
+                owner.show_for(app, None, None, false, Source::Editor(request.clone()));
                 *shown = Some(request);
             }
         }
@@ -890,7 +901,7 @@ impl PickerApplication {
         token: Option<&str>,
         from_shortcut: bool,
     ) {
-        self.show_for(app, file, token, from_shortcut, None, None);
+        self.show_for(app, file, token, from_shortcut, Source::Desktop);
     }
 
     fn show_for(
@@ -899,9 +910,14 @@ impl PickerApplication {
         file: Option<String>,
         token: Option<&str>,
         from_shortcut: bool,
-        editor: Option<String>,
-        desktop_query: Option<String>,
+        source: Source,
     ) {
+        let (editor, desktop_query, writer_token) = match source {
+            Source::Desktop => (None, None, None),
+            Source::Editor(id) => (Some(id), None, None),
+            Source::Search(query) => (None, Some(query), None),
+            Source::Writer(token) => (None, None, Some(token)),
+        };
         let current = self.window.borrow().clone();
         if let Some(window) = &current {
             window.picker.cancel_delivery();
@@ -933,6 +949,7 @@ impl PickerApplication {
                     window.picker.file.take();
                 }
                 window.picker.editor.replace(editor.clone());
+                window.picker.writer_token.replace(writer_token);
                 if editor.is_none() {
                     let focus = &window.picker.delivery.focus;
                     focus.watch(self.kwin.get().and_then(Option::as_ref));
@@ -1016,6 +1033,7 @@ impl PickerApplication {
                 window.picker.window_keys(&window.window);
                 self.window.replace(Some(window.clone()));
                 window.picker.editor.replace(editor.clone());
+                window.picker.writer_token.replace(writer_token);
                 if editor.is_none() {
                     window.picker.delivery.focus.capture(&window.window);
                 }

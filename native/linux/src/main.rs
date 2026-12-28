@@ -190,10 +190,11 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     let walker = arguments.len() == 1 && arguments[0] == "--walker";
+    let writer = matches!(arguments.as_slice(), [flag, token] if flag == "--writer" && token.len() == 32);
     let preview = arguments.first().is_some_and(|argument| argument == "--preview");
     let file = match arguments.as_slice() {
         [] => None,
-        _ if service || preview || walker => None,
+        _ if service || preview || walker || writer => None,
         [url] if url.to_str().is_some_and(is_picker_scheme) => url.to_str().map(str::to_owned),
         [url] if url.as_encoded_bytes().starts_with(b"file:") => {
             let Some(path) = gio::File::for_uri(&url.to_string_lossy()).path() else {
@@ -276,7 +277,14 @@ fn main() -> ExitCode {
             } else {
                 args
             };
-            if args.len() == 1 && args[0] == "--walker" {
+            if let [flag, token] = args
+                && flag == "--writer"
+            {
+                let Some(token) = token.to_str() else {
+                    return glib::ExitCode::FAILURE;
+                };
+                picker.open_writer(app.upcast_ref(), token.to_owned());
+            } else if args.len() == 1 && args[0] == "--walker" {
                 system_search::walker(app.upcast_ref());
             } else if args.first().is_some_and(|argument| argument == "--preview") {
                 let Some(target) = args.get(1).and_then(|target| target.to_str()) else {
@@ -324,9 +332,9 @@ fn main() -> ExitCode {
         app.set_inactivity_timeout(30_000);
     }
     let mut arguments = vec!["ibis-gtk".to_string()];
-    if preview || walker {
+    if preview || walker || writer {
         // Stop GApplication's local option parser so the primary instance gets
-        // the preview arguments, including options used only by the reader.
+        // the launcher arguments, including options used only by the reader.
         arguments.push("--".into());
         let utf8: Result<Vec<_>, _> = std::env::args_os()
             .skip(1)

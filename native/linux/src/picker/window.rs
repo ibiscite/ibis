@@ -578,6 +578,7 @@ impl Picker {
             told_newer_settings: Cell::default(),
             file: RefCell::new(file),
             editor: RefCell::new(None),
+            writer_token: RefCell::new(None),
             editor_delivering: Cell::new(false),
             library_extensions: RefCell::new(Vec::new()),
             manuscript_extensions: RefCell::new(Vec::new()),

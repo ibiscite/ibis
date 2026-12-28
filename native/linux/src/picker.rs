@@ -370,6 +370,7 @@ pub(crate) struct Picker {
     told_newer_settings: Cell<Option<ibis_core::contract::Fingerprint>>,
     file: RefCell<Option<String>>,
     editor: RefCell<Option<String>>,
+    writer_token: RefCell<Option<String>>,
     editor_delivering: Cell<bool>,
     library_extensions: RefCell<Vec<String>>,
     manuscript_extensions: RefCell<Vec<String>>,
@@ -468,6 +469,7 @@ impl Picker {
                 self.request(
                     Turn::Open {
                         editor: self.editor.borrow().clone(),
+                        writer_token: self.writer_token.borrow().clone(),
                         file: self.file.borrow().clone(),
                         reload: false,
                         summoned,

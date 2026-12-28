@@ -120,6 +120,7 @@ pub struct Connection<'a> {
     target: Option<AppId>,
     target_identity: Option<String>,
     history_document: Option<PickerHistoryDocument>,
+    writer_token: Option<String>,
     pending_document: Option<(DocumentLibrary, library::Loaded)>,
     active_document: Option<DocumentLibrary>,
     _history_files: Option<watches::Files>,
@@ -219,6 +220,7 @@ impl<'a> Connection<'a> {
             target: None,
             target_identity: None,
             history_document: None,
+            writer_token: None,
             pending_document: None,
             active_document: None,
             _history_files: None,
@@ -1135,11 +1137,38 @@ impl<'a> Connection<'a> {
     /// `asked` is a citation of the open Writer document, to be changed.
     fn open_on(
         &mut self,
-        request: PickerOpenRequest,
+        mut request: PickerOpenRequest,
         asked: Option<crate::libreoffice::Asked>,
     ) -> Result<PickerOpenResult, EngineError> {
         let saved = settings::load(&self.settings);
         let choice = saved.cites().ok();
+        let writer_token = request.writer_token.take().filter(|token| {
+            let fresh = request.summoned.unwrap_or(!request.resume);
+            // Only the launch bearing this token can take the add-on's document.
+            // A reload may continue it on this connection, never another summon.
+            let document = if fresh {
+                crate::libreoffice::opened(&self.settings, token)
+            } else if self.writer_token.as_ref() == Some(token) {
+                self.history_document.clone()
+            } else {
+                None
+            };
+            if request.editor.is_some()
+                || request.presentation.as_ref().is_some_and(|shown| shown.word_pane)
+                || !super::open_destination(&request)
+                    .as_ref()
+                    .is_some_and(delivery::is_writer)
+            {
+                return false;
+            }
+            let captured = request.history_document.take();
+            request.history_document = document.filter(|doc| {
+                asked.is_none()
+                    && choice.is_some_and(|saved| saved.portable.recent_citations() && saved.portable.word_fields())
+                    && captured.as_ref().is_none_or(|native| native.identity == doc.identity)
+            });
+            request.history_document.is_some()
+        });
         let document_requested = self.pending_document.is_some() || request.reload && self.active_document.is_some();
         let document = self.reopen_document(&request, choice, asked.is_some());
         let mut document_notice = (document_requested && document.is_none())
@@ -1184,6 +1213,7 @@ impl<'a> Connection<'a> {
                 request.identity,
             )
         };
+        self.writer_token = writer_token;
         self.history_document = request.history_document;
         self.rows_first = request.rows_first;
         self.memory_only_draft |= request
