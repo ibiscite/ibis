@@ -969,21 +969,23 @@ impl Read<'_> {
         let (engine, cancel) = (&self.work.engine, &self.work.cancel);
         let mut guess = false;
         let found = if self.proposal.inputs.online {
-            online::lookup_input::look_up(engine, &request, cancel).map(|found| match found {
-                online::lookup_input::Found::Named(value, _) => Some(value),
-                online::lookup_input::Found::Offered(mut works) => {
-                    let sent = online::outgoing(input);
-                    if online::find::asked(&sent).len() < 3 || works.len() != 1 {
-                        return None;
-                    }
-                    guess = true;
-                    works.pop().map(|work| work.record)
-                }
-            })
+            online::lookup_input::look_up(engine, &request, cancel)
         } else {
-            let named = online::lookup_input::named(engine, &request, cancel).transpose()?;
-            named.map(|(value, _)| Some(value))
+            online::lookup_input::routed(engine, &request, cancel).transpose()?
         };
+        let found = found.map(|found| match found {
+            online::lookup_input::Found::Named(value, _) => Some(value),
+            // An award is never the identity of a single reference, even with one hit.
+            online::lookup_input::Found::Grants(_) => None,
+            online::lookup_input::Found::Offered(mut works) => {
+                let sent = online::outgoing(input);
+                if online::find::asked(&sent).len() < 3 || works.len() != 1 {
+                    return None;
+                }
+                guess = true;
+                works.pop().map(|work| work.record)
+            }
+        });
         let record = found
             .and_then(|value| online::lookup_snapshot(&value.ok_or(ErrorCode::NotFound)?))
             .and_then(|snapshot| {
@@ -1004,6 +1006,10 @@ impl Read<'_> {
         Some(record)
     }
     fn paste(&mut self, line: &str) {
+        if online::lookup_input::grant_query(&online::outgoing(line)).is_some() {
+            self.reject(line.chars().take(80).collect(), "intake-grant-search");
+            return;
+        }
         let send = self.proposal.inputs.may_send(&Lead::Line(line.to_owned()));
         let lines = vec![line.to_owned()];
         match self.lookup(line, send) {
