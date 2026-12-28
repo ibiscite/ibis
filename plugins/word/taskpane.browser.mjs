@@ -184,6 +184,129 @@ test("a citation that takes too long says that nothing went in, and the next try
   assert.deepEqual(await texts(page), ["(Vale, 2024)"]);
 });
 
+/** Only the PDF's own answers are invented; this build has no PDF reader. */
+async function inventedPdf(page, citePage) {
+  await page.route("**/rpc", async (route) => {
+    const answers = {
+      attachments: { attachments: [{ id: "a", media_type: "application/pdf", text: "available" }] },
+      find: { passages: [{ text: "The harbour was charted.", quote: "harbour", cite_page: citePage, pdf_page: 1 }] },
+      quote: { quote: "The harbour was charted.", cite_page: citePage },
+    };
+    const data = answers[route.request().postDataJSON().method];
+    return data ? route.fulfill({ json: { ok: true, data } }) : route.continue();
+  });
+}
+
+test("a quotation is cited to its own paper, whatever the search and the citation hold", { skip }, async () => {
+  const page = await pane();
+  await inventedPdf(page, "7");
+  const passages = async () => {
+    await page.locator("#find-pdf").click();
+    await page.locator("#pdf-query input").fill("harbour");
+    await page.locator(".passage-actions").waitFor();
+  };
+  await search(page, "vale lanterns");
+  await passages();
+  // The search still answers behind the passages: they close with their paper.
+  await page.locator("#query input").fill("fen clouds");
+  await page.locator("#pdf").waitFor({ state: "hidden" });
+  await page.locator("#add").click();
+  await idle(page);
+  // Two papers fit equally well, so the first is only shown as current.
+  await search(page, "moss 2020");
+  await passages();
+  await page.locator(".passage-actions fluent-button").nth(1).click();
+  await page.waitForTimeout(300);
+  await idle(page);
+  assert.match((await texts(page)).join("\n"), /harbour was charted[^]*Fen, 2023; Moss, 2020, p. 7/);
+});
+
+test("a quotation without a printed page brings its paper into a citation the search began", { skip }, async () => {
+  const page = await pane();
+  await inventedPdf(page, null);
+  await cite(page, "fen clouds");
+  // After a finished search, the paper cited before is offered for the next one.
+  await page.locator("#query input").fill("vale;");
+  await page.locator("#find-pdf").waitFor();
+  await page.locator("#find-pdf").click();
+  assert.match(await page.locator("#pdf-reference").textContent(), /Clouds/);
+  await page.locator("#pdf-query input").fill("harbour");
+  await page.locator(".passage-actions fluent-button").nth(1).click();
+  await page.waitForTimeout(300);
+  await idle(page);
+  assert.match((await texts(page)).join("\n"), /harbour was charted[^]*Fen, 2023; Vale, 2024/);
+});
+
+test("a quotation never lands beside another work that took its paper's key", { skip }, async () => {
+  const page = await pane();
+  await inventedPdf(page, "7");
+  await search(page, "vale lanterns");
+  let replaced = false;
+  await page.route("**/rpc", async (route) => {
+    if (route.request().postDataJSON().method === "quote") replaced = true;
+    if (!replaced || route.request().postDataJSON().method !== "picker") return route.fallback();
+    // As if Ibis had read a changed library meanwhile: the same key, another work.
+    const response = await route.fetch();
+    const body = (await response.text()).replace(/"cite":"([0-9a-f])/g, (_, first) => `"cite":"${first === "0" ? 1 : 0}`);
+    await route.fulfill({ response, body });
+  });
+  await page.locator("#find-pdf").click();
+  await page.locator("#pdf-query input").fill("harbour");
+  await page.locator(".passage-actions fluent-button").nth(1).click();
+  await page.waitForTimeout(300);
+  await idle(page);
+  assert.deepEqual(await texts(page), []);
+  assert.match(await status(page), /no longer the reference the words came from/);
+  assert.equal(await page.locator(".basket-item").count(), 0);
+  assert.equal(await page.locator("#locator .locator-value input").inputValue(), "");
+});
+
+test("a page that conflicts with the citation stays out of the next one", { skip }, async () => {
+  const page = await pane();
+  await inventedPdf(page, "7");
+  await search(page, "vale lanterns");
+  await page.locator("#locator .locator-value input").fill("3");
+  await page.locator("#add").click();
+  await idle(page);
+  await search(page, "vale lanterns");
+  await page.locator("#find-pdf").click();
+  await page.locator("#pdf-query input").fill("harbour");
+  await page.locator(".passage-actions fluent-button").nth(1).click();
+  await page.waitForTimeout(300);
+  await idle(page);
+  assert.match(await status(page), /already in the citation with other details/);
+  assert.equal(await page.locator("#locator .locator-value input").inputValue(), "");
+});
+
+test("passages found late stay out of another paper's panel", { skip }, async () => {
+  const page = await pane();
+  let answer;
+  let asked = 0;
+  await inventedPdf(page, "7");
+  await page.route("**/rpc", async (route) => {
+    const { method, params } = route.request().postDataJSON();
+    if (method === "attachments") {
+      const file = { id: JSON.stringify(params.item.value), media_type: "application/pdf", text: "available" };
+      return route.fulfill({ json: { ok: true, data: { attachments: [file] } } });
+    }
+    if (method !== "find") return route.fallback();
+    if (asked++) return;
+    await new Promise((resolve) => { answer = resolve; });
+    await route.fallback();
+  });
+  const open = async (query) => {
+    await search(page, query);
+    await page.locator("#find-pdf").click();
+    await page.locator("#pdf-query input").fill("harbour");
+  };
+  await open("vale lanterns");
+  await page.waitForTimeout(400);
+  await open("fen clouds");
+  answer();
+  await page.waitForTimeout(300);
+  assert.equal(await page.locator(".passage").count(), 0);
+});
+
 test("a quotation refused in a Zotero document names Zotero", { skip }, async () => {
   const page = await pane();
   await cite(page, "fen clouds");
@@ -192,16 +315,7 @@ test("a quotation refused in a Zotero document names Zotero", { skip }, async ()
     field.code = field.code.replace(/urn:ibis:\w+/g, "http://zotero.org/users/1/items/INVENTED").replace(/"ibisManaged":true,?/, "");
     word.caret = 1;
   });
-  // Only the PDF's own answers are invented; this build has no PDF reader.
-  await page.route("**/rpc", async (route) => {
-    const answers = {
-      attachments: { attachments: [{ id: "a", media_type: "application/pdf", text: "available" }] },
-      find: { passages: [{ text: "The harbour was charted.", quote: "harbour", cite_page: "1", pdf_page: 1 }] },
-      quote: { quote: "The harbour was charted.", cite_page: "1" },
-    };
-    const data = answers[route.request().postDataJSON().method];
-    return data ? route.fulfill({ json: { ok: true, data } }) : route.continue();
-  });
+  await inventedPdf(page, "1");
   await search(page, "vale lanterns");
   await page.locator("#find-pdf").click();
   await page.locator("#pdf-query input").fill("harbour");

@@ -212,6 +212,8 @@ enum Input {
     /// Copy the diagnostics report, as the Mac's Help menu does, with whether the shortcut is live.
     Diagnostics(bool),
     CopyOnlineResult,
+    /// Return, once everything before it is on screen.
+    Return,
     Press(Press, PickerIntent),
     /// The engine answered a press with a delivery.
     Deliver(Press, Box<PickerDelivery>),

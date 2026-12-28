@@ -342,7 +342,7 @@ public sealed partial class IbisWindow : Window
 
     private async Task RecheckAsync(PickerEngine client, string path)
     {
-        DrawReport(await JobAsync(client, new HomeWorkCheckDocument(path)));
+        DrawReport(await JobAsync(client, new HomeWorkRecheckDocument(path)));
     }
 
     private void ClearLibraryReport()
@@ -583,7 +583,7 @@ public sealed partial class IbisWindow : Window
         if (await JobAsync(client, new HomeWorkChooseDocument(path)) is not HomeResultDocument chosen)
             return;
         ShowOpenedDocument(chosen.Document);
-        await RecheckAsync(client, chosen.Document.Path);
+        DrawReport(await JobAsync(client, new HomeWorkCheckDocument(chosen.Document.Path)));
     });
 
     internal void OpenDocument(string path) => _ = QueueFilesAsync(client => OpenPathAsync(client, path));
@@ -668,7 +668,7 @@ public sealed partial class IbisWindow : Window
     }
 
     private async Task WhenFreeAsync(Func<Task> action, HomeLibraryQuery? query = null, bool wholeList = false,
-        HomeLibraryUndo? receipt = null)
+        UndoOffer? receipt = null)
     {
         var source = libraryGeneration;
         while (busy && !closing.IsCancellationRequested) await Task.Delay(50);
@@ -737,7 +737,7 @@ public sealed partial class IbisWindow : Window
         if (Switched()) return null;
         using var cancel = new CancellationTokenSource();
         cancelJob = cancel;
-        if (work is HomeWorkCheckDocument or HomeWorkCheckDocumentLocal or HomeWorkCompareReply or HomeWorkUndoRename)
+        if (work is HomeWorkCheckDocument or HomeWorkCheckDocumentLocal or HomeWorkRecheckDocument or HomeWorkCompareReply or HomeWorkUndoRename)
             ClearFindings();
         bool showedDocument = false;
         void Draw(HomeJobState state)
@@ -857,8 +857,8 @@ public sealed partial class IbisWindow : Window
         }
         if (report.Undo is { } undo)
         {
-            receipt = new ManuscriptUndo(new HomeWorkUndoRename(undo.Path, undo.Token));
-            ShowReceipt(undo.Text);
+            receipt = new ManuscriptUndo(new HomeWorkUndoRename(undo.Change));
+            ShowReceipt(undo.Label);
         }
     }
 
@@ -897,7 +897,7 @@ public sealed partial class IbisWindow : Window
         bar.IsOpen = false;
     }
 
-    private void ShowLibraryStatus(string message, HomeLibraryUndo? undo = null, bool problem = false, string? file = null)
+    private void ShowLibraryStatus(string message, UndoOffer? undo = null, bool problem = false, string? file = null)
     {
         if (!problem && (Problem.IsOpen || WarningOpen)) return;
         LibraryStatus.Content = file is null ? null : FileActions(file);

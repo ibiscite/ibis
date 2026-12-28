@@ -184,6 +184,7 @@ impl<'a> Connection<'a> {
                 editor: editor.map(|request| PickerEditorDelivery {
                     copy: copy_to_clipboard || request.copy,
                 }),
+                for_docs: editor.is_some_and(|request| request.docs),
                 bibliography: session.bibliography(),
                 project: session.scope().and_then(|scope| scope.project.as_deref()),
                 word_pane: session.word_pane(),
@@ -201,8 +202,10 @@ impl<'a> Connection<'a> {
                             .is_some_and(|scope| crate::picker::scope_is_current(scope, saved, target, site))
                 }
             },
-            |result: PickerDeliverResult| -> io::Result<DeliveryAck> {
+            |mut result: PickerDeliverResult| -> io::Result<DeliveryAck> {
                 if let Some(request) = editor {
+                    // The window that shows the picker has no Word to put this in.
+                    let live = result.word.take();
                     // The request may have ended between checking the ticket and the grant.
                     if !self.editors.waiting(&request.id) {
                         editor_finished = true;
@@ -217,7 +220,7 @@ impl<'a> Connection<'a> {
                         return Ok(accepted);
                     }
                     // The optional clipboard effect ends before the editor receives its citation.
-                    let written = self.editors.answer(&request.id, result.text, until);
+                    let written = self.editors.answer(&request.id, result.text, live, until);
                     editor_has_it = written.is_some();
                     return Ok(if written == Some(true) {
                         DeliveryAck::Written

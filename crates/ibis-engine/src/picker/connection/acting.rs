@@ -20,7 +20,7 @@ impl<'a> Connection<'a> {
         // Some connection-owned intents never reach the session.
         let before = self.session.observe_input(&intent);
         let mut state = self.apply_intent(intent)?;
-        state.query_set = before.is_some_and(|text| text != state.query);
+        self.session.say_query(before, &mut state);
         Ok(state)
     }
 
@@ -142,8 +142,7 @@ impl<'a> Connection<'a> {
         let typing =
             matches!(&intent, Some(PickerIntent::Type { query }) if crate::picker::session::accepts_query(query));
         if retry || typing {
-            let whole = self.session.draft().is_empty();
-            if self.take_found(whole) {
+            if self.take_found() {
                 let status = self
                     .retained_failure
                     .map(|failure| crate::picker::refresh_failed(self.language, failure.reason));
@@ -154,7 +153,7 @@ impl<'a> Connection<'a> {
                 || self.retained_failure.is_some()
                 || (retry && self.session.waiting_for_zotero());
             if let Some(source) = self.source().cloned().filter(|_| again && self.loading.is_none()) {
-                self.start_check(&source, whole);
+                self.start_check(&source);
             }
         }
         // Typing and moving answer with the rows, and the citation follows.

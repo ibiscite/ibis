@@ -676,7 +676,8 @@ final class HomeWindowTests: XCTestCase {
         let store = HomeStore(engine: engine, libraryFile: library, openPicker: {},
                               useLibrary: { _ in }, dropPDF: { _ in },
                               startHome: { request in
-                                  if request.work == .checkDocument(path: draft.path) { checks += 1 }
+                                  if request.work == .checkDocument(path: draft.path)
+                                      || request.work == .recheckDocument(path: draft.path) { checks += 1 }
                                   return try await engine.startHome(request)
                               }, noteRecentDocument: { _ in })
         store.open(draft, checkOnline: true)

@@ -168,7 +168,7 @@ impl Cache {
         if !self.use_snapshot(engine, libraries, profile) {
             return engine.read_zotero(false, Some(libraries), profile, cancel);
         }
-        let check = self.check(engine, cancel, true, true)?;
+        let check = self.check(engine, cancel, true)?;
         if let Some(read) = check.read {
             engine.accept_zotero_reload(read)?;
         }
@@ -217,15 +217,12 @@ impl Cache {
         &self,
         engine: &Engine,
         cancel: &Cancellation,
-        whole: bool,
         within_budget: bool,
     ) -> Result<Check, EngineError> {
         let base = engine.state()?;
         let source = engine.resources.zotero.recover_lock().clone();
-        // A copy kept from an earlier run has no attachments. Its first read is
-        // whole, also beside an unfinished citation.
+        // A copy kept from an earlier run has no attachments, so its first read is whole.
         let first = source.mode().is_none();
-        let whole = whole || first;
         let libraries = source.libraries();
         let prepare = |next: State, source: ZoteroSource| PreparedZoteroReload {
             origin: Arc::downgrade(&engine.shared),
@@ -308,7 +305,7 @@ impl Cache {
                     _ => failure,
                 };
                 let available_again = recovering_access && presence == Presence::Available;
-                if whole && (within_budget || available_again) && failure.reason != update {
+                if (within_budget || available_again) && failure.reason != update {
                     full = !first;
                     probe_failure = (failure.code != ErrorCode::Cancelled).then_some(failure);
                     engine

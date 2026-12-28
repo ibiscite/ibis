@@ -1684,6 +1684,42 @@ fn a_page_typed_for_a_chosen_work_is_cited_or_refused_in_words() {
     assert_eq!(undone.citation.len(), 1);
 }
 
+#[test]
+fn a_page_or_prefix_taken_away_stays_away_while_the_search_still_has_it() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    typed(&mut picker, &engine, "lanterns");
+    act(&mut picker, &engine, json!({"intent":"add"}));
+    let shown = typed(&mut picker, &engine, "see lanterns, p. 23");
+    assert_eq!(shown.screen.preview.as_ref().unwrap().text, "(see Vale, 2024, p. 23)");
+    let edit = |picker: &mut PickerSession, shown: &PickerState, details| {
+        act(
+            picker,
+            &engine,
+            json!({"intent":"details","target":shown.citation[0].edit_target,"details":details}),
+        )
+    };
+    let shown = edit(&mut picker, &shown, json!({"prefix":"see"}));
+    assert_eq!(shown.screen.preview.as_ref().unwrap().text, "(see Vale, 2024)");
+    let shown = edit(&mut picker, &shown, json!({}));
+    assert_eq!(shown.screen.preview.as_ref().unwrap().text, "(Vale, 2024)");
+    // Typed again, both count again.
+    let shown = typed(&mut picker, &engine, "see lanterns, p. 24");
+    assert_eq!(shown.screen.preview.as_ref().unwrap().text, "(see Vale, 2024, p. 24)");
+    // Also for a paper that was away while they were typed.
+    let shown = edit(&mut picker, &shown, json!({}));
+    let vale = &shown.citation[0].row.id;
+    act(&mut picker, &engine, json!({"intent":"remove","item":vale}));
+    typed(&mut picker, &engine, "see lanterns, p. 25");
+    let shown = act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert_eq!(shown.screen.preview.as_ref().unwrap().text, "(see Vale, 2024, p. 25)");
+    // Start Over takes the search away, and Undo still brings back what it gave.
+    act(&mut picker, &engine, json!({"intent":"start-over"}));
+    let shown = act(&mut picker, &engine, json!({"intent":"undo"}));
+    assert_eq!(shown.query, "");
+    assert_eq!(shown.screen.preview.as_ref().unwrap().text, "(see Vale, 2024, p. 25)");
+}
+
 fn check_first_typed_page(added: bool) {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");
@@ -5436,6 +5472,24 @@ fn a_collection_filter_keeps_the_paper_of_the_row_chosen() {
             ..Default::default()
         },
     );
+    // A row found by its collection names it, and its place where two share a name.
+    for (typed, reason) in [
+        ("thesis", "Matched in the collection \u{2068}Thesis\u{2069}"),
+        (
+            "field work",
+            "Matched in the collection \u{2068}Café: Field work\u{2069}",
+        ),
+    ] {
+        let state = act(&mut picker, &engine, json!({"intent":"type","query":typed}));
+        let reasons: Vec<_> = state
+            .screen
+            .sections
+            .iter()
+            .flat_map(|section| &section.rows)
+            .flat_map(|row| &row.match_reasons)
+            .collect();
+        assert!(reasons.iter().any(|said| *said == reason), "{typed}: {reasons:?}");
+    }
     for (typed, label, value, key) in [
         ("in:abcd", "ABCD1234 (Library)", "Mine/BOOK0002", "B"),
         ("in:th", "Thesis", "Mine/ABCD1234", "A"),
@@ -6551,8 +6605,9 @@ fn zoteros_retraction_mark_flags_a_row_offline_and_crossref_wins() {
 fn a_term_that_also_names_the_type_is_explained_by_the_other_field() {
     use ibis_core::search::MatchField::{Container, ItemType};
     let english = Language::default();
-    let said =
-        |matched: &[ibis_core::search::MatchField]| super::match_reasons(matched, None, false, None, false, english);
+    let said = |matched: &[ibis_core::search::MatchField]| {
+        super::match_reasons(matched, None, false, None, false, None, english)
+    };
     assert_eq!(said(&[ItemType, Container]), ["Matched in the journal or book"]);
     assert_eq!(said(&[ItemType]), ["Matched in the reference type"]);
 }

@@ -64,7 +64,7 @@ struct Bibliography {
 
 #[derive(Clone)]
 enum Undo {
-    Manuscript { path: String, token: Fingerprint },
+    Manuscript { path: String, change: Fingerprint },
     Bib { undo: HomeChange, recheck: String },
 }
 
@@ -285,6 +285,7 @@ fn document_check(work: &HomeWork) -> bool {
         HomeWork::OpenDocument { .. }
             | HomeWork::CheckDocument { .. }
             | HomeWork::CheckDocumentLocal { .. }
+            | HomeWork::RecheckDocument { .. }
             | HomeWork::CompareReply { .. }
             | HomeWork::CheckDocumentForShortcut { .. }
             | HomeWork::UndoRename { .. }
@@ -1348,12 +1349,12 @@ impl Home {
                         self.remember_document(&tools.path);
                     }
                 }
-                if let Some(undo) = &report.undo {
+                if let (Some(undo), Some(document)) = (&report.undo, &*self.document.borrow()) {
                     self.receipt.replace(Some(Receipt {
-                        text: undo.text.clone(),
+                        text: undo.label.clone(),
                         undo: Undo::Manuscript {
-                            path: undo.path.clone(),
-                            token: undo.token.clone(),
+                            path: document.path.clone(),
+                            change: undo.change.clone(),
                         },
                     }));
                 }
@@ -1605,7 +1606,7 @@ impl Home {
         self.reports.borrow_mut()[slot(HomeSection::ThisDocument)] = None;
         if self.pending_document.borrow().is_none() {
             self.busy.set(false);
-            self.run_in(HomeWork::CheckDocument { path }, HomeSection::ThisDocument);
+            self.run_in(HomeWork::RecheckDocument { path }, HomeSection::ThisDocument);
         } else {
             self.end(HomeSection::ThisDocument);
         }
@@ -1620,8 +1621,8 @@ impl Home {
             return;
         };
         match undo {
-            Undo::Manuscript { path, token } => {
-                self.run_in(HomeWork::UndoRename { path, token }, HomeSection::ThisDocument);
+            Undo::Manuscript { change, .. } => {
+                self.run_in(HomeWork::UndoRename { change }, HomeSection::ThisDocument);
             }
             Undo::Bib { undo, recheck } => {
                 let destination = self.section.get();

@@ -485,6 +485,10 @@ pub struct FieldsAnswer {
     /// now, such as one whose number moved, and what it would write.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stale: Option<String>,
+    /// The titles of the records an update took from the library, each once and
+    /// those with new details first: all of the library that is in this answer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub from_library: Vec<String>,
     /// Names the references the library did not match, which keep the details
     /// the document carries.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -633,6 +637,7 @@ impl FieldsRequest {
         let id = match (self.app, safe) {
             (FieldsApp::Libreoffice, _) => "picker-writer-damaged",
             (_, true) => "picker-damaged-kept",
+            (FieldsApp::GoogleDocs, _) => "google-docs-damaged",
             _ => "picker-damaged-citation",
         };
         let describe = |(position, field): (usize, &Field)| {
@@ -816,7 +821,7 @@ fn refresh(
                     || matches!(Read::parse(&field.code), Some(Read::Citation { json, .. }) if json.is_empty()))
         });
     let safe = inserting && resolved.independent_citations();
-    let request = if (request.app == FieldsApp::Libreoffice || inserting && request.app == FieldsApp::Word)
+    let request = if (request.app == FieldsApp::Libreoffice || inserting)
         && let Some((field, message)) = request.damaged_citation(safe)
     {
         if !safe {
@@ -973,6 +978,7 @@ fn refresh(
 
     let current = request.current_library.then(|| engine.state()).transpose()?;
     let mut unresolved: BTreeMap<String, String> = BTreeMap::new();
+    let mut from_library: Vec<(&ItemRef, bool, String)> = Vec::new();
     let mut redirects = BTreeMap::new();
     let library = LibraryId::digest(b"references a document carries");
     let mut works = Works::new(
@@ -1047,7 +1053,7 @@ fn refresh(
                     uris.iter().filter_map(Value::as_str).collect()
                 });
                 let found = state.cited_work(uris).ok();
-                if let Some((record, linked)) = found.filter(|(record, _)| is_still(entry, record)) {
+                if let Some((record, linked)) = found.filter(|(record, _)| is_still(request.app, entry, record)) {
                     let (live, mut data) = field_record(record)?;
                     if linked {
                         // A link is not a merge. Keep the source identity usable
@@ -1063,7 +1069,13 @@ fn refresh(
                             entry["uri"] = json!(uri);
                         }
                     }
-                    entry["itemData"] = Value::Object(data);
+                    let data = Value::Object(data);
+                    let changed = entry.get("itemData") != Some(&data);
+                    match from_library.iter_mut().find(|(id, ..)| **id == record.id) {
+                        Some((_, seen, _)) => *seen |= changed,
+                        None => from_library.push((&record.id, changed, ConfirmedWork::read(record).title)),
+                    }
+                    entry["itemData"] = data;
                 } else {
                     let title = entry["itemData"]["title"].as_str().map(str::trim);
                     let name = title.filter(|title| !title.is_empty()).unwrap_or(&field.text);
@@ -1159,15 +1171,12 @@ fn refresh(
             }
             ibis_csl::DocumentAnswer::Formatted(mut formatted) => {
                 if request.app == FieldsApp::GoogleDocs {
-                    // Docs drops these from what it inserts, and Ibis marks
-                    // its text there by length.
-                    let kept = |c: char| !matches!(c, '\0'..='\u{8}' | '\u{c}'..='\u{1f}' | '\u{e000}'..='\u{f8ff}');
                     let entries = formatted.entries.iter_mut();
                     for run in entries
                         .flat_map(|entry| entry.margin.iter_mut().chain(&mut entry.content))
                         .chain(formatted.citations.iter_mut().flatten())
                     {
-                        run.text.retain(kept);
+                        run.text.retain(docs_keep);
                     }
                 }
                 // A page just asked for must show. One the document already has
@@ -1402,8 +1411,17 @@ fn refresh(
                                 entries.push((uri.clone(), original, overrides.get(uri).cloned()));
                             }
                             if let Some(custom) = overrides.get(uri) {
+                                let mut custom = custom.clone();
+                                if request.app == FieldsApp::GoogleDocs {
+                                    // Symbols alone stay, and Docs' side refuses them:
+                                    // nothing would mean leaving the entry out.
+                                    let left: String = custom.chars().filter(|c| docs_keep(*c)).collect();
+                                    if !left.trim().is_empty() {
+                                        custom = left;
+                                    }
+                                }
                                 if !custom.is_empty() {
-                                    runs.push(plain_run(custom));
+                                    runs.push(plain_run(&custom));
                                     paragraphs.push(runs);
                                 }
                                 continue;
@@ -1500,6 +1518,10 @@ fn refresh(
         edits,
         kept,
         stale: stale_edits(&stale),
+        from_library: {
+            from_library.sort_by_key(|(_, changed, _)| !changed);
+            from_library.into_iter().map(|(.., title)| title).collect()
+        },
         unresolved: unmatched(unresolved.into_values().collect()),
         unprinted,
         damaged: Vec::new(),
@@ -1847,15 +1869,27 @@ impl super::State {
     }
 }
 
+/// Docs drops the other characters from what it inserts, and Ibis marks its
+/// text there by length.
+fn docs_keep(c: char) -> bool {
+    !matches!(c, '\0'..='\u{8}' | '\u{c}'..='\u{1f}' | '\u{e000}'..='\u{f8ff}')
+}
+
 /// The work a citation item holds, when it carries one.
 fn held_work(entry: &Value) -> Option<ConfirmedWork> {
     let data = entry.get("itemData")?.as_object()?;
     Some(ConfirmedWork::of(&data.clone().into()))
 }
 
-/// Whether a reference is still the work a citation holds.
-fn is_still(entry: &Value, record: &ibis_core::contract::Record) -> bool {
-    held_work(entry).is_none_or(|work| work.still(record))
+/// Whether a reference is still the work a citation holds. Whoever can edit a
+/// Google document can change the script that asks for it, so there an address
+/// gets nothing: the document has to describe the same work already.
+fn is_still(app: FieldsApp, entry: &Value, record: &ibis_core::contract::Record) -> bool {
+    match held_work(entry) {
+        Some(work) if app == FieldsApp::GoogleDocs => work.described(record),
+        Some(work) => work.still(record),
+        None => app != FieldsApp::GoogleDocs,
+    }
 }
 
 /// Whether one of the works to cite now has the address of another that `entry` holds.

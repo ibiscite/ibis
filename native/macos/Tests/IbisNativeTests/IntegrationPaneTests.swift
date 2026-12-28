@@ -11,7 +11,7 @@ final class IntegrationPaneTests: XCTestCase {
         let pane = IntegrationPane(.obsidianStatus) { action, before in
             requests.append(action)
             XCTAssertNil(before)
-            return IntegrationResult(button: nil, copies: nil, problem: action == row.toggle ? "Error" : nil,
+            return IntegrationResult(button: nil, copies: nil, docsServer: nil, problem: action == row.toggle ? "Error" : nil,
                                      status: "", vaults: [row], wordServer: nil)
         }
         pane.refresh()

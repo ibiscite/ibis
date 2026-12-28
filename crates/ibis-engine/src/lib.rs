@@ -34,6 +34,7 @@
 //! assert_eq!(reply.data["hits"].as_array().map(Vec::len), Some(1));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
+pub mod accounts;
 pub mod actions;
 pub mod agent_apps;
 
