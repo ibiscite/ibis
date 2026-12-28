@@ -55,7 +55,7 @@ jobs:
           }
           mac=$(python3 scripts/verify.py HEAD^1 --needs-macos)
           # Only the Mac build notices Swift that no longer fits the contract or the bridge to Rust.
-          if git diff --quiet HEAD^1 -- native/macos crates/ibis-native-ffi; then swift=false; else swift=true; fi
+          swift=$(python3 scripts/verify.py HEAD^1 --needs-swift)
           # Quick check runs the same Rust tests on Linux, so few pull requests need them on a Mac too.
           core=$mac
           if [ "$GITHUB_EVENT_NAME" = push ]; then
@@ -88,8 +88,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - if: matrix.part != 'windows'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
       - if: startsWith(matrix.part, 'rust')
@@ -280,6 +279,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: mac

@@ -87,7 +87,7 @@ if [[ $command == package ]]; then exec bash scripts/package.sh "$system" "$@"; 
 if [[ $command == verify ]]; then
   # Plans and pushes run no tests. A fresh checkout can do both offline.
   case " $* " in
-    *" --push "*|*" --dry-run "*|*" --needs-macos "*) ;;
+    *" --push "*|*" --dry-run "*|*" --needs-macos "*|*" --needs-swift "*) ;;
     *) test_tools ;;
   esac
   exec "${PYTHON:-python3}" scripts/verify.py "$@"
@@ -290,9 +290,10 @@ case "$system:$command" in
     off_desktop dbus-run-session -- "${PYTHON:-python3}" native/linux/check-picker.py "$gtk" ;;
 
   windows:build)
-    ibis=$(cargo_executable ibis -p ibis -p ibis-native-ffi)
+    ibis=$(cargo_executable ibis -p ibis -p ibis-native-ffi -p ibis-gen)
     ibis=$(cygpath -u "$ibis")
     rust_bin=$(dirname "$ibis")
+    node scripts/gen.mjs --native "$(cygpath -m "$rust_bin/ibis-gen.exe")"
     serial dotnet build native/windows/IbisPicker -p:Platform=x64 --output "$bundle"
     "$PYTHON" scripts/pdfium.py win-x64 --output "$bundle"
     exec cp "$rust_bin"/{ibis.exe,ibis_native_ffi.dll,IbisOCR.exe} "$bundle" ;;

@@ -1,8 +1,7 @@
 //! The engine's integration tests, built and linked as one program. Each file
 //! in this folder is a module here; a file that needs a process of its own
-//! (a counting allocator, a process-wide identity key, release-only timing,
-//! gen.mjs inputs) has its own
-//! `[[test]]` in Cargo.toml instead.
+//! (a counting allocator, a process-wide identity key, release-only timing)
+//! has its own `[[test]]` in Cargo.toml instead.
 mod bibtex_fidelity;
 mod cayw_clients;
 mod citation_correctness;
