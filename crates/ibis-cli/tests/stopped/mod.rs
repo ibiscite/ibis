@@ -160,6 +160,9 @@ fn run(mut command: Command) -> Answer {
     let output = command.output().unwrap();
     match output.status.code() {
         Some(0) => Answer::Saved,
+        // Killing the daemon's threads can end strace itself, and with it the answer of
+        // `ibis`. What the file holds is still checked.
+        Some(_) if output.stderr.windows(15).any(|said| said == b"strace: ptrace(") => Answer::Gone,
         Some(_) => {
             let said = [output.stdout, output.stderr].concat();
             Answer::Refused(String::from_utf8_lossy(&said).into_owned())
