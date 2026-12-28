@@ -1163,6 +1163,7 @@ impl<'a> Connection<'a> {
     ) -> Result<PickerOpenResult, EngineError> {
         let saved = settings::load(&self.settings);
         let choice = saved.cites().ok();
+        let foreground = document::foreground_document(&mut request, choice);
         let writer_binding = request.writer_token.take().map_or(WriterBinding::Ordinary, |token| {
             let fresh = request.summoned.unwrap_or(!request.resume);
             // Only the launch bearing this token can take the add-on's document.
@@ -1399,6 +1400,7 @@ impl<'a> Connection<'a> {
             self.read_library(selection.as_ref(), request.reload, whole)?
         };
         let mut opening = Opening {
+            foreground: foreground.filter(|_| !corrects && !self.memory_only_draft && !document_requested),
             document_notice: if self.memory_only_draft || editor.is_some() || corrects {
                 None
             } else {

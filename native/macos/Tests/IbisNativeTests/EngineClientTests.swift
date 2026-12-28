@@ -23,7 +23,7 @@ final class EngineClientTests: XCTestCase {
             }
             return .written(edited: 0, stale: nil)
         })
-        let presentation = PickerPresentation(copy: nil, hasPreviousZotero: nil, pasteReady: true, targetName: nil,
+        let presentation = PickerPresentation(copy: nil, foregroundDocument: nil, hasPreviousZotero: nil, pasteReady: true, targetName: nil,
                                               wordPane: nil, zoteroPresence: nil)
         let opening = PickerOpenRequest(app: "com.microsoft.Word", appRun: nil, editor: nil, file: fixture.library.path,
                                         historyDocument: nil, identity: nil, language: .enUS, presentation: presentation,
@@ -767,7 +767,7 @@ final class EngineClientTests: XCTestCase {
         let client = fixture.client()
         _ = try await client.openWhenRead(fixture.opening)
         _ = try await client.act(.presentation(presentation: PickerPresentation(
-            copy: nil, hasPreviousZotero: nil, pasteReady: true, targetName: "TextEdit", wordPane: nil, zoteroPresence: nil
+            copy: nil, foregroundDocument: nil, hasPreviousZotero: nil, pasteReady: true, targetName: "TextEdit", wordPane: nil, zoteroPresence: nil
         )))
         let search = try await client.typed("north")
         let preview = try XCTUnwrap(search.screen.preview)

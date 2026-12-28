@@ -402,3 +402,148 @@ fn reload_respects_both_a_one_time_choice_and_a_return_to_the_saved_format() {
     assert_eq!(titles(&reopened.state), ["Island Atlas"]);
     assert_eq!(deliver(&mut picker, &reopened.state), "[@atlas]");
 }
+
+fn shortcut(url: &str) -> Value {
+    json!({
+        "language":"en-US", "app":"org.example.Ink", "summoned":true, "resume":true,
+        "presentation":{"foreground_document":url}
+    })
+}
+
+fn confirmed(rig: &Switching) -> String {
+    let path = rig.file("First draft.tex", r"\bibliography{refs}");
+    rig.file("refs.bib", HARBOUR);
+    let mut picker = rig.picker();
+    let url = url::Url::from_file_path(&path).unwrap().to_string();
+    let before = picker.call(ShellMethod::Open, shortcut(&url));
+    assert!(before["state"]["suggestion"].is_null());
+    let shown = offer(&mut picker, &path);
+    assert_eq!(accept(&mut picker, &shown).effect, Some(PickerEffect::ReopenLibrary {}));
+    let opened = picker
+        .open_with(json!({
+            "language":"en-US", "app":"org.example.Ink", "resume":true, "summoned":false
+        }))
+        .1;
+    assert_eq!(opened.libraries[0].name, "refs.bib");
+    assert!(
+        !std::fs::read_to_string(&rig.settings)
+            .unwrap()
+            .contains("First draft.tex")
+    );
+    url
+}
+
+#[test]
+fn foreground_offers_the_confirmed_pair_again_without_switching() {
+    let rig = Switching::new();
+    let url = confirmed(&rig);
+    rig.file("First draft.tex", "More text.\n\\bibliography{refs}");
+    let mut picker = rig.picker();
+    let opened: PickerOpenResult = serde_json::from_value(picker.call(ShellMethod::Open, shortcut(&url))).unwrap();
+    assert!(opened.libraries.is_empty());
+    let row = opened.state.suggestion.as_ref().unwrap();
+    assert_eq!(row.kind, PickerSuggestionKind::DocumentLibrary);
+    assert!(row.excerpt.contains("again"));
+    assert_eq!(row.title, "refs.bib");
+    assert_eq!(
+        accept(&mut picker, &opened.state).effect,
+        Some(PickerEffect::ReopenLibrary {})
+    );
+    let opened = picker
+        .open_with(json!({
+            "language":"en-US", "app":"org.example.Ink", "resume":true, "summoned":false
+        }))
+        .1;
+    assert_eq!(opened.libraries[0].name, "refs.bib");
+    assert!(settings::load(&rig.settings).settings.portable.library.is_none());
+}
+
+#[test]
+fn foreground_rejects_wrong_sources_paths_and_changed_declarations() {
+    let rig = Switching::new();
+    let url = confirmed(&rig);
+    let mut picker = rig.picker();
+    for bad in [
+        url.replace("file:///", "file://server/"),
+        url.replace("file:///", "https://example.invalid/"),
+        url.replace("file:///", "file:////"),
+        url.replace("First", "other/../First"),
+        format!("{url}#fragment"),
+        format!("{url}?query"),
+        rig.file("First draft.tex", r"\bibliography{refs}"),
+        url::Url::from_file_path(rig.file("Other.tex", r"\bibliography{refs}"))
+            .unwrap()
+            .to_string(),
+    ] {
+        assert!(picker.call(ShellMethod::Open, shortcut(&bad))["state"]["suggestion"].is_null());
+    }
+    for (field, value) in [
+        ("summoned", json!(false)),
+        ("reload", json!(true)),
+        ("app", Value::Null),
+        ("writer_token", json!("not-a-launch")),
+        ("site", json!("example.invalid")),
+        ("presentation", Value::Null),
+    ] {
+        let mut open = shortcut(&url);
+        open[field] = value;
+        open["history_document"] = json!({"name":"First draft.tex","identity":"a".repeat(64)});
+        assert!(
+            picker.call(ShellMethod::Open, open)["state"]["suggestion"].is_null(),
+            "{field}"
+        );
+    }
+    let mut request: PickerOpenRequest = serde_json::from_value(shortcut(&url)).unwrap();
+    request.editor = Some("editor".into());
+    assert!(document::foreground_document(&mut request, Some(&settings::load(&rig.settings).settings)).is_none());
+    let mut pane = shortcut(&url);
+    pane["presentation"]["word_pane"] = json!(true);
+    let mut request: PickerOpenRequest = serde_json::from_value(pane).unwrap();
+    assert!(document::foreground_document(&mut request, Some(&settings::load(&rig.settings).settings)).is_none());
+    rig.file("new.bib", HARBOUR);
+    rig.file("First draft.tex", r"\bibliography{new}");
+    assert!(picker.call(ShellMethod::Open, shortcut(&url))["state"]["suggestion"].is_null());
+    let manual = offer(&mut picker, &rig.file("First draft.tex", r"\bibliography{new}"));
+    assert_eq!(manual.suggestion.unwrap().title, "new.bib");
+}
+
+#[test]
+fn foreground_yields_to_typing_a_draft_and_withdrawn_approval() {
+    let rig = Switching::new();
+    let url = confirmed(&rig);
+    let mut picker = rig.picker();
+    let opened: PickerOpenResult = serde_json::from_value(picker.call(ShellMethod::Open, shortcut(&url))).unwrap();
+    assert!(opened.state.suggestion.is_some());
+    picker
+        .picker
+        .owner()
+        .change(|saved| {
+            saved.device.document_libraries.clear();
+            Ok::<_, settings::SettingsError>(())
+        })
+        .unwrap();
+    assert!(accept(&mut picker, &opened.state).effect.is_none());
+
+    let rig = Switching::new();
+    let url = confirmed(&rig);
+    let mut picker = rig.picker();
+    picker.choose(&rig.file("open.bib", "@book{fen,title={River maps}}"));
+    let opening: PickerOpenResult = serde_json::from_value(picker.call(ShellMethod::Open, shortcut(&url))).unwrap();
+    assert!(opening.libraries[0].condition == PickerLibraryCondition::Loading);
+    type_in(&mut picker, "River");
+    type_in(&mut picker, "");
+    let read = picker.loaded.recv_timeout(Duration::from_secs(5)).unwrap();
+    let ready = picker.picker.complete_library(read).unwrap();
+    assert!(ready.state.query.is_empty() && ready.state.suggestion.is_none());
+    let offered = picker.open_with(shortcut(&url)).1;
+    assert!(offered.state.suggestion.is_some());
+    assert_eq!(offered.libraries[0].name, "open.bib");
+    let typed = type_in(&mut picker, "River");
+    assert!(typed.suggestion.is_none());
+    assert!(accept(&mut picker, &offered.state).effect.is_none());
+    picker.act(add());
+    picker.act(PickerIntent::Dismiss);
+    let resumed = picker.open_with(shortcut(&url)).1;
+    assert_eq!(titles(&resumed.state), ["River maps"]);
+    assert!(resumed.state.suggestion.is_none());
+}

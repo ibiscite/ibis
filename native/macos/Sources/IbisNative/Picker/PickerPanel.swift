@@ -408,12 +408,12 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     func shortcutPressed(overAnotherApp: Bool = ibis_native_press_takes_target(), writerToken: String? = nil) {
         if returnFromLibraryCheck() { return }
         if !pickerIsOpen {
-            summon(writerToken: writerToken)
+            summon(writerToken: writerToken, shortcut: true)
         } else if overAnotherApp, shown, !choosingLibrary {
             // A paper under review stays, and Return only copies.
             guard store.screen?.addition == nil else { return focusSearch() }
             dismiss()
-            summon(writerToken: writerToken)
+            summon(writerToken: writerToken, shortcut: true)
         } else if store.keepOpen, !isKeyWindow {
             focusSearch()
         } else {
@@ -421,7 +421,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         }
     }
 
-    func summon(takeFocus: Bool = true, writerToken: String? = nil) {
+    func summon(takeFocus: Bool = true, writerToken: String? = nil, shortcut: Bool = false) {
         if returnFromLibraryCheck() { return }
         guard opening == nil, positioning == nil else { return }
         store.retireReturn()
@@ -456,12 +456,13 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             let sameApp = !app.isTerminated && current?.processIdentifier == pid
             present(sameApp ? app : nil, focus: focus, identity: sameApp ? identity : nil,
                     choice: sameApp ? choice : nil, wordDestination: sameApp ? wordDestination : nil,
-                    takeFocus: takeFocus, writerToken: sameApp ? writerToken : nil)
+                    takeFocus: takeFocus, writerToken: sameApp ? writerToken : nil, shortcut: shortcut)
         }
     }
 
     private func present(_ app: NSRunningApplication?, focus: UInt32, identity: String?, choice: PasteChoice?,
-                         wordDestination: AccessibilityWindow.WordDestination? = nil, takeFocus: Bool, writerToken: String? = nil) {
+                         wordDestination: AccessibilityWindow.WordDestination? = nil, takeFocus: Bool, writerToken: String? = nil,
+                         shortcut: Bool = false) {
         let writes = choice?.enabled == true || wordDestination != nil
         let writing = writes && store.pickerPlacement == .sentence ? PickerPlacement.writing(in: app) : nil
         let screen = writing.flatMap { writing in
@@ -478,10 +479,14 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             case .none: IbisCaptureDefault
         }
         }
-        let file = app.flatMap(AccessibilityWindow.documentURL)
+        let reported = app.flatMap(AccessibilityWindow.reportedDocument)
+        let file = reported?.standardizedFileURL
+        let foreground = shortcut && writerToken == nil && app?.processIdentifier == NSWorkspace.shared.frontmostApplication?.processIdentifier
+            ? reported?.absoluteString : nil
         let document = store.historyEnabled ? file.map(AccessibilityWindow.historyDocument) : nil
         store.present(app: appID, name: app?.localizedName, pid: app?.processIdentifier,
-                      identity: identity, historyDocument: document, writerToken: writerToken, wordDestination: wordDestination) {
+                      identity: identity, historyDocument: document, foregroundDocument: foreground,
+                      writerToken: writerToken, wordDestination: wordDestination) {
             let site = withUtf8(appID) { id in
                 withUtf8(identity) { identity in
                     ibis_native_capture(windowNumber, app?.processIdentifier ?? 0, focus, id, identity, policy)

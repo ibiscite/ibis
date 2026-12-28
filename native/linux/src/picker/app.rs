@@ -1058,7 +1058,7 @@ impl PickerApplication {
                 if editor.is_none() {
                     let focus = &window.picker.delivery.focus;
                     focus.watch(self.kwin.get().and_then(Option::as_ref));
-                    focus.capture(&window.window);
+                    focus.capture(&window.window, from_shortcut);
                 } else {
                     window.picker.applying_query.set(true);
                     window.picker.search.set_text("");
@@ -1150,7 +1150,7 @@ impl PickerApplication {
                 window.picker.set_document(document);
                 window.picker.writer_token.replace(writer_token);
                 if editor.is_none() {
-                    window.picker.delivery.focus.capture(&window.window);
+                    window.picker.delivery.focus.capture(&window.window, from_shortcut);
                 }
                 // Welcome asks for the shortcut where it is first tried; without
                 // Welcome, or if that closed early, the picker asks as it appears.

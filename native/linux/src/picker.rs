@@ -487,6 +487,7 @@ impl Picker {
                 self.new_connection.set(true);
                 self.request(
                     Turn::Open {
+                        foreground_document: self.delivery.focus.take_document(),
                         editor: self.editor.borrow().clone(),
                         writer_token: self.writer_token.borrow().clone(),
                         file: self.file.borrow().clone(),

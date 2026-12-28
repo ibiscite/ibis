@@ -961,7 +961,7 @@ impl PickerSession {
     }
 
     /// What a closed picker keeps, and Start Over clears.
-    fn has_draft(&self) -> bool {
+    pub(super) fn has_draft(&self) -> bool {
         let moved_highlight = || {
             self.moved_to()
                 .is_some_and(|row| self.rows().next().is_some_and(|first| &first.id != row))

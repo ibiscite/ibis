@@ -686,7 +686,7 @@ final class PickerStore: ObservableObject {
     /// Opens for the app in front. `capture` reads its site and, once, the
     /// short text selected there, which becomes the search (K5).
     func present(app: String?, name: String? = nil, pid: Int32? = nil, identity: String? = nil,
-                 historyDocument: PickerHistoryDocument? = nil, writerToken: String? = nil,
+                 historyDocument: PickerHistoryDocument? = nil, foregroundDocument: String? = nil, writerToken: String? = nil,
                  wordDestination: AccessibilityWindow.WordDestination? = nil,
                  capture: () -> (site: String?, selection: String?, clue: PickerIntent?) = { (nil, nil, nil) }) {
         dismiss()
@@ -706,7 +706,7 @@ final class PickerStore: ObservableObject {
         pasteTargetChanged = false
         pasteDecision = nil
         open(PickerOpenRequest(app: app, appRun: Self.appRun, editor: nil, file: file?.path, historyDocument: historyDocument, identity: identity, language: PickerWords.language,
-                               presentation: initialPresentation(),
+                               presentation: initialPresentation(foregroundDocument: selection == nil && clue == nil ? foregroundDocument : nil),
                                reload: nil, resume: true, rowsFirst: true, site: site, summoned: true, writerToken: writerToken))
     }
 
@@ -970,18 +970,18 @@ final class PickerStore: ObservableObject {
         }
     }
 
-    private func presentation() -> PickerPresentation {
+    private func presentation(foregroundDocument: String? = nil) -> PickerPresentation {
         let proof = pinnedDestination?.decision ?? pasteDecision
-        return PickerPresentation(copy: proof?.copyReason, hasPreviousZotero: hasPreviousZotero,
+        return PickerPresentation(copy: proof?.copyReason, foregroundDocument: foregroundDocument, hasPreviousZotero: hasPreviousZotero,
                                   pasteReady: proof == IbisPasted,
                                   targetName: pinnedDestination?.name ?? targetName, wordPane: nil,
                                   zoteroPresence: discoveredZotero)
     }
 
-    private func initialPresentation() -> PickerPresentation {
+    private func initialPresentation(foregroundDocument: String? = nil) -> PickerPresentation {
         // The engine applies saved consent to the native capability.
         refreshPasteDecision(updateNotice: false, pasteEnabled: true)
-        return presentation()
+        return presentation(foregroundDocument: foregroundDocument)
     }
 
     /// Saves the next size in the order Settings lists them; the engine's

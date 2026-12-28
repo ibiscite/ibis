@@ -34,10 +34,8 @@ pub(crate) fn sibling_bibliography(
     {
         return None;
     }
-    let path = file.clone();
-    let metadata = ibis_sources::inspect_io(move || path.symlink_metadata())?.ok()?;
-    (metadata.is_file() && ibis_os::checked_file::resident(&metadata) && !cancel.is_cancelled())
-        .then(|| (file.clone(), Fingerprint::of_bytes(&bytes)))
+    // The caller must match the approved name before even probing it.
+    (!cancel.is_cancelled()).then(|| (file.clone(), Fingerprint::of_bytes(&bytes)))
 }
 
 /// Keep malformed names out of the paths the window and CLI try to open.

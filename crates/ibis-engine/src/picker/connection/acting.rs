@@ -27,8 +27,15 @@ impl<'a> Connection<'a> {
     fn apply_intent(&mut self, intent: PickerIntent) -> Result<PickerState, EngineError> {
         // A search queued while the bibliography was being read can arrive
         // before the shell reopens. Dismissal and other edits still cancel it.
-        if !intent.is_passive() && !matches!(intent, PickerIntent::Type { .. }) {
-            self.pending_document = None;
+        if !intent.is_passive() {
+            if !matches!(intent, PickerIntent::Type { .. }) {
+                self.pending_document = None;
+            }
+            // A delayed opening must never offer over newer input, even
+            // if the person has already emptied the search again.
+            if let Some(opening) = self.loading.as_mut().and_then(|load| load.opening.as_mut()) {
+                opening.foreground = None;
+            }
         }
         if self.session.app_reference_list().is_some() {
             self.history().enabled(&self.settings);
