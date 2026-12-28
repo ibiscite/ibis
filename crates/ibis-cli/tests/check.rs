@@ -436,12 +436,17 @@ fn verify_checks_just_the_selection_from_stdin() {
     let draft = "See Lee (2015) and [@missing].";
     project.write("draft.md", draft);
     let root = project.home.path();
-    for (selection, status, finding) in [
-        ("Lee (2015)", 1, "Year differs"),
+    for (selection, status, expected) in [
+        ("Lee (2015)", 1, "1 · Lee (2015) · Year differs"),
         (
             "Lee, A. (2026). An Invented\nAtlas.",
             0,
-            "Found in the library (@atlas2026)",
+            "1 · Lee, A. (2026). An Invented Atlas. · Found in the library (@atlas2026)",
+        ),
+        (
+            "Lee, A. (2026). An Invented Atlas.\n(Fen, 2025)",
+            1,
+            "1 · Lee, A. (2026). An Invented Atlas. · Found in the library (@atlas2026)\n2 · Fen, 2025 · Not found · Looked in: the library",
         ),
     ] {
         project.write("selection.txt", selection);
@@ -454,10 +459,7 @@ fn verify_checks_just_the_selection_from_stdin() {
             .output()
             .unwrap();
         assert_eq!(output.status.code(), Some(status), "{output:?}");
-        assert_eq!(
-            String::from_utf8(output.stdout).unwrap().trim(),
-            format!("1 · {} · {finding}", selection.replace('\n', " "))
-        );
+        assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), expected);
     }
     assert_eq!(std::fs::read_to_string(root.join("draft.md")).unwrap(), draft);
 }

@@ -1225,6 +1225,26 @@ mod tests {
             }
         }
 
+        fn check_copied(&self, text: &str) -> CitationReview {
+            let Ok(SystemActionResult::CitationReview { review }) =
+                self.call(SystemAction::CheckCopiedCitation { text: text.into() })
+            else {
+                panic!("expected a review")
+            };
+            review
+        }
+
+        fn assert_copied_match(&self, text: &str, shown: &str) {
+            let review = self.check_copied(text);
+            assert_eq!(review.rows.len(), 1, "{}", review.report);
+            assert_eq!(review.rows[0].citation, shown);
+            assert!(
+                matches!(review.rows[0].status, CitationReviewStatus::InLibrary),
+                "{}",
+                review.report
+            );
+        }
+
         fn call(&self, action: SystemAction) -> Result<SystemActionResult, EngineError> {
             let request = SystemActionRequest {
                 action,
@@ -1247,29 +1267,55 @@ mod tests {
     #[test]
     fn a_copied_reference_can_wrap_across_lines_but_a_list_stays_separate() {
         let fixture = Library::new(REFERENCES);
-        let check = |text: &str| {
-            let Ok(SystemActionResult::CitationReview { review }) =
-                fixture.call(SystemAction::CheckCopiedCitation { text: text.into() })
-            else {
-                panic!("expected a review")
-            };
-            review
-        };
         for text in [
             "Vale, A. (2026). Invented\nLanterns. doi:10.98765/invented",
             "Vale, A. (2026). Invented\r\nLanterns.",
         ] {
-            let review = check(text);
-            assert_eq!(review.rows.len(), 1, "{}", review.report);
-            assert!(
-                matches!(review.rows[0].status, CitationReviewStatus::InLibrary),
-                "{}",
-                review.report
-            );
-            assert!(review.rows[0].citation.contains("Invented Lanterns"));
+            fixture.assert_copied_match(text, &text.lines().collect::<Vec<_>>().join(" "));
         }
-        let list = check("Vale, A. (2026). Invented Lanterns.\nFen, M. (2025). Invented Bridges.");
-        assert!(list.rows.is_empty() && list.report.contains("Copy just one citation"));
+        for text in [
+            "Vale, A. (2026). Invented Lanterns.\nFen, M. (2025). Invented Bridges.",
+            "Vale, A. (2026). Invented Lanterns.\n(Fen, 2025)",
+            "Vale, A. (2026). Invented Lanterns. doi:10.98765/invented\n10.98765/another",
+        ] {
+            let list = fixture.check_copied(text);
+            assert!(
+                list.rows.is_empty() && list.report.contains("Copy just one citation"),
+                "{}",
+                list.report
+            );
+        }
+    }
+
+    #[test]
+    fn a_copied_citation_keeps_wrapped_names_years_and_organisation_titles() {
+        let fixture = Library::new(
+            r#"
+@book{pair, title={Invented Bridges}, author={Vale, Ada and Fen, Mira}, year={2026}}
+@book{group, title={Invented Lanterns}, author={{OpenAI}}, year={2026}}
+"#,
+        );
+        for (text, shown) in [
+            ("(Vale,\n2026)", "Vale, 2026"),
+            ("Vale and\nFen (2026)", "Vale and Fen (2026)"),
+            (
+                "OpenAI (2026). Invented\nLanterns.",
+                "OpenAI (2026). Invented Lanterns.",
+            ),
+        ] {
+            fixture.assert_copied_match(text, shown);
+        }
+    }
+
+    #[test]
+    fn a_copied_reference_keeps_an_identifier_on_its_own_line() {
+        let fixture = Library::new(REFERENCES);
+        for text in [
+            "Vale, A. (2026). Invented Lanterns.\ndoi:10.98765/invented",
+            "Fen, M. (2025). Invented Bridges.\nISBN: 9780306406157",
+        ] {
+            fixture.assert_copied_match(text, &text.replace('\n', " "));
+        }
     }
 
     #[test]

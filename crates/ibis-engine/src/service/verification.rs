@@ -1215,26 +1215,64 @@ impl VerifiedCitation {
     }
 }
 
-/// The longest single reference looked up from pasted text.
-const MAX_REFERENCE: usize = 2048;
-
 impl VerifyRequest {
-    /// A copied reference can wrap across lines in a PDF. Only join a
-    /// recognizable single entry, so lists keep their separate findings.
+    /// A selection can wrap across lines in a PDF, even in the middle of a name.
     pub fn local_selection(text: String) -> Self {
-        let text = if text.trim().contains('\n') {
-            one_reference(&text).unwrap_or(text)
-        } else {
-            text
-        };
         Self {
-            text,
+            text: joined_selection(&text).unwrap_or(text),
             online: false,
             search: false,
             related: None,
         }
     }
 }
+
+fn joined_selection(text: &str) -> Option<String> {
+    // The manuscript reader needs the original lines to interpret @keys.
+    if text.len() > MAX_VERIFY_BYTES || !text.trim().contains('\n') || text.contains('@') {
+        return None;
+    }
+    let cancel = Cancellation::default();
+    let mut split = Vec::new();
+    parse_text(text, &mut split, &cancel).ok()?;
+    if split.len() > MAX_CITATIONS {
+        return None;
+    }
+    let joined = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut together = Vec::new();
+    if !parse_text(&joined, &mut together, &cancel).ok()? {
+        return None;
+    }
+    if together.len() > split.len() {
+        return Some(joined);
+    }
+    // Keep line numbers for separate citations. A bibliography entry can
+    // swallow a following in-text citation as if it were publication details.
+    let [entry] = together.as_slice() else { return None };
+    let (first, rest) = split.split_first()?;
+    if first.year.is_some() && first.year != entry.year {
+        return None;
+    }
+    if !rest.is_empty() {
+        // An identifier on a later line can belong to the same reference.
+        // Require every identifier to survive, with at most one of each kind.
+        let mut kinds = BTreeSet::new();
+        if entry.title.is_none()
+            || first.author.is_none()
+            || rest.iter().any(|row| row.author.is_some() || row.ids.is_empty())
+            || !split
+                .iter()
+                .flat_map(|row| &row.ids)
+                .all(|id| kinds.insert(&id.kind) && entry.ids.contains(id))
+        {
+            return None;
+        }
+    }
+    Some(joined)
+}
+
+/// The longest single reference looked up from pasted text.
+const MAX_REFERENCE: usize = 2048;
 
 /// One pasted reference, as copied from a reference list or a PDF: line
 /// breaks joined and a leading `[12]` or `12.` dropped. A list of several
