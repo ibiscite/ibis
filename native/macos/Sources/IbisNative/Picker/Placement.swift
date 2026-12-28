@@ -155,7 +155,7 @@ struct PickerPlacement {
         return screens.first { $0.frame.contains(NSEvent.mouseLocation) } ?? NSScreen.main
     }
 
-    private static func visibleWindow(of app: NSRunningApplication) -> CGRect? {
+    static func visibleWindow(of app: NSRunningApplication) -> CGRect? {
         let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
             as? [[String: Any]]
         guard let window = windows?.first(where: {
