@@ -45,6 +45,10 @@ impl Picker {
     /// replaces the query it adds.
     pub(super) fn add_found(self: &Rc<Self>) {
         let details = self.details_item.borrow().clone();
+        self.add_from(details);
+    }
+
+    pub(super) fn add_from(self: &Rc<Self>, details: Option<ItemRef>) {
         self.close_details();
         self.search.grab_focus_without_selecting();
         self.select_search();
@@ -270,7 +274,7 @@ impl Picker {
         }
         for step in steps {
             let handled = match step {
-                PickerEscapeStep::Popover => self.format.dismiss(),
+                PickerEscapeStep::Popover => self.dismiss_citation_popover() || self.format.dismiss(),
                 PickerEscapeStep::Details => self.close_details(),
                 PickerEscapeStep::Peek => self.close_peek(),
                 PickerEscapeStep::Palette if self.palette.borrow().is_some() => {

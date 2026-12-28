@@ -891,8 +891,31 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         if controls.indices.contains(next) {
             let control = controls[next]
             control.window?.makeFirstResponder(control)
+        } else if store.editingInPopover {
+            store.applyCitationDraft()
         } else {
             store.closeCitationDetails()
+        }
+        return true
+    }
+
+    /// Popover fields have a window of their own. AppKit calls this after composition.
+    func routeCitationKey(_ event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if event.keyCode == 48, modifiers.isEmpty || modifiers == [.shift] {
+            return tabInDetails(backwards: modifiers.contains(.shift))
+        }
+        guard event.specialKey == .carriageReturn || event.specialKey == .enter else { return false }
+        let add = PickerActionKey(store.screen?.addKey)?.matches("\r", modifiers: modifiers) == true
+        guard modifiers.isEmpty || add || store.matchingAction("\r", modifiers: modifiers) == .page else { return false }
+        if !event.isARepeat {
+            let target = store.editingTarget
+            DispatchQueue.main.async { [weak self] in
+                guard let self, store.editingInPopover, store.editingTarget == target else { return }
+                store.applyCitationDraft()
+                if add { store.closeCitationDetails(); store.add(details: target?.item) }
+                else if modifiers.isEmpty { submit() }
+            }
         }
         return true
     }

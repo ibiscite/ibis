@@ -877,7 +877,22 @@ def repeated_page(frame, _citation, _reopen, _app):
     wait(locator, "the shortcut did not open the original")
     click(frame, say("picker-native-repeat-reference"))
     wait(lambda: not locator() and shelf(), "Repeat did not close the editor")
-    for route, expected, value in [("ctrl+l", "", "47"), ("Menu", "47", "51"), ("ctrl+k", "51", "63"),
+    # Return edits the second occurrence in place. Escape must discard its draft and leave the list open.
+    assert shelf().queryAction().doAction(0)
+    wait(lambda: selected(frame, title), "the shelf did not open")
+    key("Down", "Return")
+    field = wait(locator, "Return did not edit the repeated reference")
+    assert field.queryText().getText(0, -1) == ""
+    type_text("93")
+    key("Escape")
+    wait(lambda: not locator() and selected(frame, title), "Escape did not return to the repeated reference")
+    key("Return")
+    field = wait(locator, "Return did not reopen the repeated reference")
+    assert field.queryText().getText(0, -1) == "", "Escape kept the cancelled page"
+    type_text("35")
+    key("alt+Return")
+    wait(lambda: shelf() and "35" in plain(shelf().name), "the draft changed the original occurrence")
+    for route, expected, value in [("ctrl+l", "35", "47"), ("Menu", "47", "51"), ("ctrl+k", "51", "63"),
                                    ("Russian ctrl+k", "63", "71")]:
         if route != "ctrl+l":
             assert shelf().queryAction().doAction(0)

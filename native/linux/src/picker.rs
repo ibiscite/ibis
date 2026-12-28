@@ -174,7 +174,10 @@ enum Input {
     RecordUse(Option<PickerActionId>, bool),
     Command(PickerActionId),
     Edit(PickerIntent),
-    EditReference(PickerEditTarget),
+    EditReference {
+        target: PickerEditTarget,
+        in_context: bool,
+    },
     StartPractice,
     /// Welcome's Try it page: practice over sample papers, whatever the picker shows.
     WelcomePractice,
@@ -253,6 +256,7 @@ pub(crate) struct Picker {
     /// Where the shelf rests while closed: after the notice line.
     shelf_home: gtk::Box,
     details_open: RefCell<Option<gtk::Widget>>,
+    details_popover: RefCell<Option<gtk::Popover>>,
     /// The open citation lists its references, so the list follows each change.
     references_shown: Cell<bool>,
     shelf: RefCell<Option<PickerShelf>>,

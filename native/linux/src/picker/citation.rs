@@ -23,7 +23,10 @@ impl Picker {
         }
         let shelf = self.shelf.borrow().clone();
         match shelf {
-            Some(PickerShelf::Edit { target }) => self.enqueue(Input::EditReference(target)),
+            Some(PickerShelf::Edit { target }) => self.enqueue(Input::EditReference {
+                target,
+                in_context: true,
+            }),
             Some(PickerShelf::References {}) => self.show_references(0),
             None => {}
         }
@@ -45,7 +48,10 @@ impl Picker {
             glib::clone!(
                 #[weak(rename_to = picker)]
                 self,
-                move |target| picker.enqueue(Input::EditReference(target))
+                move |target| picker.enqueue(Input::EditReference {
+                    target,
+                    in_context: true
+                })
             ),
             glib::clone!(
                 #[weak(rename_to = picker)]
@@ -77,9 +83,18 @@ impl Picker {
         }
     }
 
-    pub(super) fn close_details(&self) -> bool {
-        let Some(child) = self.details_open.take() else {
+    pub(super) fn dismiss_citation_popover(&self) -> bool {
+        let Some(popover) = self.details_popover.borrow().clone() else {
             return false;
+        };
+        popover.popdown();
+        true
+    }
+
+    pub(super) fn close_details(&self) -> bool {
+        let dismissed = self.dismiss_citation_popover();
+        let Some(child) = self.details_open.take() else {
+            return dismissed;
         };
         self.references_shown.set(false);
         self.details_item.take();
@@ -128,9 +143,14 @@ impl Picker {
         self.update_footer();
     }
 
-    pub(super) fn open_editor(self: &Rc<Self>, index: usize, examples: Option<&ibis_core::contract::FormDetails>) {
+    pub(super) fn open_editor(
+        self: &Rc<Self>,
+        target: &PickerEditTarget,
+        in_context: bool,
+        examples: Option<&ibis_core::contract::FormDetails>,
+    ) {
         let entries = self.entries.borrow();
-        let Some(entry) = entries.iter().find(|entry| entry.edit_target.index == index) else {
+        let Some(entry) = entries.iter().find(|entry| &entry.edit_target == target) else {
             return;
         };
         let forms = self.forms.borrow();
@@ -149,27 +169,48 @@ impl Picker {
                         }))
             })
             .collect();
+        // Only an explicit acceptance sends the popover's draft. GTK dismisses it on Escape.
+        let draft = Rc::new(RefCell::new(None));
+        let apply = glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            #[strong]
+            draft,
+            move || {
+                picker.close_details();
+                if let Some(intent) = draft.take() {
+                    picker.enqueue(Input::Edit(intent));
+                }
+            }
+        );
         let (editor, locator) = details::editor(
             entry,
             &self.locators.borrow(),
             &choices,
             &self.details_tab_order.borrow(),
+            apply.clone(),
             glib::clone!(
                 #[weak(rename_to = picker)]
                 self,
-                move || {
-                    picker.close_details();
+                move |intent| {
+                    if in_context {
+                        draft.replace(Some(intent));
+                    } else {
+                        picker.enqueue(Input::Edit(intent));
+                    }
                 }
             ),
             glib::clone!(
                 #[weak(rename_to = picker)]
                 self,
-                move |intent| picker.enqueue(Input::Edit(intent))
-            ),
-            glib::clone!(
-                #[weak(rename_to = picker)]
-                self,
-                move || picker.submit(None, DeliveryVariant::Primary)
+                #[strong]
+                apply,
+                move || {
+                    if in_context {
+                        apply();
+                    }
+                    picker.submit(None, DeliveryVariant::Primary);
+                }
             ),
         );
         if let Some(occurrence) = entry.edit_target.occurrence.filter(|_| entries.len() == 1) {
@@ -182,8 +223,10 @@ impl Picker {
                 repeat.connect_clicked(glib::clone!(
                     #[weak(rename_to = picker)]
                     self,
+                    #[strong]
+                    apply,
                     move |_| {
-                        picker.close_details();
+                        apply();
                         picker.enqueue(Input::Edit(PickerIntent::Repeat { occurrence }));
                     }
                 ));
@@ -205,10 +248,111 @@ impl Picker {
             actions.append(&remove);
             editor.append(&actions);
         }
-        self.open_details(&editor);
-        self.details_item.replace(Some(entry.row.id.clone()));
+        if in_context {
+            self.show_citation_popover(&editor, &entry.row.id, apply);
+        } else {
+            self.open_details(&editor);
+            self.details_item.replace(Some(entry.row.id.clone()));
+        }
         locator.grab_focus();
         locator.set_position(-1);
+    }
+
+    fn show_citation_popover(self: &Rc<Self>, editor: &gtk::Box, item: &ItemRef, apply: impl Fn() + Clone + 'static) {
+        self.dismiss_citation_popover();
+        let actions = gtk::Box::new(gtk::Orientation::Horizontal, design::GAP_RELATED);
+        actions.set_halign(gtk::Align::End);
+        let cancel = gtk::Button::with_label(&word("writing-cancel"));
+        let done = gtk::Button::with_label(&word("picker-apply"));
+        done.add_css_class("suggested-action");
+        actions.append(&cancel);
+        actions.append(&done);
+        editor.append(&actions);
+        let scroll = gtk::ScrolledWindow::builder()
+            .child(editor)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .min_content_width(320)
+            .max_content_height(420)
+            .propagate_natural_height(true)
+            .build();
+        let popover = gtk::Popover::builder().child(&scroll).build();
+        popover.set_parent(&self.details_button);
+        // Keep a stable parent if the list redraws, but point to the chosen occurrence.
+        let row = self
+            .search
+            .root()
+            .and_then(|root| root.focus())
+            .and_downcast::<gtk::ListBoxRow>();
+        if let Some(bounds) = row.as_ref().and_then(|row| row.compute_bounds(&self.details_button)) {
+            popover.set_pointing_to(Some(&gdk::Rectangle::new(
+                bounds.x() as i32,
+                bounds.y() as i32,
+                bounds.width() as i32,
+                bounds.height() as i32,
+            )));
+        }
+        popover.update_property(&[gtk::accessible::Property::Label(&word("picker-edit-citation"))]);
+        cancel.connect_clicked(glib::clone!(
+            #[weak]
+            popover,
+            move |_| popover.popdown()
+        ));
+        done.connect_clicked(glib::clone!(
+            #[strong]
+            apply,
+            move |_| apply()
+        ));
+        let item = item.clone();
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.connect_key_pressed(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            #[upgrade_or]
+            glib::Propagation::Proceed,
+            move |_, key, code, modifiers| {
+                let key = keys::latin(key, code, modifiers);
+                let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
+                let page = picker
+                    .action_keys
+                    .borrow()
+                    .iter()
+                    .any(|(id, binding)| *id == PickerActionId::Page && keys::matches(binding, key, modifiers));
+                let add = picker.adds(key, modifiers);
+                if !page && !add {
+                    return glib::Propagation::Proceed;
+                }
+                apply();
+                if add {
+                    picker.add_from(Some(item.clone()));
+                }
+                glib::Propagation::Stop
+            }
+        ));
+        popover.add_controller(keys);
+        popover.connect_closed(glib::clone!(
+            #[weak(rename_to = picker)]
+            self,
+            move |popover| {
+                popover.unparent();
+                if picker.details_popover.borrow().as_ref() != Some(popover) {
+                    return;
+                }
+                picker.details_popover.take();
+                picker
+                    .details_button
+                    .update_state(&[gtk::accessible::State::Expanded(Some(picker.references_shown.get()))]);
+                if let Some(row) = row.as_ref().filter(|row| row.is_mapped()) {
+                    row.grab_focus();
+                } else if !picker.closed.get() && picker.search.is_mapped() {
+                    picker.search.grab_focus_without_selecting();
+                }
+            }
+        ));
+        self.details_popover.replace(Some(popover.clone()));
+        self.details_button
+            .update_state(&[gtk::accessible::State::Expanded(Some(true))]);
+        popover.popup();
     }
 }
 

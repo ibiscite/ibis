@@ -96,9 +96,12 @@ final class PickerStore: ObservableObject {
     var performNoticeOffer: ((NoticePrompt) -> Void)?
     /// The reference whose page and details are open in the popover.
     @Published private(set) var editingTarget: CitationTarget?
+    @Published private var citationDraft: PickerDetails?
+    private var kindBeforeDraft: LocatorTerm?
+    var editingInPopover: Bool { citationDraft != nil }
     var focusedReference: CitationTarget?
     /// Only its page is being typed, in a small popover on the citation, with the results still there.
-    var addingPage: Bool { editingTarget != nil && !citationDetailsOpen }
+    var addingPage: Bool { editingTarget != nil && !citationDetailsOpen && !editingInPopover }
 
     var focusedEdit: PickerEditTarget? {
         guard citationDetailsOpen, let focus = editingTarget ?? focusedReference else { return nil }
@@ -1594,6 +1597,7 @@ final class PickerStore: ObservableObject {
     }
 
     func details(for target: CitationTarget) -> PickerDetails {
+        if target == editingTarget, let citationDraft { return citationDraft }
         let entry = entry(target)
         return sentDetails[entry?.target ?? target] ?? sentDetails[target] ?? entry?.details ?? .empty
     }
@@ -1605,6 +1609,10 @@ final class PickerStore: ObservableObject {
 
     func changeDetails(_ item: CitationTarget, to details: PickerDetails, keepSearch: Bool = false) {
         guard let entry = entry(item), details != self.details(for: item) else { return }
+        if editingInPopover, editingTarget == item {
+            citationDraft = details
+            return
+        }
         if !entry.added, !keepSearch { query = "" }
         send(.details(details: details, keepSearch: keepSearch ? true : nil, target: entry.editTarget))
     }
@@ -1645,6 +1653,7 @@ final class PickerStore: ObservableObject {
             case .popover:
                 if keyboardHelpOpen { keyboardHelpOpen = false; focusSearch(); return true }
                 if formatMenuOpen { closeFormatMenu(); return true }
+                if editingInPopover { closeEditing(); return true }
                 if editing != nil { closeCitationDetails(); return true }
                 if explainingFormat != nil { closeWhyFormat(); return true }
             case .details:
@@ -2120,6 +2129,10 @@ final class PickerStore: ObservableObject {
 
     func openCitationDetails() {
         guard canOpenCitationDetails, let shelf = screen?.shelf else { return }
+        if case let .edit(target) = shelf, target.occurrence != nil {
+            editInContext(target)
+            return
+        }
         closeFormatMenu(refocus: false)
         closeWhyFormat(refocus: false)
         closeEditing(refocus: false)
@@ -2131,7 +2144,10 @@ final class PickerStore: ObservableObject {
     }
 
     func closeCitationDetails() {
-        guard citationDetailsOpen else { return }
+        guard citationDetailsOpen else {
+            if editingInPopover { closeEditing() }
+            return
+        }
         citationDetailsOpen = false
         // The editor replaced the scroll view. Restore the same viewport,
         // including a clicked result that was only partly visible.
@@ -2200,6 +2216,29 @@ final class PickerStore: ObservableObject {
         return true
     }
 
+    /// A staged occurrence can be edited without adding a search suggestion or changing the query.
+    func editInContext(_ target: PickerEditTarget) {
+        guard target.revision == state?.revision,
+              let entry = citation.first(where: { $0.editTarget == target }) else { return }
+        guard entry.added else { edit(target); return }
+        closeEditing(refocus: false)
+        closeWhyFormat(refocus: false)
+        closeFormatMenu(refocus: false)
+        let item = entry.target
+        kindBeforeDraft = chosenKind[item]
+        citationDraft = details(for: item)
+        editingTarget = item
+        formExamples = []
+        examples(for: item)
+    }
+
+    func applyCitationDraft() {
+        guard let item = editingTarget, let details = citationDraft else { return }
+        closeEditing()
+        chosenKind[item] = nil
+        changeDetails(item, to: details)
+    }
+
     func edit(_ target: PickerEditTarget?) {
         guard let target, target.revision == state?.revision,
               let entry = citation.first(where: { $0.editTarget == target }) else { return }
@@ -2208,6 +2247,7 @@ final class PickerStore: ObservableObject {
 
     func edit(_ target: CitationTarget) {
         guard let entry = entry(target) else { return }
+        if editingInPopover { closeEditing(refocus: false) }
         if let editingTarget, self.entry(editingTarget)?.target == entry.target, citation.count > 1 {
             closeEditing(refocus: false)
             return
@@ -2224,7 +2264,7 @@ final class PickerStore: ObservableObject {
     }
 
     func addPage(_ target: PickerEditTarget?) {
-        guard let target, target.revision == state?.revision, !citationDetailsOpen,
+        guard let target, target.revision == state?.revision, !citationDetailsOpen, !editingInPopover,
               let entry = citation.first(where: { $0.editTarget == target }) else { return }
         closeWhyFormat(refocus: false)
         closeFormatMenu(refocus: false)
@@ -2234,7 +2274,12 @@ final class PickerStore: ObservableObject {
     }
 
     func closeEditing(refocus: Bool = true) {
-        guard editingTarget != nil else { return }
+        guard let item = editingTarget else { return }
+        if editingInPopover {
+            chosenKind[item] = kindBeforeDraft
+            kindBeforeDraft = nil
+            citationDraft = nil
+        }
         editingTarget = nil
         promotedEditingOccurrence = nil
         formsTask?.cancel()
