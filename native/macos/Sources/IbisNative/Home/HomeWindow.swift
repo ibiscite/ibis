@@ -143,7 +143,7 @@ private struct HomeRoot: View {
         NavigationSplitView(columnVisibility: $columns) {
             HomeSidebar(store: store)
                 .navigationSplitViewColumnWidth(min: MacLayout.homeSidebarWidth.lowerBound,
-                                                ideal: MacLayout.homeSidebarWidth.lowerBound,
+                                                ideal: MacLayout.homeSidebarWidth.upperBound,
                                                 max: MacLayout.homeSidebarWidth.upperBound)
         } detail: {
             HomeContent(store: store)
@@ -152,6 +152,7 @@ private struct HomeRoot: View {
         }
         .foldsSidebar($columns, below: MacLayout.homeSidebarWidth.lowerBound + MacLayout.homeListMinimum
             + (store.section == .library && store.libraryPane != nil ? MacLayout.homeDetailsMinimum : 0))
+        .dynamicTypeSize(store.readingSize.dynamicTypeSize)
         .toolbar { toolbar }
         .onChange(of: subtitle) {
             if store.section == .library, !subtitle.isEmpty { NoticeHUD.announce(subtitle) }
@@ -190,27 +191,18 @@ private struct HomeRoot: View {
         let words = store.model?.words
         // A bridged searchable field has no independent disabled state in Documents.
         ToolbarItem(placement: .principal) {
-            HStack(spacing: 0) {
-                ViewThatFits(in: .horizontal) {
-                    Button(words?.share ?? "", systemImage: "square.and.arrow.up", action: store.shareShown)
-                        .labelStyle(.iconOnly).fixedSize().padding(.trailing, DesignTokens.gapRelated).help(words?.share ?? "")
-                        .disabled(store.libraryRows.isEmpty || store.libraryLoading || store.busy || store.libraryReadError != nil)
-                    Color.clear.frame(width: 0, height: 0)
-                }.layoutPriority(1)
-                NativeTextField(text: store.libraryFilters.query, placeholder: PickerWords.text(.search),
-                                style: .search, register: { store.librarySearch = $0 }, command: { selector in
-                    guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
-                    if store.libraryFilters.query.isEmpty { store.window?.makeFirstResponder(nil) }
-                    else { store.clearFilters() }
-                    return true
-                }, change: { query in
-                    if store.section == .library, query != store.libraryFilters.query {
-                        if query.isEmpty { store.clearFilters() } else { store.setLibraryFilter(\.query, to: query) }
-                    }
-                })
-                .frame(minWidth: 110, maxWidth: .infinity)
-            }
-            .frame(minWidth: 110, idealWidth: 200, maxWidth: 250)
+            NativeTextField(text: store.libraryFilters.query, placeholder: PickerWords.text(.search),
+                            style: .search, register: { store.librarySearch = $0 }, command: { selector in
+                guard selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+                if store.libraryFilters.query.isEmpty { store.window?.makeFirstResponder(nil) }
+                else { store.setLibraryFilter(\.query, to: "") }
+                return true
+            }, change: { query in
+                if store.section == .library, query != store.libraryFilters.query {
+                    store.setLibraryFilter(\.query, to: query)
+                }
+            })
+            .frame(minWidth: 110, idealWidth: 220, maxWidth: 300)
             .disabled(store.section != .library)
         }
         .visibilityPriority(.high)
@@ -219,7 +211,7 @@ private struct HomeRoot: View {
             Menu {
                 if let library = store.library { LibraryFiltersMenu(store: store, library: library) }
             } label: {
-                Label(filter, systemImage: "line.3.horizontal.decrease")
+                Label(filter, systemImage: store.filterValue.isEmpty ? "line.3.horizontal.decrease" : "line.3.horizontal.decrease.circle.fill")
             }
             .help(filter)
             .accessibilityValue(Text(store.filterValue))
@@ -242,6 +234,13 @@ private struct HomeRoot: View {
                       || store.libraryLoading || store.libraryReadError != nil)
         }
         .visibilityPriority(.high)
+        ToolbarSpacer(.fixed, placement: .primaryAction)
+        ToolbarItem(placement: .primaryAction) {
+            Button(words?.share ?? "", systemImage: "square.and.arrow.up", action: store.shareShown)
+                .help(words?.share ?? "")
+                .disabled(store.section != .library || store.libraryRows.isEmpty || store.libraryLoading
+                          || store.busy || store.libraryReadError != nil)
+        }
         ToolbarItem(placement: .primaryAction) {
             let cite = store.library?.words.cite ?? ""
             Button(cite, systemImage: "document.on.document") { store.copy(store.selectedItems, app: store.listApp) }
@@ -249,7 +248,8 @@ private struct HomeRoot: View {
                 .disabled(store.section != .library || store.chosen.isEmpty || store.busy || store.libraryLoading)
         }
         ToolbarItem(placement: .primaryAction) {
-            Button(store.library?.words.details ?? "", systemImage: "info.circle", action: store.toggleReferencePane)
+            Button(store.library?.words.details ?? "", systemImage: "sidebar.right", action: store.toggleReferencePane)
+                .symbolVariant(store.libraryPane == nil ? .none : .fill)
                 .help(store.library?.words.details ?? "")
                 .disabled(store.section != .library || (store.librarySelection == nil && store.libraryPane == nil))
         }

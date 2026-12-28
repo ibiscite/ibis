@@ -143,6 +143,15 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { !store.libraryLoading && !store.libraryRows.isEmpty }
         XCTAssertEqual(store.library?.query.query, "")
         XCTAssertTrue(store.filterValue.isEmpty)
+
+        store.visitLibrary(.addedByAi)
+        store.setLibraryFilter(\.query, to: "Quillfeather")
+        store.setLibraryFilter(\.query, to: "")
+        try await eventually { !store.libraryLoading && store.library?.query.list == .addedByAi }
+        XCTAssertTrue(store.libraryRows.isEmpty)
+        store.visitLibrary(nil)
+        try await eventually { !store.libraryLoading && !store.libraryRows.isEmpty }
+        XCTAssertEqual(store.libraryFilters, HomeStore.LibraryFilters())
     }
 
     @MainActor

@@ -872,6 +872,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             self?.useLibrary(.file(file), fromSettings: true)
         }, dropPDF: { [weak self] in _ = self?.panel.beginLookup(.lookupPdf(path: $0)) })
         home.startReferences = { [weak self] window in self?.startLibraryFile(in: window) }
+        home.followTextSize(of: store)
         home.quoteAction = quoteOffers.action
         home.openQuote = { [weak self] in self?.openQuote($0) }
         home.openPreview = { [weak self] item in

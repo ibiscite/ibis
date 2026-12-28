@@ -36,7 +36,7 @@ struct HomeLibraryBrowser: View {
                                 details(row, library).id(row.item)
                             } else { ProgressView() }
                         }
-                        .frame(width: narrow ? nil : min(330, space.size.width - MacLayout.homeListMinimum - 1))
+                        .frame(width: narrow ? nil : min(360, space.size.width - MacLayout.homeListMinimum - 1))
                         .frame(maxHeight: .infinity, alignment: .topLeading)
                         .onExitCommand { store.libraryPane = nil }
                     }
@@ -90,7 +90,7 @@ struct HomeLibraryBrowser: View {
     @ViewBuilder private func browser(_ library: HomeLibraryView) -> some View {
         if store.libraryRows.isEmpty {
             ContentUnavailableView {
-                Label(library.matches, systemImage: "books.vertical")
+                Label(library.matches, systemImage: store.libraryFilters.query.isEmpty ? "books.vertical" : "magnifyingglass")
             } actions: {
                 if store.libraryFilters != HomeStore.LibraryFilters() {
                     Button(library.words.clearFilters, action: store.clearFilters)
@@ -117,11 +117,19 @@ struct HomeLibraryBrowser: View {
     private func rows(_ library: HomeLibraryView) -> some View {
         List(selection: Binding<Set<ItemRef>>(get: { store.chosen }, set: store.selectLibraryItems)) {
             ForEach(store.libraryRows, id: \.item) { row in
-                HStack {
+                HStack(spacing: DesignTokens.gapGroup) {
+                    Image(systemName: row.hasPdf ? "doc.richtext" : "text.document")
+                        .font(.title2)
+                        .foregroundStyle(row.hasPdf ? Color.accentColor : .secondary)
+                        .frame(width: MacLayout.iconWidth)
+                        .accessibilityHidden(!row.hasPdf)
+                        .accessibilityLabel(library.words.pdf)
                     VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
-                        Text(row.title).macTextStyle(.headline).lineLimit(2)
+                        Text(row.title).macTextStyle(.headline).lineLimit(size > .large ? 3 : 2)
+                            .help(row.title)
                         if !row.metadata.isEmpty {
-                            Text(row.metadata).macTextStyle(.callout).foregroundStyle(.secondary).lineLimit(row.showKey ? nil : 1)
+                            Text(row.metadata).macTextStyle(.callout).foregroundStyle(.secondary)
+                                .lineLimit(row.showKey ? nil : (size > .large ? 2 : 1)).help(row.metadata)
                         }
                         if let review = row.toReview {
                             Text(review.detail).foregroundStyle(.secondary).lineLimit(1)
@@ -132,16 +140,18 @@ struct HomeLibraryBrowser: View {
                         Button(PickerWords.text(.aiKeep)) { store.aiAdditions?.review(.keep(id: review.id)) }
                         Button(PickerWords.text(.aiRemove), role: .destructive) { removal = row }
                     }
-                    if row.hasPdf { Image(systemName: "doc").accessibilityLabel(library.words.pdf) }
                 }
-                .padding(.vertical, DesignTokens.gapTight)
-                .frame(minHeight: 48)
+                .padding(.vertical, DesignTokens.gapRelated)
+                .padding(.horizontal, DesignTokens.gapTight)
+                .frame(minHeight: 56)
+                .contentShape(Rectangle())
                 .tag(row.item).id(row.item)
                 .onAppear {
                     if row.item == store.libraryRows.last?.item { store.moreLibraryItems() }
                 }
             }
         }
+        .listStyle(.inset)
         .contentMargins(.bottom, noticeHeight, for: .scrollContent)
         .focused($listFocused)
         .onExitCommand {
@@ -157,33 +167,40 @@ struct HomeLibraryBrowser: View {
     }
 
     private func details(_ row: HomeLibraryRow, _ library: HomeLibraryView) -> some View {
-        Form {
-            Section {
-                Text(row.title).macTextStyle(.title3).textSelection(.enabled)
+        ScrollView {
+            VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
+                Text(row.title).macTextStyle(.title2).fontWeight(.semibold)
+                    .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
                 let actions = HomeReferenceActions(store: store, library: library, items: [row.item], inspected: row)
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: DesignTokens.gapTight) { actions }
-                    VStack(alignment: .leading) { actions }
+                    HStack(spacing: DesignTokens.gapRelated) { actions }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: DesignTokens.gapRelated) { actions }
                 }
                 .buttonStyle(.bordered)
                 .disabled(store.busy || store.libraryLoading || store.libraryReadError != nil)
-            }
-            Section {
+                Divider()
                 ForEach(Array(row.details.enumerated()), id: \.offset) { index, property in
                     if index != 0 || property.label != library.words.title {
-                        LabeledContent(property.label) {
+                        VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+                            Text(property.label).macTextStyle(.subheadline).foregroundStyle(.secondary)
                             if let link = property.link, let url = URL(string: link) {
                                 Link(property.value, destination: url)
                             } else {
                                 Text(property.value).textSelection(.enabled)
                             }
                         }
+                        .macTextStyle(.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityElement(children: .combine)
                     }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(DesignTokens.gapSection)
         }
-        .formStyle(.grouped)
+        .background(.background.secondary)
     }
 }
 
@@ -199,9 +216,18 @@ private struct HomeReferenceActions: View {
     var body: some View {
         if !items.isEmpty {
             let row = inspected ?? (items.count == 1 ? store.libraryRows.first { $0.item == items[0] } : nil)
-            if inspected == nil { Button(library.words.cite) { store.copy(items, app: store.listApp) } }
+            if inspected != nil {
+                Button(library.words.cite, systemImage: "document.on.document") { store.copy(items, app: store.listApp) }
+                    .buttonStyle(.borderedProminent)
+            } else {
+                Button(library.words.cite) { store.copy(items, app: store.listApp) }
+            }
             if let row, row.hasPdf {
                 Button(PickerWords.text(.previewOpen)) { store.openPreview?(row.item) }
+            } else if let row = inspected, row.canOpen {
+                Button(store.model?.words.openReference ?? "") { store.openReference(row.item) }
+            } else if let row = inspected, row.canAttach {
+                Button(library.words.attachPdf) { store.attachPdf(to: row) }
             }
             if inspected != nil {
                 Menu {
@@ -221,8 +247,8 @@ private struct HomeReferenceActions: View {
 
     @ViewBuilder private func more(_ row: HomeLibraryRow?) -> some View {
         if let row, let words = store.model?.words {
-            if row.canOpen { Button(words.openReference) { store.openReference(row.item) } }
-            if row.canAttach { Button(library.words.attachPdf) { store.attachPdf(to: row) } }
+            if row.canOpen && (inspected == nil || row.hasPdf) { Button(words.openReference) { store.openReference(row.item) } }
+            if row.canAttach && (inspected == nil || row.hasPdf || row.canOpen) { Button(library.words.attachPdf) { store.attachPdf(to: row) } }
         }
         if !toolbar, let model = store.model {
             Menu(model.words.exportReferences) {

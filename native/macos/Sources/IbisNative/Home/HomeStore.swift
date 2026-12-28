@@ -5,6 +5,12 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class HomeStore: ObservableObject {
+    @Published private(set) var readingSize: TextSize = .default
+
+    func followTextSize(of picker: PickerStore) {
+        picker.$textSize.removeDuplicates().assign(to: &$readingSize)
+    }
+
     var reviewSidebar: [PickerStore.Anchor: CGRect] = [:]
     var reviewSheet: [PickerStore.Anchor: CGRect] = [:]
     var didShowAction: ((HomeAction, @escaping () -> Void) -> Void)?
@@ -243,6 +249,18 @@ final class HomeStore: ObservableObject {
         if !busy { reviewing = nil }
         self.section = section
         if !busy { refresh() }
+    }
+
+    /// Returning from Documents restores a search. Switching lists starts with the whole new list.
+    func visitLibrary(_ list: HomeLibraryListId?) {
+        if libraryFilters.list == list {
+            select(.library)
+        } else if let list {
+            show(list)
+        } else {
+            select(.library)
+            clearFilters()
+        }
     }
 
     /// Show the Library with one of its lists alone.
