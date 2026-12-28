@@ -2627,6 +2627,7 @@ mod windows {
         space: String,
         placement: Option<(Selection, WordPlacement)>,
         window: Option<i32>,
+        document_digest: Option<String>,
     }
 
     impl Drop for Word {
@@ -2637,7 +2638,7 @@ mod windows {
     }
 
     impl Word {
-        pub(crate) fn front(window: Option<i32>) -> Result<Self, Problem> {
+        pub(crate) fn front(window: Option<i32>, document_digest: Option<String>) -> Result<Self, Problem> {
             use std::os::windows::process::CommandExt as _;
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             let root = std::env::var_os("SystemRoot")
@@ -2665,6 +2666,7 @@ mod windows {
                 space: String::new(),
                 placement: None,
                 window,
+                document_digest,
             })
         }
 
@@ -2678,6 +2680,7 @@ mod windows {
         fn request(&mut self, action: &str, data: Value, timing: bool) -> Result<Value, Problem> {
             let mut request = json!({
                 "action": action, "pref": PREF, "placeholderText": self.placeholder, "window": self.window,
+                "documentDigest": self.document_digest,
             });
             if let (Some(request), Value::Object(data)) = (request.as_object_mut(), data) {
                 request.extend(data);
@@ -2873,7 +2876,7 @@ mod windows {
     #[test]
     fn losing_the_helper_during_a_write_names_tracking() {
         // No request reaches Word. Close the helper before its first request.
-        let mut word = Word::front(None).unwrap();
+        let mut word = Word::front(None, None).unwrap();
         word.child.kill().unwrap();
         word.child.wait().unwrap();
         for action in ["write", "convert", "remove"] {
@@ -2918,21 +2921,45 @@ $doc = [pscustomobject]@{ TrackRevisions = $true }
 try { Without-Tracking $doc { $script:during = $doc.TrackRevisions; throw 'stopped' } } catch { $said += [string]$_ }
 [Console]::Out.Write(($said + $during + $doc.TrackRevisions) -join ' ')
 ";
+        assert_eq!(run_functions(TRY), "b2True b3True b4False stopped False True");
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn the_same_word_window_can_switch_documents_before_insertion() {
+        let check = r"
+$doc = @{ FullName = 'C:\Invented\North\Draft.docx' }
+$other = @{ FullName = 'C:\Invented\South\Draft.docx' }
+$window = @{ Hwnd = 17; Document = $doc }
+$word = @{ ActiveWindow = $window }
+$request = @{ window = 17; documentDigest = 'cfdcb60802b584f6b1e55326ebaabf715d2c392cde6bf1f4f44b2a0f3d7f1e80' }
+if (!(Test-InsertTarget $word $doc $request)) { throw 'Original document refused.' }
+if (Test-InsertTarget $word $doc $request @{ Document = $other }) { throw 'Wrong range.' }
+$window.Document = $other
+if (Test-InsertTarget $word $other $request) { throw 'Reused handle.' }
+if (Test-InsertTarget $word $doc $request) { throw 'Switched during scan.' }
+$request.documentDigest = ''
+if (Test-InsertTarget $word $other $request) { throw 'Empty digest.' }
+$request.documentDigest = $null
+if (!(Test-InsertTarget $word $other $request)) { throw 'Ordinary insertion refused.' }
+[Console]::Out.Write('ok')
+";
+        assert_eq!(run_functions(check), "ok");
+    }
+
+    #[cfg(test)]
+    fn run_functions(check: &str) -> String {
         let functions = SCRIPT.split("# One request per line").next().unwrap();
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("try.ps1");
-        std::fs::write(&path, format!("{functions}{TRY}")).unwrap();
+        std::fs::write(&path, format!("{functions}{check}")).unwrap();
         let output = Command::new("powershell.exe")
             .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File"])
             .arg(&path)
             .stdin(Stdio::null())
             .output()
             .unwrap();
-        assert_eq!(
-            String::from_utf8_lossy(&output.stdout),
-            "b2True b3True b4False stopped False True",
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8(output.stdout).unwrap()
     }
 }

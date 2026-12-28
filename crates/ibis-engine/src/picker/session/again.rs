@@ -62,6 +62,7 @@ impl PickerSession {
             .flat_map(|again| &again.entries)
             .map(|(_, _, work)| Origin {
                 repeat: Some(*self.opening.history_epoch),
+                of: self.opening.cited_in.clone().map(RepeatOf::Document),
                 work: Some(work.clone()),
                 read: self.read_query,
             })
