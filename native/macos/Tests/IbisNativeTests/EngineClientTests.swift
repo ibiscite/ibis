@@ -99,7 +99,7 @@ final class EngineClientTests: XCTestCase {
             *atlas.pdf*)
               result='{"kind":"open","value":{"doc":1,"identity":"atlas","handle_key":"first","cite_enabled":true,"pages":9,"title":"Atlas","zotero":false,"anchor":{"place":{"page":7,"y":0},"revision":"spring"}}}' ;;
             *'"query":"ebb"'*)
-              result='{"kind":"hits","value":{"done":true,"searched_pages":9,"hits":[{"place":{"page":7,"y":0},"rects":[{"top":1,"left":1,"right":20,"bottom":20}],"snippet":"ebb"}]}}' ;;
+              result='{"kind":"hits","value":{"review":false,"done":true,"searched_pages":9,"hits":[{"place":{"page":7,"y":0},"rects":[{"top":1,"left":1,"right":20,"bottom":20}],"snippet":"ebb"}]}}' ;;
             *'"printed":"hold"'*)
               touch held
               while [ ! -e release ] && [ -d "$PWD" ]; do sleep 0.01; done

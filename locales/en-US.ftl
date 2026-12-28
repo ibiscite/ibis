@@ -4313,6 +4313,7 @@ preview-back = Back
 preview-forward = Forward
 preview-find = Find
 preview-find-hint = Find words or “a quotation”
+preview-quote-across = PDF pages { $page }–{ $next }
 preview-quote-limited = Showing up to 100 matches per page. Try a longer quotation.
 preview-matches = Matches
 preview-previous-match = Previous Match

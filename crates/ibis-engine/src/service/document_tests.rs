@@ -735,6 +735,7 @@ fn a_quotation_is_checked_against_the_cited_page_of_the_source() {
             (Some(11), Problem::QuoteSimilar, vec!["12".to_owned()]),
         ]
     );
+    assert!(read.findings.last().unwrap().files.is_empty());
 }
 
 /// Two editions number the same words differently: neither's page passes for
@@ -802,7 +803,7 @@ fn the_window_checks_both_ends_and_prefers_a_complete_copy() {
         "invented-ibis",
         r#"#!/bin/sh
 case "$(cat)" in
-    *north*) printf '%s' '{"read":{"pages":2,"labels":["61","62"],"text":["The tide turns","The coast\nat dawn."]}}' ;;
+    *north*) printf '%s' '{"read":{"pages":2,"labels":["61","62"],"text":["The tide turns","The coast\nat dawn. The tide turns at dusk."]}}' ;;
     *) printf '%s' '{"read":{"pages":2,"labels":["387","388"],"text":["The tide turns","at dawn."]}}' ;;
 esac
 "#,

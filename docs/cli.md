@@ -1740,6 +1740,9 @@ To locate a quotation in a replacement edition, run
 `ibis find vale2024lanterns "The lanterns guide every ship" --quotation`.
 Use the citation key or a current attachment ID. The old ID stays retired.
 The results put exact wording first and show each occurrence in context.
+A quotation can span two consecutive readable pages. In `--json`,
+`pdf_page` names the first and `last_pdf_page` the second. Ibis reports
+`cite_page` and `last_cite_page` only for verified printed labels.
 For four or more words, Ibis also looks for one word added, omitted or
 changed. Differences in case or punctuation can also give an approximate
 match. In `--json`, each passage has an `exact` flag. Compare the passages

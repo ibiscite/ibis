@@ -372,6 +372,13 @@ fn a_quotation_can_be_compared_with_a_replacement_without_reusing_the_old_attach
     assert_eq!(hits[2]["pdf_page"], 1);
     assert_ne!(library.run(&["quote", "atlas2026", words, "--pdf-page", "1"]).0, 0);
     assert_ne!(library.run(&["find", "atlas2026", words, "--quotation", "--keys"]).0, 0);
+    let split = library.json(&["find", "atlas2026", "chapter. The tide turned", "--quotation"]);
+    let span = &split["data"]["passages"][0];
+    assert_eq!(span["exact"], true);
+    assert_eq!(span["pdf_page"], 2);
+    assert_eq!(span["last_pdf_page"], 3);
+    assert_eq!(span["cite_page"], "32");
+    assert_eq!(span["last_cite_page"], "33");
     let missing = library.json(&["find", "atlas2026", "The moon rose at midnight", "--quotation"]);
     assert_eq!(missing["data"]["passages"], serde_json::json!([]));
     assert!(missing["data"]["notice"].as_str().unwrap().contains("unchanged"));

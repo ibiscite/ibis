@@ -469,13 +469,18 @@ fn find_in_summary(data: &ibis_engine::FindInResult) -> String {
                 text.push_str(&format!("\t@{}", field(key)));
             }
             match page_mark(passage.pdf_page, passage.cite_page.as_deref()) {
-                Some(mark) => format!("{mark}\t{text}"),
+                Some(mark) => match page_mark(passage.last_pdf_page, passage.last_cite_page.as_deref()) {
+                    Some(last) => format!("{mark}–{last}\t{text}"),
+                    None => format!("{mark}\t{text}"),
+                },
                 None => text,
             }
         })
         .collect::<Vec<_>>();
     lines.extend(data.notice.iter().cloned());
-    if !data.complete {
+    if !data.complete
+        && (data.notice.is_none() || passages.len() == ibis_engine::MAX_PASSAGES || passages[0].exact.is_none())
+    {
         lines.push(cli("cli-find-in-more", &[("count", &passages.len().to_string())]));
     }
     lines.join("\n")

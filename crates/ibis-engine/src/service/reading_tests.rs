@@ -338,6 +338,47 @@ fn a_later_exact_quotation_survives_a_page_of_suggestions_and_a_gap() {
 }
 
 #[test]
+fn quotation_review_keeps_both_page_numbers_and_never_bridges_an_unread_page() {
+    let cancel = Cancellation::default();
+    let query = "The surprisingly efficient lantern";
+    let mut text = paged(&["Preface", "11\nÉté. The surprisingly effi-\n", "12\ncient lantern."]);
+    text.cite_pages = Some(vec![None, Some("11".into()), Some("12".into())]);
+    let (hits, complete, _) = find_passages(&text, query, true, &cancel).unwrap();
+    assert!(complete);
+    assert_eq!(hits.len(), 1);
+    let hit = &hits[0];
+    assert_eq!(
+        (hit.pdf_page, hit.pdf_page_index, hit.last_pdf_page),
+        (Some(2), Some(1), Some(3))
+    );
+    assert_eq!(
+        (hit.cite_page.as_deref(), hit.last_cite_page.as_deref()),
+        (Some("11"), Some("12"))
+    );
+    assert_eq!(hit.exact, Some(true));
+    assert_eq!(hit.quote, query);
+    assert!(
+        find_passages(&text, &PageWords::query(query), false, &cancel)
+            .unwrap()
+            .0
+            .is_empty()
+    );
+    let gap = paged(&["The surprisingly", "", "efficient lantern."]);
+    let (hits, _, coverage) = find_passages(&gap, query, true, &cancel).unwrap();
+    assert!(hits.is_empty());
+    assert_eq!(coverage.ranges(), ["2"]);
+    assert!(!coverage.complete());
+    let mut partial = paged(&["A few words."]);
+    partial.total_pages = Some(2);
+    let (_, _, coverage) = find_passages(&partial, query, true, &cancel).unwrap();
+    assert!(!coverage.complete());
+    let text = paged(&["The surprisingly efficient lantern.", "A new chapter."]);
+    let (hits, _, _) = find_passages(&text, query, true, &cancel).unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].last_pdf_page, None);
+}
+
+#[test]
 fn a_find_match_preserves_punctuation_and_case_and_rejoins_wrapped_words() {
     let text = paged(&["The “surprisingly eﬃ‐ \n  cient” lantern warms the room."]);
     let query = passage_query("“surprisingly efficient”").unwrap();

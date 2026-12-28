@@ -1503,8 +1503,9 @@ impl Engine {
         }
 
         let rank = |problem: Problem, pages: &[String]| match problem {
-            Problem::QuoteNotFound => 0,
-            Problem::QuoteBeginning | Problem::QuoteSimilar => 1,
+            Problem::QuoteNotFound => -1,
+            Problem::QuoteSimilar => 0,
+            Problem::QuoteBeginning => 1,
             Problem::QuoteUnchecked if pages.is_empty() => 2,
             Problem::QuoteUnchecked => 3,
             Problem::QuotePageUnknown => 4,
@@ -1532,14 +1533,18 @@ impl Engine {
                     .as_ref()
                     .filter(|locator| locator.term == LocatorTerm::Page);
                 let mut files = Vec::new();
+                let mut report_pages = |by_file: Vec<QuotedFile>| {
+                    let pages = printed_pages(&by_file);
+                    if by_file.iter().any(|file| file.pages != pages) {
+                        files = by_file;
+                    }
+                    pages
+                };
                 let (problem, pages) = match found {
                     QuoteFound::Unread(pages) => (Problem::QuoteUnchecked, pages),
                     QuoteFound::NotFound => (Problem::QuoteNotFound, Vec::new()),
                     QuoteFound::Beginning(pages) => (Problem::QuoteBeginning, pages),
-                    QuoteFound::Similar(candidates) => {
-                        files = candidates;
-                        (Problem::QuoteSimilar, printed_pages(&files))
-                    }
+                    QuoteFound::Similar(candidates) => (Problem::QuoteSimilar, report_pages(candidates)),
                     QuoteFound::Found(matches) => {
                         let Some((problem, by_file)) = page.and_then(|locator| quoted_page(&locator.value, matches))
                         else {
@@ -1547,11 +1552,7 @@ impl Engine {
                             closest[index] = None;
                             continue;
                         };
-                        let pages = printed_pages(&by_file);
-                        if by_file.iter().any(|file| file.pages != pages) {
-                            files = by_file;
-                        }
-                        (problem, pages)
+                        (problem, report_pages(by_file))
                     }
                 };
                 if closest[index]
