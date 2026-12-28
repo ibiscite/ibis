@@ -2030,6 +2030,7 @@ fn a_dropped_pdf_is_reviewed_saved_citable_and_undone_in_one_picker_connection()
     std::fs::write(&pdf, contents).unwrap();
 
     let mut engine = PrivateEngine::start(&home);
+    engine.call("settings/change", json!({"operation":"choose-file","file":file}));
     engine.call("library/open", json!({"file":file,"language":"en-US"}));
     let looked_up = engine.call("picker/act", json!({"intent":"lookup-pdf","path":pdf}));
     assert_ne!(looked_up["screen"]["notice"]["command"], "enable-online-lookup");
@@ -2068,8 +2069,19 @@ fn a_dropped_pdf_is_reviewed_saved_citable_and_undone_in_one_picker_connection()
     assert!(saved["screen"]["preview"]["text"].as_str().unwrap().contains("Vale"));
     assert_ne!(saved["highlight"]["library"], looked_up["highlight"]["library"]);
     assert_eq!(saved["highlight"], saved["screen"]["sections"][0]["rows"][0]["id"]);
+    // The Library offers to take it back as well, until the picker has.
+    let offered = |engine: &mut PrivateEngine| {
+        engine.call("home/overview", json!({"language":"en-US"}));
+        engine.call(
+            "home/browse",
+            json!({"language":"en-US","query":{"query":"","offset":0}}),
+        )["undo"]
+            .clone()
+    };
+    assert!(offered(&mut engine)["label"].is_string());
     let undone = engine.call("picker/act", json!({"intent":"online","command":"undo-lookup"}));
     assert_eq!(std::fs::read(&file).unwrap(), original);
+    assert!(offered(&mut engine).is_null());
     // Something else may name the copy by now, so it stays, and Undo says where.
     let text = undone["screen"]["notice"]["text"].as_str().unwrap();
     assert!(text.contains(copy.file_name().to_str().unwrap()), "{text}");
@@ -2453,7 +2465,7 @@ fn a_failed_addition_names_the_paper_and_one_press_tries_again() {
     picker.decide(&open, "try-again");
     let added = picker.additions(|news| news["undo"].is_object());
     assert_eq!(added["open"], json!([]));
-    assert_eq!(added["undo"]["project"], "Invented atlas");
+    assert_eq!(added["undo"]["label"], "Undo Bibliography Append for Invented atlas");
     assert!(added["notice"]["text"].as_str().unwrap().contains("Invented Lantern"));
     assert!(picker.bib().contains("@book{lantern,") && picker.rows().is_empty());
     picker.engine.close();
@@ -2738,13 +2750,13 @@ fn undo_takes_back_only_what_its_own_project_added() {
         });
     }
     let undo = picker.additions(|news| news["undo"].is_object())["undo"].clone();
-    assert_eq!(undo["project"], "Invented map");
+    assert_eq!(undo["label"], "Undo Bibliography Append for Invented map");
     let both = picker.bib();
     assert!(
         both.contains("@book{lantern,") && both.contains("@article{bridge,"),
         "{both}"
     );
-    let request = json!({"append":undo,"language":"en-US"});
+    let request = json!({"undo":undo["change"],"language":"en-US"});
     let undone = picker.engine.call(shell_action(ActionId::ProjectUndo), request);
     assert_eq!(undone["undone"], true, "{undone}");
     let left = picker.close();
@@ -2765,7 +2777,7 @@ fn citing_again_from_the_same_file_ends_the_undo_of_the_reference_it_added() {
     assert!(picker.cite()["result"].is_object());
     picker.answer("written");
     picker.additions(|news| news["undo"].is_null());
-    let request = json!({"append":undo,"language":"en-US"});
+    let request = json!({"undo":undo["change"],"language":"en-US"});
     let undone = picker.engine.call(shell_action(ActionId::ProjectUndo), request);
     assert_eq!(undone["undone"], false, "{undone}");
     assert_eq!(picker.close().matches("@book{lantern,").count(), 1);
@@ -2822,7 +2834,7 @@ fn project_transcript() -> Vec<Value> {
     );
     picker.answer("written");
     let undo = picker.additions(|news| news["undo"].is_object())["undo"].clone();
-    assert_eq!(undo["project"], "Invented atlas", "{undo}");
+    assert_eq!(undo["label"], "Undo Bibliography Append for Invented atlas", "{undo}");
     let appended = picker.bib();
     assert!(appended.starts_with(before) && appended.contains("@book{lantern,"));
     // It undoes the addition itself, whatever the project is called or uses now.
@@ -2832,7 +2844,7 @@ fn project_transcript() -> Vec<Value> {
     ] {
         picker.engine.call("settings/change", change);
     }
-    let request = json!({"append":undo,"language":"en-US"});
+    let request = json!({"undo":undo["change"],"language":"en-US"});
     let undone = shell_turn(&mut picker.engine, shell_action(ActionId::ProjectUndo), request.clone());
     assert_eq!(undone[1]["engine"]["result"]["undone"], true);
     assert_eq!(picker.bib(), before);
@@ -2841,7 +2853,7 @@ fn project_transcript() -> Vec<Value> {
     let settled = shell_turn(
         &mut picker.engine,
         shell_action(ActionId::ProjectDecide),
-        json!({"id":undo["token"],"decision":"dismiss"}),
+        json!({"id":undo["change"],"decision":"dismiss"}),
     );
     picker.engine.close();
     let mut turns = typed;

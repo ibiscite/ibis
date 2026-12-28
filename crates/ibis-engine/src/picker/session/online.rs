@@ -3,8 +3,8 @@
 use super::*;
 use crate::method::methods;
 use crate::online::{
-    AddRequest, AddUndo, Added, AdditionPreview, ArchiveRequest, CheckOnlineRequest, CheckScope, Destination,
-    Disclosure, LookedUp, LookupChoice, LookupRequest, UndoRequest,
+    AddRequest, Added, AdditionPreview, ArchiveRequest, CheckOnlineRequest, CheckScope, Destination, Disclosure,
+    LookedUp, LookupChoice, LookupRequest, UndoRequest,
 };
 use crate::picker::RowDetails;
 use crate::picker::commands::{self, Run, command};
@@ -27,7 +27,7 @@ pub(super) struct Online {
     pdf: Option<PathBuf>,
     pdf_lookup: Option<crate::online::lookup_input::PdfLookup>,
     review: Option<Review>,
-    undo: Option<(AddUndo, Option<ItemRef>)>,
+    undo: Option<(String, Option<ItemRef>)>,
     result: Option<(String, bool)>,
     copies: Option<ibis_core::contract::picker::PickerCopies>,
     /// What the failed result offers: the setting that is off, or trying again.

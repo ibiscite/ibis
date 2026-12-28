@@ -314,8 +314,7 @@ pub enum HomeWork {
     },
     /// Undo a report's manuscript change, then check the document again offline.
     UndoRename {
-        path: String,
-        token: super::Fingerprint,
+        change: super::Fingerprint,
     },
 }
 
@@ -571,7 +570,7 @@ pub enum HomeResult {
         items: Vec<ItemRef>,
         /// Takes back this change. The Library's own Undo is for the newest
         /// one, which another window may have made since.
-        undo: Option<HomeLibraryUndo>,
+        undo: Option<UndoOffer>,
     },
 }
 
@@ -632,6 +631,14 @@ pub enum HomeLibraryListId {
     },
     /// What an AI app added and nobody has looked at yet.
     AddedByAi {},
+    /// One collection of the library.
+    Collection {
+        item: ItemRef,
+    },
+    /// One CSL type, such as `book`.
+    Kind {
+        kind: String,
+    },
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
@@ -657,10 +664,10 @@ pub struct HomeLibrarySource {
     pub problem: Option<String>,
 }
 
-/// The change Undo takes back. Sending its name means a newer change is never
-/// taken back in its place.
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct HomeLibraryUndo {
+/// The change Undo takes back, and what to call that. Sending its name means a
+/// newer change is never taken back in its place.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UndoOffer {
     pub change: Fingerprint,
     pub label: String,
 }
@@ -684,7 +691,7 @@ pub struct HomeLibraryView {
     pub keep_all: Option<super::system_actions::AiAdditionDecision>,
     pub total: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub undo: Option<HomeLibraryUndo>,
+    pub undo: Option<UndoOffer>,
     pub selection: Vec<ItemRef>,
     pub positions: Vec<usize>,
     pub can_select_all: bool,
@@ -1203,7 +1210,7 @@ pub struct HomeReport {
     pub link: Option<String>,
     /// The manuscript change this work made, with its undo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub undo: Option<Box<HomeUndo>>,
+    pub undo: Option<Box<UndoOffer>>,
 }
 
 /// A few fields and the button that sends them as `HomeWork::Answered`. When a
@@ -1387,16 +1394,6 @@ pub enum HomeChangeResult {
     },
     /// Nothing was written, and why.
     Refused { message: String },
-}
-
-/// A manuscript change the report's work made, and its one undo: send
-/// `HomeWork::UndoRename` with `path` and `token` while the file is unchanged.
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct HomeUndo {
-    pub path: String,
-    pub token: super::Fingerprint,
-    /// What changed, such as “draft.tex now cites lantern2026.”
-    pub text: String,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, JsonSchema)]

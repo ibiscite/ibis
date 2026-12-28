@@ -3005,6 +3005,11 @@
           "description": "The library was not changed, and files renamed for it could not be named back.",
           "type": "string",
           "const": "not-put-back"
+        },
+        {
+          "description": "A merge changed some of its files, and they could not be put back yet.",
+          "type": "string",
+          "const": "merge-halfway"
         }
       ]
     },

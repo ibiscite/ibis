@@ -1817,7 +1817,7 @@ fn a_dropped_pdf_gets_a_name_of_its_own_and_undo_leaves_it() {
 /// Another save may name the PDF by the time this one fails, so it stays, and
 /// the yes in the preview is for the PDF shown there.
 #[test]
-fn a_failed_save_leaves_the_pdf_and_another_pdf_is_asked_about_again() {
+fn a_save_without_a_backup_leaves_nothing_and_another_pdf_is_asked_about_again() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();
     let engine = server.engine(folder.path(), false);
@@ -1837,19 +1837,18 @@ fn a_failed_save_leaves_the_pdf_and_another_pdf_is_asked_about_again() {
     assert_eq!(asked["destination"], "preview");
     assert!(!folder.path().join("PDFs").exists());
 
-    // No backup can be written, which only shows once the PDF is in place.
+    // No backup can be written, which shows before anything is saved.
     add["confirm"] = asked["preview"]["changes"]["confirm"].clone();
     std::fs::write(folder.path().join("library-backups"), "").unwrap();
     let refused = save(&add).unwrap_err();
     assert_eq!(refused.refusal, Some(crate::write::WriteProblem::BackupFailed));
-    assert!(refused.detail.unwrap().pdfs_stay);
+    assert!(refused.detail.is_none());
     let said = crate::catalogue::message(&refused.recovery_info().message, crate::catalogue::Audience::App);
-    assert!(said.contains("backup") && said.contains("The new PDF stays"), "{said}");
+    assert!(said.contains("backup"), "{said}");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
     let files = || std::fs::read_dir(folder.path().join("PDFs")).unwrap().count();
-    assert_eq!(files(), 1);
+    assert!(!folder.path().join("PDFs").exists());
 
-    // The next try names the PDF that stayed.
     std::fs::remove_file(folder.path().join("library-backups")).unwrap();
     assert_eq!(save(&add).unwrap().data["attachment_saved"], true);
     assert_eq!(files(), 1);

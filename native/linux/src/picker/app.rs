@@ -183,7 +183,7 @@ impl PickerApplication {
                     }
                     tray::Action::UndoProjectAppend(append) => {
                         glib::spawn_future_local(async move {
-                            let message = match engine::system_call(move |stream| stream.undo_project(&append)).await {
+                            let message = match engine::system_call(move |stream| stream.undo_project(append.change)).await {
                                 Ok(result) => result.message,
                                 Err(message) => message,
                             };

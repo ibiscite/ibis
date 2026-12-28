@@ -14,7 +14,7 @@ public sealed partial class PickerWindow
     {
         var beforeFilter = new HomeLibraryQuery(0, "");
         var filtered = beforeFilter with { Query = "has:pdf" };
-        var attached = new HomeLibraryUndo("first", "Undo Attach PDF");
+        var attached = new UndoOffer("first", "Undo Attach PDF");
         if (!beforeFilter.AllowsCommand(filtered, attached, attached with { }) ||
             beforeFilter.AllowsCommand(filtered, attached, null) ||
             beforeFilter.AllowsCommand(beforeFilter, attached, attached with { Change = "second" }) ||

@@ -1196,6 +1196,7 @@ picker-matched-in =
         [year] Coincidencia en el año
        *[other] Coincidencia en { $field }
     }
+picker-matched-collection = Coincidencia en la colección { $name }
 picker-matched-highlight =
     { $found ->
         [no-page] Coincidencia en un subrayado
@@ -4012,7 +4013,7 @@ intake-skipped = Ibis omitió los archivos o carpetas que no pudo leer en este d
 search-unread-still-reading = { $count } PDF (lectura en curso)
 search-unread-too-large = { $count } PDF (tamaño excesivo)
 search-unread-could-not-open = { $count } PDF (error al abrir)
-search-unread-outside-library = { $count } PDF (fuera de la carpeta de la biblioteca)
+search-unread-outside-library = { $count } PDF (fuera de la carpeta de la biblioteca; permite el acceso en Ajustes › Bibliotecas)
 search-unread-switched-off = { $count } PDF (lectura desactivada)
 search-unread-line = Ibis no ha buscado en { $reasons }.
 search-no-matches-reading = Aún no hay coincidencias. { $coverage }

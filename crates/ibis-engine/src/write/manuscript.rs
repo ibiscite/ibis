@@ -1,7 +1,7 @@
 //! One key renamed where a plain-text manuscript cites it, kept and undone
 //! like a `.bib` change: the earlier bytes go to the library backups first,
 //! and the one undo puts them back only while the file is as the change left it.
-use super::{Proposals, Target, WriteError, WriteProblem, bib};
+use super::{Proposals, Target, WriteError, WriteProblem, bib, change};
 use crate::Cancellation;
 use crate::chosen::Chosen;
 use ibis_core::contract::{Fingerprint, MAX_TEXT_BYTES, TextKind};
@@ -168,7 +168,7 @@ pub(crate) fn rename_key(
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
     let target = target(path)?;
-    let _lock = store.lock()?;
+    let store = store.lock()?;
     let before = bib::read(path)?;
     if Fingerprint::of_bytes(before.as_bytes()) != *original {
         return Err(WriteProblem::Changed.into());
@@ -187,33 +187,11 @@ pub(crate) fn rename_key(
     if !keys.cited_as(&after, named, cancel) {
         return Err(WriteProblem::Changed.into());
     }
-    bib::replace(store, &target, &before, &after, cancel)
-}
-
-/// Put back what the rename `token` names, while the manuscript is as it left it.
-pub(crate) fn undo(
-    store: &Proposals,
-    path: &Path,
-    token: &Fingerprint,
-    cancel: &Cancellation,
-) -> Result<(), WriteError> {
-    undo_and_stamp(store, path, token, cancel).map(|_| ())
-}
-
-pub(crate) fn undo_and_stamp(
-    store: &Proposals,
-    path: &Path,
-    token: &Fingerprint,
-    cancel: &Cancellation,
-) -> Result<Fingerprint, WriteError> {
-    let target = target(path)?;
-    let _lock = store.lock()?;
-    let current = bib::read(path)?;
-    let (backup, before, ()) = store.replaced_by(&target, |backup, before| {
-        (bib::token(backup, before, &current) == *token).then_some(())
-    })?;
-    bib::put_back(store, &target, &current, &backup, &before, cancel, &|| Ok(()))?;
-    Ok(Fingerprint::of_bytes(before.as_bytes()))
+    let plan = change::Plan {
+        step: change::Step::Repair { key: to.into() },
+        ..change::Plan::edit(&target, &before, &after)
+    };
+    change::write(&store, plan, |_| Ok(()), || Ok(()), cancel)
 }
 
 #[cfg(test)]

@@ -193,7 +193,14 @@ pub(super) fn declare_bib(subcommand: Command) -> Command {
         Command::new("undo")
             .about("Undo a write if the file is unchanged since")
             .arg(Arg::new("bib").value_name("FILE").required(true).value_parser(clap::value_parser!(PathBuf)).help(cli("cli-bib-undo-file", &[])))
-            .arg(Arg::new("other").value_name("TOKEN").required(true).help("The token the write printed")),
+            .arg(Arg::new("other").value_name("TOKEN").required_unless_present("keep-files").help("The token the write printed"))
+            .arg(
+                Arg::new("keep-files")
+                    .long("keep-files")
+                    .action(ArgAction::SetTrue)
+                    .conflicts_with("other")
+                    .help("End a merge that stopped halfway, and leave every file as it is"),
+            ),
     )
 }
 
@@ -288,6 +295,7 @@ pub(super) fn bib<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
             params["document"] = json!(document);
             params["to"] = json!(chosen(args, "to")?.ok_or_else(|| needs("--to"))?);
         }
+        "undo" if args.get_flag("keep-files") => params["action"] = json!("keep"),
         "undo" => params["token"] = json!(other.ok_or_else(|| needs("TOKEN"))?),
         _ => {}
     }

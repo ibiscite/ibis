@@ -440,12 +440,18 @@ refusal-no-safe-rename = This drive can’t rename a file without the risk of re
     .app = Rename the PDFs yourself, or keep them on another drive.
 refusal-not-put-back = The library file wasn’t changed, but these PDFs no longer have the names it uses: { $files }
     .app = Close any app that has them open and start Ibis again, or rename them yourself.
-attachments-written = The entries are in { $library }.
-attachments-unwritten = The entries weren’t added to { $library }. Try adding them again.
-attachments-interrupted = Ibis stopped while adding PDFs to { $library }. Open the library and check the entries before trying again.
+refusal-merge-halfway = A merge stopped halfway, and Ibis couldn’t put it right yet because of these files: { $files }
+    .app = Reconnect the drive if needed and close any app that has them open. If someone changed them, check that their citations match your list. If that can’t be done, choose Keep Files as They Are in the Library’s menu.
+    .cli = Reconnect the drive if needed. If that can’t be done, use ibis bib undo FILE --keep-files
+attachments-written = The entries are in { $file }.
+attachments-unwritten = The entries weren’t added to { $file }. Try adding them again.
+attachments-interrupted = Ibis stopped while adding PDFs to { $file }. Open the library and check the entries before trying again.
 attachments-present = Ibis found matching copies of { $files }.
 attachments-missing = Check that you can open the right files for { $files }. Ibis couldn’t confirm they match.
-rename-interrupted = Ibis couldn’t confirm the file names in { $library }. Check the attachments for { $files } and reconnect the drive if needed.
+rename-interrupted = Ibis couldn’t confirm the file names in { $file }. Check the attachments for { $files } and reconnect the drive if needed.
+merge-interrupted = A merge into { $file } stopped halfway, and Ibis couldn’t put its files back. Reconnect the drive if needed and start Ibis again. If that can’t be done, choose Keep Files as They Are in the Library’s menu.
+merge-changed = A merge into { $file } stopped halfway, and someone has changed or moved { $changed } since. Check that the citations there match your list.
+recovered-merge = A merge into { $file } stopped halfway. Ibis put its files back.
 recovered-undo-done = Undo finished in { $file }.
 recovered-undo-ready = Undo stopped before changing { $file }. You can try again.
 recovered-undo-changed = The library changed after Undo started. Check the entry in { $file }. Ibis won’t retry Undo.
@@ -1672,6 +1678,8 @@ picker-matched-in =
         [year] Matched in the year
        *[other] Matched in { $field }
     }
+# The collection a word of the search names. $name may end in its place: Reports (My Library / Fieldwork).
+picker-matched-collection = Matched in the collection { $name }
 # Why a reference is in the list: words of a highlight in its PDF, and the pages. $found is no-page, one-page or pages.
 picker-matched-highlight =
     { $found ->
@@ -2209,7 +2217,6 @@ home-merge-apply-text = { $citations ->
        *[other] { home-merge-apply } and update { $citations } citations
     }
 home-merge-done-text = { $summary }. Updated their text too.
-home-merge-partial = Ibis updated { $list } but couldn’t change { $text }. Undo puts your list back.
 home-merge-undo = Undo Merge into { $file }
 home-merge-linked-file = Linked file
 home-merge-details = What this adds
@@ -2217,7 +2224,6 @@ home-merge-key = { $key }: { $change }
 home-merge-titled = { $key } ({ $title }): { $change }
 home-merge-field = { $name }: { $value }
 home-merge-definitions = Definitions this paper needs
-home-merge-undo-partial = Ibis restored { $text } but couldn’t restore { $list }.
 home-merge-together-on = Ibis selected the linked papers together.
 home-merge-together-off = Ibis left out the linked papers together.
 home-merge-only-definitions = Their list has only definitions. Nothing’s changed.
@@ -4003,6 +4009,8 @@ cli-bib-not-written = Nothing was written.
 cli-bib-applied = Wrote { $name }. To undo: ibis bib undo { $name } { $undo }
 cli-bib-undo-file = The bibliography or text file the write changed
 cli-bib-undone = The file is as it was before the change.
+cli-bib-halfway-kept = Ibis left these files as they are: { $files }. Check that the citations in your text match your list.
+cli-bib-nothing-halfway = No merge that stopped halfway holds this file.
 cli-bib-renamed = { $key } becomes { $new }.
 cli-bib-renamed-cited = { $key } becomes { $new }; change its citations in { $documents }.
 cli-bib-file-renamed = The file { $from } becomes { $to }.
@@ -4066,7 +4074,6 @@ cli-merge-find = Use --document TEXT to find that key in their text.
 cli-merge-choose = Use --take or --leave with the key or key:field shown.
 cli-merge-seen = Keep these choices tied to this preview with --revision { $revision }
 bib-merge-undo-warning = Undo their text first. Undoing just the .bib can leave a missing key in their text. Use ibis check to find it.
-bib-merge-stopped = Not written: { $files }. Run the merge again for the remaining changes.
 cli-merge-ask = Write the selected changes for { $name } and change the citations shown in their text? [y/N]
 cli-merge-changed = A file changed. Nothing was written. Choose again from this preview.
 cli-bib-bad-take = Can’t take “{ $choice }”. Check that it names one clear change. Nothing was written.
@@ -4709,6 +4716,9 @@ home-pdf-detached = { $file } is no longer attached.
 home-pdf-attached-already = { $file } is attached already.
 home-local-undo = Undo { $action }
 home-local-undo-file = Undo Change to { $file }
+# A merge stopped halfway and can't be put back. This ends it and changes nothing.
+home-let-go = Keep Files as They Are for { $file }
+home-let-go-done = Ibis left the files as they are. Check that the citations in your text match your list.
 home-local-name = Name
 home-local-all = All
 home-local-filter = Filter and Sort
@@ -4883,8 +4893,8 @@ search-unread-could-not-open = { $count ->
    *[other] { $count } PDFs (couldn’t be opened)
 }
 search-unread-outside-library = { $count ->
-    [one] 1 PDF (outside the library’s folder)
-   *[other] { $count } PDFs (outside the library’s folder)
+    [one] 1 PDF (outside the library’s folder; Settings › Libraries can allow it)
+   *[other] { $count } PDFs (outside the library’s folder; Settings › Libraries can allow them)
 }
 search-unread-switched-off = { $count ->
     [one] 1 PDF (reading switched off)
@@ -4927,6 +4937,12 @@ home-share-file = Reference File
 home-share-bundle = Pack
 home-share-limit = Choose up to { $count } references at a time.
 home-share-no-link = “{ $title }” has no web address.
+# After a reference file's name and size, for what the preview of its first entry can't show.
+home-share-includes = { $what ->
+    [abstracts] includes abstracts
+    [keywords] includes keywords
+   *[both] includes abstracts and keywords
+}
 home-share-more = and { $count } more
 home-share-selected = { $count ->
     [one] 1 selected reference
