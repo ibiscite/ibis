@@ -336,11 +336,13 @@ final class PickerStore: ObservableObject {
         changeTask = Task { [weak self, engine] in
             for await change in engine.pickerChanges.stream {
                 guard let self else { return }
-                if case .picker(let state) = change.event {
+                switch change {
+                case let .picker(state):
                     self.pushed = state
                     self.applyPushed()
-                } else {
-                    self.suggestionChange = change
+                case let .suggestion(revision, suggestion):
+                    self.lateSuggestion = (revision, suggestion)
+                default: break
                 }
             }
         }
@@ -368,15 +370,14 @@ final class PickerStore: ObservableObject {
         guard let target = peekTarget, target.id == peek else { return nil }
         return target
     }
-    @Published private var suggestionChange: Change?
+    @Published private var lateSuggestion: (revision: UInt64, suggestion: PickerSuggestion?)?
     private var changeTask: Task<Void, Never>?
     /// The citation the engine sent after the rows, until the reply it follows is drawn.
     private var pushed: PickerState?
 
     var highlightCard: PickerSuggestion? {
         guard !highlightHidden, !isOpening else { return nil }
-        if let change = suggestionChange, change.revision == state?.revision,
-           case .suggestion(let suggestion) = change.event { return suggestion }
+        if let late = lateSuggestion, late.revision == state?.revision { return late.suggestion }
         return state?.suggestion
     }
     var resumed: String? { isOpening ? nil : state?.resumed }
@@ -759,7 +760,7 @@ final class PickerStore: ObservableObject {
     func reportLibraryChoice(_ libraries: LibrarySources) { failure = .libraryChoice(libraries) }
 
     private func open(_ request: PickerOpenRequest) {
-        suggestionChange = nil
+        lateSuggestion = nil
         closeWhyFormat(refocus: false)
         setPeek(nil)
         announcer.cancel()

@@ -33,6 +33,7 @@ pub(crate) use app::{PickerApplication, is_picker_scheme};
 use gtk::{gdk, gio, glib, pango};
 use ibis_core::contract::citation::{DisplayTree, Script};
 use ibis_core::contract::diagnostics::ShellFacts;
+use ibis_core::contract::events::Event;
 use ibis_core::contract::home::{HomeLibraryListId, HomeSection};
 use ibis_core::contract::picker::{
     DeliveryAction, DeliveryEffect, DeliveryId, DeliveryVariant, NoticeFeedback, NoticePrompt, PasteUncertainty,
@@ -54,7 +55,7 @@ use ibis_core::destination::{CopyReason, PASTE_DEADLINE_MS};
 use ibis_engine::settings::declaration::{self, Declaration, Platform};
 use ibis_engine::{catalogue, keys::Binding};
 use ibis_native::paste::untouched_since_press;
-use ibis_native::shortcut_portal::{Event, Failure};
+use ibis_native::shortcut_portal::{self, Failure};
 use rows::*;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::VecDeque;
@@ -163,7 +164,7 @@ enum Input {
     /// Undo switched the library back.
     ReopenLibrary,
     LibraryChanged(Box<PickerOpenResult>),
-    Worker(Box<ibis_core::contract::events::Change>),
+    Worker(Box<Event>),
     CopyRecent(Press, RecentAction),
     RecordUse(Option<PickerActionId>, bool),
     Command(PickerActionId),
@@ -453,13 +454,14 @@ impl Picker {
                                 return;
                             }
                             for notice in notices {
-                                match notice {
-                                    engine::Notice::Job(_) => {} // Home has its own session.
-                                    engine::Notice::Opened(opened) => picker.enqueue(Input::LibraryChanged(opened)),
-                                    engine::Notice::Settings => picker.enqueue(Input::Ask(Turn::ReadSettings)),
-                                    engine::Notice::Worker(change) => picker.enqueue(Input::Worker(change)),
-                                    engine::Notice::Resync => picker.enqueue(Input::Ask(Turn::ResyncChanges)),
-                                }
+                                picker.enqueue(match notice {
+                                    Event::Settings { .. } => Input::Ask(Turn::ReadSettings),
+                                    Event::Opened { opening } => match std::sync::Arc::into_inner(opening) {
+                                        Some(opening) => Input::LibraryChanged(Box::new(opening)),
+                                        None => continue,
+                                    },
+                                    change => Input::Worker(Box::new(change)),
+                                });
                             }
                         }
                         let Some(picker) = picker.upgrade() else { return };

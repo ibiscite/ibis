@@ -534,7 +534,8 @@ pub(crate) struct Shared {
     state: RwLock<Arc<State>>,
     /// Serializes publications without blocking readers during index building.
     pub(crate) publication: Mutex<()>,
-    events: crate::events::Feed,
+    /// Who waits for the libraries to change.
+    waiting: Mutex<Vec<Weak<dyn Fn() + Send + Sync>>>,
     sources: Mutex<sources::Registry>,
     search_content: Mutex<Option<search_content::Indexing>>,
     agent_search_content: Mutex<Option<search_content::Indexing>>,
@@ -542,13 +543,11 @@ pub(crate) struct Shared {
 }
 impl Shared {
     fn new(state: Arc<State>) -> Self {
-        let events = crate::events::Feed::default();
-        events.publish(state.event());
         Self {
             citations: crate::citations::Registry::default(),
             state: RwLock::new(state),
             publication: Mutex::new(()),
-            events,
+            waiting: Mutex::default(),
             sources: Mutex::new(sources::Registry::default()),
             search_content: Mutex::default(),
             agent_search_content: Mutex::default(),
@@ -974,12 +973,11 @@ impl Engine {
     pub fn snapshot(&self) -> Result<Arc<Snapshot>, EngineError> {
         Ok(self.state()?.index.snapshot().clone())
     }
-    /// The selection alone is visible to public and reading clients.
-    pub fn subscribe(
-        &self,
-        wake: impl Fn() + Send + Sync + 'static,
-    ) -> Result<crate::events::Subscription, EngineError> {
-        self.shared.events.subscribe(None, wake)
+    /// Call `wake` whenever the libraries change, while the answer is held.
+    pub(crate) fn on_change(&self, wake: impl Fn() + Send + Sync + 'static) -> Arc<dyn Fn() + Send + Sync> {
+        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
+        self.shared.waiting.recover_lock().push(Arc::downgrade(&wake));
+        wake
     }
     /// Publish a library a caller read itself, keeping what the read found:
     /// warnings, damaged and repeated keys, and whether it stopped short, so
@@ -1868,13 +1866,6 @@ fn consulted(state: &State, selector: &ItemSelector, library: &LibraryId) -> hea
     )
 }
 impl State {
-    fn event(&self) -> events::Event {
-        events::Event::Library {
-            libraries: self.libraries.len(),
-            objects: self.index.snapshot().objects().len(),
-        }
-    }
-
     fn with_failure(&self, library: &LibraryId, failure: EngineError) -> Result<Self, EngineError> {
         let mut next = self.clone();
         let info = next
@@ -1957,8 +1948,14 @@ impl Shared {
     fn notify(&self) -> Result<(), EngineError> {
         // Index completion can also notify, outside the publication mutex.
         // Keep its view current until it has joined the publication order.
-        let state = self.state.read().map_err(|_| error(ErrorCode::Internal))?;
-        self.events.publish(state.event());
+        let _state = self.state.read().map_err(|_| error(ErrorCode::Internal))?;
+        self.waiting.recover_lock().retain(|wake| {
+            let wake = wake.upgrade();
+            if let Some(wake) = &wake {
+                wake();
+            }
+            wake.is_some()
+        });
         Ok(())
     }
 

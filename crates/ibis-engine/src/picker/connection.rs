@@ -28,7 +28,7 @@ use delivering::Delivered;
 pub(in crate::picker) use document::DocumentLibrary;
 pub use history::Histories;
 use ibis_core::contract::diagnostics::AnsweringEngine;
-use ibis_core::contract::events::Event;
+use ibis_core::contract::events::{Event, Subscribed};
 use ibis_core::contract::picker::*;
 use ibis_core::contract::system_actions::{RecentAction, SystemAction, SystemActionResult, SystemCitation};
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, Language};
@@ -181,7 +181,6 @@ pub struct Connection<'a> {
     confirming_copy: Option<(DeliveryId, PickerResume)>,
     ai_files: Option<watches::Files>,
     ai_dirty: Arc<AtomicBool>,
-    library_files: Option<watches::Files>,
 }
 
 impl Drop for Connection<'_> {
@@ -256,7 +255,6 @@ impl<'a> Connection<'a> {
             confirming_copy: None,
             ai_files: None,
             ai_dirty: Arc::default(),
-            library_files: None,
         })
     }
 
@@ -292,7 +290,7 @@ impl<'a> Connection<'a> {
             .min()
     }
 
-    pub fn drain_changes(&mut self) -> std::collections::VecDeque<ibis_core::contract::events::Change> {
+    pub fn drain_changes(&mut self) -> std::collections::VecDeque<ibis_core::contract::events::Event> {
         use ibis_core::contract::{events::Event, preview::PreviewReply};
         if self.changes.is_none() {
             return Default::default();
@@ -307,27 +305,25 @@ impl<'a> Connection<'a> {
             self.pushed = Some(state);
         }
         if let Some(state) = self.pushed.take() {
-            events.push((state.revision, Event::Picker { state: Arc::new(state) }));
+            events.push(Event::Picker { state: Arc::new(state) });
         }
         if let Some((revision, suggestion)) = self.session.take_suggestion() {
-            events.push((revision, Event::Suggestion { suggestion }));
+            events.push(Event::Suggestion { revision, suggestion });
         }
         if let Some(changes) = &self.changes
             && let Some(path) = self.home.outdated(changes)
         {
-            events.push((0, Event::Document { path }));
+            events.push(Event::Document { path });
         }
         for include_pdf in [false, true] {
             if let Some((revision, item, mut peek)) = self.session.take_peek(include_pdf) {
                 self.show_peek_history(&item, &mut peek);
-                events.push((
+                events.push(Event::Peek {
                     revision,
-                    Event::Peek {
-                        item,
-                        include_pdf,
-                        peek: Arc::new(peek),
-                    },
-                ));
+                    item,
+                    include_pdf,
+                    peek: Arc::new(peek),
+                });
             }
         }
         for job in self.preview.ready() {
@@ -347,26 +343,20 @@ impl<'a> Connection<'a> {
             if matches!(reply, PreviewReply::Started { .. }) {
                 continue;
             }
-            events.push((
+            events.push(Event::Preview {
                 job,
-                Event::Preview {
-                    job,
-                    reply: Arc::new(reply),
-                },
-            ));
+                reply: Arc::new(reply),
+            });
         }
         if let Some((changes, owner)) = self.quote_desktop()
             && let Some(event) = owner.quotes.recover_lock().change(changes, owner)
         {
-            events.push((0, event));
+            events.push(event);
         }
-        let mut pending = self
-            .changes
-            .as_ref()
-            .map(|changes| changes.drain_workers(events))
-            .unwrap_or_default();
+        let mut pending = self.changes.as_ref().map(|changes| changes.drain()).unwrap_or_default();
+        pending.extend(events);
         if self.ai_files.is_some() {
-            let settings = pending.iter().any(|c| matches!(c.event, Event::Settings { .. }));
+            let settings = pending.iter().any(|c| matches!(c, Event::Settings { .. }));
             if settings {
                 self.editors.refresh();
             }
@@ -479,11 +469,11 @@ impl<'a> Connection<'a> {
                 })
             }),
             ShellMethod::ChangesSubscribe => answer::<shell_methods::ChangesSubscribe>(params, |request| {
-                if let Some(changes) = &self.changes {
-                    return Ok(changes.snapshot());
+                if self.changes.is_some() {
+                    return Err(ErrorCode::BadInput.into());
                 }
                 let owner = self.owner();
-                let changes = Arc::new(owner.subscribe(request.resume, self.services.wake_changes.clone())?);
+                let changes = Arc::new(owner.subscribe(self.services.wake_changes.clone())?);
                 if request.desktop {
                     let dirty = self.ai_dirty.clone();
                     let wake = self.services.wake_changes.clone();
@@ -513,9 +503,9 @@ impl<'a> Connection<'a> {
                     self.preview.quote_owner = Some(owner);
                 }
                 self.preview.subscribe(self.services.wake_changes.clone());
-                self.changes = Some(changes.clone());
+                self.changes = Some(changes);
                 self.refresh_additions();
-                Ok(changes.snapshot())
+                Ok(Subscribed {})
             }),
             ShellMethod::CapturePolicy => answer::<shell_methods::CapturePolicy>(params, |request| {
                 super::capture_policy(&request, &self.settings)
@@ -550,10 +540,10 @@ impl<'a> Connection<'a> {
                 }
                 // A refusal or direct send already settled at the grant.
                 if !matches!(expected, delivery::Expected::Refused(_) | delivery::Expected::Sent(..)) {
-                    let outcome = crate::delivered::Deliveries::beside(&self.settings)
+                    crate::delivered::Deliveries::beside(&self.settings)
                         .finish(id, request.effect)
                         .map_err(|_| ErrorCode::SourceUnavailable)?;
-                    let ack = if let Some((_, mut delivered)) = self.pending.take() {
+                    if let Some((_, mut delivered)) = self.pending.take() {
                         let owed = delivered.owed.take();
                         match request.effect {
                             DeliveryEffect::Stopped {} | DeliveryEffect::WriteFailed {} => {
@@ -574,12 +564,6 @@ impl<'a> Connection<'a> {
                                 self.citation_left(library, corrected);
                             }
                         }
-                        DeliveryAck::Held
-                    } else {
-                        DeliveryAck::Written
-                    };
-                    if let Some(changes) = &self.changes {
-                        changes.delivery(Some(ack), outcome);
                     }
                 }
                 let grant = self.last_delivery.take().ok_or(ErrorCode::BadInput)?;
@@ -654,9 +638,6 @@ impl<'a> Connection<'a> {
                 self.preview_picker_open = true;
                 Ok(result)
             }),
-            ShellMethod::LibraryWatch => {
-                answer::<shell_methods::LibraryWatch>(params, |request| self.watch_libraries(request.after))
-            }
             ShellMethod::WelcomeStep => {
                 answer::<shell_methods::WelcomeStep>(params, |request| Ok(settings::welcome::step(request)))
             }
@@ -743,14 +724,6 @@ impl<'a> Connection<'a> {
             ShellMethod::SettingsRead => {
                 answer::<shell_methods::SettingsRead>(params, |request| self.read_settings(request))
             }
-            ShellMethod::SettingsWatch => answer::<shell_methods::SettingsWatch>(params, |request| {
-                use ibis_core::contract::settings::{SettingsReadRequest, SettingsWatchResult};
-                let generation = self.watch(&self.owner().changes().settings, request.after, method);
-                let snapshot = (generation != request.after)
-                    .then(|| self.read_settings(SettingsReadRequest::Read {}))
-                    .transpose()?;
-                Ok(SettingsWatchResult { generation, snapshot })
-            }),
             ShellMethod::SettingsChange => answer::<shell_methods::SettingsChange>(params, |request| {
                 use ibis_core::contract::settings::{SettingsChangeRequest, SettingsEntryPurpose};
                 // Secret entry and removal never reach the settings owner or its history.
@@ -1087,59 +1060,6 @@ impl<'a> Connection<'a> {
         saved.recent_copies = self.history().recent_copies(&self.settings);
         saved.editor_endpoint = self.editors.status();
         Ok(saved)
-    }
-
-    fn watch(&self, changes: &watches::Generation, after: u64, method: ShellMethod) -> u64 {
-        let draining = match self.access {
-            Access::Warm { draining, .. } => Some(draining),
-            Access::Private { .. } => None,
-        };
-        // Leave time in the transport deadline to read the snapshot and send it.
-        changes.wait(
-            after,
-            method.deadline().duration() - std::time::Duration::from_secs(5),
-            draining,
-        )
-    }
-
-    fn watch_libraries(
-        &mut self,
-        after: u64,
-    ) -> Result<ibis_core::contract::settings::LibraryWatchResult, EngineError> {
-        use ibis_core::contract::settings::{LibraryWatchResult, SettingsReadRequest};
-        let owner = self.owner();
-        let changes = owner.changes().libraries.clone();
-        let chosen = |view: &settings::Loaded| match &view.settings.portable.library {
-            Some(settings::LibrarySetting::Bibtex(path)) => Some(path.clone()),
-            _ => None,
-        };
-        let mut paths: Vec<_> = chosen(&owner.view()).into_iter().collect();
-        if self.library_files.is_none() {
-            let signal = changes.clone();
-            self.library_files = watches::Files::libraries(move || signal.advance());
-            if let Some(files) = &mut self.library_files {
-                files.bind(paths.clone(), false);
-            }
-        }
-        let generation = self.watch(&changes, after, ShellMethod::LibraryWatch);
-        let snapshot = if generation != after {
-            let snapshot = self.read_settings(SettingsReadRequest::Discover {})?;
-            paths.extend(chosen(&owner.view()));
-            paths.extend(
-                snapshot
-                    .found_libraries
-                    .iter()
-                    .flatten()
-                    .map(|library| PathBuf::from(&library.file)),
-            );
-            if let Some(files) = &mut self.library_files {
-                files.bind(paths, false);
-            }
-            Some(snapshot)
-        } else {
-            None
-        };
-        Ok(LibraryWatchResult { generation, snapshot })
     }
 
     fn refresh_additions(&mut self) {

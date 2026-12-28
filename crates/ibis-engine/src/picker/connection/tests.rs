@@ -1812,7 +1812,7 @@ fn run_home_job(
     let (wake, ready) = std::sync::mpsc::channel();
     window.picker.changes = Some(Arc::new(
         crate::events::Feed::default()
-            .subscribe(None, move || {
+            .subscribe(move || {
                 let _ = wake.send(());
             })
             .unwrap(),
@@ -1821,7 +1821,7 @@ fn run_home_job(
     loop {
         ready.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
         for change in window.picker.drain_changes() {
-            if let Event::Job { job } = change.event
+            if let Event::Job { job } = change
                 && !job.running
             {
                 return job.result.clone().unwrap_or_else(|| panic!("{}", job.status));
@@ -2048,7 +2048,7 @@ fn a_late_word_sample_between_return_and_delivery_keeps_the_placeholder() {
             .recv_timeout(until.saturating_duration_since(Instant::now()))
             .unwrap();
         if connection.drain_changes().into_iter().any(|change| {
-            matches!(change.event,
+            matches!(change,
                 Event::Picker { state } if state.revision > entered.revision && state.deliver.is_none()
                     && state.screen.sections.iter().any(|s| s.word.as_deref() == Some("island"))
             )

@@ -1173,8 +1173,7 @@ final class PickerTests: XCTestCase {
             reply["deliver"] = nil
             reply["revision"] = state.revision + 1
             let next = try JSONDecoder().decode(PickerState.self, from: JSONSerialization.data(withJSONObject: reply))
-            engine.pickerChanges.continuation.yield(Change(epoch: 1, event: .picker(state: next),
-                                                          revision: next.revision, sequence: 1, session: nil))
+            engine.pickerChanges.continuation.yield(.picker(state: next))
             try await eventually { store.state?.revision == next.revision && store.state?.deliver == nil }
         }
         XCTAssertEqual(written, ["[cite: lanterns zzqxv]"])

@@ -91,18 +91,15 @@ impl Shell {
             if frame.get("id").is_some() {
                 return Some(frame);
             }
-            // Only forward the pane's own view, never preferences, grants,
-            // receipts, or the resume capability of its underlying relay.
+            // Only forward the pane's own view, never preferences.
             if frame["method"] == "ibis/changed" {
                 let change = &mut frame["params"];
-                match change["event"]["kind"].as_str() {
-                    Some("opened" | "picker" | "word-suggestion") if change["session"].is_string() => {
-                        change.as_object_mut()?.remove("session");
+                match change["kind"].as_str() {
+                    Some("opened" | "picker" | "word-suggestion") => {
                         if notify.as_ref().is_some_and(|tx| tx.try_send(change.take()).is_err()) {
                             notify = None;
                         }
                     }
-                    Some("resync") => notify = None,
                     _ => {}
                 }
             }
@@ -119,7 +116,7 @@ impl Shell {
         let request = serde_json::json!({"jsonrpc":"2.0","id":0,"method":"changes/subscribe","params":{}});
         if !shell
             .turn(request, true)
-            .is_some_and(|reply| reply["result"]["session"].is_string())
+            .is_some_and(|reply| reply["result"].is_object())
         {
             return Err(std::io::ErrorKind::InvalidData.into());
         }

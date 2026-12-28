@@ -19,7 +19,7 @@ use crate::service::{
     ZoteroLinkResult, answers, parameters,
 };
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
-use ibis_core::contract::events::{ChangeSnapshot, Subscribe};
+use ibis_core::contract::events::{Subscribe, Subscribed};
 use ibis_core::contract::home::*;
 use ibis_core::contract::picker::*;
 use ibis_core::contract::settings::*;
@@ -1001,13 +1001,11 @@ rows! {
         /// The shell's interface language, sent first on each new connection.
         Hello "picker/hello": PickerHelloRequest => PickerHelloResult { turn: Read, deadline: Startup }
         /// Take a fresh snapshot and follow changes on this connection.
-        ChangesSubscribe "changes/subscribe": Subscribe => ChangeSnapshot { turn: Read, deadline: Read }
+        ChangesSubscribe "changes/subscribe": Subscribe => Subscribed { turn: Read, deadline: Read }
         /// The paste policy for an app, read before the system captures it.
         CapturePolicy "picker/capture-policy": PickerCapturePolicyRequest => PasteChoice { turn: Read, deadline: Read }
         /// Open the picker for a destination, or open it again after a reconnect.
         Open "library/open": PickerOpenRequest => PickerOpenResult { action: Open, turn: Read, deadline: Startup }
-        /// Wait for the setup library list to change.
-        LibraryWatch "library/watch": WatchRequest => LibraryWatchResult { turn: Read, deadline: Watch }
         /// Open the practice, apart from any library.
         PracticeOpen "picker/practice-open": PickerPracticeOpenRequest => PickerPracticeResult { action: PracticeOpen, turn: Read, deadline: Read }
         /// The practice's typing, moves and completion.
@@ -1084,8 +1082,6 @@ rows! {
         ProjectDecide "picker/project-decide": ProjectDecideRequest => ProjectDecideResult { action: ProjectDecide, turn: Change, deadline: Change }
         /// The settings, or the libraries Ibis can find.
         SettingsRead "settings/read": SettingsReadRequest => SettingsResult { action: SettingsRead, turn: Read, deadline: Read }
-        /// Wait for new settings.
-        SettingsWatch "settings/watch": WatchRequest => SettingsWatchResult { turn: Read, deadline: Watch }
         /// Change one setting or the library.
         SettingsChange "settings/change": SettingsChangeRequest => SettingsResult { action: SettingsChange, turn: Change, deadline: Change }
         /// Observe local AI app connections and prepare manual setup.
@@ -1163,7 +1159,6 @@ pub enum Deadline {
     /// its locks.
     Ack,
     HeldWrite,
-    Watch,
     Document,
     Install,
 }
@@ -1182,7 +1177,6 @@ impl Deadline {
             Self::Ack => ibis_core::destination::PASTE_DEADLINE_MS + 500,
             // One more citation can renumber a whole paper in Word.
             Self::HeldWrite => 3 * 60_000,
-            Self::Watch => 30_000,
             // The formatter itself stops a document that stands still, and each
             // online lookup of a library has its own limit.
             Self::Document => 15 * 60_000,

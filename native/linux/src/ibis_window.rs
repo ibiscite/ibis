@@ -1,12 +1,13 @@
 //! The Ibis window uses native navigation for the Library, documents and review.
 //! The engine owns the sections, words and jobs. The window draws updates from the shared relay.
 //! A single entry is reviewed beside its finding or tool. Review Changes shows a batch for one file.
-use crate::engine::{Notice, Process, Stream};
+use crate::engine::{Process, Stream};
 use crate::layout_tokens::design;
 use crate::word;
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::change::{ChangePresentation, ChangeSet};
+use ibis_core::contract::events::Event;
 use ibis_core::contract::home::{
     HomeAction, HomeChange, HomeChangeResult, HomeCommand, HomeDocument, HomeExport, HomeJobState, HomeLibraryListId,
     HomeLibraryOverview, HomeModel, HomeOffer, HomePackSource, HomeReport, HomeResult, HomeSection, HomeTarget,
@@ -1240,13 +1241,11 @@ impl Home {
                     break;
                 };
                 for notice in notices {
-                    match notice {
-                        Notice::Job(state) if state.id == id => {
-                            job = std::sync::Arc::unwrap_or_clone(state);
-                            break 'waiting;
-                        }
-                        Notice::Resync => self.ask(Stream::subscribe).await?,
-                        Notice::Job(_) | Notice::Settings | Notice::Opened(_) | Notice::Worker(_) => {}
+                    if let Event::Job { job: state } = notice
+                        && state.id == id
+                    {
+                        job = std::sync::Arc::unwrap_or_clone(state);
+                        break 'waiting;
                     }
                 }
             }
