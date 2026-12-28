@@ -764,6 +764,9 @@ public sealed partial class PickerWindow : Window
                 if (!await LaunchAsync(open.Uri, open.Page))
                     SetStatus(SettingsDeclaration.Text("requestFailed"));
                 break;
+            case PickerEffectHighlights highlights:
+                await ShowHighlightsAsync(highlights.Value);
+                break;
             case PickerEffectQuickLook preview:
                 await QuickLookPdfAsync(preview.Uris);
                 break;

@@ -106,6 +106,7 @@ final class PickerStore: ObservableObject {
     }
     private var promotedEditingOccurrence: UInt64?
     var editing: ItemRef? { editingTarget?.item }
+    @Published var savedHighlights: PickerHighlights?
     @Published private(set) var explainingFormat: FormatExplanation?
     private var explanationTask: Task<Void, Never>?
     @Published private(set) var peek: ItemRef?
@@ -861,6 +862,7 @@ final class PickerStore: ObservableObject {
     }
 
     func dismiss(forDelivery: Bool = false) {
+        savedHighlights = nil
         openDocument = nil
         announcer.cancel()
         cancelScreenSearch(dismissing: panel)
