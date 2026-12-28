@@ -1309,7 +1309,35 @@ fn render(pieces: &[Piece]) -> String {
         }
     }
     let out = out.replace("<span class=\"nocase\"></span>", "");
-    clean(&out)
+    clean(&html_markup(out))
+}
+
+/// Publishers' entries carry italics and small figures as HTML. A whole pair of
+/// such tags is markup; a lone one, or anything else in angle brackets, stays text.
+fn html_markup(mut text: String) -> String {
+    for name in ["i", "b", "sub", "sup"] {
+        let (open, close) = (format!("&lt;{name}&gt;"), format!("&lt;/{name}&gt;"));
+        let mut from = 0;
+        while let Some(start) = text[from..].find(&open).map(|at| from + at) {
+            let inside = start + open.len();
+            let Some(end) = text[inside..].find(&close).map(|at| inside + at) else {
+                break;
+            };
+            let inner = &text[inside..end];
+            let whole = inner.matches('<').count() == 2 * inner.matches("</").count();
+            if inner.is_empty() || inner.contains(&open) || !whole {
+                from = inside;
+                continue;
+            }
+            text = format!(
+                "{}<{name}>{inner}</{name}>{}",
+                &text[..start],
+                &text[end + close.len()..]
+            );
+            from = start;
+        }
+    }
+    text
 }
 
 // ---------- Small helpers ----------
@@ -1496,5 +1524,21 @@ mod tests {
             title(&[Chunk::Normal("Less <Than> & More".into())]),
             "Less &lt;Than&gt; &amp; More"
         );
+    }
+
+    #[test]
+    fn whole_html_tags_in_titles_are_markup() {
+        for (source, read) in [
+            (
+                "Notes on <i>Larus</i>, H<sub>2</sub>O and <i>E</i>",
+                "Notes on <i>Larus</i>, H<sub>2</sub>O and <i>E</i>",
+            ),
+            ("<b>A <i>b</i></b>", "<b>A <i>b</i></b>"),
+            ("If x <i> y", "If x &lt;i&gt; y"),
+            ("<i></i> and <a>b</a>", "&lt;i&gt;&lt;/i&gt; and &lt;a&gt;b&lt;/a&gt;"),
+            ("A &lt;i&gt;b&lt;/i&gt;", "A &amp;lt;i&amp;gt;b&amp;lt;/i&amp;gt;"),
+        ] {
+            assert_eq!(title(&[Chunk::Normal(source.into())]), read);
+        }
     }
 }

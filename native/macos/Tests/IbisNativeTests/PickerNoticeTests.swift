@@ -6,15 +6,14 @@ import XCTest
 
 final class PickerNoticeTests: XCTestCase {
     @MainActor
-    func testCommandListAndKeysFollowTheCurrentNotice() async throws {
+    func testCommandListFollowsTheCurrentNotice() async throws {
         func checkCommand(_ command: PickerCommand, title: PickerWord, in store: PickerStore) throws {
-            let key = try XCTUnwrap(store.key(for: command))
             let name = PickerWords.text(title)
             XCTAssertEqual(store.title(command), name)
             let row = try XCTUnwrap(store.rows.first { $0.command == command })
             XCTAssertEqual(row.title, name)
-            XCTAssertEqual(store.action(command)?.keys.first.flatMap(PickerActionKey.init)?.glyph, key.glyph)
-            XCTAssertEqual(store.matchingAction(key.key, modifiers: key.modifiers), command)
+            // Notices are answered from the list or their buttons until someone sets a key.
+            XCTAssertNil(store.key(for: command))
         }
 
         let cases: [(NoticePrompt, PickerWord, PickerWord, PickerCommand)] = [
@@ -42,8 +41,7 @@ final class PickerNoticeTests: XCTestCase {
             try checkCommand(.dismissNotice, title: dismissal, in: store)
             XCTAssertTrue(store.escape())
             try await eventually { !store.inPalette && store.settled }
-            let key = try XCTUnwrap(store.key(for: command))
-            XCTAssertTrue(store.run(try XCTUnwrap(store.matchingAction(key.key, modifiers: key.modifiers)), repeating: true))
+            XCTAssertTrue(store.run(command, repeating: true))
             XCTAssertEqual(store.engineNotice?.prompt, prompt)
             XCTAssertTrue(store.run(command))
             try await eventually { store.settled && store.engineNotice?.prompt != prompt }

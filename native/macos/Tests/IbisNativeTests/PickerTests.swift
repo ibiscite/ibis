@@ -1716,10 +1716,8 @@ final class PickerTests: XCTestCase {
         let items = store.added.map(\.row.id)
         try send("\t", key: UInt16(kVK_Tab), to: panel)
         try await panel.waitForFocus("Tab reaches the citation shelf") { panel.keyboardFocus?.wrappedValue == .citation }
-        let command = try XCTUnwrap(store.key(for: .citationDetails))
-        XCTAssertEqual(command.key, "i")
-        XCTAssertEqual(command.modifiers, .command)
-        try send("i", key: UInt16(kVK_ANSI_I), flags: .command, to: panel)
+        XCTAssertNil(store.key(for: .citationDetails), "Commands has the details; they take a key only in Settings")
+        store.run(.citationDetails)
         // The references open inside the picker and take the arrows.
         try await eventually { store.citationDetailsOpen && store.anchors[.emptyBody] != nil }
         let shelf: NSWindow = panel

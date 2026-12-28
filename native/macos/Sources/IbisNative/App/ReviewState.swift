@@ -643,7 +643,7 @@ enum ReviewState: String, CaseIterable {
         // Keep the captured panel open if another app becomes active.
         panel.choosingLibrary = true
         panel.summon()
-        backdrop(behind: panel)
+        backdrop(behind: panel, on: screen)
         await settle(store)
         // The same format in every shot, whichever app is in front.
         if store.libraryReady { store.useFormatOnce(Self.scenarioList?.format ?? "apa") }
@@ -952,8 +952,8 @@ enum ReviewState: String, CaseIterable {
 
     /// An invented shoreline behind the picker, so a shot shows the glass over
     /// the same picture every time and never what is on the person's screen.
-    private func backdrop(behind panel: NSWindow) {
-        guard let screen = panel.screen ?? NSScreen.main else { return }
+    private func backdrop(behind panel: NSWindow, on display: NSScreen? = nil) {
+        guard let screen = display ?? panel.screen ?? NSScreen.main else { return }
         let window = NSWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         // Keep other floating panels out of the composited review rectangle.
         let cover = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue - 2)
