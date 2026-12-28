@@ -151,6 +151,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     /// The last notice shown about a project's bibliography.
     private var projectNotice: UInt64 = 0
     private var previewWindows: [UUID: PreviewWindow] = [:]
+    private lazy var commandMenu = CommandMenu(picker: panel)
     private var recentPreviews: [(id: UUID, identity: String, request: PreviewOpenRequest, title: String)] = []
     private var quoteOffers = QuoteOffers() {
         didSet {
@@ -691,6 +692,11 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         let editItem = NSMenuItem()
         editItem.submenu = edit
         root.addItem(editItem)
+        let commands = NSMenu(title: PickerWords.text(.paletteActionsTitle))
+        commands.delegate = commandMenu
+        let commandItem = NSMenuItem()
+        commandItem.submenu = commands
+        root.addItem(commandItem)
         let windows = NSMenu(title: PickerWords.text(.windowMenu))
         windows.addItem(NSMenuItem(title: PickerWords.text(.closeWindow), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
         let windowItem = NSMenuItem()

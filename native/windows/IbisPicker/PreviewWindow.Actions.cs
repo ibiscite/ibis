@@ -23,23 +23,51 @@ public sealed partial class PreviewWindow
     private readonly Dictionary<SelectorItem, (PreviewNavigationRow Row, CancellationTokenSource Turn)> sidebarImages = [];
     private readonly SemaphoreSlim thumbnailQueue = new(1);
 
+    /// The lists the sidebar can show, in their order.
+    private enum Section { Contents, Pages, Highlights, Matches }
+
+    private Section? Shown => (SidebarMode.SelectedItem as ComboBoxItem)?.Tag as Section?;
+
+    private void ShowSection(Section section) => SidebarMode.SelectedItem = SidebarMode.Items
+        .OfType<ComboBoxItem>().FirstOrDefault(item => item.Tag is Section tag && tag == section);
+
+    /// Names a list only while it holds something.
+    private void OfferSection(Section section, string word, bool offered)
+    {
+        var items = SidebarMode.Items.OfType<ComboBoxItem>().ToList();
+        int at = items.FindIndex(item => item.Tag is Section tag && tag == section);
+        if (offered == at >= 0)
+            return;
+        if (offered)
+        {
+            SidebarMode.Items.Insert(items.Count(item => item.Tag is Section tag && tag < section),
+                new ComboBoxItem { Content = Word(word), Tag = section });
+            return;
+        }
+        if (Shown == section)
+            ShowSection(outline?.Entries.Length > 0 ? Section.Contents : Section.Pages);
+        SidebarMode.Items.RemoveAt(at);
+    }
+
     private void UpdateSidebar()
     {
         if (document is not { } opened)
             return;
         ClearSidebarImages();
-        Inferred.Visibility = SidebarMode.SelectedIndex == 0 && outline is { Inferred: true, Entries.Length: > 0 }
+        Inferred.Visibility = Shown == Section.Contents && outline is { Inferred: true, Entries.Length: > 0 }
             ? Visibility.Visible : Visibility.Collapsed;
-        // Only the pages have one that is current. Contents and matches are just pressed.
-        SidebarItems.SelectionMode = SidebarMode.SelectedIndex == 1 ? ListViewSelectionMode.Single : ListViewSelectionMode.None;
-        SidebarItems.ItemsSource = SidebarMode.SelectedIndex switch
+        // Only the pages have one that is current. The other lists are just pressed.
+        SidebarItems.SelectionMode = Shown == Section.Pages ? ListViewSelectionMode.Single : ListViewSelectionMode.None;
+        SidebarItems.ItemsSource = Shown switch
         {
-            0 => outline?.Entries.Select(entry => new PreviewNavigationRow(
+            Section.Contents => outline?.Entries.Select(entry => new PreviewNavigationRow(
                 $"{new string(' ', (int)Math.Min(entry.Level, 12) * 2)}{entry.Title}", entry.Place)).ToArray(),
-            1 => Enumerable.Range(1, checked((int)opened.Pages))
+            Section.Pages => Enumerable.Range(1, checked((int)opened.Pages))
                 .Select(number => new PreviewNavigationRow(Phrase("preview-pdf-page", ("page", Number(number))),
                     new((uint)number), drawsThumbnail: true)).ToArray(),
-            2 => hits.Select((hit, index) => new PreviewNavigationRow(hit.Snippet, hit.Place, match: index)).ToArray(),
+            Section.Highlights => savedMarks.Select(mark => new PreviewNavigationRow(
+                mark.Detail is null ? mark.Title : $"{mark.Title}\n{mark.Detail}", mark.Place is null ? null : PreviewEngine.Place(mark.Place))).ToArray(),
+            Section.Matches => hits.Select((hit, index) => new PreviewNavigationRow(hit.Snippet, hit.Place, match: index)).ToArray(),
             _ => null,
         };
         ShowPageInSidebar();
@@ -47,7 +75,7 @@ public sealed partial class PreviewWindow
 
     private void ShowPageInSidebar()
     {
-        if (SidebarMode.SelectedIndex != 1 || SidebarItems.ItemsSource is not PreviewNavigationRow[] rows ||
+        if (Shown != Section.Pages || SidebarItems.ItemsSource is not PreviewNavigationRow[] rows ||
             place.Page < 1 || place.Page > rows.Length)
             return;
         SidebarItems.SelectedIndex = (int)place.Page - 1;
@@ -87,7 +115,7 @@ public sealed partial class PreviewWindow
             await thumbnailQueue.WaitAsync(token);
             try
             {
-                uint number = row.Place.Page;
+                uint number = row.Place!.Page;
                 var info = await engine.Page(opened.Doc, number, token);
                 row.Update(info.Indicator, row.Thumbnail);
                 uint scale = ThumbnailScale(info, 140, 150, rasterScale ?? 1);
@@ -117,8 +145,10 @@ public sealed partial class PreviewWindow
             return;
         if (row.Match is { } index)
             ChooseMatch(index);
+        else if (row.Place is { } place)
+            NavigateTo(place);
         else
-            NavigateTo(row.Place);
+            return;
         Viewport.Focus(FocusState.Programmatic);
     }
 
@@ -358,18 +388,12 @@ public sealed partial class PreviewWindow
         MatchCount.Text = "";
         DrawMarks();
         UpdateActions();
-        if (SidebarMode.SelectedIndex == 2)
+        if (Shown == Section.Matches)
             UpdateSidebar();
         moveToFirstMatch = FindField.Text != anchoredFind;
         anchoredFind = null;
         string query = FindField.Text.Trim();
-        if (query.Length > 0 && SidebarMode.Items.Count == 2)
-            SidebarMode.Items.Add(Word("preview-matches"));
-        if (query.Length == 0 && SidebarMode.Items.Count == 3)
-        {
-            if (SidebarMode.SelectedIndex == 2) SidebarMode.SelectedIndex = outline?.Entries.Length > 0 ? 0 : 1;
-            SidebarMode.Items.RemoveAt(2);
-        }
+        OfferSection(Section.Matches, "preview-matches", query.Length > 0);
         if (query.Length == 0 || document is not { } opened)
             return;
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
@@ -390,17 +414,17 @@ public sealed partial class PreviewWindow
                 hits.AddRange(batch.Hits);
                 if (batch.Review && previousCount == 0 && hits.Count > 0)
                 {
-                    SidebarMode.SelectedIndex = 2;
+                    ShowSection(Section.Matches);
                     Sidebar.Visibility = Visibility.Visible;
                 }
                 else if (!batch.Review && previousCount < 2 && hits.Count > 1)
-                    SidebarMode.SelectedIndex = 2;
+                    ShowSection(Section.Matches);
                 bool done = batch.Done || batch.SearchedPages <= from;
                 if (!batch.Review && moveToFirstMatch && matchIndex < 0 && hits.Count > 0)
                     ChooseMatch(0, done);
                 else
                     UpdateMatchCount(done);
-                if (SidebarMode.SelectedIndex == 2)
+                if (Shown == Section.Matches)
                     UpdateSidebar();
                 DrawMarks();
                 if (done)
@@ -912,7 +936,7 @@ public sealed partial class PreviewWindow
     {
         if (selected is not null && selection is { } current)
             selection = current with { Pages = selected };
-        var rows = SidebarMode.SelectedIndex == 1 ? SidebarItems.ItemsSource as PreviewNavigationRow[] : null;
+        var rows = Shown == Section.Pages ? SidebarItems.ItemsSource as PreviewNavigationRow[] : null;
         foreach (var refreshed in pages.Select(PreviewEngine.Page))
         {
             uint number = refreshed.Page;
@@ -1215,6 +1239,9 @@ public sealed partial class PreviewWindow
                 return;
             savedMarks = marks;
             DrawMarks();
+            OfferSection(Section.Highlights, "preview-highlights", marks.Length > 0);
+            if (Shown == Section.Highlights)
+                UpdateSidebar();
         }
         catch (OperationCanceledException) { }
         catch (Exception error) when (error is PreviewFailure || PickerWindow.IsEngineError(error)) { }
@@ -1318,7 +1345,7 @@ public sealed partial class PreviewWindow
 
 public sealed class PreviewNavigationRow : INotifyPropertyChanged
 {
-    internal PreviewNavigationRow(string title, WinPreviewPlace place, bool drawsThumbnail = false, int? match = null)
+    internal PreviewNavigationRow(string title, WinPreviewPlace? place, bool drawsThumbnail = false, int? match = null)
     {
         Title = title;
         Place = place;
@@ -1331,7 +1358,8 @@ public sealed class PreviewNavigationRow : INotifyPropertyChanged
     public override string ToString() => Title;
     public ImageSource? Thumbnail { get; private set; }
     public Visibility ThumbnailVisibility => Thumbnail is null ? Visibility.Collapsed : Visibility.Visible;
-    internal WinPreviewPlace Place { get; }
+    /// Null for a highlight whose place on the page is unknown.
+    internal WinPreviewPlace? Place { get; }
     internal bool DrawsThumbnail { get; }
     internal int? Match { get; }
     public event PropertyChangedEventHandler? PropertyChanged;
