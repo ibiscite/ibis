@@ -1762,6 +1762,7 @@ fn library_row(library: &LibrarySetting, opened: Option<&Opened>) -> SettingsLib
         ),
     };
     SettingsLibrary {
+        reload_after_settings: !matches!(library, LibrarySetting::SharedBib(_)),
         name,
         file,
         missing,

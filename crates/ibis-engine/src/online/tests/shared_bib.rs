@@ -50,7 +50,7 @@ fn a_chosen_address_is_fetched_once_then_searched_and_cited_from_its_copy() {
     let cited = dispatch(
         &later,
         Method::Cite,
-        json!({"items":[{"item":{"by":"key","value":"vale2020"}}], "output":{"kind":"csl","style":"apa"}}),
+        json!({"items":[{"item":found["hits"][0]["item"]["object"]["data"]["id"]}], "output":{"kind":"csl","style":"apa"}}),
     );
     assert!(cited["text"].as_str().unwrap().contains("Vale"), "{cited}");
 

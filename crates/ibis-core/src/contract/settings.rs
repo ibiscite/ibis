@@ -1492,6 +1492,9 @@ pub struct SettingsFileRequest {}
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsLibrary {
+    /// Reopening after a settings change may refresh local data. Sources
+    /// requiring an explicit online reload must use the kept copy instead.
+    pub reload_after_settings: bool,
     pub name: String,
     pub file: Option<String>,
     /// A missing file is distinct from an unreadable source. This read does not open it.

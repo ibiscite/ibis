@@ -1889,6 +1889,9 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case zoteroWebUnfinished = "zotero-web-unfinished"
     case settingsInvalid = "settings-invalid"
     case settingsUnavailable = "settings-unavailable"
+    case sharedBibUnread = "shared-bib-unread"
+    case sharedBibAddress = "shared-bib-address"
+    case sharedBibNotFound = "shared-bib-not-found"
 }
 
 enum Event: Codable, Hashable, Sendable {
@@ -3767,6 +3770,7 @@ enum LibraryKind: String, Codable, Hashable, Sendable {
     case adapter = "adapter"
     case folder = "folder"
     case zoteroWeb = "zotero-web"
+    case sharedBib = "shared-bib"
 }
 
 struct LibraryWatchResult: Codable, Hashable, Sendable {
@@ -7673,6 +7677,7 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
     case zoteroProfile
     case zoteroGroups
     case zoteroWeb
+    case sharedBib
     case defaultFormat
     case defaultKeyFormat
     case citationLocale
@@ -7720,6 +7725,7 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
         case "zotero-profile": self = .zoteroProfile
         case "zotero-groups": self = .zoteroGroups
         case "zotero-web": self = .zoteroWeb
+        case "shared-bib": self = .sharedBib
         case "default-format": self = .defaultFormat
         case "default-key-format": self = .defaultKeyFormat
         case "citation-locale": self = .citationLocale
@@ -7766,6 +7772,8 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
             try container.encode("zotero-groups", forKey: .kind)
         case .zoteroWeb:
             try container.encode("zotero-web", forKey: .kind)
+        case .sharedBib:
+            try container.encode("shared-bib", forKey: .kind)
         case .defaultFormat:
             try container.encode("default-format", forKey: .kind)
         case .defaultKeyFormat:
@@ -7850,6 +7858,7 @@ enum SettingsEntryPurpose: String, Codable, Hashable, Sendable {
     case zenodoSandboxToken = "zenodo-sandbox-token"
     case gistToken = "gist-token"
     case zoteroWebKey = "zotero-web-key"
+    case sharedBib = "shared-bib"
 }
 
 struct SettingsFile: Codable, Hashable, Sendable {
@@ -7923,7 +7932,17 @@ struct SettingsLibrary: Codable, Hashable, Sendable {
     let fix: SettingsFix?
     let missing: Bool
     let name: String
+    let reloadAfterSettings: Bool
     let status: String
+
+    enum CodingKeys: String, CodingKey {
+        case file = "file"
+        case fix = "fix"
+        case missing = "missing"
+        case name = "name"
+        case reloadAfterSettings = "reload_after_settings"
+        case status = "status"
+    }
 }
 
 struct SettingsLibrarySource: Codable, Hashable, Sendable {
@@ -8389,6 +8408,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case keyWordRefresh = "key-word-refresh"
     case keyWordRestyle = "key-word-restyle"
     case zoteroWeb = "zotero-web"
+    case sharedBib = "shared-bib"
 }
 
 struct SettingsRowState: Codable, Hashable, Sendable {

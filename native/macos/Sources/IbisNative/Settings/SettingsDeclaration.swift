@@ -883,6 +883,19 @@ enum SettingsDeclaration {
                             searchWords: ["settings-zotero-web-key", "settings-zotero-web-sync"],
                             settingsKey: nil,
                             target: nil
+                        ),
+                        SettingsRow(
+                            binding: .control,
+                            capability: .always,
+                            control: .detail(button: "settings-zotero-web-set-up", target: .sharedBib),
+                            enabledWhen: nil,
+                            help: "settings-shared-bib-row-line",
+                            helpLine: "settings-shared-bib-row-line",
+                            id: .sharedBib,
+                            label: "settings-shared-bib",
+                            searchWords: ["settings-shared-bib-address"],
+                            settingsKey: nil,
+                            target: nil
                         )
                     ],
                     title: "settings-library-source"
@@ -2487,6 +2500,7 @@ enum SettingsDeclaration {
     static let library = pages[1].groups[0].rows[0]
     static let libraryDetails = pages[1].groups[0].rows[1]
     static let zoteroWeb = pages[1].groups[0].rows[2]
+    static let sharedBib = pages[1].groups[0].rows[3]
     static let onlineActions = pages[1].groups[1].rows[0]
     static let onlineServices = pages[1].groups[1].rows[1]
     static let unpaywallEmail = pages[1].groups[1].rows[2]
@@ -3942,6 +3956,9 @@ enum SettingsDeclaration {
         "settings-search-icon-magnifier": .settingsSearchIconMagnifier,
         "settings-search-icon-none": .settingsSearchIconNone,
         "settings-search-icon-words": .settingsSearchIconWords,
+        "settings-shared-bib": .settingsSharedBib,
+        "settings-shared-bib-address": .settingsSharedBibAddress,
+        "settings-shared-bib-row-line": .settingsSharedBibRowLine,
         "settings-shortcut-line": .settingsShortcutLine,
         "settings-shortcut-words": .settingsShortcutWords,
         "settings-shortcuts": .settingsShortcuts,

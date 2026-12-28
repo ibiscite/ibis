@@ -647,7 +647,7 @@ fn shared_bib(engine: &crate::Engine) -> Page {
     let chosen =
         engine.settings_path().and_then(
             |path| match &crate::settings::load(path).cites().ok()?.portable.library {
-                Some(crate::settings::LibrarySetting::SharedBib(bib)) => Some(bib.to_string()),
+                Some(crate::settings::LibrarySetting::SharedBib(bib)) => Some(bib.name()),
                 _ => None,
             },
         );
@@ -1899,6 +1899,7 @@ mod tests {
         for missing in [false, true] {
             if missing {
                 saved.libraries.push(SettingsLibrary {
+                    reload_after_settings: true,
                     name: "Atlas".into(),
                     file: Some(dir.path().join("Atlas.bib").display().to_string()),
                     missing,
