@@ -389,7 +389,7 @@ impl<'a> Entry<'a> {
     }
 
     /// A field's value as written, delimiters included.
-    fn written(&self, name: &str) -> Option<&'a str> {
+    pub fn written(&self, name: &str) -> Option<&'a str> {
         let field = self.fields.iter().find(|field| field.name == name)?;
         Some(&self.text[field.value.clone()])
     }
@@ -441,6 +441,34 @@ impl<'a> Entry<'a> {
             [Part::Number(_)] => Ok(&self.text[field.value.clone()]),
             _ => Err(EditProblem::NotLiteral),
         })
+    }
+
+    /// All tokens of a single `file` field, joining literal parts. A repeated
+    /// field, a macro or a read limit leaves the list unknown.
+    pub fn file_tokens(&self) -> Option<Vec<crate::attachments::FileToken>> {
+        let mut fields = self.fields.iter().filter(|field| field.name == "file");
+        let Some(field) = fields.next() else {
+            return Some(Vec::new());
+        };
+        if fields.next().is_some() || field.parts.iter().any(|part| matches!(part, Part::Macro(_))) {
+            return None;
+        }
+        let budget = super::Budget::for_input(field.value.len());
+        let resolver = super::Resolver::new(Vec::new(), &[], &budget);
+        let mut problems = Vec::new();
+        let value = resolver.expand("file", &field.parts, 0, &mut problems, true);
+        if !problems.is_empty() || budget.exhausted() {
+            return None;
+        }
+        let value = super::convert::literal_value(&value);
+        if value.is_empty() {
+            return Some(Vec::new());
+        }
+        let tokens = crate::attachments::all_file_tokens(&value)?;
+        let mut paths = tokens.iter().filter_map(|token| token.path.as_ref());
+        paths
+            .all(|path| path.len() <= crate::attachments::MAX_PATH_BYTES)
+            .then_some(tokens)
     }
 
     /// Styles understand a bare month unless a definition shadows it here.
