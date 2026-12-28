@@ -246,8 +246,12 @@ struct SettingsDetailContents: View {
                 perform(.change(request: .enter(purpose: purpose, text: text), returnToParent: false))
             }
             .id(purpose)
+        case let .universityDomain(title, placeholder):
+            SettingsTextEntry(label: label, title: title, name: "", placeholder: placeholder) { domain in
+                perform(.change(request: .setUniversityDomain(domain: domain), returnToParent: false))
+            }
         case let .projectName(existing, title, name):
-            SettingsProjectName(label: label, title: title, name: name) { typed in
+            SettingsTextEntry(label: label, title: title, name: name) { typed in
                 perform(.change(request: .nameProject(existing: existing, name: typed), returnToParent: existing != nil))
             }
             .id(name)
@@ -315,17 +319,19 @@ private struct SettingsDetailEntry: View {
     }
 }
 
-private struct SettingsProjectName: View {
+private struct SettingsTextEntry: View {
     let label: String
     let title: String
     let name: String
+    var placeholder: String? = nil
     let submit: (String) -> Void
     @State private var text = ""
 
     private var typed: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        let field = TextField(label, text: $text)
+        let field = TextField(placeholder ?? label, text: $text)
+            .accessibilityLabel(label)
             .labelsHidden()
             .textFieldStyle(.roundedBorder)
             .onSubmit(send)

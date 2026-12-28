@@ -147,6 +147,9 @@ pub(crate) fn free_copy(
         &Cancellation::default(),
     )?;
     let mut text = answer.message.clone();
+    if let Some(options) = &answer.other_copies {
+        options.append_to(&mut text);
+    }
     if let FreeCopyOutcome::Preview { confirm } = &answer.outcome {
         text.push('\n');
         text.push_str(&cli("cli-free-copy-confirm", &[("token", confirm.as_str())]));

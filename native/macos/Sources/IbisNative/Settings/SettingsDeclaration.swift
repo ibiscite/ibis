@@ -927,7 +927,11 @@ enum SettingsDeclaration {
                             helpLine: "settings-online-services-line",
                             id: .onlineServices,
                             label: "settings-online-services",
-                            searchWords: ["settings-online-services-words"],
+                            searchWords: [
+                                "settings-online-services-words",
+                                "university-title",
+                                "university-domain"
+                            ],
                             settingsKey: "online_services",
                             target: nil
                         ),
@@ -4108,6 +4112,8 @@ enum SettingsDeclaration {
         "shortcuts-configure": .shortcutsConfigure,
         "shortcuts-description": .shortcutsDescription,
         "shortcuts-use-default": .shortcutsUseDefault,
+        "university-domain": .universityDomain,
+        "university-title": .universityTitle,
         "verify-command": .verifyCommand,
         "verify-copied-citation": .verifyCopiedCitation,
         "welcome-cite-next": .welcomeCiteNext,

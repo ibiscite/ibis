@@ -1431,6 +1431,11 @@ enum CloudService: String, Codable, Hashable, Sendable {
     case other = "other"
 }
 
+struct CopyLink: Codable, Hashable, Sendable {
+    let label: String
+    let url: String
+}
+
 enum CopyReason: String, Codable, Hashable, Sendable {
     case pasteOff = "paste-off"
     case unsupportedSystem = "unsupported-system"
@@ -4405,6 +4410,16 @@ struct PickerCitationToken: Codable, Hashable, Sendable {
     let locator: String?
 }
 
+struct PickerCopies: Codable, Hashable, Sendable {
+    let copyText: String
+    let links: [CopyLink]
+
+    enum CodingKeys: String, CodingKey {
+        case copyText = "copy_text"
+        case links = "links"
+    }
+}
+
 struct PickerDeliverRequest: Codable, Hashable, Sendable {
     let contentHash: String
     let delivery: DeliveryId
@@ -5298,6 +5313,7 @@ struct PickerNotice: Codable, Hashable, Sendable {
     let actionLabel: String?
     let assistantOutput: PickerAssistantOutput?
     let command: PickerActionId?
+    let copies: PickerCopies?
     let dismissible: Bool
     let id: UInt64
     let kind: PickerNoticeKind
@@ -5312,6 +5328,7 @@ struct PickerNotice: Codable, Hashable, Sendable {
         case actionLabel = "action_label"
         case assistantOutput = "assistant_output"
         case command = "command"
+        case copies = "copies"
         case dismissible = "dismissible"
         case id = "id"
         case kind = "kind"
@@ -7448,6 +7465,8 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case setAttachmentText(app: String?, grant: SettingsAttachmentGrant?, library: LibraryId)
     case setOnlineService(on: Bool, service: OnlineService)
     case setUnpaywallEmail(email: String?)
+    case setUniversityDomain(domain: String?)
+    case setUniversityLibrary(decision: String?)
     case setAiQueryLog(enabled: Bool)
     case clearAiActivity(app: String)
     case setPinnedStyle(pinned: Bool, style: String)
@@ -7496,6 +7515,8 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case grant = "grant"
         case service = "service"
         case email = "email"
+        case domain = "domain"
+        case decision = "decision"
         case pinned = "pinned"
         case style = "style"
         case directory = "directory"
@@ -7547,6 +7568,8 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "set-attachment-text": self = .setAttachmentText(app: try container.decodeIfPresent(String.self, forKey: .app), grant: try container.decodeIfPresent(SettingsAttachmentGrant.self, forKey: .grant), library: try container.decode(LibraryId.self, forKey: .library))
         case "set-online-service": self = .setOnlineService(on: try container.decode(Bool.self, forKey: .on), service: try container.decode(OnlineService.self, forKey: .service))
         case "set-unpaywall-email": self = .setUnpaywallEmail(email: try container.decodeIfPresent(String.self, forKey: .email))
+        case "set-university-domain": self = .setUniversityDomain(domain: try container.decodeIfPresent(String.self, forKey: .domain))
+        case "set-university-library": self = .setUniversityLibrary(decision: try container.decodeIfPresent(String.self, forKey: .decision))
         case "set-ai-query-log": self = .setAiQueryLog(enabled: try container.decode(Bool.self, forKey: .enabled))
         case "clear-ai-activity": self = .clearAiActivity(app: try container.decode(String.self, forKey: .app))
         case "set-pinned-style": self = .setPinnedStyle(pinned: try container.decode(Bool.self, forKey: .pinned), style: try container.decode(String.self, forKey: .style))
@@ -7682,6 +7705,12 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case let .setUnpaywallEmail(email):
             try container.encode("set-unpaywall-email", forKey: .operation)
             try container.encodeIfPresent(email, forKey: .email)
+        case let .setUniversityDomain(domain):
+            try container.encode("set-university-domain", forKey: .operation)
+            try container.encodeIfPresent(domain, forKey: .domain)
+        case let .setUniversityLibrary(decision):
+            try container.encode("set-university-library", forKey: .operation)
+            try container.encodeIfPresent(decision, forKey: .decision)
         case let .setAiQueryLog(enabled):
             try container.encode("set-ai-query-log", forKey: .operation)
             try container.encode(enabled, forKey: .enabled)
@@ -7865,6 +7894,7 @@ enum SettingsDetailControl: Codable, Hashable, Sendable {
     case button(action: SettingsDetailAction, label: String, main: Bool)
     case toggle(action: SettingsDetailAction?, on: Bool)
     case choice(options: [SettingsDetailChoice], selected: String)
+    case universityDomain(label: String, placeholder: String)
     case secretEntry(label: String, placeholder: String, purpose: SettingsEntryPurpose)
     case projectName(existing: String?, label: String, name: String)
 
@@ -7888,6 +7918,7 @@ enum SettingsDetailControl: Codable, Hashable, Sendable {
         case "button": self = .button(action: try container.decode(SettingsDetailAction.self, forKey: .action), label: try container.decode(String.self, forKey: .label), main: try container.decode(Bool.self, forKey: .main))
         case "toggle": self = .toggle(action: try container.decodeIfPresent(SettingsDetailAction.self, forKey: .action), on: try container.decode(Bool.self, forKey: .on))
         case "choice": self = .choice(options: try container.decode([SettingsDetailChoice].self, forKey: .options), selected: try container.decode(String.self, forKey: .selected))
+        case "university-domain": self = .universityDomain(label: try container.decode(String.self, forKey: .label), placeholder: try container.decode(String.self, forKey: .placeholder))
         case "secret-entry": self = .secretEntry(label: try container.decode(String.self, forKey: .label), placeholder: try container.decode(String.self, forKey: .placeholder), purpose: try container.decode(SettingsEntryPurpose.self, forKey: .purpose))
         case "project-name": self = .projectName(existing: try container.decodeIfPresent(String.self, forKey: .existing), label: try container.decode(String.self, forKey: .label), name: try container.decode(String.self, forKey: .name))
         default: throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "Unknown SettingsDetailControl")
@@ -7910,6 +7941,10 @@ enum SettingsDetailControl: Codable, Hashable, Sendable {
             try container.encode("choice", forKey: .kind)
             try container.encode(options, forKey: .options)
             try container.encode(selected, forKey: .selected)
+        case let .universityDomain(label, placeholder):
+            try container.encode("university-domain", forKey: .kind)
+            try container.encode(label, forKey: .label)
+            try container.encode(placeholder, forKey: .placeholder)
         case let .secretEntry(label, placeholder, purpose):
             try container.encode("secret-entry", forKey: .kind)
             try container.encode(label, forKey: .label)

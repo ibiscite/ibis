@@ -399,6 +399,13 @@ impl Work {
             .collect()
     }
 
+    pub(super) fn copy_links(&self, links: Vec<crate::online::CopyLink>) -> Vec<HomeFinding> {
+        links
+            .into_iter()
+            .map(|link| self.library_finding(HomeFindingKind::Link, link.label, Some(link.url)))
+            .collect()
+    }
+
     fn library_finding(&self, kind: HomeFindingKind, text: String, link: Option<String>) -> HomeFinding {
         HomeFinding {
             kind,

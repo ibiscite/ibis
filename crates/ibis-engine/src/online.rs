@@ -19,6 +19,7 @@ mod review;
 pub(crate) mod shared_bib;
 mod software;
 pub(crate) mod status;
+pub(crate) mod university;
 pub(crate) mod zenodo;
 
 include!(concat!(env!("OUT_DIR"), "/catalogues.rs"));
@@ -46,6 +47,7 @@ pub(crate) use download::pdf as download_pdf;
 pub use free_copy::{FreeCopyCheck, FreeCopyOutcome, MAX_FREE_QUOTE_CHARS};
 pub use grant::GrantMatch;
 use http::{Http, location};
+pub use ibis_core::contract::picker::CopyLink;
 pub use integrate::{AddRequest, AddUndo, Added, AdditionPreview, Destination, UndoRequest, Undone};
 pub(crate) use integrate::{add, undo, zotero_item};
 pub use later_citations::LaterCitation;
@@ -64,7 +66,10 @@ pub use review::{
     IdentifierIssue, IdentifierProblem, OpenAccessCheck, OpenAccessResult, OpenAccessStatus, SuggestedChange,
     Suggestions, fixes,
 };
-pub(crate) use review::{identifiers, initials_of, names, open_access, open_access_checks, unpaywall_ready};
+pub(crate) use review::{
+    identifiers, initials_of, names, open_access, open_access_checks, picker_copies, unpaywall_ready,
+};
+pub use university::CopyOptions;
 
 /// The filename supplies the stable ID. Named software is requested
 /// explicitly. Every other catalogue has its own Settings switch.

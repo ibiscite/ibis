@@ -2136,9 +2136,25 @@ pub struct PickerPalette {
     pub marked: Option<ItemRef>,
 }
 
+/// A browser handoff. Only a deliberate press opens the exact address.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CopyLink {
+    pub label: String,
+    pub url: String,
+}
+
+/// Find Free Copy shows buttons and keeps the full addresses for Copy Result.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerCopies {
+    pub links: Vec<CopyLink>,
+    pub copy_text: String,
+}
+
 /// One piece of feedback, as it should appear in the picker's notice line.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerNotice {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copies: Option<PickerCopies>,
     pub id: u64,
     /// Time left on a running notice clock. Paused and standing notices omit it.
     #[serde(skip_serializing_if = "Option::is_none")]

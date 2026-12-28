@@ -4898,3 +4898,194 @@ fn review_online_switching_off_stops_fallbacks_and_second_pages() {
         assert!(!sent[0].line.contains("quiet"));
     }
 }
+
+#[test]
+fn university_library_free_copy_first_then_only_the_confirmed_destination_then_worldcat() {
+    use crate::settings::{
+        Owner, backup,
+        native::{get_key, set_key},
+    };
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let owner = Owner::open(folder.path().join("settings.json"));
+    let set = |key, value| set_key(&owner, key, value);
+    let decision = || get_key(&owner, "university_library").unwrap();
+    let check = |engine: &Engine, doi| {
+        dispatch(
+            engine,
+            Method::OpenAccess,
+            json!({"target":{"scope":"one","value":doi}}),
+        )
+    };
+    let closed = "10.5555/closed";
+    assert!(set("university_domain", json!("reader@lantern.example")).is_err());
+    set("university_domain", json!("notlantern.example")).unwrap();
+    assert!(decision()["suggestion"].is_null());
+    set("university_domain", json!("Lab.Lantern.Example")).unwrap();
+    let offer = decision();
+    assert_eq!(offer["confirmed"], false);
+    assert!(offer["suggestion"].as_str().unwrap().contains("Lantern University"));
+    assert!(server.requests.lock().unwrap().is_empty());
+    let before = check(&engine, closed);
+    let options = &before["other_copies"];
+    assert!(options["note"].as_str().unwrap().contains("Lantern University"));
+    assert_eq!(options["links"].as_array().unwrap().len(), 1);
+    assert!(
+        options["links"][0]["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://search.worldcat.org/")
+    );
+    assert!(!before.to_string().contains("reader"));
+    set("university_library", json!("off")).unwrap();
+    let declined = check(&engine, closed);
+    assert!(declined["other_copies"]["note"].is_null());
+    assert!(!declined.to_string().contains("Lantern"));
+    set("university_library", Value::Null).unwrap();
+    set("university_library", offer["confirm"].clone()).unwrap();
+    assert_eq!(decision()["confirmed"], true);
+    let saved = owner.read();
+    let exported = backup::export(saved.cites().unwrap(), "0.0.0").unwrap();
+    assert!(!exported.contains("university") && !exported.contains("lantern.example"));
+    assert!(check(&engine, "10.5555/lanterns")["other_copies"].is_null());
+    let confirmed = check(&engine, closed);
+    assert!(confirmed["other_copies"]["note"].is_null());
+    let links = confirmed["other_copies"]["links"].as_array().unwrap();
+    assert_eq!(links.len(), 2);
+    assert!(
+        links[0]["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://library.lantern.example/")
+    );
+    assert!(
+        links[1]["url"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://search.worldcat.org/")
+    );
+    assert!(!confirmed.to_string().contains("lab.lantern") && !confirmed.to_string().contains("reader"));
+    assert!(check(&engine.for_ai_app(), closed)["other_copies"].is_null());
+    set("online_services", json!([])).unwrap();
+    let manual = engine
+        .dispatch(
+            Method::OpenAccess,
+            &json!({"target":{"scope":"one","value":closed}}),
+            &Cancellation::default(),
+        )
+        .unwrap();
+    let text = manual.text.unwrap();
+    assert!(text.contains("Unpaywall") && !text.contains("again later"), "{text}");
+    let manual = manual.data;
+    assert_eq!(manual["not_checked"], 1);
+    assert_eq!(manual["other_copies"], confirmed["other_copies"]);
+    set("university_domain", Value::Null).unwrap();
+    assert!(set("university_library", offer["confirm"].clone()).is_err());
+    assert_eq!(decision()["confirmed"], false);
+    set("online_actions", json!(false)).unwrap();
+    let input = json!({"target":{"scope":"one","value":closed}});
+    assert!(
+        engine
+            .dispatch(Method::OpenAccess, &input, &Cancellation::default())
+            .is_err()
+    );
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert!(
+        requests
+            .iter()
+            .all(|request| request.line.starts_with("GET /v2/10.5555/"))
+    );
+}
+
+#[test]
+fn university_library_picker_shows_manual_links_and_preserves_the_unpaywall_setting() {
+    use crate::settings::{
+        Owner,
+        native::{get_key, set_key},
+    };
+    use ibis_core::contract::{
+        Language,
+        picker::{PickerActionId, PickerIntent},
+    };
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let owner = Owner::open(folder.path().join("settings.json"));
+    let set = |key, value| set_key(&owner, key, value).unwrap();
+    set("university_domain", json!("lantern.example"));
+    set(
+        "university_library",
+        get_key(&owner, "university_library").unwrap()["confirm"].clone(),
+    );
+    let find = |query: &str| {
+        let mut picker = crate::picker::PickerSession::default();
+        let format = crate::picker::read_format(&owner, None, None).unwrap();
+        picker.open(
+            &engine,
+            crate::picker::PickerOpening::default(),
+            format,
+            Vec::new(),
+            Language::English,
+            None,
+        );
+        picker.act(&engine, PickerIntent::Type { query: query.into() }).unwrap();
+        let command = PickerActionId::FindFreeCopy;
+        let result = picker
+            .act(&engine, PickerIntent::Online { command, sends: None })
+            .unwrap();
+        assert!(result.effect.is_none());
+        result.screen.notice.unwrap()
+    };
+    let manual = |reason: &str| {
+        let notice = find("10.5555/closed");
+        assert_eq!(notice.command, Some(PickerActionId::Settings));
+        assert!(
+            notice.text.contains("Unpaywall") && notice.text.contains(reason),
+            "{}",
+            notice.text
+        );
+        assert!(!notice.text.contains("https://"));
+        let copies = notice.copies.unwrap();
+        assert_eq!(copies.links.len(), 2);
+        assert!(copies.links[0].url.starts_with("https://library.lantern.example/"));
+        assert!(copies.links[1].url.starts_with("https://search.worldcat.org/"));
+        assert!(copies.links.iter().all(|link| copies.copy_text.contains(&link.url)));
+    };
+    set("online_services", json!([]));
+    manual("is off");
+    set("unpaywall_email", Value::Null);
+    set("online_services", json!(["unpaywall"]));
+    manual("email");
+    set("online_actions", json!(false));
+    let offline = find("10.5555/closed");
+    assert!(offline.copies.is_none());
+    assert_eq!(offline.command, Some(PickerActionId::Settings));
+    assert!(server.requests.lock().unwrap().is_empty());
+    set("online_actions", json!(true));
+    set("unpaywall_email", json!("reader@example.org"));
+    let free = find("10.5555/lanterns");
+    let links = free.copies.unwrap().links;
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0].url, "https://example.invalid/lanterns.pdf");
+    assert_eq!(server.requests.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn university_library_links_are_never_added_to_a_batch_even_with_one_doi() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let file = folder.path().join("invented.bib");
+    std::fs::write(&file, "@book{coast, title={Invented Coast}, doi={10.5555/closed}}").unwrap();
+    engine.open_file_id(&file, &Cancellation::default()).unwrap();
+    for target in [json!({"scope":"bib","path":file}), json!({"scope":"library"})] {
+        let result = engine
+            .dispatch(Method::OpenAccess, &json!({"target":target}), &Cancellation::default())
+            .unwrap();
+        assert_eq!(result.data["checks"].as_array().unwrap().len(), 1);
+        assert!(result.data.get("other_copies").is_none());
+        assert!(!result.text.unwrap().contains("WorldCat"));
+    }
+}

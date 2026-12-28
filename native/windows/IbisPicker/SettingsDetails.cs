@@ -307,8 +307,14 @@ public sealed partial class SettingsWindow
                 case SettingsDetailControlSecretEntry entry:
                     controls.Children.Add(Entry(entry, row.Label, perform));
                     break;
+                case SettingsDetailControlUniversityDomain domain:
+                    controls.Children.Add(TextEntry(domain.Label, row.Label, "", domain.Placeholder, text =>
+                        perform(new SettingsDetailActionChange(new SettingsChangeRequestSetUniversityDomain(text), false))));
+                    break;
                 case SettingsDetailControlProjectName project:
-                    controls.Children.Add(ProjectName(project, row.Label, perform));
+                    controls.Children.Add(TextEntry(project.Label, row.Label, project.Name, "", text => perform(
+                        new SettingsDetailActionChange(new SettingsChangeRequestNameProject(text, project.Existing),
+                            project.Existing is not null))));
                     break;
             }
         }
@@ -349,14 +355,14 @@ public sealed partial class SettingsWindow
         }
     }
 
-    private static StackPanel ProjectName(SettingsDetailControlProjectName project, string label, Func<SettingsDetailAction, Task> perform)
+    private static StackPanel TextEntry(string title, string label, string name, string placeholder, Func<string, Task> submit)
     {
         var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
-        var button = new Button { Content = project.Label, IsEnabled = false };
-        AutomationProperties.SetName(button, $"{project.Label} · {label}");
-        var field = new TextBox { Text = project.Name, MinWidth = 240 };
+        var button = new Button { Content = title, IsEnabled = false };
+        AutomationProperties.SetName(button, $"{title} · {label}");
+        var field = new TextBox { Text = name, PlaceholderText = placeholder, MinWidth = 240 };
         AutomationProperties.SetName(field, label);
-        field.TextChanged += (_, _) => button.IsEnabled = field.Text.Trim() is { Length: > 0 } typed && typed != project.Name;
+        field.TextChanged += (_, _) => button.IsEnabled = field.Text.Trim() is { Length: > 0 } typed && typed != name;
         field.KeyDown += async (_, e) =>
         {
             if (e.Key == VirtualKey.Enter && button.IsEnabled)
@@ -370,8 +376,7 @@ public sealed partial class SettingsWindow
         panel.Children.Add(button);
         return panel;
 
-        Task Send() => perform(new SettingsDetailActionChange(
-            new SettingsChangeRequestNameProject(field.Text.Trim(), project.Existing), project.Existing is not null));
+        Task Send() => submit(field.Text.Trim());
     }
 
     private static void AddUserPath(string directory)

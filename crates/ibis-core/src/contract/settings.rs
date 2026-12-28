@@ -770,6 +770,14 @@ pub enum SettingsChangeRequest {
     SetUnpaywallEmail {
         email: Option<String>,
     },
+    /// A domain alone, supplied by the person. Clear it to use Zotero again.
+    SetUniversityDomain {
+        domain: Option<String>,
+    },
+    /// The fingerprint of the displayed suggestion, "off", or None to ask again.
+    SetUniversityLibrary {
+        decision: Option<String>,
+    },
     SetAiQueryLog {
         enabled: bool,
     },
@@ -957,6 +965,8 @@ pub enum SettingsDetailControl {
         selected: String,
         options: Vec<SettingsDetailChoice>,
     },
+    /// A plain, initially empty field. Submit with SetUniversityDomain.
+    UniversityDomain { placeholder: String, label: String },
     /// Always start blank and clear before sending SettingsChangeRequest::Enter.
     SecretEntry {
         placeholder: String,

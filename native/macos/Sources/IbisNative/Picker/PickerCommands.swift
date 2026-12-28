@@ -115,7 +115,7 @@ extension PickerStore {
         case .practice: startPractice()
         case .copyOnlineResult:
             if let notice = engineNotice, notice.kind == .onlineResult {
-                return copyText(notice.text)
+                return copyText(notice.copies?.copyText ?? notice.text)
             }
         case .wordBibliography, .wordRefresh, .wordRestyle:
             // The command works on Word's document, so the picker gives Word back the keyboard.

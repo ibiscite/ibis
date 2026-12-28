@@ -90,6 +90,12 @@ pub struct OpenAccessCheck {
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct OpenAccessResult {
     pub checks: Vec<OpenAccessCheck>,
+    /// Why an explicit check could offer only manual alternatives.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<ErrorReason>,
+    /// Browser links for works without a free copy, offered only to a person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_copies: Option<super::CopyOptions>,
     pub not_checked: usize,
     pub unresolved_citations: usize,
 }
@@ -568,27 +574,63 @@ pub(crate) fn open_access(
     request: CheckOnlineRequest,
     cancel: &Cancellation,
 ) -> Answer<OpenAccessResult> {
-    let ready = unpaywall_ready(engine, cancel)?;
-    let (dois, unresolved_citations) = inputs(engine, request.target, Kind::Doi, cancel)?;
-    let checks = open_access_checks(engine, ready, dois, cancel)?;
-    let mut text = lines(
-        checks.iter().map(open_access_line),
-        "No DOIs to check.",
-        unresolved_citations,
-    );
+    let single = matches!(request.target, CheckScope::One { .. });
+    let mut problem = None;
+    let (checks, unresolved_citations) = match unpaywall_ready(engine, cancel) {
+        Ok(ready) => {
+            let (dois, unresolved) = inputs(engine, request.target, Kind::Doi, cancel)?;
+            (open_access_checks(engine, ready, dois, cancel)?, unresolved)
+        }
+        // A single explicit DOI can still be opened by hand without enabling
+        // Unpaywall. Keep the master switch and batch/assistant permissions.
+        Err(error) if single && !engine.for_ai_app && error.reason == Some(ErrorReason::OnlineServiceOff) => {
+            problem = error.reason;
+            let (dois, unresolved) = inputs(engine, request.target, Kind::Doi, cancel)?;
+            (
+                dois.into_iter()
+                    .map(|doi| OpenAccessCheck {
+                        doi,
+                        status: OpenAccessStatus::CouldNotCheck,
+                        open_access: None,
+                    })
+                    .collect(),
+                unresolved,
+            )
+        }
+        Err(error) => return Err(error),
+    };
+    let mut text = if problem.is_some() {
+        format!("Unpaywall · {}", word("reason-online-service-off", &[]))
+    } else {
+        lines(
+            checks.iter().map(open_access_line),
+            "No DOIs to check.",
+            unresolved_citations,
+        )
+    };
     let not_checked = checks
         .iter()
         .filter(|check| check.status == OpenAccessStatus::CouldNotCheck)
         .count();
     if not_checked > 0
+        && problem.is_none()
         && let Some(note) = crate::catalogue::counted("review-not-checked", &[], &[("count", not_checked)])
     {
         text.push('\n');
         text.push_str(&note);
     }
+    let other_copies = match checks.as_slice() {
+        [check] if single && free_location(check).is_none() => super::CopyOptions::for_doi(engine, None, &check.doi),
+        _ => None,
+    };
+    if let Some(options) = &other_copies {
+        options.append_to(&mut text);
+    }
     answer(
         OpenAccessResult {
             checks,
+            problem,
+            other_copies,
             not_checked,
             unresolved_citations,
         },
@@ -674,13 +716,109 @@ pub(crate) fn open_access_checks(
     Ok(checks)
 }
 
+fn free_location(check: &OpenAccessCheck) -> Option<(&OpenAccess, &str)> {
+    let found = check.open_access.as_ref().filter(|found| found.is_oa)?;
+    let url = [found.pdf_url.as_deref(), found.url.as_deref()]
+        .into_iter()
+        .flatten()
+        .find(|url| ibis_core::citable::PublicUrl::new(url).is_some() && super::http::link(url).is_ok())?;
+    Some((found, url))
+}
+
+/// Display links as individual choices. The copied reply retains the addresses.
+pub(crate) fn picker_copies(
+    engine: &Engine,
+    doi: String,
+    language: ibis_core::contract::Language,
+    cancel: &Cancellation,
+) -> Result<(String, ibis_core::contract::picker::PickerCopies, bool), EngineError> {
+    use crate::catalogue::say;
+    use ibis_core::contract::picker::PickerCopies;
+    let request = CheckOnlineRequest {
+        target: CheckScope::One { value: doi.clone() },
+    };
+    let (problem, checked, options) = match engine.call::<crate::method::methods::OpenAccess>(request, cancel) {
+        Ok(result) => (
+            result.data.problem,
+            result.data.checks.into_iter().next(),
+            result.data.other_copies,
+        ),
+        Err(error) if error.reason == Some(ErrorReason::UnpaywallEmailMissing) => (
+            error.reason,
+            None,
+            super::CopyOptions::for_doi(engine, Some(language), &doi),
+        ),
+        Err(error) => return Err(error),
+    };
+    if let Some((found, url)) = checked.as_ref().and_then(free_location) {
+        let destination = super::http::link(url)?;
+        let host = destination.host_str().ok_or_else(input)?;
+        let message = say(
+            language,
+            "online-oa-free",
+            &[
+                ("doi", &doi),
+                ("url", host),
+                ("version", found.version.as_deref().unwrap_or("unknown")),
+            ],
+        );
+        let action = if found.pdf_url.as_deref() == Some(url) {
+            "picker-online-open-pdf"
+        } else {
+            "picker-row-open-link"
+        };
+        let link = super::CopyLink {
+            label: say(language, action, &[]),
+            url: url.into(),
+        };
+        let copy_text = format!("{message}\n{url}");
+        return Ok((
+            message,
+            PickerCopies {
+                links: vec![link],
+                copy_text,
+            },
+            false,
+        ));
+    }
+    let options = options.ok_or_else(super::off)?;
+    let mut message = match problem {
+        Some(ErrorReason::UnpaywallEmailMissing) => say(language, "reason-unpaywall-email-missing", &[]),
+        Some(ErrorReason::OnlineServiceOff) => {
+            format!("Unpaywall · {}", say(language, "reason-online-service-off", &[]))
+        }
+        _ => {
+            let id = no_free_copy(checked.ok_or_else(input)?.status);
+            say(language, id, &[("doi", &doi)])
+        }
+    };
+    let settings = problem.is_some() || options.note.is_some();
+    let mut copy_text = message.clone();
+    options.append_to(&mut copy_text);
+    if let Some(note) = options.note {
+        message.push(' ');
+        message.push_str(&note);
+    }
+    Ok((
+        message,
+        PickerCopies {
+            links: options.links,
+            copy_text,
+        },
+        settings,
+    ))
+}
+
+fn no_free_copy(status: OpenAccessStatus) -> &'static str {
+    match status {
+        OpenAccessStatus::Found => "online-oa-closed",
+        OpenAccessStatus::NotFound => "online-oa-not-found",
+        OpenAccessStatus::CouldNotCheck => "online-oa-unavailable",
+    }
+}
+
 fn open_access_line(check: &OpenAccessCheck) -> String {
-    let free = check
-        .open_access
-        .as_ref()
-        .filter(|found| found.is_oa)
-        .and_then(|found| found.pdf_url.as_ref().or(found.url.as_ref()).map(|url| (found, url)));
-    match (check.status, free) {
+    match (check.status, free_location(check)) {
         (_, Some((found, url))) => word(
             "online-oa-free",
             &[
@@ -689,9 +827,7 @@ fn open_access_line(check: &OpenAccessCheck) -> String {
                 ("version", found.version.as_deref().unwrap_or("unknown")),
             ],
         ),
-        (OpenAccessStatus::Found, None) => word("online-oa-closed", &[("doi", &check.doi)]),
-        (OpenAccessStatus::NotFound, None) => word("online-oa-not-found", &[("doi", &check.doi)]),
-        (OpenAccessStatus::CouldNotCheck, None) => word("online-oa-unavailable", &[("doi", &check.doi)]),
+        (status, None) => word(no_free_copy(status), &[("doi", &check.doi)]),
     }
 }
 

@@ -106,6 +106,8 @@ fn setting_value(args: &ArgMatches) -> Result<DispatchResult, Failure> {
         set_key(&owner, key, value).map_err(|error| {
             if key == "recent_citations" && text == "false" && get_key(&owner, key).is_ok_and(|value| value == false) {
                 Failure::explained(error, ibis_engine::recents::clear_failure(true))
+            } else if key == "university_domain" {
+                Failure::explained(error, cli("university-help", &[]))
             } else if error.reason == Some(ibis_core::contract::ErrorReason::LabCatalogueMissing) {
                 Failure::from(error)
             } else if key.starts_with("ai_grants.") || get_key(&owner, key).is_ok() {
@@ -119,7 +121,28 @@ fn setting_value(args: &ArgMatches) -> Result<DispatchResult, Failure> {
         })?;
     }
     let value = get_key(&owner, key).map_err(unknown)?;
-    let text = format!("{}\n", value.as_str().map_or_else(|| value.to_string(), str::to_owned));
+    let text = if key == "university_library" {
+        let message = if value["off"] == true {
+            cli("university-off", &[])
+        } else if let (Some(name), Some(token)) = (value["suggestion"].as_str(), value["confirm"].as_str()) {
+            if value["confirmed"] == true {
+                format!("{name} · {}", cli("university-confirmed", &[]))
+            } else {
+                format!(
+                    "{name} · {}\nibis settings set university_library {token}\nibis settings set university_library off",
+                    cli("university-ask", &[])
+                )
+            }
+        } else {
+            format!(
+                "{}\nibis settings set university_domain DOMAIN",
+                cli("university-help", &[])
+            )
+        };
+        format!("{message}\n")
+    } else {
+        format!("{}\n", value.as_str().map_or_else(|| value.to_string(), str::to_owned))
+    };
     Ok(crate::success(json!({"key": key, "value": value}), Some(text)))
 }
 
