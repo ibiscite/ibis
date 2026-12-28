@@ -4261,7 +4261,7 @@ internal static partial class SettingsDeclaration {
             ["settings-projects"] = "Projects",
             ["settings-projects-line"] = "Choose a citation format and an optional bibliography for each project.",
             ["settings-recent-citations"] = "Citation history",
-            ["settings-recent-citations-line"] = "Remember recent citations, their pages and your manuscript library choices on this computer.",
+            ["settings-recent-citations-line"] = "Remember citations, pages and manuscript library choices on this computer.",
             ["settings-reload"] = "Reload",
             ["settings-remember-search"] = "Remember last search",
             ["settings-remember-search-line"] = "Reuse the last search while Ibis is running.",

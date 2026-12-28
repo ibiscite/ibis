@@ -201,7 +201,9 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   AT-SPI window on GNOME Wayland. For a recognized path, Ibis reads the
   manuscript locally to check that it still names the same adjacent BibTeX
   file. You choose **Use Library** again before Ibis switches libraries.
-  Clearing or turning off Citation history forgets these pairs.
+  Clearing or turning off Citation history removes the pairs from active
+  settings. The previous settings backup may retain fingerprints until the
+  next backup. Ibis does not use that backup to suggest a library.
 - **Search learning:** the same local file keeps up to 192 confirmed deliveries
   as item identities, opaque app and document scopes, and timestamps. The
   file as a whole is bounded to 256 KiB. **Learn from what I cite** controls

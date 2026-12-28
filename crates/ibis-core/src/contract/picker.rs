@@ -1039,7 +1039,7 @@ pub enum WordRefusal {
 #[serde(deny_unknown_fields)]
 pub struct PickerPresentation {
     /// A file URL from the focused window on a native shortcut. Consumed
-    /// only at opening, independently of citation history.
+    /// only at opening, for a choice remembered with citation history.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub foreground_document: Option<String>,
     pub target_name: Option<String>,

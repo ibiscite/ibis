@@ -130,7 +130,7 @@ public sealed partial class PickerWindow
     }
 
     private void ShowPopup(bool forceForeground = false, bool openLibrary = true, nint? pressedIn = null,
-        PopupFrame? frame = null, string? writerToken = null)
+        PopupFrame? frame = null, string? writerToken = null, bool fromShortcut = false)
     {
         if (closing.IsCancellationRequested || ReturnFromLibraryCheck())
             return;
@@ -149,7 +149,7 @@ public sealed partial class PickerWindow
             editorRequest = null;
             nint foreground = GetForegroundWindow();
             TakeTarget(foreground, pressedIn);
-            var shortcut = pressedIn is { } pressed && pressed != 0 && capture?.Window == foreground &&
+            var shortcut = fromShortcut && pressedIn is { } pressed && pressed != 0 && capture?.Window == foreground &&
                 MainWindow(foreground) == pressed && !OwnWindowActive(pressed) ? capture : null;
             PresentPopup(foreground, openLibrary: openLibrary, frame: frame, writerToken: writerToken, shortcut: shortcut);
         }

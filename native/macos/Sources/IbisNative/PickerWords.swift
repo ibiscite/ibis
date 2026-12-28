@@ -2645,7 +2645,7 @@ enum PickerWords {
             .settingsProjects: "Projects",
             .settingsProjectsLine: "Choose a citation format and an optional bibliography for each project.",
             .settingsRecentCitations: "Citation history",
-            .settingsRecentCitationsLine: "Remember recent citations, their pages and your manuscript library choices on this computer.",
+            .settingsRecentCitationsLine: "Remember citations, pages and manuscript library choices on this computer.",
             .settingsReload: "Reload",
             .settingsRememberSearch: "Remember last search",
             .settingsRememberSearchLine: "Reuse the last search while Ibis is running.",

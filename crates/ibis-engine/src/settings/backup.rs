@@ -478,6 +478,9 @@ pub fn plan(current: &Settings, backup: &Backup, exists: impl FnOnce(&Path) -> b
         portable: backup.settings.clone(),
         ..current.clone()
     };
+    if !restored.portable.recent_citations() || !current.portable.recent_citations() {
+        restored.device.document_libraries.clear();
+    }
     restored.portable.schema_version = SCHEMA_VERSION;
     restored.portable.online_actions = current.portable.online_actions;
     restored.portable.online_services = current.portable.online_services.clone();

@@ -88,7 +88,7 @@ public sealed partial class PickerWindow
                     var frame = placement is { IsCompletedSuccessfully: true } && known is not null &&
                         known.PickerPlacement == state.Preferences.PickerPlacement && known.PickerSize == state.Preferences.PickerSize
                         ? placement.Result : null;
-                    ShowSavedLibrary(forceForeground, pressedIn, frame, writerToken);
+                    ShowSavedLibrary(forceForeground, pressedIn, frame, writerToken, fromShortcut);
                 }
                 else if (editorRequest is null && !composing && !formatOpen)
                 {
@@ -121,13 +121,14 @@ public sealed partial class PickerWindow
         });
     }
 
-    private void ShowSavedLibrary(bool forceForeground, nint? pressedIn, PopupFrame? frame = null, string? writerToken = null)
+    private void ShowSavedLibrary(bool forceForeground, nint? pressedIn, PopupFrame? frame = null,
+        string? writerToken = null, bool fromShortcut = false)
     {
         welcomeWindow?.Close();
         if (settingsWindow is { } settings)
             BringForward(settings, forceForeground);
         else
-            ShowPopup(forceForeground, pressedIn: pressedIn, frame: frame, writerToken: writerToken);
+            ShowPopup(forceForeground, pressedIn: pressedIn, frame: frame, writerToken: writerToken, fromShortcut: fromShortcut);
     }
 
     private static void BringForward(Window window, bool fromShortcut)

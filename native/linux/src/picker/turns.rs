@@ -313,12 +313,18 @@ impl Picker {
                         }
                         continue;
                     }
-                    if change.revision == self.revision.get() && !self.practice.get() && self.search.is_mapped() {
+                    if change.revision == self.revision.get() && !self.practice.get() {
                         match change.event {
-                            Event::Peek { item, peek, .. } if self.peek.borrow().as_ref() == Some(&item) => {
+                            Event::Peek { item, peek, .. }
+                                if self.search.is_mapped() && self.peek.borrow().as_ref() == Some(&item) =>
+                            {
                                 self.show_peek_text(&peek)
                             }
-                            Event::Suggestion { suggestion } if self.search.text().is_empty() => {
+                            // With no library, the manuscript card can be the first way to choose one.
+                            Event::Suggestion { suggestion }
+                                if self.search.text().is_empty()
+                                    && (self.search.is_mapped() || self.choose_library.is_mapped()) =>
+                            {
                                 self.suggestion.update(suggestion.as_ref());
                                 self.fit_frame();
                             }
