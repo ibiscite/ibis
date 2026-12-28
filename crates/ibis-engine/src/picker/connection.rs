@@ -4,6 +4,7 @@
 mod acting;
 mod citation;
 mod delivering;
+mod document;
 mod history;
 mod library;
 mod opening;
@@ -18,10 +19,11 @@ use super::{Drafts, PdfPlaces, PickerDraft, PickerPractice, PickerResume, Picker
 use crate::citations::SessionId;
 use crate::diagnostics::{self, Problems};
 use crate::method::{ShellMethod, ShellRow, shell_methods};
-use crate::recents::{Cited, List, RecentGroup, SessionReferences};
+use crate::recents::{Cited, DocumentScope, List, RecentGroup, SessionReferences};
 use crate::settings::{self, Owner};
 use crate::{Cancellation, Engine, PreparedFileReload};
 use delivering::Delivered;
+pub(in crate::picker) use document::DocumentLibrary;
 pub use history::Histories;
 use ibis_core::contract::diagnostics::AnsweringEngine;
 use ibis_core::contract::events::Event;
@@ -118,6 +120,8 @@ pub struct Connection<'a> {
     target: Option<AppId>,
     target_identity: Option<String>,
     history_document: Option<PickerHistoryDocument>,
+    pending_document: Option<(DocumentLibrary, library::Loaded)>,
+    active_document: Option<DocumentLibrary>,
     _history_files: Option<watches::Files>,
     site: Option<AppId>,
     session: PickerSession,
@@ -215,6 +219,8 @@ impl<'a> Connection<'a> {
             target: None,
             target_identity: None,
             history_document: None,
+            pending_document: None,
+            active_document: None,
             _history_files: None,
             site: None,
             session: PickerSession::default(),
@@ -733,9 +739,14 @@ impl<'a> Connection<'a> {
                 Ok(SettingsWatchResult { generation, snapshot })
             }),
             ShellMethod::SettingsChange => answer::<shell_methods::SettingsChange>(params, |request| {
-                use ibis_core::contract::settings::SettingsChangeRequest;
+                use ibis_core::contract::settings::{SettingsChangeRequest, SettingsEntryPurpose};
                 // Secret entry and removal never reach the settings owner or its history.
                 let account = match &request {
+                    // An address is a library choice, saved with Undo like any other.
+                    SettingsChangeRequest::Enter {
+                        purpose: SettingsEntryPurpose::SharedBib,
+                        ..
+                    } => None,
                     SettingsChangeRequest::Enter { purpose, text } => Some((*purpose, Some(text.as_str()))),
                     SettingsChangeRequest::ForgetAccount { purpose } => Some((*purpose, None)),
                     _ => None,
@@ -807,7 +818,14 @@ impl<'a> Connection<'a> {
                                 folder_without_pdfs = kept.kept == 0 && kept.retried.is_empty() && !kept.cut_short;
                             }
                         }
-                        if let Err(error) = super::open_library(&engine, library, false, profile, &cancel) {
+                        // Choosing an address is the request to fetch it, and nothing is saved unless it reads.
+                        let opened = match library {
+                            settings::LibrarySetting::SharedBib(bib) => {
+                                engine.fetch_shared_bib(bib, &cancel).map(|_| ())
+                            }
+                            _ => super::open_library(&engine, library, false, profile, &cancel),
+                        };
+                        if let Err(error) = opened {
                             if folder_without_pdfs && error.reason == Some(ErrorReason::MissingFile) {
                                 return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::UnknownFormat));
                             }
@@ -1134,11 +1152,19 @@ impl<'a> Connection<'a> {
     ) -> Result<PickerOpenResult, EngineError> {
         let saved = settings::load(&self.settings);
         let choice = saved.cites().ok();
-        let selection = super::open_library_setting(&request, choice)?.map(|source| {
-            let mut selection = Selection::new(source, choice);
-            selection.explicit = request.file.is_some();
-            selection
-        });
+        let document_requested = self.pending_document.is_some() || request.reload && self.active_document.is_some();
+        let document = self.reopen_document(&request, choice, asked.is_some());
+        let mut document_notice = (document_requested && document.is_none())
+            .then(|| crate::catalogue::say(request.language, "picker-manuscript-changed", &[]));
+        let selection = if let Some((offer, _)) = &document {
+            Some(Selection::file(offer.file.clone()))
+        } else {
+            super::open_library_setting(&request, choice)?.map(|source| {
+                let mut selection = Selection::new(source, choice);
+                selection.explicit = request.file.is_some();
+                selection
+            })
+        };
         let join = self
             .loading
             .as_ref()
@@ -1193,6 +1219,15 @@ impl<'a> Connection<'a> {
         let switched = self.citing != library;
         if switched {
             self.switch_citation(library.clone());
+            // A new summon might be over another document, even in the same
+            // app. Say where the shelf went instead of choosing its file.
+            if let Some(active) = &self.active_document
+                && self.waiting.iter().any(|(source, ..)| {
+                    matches!(source, Some(settings::LibrarySetting::Bibtex(path)) if path == &active.file)
+                })
+            {
+                document_notice = Some(active.draft_notice(request.language));
+            }
         } else if asked.is_some() || editor.is_some() && !continuing_editor {
             self.put_citation_away(library.clone());
         }
@@ -1306,13 +1341,23 @@ impl<'a> Connection<'a> {
                 self.session.suppress_notices();
             }
         }
-        let library = if join {
+        let (active, prepared) = document.unzip();
+        self.active_document = active;
+        let library = if let (Some(read), Some(selection)) = (prepared.flatten(), selection.as_ref()) {
+            self.stop_check();
+            self.take_up(selection.clone(), Ok(read), true)
+        } else if join {
             Library::Loading
         } else {
             let whole = resume.as_ref().is_none_or(|resume| resume.citation.is_empty());
             self.read_library(selection.as_ref(), request.reload, whole)?
         };
         let mut opening = Opening {
+            document_notice: if self.memory_only_draft || editor.is_some() || corrects {
+                None
+            } else {
+                document_notice
+            },
             language: request.language,
             presentation: request.presentation,
             reload: request.reload

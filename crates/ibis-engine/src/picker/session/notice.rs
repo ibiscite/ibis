@@ -45,8 +45,16 @@ pub(super) struct Notices {
     receipt: Option<Timed>,
     receipt_for_this_opening: bool,
     remark: Option<Timed>,
+    document_remark: bool,
     resumed: Option<Timed>,
     current: Option<u64>,
+}
+
+impl super::PickerSession {
+    pub(in crate::picker) fn set_document_remark(&mut self, text: String) {
+        self.set_remark(text);
+        self.notices.document_remark = true;
+    }
 }
 
 impl Notices {
@@ -140,6 +148,7 @@ impl Notices {
     }
 
     pub fn set_remark(&mut self, text: String, now: Instant) {
+        self.document_remark = false;
         self.remark = Some(self.timed(remark(text), now, REMARK_LIFETIME));
     }
 
@@ -182,6 +191,15 @@ impl Notices {
 
     pub fn shown(&mut self, notice: Option<&mut PickerNotice>, now: Instant) {
         let id = notice.map(|notice| {
+            // Returning to the saved library can also bring back a draft or
+            // an Undo button. Keep its action and explain where the other draft is.
+            if self.document_remark
+                && matches!(notice.kind, PickerNoticeKind::Undo | PickerNoticeKind::ResumedDraft)
+                && let Some(message) = self.remark(now)
+            {
+                notice.text.push('\n');
+                notice.text.push_str(&message.text);
+            }
             if notice.id == 0 {
                 let matching = self
                     .standing
@@ -599,7 +617,12 @@ impl NoticeOpening {
     pub fn project(&mut self, projection: NoticeProjection<'_>, memory: &NoticeMemory) -> Option<PickerNotice> {
         // A standing status never hides Undo: a library that opens slowly, or not at all, can be switched back.
         if projection.loading.is_some() || !projection.library_ready {
-            return projection.undo.or(projection.loading).or(projection.online);
+            // A manuscript can be chosen before there is any library.
+            return projection
+                .undo
+                .or(projection.loading)
+                .or(projection.online)
+                .or(projection.ordinary.remark);
         }
         let mut ordinary = projection.ordinary;
         ordinary.problem = ordinary.problem.or(projection.undo);

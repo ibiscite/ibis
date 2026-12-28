@@ -7,10 +7,11 @@
 //! `PDFs` folder beside the `.bib`, under its reference's name.
 
 use super::files::{folder, found, free_name, inside, joined, name_key, records, split};
+use super::folder::FileIdentity;
 use super::{WriteError, WriteProblem};
 use crate::online::OpenAccess;
 use ibis_core::contract::Fingerprint;
-use ibis_sources::attachments::{file_tokens, written_path};
+use ibis_sources::attachments::{FileToken, file_tokens, written_path};
 use ibis_sources::bibtex_edit::BibFile;
 use ibis_sources::bibtex_tools as tools;
 use schemars::JsonSchema;
@@ -205,22 +206,73 @@ impl crate::Engine {
             .and_then(|record| record.citation_key().ok().flatten())
             .ok_or(WriteProblem::UnknownReference)?;
         let base = folder(&file.path).ok_or(WriteProblem::Changed)?;
-        let has = |text: &str| {
-            let text = BibFile::read(text).ok()?;
-            let values = tools::field_values(&text, "file");
-            let (_, value) = values.iter().find(|(owner, _)| *owner == key)?;
-            let mut paths = file_tokens(value).into_iter().filter_map(|token| token.path);
-            paths
-                .any(|path| std::fs::canonicalize(base.join(path)).is_ok_and(|path| path == pdf))
-                .then_some(())
+        let entry = bibliography.entry(key).map_err(super::bib::problem)?;
+        let existing = entry.file_tokens().ok_or(WriteProblem::Invalid)?;
+        let directory = ibis_sources::plain_path(&base);
+        let identity = FileIdentity::of(&pdf, false);
+        let chosen = |token: &FileToken| {
+            let Some(path) = &token.path else { return false };
+            let path = directory.join(path);
+            // A hard link has a different canonical name. Follow a symlink
+            // only when the name itself didn't give us a regular file.
+            if let Some(id) = &identity {
+                let other =
+                    FileIdentity::of(&path, false).or_else(|| FileIdentity::of(&path.canonicalize().ok()?, false));
+                return other.as_ref() == Some(id);
+            }
+            path.canonicalize().is_ok_and(|path| path == pdf)
         };
-        if has(&before).is_some() {
+        if existing.iter().any(chosen) {
             return Ok(None);
         }
+        let literal = entry.literal("file");
+        // The first file field would hide BibDesk's numbered attachments,
+        // even on an entry with no crossref or xdata.
+        if literal.is_none() && entry.fields().any(|(name, _)| name.starts_with("bdsk-file-")) {
+            return Err(WriteProblem::Invalid.into());
+        }
+        if !matches!(literal, Some(Ok(_))) && tools::file_is_inherited(&bibliography, entry) != Some(false) {
+            return Err(WriteProblem::Invalid.into());
+        }
         let named = named(&base, &pdf).ok_or(WriteProblem::Invalid)?;
-        let after = attach(&bibliography, &[(key.to_owned(), named)]);
-        // A name the field can't hold is refused, never written as something else.
-        has(&after).ok_or(WriteProblem::Invalid)?;
+        let after = if matches!(literal, Some(Err(_))) {
+            // Keep the original expression, including comments between parts.
+            // Only append to a list whose local files we can account for.
+            if identity.is_none() || existing.iter().any(|token| token.path.is_none()) {
+                return Err(WriteProblem::Invalid.into());
+            }
+            for other in bibliography.entries().iter().filter(|other| other.key != key) {
+                cancel.check().map_err(|_| WriteProblem::Cancelled)?;
+                if other.fields().any(|(name, _)| name.starts_with("bdsk-file-"))
+                    || other.has("file") && other.file_tokens().ok_or(WriteProblem::Invalid)?.iter().any(chosen)
+                {
+                    return Err(WriteProblem::Invalid.into());
+                }
+            }
+            let written = entry.written("file").ok_or(WriteProblem::Invalid)?;
+            let first = existing.first().ok_or(WriteProblem::Invalid)?;
+            let token = if first.written.starts_with(':') {
+                format!(":{named}:PDF")
+            } else {
+                named
+            };
+            entry.edited(&[("file", Some(format!("{written} # {{;{token}}}")))])
+        } else {
+            attach(&bibliography, &[(key.to_owned(), named)])
+        };
+        // The reader must see every old token followed by just the chosen PDF.
+        let edited = BibFile::read(&after).map_err(super::bib::problem)?;
+        let tokens = edited
+            .entry(key)
+            .map_err(super::bib::problem)?
+            .file_tokens()
+            .ok_or(WriteProblem::Invalid)?;
+        let Some((last, old)) = tokens.split_last() else {
+            return Err(WriteProblem::Invalid.into());
+        };
+        if !chosen(last) || !old.iter().map(|t| &t.path).eq(existing.iter().map(|t| &t.path)) {
+            return Err(WriteProblem::Invalid.into());
+        }
         super::bib::check_write(&file, &before, cancel)?;
         let token = super::bib::replace(&store, &file, &before, &after, cancel)?;
         let _ = self.reload_libraries(Some(&file.library), &crate::Cancellation::default());

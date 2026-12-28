@@ -212,6 +212,7 @@ pub(crate) fn convert(
     set("publisher-place", &["location", "address"]);
     set("edition", &["edition"]);
     set("version", &["version"]);
+    set("source", &["librarycatalog"]);
     set("collection-title", &["series"]);
     set("genre", &["type"]);
     set("note", &["note"]);

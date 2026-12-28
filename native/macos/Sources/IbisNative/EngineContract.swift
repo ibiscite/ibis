@@ -1889,6 +1889,9 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case zoteroWebUnfinished = "zotero-web-unfinished"
     case settingsInvalid = "settings-invalid"
     case settingsUnavailable = "settings-unavailable"
+    case sharedBibUnread = "shared-bib-unread"
+    case sharedBibAddress = "shared-bib-address"
+    case sharedBibNotFound = "shared-bib-not-found"
 }
 
 enum Event: Codable, Hashable, Sendable {
@@ -3767,6 +3770,7 @@ enum LibraryKind: String, Codable, Hashable, Sendable {
     case adapter = "adapter"
     case folder = "folder"
     case zoteroWeb = "zotero-web"
+    case sharedBib = "shared-bib"
 }
 
 struct LibraryWatchResult: Codable, Hashable, Sendable {
@@ -3903,12 +3907,16 @@ enum OnlineService: String, Codable, Hashable, Sendable {
     case clinicalTrials = "clinical-trials"
     case federalRegister = "federal-register"
     case courtListener = "court-listener"
+    case bnf = "bnf"
+    case swisscovery = "swisscovery"
+    case canada = "canada"
     case crossref = "crossref"
     case pubmed = "pubmed"
     case arxiv = "arxiv"
     case openLibrary = "open-library"
     case openalex = "openalex"
     case wikidata = "wikidata"
+    case dnb = "dnb"
     case wayback = "wayback"
     case websites = "websites"
     case unpaywall = "unpaywall"
@@ -4055,6 +4063,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case verifyCitations = "verify-citations"
     case locateLibrary = "locate-library"
     case chooseLibrary = "choose-library"
+    case chooseManuscript = "choose-manuscript"
     case reload = "reload"
     case sortRelevance = "sort-relevance"
     case sortYear = "sort-year"
@@ -4159,6 +4168,20 @@ struct PickerAnnouncement: Codable, Hashable, Sendable {
 struct PickerAssistantOutput: Codable, Hashable, Sendable {
     let id: Fingerprint
     let kind: PickerOutputKind
+}
+
+struct PickerAttachment: Codable, Hashable, Sendable {
+    let canOpen: Bool
+    let id: String
+    let label: String
+    let name: String
+
+    enum CodingKeys: String, CodingKey {
+        case canOpen = "can_open"
+        case id = "id"
+        case label = "label"
+        case name = "name"
+    }
 }
 
 struct PickerBox: Codable, Hashable, Sendable {
@@ -4347,6 +4370,7 @@ enum PickerEffect: Codable, Hashable, Sendable {
     case open(page: UInt64?, uri: String)
     case preview(item: ItemRef, printed: String?, words: String?)
     case quickLook(uris: [String])
+    case attachments(files: [PickerAttachment], item: ItemRef, open: String, save: String)
     case reveal(uri: String)
     case saveCopy(item: ItemRef, name: String)
     case reopenLibrary
@@ -4362,6 +4386,9 @@ enum PickerEffect: Codable, Hashable, Sendable {
         case printed = "printed"
         case words = "words"
         case uris = "uris"
+        case files = "files"
+        case open = "open"
+        case save = "save"
         case name = "name"
     }
 
@@ -4374,6 +4401,7 @@ enum PickerEffect: Codable, Hashable, Sendable {
         case "open": self = .open(page: try container.decodeIfPresent(UInt64.self, forKey: .page), uri: try container.decode(String.self, forKey: .uri))
         case "preview": self = .preview(item: try container.decode(ItemRef.self, forKey: .item), printed: try container.decodeIfPresent(String.self, forKey: .printed), words: try container.decodeIfPresent(String.self, forKey: .words))
         case "quick-look": self = .quickLook(uris: try container.decode([String].self, forKey: .uris))
+        case "attachments": self = .attachments(files: try container.decode([PickerAttachment].self, forKey: .files), item: try container.decode(ItemRef.self, forKey: .item), open: try container.decode(String.self, forKey: .open), save: try container.decode(String.self, forKey: .save))
         case "reveal": self = .reveal(uri: try container.decode(String.self, forKey: .uri))
         case "save-copy": self = .saveCopy(item: try container.decode(ItemRef.self, forKey: .item), name: try container.decode(String.self, forKey: .name))
         case "reopen-library": self = .reopenLibrary
@@ -4405,6 +4433,12 @@ enum PickerEffect: Codable, Hashable, Sendable {
         case let .quickLook(uris):
             try container.encode("quick-look", forKey: .effect)
             try container.encode(uris, forKey: .uris)
+        case let .attachments(files, item, open, save):
+            try container.encode("attachments", forKey: .effect)
+            try container.encode(files, forKey: .files)
+            try container.encode(item, forKey: .item)
+            try container.encode(open, forKey: .open)
+            try container.encode(save, forKey: .save)
         case let .reveal(uri):
             try container.encode("reveal", forKey: .effect)
             try container.encode(uri, forKey: .uri)
@@ -4660,6 +4694,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case sort(sort: PickerSort)
     case selected(text: String)
     case suggest(source: PickerSuggestionKind, text: String)
+    case suggestDocument(path: String)
+    case useDocumentLibrary(shown: UInt64)
     case dismissSuggestion
     case screenText(lines: [String])
     case zoteroRows(titles: [String])
@@ -4703,6 +4739,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case presentation(presentation: PickerPresentation)
     case noticeFeedback(feedback: NoticeFeedback, opening: UInt64, prompt: NoticePrompt)
     case assistantOutput(decision: PickerOutputDecision, file: String?, id: Fingerprint)
+    case openAttachment(attachment: String, item: ItemRef)
+    case saveAttachment(attachment: String, destination: String, item: ItemRef, replace: Bool)
     case savePdfCopy(destination: String, item: ItemRef, replace: Bool)
     case dismiss
     case startOver
@@ -4717,6 +4755,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case sort = "sort"
         case text = "text"
         case source = "source"
+        case path = "path"
         case lines = "lines"
         case titles = "titles"
         case item = "item"
@@ -4737,7 +4776,6 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case command = "command"
         case sends = "sends"
         case offer = "offer"
-        case path = "path"
         case confirm = "confirm"
         case paused = "paused"
         case completedDeliveries = "completed_deliveries"
@@ -4750,6 +4788,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case prompt = "prompt"
         case decision = "decision"
         case file = "file"
+        case attachment = "attachment"
         case destination = "destination"
         case replace = "replace"
     }
@@ -4765,6 +4804,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "sort": self = .sort(sort: try container.decode(PickerSort.self, forKey: .sort))
         case "selected": self = .selected(text: try container.decode(String.self, forKey: .text))
         case "suggest": self = .suggest(source: try container.decode(PickerSuggestionKind.self, forKey: .source), text: try container.decode(String.self, forKey: .text))
+        case "suggest-document": self = .suggestDocument(path: try container.decode(String.self, forKey: .path))
+        case "use-document-library": self = .useDocumentLibrary(shown: try container.decode(UInt64.self, forKey: .shown))
         case "dismiss-suggestion": self = .dismissSuggestion
         case "screen-text": self = .screenText(lines: try container.decode([String].self, forKey: .lines))
         case "zotero-rows": self = .zoteroRows(titles: try container.decode([String].self, forKey: .titles))
@@ -4808,6 +4849,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "presentation": self = .presentation(presentation: try container.decode(PickerPresentation.self, forKey: .presentation))
         case "notice-feedback": self = .noticeFeedback(feedback: try container.decode(NoticeFeedback.self, forKey: .feedback), opening: try container.decode(UInt64.self, forKey: .opening), prompt: try container.decode(NoticePrompt.self, forKey: .prompt))
         case "assistant-output": self = .assistantOutput(decision: try container.decode(PickerOutputDecision.self, forKey: .decision), file: try container.decodeIfPresent(String.self, forKey: .file), id: try container.decode(Fingerprint.self, forKey: .id))
+        case "open-attachment": self = .openAttachment(attachment: try container.decode(String.self, forKey: .attachment), item: try container.decode(ItemRef.self, forKey: .item))
+        case "save-attachment": self = .saveAttachment(attachment: try container.decode(String.self, forKey: .attachment), destination: try container.decode(String.self, forKey: .destination), item: try container.decode(ItemRef.self, forKey: .item), replace: try container.decode(Bool.self, forKey: .replace))
         case "save-pdf-copy": self = .savePdfCopy(destination: try container.decode(String.self, forKey: .destination), item: try container.decode(ItemRef.self, forKey: .item), replace: try container.decode(Bool.self, forKey: .replace))
         case "dismiss": self = .dismiss
         case "start-over": self = .startOver
@@ -4844,6 +4887,12 @@ enum PickerIntent: Codable, Hashable, Sendable {
             try container.encode("suggest", forKey: .intent)
             try container.encode(source, forKey: .source)
             try container.encode(text, forKey: .text)
+        case let .suggestDocument(path):
+            try container.encode("suggest-document", forKey: .intent)
+            try container.encode(path, forKey: .path)
+        case let .useDocumentLibrary(shown):
+            try container.encode("use-document-library", forKey: .intent)
+            try container.encode(shown, forKey: .shown)
         case .dismissSuggestion:
             try container.encode("dismiss-suggestion", forKey: .intent)
         case let .screenText(lines):
@@ -4986,6 +5035,16 @@ enum PickerIntent: Codable, Hashable, Sendable {
             try container.encode(decision, forKey: .decision)
             try container.encodeIfPresent(file, forKey: .file)
             try container.encode(id, forKey: .id)
+        case let .openAttachment(attachment, item):
+            try container.encode("open-attachment", forKey: .intent)
+            try container.encode(attachment, forKey: .attachment)
+            try container.encode(item, forKey: .item)
+        case let .saveAttachment(attachment, destination, item, replace):
+            try container.encode("save-attachment", forKey: .intent)
+            try container.encode(attachment, forKey: .attachment)
+            try container.encode(destination, forKey: .destination)
+            try container.encode(item, forKey: .item)
+            try container.encode(replace, forKey: .replace)
         case let .savePdfCopy(destination, item, replace):
             try container.encode("save-pdf-copy", forKey: .intent)
             try container.encode(destination, forKey: .destination)
@@ -5144,6 +5203,7 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
     let libraries: [PickerLibrary]
     let libraryExtensions: [String]
     let locators: [PickerLocator]
+    let manuscriptExtensions: [String]
     let pasteEnabled: Bool
     let pickerPlacement: OpeningPlacement
     let pickerSize: PickerSize
@@ -5171,6 +5231,7 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
         case libraries = "libraries"
         case libraryExtensions = "library_extensions"
         case locators = "locators"
+        case manuscriptExtensions = "manuscript_extensions"
         case pasteEnabled = "paste_enabled"
         case pickerPlacement = "picker_placement"
         case pickerSize = "picker_size"
@@ -5496,7 +5557,9 @@ enum PickerRowAction: String, Codable, Hashable, Sendable {
     case addLookupBibtex = "add-lookup-bibtex"
     case addLookupZotero = "add-lookup-zotero"
     case copyCitation = "copy-citation"
+    case copyAiQuestion = "copy-ai-question"
     case openLink = "open-link"
+    case attachments = "attachments"
     case openPdf = "open-pdf"
     case openPdfInZotero = "open-pdf-in-zotero"
     case revealPdf = "reveal-pdf"
@@ -5811,7 +5874,7 @@ struct PickerSuggestion: Codable, Hashable, Sendable {
     let actionLabel: String
     let citation: String?
     let excerpt: String
-    let item: ItemRef
+    let item: ItemRef?
     let kind: PickerSuggestionKind
     let page: String?
     let title: String
@@ -5828,6 +5891,7 @@ struct PickerSuggestion: Codable, Hashable, Sendable {
 }
 
 enum PickerSuggestionKind: String, Codable, Hashable, Sendable {
+    case documentLibrary = "document-library"
     case clipboard = "clipboard"
     case pdf = "pdf"
     case browser = "browser"
@@ -7673,6 +7737,7 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
     case zoteroProfile
     case zoteroGroups
     case zoteroWeb
+    case sharedBib
     case defaultFormat
     case defaultKeyFormat
     case citationLocale
@@ -7720,6 +7785,7 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
         case "zotero-profile": self = .zoteroProfile
         case "zotero-groups": self = .zoteroGroups
         case "zotero-web": self = .zoteroWeb
+        case "shared-bib": self = .sharedBib
         case "default-format": self = .defaultFormat
         case "default-key-format": self = .defaultKeyFormat
         case "citation-locale": self = .citationLocale
@@ -7766,6 +7832,8 @@ enum SettingsDetailTarget: Codable, Hashable, Sendable {
             try container.encode("zotero-groups", forKey: .kind)
         case .zoteroWeb:
             try container.encode("zotero-web", forKey: .kind)
+        case .sharedBib:
+            try container.encode("shared-bib", forKey: .kind)
         case .defaultFormat:
             try container.encode("default-format", forKey: .kind)
         case .defaultKeyFormat:
@@ -7850,6 +7918,7 @@ enum SettingsEntryPurpose: String, Codable, Hashable, Sendable {
     case zenodoSandboxToken = "zenodo-sandbox-token"
     case gistToken = "gist-token"
     case zoteroWebKey = "zotero-web-key"
+    case sharedBib = "shared-bib"
 }
 
 struct SettingsFile: Codable, Hashable, Sendable {
@@ -7923,7 +7992,17 @@ struct SettingsLibrary: Codable, Hashable, Sendable {
     let fix: SettingsFix?
     let missing: Bool
     let name: String
+    let reloadAfterSettings: Bool
     let status: String
+
+    enum CodingKeys: String, CodingKey {
+        case file = "file"
+        case fix = "fix"
+        case missing = "missing"
+        case name = "name"
+        case reloadAfterSettings = "reload_after_settings"
+        case status = "status"
+    }
 }
 
 struct SettingsLibrarySource: Codable, Hashable, Sendable {
@@ -8362,6 +8441,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case keyVerifyCitations = "key-verify-citations"
     case keyLocateLibrary = "key-locate-library"
     case keyChooseLibrary = "key-choose-library"
+    case keyChooseManuscript = "key-choose-manuscript"
     case keyReload = "key-reload"
     case keySortRelevance = "key-sort-relevance"
     case keySortYear = "key-sort-year"
@@ -8389,6 +8469,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case keyWordRefresh = "key-word-refresh"
     case keyWordRestyle = "key-word-restyle"
     case zoteroWeb = "zotero-web"
+    case sharedBib = "shared-bib"
 }
 
 struct SettingsRowState: Codable, Hashable, Sendable {

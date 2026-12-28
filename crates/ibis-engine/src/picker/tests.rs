@@ -2774,6 +2774,24 @@ fn a_pasted_list_cites_every_key_in_order() {
 }
 
 #[test]
+fn partial_pdf_coverage_keeps_the_duplicate_and_ignored_filter_warnings() {
+    let fog = |id: &str| json!({"id":id,"type":"article-journal","title":"Study of fog","DOI":"10.5555/fog.1"});
+    let (_dir, engine) = library(vec![fog("one"), fog("two")]);
+    for (query, warning) in [
+        ("10.5555/fog.1", "in this library more than once"),
+        ("fog sort:sideways", "sort:sideways"),
+    ] {
+        let request = serde_json::from_value(json!({"query":query})).unwrap();
+        let mut result = engine.command_search(&request, &Cancellation::default()).unwrap();
+        assert!(!result.hits.is_empty());
+        let coverage = "1 PDF (only partly read)";
+        result.hint = Some(coverage.into());
+        let hint = search_hint(&mut result, Language::English).unwrap();
+        assert!(hint.contains(warning) && hint.ends_with(coverage), "{query}: {hint}");
+    }
+}
+
+#[test]
 fn one_identifier_gives_one_citation_when_a_library_has_the_paper_twice() {
     let fog = |id: &str, given: &str, title: &str| {
         json!({"id":id, "citation-key":id, "type":"article-journal", "title":title,
@@ -3321,19 +3339,78 @@ fn only_the_first_two_words_with_papers_get_a_sample() {
 }
 
 #[test]
-fn a_paper_found_by_both_words_has_one_arrow_stop() {
+fn a_paper_with_two_of_three_clues_leads_and_names_the_wrong_one() {
     let (_dir, engine) = library(vec![
-        json!({"id":"both", "type":"book", "title":"Lanterns and bridges"}),
-        json!({"id":"one", "type":"book", "title":"Lanterns"}),
-        json!({"id":"two", "type":"book", "title":"More lanterns"}),
+        json!({"id":"both", "type":"book", "title":"Lanterns and bridges", "issued":{"date-parts":[[2011]]}}),
+        json!({"id":"one", "type":"book", "title":"Lanterns", "issued":{"date-parts":[[2024]]}}),
+        json!({"id":"two", "type":"book", "title":"More lanterns", "issued":{"date-parts":[[2025]]}}),
     ]);
-    let result = find(&engine, "lanterns bridges zzqxv", &[], Language::English);
-    let [first, second] = result.sections.as_slice() else {
-        panic!()
+    for query in [
+        "lanterns bridges zzqxv",
+        "zzqxv lanterns bridges",
+        "lanterns zzqxv bridges, p. 23",
+    ] {
+        let result = find(&engine, query, &[], Language::English);
+        let [section] = result.sections.as_slice() else {
+            panic!("{query}")
+        };
+        assert!(result.near && section.word.is_none(), "{query}");
+        let row = &section.rows[0];
+        assert_eq!(row.title, "Lanterns and bridges", "{query}");
+        let reasons: Vec<_> = row
+            .match_reasons
+            .iter()
+            .map(|reason| catalogue::unmarked(reason))
+            .collect();
+        assert_eq!(reasons, ["Missing “zzqxv”", "Matches “lanterns”, “bridges”"], "{query}");
+        // The wrong clue is the part a row of any size shows.
+        let warning = row.line_parts.iter().find(|part| part.priority == 3).unwrap();
+        assert_eq!(warning.text, row.match_reasons[0]);
+    }
+    // The year is the wrong clue. Papers with fewer clues follow, however new.
+    let sorted = SearchPresentation {
+        sort: PickerSort::Year,
+        ..SearchPresentation::default()
     };
-    assert_eq!(first.rows.len(), 2);
-    assert_eq!(second.rows[0].title, "Lanterns and bridges");
-    assert!(first.rows.iter().all(|row| row.id != second.rows[0].id));
+    let result = search(
+        &engine,
+        "lanterns bridges 2019",
+        &[],
+        Language::English,
+        sorted,
+        &Cancellation::default(),
+    )
+    .unwrap();
+    let titles: Vec<_> = result.sections[0].rows.iter().map(|row| row.title.as_str()).collect();
+    assert_eq!(titles, ["Lanterns and bridges", "More lanterns", "Lanterns"]);
+    let last = &result.sections[0].rows[2].match_reasons;
+    assert_eq!(catalogue::unmarked(&last[0]), "Missing “bridges”, “2019”");
+    // One right word alone still groups the papers by word.
+    let single = find(&engine, "lanterns zzqxv", &[], Language::English);
+    assert_eq!(single.sections[0].word.as_deref(), Some("lanterns"));
+}
+
+#[test]
+fn a_nearly_right_search_waits_for_a_choice_among_a_few_papers() {
+    let books = (0..7)
+        .map(|i| json!({"id":format!("book{i}"), "type":"book", "title":format!("Lanterns and bridges {i}")}))
+        .collect();
+    let (_dir, engine) = library(books);
+    let mut picker = session(&engine, "apa");
+    let shown = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"type","query":"lanterns bridges zzqxv"}),
+    );
+    assert_eq!(shown.screen.sections[0].rows.len(), 4);
+    assert!(shown.screen.lookup_line.is_some() && shown.citation.is_empty());
+    let moved = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"move","step":-1,"shown":shown.revision}),
+    );
+    assert_eq!(moved.highlight.as_ref(), Some(&shown.screen.sections[0].rows[3].id));
+    assert!(press_return(&mut picker, &engine, &moved).deliver.is_some());
 }
 
 #[test]
@@ -4629,7 +4706,17 @@ fn power_search_agrees_with_the_picker_and_discovers_fields_and_actions() {
         ("y:2021 a:", "Ari Åström (1)"),
     ] {
         let found = find(&engine, query, &[], Language::English);
-        assert!(found.hint.unwrap_or_default().contains(expected), "{query}");
+        let hint = found.hint.unwrap_or_default();
+        assert!(hint.contains(expected), "{query}");
+        assert!(!hint.contains("Filter needs a value"), "{query}: {hint}");
+        let mut with_scan = search(query, 50);
+        let completion = with_scan.hint.take().unwrap();
+        with_scan.hint = Some(format!("{completion} · 1 PDF (only partly read)"));
+        let combined = search_hint(&mut with_scan, Language::English).unwrap();
+        assert!(
+            combined.starts_with(&completion) && combined.ends_with("(only partly read)"),
+            "{combined}"
+        );
     }
 
     let mut picker = session(&engine, "pandoc");
@@ -5449,6 +5536,14 @@ fn filter_chips_remove_the_exact_token_and_sort_keeps_the_citation_choice() {
     assert!(added.screen.sections[0].rows[0].title.ends_with("Old"));
     assert_eq!(added.highlight, chosen.highlight);
     assert!(added.citation_decided);
+
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"sort","sort":"year"}));
+    let year = typed(&mut picker, &engine, "lantern, p. 23");
+    let added = act(&mut picker, &engine, json!({"intent":"sort","sort":"date-added"}));
+    assert_ne!(year.highlight, added.highlight);
+    assert_eq!(added.highlight.as_ref(), Some(&added.screen.sections[0].rows[0].id));
+    assert_eq!(added.citation[0].details.locator.as_ref().unwrap().value, "23");
 }
 
 #[test]
@@ -5625,6 +5720,98 @@ fn open_reference_resolves_a_pasted_identifier_without_a_library_hit_or_online_l
             );
         }
     }
+}
+
+#[test]
+fn copy_ai_question_uses_only_the_selected_works_bibliographic_fields() {
+    let (dir, engine) = library(vec![json!({
+        "id":"private-id", "type":"article-journal", "citation-key":"vale2024",
+        "title":"Lanterns and \"light\"", "author":[{"family":"Vale","given":"Mira"}],
+        "issued":{"date-parts":[[2024]]}, "DOI":"10.5555/lanterns",
+        "container-title":"Invented Journal", "URL":"https://example.org/private-locator",
+        "note":"private-note", "annote":"private-annotation", "abstract":"private-abstract"
+    })]);
+    let mut picker = session(&engine, "pandoc");
+    let shown = typed(&mut picker, &engine, "lanterns");
+    let menu = &shown.screen.row_menus[0];
+    let copy = menu
+        .groups
+        .iter()
+        .find(|group| group.commands.iter().any(|c| c.id == PickerRowAction::CopyEntry))
+        .unwrap();
+    assert!(
+        copy.commands
+            .iter()
+            .any(|c| c.id == PickerRowAction::CopyAiQuestion && c.label == "Copy AI Question")
+    );
+    let intent = || PickerIntent::RowAction {
+        item: menu.items[0].clone(),
+        action: PickerRowAction::CopyAiQuestion,
+    };
+    let result = picker.act(&engine, intent()).unwrap();
+    assert!(result.deliver.is_none());
+    let Some(PickerEffect::Copy { text }) = result.effect else {
+        panic!("expected plain text")
+    };
+    assert!(text.contains('?') && text.contains("Ibis") && !text.contains("private"));
+    let data = text.lines().find(|line| line.starts_with('{')).unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(data).unwrap(),
+        json!({
+            "title":"Lanterns and \"light\"", "authors":["Mira Vale"], "year":"2024",
+            "venue":"Invented Journal", "doi":"10.5555/lanterns", "citekey":"vale2024"
+        })
+    );
+
+    // The same source id now names a different work, before the picker refreshes.
+    let path = dir.path().join("invented.csljson");
+    std::fs::write(&path, r#"[{"id":"private-id","type":"book","title":"Other lanterns"}]"#).unwrap();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    assert!(picker.act(&engine, intent()).is_err());
+}
+
+#[test]
+fn ai_question_requires_one_current_reference_with_a_shareable_identity() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"one","type":"book","title":"Imaginary lanterns"}),
+        json!({"id":"two","type":"book","title":"Imaginary bridges"}),
+        json!({"id":"secret","type":"book","title":"/Users/Invented/Private.pdf","author":[{"family":"Vale"}]}),
+        json!({"id":"hidden","type":"book","citation-key":"C:\\Private\\Book.pdf","DOI":"10.5555/harbours",
+            "author":[{"family":"Reed"}]}),
+    ]);
+    let mut picker = session(&engine, "apa");
+    let offers = |state: &PickerState| {
+        state
+            .screen
+            .row_menus
+            .iter()
+            .flat_map(|menu| &menu.groups)
+            .flat_map(|group| &group.commands)
+            .any(|command| command.id == PickerRowAction::CopyAiQuestion)
+    };
+    let found = typed(&mut picker, &engine, "imaginary");
+    let first = choose(&mut picker, &engine, &found, "Imaginary lanterns");
+    assert!(offers(&first));
+    let intent = |state: &PickerState| PickerIntent::RowAction {
+        item: state.highlight.clone().unwrap(),
+        action: PickerRowAction::CopyAiQuestion,
+    };
+    let second = choose(&mut picker, &engine, &first, "Imaginary bridges");
+    assert!(offers(&second));
+    assert!(picker.act(&engine, intent(&first)).is_err());
+    let both = typed(&mut picker, &engine, "lanterns; bridges");
+    assert_eq!(both.citation.len(), 2);
+    assert!(!offers(&both));
+    assert!(picker.act(&engine, intent(&second)).is_err());
+    let private = typed(&mut picker, &engine, "vale");
+    assert!(!offers(&private));
+    assert!(picker.act(&engine, intent(&private)).is_err());
+    let doi = typed(&mut picker, &engine, "reed");
+    assert!(offers(&doi));
+    assert!(matches!(
+        picker.act(&engine, intent(&doi)).unwrap().effect,
+        Some(PickerEffect::Copy { text }) if text.contains("10.5555/harbours") && !text.contains("Private")
+    ));
 }
 
 #[test]
@@ -5854,7 +6041,7 @@ fn a_term_that_also_names_the_type_is_explained_by_the_other_field() {
     use ibis_core::search::MatchField::{Container, ItemType};
     let english = Language::default();
     let said =
-        |matched: &[ibis_core::search::MatchField]| super::match_reasons(matched, None, false, false, false, english);
+        |matched: &[ibis_core::search::MatchField]| super::match_reasons(matched, None, false, None, false, english);
     assert_eq!(said(&[ItemType, Container]), ["Matched in the journal or book"]);
     assert_eq!(said(&[ItemType]), ["Matched in the reference type"]);
 }
@@ -7847,6 +8034,17 @@ fn unavailable_style_stays_visible_and_cannot_be_copied() {
         assert!(!state.screen.preview_pending && state.screen.shown_preview.is_none());
         assert!(state.screen.preview.is_none());
     }
+}
+
+#[test]
+fn a_page_does_not_decide_a_tie_at_a_semicolon() {
+    let (_dir, engine) = ambiguous_books();
+    let mut picker = session(&engine, "apa");
+    let page = typed(&mut picker, &engine, "imaginary, p. 23");
+    assert!(!page.citation_decided);
+    let next = typed(&mut picker, &engine, "imaginary, p. 23;");
+    assert!(next.citation.is_empty());
+    assert!(press_return(&mut picker, &engine, &next).deliver.is_none());
 }
 
 #[test]

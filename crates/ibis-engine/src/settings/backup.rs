@@ -260,6 +260,11 @@ fn value_words(setting: &str, value: Option<&Value>) -> String {
                 .map_or_else(String::new, str::to_owned),
             Some("zotero") => "Zotero".to_owned(),
             Some("zotero-web") => "zotero.org".to_owned(),
+            Some("shared-bib") => library
+                .get("shared-bib")
+                .and_then(Value::as_str)
+                .and_then(|address| address.parse::<super::SharedBib>().ok())
+                .map_or_else(|| say("settings-shared-bib"), |bib| bib.name()),
             _ => say("settings-backup-default"),
         },
         ("output" | "key_output", Value::String(id)) => format_words(id),

@@ -39,12 +39,15 @@ public sealed partial class PickerWindow
         return Refresh;
     }
 
-    // The column stays put. A hidden toggle cannot take a click or announce itself.
-    private static void ShowRowTools(DependencyObject? root, bool selected, PointerDeviceType? pointer)
+    // Both buttons keep their columns when hidden, without hit targets or spoken labels.
+    private void ShowRowTools(DependencyObject? root, bool selected, PointerDeviceType? pointer)
     {
-        if (root is FrameworkElement row && row.FindName("RowToggle") is Button toggle)
-            toggle.Visibility = selected || pointer is PointerDeviceType.Mouse or PointerDeviceType.Pen
-                ? Visibility.Visible : Visibility.Collapsed;
+        if (root is not FrameworkElement row || row.FindName("RowToggle") is not Button toggle ||
+            row.FindName("RowPeek") is not Button peek)
+            return;
+        toggle.Visibility = selected || pointer is PointerDeviceType.Mouse or PointerDeviceType.Pen
+            ? Visibility.Visible : Visibility.Collapsed;
+        peek.Visibility = Practicing ? Visibility.Collapsed : toggle.Visibility;
     }
 
     private void ClearSheet()
@@ -166,6 +169,8 @@ public sealed partial class PickerWindow
 
         commands.Visibility = result.IsCommand ? Visibility.Visible : Visibility.Collapsed;
         title.MaxLines = !result.IsCommand ? 1 : 0;
+        if (result.Row.Citation is { } citation)
+            ShowDisplay(title, citation, result.Row.Title, singleLine: true);
         ToolTipService.SetToolTip(title, !result.IsCommand ? result.Row.Title : result.Refusal);
         var found = !result.IsCommand ? result.Row.Sentence : null;
         sentence.Visibility = found is null ? Visibility.Collapsed : Visibility.Visible;

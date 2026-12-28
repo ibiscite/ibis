@@ -33,7 +33,7 @@ extension PickerStore {
         case .whyFormat: settled && !isChangingFormat
         case .referenceList: settled && !isChangingFormat && !choosingForHome
         case .addReference: settled && !inPalette
-        case .chooseLibrary, .locateLibrary: !choosingLibrary
+        case .chooseLibrary, .locateLibrary, .chooseManuscript: !choosingLibrary
         case .copyOnlineResult, .saveCitationKeys: settled
         default: true
         }
@@ -98,6 +98,7 @@ extension PickerStore {
         case .openSource: panel?.openSource()
         case .locateLibrary: panel?.chooseLibrary(locate: true)
         case .chooseLibrary: choosePickerLibrary()
+        case .chooseManuscript: chooseManuscript()
         case .reload: reload()
         case .largerText: changeSize(1)
         case .smallerText: changeSize(-1)
@@ -171,6 +172,8 @@ extension PickerStore {
                 NSWorkspace.shared.activateFileViewerSelecting([file])
                 return true
             } ?? false
+        case let .attachments(files, item, open, save):
+            showAttachments(files, for: item, open: open, save: save)
         case .saveCopy(let item, let name): saveCopy(of: item, suggesting: name)
         }
         if !succeeded { reportFailedAction() }
@@ -186,8 +189,30 @@ extension PickerStore {
         return openExternal(url)
     }
 
+    private func showAttachments(_ files: [PickerAttachment], for item: ItemRef, open: String, save: String) -> Bool {
+        guard let panel, let revision = state?.revision else { return false }
+        let menu = NSMenu()
+        for file in files {
+            let actions = NSMenu(title: file.label)
+            menu.addItem(withTitle: file.label, action: nil, keyEquivalent: "").submenu = actions
+            if file.canOpen {
+                actions.addItem(PickerMenuItem(open) { [weak self] in
+                    guard let self, state?.revision == revision else { return }
+                    send(.openAttachment(attachment: file.id, item: item))
+                })
+            }
+            actions.addItem(PickerMenuItem(save) { [weak self] in
+                guard let self, state?.revision == revision else { return }
+                _ = saveCopy(of: item, suggesting: file.name, attachment: file.id)
+            })
+        }
+        panel.popUp(menu, at: highlight == item ? anchors[.selectedRow] : anchors[.citation])
+        restoreSearchFocus()
+        return true
+    }
+
     /// The save panel asks before replacing a file; the engine then copies.
-    private func saveCopy(of item: ItemRef, suggesting name: String) -> Bool {
+    private func saveCopy(of item: ItemRef, suggesting name: String, attachment: String? = nil) -> Bool {
         guard let panel else { return false }
         let save = NSSavePanel()
         save.nameFieldStringValue = name
@@ -195,13 +220,17 @@ extension PickerStore {
         save.beginSheetModal(for: panel) { [weak self] response in
             if response == .OK, let path = save.url?.path {
                 let replace = FileManager.default.fileExists(atPath: path)
-                self?.send(.savePdfCopy(destination: path, item: item, replace: replace))
+                if let attachment {
+                    self?.send(.saveAttachment(attachment: attachment, destination: path, item: item, replace: replace))
+                } else {
+                    self?.send(.savePdfCopy(destination: path, item: item, replace: replace))
+                }
             }
         }
         return true
     }
 
-    typealias ReferenceAction = (label: String, perform: () -> Void)
+    typealias ReferenceAction = (label: String, binding: PickerActionKey?, perform: () -> Void)
     typealias ReferenceGroup = (label: String?, actions: [ReferenceAction])
 
     func referenceMenu(for item: ItemRef) -> [ReferenceGroup] {
@@ -211,10 +240,13 @@ extension PickerStore {
             guard let self, self.settled, !self.inPalette, self.state?.revision == revision else { return false }
             return self.screen?.rowMenus.contains { $0.items.contains(item) } == true
         }
+        // A context click can be on another row. Only advertise a shortcut
+        // when it would act on the same reference as the menu item.
+        let selected = screen?.rowMenuTarget == item
         let actions: [ReferenceAction] = menu.actions.map { entry in
             let id = entry.id
             let command = action(id)
-            return (entry.label, { [weak self] in
+            return (entry.label, selected ? key(for: id) : nil, { [weak self] in
                 guard let self, current() else { return }
                 switch id {
                 case .toggle:
@@ -229,16 +261,18 @@ extension PickerStore {
         var groups: [ReferenceGroup] = [(nil, actions)]
         for group in menu.groups {
             var commands: [ReferenceAction] = group.commands.map { command in
-                (command.label, { [weak self] in
+                let intent = PickerIntent.rowAction(action: command.id, item: item)
+                let binding = screen?.actions.first { $0.enabled && $0.intent == intent }?.keys.first
+                return (command.label, PickerActionKey(binding), { [weak self] in
                     guard current() else { return }
-                    self?.send(.rowAction(action: command.id, item: item))
+                    self?.send(intent)
                 })
             }
             if group.commands.contains(where: { $0.id == .revealPdf }), offersReferenceFile(item) {
-                commands.append((PickerWords.text(.copyFile), { [weak self] in
+                commands.append((PickerWords.text(.copyFile), nil, { [weak self] in
                     if current() { self?.shareReferenceFile(item, copy: true) }
                 }))
-                commands.append((PickerWords.text(.windowShare), { [weak self] in
+                commands.append((PickerWords.text(.windowShare), nil, { [weak self] in
                     if current() { self?.shareReferenceFile(item, copy: false) }
                 }))
             }
@@ -274,22 +308,32 @@ extension PickerStore {
             closePaletteForRowMenu(item)
             return
         }
-        let menu = NSMenu()
-        for group in referenceMenu(for: item) {
-            let target: NSMenu
-            if let label = group.label {
-                let parent = menu.addItem(withTitle: label, action: nil, keyEquivalent: "")
-                target = NSMenu(title: label)
-                parent.submenu = target
-            } else {
-                target = menu
-            }
-            for action in group.actions {
-                target.addItem(PickerMenuItem(action.label, perform: action.perform))
-            }
-        }
+        let menu = nativeReferenceMenu(for: item)
+        guard !menu.items.isEmpty else { return }
         panel?.popUp(menu, at: highlight == item ? anchors[.selectedRow] : anchors[.citation])
         restoreSearchFocus()
+    }
+
+    func nativeReferenceMenu(for item: ItemRef) -> NSMenu {
+        let menu = NSMenu()
+        var inSection = false
+        for group in referenceMenu(for: item) where !group.actions.isEmpty {
+            if let label = group.label {
+                menu.addItem(.sectionHeader(title: label))
+            } else if inSection {
+                menu.addItem(.separator())
+            }
+            inSection = group.label != nil
+            for action in group.actions {
+                let entry = PickerMenuItem(action.label, perform: action.perform)
+                if let binding = action.binding {
+                    entry.keyEquivalent = binding.key
+                    entry.keyEquivalentModifierMask = binding.modifiers
+                }
+                menu.addItem(entry)
+            }
+        }
+        return menu
     }
 
     /// The action carries the keys that were offered, so nothing else is saved.

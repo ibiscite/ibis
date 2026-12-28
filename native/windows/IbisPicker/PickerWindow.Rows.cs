@@ -151,6 +151,35 @@ public sealed partial class PickerWindow
                         SubmitAct(new PickerIntentRowAction(command.Id, item));
                 }));
         }
+        ShowFileOrRowMenu(item);
+    }
+
+    private void ShowAttachments(PickerEffectAttachments choices)
+    {
+        if (shownState is not { } state || state.Screen.RowMenuTarget != choices.Item)
+            return;
+        rowMenu.Items.Clear();
+        foreach (var file in choices.Files)
+        {
+            var actions = new MenuFlyoutSubItem { Text = file.Label };
+            if (file.CanOpen)
+                actions.Items.Add(MenuItem(choices.Open, () =>
+                {
+                    if (CurrentRow(choices.Item, state.Revision))
+                        SubmitAct(new PickerIntentOpenAttachment(file.Id, choices.Item));
+                }));
+            actions.Items.Add(MenuItem(choices.Save, () =>
+            {
+                if (CurrentRow(choices.Item, state.Revision))
+                    SaveFileCopy(choices.Item, file.Name, file.Id);
+            }));
+            rowMenu.Items.Add(actions);
+        }
+        ShowFileOrRowMenu(choices.Item);
+    }
+
+    private void ShowFileOrRowMenu(ItemRef item)
+    {
         // A palette command can return before WinUI realizes the selected container.
         FrameworkElement anchor = Search;
         if (Results.SelectedItem is PickerResult result && result.Row.Id == item)

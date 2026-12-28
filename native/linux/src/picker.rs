@@ -7,6 +7,7 @@ mod key_presses;
 mod library;
 mod notices;
 mod peek;
+mod placement;
 mod preferences;
 mod reply;
 pub(crate) mod rows;
@@ -66,7 +67,7 @@ struct PickerWindow {
 }
 
 impl PickerWindow {
-    fn present(&self, token: Option<&str>) {
+    fn show_window(&self, token: Option<&str>) {
         if let Some(token) = token {
             self.window.set_startup_id(token);
         }
@@ -121,7 +122,16 @@ impl Presses {
         use PickerRowAction::*;
         matches!(
             action,
-            CopyCitation | CopyEntry | CopyKey | CopyDoi | CopyBibtex | CopyRis | CopyCslJson | CopyLink | CopyPdfPath
+            CopyCitation
+                | CopyEntry
+                | CopyKey
+                | CopyDoi
+                | CopyBibtex
+                | CopyRis
+                | CopyCslJson
+                | CopyLink
+                | CopyAiQuestion
+                | CopyPdfPath
         )
     }
 
@@ -364,6 +374,7 @@ pub(crate) struct Picker {
     editor: RefCell<Option<String>>,
     editor_delivering: Cell<bool>,
     library_extensions: RefCell<Vec<String>>,
+    manuscript_extensions: RefCell<Vec<String>>,
     /// Choose Library waits for a discovery read before offering its sheet.
     offering_sources: Cell<bool>,
     process: RefCell<Option<Process>>,
@@ -400,6 +411,7 @@ pub(crate) struct Picker {
     numbers: RefCell<Option<glib::SourceId>>,
     numbering: Cell<bool>,
     picker_size: Cell<PickerSize>,
+    placement: placement::Placement,
     double_click_sends: Cell<bool>,
     /// The next opening is the first on a new engine connection.
     new_connection: Cell<bool>,
@@ -574,6 +586,7 @@ impl Picker {
     }
 
     pub(crate) fn close(&self) {
+        self.placement.cancel();
         self.presses.cancel();
         self.closed.set(true);
         self.cancel_notice_timer();
@@ -600,6 +613,7 @@ impl Picker {
     }
 
     fn hide(&self) {
+        self.placement.cancel();
         self.offering_sources.set(false);
         self.cancel_notice_timer();
         self.cancel_speech();
@@ -1076,6 +1090,28 @@ mod tests {
         );
         assert!(!picker.scope_key(gdk::Key::Tab));
         assert!(!picker.search.text().is_empty());
+
+        // A delayed confirmation reopens before the new search. Its reply
+        // cannot replace what was typed, or echo a synthetic edit back.
+        picker.perform_effect(PickerEffect::ReopenLibrary {}, None);
+        picker.apply_reply_query("older query", false);
+        assert_eq!(picker.search.text(), "lantern gardens");
+        assert!(matches!(
+            picker.pending.borrow_mut().pop_front(),
+            Some(Input::ReopenLibrary)
+        ));
+        assert!(
+            matches!(picker.pending.borrow_mut().pop_front(), Some(Input::Edit(PickerIntent::Type { query })) if query == "lantern gardens")
+        );
+        // If the same library reopens, its previous search can resume.
+        picker.perform_effect(PickerEffect::ReopenLibrary {}, None);
+        assert!(matches!(
+            picker.pending.borrow_mut().pop_front(),
+            Some(Input::ReopenLibrary)
+        ));
+        picker.apply_reply_query("older query", false);
+        assert_eq!(picker.search.text(), "older query");
+        assert!(picker.pending.borrow().is_empty());
 
         picker.run_command(PickerActionId::ClearSearch);
         assert!(picker.search.text().is_empty());

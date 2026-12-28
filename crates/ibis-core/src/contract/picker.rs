@@ -92,6 +92,7 @@ pub struct PickerOpenResult {
     /// Skip hidden controls. Leaving either end returns to search.
     pub details_tab_order: Vec<PickerDetailControl>,
     pub document_extensions: Vec<String>,
+    pub manuscript_extensions: Vec<String>,
     pub library_extensions: Vec<String>,
     pub paste_enabled: bool,
     pub appearance: Appearance,
@@ -511,7 +512,8 @@ impl PickerFix {
 #[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerLinePart {
     pub text: String,
-    /// Higher priorities keep their width first. The date has the highest.
+    /// Higher priorities keep their width first: 2 is the date. 3 warns that the row is only
+    /// near what was typed, and stands in rows of every size.
     pub priority: u32,
 }
 
@@ -1321,8 +1323,12 @@ pub enum PickerRowAction {
     CopyCslJson,
     CopyEntry,
     CopyLink,
+    /// A question to paste into an AI app, with just this work's bibliographic details.
+    CopyAiQuestion,
     /// The DOI or web page in the browser.
     OpenLink,
+    /// List this reference's local files for an explicit choice.
+    Attachments,
     /// The local PDF in the system's PDF app.
     OpenPdf,
     OpenPreview,
@@ -1344,6 +1350,16 @@ pub enum PickerRowAction {
     AddLookupZotero,
     /// The notice, DOI or archived copy that the row's flag names.
     OpenFlagged,
+}
+
+/// One resident file. Only the engine resolves its opaque identity to a path.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerAttachment {
+    pub id: String,
+    pub label: String,
+    pub can_open: bool,
+    /// Suggested name for the save dialog.
+    pub name: String,
 }
 
 /// One act the shell performs once, after applying the reply that carries
@@ -1379,6 +1395,13 @@ pub enum PickerEffect {
     },
     QuickLook {
         uris: Vec<String>,
+    },
+    /// Present each file with its own Open and Save As commands.
+    Attachments {
+        item: ItemRef,
+        files: Vec<PickerAttachment>,
+        open: String,
+        save: String,
     },
     /// Show this `file:` URI selected in the file manager.
     Reveal {
@@ -1627,6 +1650,14 @@ pub enum PickerIntent {
         source: PickerSuggestionKind,
         text: String,
     },
+    /// A manuscript chosen in the native file dialog.
+    SuggestDocument {
+        path: String,
+    },
+    /// Confirm only the bibliography actually shown on this screen.
+    UseDocumentLibrary {
+        shown: u64,
+    },
     DismissSuggestion,
     /// Lines recognized on the device, in top-to-bottom reading order.
     ScreenText {
@@ -1820,6 +1851,17 @@ pub enum PickerIntent {
         decision: PickerOutputDecision,
         file: Option<String>,
     },
+    /// The exact file selected from [`PickerEffect::Attachments`].
+    OpenAttachment {
+        item: ItemRef,
+        attachment: String,
+    },
+    SaveAttachment {
+        item: ItemRef,
+        attachment: String,
+        destination: String,
+        replace: bool,
+    },
     /// Save a copy of the row's PDF at `destination`, a path the person
     /// chose in a save dialog after [`PickerEffect::SaveCopy`].
     SavePdfCopy {
@@ -1907,6 +1949,7 @@ pub enum PickerSuggestionKind {
     ZoteroHighlight,
     /// The references selected in Zotero's window.
     ZoteroSelection,
+    DocumentLibrary,
     Clipboard,
     Pdf,
     Browser,
@@ -1917,8 +1960,8 @@ pub enum PickerSuggestionKind {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerSuggestion {
     pub kind: PickerSuggestionKind,
-    /// The first reference the suggestion cites.
-    pub item: ItemRef,
+    /// Absent for a document library, which cites no reference.
+    pub item: Option<ItemRef>,
     pub title: String,
     pub page: Option<String>,
     pub excerpt: String,

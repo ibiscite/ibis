@@ -175,7 +175,9 @@ device. Ibis uses Screen Recording only to capture the box you draw.
 - **The citation being built:** while Citation history is on, the native
   picker keeps the references it has added, with their pages, prefixes,
   suffixes and forms, in `picker-draft.json`, so an engine that restarts picks
-  up the citation where it was. Never the typed search or citation text. The
+  up the citation where it was. One taken from a document's earlier citations
+  also keeps the target app and opaque document identity, and comes back only
+  there. Never the typed search or citation text. The
   file is removed when the citation is delivered or emptied, when the picker
   opens afresh, or when Citation history is turned off, and it is
   ignored after ten minutes. When the picker hides, its warm engine can
@@ -272,7 +274,7 @@ certificates against the system's own. Services see your IP address, the request
 generic Ibis User-Agent. The requests carry no cookies, referrer, file path,
 document text, or library file, and no email address except to Unpaywall,
 which needs one and is off until you enter it. An explicitly submitted title
-or search phrase goes to OpenAlex.
+or search phrase goes to OpenAlex unless you name a catalogue as described below.
 
 What the checks found (DOIs, links, Crossref's updates, Unpaywall's answer,
 Wayback snapshot links and dates, and when each was checked) is kept in
@@ -298,9 +300,11 @@ from Microsoft separately from these local requests.
 | Feedback | Opens GitHub in your browser with app version and OS; you decide whether to submit. |
 | Look up an identifier | DOI to `doi.org` and its supported Crossref or DataCite resolver. PMID or PMCID to NCBI’s citation exporter or E-utilities. NCT number to ClinicalTrials.gov, ISRCTN as its registry DOI to Crossref, and Federal Register document number to federalregister.gov. Scanning a manuscript for trial numbers stays offline. arXiv ID to arXiv or DataCite. ISBN to Open Library or Crossref. Ibis extracts identifiers from publisher URLs and dropped PDFs on this computer. |
 | Look up software | `pypi:`, `cran:`, `npm:`, `github:` and Zenodo lookups send only the package, repository or record name to pypi.org, crandb.r-pkg.org (CRAN), registry.npmjs.org, api.github.com and raw.githubusercontent.com, or zenodo.org. A local `CITATION.cff` file is read on this computer. |
+| Shared bibliography | The `https` address you choose in Settings › Libraries or with `ibis shared-bib`, and any public `https` address it redirects to. With Online Actions on, Ibis requests it when you choose it and when you reload the library, never while you search or cite. The site receives your IP address and the address itself, never a search, key or email address. Ibis keeps a copy in the `shared-bib` folder of its cache and never writes to the site. The address is saved in Ibis’s settings, so exported and synced settings include it. |
 | Look up a web page or media URL | Ibis fetches the pasted URL. YouTube, Vimeo, Spotify and Apple Podcasts media also send that URL to the provider’s oEmbed endpoint. Ibis skips redirects and resources linked by the page. |
 | Read a pasted legal citation | Ibis parses the printed citation on this computer. |
 | Look up a title or search phrase | OpenAlex receives the words Ibis shows before the lookup, at most six and a year, and returns metadata and any freely available PDF link. Ibis puts the works in order on your computer. |
+| Search a named catalogue | Each catalogue is off by default. The words after `dnb:` go to `services.dnb.de`, `bnf:` to `catalogue.bnf.fr`, `swisscovery:` to `swisscovery.slsp.ch` or lowercase `canada:` to `open.canada.ca`. Only the named service receives the search. Ibis removes local filters and sends the remaining search terms, up to 512 bytes. The OpenAlex six-word limit does not apply. Selecting a saved result does not repeat the search. |
 | Verify citations | With online verification requested and Online Actions enabled, Ibis sends unmatched DOIs to the DOI lookup services above. If you also enable CourtListener and supply `COURTLISTENER_API_TOKEN` in the engine environment, it sends only the volume, reporter and page of unmatched federal cases to CourtListener with that token. Party names stay local. Optional title search uses Crossref and OpenAlex. |
 | Retraction and correction checks | Each DOI goes to Crossref, when you ask and, while Crossref is switched on, once after adding a reference with a DOI. |
 | Identifier checks | `ibis check-identifiers` checks DOIs and ISBNs on this computer first. With Crossref on, each DOI goes to `doi.org` to see that it resolves, and the title and year of a work without a DOI go to Crossref to find one. Suggestions are returned, never written. |

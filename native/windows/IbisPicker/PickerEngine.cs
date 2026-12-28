@@ -369,11 +369,12 @@ internal sealed class PickerEngine : IDisposable
     /// <summary>Open the library for one showing of the picker, for the app in front when it showed.</summary>
     public Task<PickerOpenResult> OpenAsync(string? file, CancellationToken cancellation, bool reload = false, Language language = Language.EnUS,
         string? app = null, string? identity = null, string? site = null, bool resume = false, bool? summoned = null,
-        string? editor = null, PickerPresentation? presentation = null)
+        string? editor = null, PickerPresentation? presentation = null, PickerHistoryDocument? historyDocument = null)
     {
         this.language = language;
         return this.LibraryOpenAsync(new PickerOpenRequest(Language: language, App: app, AppRun: editor is null ? AppRun : null, Editor: editor, File: file, Identity: identity,
-            Presentation: presentation, Reload: reload, Resume: resume, RowsFirst: true, Site: site, Summoned: summoned), cancellation);
+            HistoryDocument: editor is null ? historyDocument : null, Presentation: presentation,
+            Reload: reload, Resume: resume, RowsFirst: true, Site: site, Summoned: summoned), cancellation);
     }
 
     private volatile bool desktopSubscribed;

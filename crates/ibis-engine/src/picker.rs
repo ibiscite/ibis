@@ -114,6 +114,7 @@ pub fn open_library(
             .prepare_zotero_reload(reload, Some(libraries.libraries()), profile, cancel)
             .and_then(|prepared| engine.accept_zotero_reload(prepared)),
         LibrarySetting::ZoteroWeb(libraries) => engine.open_zotero_web(Some(libraries.libraries()), reload, cancel),
+        LibrarySetting::SharedBib(bib) => engine.open_shared_bib(bib, reload, cancel),
     }
 }
 
@@ -168,6 +169,7 @@ fn open_result(
                 LibraryKind::ZoteroWeb,
                 None,
             ),
+            LibrarySetting::SharedBib(bib) => (bib.name(), LibraryKind::SharedBib, None),
         };
         let condition = match (source, &error) {
             _ if loading => PickerLibraryCondition::Loading,
@@ -243,6 +245,12 @@ fn open_result(
                         PickerFix::AllowFileAccess,
                     )
                 }
+                // The address is chosen already: fetching it is what is left to do.
+                PickerLibraryCondition::Unreadable if library.kind == LibraryKind::SharedBib => (
+                    PickerProblemKind::LibraryUnreadable,
+                    "picker-native-library-unreadable",
+                    PickerFix::ReloadLibrary,
+                ),
                 PickerLibraryCondition::Unreadable => (
                     PickerProblemKind::LibraryUnreadable,
                     "picker-native-library-unreadable",
@@ -274,6 +282,7 @@ fn open_result(
             LibrarySetting::Bibtex(_) => crate::library::LoadError::File(error),
             LibrarySetting::Zotero(_) => crate::library::LoadError::Zotero(error),
             LibrarySetting::ZoteroWeb(_) => crate::library::LoadError::ZoteroWeb(error),
+            LibrarySetting::SharedBib(_) => crate::library::LoadError::SharedBib(error),
         };
         let reason = crate::catalogue::say(language, load.message_id(), &[]);
         let mut chars = reason.chars();
@@ -293,6 +302,8 @@ fn open_result(
         &format_scope,
         PickerOpening {
             editor_form,
+            document_format: None,
+            explicit_library: false,
             library: library.clone(),
             problem: problem.clone(),
             problem_detail,
@@ -300,6 +311,7 @@ fn open_result(
             reference_list: None,
             history_document: None,
             cited: Vec::new(),
+            cited_in: None,
             history_epoch: Default::default(),
             paste_refusal: None,
             writer_ready: false,
@@ -352,6 +364,11 @@ fn open_result(
             })
             .collect(),
         paste_enabled: editor_form.is_none() && loaded.cites().is_ok_and(|saved| saved.portable.paste()),
+        manuscript_extensions: TextKind::ALL
+            .into_iter()
+            .flat_map(TextKind::extensions)
+            .map(|ext| (*ext).into())
+            .collect(),
         document_extensions: crate::home::document::EXTENSIONS
             .iter()
             .map(|ext| (*ext).into())
@@ -486,6 +503,8 @@ pub struct PickerOpening {
     pub(crate) history_document: Option<PickerHistoryDocument>,
     /// What was cited before in that document, newest first.
     pub(crate) cited: Vec<crate::recents::Cited>,
+    /// Where `cited` was cited. None when the app or its document is unknown.
+    pub(crate) cited_in: Option<crate::recents::DocumentScope>,
     pub(crate) history_epoch: std::sync::Arc<u64>,
     pub(crate) paste_refusal: Option<CopyReason>,
     /// Writer is in front and its Ibis add-on can insert without a paste.
@@ -494,6 +513,8 @@ pub struct PickerOpening {
     pub(crate) corrects: bool,
     pub(crate) presentation: PickerPresentation,
     editor_form: Option<CitationForm>,
+    document_format: Option<&'static str>,
+    explicit_library: bool,
 }
 
 /// What settings choose for the picker, read at each opening and after each
@@ -931,17 +952,27 @@ fn search_row(
         &hit.matched,
         hit.highlight.as_ref(),
         hit.typo,
-        hit.partial,
+        hit.partial.then_some(hit.clues.as_slice()),
         hidden,
         language,
     );
     row.sentence = hit.said.as_ref().map(|said| sentence(said, language));
+    // What a closest match lacks leads its reasons, and keeps its place in a row of any size.
+    let missing = hit.partial && hit.clues.iter().any(|clue| !clue.matched);
     let tail = match &row.sentence {
         Some(sentence) => sentence.place.clone(),
-        None => row.match_reasons.join(" · "),
+        None => row.match_reasons[usize::from(missing)..].join(" · "),
     };
-    if !tail.is_empty() {
+    if missing || !tail.is_empty() {
         row.line_parts.retain(|part| part.priority != 0);
+    }
+    if missing {
+        row.line_parts.push(PickerLinePart {
+            text: row.match_reasons[0].clone(),
+            priority: 3,
+        });
+    }
+    if !tail.is_empty() {
         row.line_parts.push(PickerLinePart {
             text: tail,
             priority: 0,
@@ -1111,7 +1142,7 @@ pub(crate) fn search_display(
             &hit.matched,
             hit.highlight.as_ref(),
             hit.typo,
-            hit.partial,
+            hit.partial.then_some(hit.clues.as_slice()),
             false,
             language,
         ),
@@ -1136,19 +1167,41 @@ fn hidden_author_match(row: &PickerRow, query: &ibis_core::search::query::QueryE
         })
 }
 
+/// The words typed that a closest match has, or those it lacks, as one reason.
+fn clue_reason(clues: &[ibis_core::search::Clue], matched: bool, language: Language) -> Option<String> {
+    use crate::catalogue::say;
+    let words = clues
+        .iter()
+        .filter(|clue| clue.matched == matched)
+        .map(|clue| say(language, "picker-clue", &[("clue", &clue.text)]))
+        .reduce(|before, clue| say(language, "picker-clue-list", &[("before", &before), ("clue", &clue)]))?;
+    let id = if matched {
+        "picker-clues-matched"
+    } else {
+        "picker-clues-missing"
+    };
+    Some(say(language, id, &[("clues", &words)]))
+}
+
+/// `closest` holds the words typed when the record matches only some of them.
 fn match_reasons(
     matched: &[ibis_core::search::MatchField],
     highlight: Option<&ibis_core::search::HighlightPages>,
     typo: bool,
-    partial: bool,
+    closest: Option<&[ibis_core::search::Clue]>,
     hidden_author: bool,
     language: Language,
 ) -> Vec<String> {
     use ibis_core::search::MatchField::*;
 
     let mut reasons = Vec::new();
-    if partial {
-        reasons.push(crate::catalogue::say(language, "picker-closest-match", &[]));
+    if let Some(clues) = closest {
+        if let Some(missing) = clue_reason(clues, false, language) {
+            reasons.push(missing);
+            reasons.extend(clue_reason(clues, true, language));
+        } else {
+            reasons.push(crate::catalogue::say(language, "picker-closest-match", &[]));
+        }
     } else if typo {
         reasons.push(crate::catalogue::say(language, "picker-spelling-match", &[]));
     }
@@ -1275,6 +1328,29 @@ fn pieces(typed: &str) -> Vec<&str> {
     }
 }
 
+/// A coverage note can last as long as a scanned page is in the library.
+/// Keep the warning about this particular query in front of it.
+fn search_hint(result: &mut crate::service::SearchResult, language: Language) -> Option<String> {
+    let warning = held_twice(result, language).or_else(|| {
+        let issue = result.ignored.first()?;
+        if result.has_completions
+            && result.ignored.len() == 1
+            && matches!(issue.reason, ibis_core::search::query::QueryIssueKind::MissingValue)
+        {
+            return None;
+        }
+        Some(format!(
+            "{} “{}”",
+            issue.message(),
+            issue.token.chars().take(80).collect::<String>()
+        ))
+    });
+    match (warning, result.hint.take()) {
+        (Some(warning), Some(line)) => Some(format!("{warning} · {line}")),
+        (warning, line) => warning.or(line),
+    }
+}
+
 /// That a library holds twice what a pasted DOI or key names. The same paper in
 /// two libraries, such as Zotero and a project's file, is no fault.
 fn held_twice(result: &crate::service::SearchResult, language: Language) -> Option<String> {
@@ -1288,6 +1364,22 @@ fn held_twice(result: &crate::service::SearchResult, language: Language) -> Opti
     })?;
     let title = twice.summary().title.unwrap_or_default();
     Some(crate::catalogue::say(language, "home-twice", &[("title", &title)]))
+}
+
+fn locator_labels(language: Language) -> Vec<(String, LocatorTerm)> {
+    if language == Language::English {
+        Vec::new()
+    } else {
+        LocatorTerm::ALL
+            .into_iter()
+            .map(|term| {
+                (
+                    crate::catalogue::say(language, &catalogue::id("locator", term), &[]),
+                    term,
+                )
+            })
+            .collect()
+    }
 }
 
 /// One search as typed: `;` separates references, and each reads its own
@@ -1317,19 +1409,7 @@ pub(crate) fn search(
     let query = pieces.pop().unwrap_or_default();
     let mut segments = Vec::new();
     let mut status = Vec::new();
-    let labels: Vec<_> = if language == Language::English {
-        Vec::new()
-    } else {
-        LocatorTerm::ALL
-            .into_iter()
-            .map(|term| {
-                (
-                    crate::catalogue::say(language, &catalogue::id("locator", term), &[]),
-                    term,
-                )
-            })
-            .collect()
-    };
+    let labels = locator_labels(language);
     let search = |query: &str, sort, only| {
         engine.search_with_sort(
             &crate::request::SearchRequest {
@@ -1440,27 +1520,31 @@ pub(crate) fn search(
         // A row the person moved to is what they cite, not the best match for its words.
         // A pasted list cites every reference it names.
         if finished.list.is_none()
-            && let Some(picked) = chosen.get(index).and_then(|typed| typed.picked.as_ref())
+            && let Some(picked) = chosen.get(index).and_then(session::Typed::selected_item)
         {
             let among = |hits: &[crate::service::SearchHit]| {
-                let hit = hits.iter().find(|hit| hit.item.object.id() == &picked.item)?;
+                let hit = hits.iter().find(|hit| hit.item.object.id() == picked)?;
                 Some((row(&hit.item, language, details)?, highlight_page(hit)))
             };
             // A list sorted another way can offer a row far down this one.
             let row = match among(&found.hits) {
-                None if found.hits.len() == 50 => {
-                    among(&search(piece, PickerSort::Relevance, Some(&picked.item))?.0.hits)
-                }
+                None if found.hits.len() == 50 => among(&search(piece, PickerSort::Relevance, Some(picked))?.0.hits),
                 row => row,
             };
             // One that left the library is asked for again: no other match may take its place unseen.
-            let gone = row.is_none() && engine.snapshot()?.get(&picked.item).is_none();
+            let gone = row.is_none() && engine.snapshot()?.get(picked).is_none();
             if row.is_some() || gone {
                 finished.unresolved = row.is_none();
                 let (selected, page) = row.unzip();
                 finished.row = selected;
                 finished.proposed = page.flatten();
             }
+        }
+        if let Some(typing) = chosen.get(index)
+            && finished.row.as_ref().is_some_and(|row| !typing.accepts_row(row))
+        {
+            finished.row = None;
+            finished.unresolved = true;
         }
         if finished.unresolved && status.is_empty() {
             status.push(blocking(&unmatched(piece, &found), &found));
@@ -1526,18 +1610,7 @@ pub(crate) fn search(
         if result.hits.is_empty() {
             empty_search = crate::no_matches_unread(&result.unread, language);
         }
-        hint = result
-            .hint
-            .clone()
-            .or_else(|| held_twice(&result, language))
-            .or_else(|| {
-                let issue = result.ignored.first()?;
-                Some(format!(
-                    "{} “{}”",
-                    issue.message(),
-                    issue.token.chars().take(80).collect::<String>()
-                ))
-            });
+        hint = search_hint(&mut result, language);
         // Sorting changes the list order, not the evidence used to decide
         // whether Return can cite a result the person has yet to choose.
         let current = if sort == PickerSort::Relevance || result.list.is_some() {
@@ -1584,12 +1657,17 @@ pub(crate) fn search(
                 .as_ref()
                 .is_none_or(|list| list.alone && result.hits.is_empty())
             && result.hits.iter().all(|hit| hit.partial || hit.typo);
-        if near && result.hits.first().is_none_or(|hit| hit.partial) {
-            let picked = chosen.last().and_then(|typed| typed.picked.as_ref());
+        // A paper with two of the words is likelier meant than one with either alone.
+        let together = near && result.hits.first().is_some_and(near::together);
+        let picked = chosen.last().and_then(|typed| typed.picked.as_ref());
+        if near && !together && result.hits.first().is_none_or(|hit| hit.partial) {
             sample = near::request(&words, &result, picked);
         }
         {
-            let rows = result.hits.iter().filter_map(|hit| draw(&result, hit)).collect();
+            let mut rows: Vec<_> = result.hits.iter().filter_map(|hit| draw(&result, hit)).collect();
+            if together {
+                near::limit(&mut rows, near::ROWS, picked);
+            }
             (
                 vec![PickerSection {
                     word: None,
@@ -1597,7 +1675,7 @@ pub(crate) fn search(
                     heading: false,
                     kind,
                     // A sorted list says how it is sorted, rather than "Best matches".
-                    title: (kind != PickerSectionKind::Pasted && sort != PickerSort::Relevance).then(|| {
+                    title: (kind == PickerSectionKind::Best && sort != PickerSort::Relevance).then(|| {
                         let order = catalogue::say(
                             language,
                             match sort {
@@ -1611,7 +1689,7 @@ pub(crate) fn search(
                     }),
                     rows,
                 }],
-                Some(total),
+                (!together).then_some(total),
                 result.source_health,
             )
         }

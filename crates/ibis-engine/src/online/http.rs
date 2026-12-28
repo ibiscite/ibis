@@ -21,7 +21,7 @@ use ureq::unversioned::{
 use ureq::{Agent, Body, Proxy, ProxyProtocol, config::Config};
 use url::Url;
 
-const MAX_BODY: u64 = 2 * 1024 * 1024;
+pub(super) const MAX_BODY: u64 = 2 * 1024 * 1024;
 const CONNECT: Duration = Duration::from_secs(5);
 const REQUEST: Duration = Duration::from_secs(15);
 /// One page of zotero.org items: 50 full items, with room for long notes and abstracts.
@@ -328,6 +328,23 @@ impl Http {
         for (_, asked) in url.query_pairs() {
             super::place::may_leave(&asked)?;
         }
+        self.catalogue_get(url, accept)
+    }
+
+    /// Search checks the literal terms before CQL adds its own backslashes.
+    /// Require the registered owner of the host to match the disclosed switch.
+    pub(super) fn search(&self, query: &super::catalogue_search::Search) -> Result<Vec<u8>, EngineError> {
+        if self.check_catalogue(query.url())? != Some(query.service()) {
+            return Err(service());
+        }
+        let response = self.catalogue_get(query.url(), query.accept())?;
+        if !response.status().is_success() {
+            return Err(service());
+        }
+        body(response)
+    }
+
+    fn catalogue_get(&self, url: &Url, accept: &str) -> Result<Response<Body>, EngineError> {
         self.catalogue_request(url, |target, remaining| {
             let mut request = self.agent.get(target.as_str()).header("Accept", accept);
             if url.host_str() == Some("www.wikidata.org") {
@@ -433,6 +450,23 @@ impl Http {
             .header("Accept", "application/pdf")
             .config()
             .timeout_global(Some(Duration::from_secs(300)))
+            .build()
+            .call()
+            .map_err(unreached)
+    }
+
+    /// One GET for the shared `.bib` at an address the person chose. It
+    /// carries nothing else: no key, e-mail address or search.
+    pub(super) fn bibliography(&self, url: &Url) -> Result<Response<Body>, EngineError> {
+        let url = self.target(url, None)?;
+        self.agent
+            .get(url.as_str())
+            .header(
+                "Accept",
+                "application/x-bibtex, text/x-bibtex, text/plain;q=0.9, */*;q=0.1",
+            )
+            .config()
+            .timeout_global(Some(Duration::from_secs(60)))
             .build()
             .call()
             .map_err(unreached)

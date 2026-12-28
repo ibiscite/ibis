@@ -363,6 +363,10 @@ picker-bar-several =
        *[other] { $action }: { $count } مرجع
     }
 picker-closest-match = أقرب تطابق
+picker-clue = «{ $clue }»
+picker-clue-list = { $before }، { $clue }
+picker-clues-matched = يطابق { $clues }
+picker-clues-missing = لا يتضمن { $clues }
 picker-spelling-match = تطابق إملائي
 picker-no-matches = لا مراجع مطابقة
 picker-no-matches-for = لا تطابقات لـ «{ $query }»
@@ -1030,6 +1034,14 @@ settings-online-service-arxiv = arXiv
 settings-online-service-arxiv-line = يرسل معرّف arXiv إلى arXiv للبحث عنه.
 settings-online-service-open-library = Open Library
 settings-online-service-open-library-line = يرسل ISBN إلى Open Library للبحث عنه.
+settings-online-service-dnb = المكتبة الوطنية الألمانية (DNB)
+settings-online-service-dnb-line = يرسل فقط كلمات البحث التي تكتبها بعد «dnb:».
+settings-online-service-bnf = المكتبة الوطنية الفرنسية (BnF)
+settings-online-service-bnf-line = يرسل فقط كلمات البحث التي تكتبها بعد «bnf:».
+settings-online-service-swisscovery = swisscovery
+settings-online-service-swisscovery-line = يرسل فقط كلمات البحث التي تكتبها بعد «swisscovery:».
+settings-online-service-canada = بوابة الحكومة المفتوحة الكندية
+settings-online-service-canada-line = يرسل فقط كلمات البحث التي تكتبها بعد «canada:».
 settings-online-service-openalex = OpenAlex
 settings-online-service-openalex-line = يرسل كلمات البحث إلى OpenAlex. ويرسل أيضًا معرّف DOI عند البحث عن أعمال ذات صلة أو عندما لا يدعم Ibis جهة تسجيل المعرّف.
 settings-online-service-wikidata = ويكي بيانات
@@ -2553,6 +2565,8 @@ import-preflight-placeholder = مفتاح الاستشهاد هذا عنصر ن�
 import-preflight-too-large = هذا المدخل أكبر من أن يُقرأ
 # Lines of `ibis retraction-check`, after adding a reference and on flagged search results. $updates lists the updates.
 online-doi-no-updates = { $doi } — لا يذكر Crossref أي سحب أو تصحيح.
+online-catalogue-choices = اختر سجلًا من { $source }. احفظ نتائج البحث باستخدام --json ثم استخدم المعرّف الكامل في الأمر ibis add --choice ID --bib refs.bib < results.json.
+    { $works }
 online-lookup-choices = هذه الأعمال تطابق كلماتك. ابحث عن العمل الذي تقصده بمعرّفه:
     { $works }
 online-doi-not-found = { $doi } — لا سجل لهذا DOI في Crossref.

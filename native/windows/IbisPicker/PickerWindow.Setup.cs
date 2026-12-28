@@ -509,6 +509,7 @@ public sealed partial class PickerWindow
         SetAppearance(state.Preferences.Appearance);
         SetAccent(state.Preferences.Accent);
         ApplyLook(state.Preferences.TextSize, state.Preferences.Density);
+        ShowSearchMark(state.Preferences.SearchIcon);
         if (showItemType != state.Preferences.ShowItemType)
         {
             showItemType = state.Preferences.ShowItemType;
@@ -804,6 +805,38 @@ public sealed partial class PickerWindow
         });
     }
 
+    private void ChooseManuscript()
+    {
+        if (!CanChooseLibraryFile || catalog is not { } opened)
+            return;
+        long showingAtStart = showing;
+        choosingLibraryFile = true;
+        Enqueue(async _ =>
+        {
+            try
+            {
+                await Task.Yield();
+                if (!AppWindow.IsVisible || showing != showingAtStart || !ReferenceEquals(catalog, opened))
+                    return;
+                string? path = LibraryFilePicker.Pick(this, opened.ManuscriptExtensions, null,
+                    button: Action(PickerActionId.ChooseManuscript)?.Label);
+                if (path is not null && AppWindow.IsVisible && showing == showingAtStart && ReferenceEquals(catalog, opened))
+                {
+                    highlightCardHidden = false;
+                    SubmitAct(new PickerIntentSuggestDocument(path));
+                }
+            }
+            catch (Exception error) when (IsShellError(error))
+            {
+                TellLibraryProblem(this, null, SettingsDeclaration.Text("requestFailed"));
+            }
+            finally
+            {
+                choosingLibraryFile = false;
+            }
+        });
+    }
+
     private void QueueLibraryChoice(Func<SettingsChangeRequest?> choose, SettingsRows? origin = null, Window? owner = null)
     {
         // Settings, Welcome and the Ibis window keep the person where they are.
@@ -891,7 +924,8 @@ public sealed partial class PickerWindow
                 BeginLibrarySwitch(Search.Text);
             else
                 BeginLibraryOpen();
-            await OpenLibrary(client, reload: true, summoned: false);
+            bool reload = savedSettings?.Libraries.FirstOrDefault()?.ReloadAfterSettings == true;
+            await OpenLibrary(client, reload: reload, summoned: false);
         }
         return null;
     }

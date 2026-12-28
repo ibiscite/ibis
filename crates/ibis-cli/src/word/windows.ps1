@@ -826,6 +826,24 @@ function Close-Undo($record) {
   if ($record.IsRecordingCustomRecord -ne $false) { throw 'Word did not finish the edit.' }
 }
 
+# Word can reuse an HWND before the helper starts or while it scans fields.
+# Compare the exact UTF-8 FullName that WordHistory hashed in the picker.
+# Neither a path nor a document title crosses the helper pipe.
+function Test-InsertTarget($word, $doc, $request, $range = $null) {
+  if ($null -eq $request.documentDigest) { return $true }
+  $name = $doc.FullName
+  if ($name -isnot [string] -or !$name -or $request.documentDigest -isnot [string]) { return $false }
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try {
+    $hash = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($name))
+    $digest = [BitConverter]::ToString($hash).Replace('-', '').ToLowerInvariant()
+  } finally { $sha.Dispose() }
+  if (!$digest.Equals($request.documentDigest)) { return $false }
+  if ($null -ne $range -and !$name.Equals($range.Document.FullName)) { return $false }
+  $front = $word.ActiveWindow
+  return $front.Hwnd -eq $request.window -and $name.Equals($front.Document.FullName)
+}
+
 # One request per line on standard input, one JSON answer per line on
 # standard output, so a citation costs one PowerShell start.
 $identity = $null
@@ -864,6 +882,7 @@ $undo = $null
       }
       # Once its place is taken, the person may go to another app.
       $switched = $switched -or $window.Hwnd -ne $request.window -or
+        !(Test-InsertTarget $word $doc $request) -or
         ($request.action -in 'placement', 'placeholder' -and
           [Ibis.WordFocus]::GetForegroundWindow().ToInt32() -ne $request.window)
     }
@@ -899,12 +918,18 @@ $undo = $null
       'placement' {
         $changes = Read-Revisions $doc 1 1
         $range = $window.Selection.Range
+        if (!(Test-InsertTarget $word $doc $request $range)) {
+          [Console]::Out.WriteLine('{"switched":true}')
+          [Console]::Out.Flush()
+          continue requests
+        }
         $placement = @($window.Hwnd, $range.StoryType, $range.Start, $range.End)
         $data = Selection-Snapshot $doc $range $request.outline
       }
       'placeholder' {
         $range = $window.Selection.Range
-        if (!$placement -or ($placement -join ',') -cne (@($window.Hwnd, $range.StoryType, $range.Start, $range.End) -join ',')) {
+        if (!$placement -or ($placement -join ',') -cne (@($window.Hwnd, $range.StoryType, $range.Start, $range.End) -join ',') -or
+            !(Test-InsertTarget $word $doc $request $range)) {
           [Console]::Out.WriteLine('{"switched":true}')
           [Console]::Out.Flush()
           continue requests # A plain one would only leave the switch.
@@ -954,10 +979,17 @@ $undo = $null
         # The preferences go last, because Undo does not bring them back.
         if ($timer) { $times.check = $timer.ElapsedMilliseconds; $timer.Restart() }
         Assert-Undo $undo
+        if (!(Test-InsertTarget $word $doc $request)) {
+          [Console]::Out.WriteLine('{"switched":true}')
+          [Console]::Out.Flush()
+          continue requests
+        }
         $writing = $true
         $null = Write-Batch $word $doc { Write-Edits $index $request.edits }
         if ($timer) { $times.format = $timer.ElapsedMilliseconds; $timer.Restart() }
         if ($null -ne $request.pieces) {
+          # Complete the update on the document whose fields were just written,
+          # even if another window has since come to the front.
           Write-Preferences $doc $request.pref $request.pieces
           if ($timer) { $times.preferences = $timer.ElapsedMilliseconds }
         }

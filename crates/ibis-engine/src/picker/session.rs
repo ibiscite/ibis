@@ -16,7 +16,7 @@ use std::sync::{Arc, mpsc};
 use std::time::{Instant, SystemTime};
 
 use super::actions::ScreenInput;
-use super::draft::{Missing, Origin};
+use super::draft::{Missing, Origin, RepeatOf};
 use super::{Bibliography, PickerChoices, PickerOpening, RenderedPreview};
 
 pub(super) mod again;
@@ -99,12 +99,51 @@ pub(super) struct Typed {
     pub(super) picked: Option<Picked>,
     removed: HashSet<ItemRef>,
     details_owner: Option<ItemRef>,
+    /// The paper these words and their page or prefix last described.
+    /// A library refresh may reuse even the same citation key.
+    detailed_row: Option<DetailRow>,
+}
+
+#[derive(Clone)]
+struct DetailRow {
+    id: ItemRef,
+    cite: Fingerprint,
+    /// A tied or unseen highlight can veto a replacement. It cannot turn
+    /// a semicolon into a choice.
+    decided: bool,
+}
+
+/// Compare the words independently of the library: it may no longer hold
+/// the original paper. A partly typed page still belongs to that paper.
+fn detail_words(text: &str, labels: &[(String, LocatorTerm)]) -> String {
+    let text = text.trim();
+    let text = text
+        .rsplit_once(',')
+        .filter(|(_, tail)| ibis_core::locator::settled(tail) == Some(""))
+        .map_or(text, |(head, _)| head.trim_end());
+    ibis_core::shorthand::read_with_labels_from(text, labels, 0, true)
+        .or_else(|| ibis_core::shorthand::read_media(text))
+        .map_or_else(|| text.to_owned(), |read| read.search)
 }
 
 impl Typed {
     fn exclude(&mut self, item: &ItemRef) {
+        self.detailed_row = None;
         self.details_owner.get_or_insert_with(|| item.clone());
         self.removed.insert(item.clone());
+    }
+
+    pub(super) fn selected_item(&self) -> Option<&ItemRef> {
+        match &self.detailed_row {
+            Some(row) => row.decided.then_some(&row.id),
+            None => self.picked.as_ref().map(|picked| &picked.item),
+        }
+    }
+
+    pub(super) fn accepts_row(&self, row: &PickerRow) -> bool {
+        self.detailed_row
+            .as_ref()
+            .is_none_or(|original| row.id == original.id && row.cite == original.cite)
     }
 
     fn details_for(&self, item: &ItemRef) -> bool {
@@ -571,6 +610,17 @@ impl PickerSession {
             self.correct(engine, correcting);
             return;
         }
+        // First, so that nothing below speaks of a citation that stays in its document.
+        let had_citation = !resume.citation.is_empty();
+        resume.citation.retain(|kept| self.takes_back(kept));
+        if had_citation && resume.citation.is_empty() {
+            // Its order and one-time format were for that citation alone.
+            resume.citation.keep_order = false;
+            resume.citation.held = None;
+            if self.query.is_empty() {
+                resume.dismissed_for = None;
+            }
+        }
         self.resumed = resume.dismissed_for.and_then(|age| match age.as_secs() / 60 {
             0 => Some(crate::catalogue::say(self.language, "picker-native-resumed-now", &[])),
             minutes => catalogue::count_in(self.language, "picker-native-resumed-minutes", minutes as usize),
@@ -587,10 +637,8 @@ impl PickerSession {
             );
         }
         let mut undo = None;
-        let mut waiting = resume.citation.waiting.take();
-        if let Some(waiting) = &mut waiting {
-            let generation = *self.opening.history_epoch;
-            waiting.retain(|item| item.origin.repeat.is_none_or(|old| old == generation));
+        let waiting = resume.citation.waiting.take();
+        if let Some(waiting) = &waiting {
             self.restore_citation(engine, (**waiting).clone());
             undo = self
                 .has_citation()
@@ -1031,6 +1079,7 @@ impl PickerSession {
                 kept.origin.work = Some(again::last_work(record, &kept.work).ok_or(ErrorCode::NotFound)?);
             }
             kept.origin.repeat = Some(*self.opening.history_epoch);
+            kept.origin.of = Some(RepeatOf::Last);
         }
         self.delivered();
         self.restore_citation(engine, draft);
@@ -1310,6 +1359,9 @@ impl PickerSession {
 
     fn replace_scope(&mut self, scope: PickerFormatScope) {
         self.held_return = None;
+        // Making the saved format the default again still replaces the
+        // format offered by the manuscript, even if the settings are identical.
+        self.opening.document_format = None;
         self.scope = Some(scope);
         self.held = None;
         self.rendered = None;
@@ -1508,12 +1560,21 @@ impl PickerSession {
             CancelLookupPreview => self.cancel_lookup_preview(engine)?,
             RowAction { item, action } => return self.run_row_action(engine, &item, action),
             OpenReference { item } => return self.open_reference(engine, item),
+            OpenAttachment { item, attachment } => return self.use_attachment(engine, &item, &attachment, None),
+            SaveAttachment {
+                item,
+                attachment,
+                destination,
+                replace,
+            } => {
+                return self.use_attachment(engine, &item, &attachment, Some((&destination, replace)));
+            }
             SavePdfCopy {
                 item,
                 destination,
                 replace,
             } => return self.save_pdf_copy(engine, &item, &destination, replace),
-            ReopenLast => return Err(ErrorCode::Usage.into()),
+            ReopenLast | SuggestDocument { .. } | UseDocumentLibrary { .. } => return Err(ErrorCode::Usage.into()),
             DismissOnlineResult => self.online.dismiss(),
             ScreenText { lines } => {
                 if let Some(typed) = self.screen_text(&lines)? {
@@ -1606,6 +1667,9 @@ impl PickerSession {
                 self.sort = sort;
                 if self.chosen != self.highlight {
                     self.highlight = None;
+                    if let Some(last) = self.typed.last_mut() {
+                        last.detailed_row = None;
+                    }
                 }
                 self.search(engine)?;
                 // Sorted another way, the same words can lose the chosen row. What took its place counts.
@@ -1657,6 +1721,7 @@ impl PickerSession {
                 }
                 return self.enter(engine, press, clicked, page, run_action);
             }
+            Move { shown: Some(shown), .. } if self.awaiting_choice() && shown < self.presses_from => {}
             Move { step, shown } => {
                 let target = self.move_on_screen(shown, step);
                 let rows = self.listed(self.palette_input().is_some());
@@ -1697,12 +1762,14 @@ impl PickerSession {
             }
             CiteSuggestion => {
                 self.expire_suggestion();
-                if let Some(card) = self.suggestion_card.take() {
+                if let Some(card) = self.suggestion_card.take()
+                    && let Some(item) = &card.shown.item
+                {
                     if matches!(
                         card.shown.kind,
                         PickerSuggestionKind::Pdf | PickerSuggestionKind::Clipboard | PickerSuggestionKind::Browser
                     ) {
-                        if self.added_index(&card.shown.item, None).is_none() {
+                        if self.added_index(item, None).is_none() {
                             self.save_undo();
                             for (row, details) in card.entries {
                                 self.stage_proposed(row, details);
@@ -1734,6 +1801,10 @@ impl PickerSession {
                     && let Some(entry) = self.added.iter().find(|entry| entry.occurrence == occurrence)
                 {
                     let row = entry.row.clone();
+                    // A second mention of a document's citation stays in that document too.
+                    let origin = Some(&entry.origin)
+                        .filter(|origin| matches!(origin.of, Some(RepeatOf::Document(_))))
+                        .cloned();
                     if self.only_in_document(&row.id) {
                         self.set_remark(crate::catalogue::say(self.language, "picker-only-in-document", &[]));
                         return Ok(self.state(engine));
@@ -1741,6 +1812,12 @@ impl PickerSession {
                     let details = self.typed_details(&row.id);
                     self.save_undo();
                     self.stage(row, details);
+                    if let Some((entry, origin)) = self.added.last_mut().zip(origin) {
+                        entry.origin = Origin {
+                            read: entry.origin.read,
+                            ..origin
+                        };
+                    }
                     self.focused_occurrence = Some(self.next_occurrence);
                 }
             }
@@ -1830,7 +1907,8 @@ impl PickerSession {
                 if !known {
                     return Err(ErrorCode::BadInput.into());
                 }
-                if self.held != id {
+                let use_saved = id.is_none() && self.opening.document_format.take().is_some();
+                if self.held != id || use_saved {
                     self.held = id;
                     self.redo = None;
                     self.retain_supported_forms();
@@ -2255,6 +2333,15 @@ impl PickerSession {
             self.highlight = back.clone().or_else(|| self.rows().next().map(|row| row.id.clone()));
             self.chosen = back;
         }
+        // Keep the search editable, but never give its page to the fallback row.
+        if let Some(typing) = self.typed.last().filter(|typing| typing.detailed_row.is_some())
+            && let Some(id) = &self.highlight
+            && self.rows().any(|row| &row.id == id && !typing.accepts_row(row))
+        {
+            self.clear_selection();
+            self.presses_from = self.revision + 1;
+            return;
+        }
         // What stays selected is still the choice, for the words as they are now.
         if self.chosen.is_some() && self.chosen == self.highlight {
             self.keep_choice();
@@ -2287,6 +2374,7 @@ impl PickerSession {
                 self.clear_selection();
                 if let Some(typing) = self.typed.last_mut() {
                     typing.picked = None;
+                    typing.detailed_row = None;
                 }
             }
             self.unconfirmed = None;
@@ -2303,6 +2391,9 @@ impl PickerSession {
         self.highlight = Some(item.clone());
         for typing in &mut self.typed {
             typing.removed.remove(&item);
+        }
+        if let Some(typing) = self.typed.last_mut() {
+            typing.detailed_row = None;
         }
         self.chosen = Some(item);
         self.keep_choice();
@@ -2358,16 +2449,48 @@ impl PickerSession {
         let end = before.iter().rev().zip(texts.iter().rev()).take(left);
         let end = end.take_while(|(typed, text)| typed.text == **text).count();
         let after = before.split_off(count - end);
-        let mut edited = before.split_off(start);
+        let edited = before.split_off(start);
         self.typed = before;
+        let labels = edited
+            .iter()
+            .any(|typing| typing.detailed_row.is_some())
+            .then(|| super::locator_labels(self.language));
+        // Match every edited piece, including a finished reference before
+        // a semicolon. A reload alone must never discard its binding.
+        let mut old = edited
+            .into_iter()
+            .map(|typing| {
+                let words = typing
+                    .detailed_row
+                    .as_ref()
+                    .and(labels.as_deref())
+                    .map(|labels| detail_words(&typing.text, labels));
+                (typing, words)
+            })
+            .collect::<Vec<_>>();
         for text in &texts[start..texts.len() - end] {
+            let words = labels.as_deref().map(|labels| detail_words(text, labels));
             let holds = |picked: &Picked| text.contains(&picked.words);
-            let from = edited.iter().position(|typed| typed.picked.as_ref().is_some_and(holds));
-            self.typed.push(Typed {
+            let from = old
+                .iter()
+                .position(|(_, previous)| previous.is_some() && *previous == words)
+                .or_else(|| {
+                    old.iter()
+                        .position(|(typing, _)| typing.picked.as_ref().is_some_and(holds))
+                });
+            let mut next = Typed {
                 text: (*text).to_owned(),
-                picked: from.and_then(|from| edited.drain(..=from).next_back()?.picked),
                 ..Typed::default()
-            });
+            };
+            if let Some((typing, previous)) = from.and_then(|from| old.drain(..=from).next_back()) {
+                // A partial label still belongs to its paper. Deleting the
+                // entire detail returns to an ordinary, unbound search.
+                if previous == words && words.as_deref() != Some(text.trim()) {
+                    next.detailed_row = typing.detailed_row;
+                }
+                next.picked = typing.picked.filter(holds);
+            }
+            self.typed.push(next);
         }
         self.typed.extend(after);
         if end == 0 && count > 0 && count != texts.len() {
@@ -2379,9 +2502,9 @@ impl PickerSession {
     /// searched for: `lantern, p` would find other references than `lantern, p. 23`.
     fn settled_query(&self) -> &str {
         let read = || {
-            self.chosen
-                .as_ref()
-                .filter(|item| self.highlight.as_ref() == Some(*item))?;
+            if self.moved_to().is_none() && self.typed.last()?.detailed_row.is_none() {
+                return None;
+            }
             let words = self
                 .searched
                 .as_deref()
@@ -2502,6 +2625,12 @@ impl PickerSession {
             let Some(row) = self.rows().find(|row| &row.id == item).cloned() else {
                 return Ok(());
             };
+            // Adding a visible row answers the same question as clicking it
+            // when a reload left the typed page without a selection.
+            if self.awaiting_choice() {
+                self.point_on_screens(item);
+                self.pick(item.clone());
+            }
             self.save_undo();
             self.stage_row(row);
         }
@@ -2929,9 +3058,54 @@ impl PickerSession {
         (entries, decided, fixed)
     }
 
+    /// A move made while the library is loading still names a visible row,
+    /// even though the picker cannot prepare its citation yet.
+    fn remember_typed_details(&mut self) {
+        let Some(found) = self.found.as_ref().filter(|_| self.palette_input().is_none()) else {
+            return;
+        };
+        let decided = self
+            .highlight
+            .as_ref()
+            .is_some_and(|id| !self.unconfirmed(id) && (self.chosen.as_ref() == Some(id) || self.typed_best(id)));
+        let pieces = self.typed.iter_mut().filter(|typing| !typing.text.trim().is_empty());
+        for (typing, segment) in pieces.zip(&found.segments) {
+            if typing.detailed_row.is_some()
+                || segment.list.is_some()
+                || (segment.locator.is_none() && segment.prefix.is_none())
+            {
+                continue;
+            }
+            let row = if segment.complete {
+                segment.row.as_ref()
+            } else {
+                found
+                    .sections
+                    .iter()
+                    .flat_map(|section| &section.rows)
+                    .find(|row| self.highlight.as_ref() == Some(&row.id))
+            };
+            if let Some(row) = row
+                && !typing.removed.contains(&row.id)
+                && typing.details_for(&row.id)
+            {
+                typing.detailed_row = Some(DetailRow {
+                    id: row.id.clone(),
+                    cite: row.cite.clone(),
+                    decided: segment.complete || decided,
+                });
+            }
+        }
+    }
+
+    fn awaiting_choice(&self) -> bool {
+        self.highlight.is_none() && self.typed.last().is_some_and(|typing| typing.detailed_row.is_some())
+    }
+
     /// Something typed names no reference: nothing is cited or added until it does.
     pub(super) fn blocked(&self) -> bool {
         self.opening.loading()
+            || self.awaiting_choice()
             || self
                 .found
                 .iter()
@@ -2943,6 +3117,7 @@ impl PickerSession {
     fn chosen_format(&self) -> Option<String> {
         self.held
             .clone()
+            .or_else(|| self.opening.document_format.map(str::to_owned))
             .or_else(|| self.scope.as_ref().and_then(|scope| scope.format.clone()))
             .filter(|format| !format.is_empty())
     }
@@ -3242,6 +3417,7 @@ impl PickerSession {
         self.keep_cited(engine);
         let language = self.language;
         let (mut entries, citation_decided, fixed) = self.pending_decided();
+        self.remember_typed_details();
         // Remember draft order before the style arranges the preview.
         let proposed = enter::Pending::new(&entries, fixed, self.opening.loading());
         for entry in &mut entries {
@@ -3389,6 +3565,16 @@ impl PickerSession {
         let mut status: Vec<PickerStatus> = self.problem.iter().cloned().collect();
         if let Some(found) = &self.found {
             status.extend(found.status.iter().cloned());
+        }
+        if self.opening.ready() && self.awaiting_choice() && status.is_empty() {
+            status.push(problem_status(
+                language,
+                PickerProblemKind::UnmatchedReference,
+                "picker-native-unmatched-segment",
+                Some(("query", &self.query)),
+                Some(PickerFix::ClearSearch),
+                None,
+            ));
         }
         if self.opening.ready()
             && let Some(problem) = &self.opening.problem
@@ -3764,6 +3950,8 @@ impl PickerSession {
             scope: self.scope.as_ref(),
             format: format.as_deref(),
             held: self.held.is_some(),
+            can_choose_manuscript: self.can_choose_manuscript(),
+            document_format: self.opening.document_format.is_some(),
             can_deliver: offers_delivery,
             can_copy_entry: can_deliver
                 && self

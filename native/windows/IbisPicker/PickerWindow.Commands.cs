@@ -15,6 +15,7 @@ public sealed partial class PickerWindow
     private static readonly PickerKeyChord DefaultCommandsKey = new("k", [KeyModifier.Control]);
     private readonly Button noticeAction = new();
     private PickerScreen? screen;
+    private SearchIcon searchIcon = SearchIcon.Bird;
     // Kept while the picker opens again: right after a citation that takes seconds, and typing doesn't wait.
     private PickerKeyChord? addKey;
     // A command's key pressed before the first answer, which brings the commands. Run then, never lost.
@@ -166,9 +167,20 @@ public sealed partial class PickerWindow
     {
         Search.PlaceholderText = formatOpen ? SettingsDeclaration.Text("searchFormats") : screen?.SearchPrompt ?? SettingsDeclaration.Text("search");
         AutomationProperties.SetName(Search, Search.PlaceholderText);
-        IbisSearchMark.Visibility = formatOpen ? Visibility.Collapsed : Visibility.Visible;
-        FormatMark.Visibility = formatOpen ? Visibility.Visible : Visibility.Collapsed;
         ShowSearchTools();
+    }
+
+    private void ShowSearchMark(SearchIcon icon)
+    {
+        searchIcon = icon;
+        UIElement? mark = formatOpen ? FormatMark : icon switch
+        {
+            SearchIcon.Bird => IbisSearchMark,
+            SearchIcon.Magnifier => MagnifierMark,
+            SearchIcon.None => null,
+        };
+        foreach (var child in SearchMarkSlot.Children)
+            child.Visibility = child == mark ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>Search from Screen and Choose Library, named and enabled by the engine, while the search is empty.</summary>
@@ -275,6 +287,9 @@ public sealed partial class PickerWindow
                 break;
             case PickerActionId.Practice:
                 StartPractice();
+                break;
+            case PickerActionId.ChooseManuscript:
+                ChooseManuscript();
                 break;
             case PickerActionId.Library:
             case PickerActionId.ChooseLibrary:

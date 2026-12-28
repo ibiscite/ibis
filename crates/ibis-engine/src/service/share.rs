@@ -1579,7 +1579,7 @@ fn attachment_names(
 }
 
 /// The file's extension, lowercase, if it is a short plain one; else none.
-fn extension(path: &Path) -> String {
+pub(super) fn extension(path: &Path) -> String {
     path.extension()
         .and_then(|extension| extension.to_str())
         .filter(|extension| (1..=8).contains(&extension.len()) && extension.chars().all(|c| c.is_ascii_alphanumeric()))
