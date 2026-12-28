@@ -1159,6 +1159,13 @@ mod tests {
         assert_eq!(window.visible_dialog().as_ref(), Some(&dialog));
         assert!(shown(&dialog).ends_with("Terns"));
         dialog.force_close();
+        assert!(
+            picker
+                .pending
+                .borrow()
+                .iter()
+                .any(|input| matches!(input, Input::Edit(PickerIntent::CloseReading {})))
+        );
         show("Late part", true);
         assert!(window.visible_dialog().is_none());
         window.destroy();

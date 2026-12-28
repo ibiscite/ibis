@@ -1929,6 +1929,8 @@ pub enum PickerIntent {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         part: Option<u32>,
     },
+    /// The reading view closed, so its words can be forgotten.
+    CloseReading {},
     SaveAttachment {
         item: ItemRef,
         attachment: String,
@@ -2004,6 +2006,7 @@ passive_picker_inputs! {
     InputUsed,
     NoticeInteraction,
     RefreshNotice,
+    CloseReading,
     NoticeFeedback { feedback: NoticeFeedback::Shown },
 }
 

@@ -131,7 +131,7 @@ struct PickerView: View {
                 }
                 .sheet(isPresented: Binding(
                     get: { store.reading != nil },
-                    set: { if !$0 { store.reading = nil } }
+                    set: { if !$0 { store.closeReading() } }
                 ), onDismiss: { store.restoreSearchFocus() }) {
                     if let value = store.reading {
                         ReadingView(value: value, turn: { part in

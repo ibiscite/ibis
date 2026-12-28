@@ -394,6 +394,11 @@ impl Picker {
         } else {
             let dialog = text_dialog(&title, &view);
             dialog.set_widget_name(READING);
+            dialog.connect_closed(glib::clone!(
+                #[weak(rename_to = picker)]
+                self,
+                move |_| picker.enqueue(Input::Edit(PickerIntent::CloseReading {}))
+            ));
             dialog.present(Some(&self.search));
         }
         text.grab_focus();

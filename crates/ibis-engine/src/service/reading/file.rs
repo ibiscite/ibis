@@ -81,7 +81,7 @@ impl Engine {
         wanted: Option<&str>,
         reach: Reach,
         cancel: &Cancellation,
-        project: impl Fn(PickerAttachment, LocalPdf, Option<PathBuf>, Option<ReadableKind>) -> T,
+        project: impl Fn(PickerAttachment, LocalPdf, Option<PathBuf>, Option<ReadableKind>, &Path) -> T,
     ) -> Result<Vec<T>, EngineError> {
         cancel.check()?;
         let state = self.state()?;
@@ -95,7 +95,11 @@ impl Engine {
         let stopped = cancel.clone();
         let stop: Arc<dyn Fn() -> bool + Send + Sync> = Arc::new(move || stopped.is_cancelled());
         let mut files = Vec::new();
-        for (index, listed) in self.listed(&state, &owner, parent)?.into_iter().enumerate() {
+        for (index, listed) in self
+            .listed_until(&state, &owner, parent, cancel.deadline())?
+            .into_iter()
+            .enumerate()
+        {
             cancel.check()?;
             let slot = attachment_slot(parent, &listed, &revision);
             if listed.link_only || wanted.is_some_and(|id| !id.starts_with(&slot)) {
@@ -139,7 +143,7 @@ impl Engine {
                 can_read: kind.is_some(),
                 name: suggestion,
             };
-            files.push(project(entry, file, open, kind));
+            files.push(project(entry, file, open, kind, &path));
         }
         cancel.check()?;
         if revision != library_revision(&*self.state()?, &item.library)? {
@@ -153,7 +157,7 @@ impl Engine {
         item: &ItemRef,
         cancel: &Cancellation,
     ) -> Result<Vec<PickerAttachment>, EngineError> {
-        self.picker_files(item, None, Reach::Open, cancel, |entry, _, _, _| entry)
+        self.picker_files(item, None, Reach::Open, cancel, |entry, _, _, _, _| entry)
     }
 
     pub(crate) fn open_attachment(
@@ -162,7 +166,7 @@ impl Engine {
         id: &str,
         cancel: &Cancellation,
     ) -> Result<String, EngineError> {
-        self.picker_files(item, Some(id), Reach::Open, cancel, |_, _, open, _| open)?
+        self.picker_files(item, Some(id), Reach::Open, cancel, |_, _, open, _, _| open)?
             .pop()
             .flatten()
             .and_then(|path| url::Url::from_file_path(path).ok())
@@ -185,7 +189,7 @@ impl Engine {
         };
         let there = replace.then(|| share::seen(&destination)).flatten();
         let file = self
-            .picker_files(item, Some(id), Reach::Open, cancel, |_, file, _, _| file)?
+            .picker_files(item, Some(id), Reach::Open, cancel, |_, file, _, _, _| file)?
             .pop()
             .ok_or_else(|| error(ErrorCode::NotFound))?;
         if there.is_some() {

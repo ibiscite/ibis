@@ -799,6 +799,7 @@ impl PickerSession {
     }
 
     /// Show an attachment's words in Ibis. The original opens only by its own command.
+    /// A turn shows more of what was read when the view opened.
     pub(super) fn read_attachment(
         &mut self,
         engine: &Engine,
@@ -806,9 +807,16 @@ impl PickerSession {
         attachment: &str,
         part: Option<u32>,
     ) -> Result<PickerState, EngineError> {
-        let row = self.attachment_row(item)?;
-        let cancel = Cancellation::default();
-        let value = engine.picker_reading(item, &row.title, attachment, part, self.language, &cancel);
+        let kept = self.reading.take();
+        let reference = &self.attachment_row(item)?.title;
+        let reading = if part.is_none() {
+            engine.clean_reading(item, reference, attachment, &Cancellation::default())
+        } else {
+            kept.filter(|kept| kept.serves(engine, item, attachment))
+                .unwrap_or_else(|| crate::service::CleanReading::changed(item, reference, attachment))
+        };
+        let value = reading.view(part, self.language);
+        self.reading = value.position.is_some().then_some(reading);
         let mut state = self.state(engine);
         state.effect = Some(PickerEffect::Reading { value });
         Ok(state)

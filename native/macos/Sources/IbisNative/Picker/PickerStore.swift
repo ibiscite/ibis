@@ -868,6 +868,13 @@ final class PickerStore: ObservableObject {
         }
     }
 
+    /// The person closed the reading view, so the engine can forget its words.
+    func closeReading() {
+        guard reading != nil else { return }
+        reading = nil
+        send(.closeReading)
+    }
+
     func dismiss(forDelivery: Bool = false) {
         savedHighlights = nil
         reading = nil
@@ -1546,7 +1553,7 @@ final class PickerStore: ObservableObject {
                 promotedEditingOccurrence = promoted.occurrence
             }
         }
-        state = next
+        state = next.withoutEffect
         if openedOnlyForPractice, practicing, next.query == query, practiceResult?.completed == nil {
             // Keep the page number in sight while the name alone already matches.
             let typed = query.lowercased()
@@ -2442,6 +2449,21 @@ extension PickerEntry {
     var target: CitationTarget { CitationTarget(item: row.id, occurrence: occurrence) }
 }
 
+private extension PickerState {
+    /// An effect is carried out once. It can hold a file's text, so the shown state never keeps it.
+    var withoutEffect: PickerState {
+        guard effect != nil else { return self }
+        return PickerState(
+            addedLabel: addedLabel, announcement: announcement, canKeepOrder: canKeepOrder, canRedo: canRedo,
+            canUndo: canUndo, citation: citation, citationDecided: citationDecided, countLabel: countLabel,
+            deliver: deliver, effect: nil, format: format, formatHeld: formatHeld, formatScope: formatScope,
+            forms: forms, highlight: highlight, keepOrder: keepOrder, keptSeconds: keptSeconds, palette: palette,
+            query: query, querySelected: querySelected, querySet: querySet, readsAs: readsAs, resumed: resumed,
+            revision: revision, screen: screen, status: status, suggestion: suggestion,
+            suggestionPending: suggestionPending)
+    }
+}
+
 private extension PickerIntent {
     var opensPalette: Bool { if case .openPalette = self { true } else { false } }
 
@@ -2464,7 +2486,7 @@ private extension PickerIntent {
 
     var isNoticeFeedback: Bool {
         switch self {
-        case .noticeContext, .noticeFeedback, .presentation, .inputUsed, .refreshNotice, .noticeInteraction: true
+        case .noticeContext, .noticeFeedback, .presentation, .inputUsed, .refreshNotice, .noticeInteraction, .closeReading: true
         default: false
         }
     }

@@ -24,6 +24,7 @@ pub(crate) use owner::{Because, Said};
 pub(crate) use preview::pdf_changed;
 pub(crate) use staged_files::{stage_export, stage_share};
 mod clean;
+pub(crate) use clean::CleanReading;
 mod quote;
 pub use quote::{QuoteLocation, QuoteResult};
 mod image;
@@ -681,10 +682,21 @@ impl Engine {
         owner: &Owner,
         parent: &SnapshotObject,
     ) -> Result<Vec<SourceAttachment>, EngineError> {
+        self.listed_until(state, owner, parent, None)
+    }
+
+    /// [`Self::listed`], with every request to Zotero over by `end`.
+    fn listed_until(
+        &self,
+        state: &State,
+        owner: &Owner,
+        parent: &SnapshotObject,
+        end: Option<std::time::Instant>,
+    ) -> Result<Vec<SourceAttachment>, EngineError> {
         let id = parent.object.id();
         Ok(match owner {
             Owner::Zotero(reading, port, source) => reading
-                .attachments(&mut ibis_sources::zotero_source::LocalZotero::on_port(*port), source)
+                .attachments(&mut zotero_until(*port, end), source)
                 .map_err(sources::zotero_error)?,
             Owner::File(_) | Owner::Snapshot => Self::listed_files(state, Some(id))
                 .take(ibis_sources::reading::MAX_ATTACHMENTS)
@@ -860,6 +872,7 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<impl Fn(&SourceAttachment) -> Result<Option<std::path::PathBuf>, EngineError> + 'a, EngineError> {
         let outside = reach == Reach::Open || self.outside_library();
+        let end = cancel.deadline();
         let mut locations = std::collections::HashMap::new();
         if let Owner::File(library) = owner {
             let parents = [(parent.object.id(), &parent.fingerprints.full)];
@@ -878,12 +891,7 @@ impl Engine {
             match owner {
                 Owner::File(_) => locations.get(&listed.key).cloned().unwrap_or(Ok(None)),
                 Owner::Zotero(reading, port, source) => reading
-                    .file(
-                        &mut ibis_sources::zotero_source::LocalZotero::on_port(*port),
-                        source,
-                        listed,
-                        outside,
-                    )
+                    .file(&mut zotero_until(*port, end), source, listed, outside)
                     .map_err(sources::zotero_error),
                 Owner::Snapshot => Ok(None),
             }
@@ -893,6 +901,15 @@ impl Engine {
     /// Whether this engine can draw PDF pages as images.
     pub fn renders_pages(&self) -> bool {
         self.pdf.as_ref().is_some_and(PdfReader::renders_pages)
+    }
+}
+
+/// Zotero on this computer, with every request over by `end` when there is one.
+fn zotero_until(port: u16, end: Option<std::time::Instant>) -> ibis_sources::zotero_source::LocalZotero {
+    let zotero = ibis_sources::zotero_source::LocalZotero::on_port(port);
+    match end {
+        Some(end) => zotero.until(end),
+        None => zotero,
     }
 }
 

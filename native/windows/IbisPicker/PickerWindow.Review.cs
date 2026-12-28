@@ -80,7 +80,10 @@ public sealed partial class PickerWindow
             return;
         }
         if (pickerDialog is not null)
+        {
+            SubmitPassive(new PickerIntentCloseReading());
             return;
+        }
         static TextBlock Line(string style) => new()
         {
             Style = (Style)Application.Current.Resources[style],
@@ -152,6 +155,9 @@ public sealed partial class PickerWindow
         {
             if (ReferenceEquals(fillReading, fill))
                 fillReading = null;
+            // The engine can forget the words now. Dismissing the picker does the same.
+            if (!closing.IsCancellationRequested && AppWindow.IsVisible)
+                SubmitPassive(new PickerIntentCloseReading());
         }
         if (original && AppWindow.IsVisible)
             SubmitAct(new PickerIntentOpenAttachment(shown.Attachment, shown.Item));

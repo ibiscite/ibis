@@ -435,11 +435,67 @@ fn reading_view_turns_long_text_and_refuses_a_replaced_file() {
         next = shown.next;
     }
     assert!(words.split_whitespace().eq(long.split_whitespace()));
-    assert!(shelf.read("notes.txt", Some(99)).text.is_empty());
 
     std::fs::write(shelf.root.join("notes.txt"), "Another edition.").unwrap();
-    let stale = shelf.read("notes.txt", Some(1));
+    let stale = shelf.read("notes.txt", None);
     assert!(stale.text.is_empty() && stale.open.is_none() && stale.file.is_none());
+}
+
+#[test]
+fn reading_view_never_mixes_editions_when_an_edit_keeps_size_and_time() {
+    let edition = |word: &str| format!("{word}.\n\n{}\n\n{word}.", format!("{word} ").repeat(10_000));
+    let mut shelf = ReadingShelf::new("notes.txt", |root| {
+        std::fs::write(root.join("notes.txt"), edition("gulls")).unwrap()
+    });
+    let path = shelf.root.join("notes.txt");
+    let id = shelf.file("notes.txt").id.clone();
+    let turn = shelf.read("notes.txt", None).next.unwrap().part;
+
+    let modified = std::fs::metadata(&path).unwrap().modified().unwrap();
+    let mut file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+    std::io::Write::write_all(&mut file, edition("terns").as_bytes()).unwrap();
+    file.set_modified(modified).unwrap();
+    drop(file);
+    // The listing cannot tell the two editions apart.
+    let listed = shelf
+        .engine
+        .picker_attachments(&shelf.item, &Cancellation::default())
+        .unwrap();
+    assert_eq!(listed[0].id, id);
+
+    let shown = shelf.read("notes.txt", Some(turn)).text;
+    assert!(shown.contains("gulls") && !shown.contains("terns"));
+    assert_eq!(shelf.read("notes.txt", Some(1)).text, "gulls.");
+    // Opening it again reads the file again, and every part is then the new edition.
+    assert_eq!(shelf.read("notes.txt", None).text, "terns.");
+    let shown = shelf.read("notes.txt", Some(turn)).text;
+    assert!(shown.contains("terns") && !shown.contains("gulls"));
+}
+
+#[test]
+fn reading_view_forgets_its_words_when_it_closes() {
+    let long = format!("Start.\n\n{}", "invented words ".repeat(3_000));
+    let mut shelf = ReadingShelf::new("notes.txt;short.txt", |root| {
+        std::fs::write(root.join("notes.txt"), &long).unwrap();
+        std::fs::write(root.join("short.txt"), "Brief.").unwrap();
+    });
+    let typed = PickerIntent::Type { query: "atlas".into() };
+    for close in [PickerIntent::CloseReading {}, typed, PickerIntent::Dismiss] {
+        assert!(shelf.read("notes.txt", None).next.is_some());
+        assert!(shelf.picker.reading.is_some());
+        shelf.picker.act(&shelf.engine, close).unwrap();
+        assert!(shelf.picker.reading.is_none());
+    }
+    // A late turn says so, and does not read the file again.
+    shelf.picker.reading = None;
+    let shown = shelf.read("notes.txt", Some(2));
+    assert!(shown.turned && shown.text.is_empty() && shown.next.is_none() && !shown.note.is_empty());
+    // Another file, or a part there is not, ends the reading too.
+    for (name, part) in [("short.txt", None), ("short.txt", Some(2)), ("notes.txt", Some(99))] {
+        assert!(shelf.read("notes.txt", None).next.is_some());
+        shelf.read(name, part);
+        assert!(shelf.picker.reading.is_none(), "{name} {part:?}");
+    }
 }
 
 #[cfg(unix)]
@@ -458,4 +514,17 @@ fn reading_view_keeps_the_outside_library_setting_while_open_original_still_work
     };
     let opened = shelf.picker.act(&shelf.engine, open).unwrap().effect;
     assert!(matches!(opened, Some(PickerEffect::Open { uri, page: None }) if uri.ends_with("/page.html")));
+
+    // Turning the setting off also ends a reading that needed it.
+    std::fs::write(
+        &page,
+        format!("<p>Start.</p><p>{}</p>", "invented words ".repeat(3_000)),
+    )
+    .unwrap();
+    let mut shelf = ReadingShelf::new(page.to_str().unwrap(), |_| {});
+    shelf.engine = shelf.engine.with_attachment_text_outside_library(true);
+    let next = shelf.read("page.html", None).next.unwrap().part;
+    shelf.engine = shelf.engine.with_attachment_text_outside_library(false);
+    assert!(shelf.read("page.html", Some(next)).text.is_empty());
+    assert!(shelf.picker.reading.is_none());
 }
