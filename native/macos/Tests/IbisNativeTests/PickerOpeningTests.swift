@@ -17,6 +17,15 @@ final class PickerOpeningTests: XCTestCase {
             XCTAssertTrue(formats.contains(URL(fileURLWithPath: name).pathExtension.lowercased()))
         }
         XCTAssertFalse(formats.contains("pdf"))
+        try await eventually { store.documentCheckLabel != nil }
+        store.openDocument = URL(fileURLWithPath: "/Invented/Lanterns.QMD")
+        XCTAssertEqual(store.documentCheckLabel, PickerWords.text(.checkDocument, "Lanterns.QMD"))
+        store.openDocument = URL(fileURLWithPath: "/Invented/Map.pdf")
+        XCTAssertEqual(store.documentCheckLabel, PickerWords.text(.checkDocumentAction))
+        store.openDocument = nil
+        XCTAssertEqual(store.documentCheckLabel, PickerWords.text(.checkDocumentAction))
+        store.type("lantern")
+        XCTAssertNil(store.documentCheckLabel)
     }
 
     func testOpenApplicationEventShowsPicker() {

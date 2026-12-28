@@ -82,6 +82,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         panel.openList = { [weak self] list in self?.showHome(list: list) }
         panel.addReference = { [weak self] in self?.addReference() }
         panel.openHome = { [weak self] references in self?.showHome(references: references) }
+        panel.checkLibrary = { [weak self] in self?.showHome(checkLibrary: true) }
         panel.openHomeDraft = { [weak self] references in self?.showHome(references: references, shareDraft: true) }
         panel.openPreview = { [weak self] request in
             guard let self else { return }
@@ -698,7 +699,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     private func activateAppWindow() {
-        panel.dismiss()
+        if !panel.checkingLibrary { panel.dismiss() }
         activateTitledWindow()
     }
 
@@ -778,7 +779,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         guard NSApp.activationPolicy() == .regular, !ibisWindowOpen else { return }
         let front = NSApp.isActive
         NSApp.setActivationPolicy(.accessory)
-        if front { previousApp?.activate(options: []) }
+        if front, !panel.isKeyWindow { previousApp?.activate(options: []) }
         previousApp = nil
     }
 
@@ -881,15 +882,24 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     private func showHome(document: URL? = nil, references: [ItemRef] = [], section: HomeSection? = nil,
-                          list: HomeLibraryListId? = nil, shareDraft: Bool = false) {
+                          list: HomeLibraryListId? = nil, shareDraft: Bool = false, checkLibrary: Bool = false) {
         guard !updates.restarting else { return }
         let draft = store.citation.filter(\.added).map { $0.row.id }
-        activateAppWindow()
+        if checkLibrary {
+            panel.stepAsideForLibraryCheck()
+            activateTitledWindow()
+        } else {
+            activateAppWindow()
+        }
         if homeWindow == nil {
-            homeWindow = HomeWindow(store: homeStore(libraryFile: store.file), additions: aiAdditions) { [weak self] in self?.homeWindow = nil }
+            homeWindow = HomeWindow(store: homeStore(libraryFile: store.file), additions: aiAdditions) { [weak self] in
+                self?.homeWindow = nil
+                self?.panel.returnFromLibraryCheck()
+            }
         }
         guard let window = homeWindow else { return }
         window.store.setDraft(draft)
+        if checkLibrary { window.store.checkLibraryFromPicker() }
         if let list { window.store.show(list) }
         else if let section { window.store.select(section) }
         if shareDraft || !references.isEmpty { window.store.share(references, asDraft: shareDraft) }

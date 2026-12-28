@@ -381,6 +381,7 @@ impl Picker {
                     self.close_peek();
                     self.cancel_speech();
                     self.practice.set(true);
+                    self.update_search_tools();
                     self.practice_can_complete.set(false);
                     self.welcome_practice.set(welcome);
                     self.sample_button.set_visible(false);
@@ -599,6 +600,7 @@ impl Picker {
             .activate_action("app.library-changed", Some(&(completing || chosen).to_variant()));
         picker.search.set_sensitive(true);
         picker.library_extensions.replace(opened.library_extensions);
+        picker.document_extensions.replace(opened.document_extensions);
         picker.manuscript_extensions.replace(opened.manuscript_extensions);
         picker.details_tab_order.replace(opened.details_tab_order);
         picker.locators.replace(opened.locators);

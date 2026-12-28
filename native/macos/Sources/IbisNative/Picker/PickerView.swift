@@ -108,6 +108,19 @@ struct PickerView: View {
                 if !store.citationDetailsOpen, store.showsList, let row = store.flaggedRow, let flag = row.flag {
                     PickerFlagCard(row: row.id, flag: flag, store: store).padding(.top, scale.spacing)
                 }
+                // Typing hides this action. Let the list grow at its bottom so the first row stays put.
+                if let label = store.documentCheckLabel {
+                    let shown = store.openDocument
+                    Button(label) { store.checkPickerDocument(shown: shown) }
+                        .buttonStyle(.link)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(label)
+                        .anchor(.documentCheck)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .pickerTextColumn()
+                        .padding(.vertical, scale.tightSpacing)
+                }
                 PickerShelfRegion(store: store, focus: $focusedControl, compact: collapses(.tools))
             }
             .anchor(.footerChrome)
@@ -178,12 +191,6 @@ struct PickerView: View {
             if let readsAs = store.headerNote {
                 Text(readsAs).macTextStyle(.subheadline).foregroundStyle(supportingInk).lineLimit(1)
                     .measured("readsAs")
-                    .pickerTextColumn()
-            }
-            if store.query.isEmpty, !store.inPalette, let document = store.openDocument,
-               store.catalog?.documentExtensions.contains(document.pathExtension.lowercased()) == true {
-                Button(PickerWords.text(.checkDocument, document.lastPathComponent)) { store.panel?.checkDocument?(document) }
-                    .buttonStyle(.link)
                     .pickerTextColumn()
             }
             if let highlight = store.highlightCard { highlightCard(highlight) }

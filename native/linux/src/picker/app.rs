@@ -355,6 +355,31 @@ impl PickerApplication {
             move |_, _| state.show_ibis_window(&app, Vec::new(), None)
         ));
         app.add_action(&window);
+        let check = gio::SimpleAction::new("check-library", None);
+        check.connect_activate(glib::clone!(
+            #[weak]
+            app,
+            #[weak(rename_to = state)]
+            self,
+            move |_, _| {
+                let Some(shown) = state.window.borrow().clone() else {
+                    return;
+                };
+                if !shown.window.is_visible()
+                    || shown.picker.notice.borrow().as_ref().and_then(|notice| notice.command)
+                        != Some(PickerActionId::CheckLibrary)
+                {
+                    return;
+                }
+                // Keep the picker connection, its editor and the captured destination alive.
+                shown.window.set_visible(false);
+                state.show_ibis_window(&app, Vec::new(), Some(HomeSection::Library));
+                if let Some(home) = state.ibis_window.borrow().as_ref() {
+                    home.check_library_from_picker(&shown.window);
+                }
+            }
+        ));
+        app.add_action(&check);
         let document = gio::SimpleAction::new("open-document", Some(glib::VariantTy::STRING));
         document.connect_activate(glib::clone!(
             #[weak]
@@ -743,6 +768,69 @@ impl PickerApplication {
         }
     }
 
+    fn current_document(&self, app: &adw::Application) -> Option<String> {
+        self.ibis_window
+            .try_borrow()
+            .ok()?
+            .as_ref()
+            .and_then(|home| home.current_document(app.active_window().as_ref()))
+    }
+
+    fn check_document(self: &Rc<Self>, app: &adw::Application, window: &PickerWindow, path: String) {
+        window.picker.step_aside(&window.window);
+        self.show_ibis_window(app, Vec::new(), Some(HomeSection::ThisDocument));
+        if let Some(home) = self.ibis_window.borrow().as_ref() {
+            home.check_document(path);
+        }
+    }
+
+    fn check_from_picker(self: &Rc<Self>, app: &adw::Application, window: &Rc<PickerWindow>) {
+        let picker = &window.picker;
+        if !picker.check_document.is_mapped() || picker.practice.get() || picker.editor.borrow().is_some() {
+            return;
+        }
+        // A pinned picker may outlive its document. Never silently substitute a new one.
+        let shown = picker.document_path.borrow().clone();
+        if let Some(path) = shown.filter(|path| {
+            self.ibis_window
+                .try_borrow()
+                .is_ok_and(|home| home.as_ref().is_some_and(|home| home.still_shows_document(path)))
+        }) {
+            return self.check_document(app, window, path);
+        }
+        let opening = picker.presentation.get();
+        let outside = Outside::new(picker);
+        settings::choose_named_file(
+            &window.window,
+            "home-check-document",
+            &picker.document_extensions.borrow(),
+            None,
+            glib::clone!(
+                #[weak(rename_to = state)]
+                self,
+                #[weak]
+                app,
+                #[weak]
+                window,
+                move |choice| {
+                    drop(outside);
+                    let picker = &window.picker;
+                    if picker.presentation.get() != opening || !picker.check_document.is_mapped() || picker.closed.get()
+                    {
+                        return;
+                    }
+                    match choice {
+                        settings::FileChoice::Selected(path) => state.check_document(&app, &window, path),
+                        settings::FileChoice::Unavailable => picker.set_status(&word("picker-native-request-failed")),
+                        settings::FileChoice::Dismissed => {
+                            picker.check_document.grab_focus();
+                        }
+                    }
+                }
+            ),
+        );
+    }
+
     /// The Ibis window with the picker's draft, and with references to share or a section to show.
     fn show_ibis_window(
         self: &Rc<Self>,
@@ -918,6 +1006,22 @@ impl PickerApplication {
             Source::Search(query) => (None, Some(query), None),
             Source::Writer(token) => (None, None, Some(token)),
         };
+        if file.is_none()
+            && editor.is_none()
+            && desktop_query.is_none()
+            && self
+                .ibis_window
+                .borrow()
+                .as_ref()
+                .is_some_and(|home| home.return_from_library_check(token))
+        {
+            return;
+        }
+        let document = if editor.is_none() && desktop_query.is_none() {
+            self.current_document(app)
+        } else {
+            None
+        };
         let current = self.window.borrow().clone();
         if let Some(window) = &current {
             window.picker.cancel_delivery();
@@ -949,6 +1053,7 @@ impl PickerApplication {
                     window.picker.file.take();
                 }
                 window.picker.editor.replace(editor.clone());
+                window.picker.set_document(document);
                 window.picker.writer_token.replace(writer_token);
                 if editor.is_none() {
                     let focus = &window.picker.delivery.focus;
@@ -984,6 +1089,15 @@ impl PickerApplication {
                     .watch(self.kwin.get().and_then(Option::as_ref));
                 window.set_shortcut_status(self.shortcut_status.borrow().as_deref());
                 window.picker.accept_files(&window.window);
+                window.picker.check_document.connect_clicked(glib::clone!(
+                    #[weak(rename_to = state)]
+                    self,
+                    #[weak]
+                    app,
+                    #[weak]
+                    window,
+                    move |_| state.check_from_picker(&app, &window)
+                ));
                 let picker = Rc::clone(&window.picker);
                 let state = Rc::downgrade(self);
                 window.window.connect_close_request(move |window| {
@@ -1033,6 +1147,7 @@ impl PickerApplication {
                 window.picker.window_keys(&window.window);
                 self.window.replace(Some(window.clone()));
                 window.picker.editor.replace(editor.clone());
+                window.picker.set_document(document);
                 window.picker.writer_token.replace(writer_token);
                 if editor.is_none() {
                     window.picker.delivery.focus.capture(&window.window);
