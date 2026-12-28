@@ -10,7 +10,7 @@
 use super::marker::{self, Found};
 use super::read::{group, pandoc_key_start, typst};
 use crate::contract::{
-    Cite, Cited, Locator, LocatorTerm, MAX_QUOTE_CHARS, Manuscript, Place, ScanFinding, ScanProblem, TextKind,
+    Cite, Cited, LeftMark, Locator, LocatorTerm, MAX_QUOTE_CHARS, Manuscript, Place, ScanFinding, ScanProblem, TextKind,
 };
 use crate::locator;
 use crate::scan::Work;
@@ -279,11 +279,13 @@ fn read(
             if let Some((masked, everything)) = mask_markdown(text, &mut work) {
                 out.cites_everything = everything;
                 markdown(kind, &masked, &mut work, &mut places, &mut out, &mut keys);
+                left_marks(&masked, &[], &mut work, &mut out);
             }
         }
         TextKind::Latex => {
             if let Some(masked) = mask_latex(text, &mut work, None) {
                 latex(&masked, &mut work, &mut places, &mut out, &mut keys);
+                left_marks(&masked, &[], &mut work, &mut out);
             }
         }
         TextKind::Typst => typst_text(text, &mut work, &mut places, &mut out, &mut keys, labels),
@@ -295,6 +297,49 @@ fn read(
         });
     }
     (out, keys)
+}
+
+/// A mark's words are a search, never a paragraph.
+const MAX_MARK_BYTES: usize = 1024;
+
+/// The bytes of the `[cite: words]` mark `text` starts with, and its words.
+/// One with an `@` is a citation of its own.
+fn left_mark(text: &str) -> Option<(usize, &str)> {
+    let words = text
+        .get(..6)
+        .filter(|start| start.eq_ignore_ascii_case("[cite:"))
+        .map(|_| &text[6..])?;
+    let end = words.find(['[', ']', '\n', '\r', '@'])?;
+    (words[end..].starts_with(']') && end <= MAX_MARK_BYTES).then(|| (6 + end + 1, words[..end].trim()))
+}
+
+/// The mark at `place` of `text`, as the scan of the same text gave it.
+pub fn left_mark_at(text: &str, place: Place) -> Option<(Range<usize>, &str)> {
+    let start = Places::new(text).offset(place)?;
+    let (length, words) = left_mark(&text[start..])?;
+    Some((start..start + length, words))
+}
+
+/// The marks in `masked`, outside `code`.
+fn left_marks(masked: &str, code: &[Range<usize>], work: &mut Work<'_>, out: &mut Manuscript) {
+    let mut places = Places::new(masked);
+    let mut code = Ranges { ranges: code, next: 0 };
+    let mut at = 0;
+    while let Some(offset) = work.find(&masked[at..], |c| c == '[') {
+        let start = at + offset;
+        at = start + 1;
+        // `\[cite: x]` is written to stay as it is.
+        if masked[..start].ends_with('\\') || code.contains(start) {
+            continue;
+        }
+        if let Some((length, words)) = left_mark(&masked[start..]) {
+            out.marks.push(LeftMark {
+                place: places.at(start),
+                words: words.to_owned(),
+            });
+            at = start + length;
+        }
+    }
 }
 
 /// Byte offsets to lines and characters and back, for places given in order.
@@ -1577,6 +1622,7 @@ fn typst_text(
             return;
         }
     }
+    left_marks(masked, &lexed.code, work, out);
 }
 
 fn typst_include(after: &str) -> (Option<String>, &str) {

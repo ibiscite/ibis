@@ -8,7 +8,7 @@ use crate::request::{BibRequest, CitedAs};
 use crate::write::bibtools::BibResult;
 use ibis_core::contract::change::EntryFields;
 use ibis_core::contract::home::*;
-use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, LibraryId};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, LibraryId};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -87,6 +87,10 @@ pub(crate) enum Target {
         path: String,
     },
     Rename(Rename),
+    /// Choose the reference a `[cite: …]` mark stands for.
+    ChooseMark(Mark),
+    /// Write the citation a mark stands for.
+    FillMark(Mark, HomeLineChange),
     /// Add references to the manuscript's own `.bib` under the keys it cites.
     Add {
         document: String,
@@ -120,6 +124,20 @@ pub(crate) struct Rename {
     pub shown: HomeLineChange,
     pub original: Fingerprint,
     pub work: Fingerprint,
+}
+
+/// A `[cite: …]` mark in a text file, and the references chosen for it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Mark {
+    pub path: String,
+    pub place: ibis_core::contract::Place,
+    /// As the document has them.
+    pub words: String,
+    /// The words looked up: the mark's own, or others typed for it.
+    pub search: String,
+    /// One for each reference settled so far.
+    pub picks: Vec<ItemRef>,
+    pub original: Fingerprint,
 }
 
 impl Target {
@@ -158,6 +176,8 @@ impl Target {
             | Self::Archive { .. }
             | Self::NewWorks { .. }
             | Self::GrantReport { .. }
+            | Self::ChooseMark(_)
+            | Self::FillMark(..)
             | Self::Rename(_) => HomeTarget::Run {
                 offer,
                 clears_report: self.ends_report(),
@@ -174,7 +194,10 @@ impl Target {
 
     /// A write that must not be started twice from one report.
     pub(super) fn ends_report(&self) -> bool {
-        matches!(self, Self::Rename(_) | Self::ZoteroCollection { confirm: Some(_), .. })
+        matches!(
+            self,
+            Self::Rename(_) | Self::FillMark(..) | Self::ZoteroCollection { confirm: Some(_), .. }
+        )
     }
 
     /// The bibliography change this offers and the file it changes.

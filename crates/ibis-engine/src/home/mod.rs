@@ -8,6 +8,7 @@ pub(crate) mod document;
 mod grant_report;
 mod library;
 mod live;
+mod marks;
 mod offers;
 mod pack_scope;
 mod references;
@@ -22,7 +23,7 @@ pub(crate) use checked_documents::CheckedDocuments;
 pub use library::record_form;
 pub(crate) use library::{Beside, Last};
 use offers::{Change, Memory, Offers};
-pub(crate) use offers::{Rename, Target};
+pub(crate) use offers::{Mark, Rename, Target};
 
 pub(crate) use references::clear_old_packs;
 
@@ -482,6 +483,7 @@ impl Session {
                     Target::NewWorks { shown: true, .. }
                         | Target::GrantReport { .. }
                         | Target::FreeQuote { confirm: Some(_), .. }
+                        | Target::ChooseMark(_)
                 )
             ),
             SaveRevision { .. } => matches!(target, Some(Target::SaveRevision { .. })),
@@ -917,7 +919,7 @@ impl Work {
                     source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
                     ..
                 } => names_own(path),
-                Offered { .. } | SaveCorrections { .. } => matches!(
+                Offered { .. } | Answered { .. } | SaveCorrections { .. } => matches!(
                     &target,
                     Some(
                         Target::CompareSet { path, .. }
@@ -925,6 +927,8 @@ impl Work {
                             | Target::PageReview { path }
                             | Target::PageCorrections { path }
                             | Target::GrantReport { path }
+                            | Target::ChooseMark(Mark { path, .. })
+                            | Target::FillMark(Mark { path, .. }, _)
                     ) if names_own(path)
                 ),
                 _ => false,
@@ -966,6 +970,8 @@ impl Work {
                 Some(Target::CompareSet { path, set }) => self.check_against(self.standing(&path)?, false, Some(&set)),
                 Some(Target::PageReview { path }) => self.review_pages(path),
                 Some(Target::Rename(rename)) => self.rename_key(rename),
+                Some(Target::ChooseMark(mark)) => self.choose_mark(mark),
+                Some(Target::FillMark(mark, shown)) => self.fill_mark(&mark, &shown),
                 Some(Target::FreeQuote {
                     path,
                     doi,
@@ -994,6 +1000,7 @@ impl Work {
                     shown: true,
                 }) => self.new_works(path, dois, unresolved, &values),
                 Some(Target::GrantReport { path }) => self.compare_grant(path, &values),
+                Some(Target::ChooseMark(mark)) => self.search_mark(mark, &values),
                 _ => Err(self.words.get("home-report-changed")),
             },
             CompareReply { path, reply } => self.compare_reply(&path, &reply),

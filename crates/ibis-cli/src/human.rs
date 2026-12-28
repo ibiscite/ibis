@@ -1064,6 +1064,7 @@ fn check_finding(finding: &Finding, show_revision: bool) -> String {
         DocumentProblem::Uncompared => cli("cli-check-uncompared", &[]),
         DocumentProblem::Renamed => cli("cli-check-renamed", &[("current", &current)]),
         DocumentProblem::TitleChanged => cli("cli-check-title-changed", &[("current", &current)]),
+        DocumentProblem::LeftMark => cli("cli-check-mark", &[("words", &current)]),
         DocumentProblem::ProjectKeyChanged => cli("cli-set-key-changed", &[("key", &key)]),
         DocumentProblem::CitesEverything => cli("cli-check-cites-everything", &[]),
         DocumentProblem::QuoteNotFound

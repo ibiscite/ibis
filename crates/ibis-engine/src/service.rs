@@ -74,7 +74,7 @@ pub use document::{
     WordStep, bibliography_files, citation_spaces, missing_work, plan_placement, plan_word_placement,
 };
 pub(crate) use document::{CitedInField, bibliography_heading};
-pub(crate) use document::{DocumentCheck, OnlineDocument};
+pub(crate) use document::{DocumentCheck, OnlineDocument, OpenMark};
 pub use ibis_sources::project::{Doubt, EntryRefusal, KeyCheck, ProjectProblem, ProjectRead};
 pub(crate) use project::same_file;
 pub use project::{

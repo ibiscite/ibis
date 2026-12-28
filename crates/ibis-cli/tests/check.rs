@@ -379,7 +379,7 @@ fn a_manuscript_with_no_library_named_is_checked_against_its_own_bib() {
     project.write("more.bib", "@book{lantern, title={Invented Lanterns}, year={2022}}\n");
     project.write(
         "draft.tex",
-        "See \\cite{atlas2026} and \\cite{ghost}. Also \\cite{lantern}.\n\\bibliography{refs,more}\n",
+        "See \\cite{atlas2026} and \\cite{ghost}. Also \\cite{lantern}.\n[cite: Vale maps]\n\\bibliography{refs,more}\n",
     );
     let output = project
         .home
@@ -392,9 +392,10 @@ fn a_manuscript_with_no_library_named_is_checked_against_its_own_bib() {
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert_eq!(output.status.code(), Some(1), "{stdout}");
     assert!(
-        stdout.starts_with("1:26\tghost\tNo open library has this reference\n"),
+        stdout.starts_with("1:26\tghost\tNo open library has this reference\n2:1\t"),
         "{stdout}"
     );
+    assert!(stdout.contains("\tCitation to fill in: “Vale maps”\n"), "{stdout}");
     assert!(!stdout.contains("atlas2026"), "{stdout}");
     assert!(stdout.ends_with("No PDF: lantern\n"), "{stdout}");
 }
