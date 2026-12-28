@@ -490,7 +490,7 @@ public sealed partial class PickerWindow
         if (card.Kind == PickerSuggestionKind.DocumentLibrary)
             SubmitAct(new PickerIntentUseDocumentLibrary(state.Revision));
         else if (Search.IsEnabled)
-            SubmitAct(new PickerIntentCiteSuggestion());
+            SubmitAct(new PickerIntentCiteSuggestion(card.Offer));
         Search.Focus(FocusState.Programmatic);
     }
 }

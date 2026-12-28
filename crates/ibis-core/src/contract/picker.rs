@@ -1813,7 +1813,9 @@ pub enum PickerIntent {
         action: PickerRowAction,
     },
     /// Cite what the suggestion row offers, using the row's format.
-    CiteSuggestion,
+    CiteSuggestion {
+        offer: u64,
+    },
     /// Add a listed reference, or remove it if it is already in the citation.
     Toggle {
         item: ItemRef,
@@ -2060,6 +2062,8 @@ pub enum PickerSuggestionKind {
 /// in front gives a clue. Typing hides it.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerSuggestion {
+    /// Identifies this particular offer, even when its replacement names the same paper.
+    pub offer: u64,
     pub kind: PickerSuggestionKind,
     /// Absent for a document library, which cites no reference.
     pub item: Option<ItemRef>,

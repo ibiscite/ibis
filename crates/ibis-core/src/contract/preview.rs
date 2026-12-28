@@ -181,7 +181,7 @@ pub struct PreviewPageReply {
     /// The main action for this document and the current picker session.
     pub cite_label: String,
     /// Only attached PDFs can be resolved again in the picker's library.
-    pub reader: Option<super::picker::PickerReaderPage>,
+    pub reader: Option<Box<super::picker::PickerReaderPage>>,
     pub page: u32,
     pub width: i32,
     pub height: i32,

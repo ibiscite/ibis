@@ -4895,7 +4895,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case openReference(item: ItemRef?)
     case reopenLast
     case rowAction(action: PickerRowAction, item: ItemRef)
-    case citeSuggestion
+    case citeSuggestion(offer: UInt64)
     case toggle(item: ItemRef, target: PickerEditTarget?)
     case `repeat`(occurrence: UInt64)
     case remove(item: ItemRef, occurrence: UInt64?)
@@ -4959,13 +4959,13 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case variant = "variant"
         case details = "details"
         case action = "action"
+        case offer = "offer"
         case occurrence = "occurrence"
         case keepSearch = "keep_search"
         case on = "on"
         case id = "id"
         case command = "command"
         case sends = "sends"
-        case offer = "offer"
         case confirm = "confirm"
         case paused = "paused"
         case completedDeliveries = "completed_deliveries"
@@ -5010,7 +5010,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "open-reference": self = .openReference(item: try container.decodeIfPresent(ItemRef.self, forKey: .item))
         case "reopen-last": self = .reopenLast
         case "row-action": self = .rowAction(action: try container.decode(PickerRowAction.self, forKey: .action), item: try container.decode(ItemRef.self, forKey: .item))
-        case "cite-suggestion": self = .citeSuggestion
+        case "cite-suggestion": self = .citeSuggestion(offer: try container.decode(UInt64.self, forKey: .offer))
         case "toggle": self = .toggle(item: try container.decode(ItemRef.self, forKey: .item), target: try container.decodeIfPresent(PickerEditTarget.self, forKey: .target))
         case "repeat": self = .`repeat`(occurrence: try container.decode(UInt64.self, forKey: .occurrence))
         case "remove": self = .remove(item: try container.decode(ItemRef.self, forKey: .item), occurrence: try container.decodeIfPresent(UInt64.self, forKey: .occurrence))
@@ -5133,8 +5133,9 @@ enum PickerIntent: Codable, Hashable, Sendable {
             try container.encode("row-action", forKey: .intent)
             try container.encode(action, forKey: .action)
             try container.encode(item, forKey: .item)
-        case .citeSuggestion:
+        case let .citeSuggestion(offer):
             try container.encode("cite-suggestion", forKey: .intent)
+            try container.encode(offer, forKey: .offer)
         case let .toggle(item, target):
             try container.encode("toggle", forKey: .intent)
             try container.encode(item, forKey: .item)
@@ -6117,6 +6118,7 @@ struct PickerSuggestion: Codable, Hashable, Sendable {
     let excerpt: String
     let item: ItemRef?
     let kind: PickerSuggestionKind
+    let offer: UInt64
     let page: String?
     let title: String
 
@@ -6126,6 +6128,7 @@ struct PickerSuggestion: Codable, Hashable, Sendable {
         case excerpt = "excerpt"
         case item = "item"
         case kind = "kind"
+        case offer = "offer"
         case page = "page"
         case title = "title"
     }

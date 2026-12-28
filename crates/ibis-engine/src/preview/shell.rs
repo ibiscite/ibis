@@ -1775,7 +1775,8 @@ impl View {
             reader: self
                 .info
                 .as_ref()
-                .and_then(|doc| doc.source.reader_page(&doc.revision, info.page, label.as_deref())),
+                .and_then(|doc| doc.source.reader_page(&doc.revision, info.page, label.as_deref()))
+                .map(Box::new),
             page: info.page,
             width: info.width,
             height: info.height,

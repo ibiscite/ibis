@@ -232,7 +232,10 @@ pub(super) fn looks_like_link(text: &str) -> bool {
     {
         return false;
     }
-    host.contains('.')
+    host.rsplit_once(':')
+        .is_some_and(|(name, port)| !name.is_empty() && port.parse::<u16>().is_ok())
+        || text.split_once('?').is_some_and(|(_, query)| query.contains('='))
+        || host.contains('.')
         || host.starts_with('[')
         || host
             .split(':')
@@ -566,6 +569,7 @@ impl LocalOffer {
             document: None,
             reader: None,
             shown: PickerSuggestion {
+                offer: crate::picker::next_offer(),
                 kind: self.source,
                 item: Some(row.id.clone()),
                 title: row.title.clone(),
@@ -628,6 +632,7 @@ impl SuggestionCard {
             document: None,
             reader: None,
             shown: PickerSuggestion {
+                offer: crate::picker::next_offer(),
                 kind: PickerSuggestionKind::ZoteroHighlight,
                 item: Some(item),
                 title: entries[0].0.title.clone(),
@@ -674,6 +679,7 @@ impl SuggestionCard {
             document: None,
             reader: None,
             shown: PickerSuggestion {
+                offer: crate::picker::next_offer(),
                 kind: PickerSuggestionKind::ZoteroSelection,
                 item: Some(first.id.clone()),
                 title,
@@ -722,13 +728,15 @@ fn stale_context_cannot_be_added() {
     let reader = source.reader_page(&revision, 17, Some("ix")).unwrap();
     let mut session = crate::picker::tests::session(&engine, "pandoc");
     for expire in [true, false] {
-        assert!(crate::picker::tests::reader_suggestion(&mut session, &engine, &reader).is_some());
+        let offer = crate::picker::tests::reader_suggestion(&mut session, &engine, &reader)
+            .unwrap()
+            .offer;
         if expire {
             session.suggestion_card.as_mut().unwrap().expires = Some(Instant::now());
         } else {
             session.refresh(&engine);
         }
-        let state = session.act(&engine, PickerIntent::CiteSuggestion).unwrap();
+        let state = session.act(&engine, PickerIntent::CiteSuggestion { offer }).unwrap();
         assert!(state.citation.is_empty());
         assert!(state.suggestion.is_none());
     }
@@ -781,6 +789,7 @@ fn picker_highlight_admitted_at_read_time_stays_actionable_for_the_opening() {
     let (send, received) = mpsc::sync_channel(1);
     send.send(Some(earlier)).unwrap();
     session.suggestion_read = Some(SuggestionRead {
+        source: Source::Zotero,
         received,
         cancel: Cancellation::default(),
     });
@@ -797,7 +806,14 @@ fn picker_highlight_admitted_at_read_time_stays_actionable_for_the_opening() {
     let (revision, suggestion) = session.take_suggestion().unwrap();
     assert_eq!(revision, shown.revision);
     assert!(session.take_suggestion().is_none());
-    let cited = session.act(&engine, PickerIntent::CiteSuggestion).unwrap();
+    let cited = session
+        .act(
+            &engine,
+            PickerIntent::CiteSuggestion {
+                offer: suggestion.as_ref().unwrap().offer,
+            },
+        )
+        .unwrap();
     assert!(cited.citation[0].added);
     assert_eq!(cited.citation[0].details.locator.as_ref().unwrap().value, "42");
     assert_eq!(

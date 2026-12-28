@@ -4901,7 +4901,8 @@ public sealed partial record PickerIntentReopenLast : PickerIntent;
 public sealed partial record PickerIntentRowAction(
     [property: JsonPropertyName("action"), JsonRequired] PickerRowAction Action,
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
-public sealed partial record PickerIntentCiteSuggestion : PickerIntent;
+public sealed partial record PickerIntentCiteSuggestion(
+    [property: JsonPropertyName("offer"), JsonRequired] ulong Offer) : PickerIntent;
 public sealed partial record PickerIntentToggle(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
     [property: JsonPropertyName("target")] PickerEditTarget? Target = null) : PickerIntent;
@@ -5930,6 +5931,7 @@ public sealed partial record PickerSuggestion(
     [property: JsonPropertyName("action_label"), JsonRequired] string ActionLabel,
     [property: JsonPropertyName("excerpt"), JsonRequired] string Excerpt,
     [property: JsonPropertyName("kind"), JsonRequired] PickerSuggestionKind Kind,
+    [property: JsonPropertyName("offer"), JsonRequired] ulong Offer,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
     [property: JsonPropertyName("citation")] string? Citation = null,
     [property: JsonPropertyName("item")] ItemRef? Item = null,

@@ -1807,9 +1807,11 @@ impl PickerSession {
                     self.add_pending(engine, false)?;
                 }
             }
-            CiteSuggestion => {
+            CiteSuggestion { offer } => {
                 self.expire_suggestion();
-                if let Some(card) = self.suggestion_card.take()
+                if let Some(card) = self
+                    .suggestion_card
+                    .take_if(|card| card.shown.offer == offer && card.shown.item.is_some())
                     && let Some(item) = &card.shown.item
                 {
                     if matches!(

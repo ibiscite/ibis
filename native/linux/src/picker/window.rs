@@ -905,7 +905,9 @@ impl Picker {
                         shown: picker.revision.get(),
                     }
                 } else {
-                    PickerIntent::CiteSuggestion
+                    PickerIntent::CiteSuggestion {
+                        offer: picker.suggestion.offer.get(),
+                    }
                 };
                 picker.enqueue(Input::Edit(intent));
             }

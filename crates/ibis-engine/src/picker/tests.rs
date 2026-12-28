@@ -6594,7 +6594,7 @@ fn local_suggestions_are_unique_dismissible_and_leave_the_draft_intact() {
         );
         assert!(
             picker
-                .act(&engine, PickerIntent::CiteSuggestion)
+                .act(&engine, PickerIntent::CiteSuggestion { offer: card.offer })
                 .unwrap()
                 .citation
                 .is_empty()
@@ -6607,10 +6607,18 @@ fn local_suggestions_are_unique_dismissible_and_leave_the_draft_intact() {
                 .is_none()
         );
     }
-    act(&mut picker, &engine, suggest("clipboard", "fen2023"));
-    picker.act(&engine, PickerIntent::CiteSuggestion).unwrap();
-    act(&mut picker, &engine, suggest("clipboard", "vale2024"));
-    let state = picker.act(&engine, PickerIntent::CiteSuggestion).unwrap();
+    let fen = act(&mut picker, &engine, suggest("clipboard", "fen2023"))
+        .suggestion
+        .unwrap();
+    picker
+        .act(&engine, PickerIntent::CiteSuggestion { offer: fen.offer })
+        .unwrap();
+    let vale = act(&mut picker, &engine, suggest("clipboard", "vale2024"))
+        .suggestion
+        .unwrap();
+    let state = picker
+        .act(&engine, PickerIntent::CiteSuggestion { offer: vale.offer })
+        .unwrap();
     assert_eq!(state.citation.iter().filter(|row| row.added).count(), 2);
     assert!(state.suggestion.is_none());
     assert!(state.deliver.is_none());
@@ -6660,7 +6668,9 @@ fn reader_page_needs_a_link_and_only_cites_the_printed_label() {
         let card = reader_suggestion(&mut picker, &engine, &reader).unwrap();
         assert_eq!(card.item, source.reference);
         assert!(card.page.as_deref().unwrap().contains("17"));
-        let added = picker.act(&engine, PickerIntent::CiteSuggestion).unwrap();
+        let added = picker
+            .act(&engine, PickerIntent::CiteSuggestion { offer: card.offer })
+            .unwrap();
         assert!(added.citation[0].added && added.deliver.is_none());
         let locator = added.citation[0].details.locator.as_ref();
         assert_eq!(
@@ -6682,11 +6692,11 @@ fn reader_page_refuses_a_changed_pdf_before_offer_or_acceptance() {
     let (_dir, engine, source, revision) = reader_library();
     let reader = source.reader_page(&revision, 3, Some("42")).unwrap();
     let mut picker = session(&engine, "pandoc");
-    assert!(reader_suggestion(&mut picker, &engine, &reader).is_some());
+    let card = reader_suggestion(&mut picker, &engine, &reader).unwrap();
     std::fs::write(&source.path, b"%PDF-1.7\nother").unwrap();
     assert!(
         picker
-            .act(&engine, PickerIntent::CiteSuggestion)
+            .act(&engine, PickerIntent::CiteSuggestion { offer: card.offer })
             .unwrap()
             .citation
             .is_empty()
@@ -6730,8 +6740,16 @@ fn a_staged_work_cannot_offer_a_different_clipboard_page() {
         json!({"intent":"suggest", "source":"clipboard",
         "text":format!("https://example.org/lantern.pdf, p. {page}")})
     };
-    assert!(act(&mut picker, &engine, suggest(9)).suggestion.is_some());
-    picker.act(&engine, PickerIntent::CiteSuggestion).unwrap();
+    let stale = act(&mut picker, &engine, suggest(7)).suggestion.unwrap();
+    let card = act(&mut picker, &engine, suggest(9)).suggestion.unwrap();
+    let ignored = picker
+        .act(&engine, PickerIntent::CiteSuggestion { offer: stale.offer })
+        .unwrap();
+    assert!(ignored.citation.is_empty());
+    assert_eq!(ignored.suggestion.unwrap().offer, card.offer);
+    picker
+        .act(&engine, PickerIntent::CiteSuggestion { offer: card.offer })
+        .unwrap();
     let staged = act(&mut picker, &engine, suggest(10));
     assert!(staged.suggestion.is_none());
     assert_eq!(staged.citation[0].details.locator.as_ref().unwrap().value, "9");
@@ -6764,7 +6782,9 @@ fn browser_page_and_explicit_clipboard_link_resolve_the_same_local_work() {
         let pdf = !text.ends_with("bridges");
         assert_eq!(card.page.as_ref().is_some_and(|p| p.contains("17")), pdf);
         assert!(!card.excerpt.contains("example.org"));
-        let added = picker.act(&engine, PickerIntent::CiteSuggestion).unwrap();
+        let added = picker
+            .act(&engine, PickerIntent::CiteSuggestion { offer: card.offer })
+            .unwrap();
         let entry = &added.citation[0];
         assert_eq!(
             entry.row.citation_key.as_deref(),
@@ -6813,6 +6833,8 @@ fn browser_page_refuses_ambiguous_identity_and_private_address_bar_selections() 
         "example.org#private",
         "intranet.local/notes",
         "localhost:8080/private",
+        "intranet:8443/review?token=invented",
+        "intranet/review?token=invented",
     ] {
         let state = act(&mut picker, &engine, json!({"intent":"selected","text":address}));
         assert!(state.suggestion.is_none() && state.query.is_empty());
@@ -8889,7 +8911,14 @@ fn only_the_reply_that_sets_the_search_replaces_it() {
         json!({"intent":"suggest","source":"clipboard","text":"@vale2024"}),
     );
     assert!(offer.suggestion.is_some());
-    let taken = picker.act(&engine, PickerIntent::CiteSuggestion).unwrap();
+    let taken = picker
+        .act(
+            &engine,
+            PickerIntent::CiteSuggestion {
+                offer: offer.suggestion.unwrap().offer,
+            },
+        )
+        .unwrap();
     assert!(taken.citation[0].added);
     typed(&mut picker, &engine, "bridges");
     let clear = picker.act(&engine, PickerIntent::ClearSearch).unwrap();
