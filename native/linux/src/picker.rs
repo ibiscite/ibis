@@ -7,6 +7,7 @@ mod key_presses;
 mod library;
 mod notices;
 mod peek;
+mod placement;
 mod preferences;
 mod reply;
 pub(crate) mod rows;
@@ -66,7 +67,7 @@ struct PickerWindow {
 }
 
 impl PickerWindow {
-    fn present(&self, token: Option<&str>) {
+    fn show_window(&self, token: Option<&str>) {
         if let Some(token) = token {
             self.window.set_startup_id(token);
         }
@@ -409,6 +410,7 @@ pub(crate) struct Picker {
     numbers: RefCell<Option<glib::SourceId>>,
     numbering: Cell<bool>,
     picker_size: Cell<PickerSize>,
+    placement: placement::Placement,
     double_click_sends: Cell<bool>,
     /// The next opening is the first on a new engine connection.
     new_connection: Cell<bool>,
@@ -583,6 +585,7 @@ impl Picker {
     }
 
     pub(crate) fn close(&self) {
+        self.placement.cancel();
         self.presses.cancel();
         self.closed.set(true);
         self.cancel_notice_timer();
@@ -609,6 +612,7 @@ impl Picker {
     }
 
     fn hide(&self) {
+        self.placement.cancel();
         self.offering_sources.set(false);
         self.cancel_notice_timer();
         self.cancel_speech();
