@@ -35,6 +35,28 @@ pub struct HomeModel {
     pub cloud_folders: Vec<HomeCloudFolder>,
 }
 
+/// What a key does in the Ibis window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum HomeCommand {
+    FindReferences,
+    NewReference,
+    ShowDetails,
+    RefreshLibrary,
+    SelectAll,
+    UndoChange,
+    PasteReferences,
+    /// The first key shows the first page of the sidebar, the second the next.
+    ShowPage,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HomeShortcut {
+    pub command: HomeCommand,
+    /// Empty when the person took the key away.
+    pub keys: Vec<super::picker::PickerKeyChord>,
+}
+
 /// A folder a cloud service keeps in sync, found where its app puts it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HomeCloudFolder {

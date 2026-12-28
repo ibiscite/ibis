@@ -3655,7 +3655,7 @@ fn shell_replies_are_captured_for_the_shells() {
     let peek = json!({"operation":"set","key":"preview_panel","value":true});
     let saved = shell_turn(engine, "settings/change", peek);
     assert_eq!(reply(&saved)["result"]["preferences"]["preview_panel"], true);
-    let key = json!({"operation":"set-key","command":"peek","binding":"F8"});
+    let key = json!({"operation":"set-key","row":"key-peek","binding":"F8"});
     transcripts.push(("settings-change.set-key", shell_turn(engine, "settings/change", key)));
     transcripts.push((
         "picker-hello",

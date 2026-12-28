@@ -820,6 +820,7 @@ fn check_report(result: &CheckResult) -> String {
         CheckResult::Checked(checked) => checked,
     };
     let offers = &checked.set_offers;
+    let without_pdf = &checked.without_pdf;
     let mut report = Vec::new();
     for (key, revision) in &checked.revisions {
         let places = revision
@@ -900,6 +901,13 @@ fn check_report(result: &CheckResult) -> String {
         );
     }
     report.push(coverage.join(" "));
+    if !without_pdf.is_empty() {
+        let keys = (without_pdf.iter())
+            .map(|work| field(&work.key))
+            .collect::<Vec<_>>()
+            .join(", ");
+        report.push(cli("cli-check-without-pdf", &[("keys", &keys)]));
+    }
     report.extend(offers.iter().map(|offer| match offer {
         ibis_engine::SetOffer::Mint { key } => cli("cli-set-offer-mint", &[("key", &field(key))]),
         ibis_engine::SetOffer::MintItem { item } => {
@@ -1050,6 +1058,7 @@ fn check_finding(finding: &Finding, show_revision: bool) -> String {
         DocumentProblem::TwiceInSet => cli("cli-check-twice-in-set", &[]),
         DocumentProblem::Uncompared => cli("cli-check-uncompared", &[]),
         DocumentProblem::Renamed => cli("cli-check-renamed", &[("current", &current)]),
+        DocumentProblem::TitleChanged => cli("cli-check-title-changed", &[("current", &current)]),
         DocumentProblem::ProjectKeyChanged => cli("cli-set-key-changed", &[("key", &key)]),
         DocumentProblem::CitesEverything => cli("cli-check-cites-everything", &[]),
         DocumentProblem::QuoteNotFound

@@ -811,16 +811,13 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
             Ok(result) => result,
             Err(message) => return Some(error(id, -32602, message)),
         },
-        method if prompts::METHODS.contains(&method) && (session.blocked().is_some() || !session.search_enabled()) => {
-            return Some(error(
-                id,
-                -32000,
-                &ibis_engine::catalogue::text("settings-ai-paused", None, &[]).unwrap_or_default(),
-            ));
-        }
-        method if prompts::METHODS.contains(&method) => match prompts::answer(engine, method, &params) {
-            Ok(result) => result,
-            Err(message) => return Some(error(id, -32602, message)),
+        method if prompts::METHODS.contains(&method) => match prompts_refused(session) {
+            // The same words a tool gives, so the person hears which switch to turn.
+            Some(problem) => return Some(error(id, -32000, &Refusal::bad(problem, &[]).advice)),
+            None => match prompts::answer(engine, method, &params) {
+                Ok(result) => result,
+                Err(message) => return Some(error(id, -32602, message)),
+            },
         },
         _ => return Some(error(id, -32601, "Method not found")),
     };
@@ -833,6 +830,13 @@ fn handle_message(engine: &Engine, session: &mut Session, message: &Value, cance
         }
     }
     Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
+}
+
+/// Why this app gets no prompts now: they lead to tools that would refuse.
+fn prompts_refused(session: &Session) -> Option<errors::ToolProblem> {
+    session
+        .blocked()
+        .or_else(|| (!session.search_enabled()).then_some(errors::ToolProblem::SearchDisabled))
 }
 
 /// Tools, prompts with completion, and the skill and card served as resources.

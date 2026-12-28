@@ -2096,6 +2096,14 @@ impl PickerSession {
     /// The search again, if it came before the words inside PDFs and they are there now.
     /// Rows somebody already uses stay, and so does a screen they do not change.
     pub(super) fn search_late(&mut self, engine: &Engine) -> Option<PickerState> {
+        // Nobody asked for this redraw, so a page typed on the screen before it still counts.
+        let since = self.passive_since.unwrap_or(self.revision);
+        let state = self.find_late(engine)?;
+        self.passive_since = Some(since);
+        Some(state)
+    }
+
+    fn find_late(&mut self, engine: &Engine) -> Option<PickerState> {
         let due = self.early.is_some()
             && !self.practice
             && self.palette_input().is_none()
@@ -4045,6 +4053,7 @@ impl PickerSession {
             notice: notice.as_ref(),
             citation_problem: problem.as_ref(),
             keys: &self.choices.keys,
+            reader_keys: &self.choices.reader_keys,
             online: &online,
             key_offer: self.key_offer().as_ref(),
             sort: self.sort,
@@ -4492,6 +4501,24 @@ mod passage_tests {
         picker.found.as_mut().unwrap().hint = Some("Still reading".into());
         assert!(picker.search_late(&engine).is_some());
         assert!(picker.passage_deadline().is_some());
+    }
+
+    #[test]
+    fn a_page_typed_before_a_late_redraw_is_kept() {
+        let (_dir, engine) = library(vec![json!({"id":"atlas","title":"Invented Atlas","type":"book"})]);
+        let mut picker = session(&engine, "apa");
+        let shown = act(&mut picker, &engine, json!({"intent":"type","query":"invented atlas"}));
+        picker.early = Some(1);
+        picker.found.as_mut().unwrap().hint = Some("Still reading".into());
+        assert!(picker.search_late(&engine).is_some());
+        let typed = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"details", "target":shown.citation[0].edit_target, "keep_search":true,
+                "details":{"locator":{"term":"page","value":"2"}}}),
+        );
+        assert!(typed.citation[0].added);
+        assert_eq!(typed.citation[0].details.locator.as_ref().unwrap().value, "2");
     }
 
     #[test]

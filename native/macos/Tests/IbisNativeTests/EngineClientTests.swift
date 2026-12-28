@@ -215,7 +215,7 @@ final class EngineClientTests: XCTestCase {
         _ = NSApplication.shared
         let reader = PreviewReader(client: try previewClient(fixture),
             request: PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("passages.pdf"))),
-            connectedPicker: connected, citeAdded: added)
+            connectedPicker: connected, citeAdded: { _ in added() })
         reader.open()
         try await eventually { reader.isReady && !reader.commands.joined().isEmpty }
         return reader
@@ -503,7 +503,7 @@ final class EngineClientTests: XCTestCase {
         let client = try previewClient(fixture)
         let request = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("loose.pdf")))
         var added = 0
-        let reader = PreviewReader(client: client, request: request, connectedPicker: { true }, citeAdded: { added += 1 })
+        let reader = PreviewReader(client: client, request: request, connectedPicker: { true }, citeAdded: { _ in added += 1 })
         reader.setDocument(try await client.open(request), compact: true)
         reader.applyOpen(request, find: nil, reopening: false)
         reader.act(.cite)
@@ -544,7 +544,7 @@ final class EngineClientTests: XCTestCase {
         let client = try previewClient(fixture)
         let request = PreviewOpenRequest(target: .file(fixture.root.appendingPathComponent("atlas.pdf")))
         var added = 0
-        let reader = PreviewReader(client: client, request: request, connectedPicker: { true }, citeAdded: { added += 1 })
+        let reader = PreviewReader(client: client, request: request, connectedPicker: { true }, citeAdded: { _ in added += 1 })
         reader.setDocument(try await client.open(request), compact: false)
         XCTAssertEqual(reader.pages, "")
         reader.pages = "chap."

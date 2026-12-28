@@ -230,6 +230,11 @@ impl Work {
         set: Option<&Path>,
     ) -> Result<HomeResult, String> {
         self.phase("home-checking")?;
+        // Before anything is read, so no save in between is missed. A
+        // comparison with a saved set stays as it was asked for.
+        if set.is_none() {
+            self.sources.set(Some(self.sources(&document)));
+        }
         let crate::service::DocumentCheck {
             result,
             online: links,
@@ -429,6 +434,13 @@ impl Work {
                     Err(error) => caveat = Some(self.words.error(error)),
                 }
             } else {
+                // What was found online before still stands, so the list keeps it.
+                let dois = online::remembered_updates(&self.settings, &links, &self.cancel)
+                    .map_err(|error| self.words.error(error))?;
+                findings.extend(dois.into_iter().filter_map(|check| {
+                    let text = self.words.doi(&check)?;
+                    Some(self.finding(&document, text, None, HomeFindingKind::Retraction))
+                }));
                 caveat = Some(self.words.get(if self.engine.online_actions_enabled() {
                     "home-local-first"
                 } else {
@@ -480,13 +492,18 @@ impl Work {
                 .as_ref()
                 .map_or((true, usize::MAX, 0), |p| (p.aside, p.line, p.column))
         });
+        // A missing PDF is no fault of the document: it stands last and counts for nothing.
+        let faults = findings.len();
+        findings.extend(self.without_pdf(&document, &checked.without_pdf));
         let tools = HomeDocumentTools {
             pack: (!comments && !items.is_empty()).then(|| HomePackSource::CheckedDocument {
                 path: document.path.clone(),
             }),
-            review: self
-                .words
-                .review(&findings, read.complete && !read.cites_everything && !items.is_empty()),
+            review: self.words.review(
+                &findings,
+                faults,
+                read.complete && !read.cites_everything && !items.is_empty(),
+            ),
             path: document.path.clone(),
             summary,
             exports: if comments || items.is_empty() {
@@ -497,10 +514,9 @@ impl Work {
             items,
             finish,
         };
-        let summary = self.words.counted(
-            "home-checked",
-            &[("citations", read.citations), ("findings", findings.len())],
-        );
+        let summary = self
+            .words
+            .counted("home-checked", &[("citations", read.citations), ("findings", faults)]);
         let snapshot = match checked_snapshot {
             Some(snapshot) => snapshot,
             None => self.engine.snapshot().map_err(|error| self.words.error(error))?,
@@ -1175,6 +1191,64 @@ impl Work {
         }
     }
 
+    /// The files this check reads: the document, and its own bibliography or
+    /// else the library's file.
+    fn sources(&self, document: &HomeDocument) -> super::live::Sources {
+        let own = crate::bibliography_files(Path::new(&document.path), &self.cancel)
+            .map(|(files, _)| files)
+            .unwrap_or_default();
+        let files = if own.is_empty() {
+            (self.engine.libraries().map(|found| found.libraries).unwrap_or_default())
+                .iter()
+                .filter_map(|library| self.engine.file_path(&library.id).ok().flatten())
+                .collect()
+        } else {
+            own
+        };
+        super::live::Sources::new(&document.path, files)
+    }
+
+    /// One line for the cited references without a PDF: found in Zotero in one
+    /// press, or looked for online when they come from one `.bib`.
+    fn without_pdf(&self, document: &HomeDocument, missing: &[crate::service::WithoutPdf]) -> Option<HomeFinding> {
+        const NAMED: usize = 5;
+        let library = &missing.first()?.item.library;
+        let mut keys = (missing.iter().take(NAMED))
+            .map(|work| work.key.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        if missing.len() > NAMED {
+            keys.push('…');
+        }
+        let text = crate::catalogue::count_with(
+            self.words.0,
+            "home-check-without-pdf",
+            missing.len(),
+            &[("keys", &keys)],
+        )?;
+        let target = if missing.iter().any(|work| work.item.library != *library) {
+            None
+        } else if let Ok(Some(path)) = self.engine.file_path(library) {
+            (self.engine.online_actions_enabled()
+                && path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("bib")))
+            .then_some(Target::FreePdfs { path })
+        } else {
+            self.engine
+                .zotero_links(missing.iter().map(|work| &work.item), &self.cancel)
+                .map(|url| Target::OpenLink { url })
+        };
+        let mut finding = self.finding(document, text, None, HomeFindingKind::Document);
+        finding.action = target.map(|target| {
+            let zotero = matches!(target, Target::OpenLink { .. });
+            let mut action = self.action(target);
+            if zotero {
+                action.label = self.words.get("palette-reveal-in-zotero");
+            }
+            action
+        });
+        Some(finding)
+    }
+
     /// “Paragraph 5” in Word and OpenDocument, “Line 5” in text files.
     fn place(&self, paragraphs: bool, place: &Place) -> String {
         let id = if place.aside {
@@ -1518,6 +1592,7 @@ impl Words {
             Damaged | CutShort => "home-check-damaged",
             Renamed => "home-check-renamed",
             Changed => "home-check-changed",
+            TitleChanged => "home-check-title-changed",
             ProjectKeyChanged => "home-check-key-changed",
             NotInSet if key.is_empty() => "home-check-keyless-not-in-set",
             NotInSet => "home-check-not-in-set",

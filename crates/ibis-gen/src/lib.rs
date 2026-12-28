@@ -1,4 +1,5 @@
-//! Engine schema and shell inputs for `node scripts/gen.mjs`.
+//! What `scripts/gen.mjs` reads: the engine's schemas, words and settings as JSON.
+//! Never part of Ibis itself.
 use ibis_core::contract::Language;
 use ibis_core::contract::picker::PickerIntent;
 use ibis_core::contract::settings::PickerSize;
@@ -6,12 +7,12 @@ use ibis_core::destination::{OBSIDIAN_FLATPAK, OBSIDIAN_LINUX, OBSIDIAN_MACOS, O
 use ibis_engine::actions::ActionId;
 use ibis_engine::settings::declaration::Platform;
 use ibis_engine::{Method, ShellMethod, catalogue, picker, settings::declaration};
-use std::{collections::BTreeMap, fs, path::PathBuf};
+use std::{collections::BTreeMap, fs, path::Path};
 
-#[test]
-#[ignore = "writes the generated schema for gen.mjs"]
-fn write_schema_snapshot() -> Result<(), Box<dyn std::error::Error>> {
-    let directory = PathBuf::from(std::env::var_os("IBIS_GEN_DIR").ok_or("set IBIS_GEN_DIR")?);
+type Written = Result<(), Box<dyn std::error::Error>>;
+
+/// The public contract, kept in `fixtures/`.
+pub fn write_schema(directory: &Path) -> Written {
     fs::write(
         directory.join("engine-contract.schema.json"),
         serde_json::to_string_pretty(&ibis_core::contract::schema())? + "\n",
@@ -19,10 +20,8 @@ fn write_schema_snapshot() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-#[test]
-#[ignore = "writes the shell inputs for gen.mjs"]
-fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
-    let directory = PathBuf::from(std::env::var_os("IBIS_GEN_DIR").ok_or("set IBIS_GEN_DIR")?);
+/// What the three apps are built with.
+pub fn write_native_inputs(directory: &Path) -> Written {
     let picker_words: BTreeMap<_, _> = Language::ALL
         .into_iter()
         .map(|language| (language.tag(), picker::shell_words(language)))
@@ -30,18 +29,17 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
     let settings: BTreeMap<_, _> = Platform::ALL
         .into_iter()
         .map(|platform| {
-            let languages: BTreeMap<_, _> = Language::ALL
+            let languages = Language::ALL
                 .into_iter()
                 .map(|language| {
-                    let settings = declaration::compile(platform, language)
-                        .map(|value| serde_json::json!(value))
-                        .unwrap_or_else(|error| panic!("{error} for {} on {}", language.tag(), platform.id()));
-                    (language.tag(), settings)
+                    declaration::compile(platform, language)
+                        .map(|value| (language.tag(), serde_json::json!(value)))
+                        .map_err(|error| format!("{error} for {} on {}", language.tag(), platform.id()))
                 })
-                .collect();
-            (platform.id(), languages)
+                .collect::<Result<BTreeMap<_, _>, _>>()?;
+            Ok::<_, String>((platform.id(), languages))
         })
-        .collect();
+        .collect::<Result<_, _>>()?;
     fs::write(
         directory.join("picker-schema.json"),
         serde_json::to_vec(&ShellMethod::schemas())?,
@@ -60,13 +58,14 @@ fn write_native_inputs() -> Result<(), Box<dyn std::error::Error>> {
     for method in Method::ALL {
         let name = method.as_str();
         if let Some(other) = handlers.insert(method.handler_id(), name) {
-            panic!("duplicate handler for {other} and {name}");
+            return Err(format!("duplicate handler for {other} and {name}").into());
         }
-        assert!(ShellMethod::parse(name).is_none(), "shell method shadows {name}");
-        assert!(
-            public.insert(name, method.deadline().millis()).is_none(),
-            "duplicate method {name}"
-        );
+        if ShellMethod::parse(name).is_some() {
+            return Err(format!("shell method shadows {name}").into());
+        }
+        if public.insert(name, method.deadline().millis()).is_some() {
+            return Err(format!("duplicate method {name}").into());
+        }
     }
     fs::write(directory.join("public-deadlines.json"), serde_json::to_vec(&public)?)?;
     // GTK reads Fluent directly. Export the lookup results with the same
@@ -181,3 +180,12 @@ const OBSIDIAN_LANGUAGES: [&str; 73] = [
     "lt", "lv", "ml", "ms", "nan-TW", "ne", "nl", "nn", "no", "oc", "or", "pl", "pt", "pt-BR", "ro", "ru", "sa", "si",
     "sk", "sl", "sq", "sr", "sv", "sw", "ta", "te", "th", "tl", "tr", "tt", "uk", "ur", "uz", "vi", "zh", "zh-TW",
 ];
+
+/// Quick check has built the test programs already, so it writes from one of them.
+#[test]
+#[ignore = "run by node scripts/gen.mjs"]
+fn write_all() -> Written {
+    let folder = std::env::var_os("IBIS_GEN_DIR").ok_or("set IBIS_GEN_DIR")?;
+    write_schema(folder.as_ref())?;
+    write_native_inputs(folder.as_ref())
+}

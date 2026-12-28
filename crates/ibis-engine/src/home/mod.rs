@@ -5,6 +5,7 @@ mod checked_documents;
 mod cloud;
 pub(crate) mod document;
 mod library;
+mod live;
 mod offers;
 mod pack_scope;
 mod references;
@@ -228,6 +229,7 @@ pub(crate) struct Session {
     merge: library::merge::Pending,
     next: u64,
     state: Arc<Mutex<State>>,
+    watch: live::Watch,
 }
 
 #[derive(Default)]
@@ -537,6 +539,7 @@ impl Session {
             offers: offers::revision()?,
             targets: Default::default(),
             checked_path: Default::default(),
+            sources: Default::default(),
             manuscript: Default::default(),
             // Verification and output must read one publication.
             engine: engine.without_file_watches(),
@@ -572,6 +575,7 @@ impl Session {
             .spawn(crate::catalogue::carried(move || {
                 let mut checked_path = None;
                 let mut offers = None;
+                let mut sources = None;
                 let keep_format = share::keeps_format(&work);
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     if let Some(doc) = reviewed {
@@ -595,6 +599,7 @@ impl Session {
                             checked_path = Some(path);
                         }
                         if let HomeResult::Report { report } = result {
+                            sources = work.sources.take();
                             offers = Some(work.bind(report, checks_library));
                         }
                     })
@@ -613,6 +618,7 @@ impl Session {
                         memory.library = offers;
                     } else if checks_document && offers.is_some() {
                         memory.document = offers;
+                        memory.sources = sources;
                     }
                     if let HomeResult::Report { report } = result
                         && let Some(path) = checked_path
@@ -628,10 +634,37 @@ impl Session {
         self.next = id;
         if clears_document {
             state.memory.document = None;
+            state.memory.sources = None;
         }
         let job = state.last.insert(job);
         job.publish();
         Ok((*job.state).clone())
+    }
+
+    /// The document whose report is out of date, because it or a bibliography
+    /// behind it was saved again. While a job runs this waits: the job may be
+    /// the very check that is needed.
+    pub(crate) fn outdated(&mut self, changes: &Arc<Subscription>) -> Option<String> {
+        let sources = {
+            let state = self.state.recover_lock();
+            if state.last.as_ref().is_some_and(|job| job.state.running) {
+                return None;
+            }
+            state.memory.sources.clone()
+        };
+        let changes = Arc::downgrade(changes);
+        // Outside the lock: a watcher may finish its last call before it ends.
+        let wake = move || {
+            if let Some(changes) = changes.upgrade() {
+                changes.wake();
+            }
+        };
+        if !self.watch.stirred(sources.as_ref(), wake) {
+            return None;
+        }
+        let mut state = self.state.recover_lock();
+        let sources = state.memory.sources.as_mut()?;
+        sources.saved_again().then(|| sources.document.clone())
     }
 
     pub(crate) fn cancel(&mut self, id: u64) -> Result<HomeJobState, EngineError> {
@@ -681,6 +714,7 @@ struct Work {
     intake: library::intake::Pending,
     merge: library::merge::Pending,
     checked_path: std::cell::Cell<Option<String>>,
+    sources: std::cell::Cell<Option<live::Sources>>,
     // All rename previews use the same bytes. Only the fingerprint survives the job.
     manuscript: std::cell::OnceCell<Option<Manuscript>>,
     revision: u64,
@@ -711,6 +745,7 @@ impl Work {
             offers: 0,
             targets: Default::default(),
             checked_path: Default::default(),
+            sources: Default::default(),
             manuscript: Default::default(),
             engine: engine.with_online_settings(settings.to_owned()),
             settings: settings.to_owned(),
