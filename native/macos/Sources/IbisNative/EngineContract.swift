@@ -5605,6 +5605,7 @@ struct PickerPracticeResult: Codable, Hashable, Sendable {
 
 struct PickerPresentation: Codable, Hashable, Sendable {
     let copy: CopyReason?
+    let foregroundDocument: String?
     let hasPreviousZotero: Bool?
     let pasteReady: Bool?
     let targetName: String?
@@ -5613,6 +5614,7 @@ struct PickerPresentation: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case copy = "copy"
+        case foregroundDocument = "foreground_document"
         case hasPreviousZotero = "has_previous_zotero"
         case pasteReady = "paste_ready"
         case targetName = "target_name"
