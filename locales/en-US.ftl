@@ -3452,6 +3452,17 @@ picker-native-text-larger = Larger Text
 picker-native-text-smaller = Smaller Text
 picker-native-text-reset = Default Text Size
 picker-native-density = Row size
+# A private review of one chosen photograph. Only the selected quotation goes on the clipboard.
+picker-native-read-page-photo = Read a Book Page from a Photo
+picker-native-photo-check = Check the suggested page number or enter it from the photo. Correct the text, then select the words to quote.
+picker-native-photo-page = Printed page
+picker-native-photo-copy = Copy Selection with Page
+picker-native-photo-invalid = Enter one page number and select the words to copy.
+picker-native-photo-unreadable = Ibis couldn’t read this page. Choose a clear JPEG or PNG of one page.
+picker-native-photo-reader = To read a page from a photo, install Tesseract (the tesseract-ocr package) and its English language data.
+picker-native-photo-language = Install text recognition for your language in Windows Settings, then try again.
+# Abbreviation before the verified number in a copied quotation, as in “The orchard” (p. 27).
+picker-native-photo-prefix = p.
 # macOS and Windows: search the library for text recognized on screen.
 picker-native-search-from-screen = Search from Screen
 picker-native-snip-no-text = No text found in that area.

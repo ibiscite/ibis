@@ -320,6 +320,9 @@ public sealed partial class PickerWindow
             case PickerActionId.SuggestClipboard:
                 SuggestClipboard(this, new RoutedEventArgs());
                 break;
+            case PickerActionId.ReadPagePhoto:
+                ReadPagePhoto();
+                break;
             case PickerActionId.SearchFromScreen:
                 SearchFromScreen(Handle);
                 break;

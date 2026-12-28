@@ -25,7 +25,8 @@ public sealed partial class PickerWindow
         {
             dialog.XamlRoot = layoutRoot;
             dialog.RequestedTheme = Layout.ActualTheme;
-            dialog.CloseButtonText = SettingsDeclaration.Text("done");
+            if (string.IsNullOrEmpty(dialog.CloseButtonText))
+                dialog.CloseButtonText = SettingsDeclaration.Text("done");
             await dialog.ShowAsync();
         }
         finally

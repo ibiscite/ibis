@@ -1307,6 +1307,49 @@ final class PickerStore: ObservableObject {
         }
     }
 
+    func readPagePhoto() {
+        guard !isSearchingScreen, !choosingLibrary, let panel, panel.pickerIsOpen else { return }
+        retireReturn()
+        closeEditing(refocus: false)
+        let chooser = NSOpenPanel()
+        chooser.allowedContentTypes = [.jpeg, .png, .heic]
+        chooser.message = title(.readPagePhoto)
+        choosingLibrary = true
+        let generation = openingGeneration
+        chooser.beginSheetModal(for: panel) { [weak self] response in
+            guard let self else { return }
+            choosingLibrary = false
+            guard openingGeneration == generation, panel.pickerIsOpen, response == .OK, let url = chooser.url else {
+                restoreSearchFocus()
+                return
+            }
+            readingScreen = true
+            failure = nil
+            screenSearch = Task { [weak self] in
+                guard let self, !Task.isCancelled else { return }
+                defer {
+                    if !Task.isCancelled {
+                        readingScreen = false
+                        screenSearch = nil
+                        restoreSearchFocus()
+                    }
+                }
+                do {
+                    let image = try await PagePhoto.load(url)
+                    let text = try await ScreenText.read(image).joined(separator: "\n")
+                    guard !Task.isCancelled, panel.pickerIsOpen, generation == openingGeneration else { return }
+                    readingScreen = false
+                    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                        return refuse(PickerWords.text(.photoUnreadable))
+                    }
+                    await PagePhoto.review(image, text: text, in: panel, copy: copyText)
+                } catch {
+                    if !Task.isCancelled { refuse(PickerWords.text(.photoUnreadable)) }
+                }
+            }
+        }
+    }
+
     private func startScreenSearch(copied: Bool) {
         guard !isSearchingScreen, let panel, panel.pickerIsOpen else { return }
         retireReturn()

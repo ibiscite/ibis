@@ -71,6 +71,7 @@ extension PickerStore {
         case .clearSearch: clearSearch()
         case .suggestClipboard: suggestClipboard()
         case .searchFromScreen: searchFromScreen()
+        case .readPagePhoto: readPagePhoto()
         case .respondToNotice: return false
         case .dismissNotice: if let notice = engineNotice { dismissNotice(notice) }
         case .openReference: send(.openReference(item: focusedEdit?.item))

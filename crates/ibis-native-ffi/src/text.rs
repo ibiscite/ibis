@@ -43,3 +43,28 @@ pub(crate) unsafe fn give(text: &str, out: *mut u8, capacity: usize) -> usize {
     unsafe { std::ptr::copy_nonoverlapping(text.as_ptr(), out, text.len()) };
     text.len()
 }
+
+/// Suggest a printed page for a transcription, or format only the selected
+/// words with the page the person checked. No document or picker session.
+// SAFETY: The symbol is unique. The shell keeps all slices readable and
+// the separate output buffer writable for this call.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn ibis_native_page_photo(
+    text: IbisUtf8,
+    page: IbisUtf8,
+    prefix: IbisUtf8,
+    out: *mut u8,
+    capacity: usize,
+) -> usize {
+    use ibis_core::printed_page::{quotation, suggestion};
+
+    // SAFETY: All three input buffers live through the call.
+    let inputs = unsafe { (text.borrow(), page.borrow(), prefix.borrow()) };
+    let result = match inputs {
+        (Ok(Some(text)), Ok(None), Ok(None)) => suggestion(text).map(str::to_owned),
+        (Ok(Some(text)), Ok(Some(page)), Ok(Some(prefix))) => quotation(text, page, prefix),
+        _ => None,
+    };
+    // SAFETY: The caller lends a writable buffer of capacity bytes.
+    result.map_or(0, |value| unsafe { give(&value, out, capacity) })
+}

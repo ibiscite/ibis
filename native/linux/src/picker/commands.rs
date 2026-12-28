@@ -449,6 +449,7 @@ impl Picker {
             LocateLibrary => self.open_chooser(true),
             SuggestClipboard => self.clipboard_tool.emit_clicked(),
             SearchFromScreen => self.search_from_screen(),
+            ReadPagePhoto => self.read_page_photo(),
             OpenSource => self.open_source(self.library_file.borrow().as_deref()),
             Reload => self.enqueue(Input::Reload),
             LargerText => self.step_text_size(1),
