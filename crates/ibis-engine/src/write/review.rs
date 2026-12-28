@@ -20,7 +20,11 @@ impl Proposals {
 
     /// Bring a request in line with its change to the library's file, whose own
     /// record is settled first and says whether that stands.
-    pub(super) fn follow_change(&self, proposal: &mut Proposal, known: &BTreeMap<Fingerprint, bool>) -> Result<(), WriteError> {
+    pub(super) fn follow_change(
+        &self,
+        proposal: &mut Proposal,
+        known: &BTreeMap<Fingerprint, bool>,
+    ) -> Result<(), WriteError> {
         let Destination::Bibtex { file, .. } = &proposal.target else {
             return Ok(());
         };
@@ -542,7 +546,12 @@ impl Engine {
             return Err(WriteProblem::Decided.into());
         }
         match (&proposal.target, proposal.receipt.as_ref()) {
-            (Destination::Bibtex { file, .. }, Some(Receipt::Bibtex { change: Some(named), .. })) => {
+            (
+                Destination::Bibtex { file, .. },
+                Some(Receipt::Bibtex {
+                    change: Some(named), ..
+                }),
+            ) => {
                 change::undo_locked(store, &file.path, named, cancel)?;
                 // It is out, also where that can't be noted now: its record is gone.
                 return Ok(store.decide(id, Status::Undone).unwrap_or(Proposal {

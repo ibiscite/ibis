@@ -3,8 +3,8 @@
 use super::*;
 use crate::method::methods;
 use crate::online::{
-    AddRequest, Added, AdditionPreview, ArchiveRequest, CheckOnlineRequest, CheckScope, Destination,
-    Disclosure, LookedUp, LookupChoice, LookupRequest, UndoRequest,
+    AddRequest, Added, AdditionPreview, ArchiveRequest, CheckOnlineRequest, CheckScope, Destination, Disclosure,
+    LookedUp, LookupChoice, LookupRequest, UndoRequest,
 };
 use crate::picker::RowDetails;
 use crate::picker::commands::{self, Run, command};

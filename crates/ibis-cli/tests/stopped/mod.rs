@@ -277,7 +277,15 @@ fn a_merge_that_can_never_be_put_back_is_ended_by_the_person() {
     };
     let change = || {
         let mut change = alone(&home);
-        change.args(["bib", "replace"]).arg(bib(&home)).args(["--find", "Mist", "--replace", "Fog", "--field", "title", "--yes"]);
+        change.args(["bib", "replace"]).arg(bib(&home)).args([
+            "--find",
+            "Mist",
+            "--replace",
+            "Fog",
+            "--field",
+            "title",
+            "--yes",
+        ]);
         run(change)
     };
     let refused = said(change());

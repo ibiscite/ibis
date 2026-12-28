@@ -2,14 +2,14 @@
 //! ready on the disk first, then the record says what will change, and only
 //! then the first file does. Saving, recovery after a stop and Undo all follow
 //! that record, so they can't disagree: all of the change stands, or none.
-use super::folder::FileIdentity;
 use super::files::{self, Left, RenamedFile, Traits};
+use super::folder::FileIdentity;
 use super::store::Locked;
 use super::{Proposals, Target, WriteError, WriteProblem, bib, saved};
 use crate::Cancellation;
 use ibis_core::contract::{Fingerprint, ItemRef, Language, LibraryId};
-use ibis_sources::bibtex_edit::{BibFile, EditProblem};
 use ibis_os::atomic_file::{AtomicFile, StoredFile, sync_directory};
+use ibis_sources::bibtex_edit::{BibFile, EditProblem};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -214,7 +214,10 @@ enum End {
     Changed(Vec<PathBuf>),
     /// These files don't have the names the list gives them. Some `wait` for a
     /// drive or a program, and the change with them.
-    Misnamed { names: Vec<String>, wait: bool },
+    Misnamed {
+        names: Vec<String>,
+        wait: bool,
+    },
 }
 
 fn identity(path: &Path) -> Option<Fingerprint> {
@@ -379,7 +382,11 @@ impl Change {
             }
             store.keep_newest(DONE, MAX_CHANGES);
             let kept = self.texts.iter().filter_map(|text| text.before.as_ref());
-            if kept.map(|(backup, _)| super::store::prune_backups(backup)).sum::<usize>() > 0 {
+            if kept
+                .map(|(backup, _)| super::store::prune_backups(backup))
+                .sum::<usize>()
+                > 0
+            {
                 forget_without_backups(store);
             }
         }
@@ -414,7 +421,10 @@ impl Change {
         let mut lines = Vec::new();
         let mut say = |id: &str, more: &[(&str, &str)]| {
             let args = [("file", file.as_str())].into_iter().chain(more.iter().copied());
-            lines.push((id.to_owned(), args.map(|(name, value)| (name.to_owned(), value.to_owned())).collect()));
+            lines.push((
+                id.to_owned(),
+                args.map(|(name, value)| (name.to_owned(), value.to_owned())).collect(),
+            ));
         };
         let pdfs = match end {
             End::Misnamed { names, .. } => {
@@ -652,14 +662,12 @@ pub(super) fn write(
     };
     let (moved, named) = files::rename(&change.list, &change.renamed, false);
     let mut placed = Vec::new();
-    let written = named
-        .and_then(|()| change.place(pdfs, &mut placed))
-        .and_then(|()| {
-            ready.into_iter().enumerate().try_for_each(|(at, one)| {
-                change.stands_so_far(at)?;
-                publish(one, cancel)
-            })
-        });
+    let written = named.and_then(|()| change.place(pdfs, &mut placed)).and_then(|()| {
+        ready.into_iter().enumerate().try_for_each(|(at, one)| {
+            change.stands_so_far(at)?;
+            publish(one, cancel)
+        })
+    });
     let Err(error) = written else {
         // Where this can't be noted now, the next look finds it whole.
         let _ = change.keep(store, &id);
@@ -680,13 +688,23 @@ pub(super) fn write(
         )),
         Ok(End::Changed(paths)) => {
             change.forget(store, &id, false);
-            Err(if change.texts.len() > 1 { change.halfway(&paths) } else { error })
+            Err(if change.texts.len() > 1 {
+                change.halfway(&paths)
+            } else {
+                error
+            })
         }
         Err(_) if change.texts.len() > 1 => Err(change.halfway(&[])),
         Err(_) => Err(error),
     }
     // They stay: another save may name them by now.
-    .map_err(|error| if placed.is_empty() { error } else { error.staying(&placed) })
+    .map_err(|error| {
+        if placed.is_empty() {
+            error
+        } else {
+            error.staying(&placed)
+        }
+    })
 }
 
 /// The additions whose key `edit` brings back to the list.
@@ -702,7 +720,9 @@ fn earlier_additions(store: &Proposals, edit: &Edit) -> Vec<String> {
     let [Ok(before), Ok(after)] = lists else {
         return Vec::new();
     };
-    let back = std::iter::once(first).chain(done).filter(|(_, key)| after.key_taken(key) && !before.key_taken(key));
+    let back = std::iter::once(first)
+        .chain(done)
+        .filter(|(_, key)| after.key_taken(key) && !before.key_taken(key));
     back.map(|(id, _)| id).collect()
 }
 
@@ -822,7 +842,9 @@ fn done(store: &Proposals, path: &Path, named: &Fingerprint) -> Result<(String, 
 /// one that waits for a drive isn't settled yet.
 pub(super) fn known(store: &Proposals) -> BTreeMap<Fingerprint, bool> {
     let kinds = [(DONE, true), (OPEN, false)].into_iter();
-    kinds.flat_map(|(kind, whole)| store.notes(kind).into_iter().map(move |id| (token(&id), whole))).collect()
+    kinds
+        .flat_map(|(kind, whole)| store.notes(kind).into_iter().map(move |id| (token(&id), whole)))
+        .collect()
 }
 
 impl Change {
@@ -1110,7 +1132,6 @@ pub(super) mod tests {
         store.put_note(OPEN, &store.new_id(), &change).unwrap();
     }
 
-
     const LIST: &str = "@book{fen,title={Clouds}}\n";
     const MERGED: &str = "@book{fen,title={Clouds}}\n@book{fena,title={Mist}}\n";
     const TEXTS: [&str; 2] = ["first.md", "second.md"];
@@ -1132,7 +1153,10 @@ pub(super) mod tests {
             }
             let lock = this.store.lock().unwrap();
             stopped(&lock, this.plan(&TEXTS));
-            for (name, text) in [("ours.bib", MERGED), (TEXTS[0], "[@fena]"), (TEXTS[1], "[@fena]")].iter().take(written) {
+            for (name, text) in [("ours.bib", MERGED), (TEXTS[0], "[@fena]"), (TEXTS[1], "[@fena]")]
+                .iter()
+                .take(written)
+            {
                 this.write(name, text);
             }
             drop(lock);
@@ -1277,7 +1301,11 @@ pub(super) mod tests {
                 }
             }
             merge.store.settle();
-            let (list, text) = if kept == 7 { (MERGED, "[@fena]") } else { (LIST, "[@fen]") };
+            let (list, text) = if kept == 7 {
+                (MERGED, "[@fena]")
+            } else {
+                (LIST, "[@fen]")
+            };
             assert_eq!(merge.read(), [list, text, text], "{kept:03b}");
             assert_eq!(merge.said().is_some(), !matches!(kept, 0 | 7), "{kept:03b}");
         }

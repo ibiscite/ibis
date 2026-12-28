@@ -248,7 +248,10 @@ impl Proposals {
         for id in self.notes(RECOVERED) {
             if let Some(lines) = self.read_note::<Vec<Line>>(RECOVERED, &id) {
                 let say = |(message, args): &Line| {
-                    let args: Vec<_> = args.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect();
+                    let args: Vec<_> = args
+                        .iter()
+                        .map(|(name, value)| (name.as_str(), value.as_str()))
+                        .collect();
                     crate::catalogue::say(language, message, &args)
                 };
                 messages.push(lines.iter().map(say).collect::<Vec<_>>().join(" "));
@@ -268,7 +271,11 @@ impl Proposals {
         private_folder(&dir).map_err(failed)?;
         let newest = backups(&dir)?.last().map_or(0, |(number, _)| *number);
         let next = newest.checked_add(1).ok_or(WriteProblem::BackupFailed)?;
-        let mut name = target.resolved.file_name().ok_or(WriteProblem::BackupFailed)?.to_os_string();
+        let mut name = target
+            .resolved
+            .file_name()
+            .ok_or(WriteProblem::BackupFailed)?
+            .to_os_string();
         name.push(format!(".ibis-backup-{next}"));
         let backup = dir.join(name);
         AtomicFile::new(&backup, before.as_bytes())
@@ -293,9 +300,7 @@ impl Proposals {
         }
         let mut decided: Vec<&Proposal> = kept
             .iter()
-            .filter(|proposal| {
-                matches!(proposal.status, Status::Kept | Status::Rejected | Status::Undone)
-            })
+            .filter(|proposal| matches!(proposal.status, Status::Kept | Status::Rejected | Status::Undone))
             .collect();
         decided.sort_by_key(|proposal| proposal.decided_ms.unwrap_or(proposal.created_ms));
         let excess = decided.len().saturating_sub(MAX_HISTORY);

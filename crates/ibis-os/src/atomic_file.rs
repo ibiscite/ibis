@@ -114,8 +114,7 @@ impl AtomicFile {
     }
 
     fn place(self) -> io::Result<()> {
-        self.place_with(File::set_permissions, rename)
-            .map(drop)
+        self.place_with(File::set_permissions, rename).map(drop)
     }
 
     /// Returns the staged name, which `rename` may have left something under.
@@ -185,13 +184,15 @@ impl StoredFile {
             return Ok(false);
         }
         let mut traded = false;
-        let mut out = self.0.place_with(File::set_permissions, |from, to| match trade(from, to) {
-            Err(error) if unsupported(&error) => fs::rename(from, to),
-            done => {
-                traded = done.is_ok();
-                done
-            }
-        })?;
+        let mut out = self
+            .0
+            .place_with(File::set_permissions, |from, to| match trade(from, to) {
+                Err(error) if unsupported(&error) => fs::rename(from, to),
+                done => {
+                    traded = done.is_ok();
+                    done
+                }
+            })?;
         let kept = !traded || same(&out.path);
         if !kept {
             // Left under its other name if it can't go back.

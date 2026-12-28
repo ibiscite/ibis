@@ -422,9 +422,7 @@ fn journey(engine: &Engine, settings: &Path, root: &str, indexed: impl Fn(&str))
     let second = engine
         .add_works(settings, &destination, |_| Ok(vec![second]), &cancel)
         .unwrap();
-    engine
-        .undo_named(settings, second.undo.as_ref(), &cancel)
-        .unwrap();
+    engine.undo_named(settings, second.undo.as_ref(), &cancel).unwrap();
     assert!(
         engine.undo_named(settings, saved.undo.as_ref(), &cancel).is_err(),
         "it is in a collection since"

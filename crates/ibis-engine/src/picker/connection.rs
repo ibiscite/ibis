@@ -600,7 +600,9 @@ impl<'a> Connection<'a> {
                 // The Library may have taken it back already.
                 let gone = offer.is_none();
                 let result = match offer {
-                    Some(offer) => self.engine.undo_change(&self.settings, &offer, &Cancellation::default()),
+                    Some(offer) => self
+                        .engine
+                        .undo_change(&self.settings, &offer, &Cancellation::default()),
                     None => Err(crate::write::WriteProblem::Changed.into()),
                 };
                 let project = project.unwrap_or_default();
@@ -618,11 +620,7 @@ impl<'a> Connection<'a> {
                     self.record_write(outcome)?;
                 }
                 let message = match result {
-                    Ok(_) => crate::catalogue::say(
-                        request.language,
-                        "picker-project-undone",
-                        &[("project", &project)],
-                    ),
+                    Ok(_) => crate::catalogue::say(request.language, "picker-project-undone", &[("project", &project)]),
                     Err(error) => {
                         let problem: ibis_core::contract::Problem = error.into();
                         crate::catalogue::message_in(

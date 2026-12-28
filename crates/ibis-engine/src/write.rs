@@ -323,7 +323,11 @@ impl Proposal {
 
     /// Its status once it is in the library: what an app added is looked at.
     fn written(&self) -> Status {
-        if self.source.is_some() { Status::Applied } else { Status::Kept }
+        if self.source.is_some() {
+            Status::Applied
+        } else {
+            Status::Kept
+        }
     }
 
     /// Nothing was written. A request from an AI app waits again, so a passing

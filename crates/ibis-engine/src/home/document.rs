@@ -685,13 +685,18 @@ impl Work {
         use crate::write::change;
         let store = self.engine.project_store().ok()?;
         let real = std::fs::canonicalize(document).ok()?;
-        let (change, key) = change::offers(&store).into_iter().rev().find_map(|offer| match &offer.step {
-            change::Step::Repair { key } if offer.file == real => Some((offer.change, key.clone())),
-            _ => None,
-        })?;
+        let (change, key) = change::offers(&store)
+            .into_iter()
+            .rev()
+            .find_map(|offer| match &offer.step {
+                change::Step::Repair { key } if offer.file == real => Some((offer.change, key.clone())),
+                _ => None,
+            })?;
         change::can_undo(&store, document, &change).then(|| {
             let name = document.file_name().unwrap_or_default().to_string_lossy();
-            let label = self.words.with("home-fix-renamed", &[("document", &name), ("key", &key)]);
+            let label = self
+                .words
+                .with("home-fix-renamed", &[("document", &name), ("key", &key)]);
             Box::new(UndoOffer { change, label })
         })
     }
@@ -702,7 +707,11 @@ impl Work {
             let offer = change::offer(&store, change).ok_or(WriteProblem::Changed)?;
             change::undo(&store, &offer.file, change, &self.cancel).map(|_| offer.file)
         };
-        let path = self.engine.project_store().and_then(undo).map_err(|error| self.words.error(error.into()))?;
+        let path = self
+            .engine
+            .project_store()
+            .and_then(undo)
+            .map_err(|error| self.words.error(error.into()))?;
         let document = self.known(Chosen::saved(&ibis_sources::plain_path(&path)))?;
         // The undo is written, whatever stops the new check.
         Ok(self

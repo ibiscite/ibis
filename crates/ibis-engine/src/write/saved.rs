@@ -6,9 +6,9 @@
 //! A PDF goes in the folder the library's attachments already use, or a
 //! `PDFs` folder beside the `.bib`, under its reference's name.
 
+use super::change::Plan;
 use super::files::{folder, found, free_name, inside, joined, name_key, records, split};
 use super::folder::FileIdentity;
-use super::change::Plan;
 use super::{WriteError, WriteProblem};
 use crate::online::OpenAccess;
 use ibis_core::contract::Fingerprint;
@@ -414,11 +414,18 @@ impl Copies {
     /// What is written: the entries, and the PDFs they name.
     pub(super) fn plan(self, file: &super::Target, before: &str, after: &str) -> Result<Plan, WriteError> {
         let staged = |(to, bytes, pdf): (String, Fingerprint, Option<super::Pdf>)| {
-            let pdf = pdf.map(|pdf| super::batch::staged(&self.base, &pdf.bytes)).transpose()?;
+            let pdf = pdf
+                .map(|pdf| super::batch::staged(&self.base, &pdf.bytes))
+                .transpose()?;
             Ok::<_, WriteError>((to, bytes, pdf))
         };
         Ok(Plan {
-            pdfs: self.files.into_values().flatten().map(staged).collect::<Result<_, _>>()?,
+            pdfs: self
+                .files
+                .into_values()
+                .flatten()
+                .map(staged)
+                .collect::<Result<_, _>>()?,
             ..Plan::edit(file, before, after)
         })
     }

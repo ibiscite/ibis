@@ -5,11 +5,7 @@ use ibis_core::contract::Fingerprint;
 use ibis_os::sync::MutexExt;
 
 /// What Undo takes back, and the words for it, as the open library shows it.
-pub(super) fn offered(
-    settings: &Path,
-    engine: Option<&crate::Engine>,
-    words: Words,
-) -> Option<UndoOffer> {
+pub(super) fn offered(settings: &Path, engine: Option<&crate::Engine>, words: Words) -> Option<UndoOffer> {
     let store = write::Proposals::beside(settings);
     let open = engine.and_then(crate::Engine::add_library);
     let belongs = |offer: &change::Offer| match &offer.step {
@@ -236,11 +232,15 @@ impl Work {
             .map_err(|error| self.words.problem(error.into()))?;
         let (item, message) = match &offer.step {
             _ if offer.stuck => (None, self.words.get("home-let-go-done")),
-            change::Step::Attach { item, pdf } => {
-                (Some(item.clone()), self.words.with("home-pdf-detached", &[("file", pdf)]))
-            }
+            change::Step::Attach { item, pdf } => (
+                Some(item.clone()),
+                self.words.with("home-pdf-detached", &[("file", pdf)]),
+            ),
             _ => {
-                let said = [Some(self.words.get("picker-online-undone")), self.words.pdfs_stay(&pdfs)];
+                let said = [
+                    Some(self.words.get("picker-online-undone")),
+                    self.words.pdfs_stay(&pdfs),
+                ];
                 (None, said.into_iter().flatten().collect::<Vec<_>>().join(" "))
             }
         };

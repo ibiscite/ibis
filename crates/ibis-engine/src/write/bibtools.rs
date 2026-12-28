@@ -7,7 +7,6 @@
 //! the reader could not read back.
 
 mod merge;
-use merge::Text;
 pub use super::files::RenamedFile;
 pub use super::saved::FreePdf;
 use super::{KeyStyle, Proposals, Target, WriteError, WriteProblem, bib, change, files, saved};
@@ -20,6 +19,7 @@ use ibis_core::contract::{EngineError, ErrorCode, Fingerprint, LibraryObject};
 use ibis_sources::bibtex_edit::{BibFile, EditProblem};
 use ibis_sources::bibtex_tools::{self as tools, Finding, FindingCode};
 pub(crate) use merge::ReviewNote;
+use merge::Text;
 pub use merge::{LineKind, MergeLine, MergeReview, OnlyYours, TextChange, TextLine};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -43,9 +43,7 @@ pub enum BibResult {
     /// as the change left it.
     Applied(BibChange),
     /// A merge that stopped halfway is ended, and these files are as they were.
-    Kept {
-        files: Vec<String>,
-    },
+    Kept { files: Vec<String> },
     Undone {
         /// PDFs the change saved, from the file's folder. They stay there.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -884,12 +882,14 @@ impl Engine {
             }
             BibRequest::Keep { path } => {
                 let path = std::path::absolute(path).map_err(|_| bad_input())?;
-                Ok(match self.project_store().and_then(|store| change::let_go(&store, &path)) {
-                    Ok(files) => BibResult::Kept {
-                        files: files.iter().map(|path| super::place(path)).collect(),
+                Ok(
+                    match self.project_store().and_then(|store| change::let_go(&store, &path)) {
+                        Ok(files) => BibResult::Kept {
+                            files: files.iter().map(|path| super::place(path)).collect(),
+                        },
+                        Err(error) => refused(error),
                     },
-                    Err(error) => refused(error),
-                })
+                )
             }
             BibRequest::Extract {
                 path,
@@ -1510,7 +1510,11 @@ mod tests {
             };
             let plan = change::Plan {
                 renamed: files::noted(&path, vec![renamed], &Cancellation::default()).unwrap(),
-                ..change::Plan::edit(&bib::target(Chosen::saved(&path)).unwrap(), &entry("scan.pdf"), &entry("Lee.pdf"))
+                ..change::Plan::edit(
+                    &bib::target(Chosen::saved(&path)).unwrap(),
+                    &entry("scan.pdf"),
+                    &entry("Lee.pdf"),
+                )
             };
             change::tests::stopped(&store.lock().unwrap(), plan);
             std::fs::rename(&old, &new).unwrap();
