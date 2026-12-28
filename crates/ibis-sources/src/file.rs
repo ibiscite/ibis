@@ -789,6 +789,28 @@ pub fn load_text(
     })
 }
 
+/// Read a group's `.bib` as it was fetched from `address`, which is also its
+/// identity. Like any text with no file behind it, it has no attachments,
+/// original entries or proposals, so nothing can be written back. A page that
+/// is not a bibliography, such as a sign-in page, is refused, not read as an
+/// empty library.
+pub fn load_shared_bib(address: &str, text: &str) -> Result<LoadedLibrary, SourceError> {
+    use ibis_core::contract::LibraryKind;
+    let text = text.trim_start_matches('\u{feff}');
+    if text.trim_start().starts_with('<') || !bibtex::has_entry_block(text) {
+        return Err(SourceError::UnknownFormat);
+    }
+    let library = crate::identity::library_id(LibraryKind::SharedBib, &[address.as_bytes()]);
+    let loaded = LoadedLibrary {
+        kind: LibraryKind::SharedBib,
+        ..load_text(library, "shared.bib", text)?
+    };
+    if loaded.snapshot.objects().is_empty() {
+        return Err(SourceError::UnknownFormat);
+    }
+    Ok(loaded)
+}
+
 /// Where the attachment `key` of `parent` is, when the library file at
 /// `path` still holds that reference as the library read it (`full` is its
 /// fingerprint). Links are resolved to check the library-folder boundary;
