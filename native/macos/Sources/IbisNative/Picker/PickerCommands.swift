@@ -89,9 +89,9 @@ extension PickerStore {
         case .reviewAiAdditions: panel?.openList?(.addedByAi)
         case .resetPosition: panel?.resetPosition()
         case .openIbisWindow: panel?.openHome?([])
-        case .verifyCitations:
+        case .verifyCitations, .checkCopiedCitation:
             reportInput(command, mouse: NSApp?.currentEvent?.type != .keyDown)
-            panel?.checkClipboardCitations?()
+            panel?.checkClipboardCitations?(command)
         case .shareReferences:
             guard settled else { return false }
             panel?.openHomeDraft?(citation.map(\.row.id))

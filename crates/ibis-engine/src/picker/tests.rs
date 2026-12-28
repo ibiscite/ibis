@@ -5065,6 +5065,28 @@ fn searches_and_drafts_keep_the_opening_frame() {
 }
 
 #[test]
+fn checking_a_copied_citation_from_commands_keeps_the_picker_search() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    let before = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let menu = commands(&mut picker, &engine, "check copied citation locally");
+    assert_eq!(
+        commands_shown(&menu).first(),
+        Some(&PickerActionId::CheckCopiedCitation)
+    );
+    let ran = press_return(&mut picker, &engine, &menu);
+    assert_eq!(
+        ran.effect,
+        Some(PickerEffect::Run {
+            action: PickerActionId::CheckCopiedCitation
+        })
+    );
+    assert!(ran.deliver.is_none());
+    assert_eq!(ran.query, before.query);
+    assert_eq!(ran.highlight, before.highlight);
+}
+
+#[test]
 fn palette_opens_from_the_key_and_the_optional_prefix() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");

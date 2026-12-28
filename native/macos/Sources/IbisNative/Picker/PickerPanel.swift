@@ -65,7 +65,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         return .init(window: PickerPlacement.flipped(window), line: nil)
     }
     var checkDocument: ((URL) -> Void)?
-    var checkClipboardCitations: (() -> Void)?
+    var checkClipboardCitations: ((PickerActionId) -> Void)?
     private(set) var pickingReferences = false
     /// Review shots open on one display for an invented app, never the one in front.
     var pinned: (app: String, name: String, screen: NSScreen?)?

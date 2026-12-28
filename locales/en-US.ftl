@@ -1838,6 +1838,8 @@ picker-format-suggestion = Suggested until you choose a format.
 
 home-open = Open Ibis Window
 verify-command = Check Citations
+verify-copied-citation = Check Copied Citation Locally
+verify-select-one = Ibis found several citations. Copy just one citation and try again.
 verify-unsupported-file = Choose a supported manuscript file.
 verify-in-library = Found in the library
 verify-online = Found online, outside the library

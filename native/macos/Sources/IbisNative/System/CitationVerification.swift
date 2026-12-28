@@ -7,12 +7,14 @@ final class CitationVerification: ObservableObject {
     private let text: String
     private let file: String?
     private let actions: MacSystemActions
+    let localSelection: Bool
     @Published private(set) var review: CitationReview?
     @Published private(set) var problem: String?
     @Published private(set) var copied = false
     @Published private(set) var busy = false
 
-    init(text: String, file: String?, actions: MacSystemActions) {
+    init(text: String, file: String?, actions: MacSystemActions, localSelection: Bool = false) {
+        self.localSelection = localSelection
         self.text = text
         self.file = file
         self.actions = actions
@@ -21,7 +23,7 @@ final class CitationVerification: ObservableObject {
     func load() async {
         guard review == nil else { return }
         do {
-            let result = try await actions.verification(text, file: file)
+            let result = try await actions.verification(text, file: file, localSelection: localSelection)
             if !Task.isCancelled { review = result }
         } catch {
             if !Task.isCancelled { problem = pickerError(error) }
@@ -71,7 +73,8 @@ struct CitationVerificationView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: scale.spacing) {
             HStack {
-                Text(PickerWords.text(.verifyCitations)).macTextStyle(.headline)
+                Text(PickerWords.text(model.localSelection ? .checkCopiedCitation : .verifyCitations))
+                    .macTextStyle(.headline)
                 Spacer()
                 RowButton(symbol: "xmark", label: .dismissSuggestion, perform: close)
             }
@@ -93,7 +96,7 @@ struct CitationVerificationView: View {
                 if let problem = model.problem {
                     Text(problem).macTextStyle(.subheadline).foregroundStyle(.secondary)
                 }
-                if !review.rows.isEmpty {
+                if !model.localSelection, !review.rows.isEmpty {
                     HStack {
                         Spacer()
                         Button(model.copied ? PickerWords.text(.verifyCopied) : review.copy.label) { model.copy() }

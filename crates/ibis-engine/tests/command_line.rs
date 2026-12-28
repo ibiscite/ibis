@@ -48,7 +48,7 @@ const COMMANDS: &[(&str, &str)] = &[
         "retraction-check find-free-copy dead-link-check document:open-document document:check-document \
          document:check-document-local document:check-library home/overview",
     ),
-    ("verify", "verify-citations"),
+    ("verify", "verify-citations check-copied-citation"),
     ("format", "document:finish-document"),
     (
         "pack",

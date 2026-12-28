@@ -204,11 +204,12 @@ pub(crate) fn perform(
     let file = if desktop { None } else { request.file };
     open(&engine, saved, file, &cancel)?;
     let snapshot = engine.snapshot()?;
+    let local_selection = matches!(action, SystemAction::CheckCopiedCitation { .. });
     let citation = match action {
-        SystemAction::VerifyCitations { text } => {
-            if text.trim().is_empty() {
-                let message = crate::catalogue::say(request.language, "verify-empty-clipboard", &[]);
-                return Ok(SystemActionResult::CitationReview {
+        SystemAction::VerifyCitations { text } | SystemAction::CheckCopiedCitation { text } => {
+            let message_only = |id: &str, text| {
+                let message = crate::catalogue::say(request.language, id, &[]);
+                SystemActionResult::CitationReview {
                     review: CitationReview {
                         rows: Vec::new(),
                         copy: citation_copy(request.language, text, 0),
@@ -216,22 +217,35 @@ pub(crate) fn perform(
                         report: message,
                         library: None,
                     },
-                });
+                }
+            };
+            if text.trim().is_empty() {
+                return Ok(message_only("verify-empty-clipboard", text));
             }
             let engine = engine.with_online_settings(settings.to_path_buf());
+            let online = !local_selection && engine.online_actions_enabled();
             let input = crate::VerifyRequest {
                 text,
-                online: engine.online_actions_enabled(),
-                // A person asked to check this text, so titles are searched too.
-                search: engine.online_actions_enabled(),
+                online,
+                search: online,
                 related: None,
             };
-            let result = engine.verify(&input, &cancel)?;
-            return Ok(SystemActionResult::CitationReview {
-                review: result
-                    .value
-                    .picker_review(request.language, engine.default_add_library(), input.text),
-            });
+            let result = engine.verify(&input, &cancel)?.value;
+            if local_selection && result.citations.len() > 1 {
+                return Ok(message_only("verify-select-one", input.text));
+            }
+            let library = if local_selection {
+                None
+            } else {
+                engine.default_add_library()
+            };
+            let mut review = result.picker_review(request.language, library, input.text);
+            if local_selection {
+                for row in &mut review.rows {
+                    row.fix.clear();
+                }
+            }
+            return Ok(SystemActionResult::CitationReview { review });
         }
         SystemAction::DesktopSearch { query } => {
             let libraries = granted_libraries(&engine, &saved.device.spotlight_libraries)?;
