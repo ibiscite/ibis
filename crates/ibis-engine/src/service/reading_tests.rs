@@ -338,6 +338,19 @@ fn a_later_exact_quotation_survives_a_page_of_suggestions_and_a_gap() {
 }
 
 #[test]
+fn similar_quotation_reports_both_labels_only_across_readable_pages() {
+    let cancel = Cancellation::default();
+    let query = "The ships reached port at dawn";
+    let mut text = paged(&["The boats reached", "port at dawn."]);
+    text.cite_pages = Some(vec![Some("11".into()), Some("12".into())]);
+    let book = PreparedText::new(&text, &cancel).unwrap();
+    assert_eq!(book.similar_pages(query, &cancel), Some(vec!["11".into(), "12".into()]));
+    let gap = paged(&["The boats reached", "", "port at dawn."]);
+    let book = PreparedText::new(&gap, &cancel).unwrap();
+    assert_eq!(book.similar_pages(query, &cancel), None);
+}
+
+#[test]
 fn quotation_review_keeps_both_page_numbers_and_never_bridges_an_unread_page() {
     let cancel = Cancellation::default();
     let query = "The surprisingly efficient lantern";

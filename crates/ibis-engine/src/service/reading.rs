@@ -1711,15 +1711,19 @@ impl PreparedText {
             .words
             .quote_candidates(quote, MAX_PASSAGES, &|| cancel.is_cancelled())
         {
-            let page = self.starts.partition_point(|(start, _, _)| *start <= hit.chars.start);
-            if page == 0 || self.starts.get(page).is_some_and(|(next, _, _)| *next < hit.chars.end) {
+            let first = self.starts.partition_point(|(start, _, _)| *start <= hit.chars.start);
+            let last = self.starts.partition_point(|(start, _, _)| *start < hit.chars.end);
+            // Reader compares at most two consecutive, readable pages.
+            if first == 0 || last > first + 1 || self.starts[first - 1].2 != self.starts[last - 1].2 {
                 continue;
             }
             found = true;
-            if let Some(label) = &self.starts[page - 1].1
-                && !labels.contains(label)
-            {
-                labels.push(label.clone());
+            for (_, label, _) in &self.starts[first - 1..last] {
+                if let Some(label) = label
+                    && !labels.contains(label)
+                {
+                    labels.push(label.clone());
+                }
             }
         }
         found.then_some(labels)

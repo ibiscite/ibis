@@ -2,15 +2,20 @@
 use super::PageWords;
 use std::{borrow::Cow, ops::Range};
 
-/// Keep the original folded byte offsets even when a word spans a
-/// discretionary hyphen. Only those words need their own allocation.
+/// Compare a compound the same way on either side of a line break.
+/// Keep the original byte offsets so the suggestion retains its spelling.
 fn tokens(page: &PageWords) -> impl Iterator<Item = (Range<usize>, Cow<'_, str>)> + Clone {
     let text = &page.folded;
     let mut chars = text.char_indices();
     std::iter::from_fn(move || {
         let (start, _) = chars.find(|(_, c)| c.is_alphanumeric())?;
         let end = chars
-            .find(|&(i, c)| !(c.is_alphanumeric() || c == '-' && page.broken(page.origins[i].0 as usize)))
+            .find(|&(i, c)| {
+                let joins = c == '-'
+                    && (page.broken(page.origins[i].0 as usize)
+                        || text[..i].ends_with(char::is_alphabetic) && text[i + 1..].starts_with(char::is_alphabetic));
+                !c.is_alphanumeric() && !joins
+            })
             .map_or(text.len(), |(i, _)| i);
         let word = &text[start..end];
         let word = if word.contains('-') {

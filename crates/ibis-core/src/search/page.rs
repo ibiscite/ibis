@@ -645,6 +645,13 @@ fn recovering_quotations_keeps_wrapped_words_and_only_one_suggestion_per_occurre
     assert!(hits[0].exact);
     assert_eq!(hits[0].quote, "anti-inflammatory");
     assert!(hits[0].context(&page).contains("“anti-inflammatory”"));
+    for compound in ["well-known", "well-\nknown"] {
+        let page = PageWords::new(&format!("A {compound} lantern warms the room."));
+        let hits = page.quote_candidates("A well-known lantern warms our room", 10, &|| false);
+        assert_eq!(hits.len(), 1);
+        assert!(!hits[0].exact);
+        assert_eq!(hits[0].quote, "A well-known lantern warms the room");
+    }
     let page = PageWords::new("The old ships reached port. The tall ships reached port.");
     let hits = page.quote_candidates("The ships reached port", 10, &|| false);
     assert_eq!(hits.len(), 2);
