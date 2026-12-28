@@ -217,6 +217,26 @@ pub(crate) fn reference_set(
                 data,
             });
         }
+        ReferenceSetResult::Reviewed { review } => {
+            let mut text = review.message(crate::catalogue::language());
+            if let Some(token) = &review.confirm {
+                text.push_str(&format!("\n--confirm {}", token.as_str()));
+            }
+            return Ok(DispatchResult {
+                text: Some(text),
+                exit_code: ExitCode::from_check(review.confirm.is_none()),
+                source_findings: false,
+                data,
+            });
+        }
+        ReferenceSetResult::Unavailable {} => {
+            return Ok(DispatchResult {
+                text: crate::catalogue::text("revision-unavailable-now", None, &[]),
+                exit_code: ExitCode::Findings,
+                source_findings: false,
+                data,
+            });
+        }
         ReferenceSetResult::Saved { keys } => ("cli-set-saved", keys.join(", "), ExitCode::Ok),
         ReferenceSetResult::Forgotten { key } => ("cli-set-forgotten", key.clone(), ExitCode::Ok),
         ReferenceSetResult::KeyChanged { key } => ("cli-set-key-changed", key.clone(), ExitCode::Findings),

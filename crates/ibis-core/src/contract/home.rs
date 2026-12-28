@@ -253,6 +253,11 @@ pub enum HomeWork {
     Upload {
         confirmation: String,
     },
+    /// Save the reviewed library version to a new reference set.
+    SaveRevision {
+        offer: HomeOffer,
+        destination: String,
+    },
     /// Carry out one offered `HomeTarget::Run`.
     Offered {
         offer: HomeOffer,
@@ -1075,7 +1080,7 @@ pub struct HomeDocument {
     pub name: String,
 }
 
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HomeSave {
     pub basename: String,
     pub extension: String,
@@ -1277,6 +1282,11 @@ pub enum HomeTarget {
     },
     OpenLink {
         url: String,
+    },
+    /// Ask for a new file, then send `HomeWork::SaveRevision`.
+    SaveRevision {
+        offer: HomeOffer,
+        file: HomeSave,
     },
     /// Start `HomeWork::Offered`, then draw its report or open its address.
     Run {

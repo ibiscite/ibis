@@ -19,6 +19,12 @@ impl Home {
 
     pub(super) fn activate_home_action(self: &Rc<Self>, action: HomeAction, finding: Option<usize>) {
         match action.target {
+            HomeTarget::SaveRevision { file, offer } => {
+                self.save(
+                    format!("{}.{}", file.basename, file.extension),
+                    move |destination, _| HomeWork::SaveRevision { offer, destination },
+                );
+            }
             HomeTarget::Run { offer, clears_report } => {
                 if clears_report && !self.busy.get() {
                     self.clear_document_report();

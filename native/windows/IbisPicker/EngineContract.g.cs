@@ -3133,6 +3133,7 @@ public sealed partial record HomeStartRequest(
 [JsonDerivedType(typeof(HomeTargetOpenDocument), "open-document")]
 [JsonDerivedType(typeof(HomeTargetReveal), "reveal")]
 [JsonDerivedType(typeof(HomeTargetOpenLink), "open-link")]
+[JsonDerivedType(typeof(HomeTargetSaveRevision), "save-revision")]
 [JsonDerivedType(typeof(HomeTargetRun), "run")]
 [JsonDerivedType(typeof(HomeTargetChange), "change")]
 public abstract partial record HomeTarget;
@@ -3153,6 +3154,9 @@ public sealed partial record HomeTargetReveal(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
 public sealed partial record HomeTargetOpenLink(
     [property: JsonPropertyName("url"), JsonRequired] string Url) : HomeTarget;
+public sealed partial record HomeTargetSaveRevision(
+    [property: JsonPropertyName("file"), JsonRequired] HomeSave File,
+    [property: JsonPropertyName("offer"), JsonRequired] HomeOffer Offer) : HomeTarget;
 public sealed partial record HomeTargetRun(
     [property: JsonPropertyName("clears_report"), JsonRequired] bool ClearsReport,
     [property: JsonPropertyName("offer"), JsonRequired] HomeOffer Offer) : HomeTarget;
@@ -3254,6 +3258,7 @@ public sealed partial record HomeWords(
 [JsonDerivedType(typeof(HomeWorkShare), "share")]
 [JsonDerivedType(typeof(HomeWorkAcknowledgePack), "acknowledge-pack")]
 [JsonDerivedType(typeof(HomeWorkUpload), "upload")]
+[JsonDerivedType(typeof(HomeWorkSaveRevision), "save-revision")]
 [JsonDerivedType(typeof(HomeWorkOffered), "offered")]
 [JsonDerivedType(typeof(HomeWorkAnswered), "answered")]
 [JsonDerivedType(typeof(HomeWorkCheckLibrary), "check-library")]
@@ -3314,6 +3319,9 @@ public sealed partial record HomeWorkAcknowledgePack(
     [property: JsonPropertyName("revision"), JsonRequired] ulong Revision) : HomeWork;
 public sealed partial record HomeWorkUpload(
     [property: JsonPropertyName("confirmation"), JsonRequired] string Confirmation) : HomeWork;
+public sealed partial record HomeWorkSaveRevision(
+    [property: JsonPropertyName("destination"), JsonRequired] string Destination,
+    [property: JsonPropertyName("offer"), JsonRequired] HomeOffer Offer) : HomeWork;
 public sealed partial record HomeWorkOffered(
     [property: JsonPropertyName("offer"), JsonRequired] HomeOffer Offer) : HomeWork;
 public sealed partial record HomeWorkAnswered(

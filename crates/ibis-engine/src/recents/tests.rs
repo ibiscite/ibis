@@ -91,6 +91,37 @@ fn saved(history: &SessionReferences) -> PathBuf {
         .unwrap_or_else(|| panic!("a persistent store"))
 }
 #[test]
+fn citing_beyond_the_recent_list_limit_still_supersedes_an_older_version() -> Result<(), Box<dyn std::error::Error>> {
+    let (_dir, history) = history();
+    let epoch = history.lock().epoch();
+    let path = saved(&history);
+    let capture = CitationCapture {
+        repeat: None,
+        revisions: vec![CitedVersion {
+            item: item("tides"),
+            identity: Fingerprint::of_bytes(b"tides"),
+            revision: crate::Revision {
+                version: Some("1.2".into()),
+                ..Default::default()
+            },
+            at_ms: 1,
+        }],
+    };
+    history.record(&epoch, Some("first"), None, &[item("tides")], Some(capture));
+    history.flush()?;
+    assert_eq!(List::open(path.clone(), true).groups()[0].revisions.len(), 1);
+    let mut items: Vec<_> = (0..MAX_RECENT).map(|index| item(&format!("book-{index}"))).collect();
+    items.push(item("tides"));
+    history.record(&epoch, Some("second"), None, &items, None);
+    assert!(history.lock().groups().iter().all(|group| group.revisions.is_empty()));
+    history.flush()?;
+    let reopened = List::open(path, true);
+    assert_eq!(reopened.groups()[0].items.len(), MAX_RECENT);
+    assert!(reopened.groups().iter().all(|group| group.revisions.is_empty()));
+    Ok(())
+}
+
+#[test]
 fn app_isolation_after_restart() {
     let (_dir, history) = history();
     let epoch = history.lock().epoch();

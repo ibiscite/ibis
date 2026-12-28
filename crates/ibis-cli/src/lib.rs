@@ -1639,7 +1639,7 @@ fn open_libraries_using(
     let reads_app = name == "word"
         || matches
             .subcommand_matches("reference-set")
-            .is_some_and(|args| args.contains_id("collection"))
+            .is_some_and(|args| args.contains_id("collection") || args.contains_id("cited"))
         || Method::parse(name).is_ok_and(Method::reads_app)
         || (!transient && called.is_some_and(Method::reads_app));
     // Checking references online needs no library, so with none chosen only

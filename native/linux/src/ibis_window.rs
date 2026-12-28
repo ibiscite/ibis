@@ -1100,6 +1100,7 @@ impl Home {
         let uses_library = match &work {
             HomeWork::LibraryChange { .. }
             | HomeWork::CheckLibrary {}
+            | HomeWork::SaveRevision { .. }
             | HomeWork::ReadingWeek {}
             | HomeWork::ExportReferences { .. }
             | HomeWork::CopyCitation { .. }
@@ -1299,7 +1300,9 @@ impl Home {
                 }
                 return;
             }
-            HomeResult::Report { report } if matches!(work, HomeWork::ExportReferences { .. }) => {
+            HomeResult::Report { report }
+                if matches!(work, HomeWork::ExportReferences { .. } | HomeWork::SaveRevision { .. }) =>
+            {
                 let mut message = report.message;
                 let shown = self
                     .model

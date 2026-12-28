@@ -198,7 +198,7 @@ impl Work {
     }
 
     /// Where a new file the person named goes.
-    fn destination(&self, path: &str) -> Result<PathBuf, String> {
+    pub(super) fn destination(&self, path: &str) -> Result<PathBuf, String> {
         let real = chosen::destination(absolute(path, self.words)?);
         real.map(PathBuf::from).map_err(|error| self.words.error(error))
     }

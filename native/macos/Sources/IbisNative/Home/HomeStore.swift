@@ -793,6 +793,10 @@ final class HomeStore: ObservableObject {
                   findings[finding].action == action else { return }
         }
         switch action.target {
+        case let .saveRevision(file, offer):
+            save(name: file.basename, ext: file.extension, in: .library) { path, _ in
+                .saveRevision(destination: path, offer: offer)
+            }
         case let .run(clearsReport, offer):
             if clearsReport { clearDocumentReport() }
             run(.offered(offer: offer))
@@ -970,7 +974,7 @@ final class HomeStore: ObservableObject {
         }
         switch work {
         case .checkDocument, .checkDocumentLocal, .compareReply, .undoRename: clearDocumentReport()
-        case .finishDocument, .exportDocument, .exportReferences, .saveCorrections: savedFiles[destination] = nil
+        case .finishDocument, .exportDocument, .exportReferences, .saveRevision, .saveCorrections: savedFiles[destination] = nil
         default: break
         }
         let source = libraryFile
@@ -1023,7 +1027,7 @@ final class HomeStore: ObservableObject {
             setDocument(next)
         case let .report(report):
             switch work {
-            case .finishDocument, .exportDocument, .exportReferences, .saveCorrections:
+            case .finishDocument, .exportDocument, .exportReferences, .saveRevision, .saveCorrections:
                 if destination == .library {
                     let text = ([report.message] + report.findings.map(\.text)).joined(separator: " ")
                     libraryNotice = LibraryNotice(text: text, file: report.saved, problem: report.saved == nil || !report.findings.isEmpty)

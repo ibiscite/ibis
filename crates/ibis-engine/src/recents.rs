@@ -4,6 +4,7 @@ use ibis_core::contract::{Fingerprint, ItemRef, LibraryObject, Snapshot, Snapsho
 use ibis_os::sync::MutexExt;
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashSet,
     fs,
     io::{self, Read},
     path::{Path, PathBuf},
@@ -22,6 +23,9 @@ pub(crate) struct RecentGroup {
     pub app: String,
     pub document: Option<PickerHistoryDocument>,
     pub items: Vec<ItemRef>,
+    /// At most one recent description per item, even without a named document.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    revisions: Vec<CitedVersion>,
     /// The last citations made there, the newest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cited: Vec<Cited>,
@@ -54,12 +58,47 @@ pub(crate) struct Cited {
     pub at_ms: u64,
 }
 
+/// Each version can be remembered even when the whole citation cannot be repeated.
+#[derive(Default)]
+pub(crate) struct CitationCapture {
+    pub repeat: Option<Cited>,
+    pub revisions: Vec<CitedVersion>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CitedItem {
     pub item: ItemRef,
     pub work: Fingerprint,
     pub details: PickerDetails,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CitedVersion {
+    pub item: ItemRef,
+    pub identity: Fingerprint,
+    pub revision: crate::Revision,
+    pub at_ms: u64,
+}
+
+/// Consult the private file only on a local review or its confirmation.
+pub(crate) fn versions(settings: &Path) -> Vec<CitedVersion> {
+    if !crate::settings::load(settings)
+        .cites()
+        .is_ok_and(|s| s.portable.recent_citations())
+    {
+        return Vec::new();
+    }
+    let mut versions: Vec<_> = SavedHistory::open(&file(settings))
+        .groups
+        .into_iter()
+        .flat_map(|group| group.revisions)
+        .collect();
+    versions.sort_by_key(|entry| std::cmp::Reverse(entry.at_ms));
+    let mut seen = HashSet::new();
+    versions.retain(|entry| seen.insert(entry.item.clone()));
+    versions
 }
 
 impl Cited {
@@ -106,6 +145,11 @@ impl SavedHistory {
                     .iter()
                     .enumerate()
                     .all(|(i, item)| valid(&item.key) && !group.items[..i].contains(item))
+                && group.revisions.len() <= group.items.len()
+                && group
+                    .revisions
+                    .iter()
+                    .all(|entry| group.items.contains(&entry.item) && entry.revision.readable())
                 && group.cited.len() <= MAX_CITED
                 && group.cited.iter().all(Cited::valid)
         });
@@ -115,6 +159,11 @@ impl SavedHistory {
     fn save(&mut self, path: &Path) -> io::Result<()> {
         let mut text = serde_json::to_string(self)?;
         while text.len() > MAX_BYTES {
+            if let Some(group) = self.groups.iter_mut().rev().find(|group| !group.revisions.is_empty()) {
+                group.revisions.clear();
+                text = serde_json::to_string(self)?;
+                continue;
+            }
             let cited = self.groups.iter_mut().rev().find(|group| !group.cited.is_empty());
             if let Some(group) = cited {
                 group.cited.pop();
@@ -186,6 +235,14 @@ impl RecentGroup {
     }
 }
 
+// A newer delivery supersedes this item's version in every app, even if
+// it had no readable version. Keep the other apps' repeat lists intact.
+fn forget_versions(groups: &mut [RecentGroup], items: &HashSet<ItemRef>) {
+    for group in groups {
+        group.revisions.retain(|entry| !items.contains(&entry.item));
+    }
+}
+
 fn merge_group(groups: &mut Vec<RecentGroup>, mut update: RecentGroup) {
     if let Some(at) = groups.iter().position(|group| group.scope() == update.scope()) {
         let before = groups.remove(at);
@@ -195,6 +252,11 @@ fn merge_group(groups: &mut Vec<RecentGroup>, mut update: RecentGroup) {
             }
             if !update.items.contains(&item) {
                 update.items.push(item);
+            }
+        }
+        for old in before.revisions {
+            if update.items.contains(&old.item) && !update.revisions.iter().any(|entry| entry.item == old.item) {
+                update.revisions.push(old);
             }
         }
         for cited in before.cited {
@@ -216,6 +278,13 @@ pub(crate) fn valid_document(document: &PickerHistoryDocument) -> bool {
         && document.identity.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
+#[derive(Debug, Default, Clone)]
+struct Pending {
+    groups: Vec<RecentGroup>,
+    // Invalidation includes items beyond the 30 that fit in a recent list.
+    superseded: HashSet<ItemRef>,
+}
+
 #[derive(Debug, Default)]
 pub struct List {
     path: Option<PathBuf>,
@@ -227,7 +296,7 @@ pub struct List {
     /// Grouped deliveries from this run, without the groups read from disk.
     opening: Vec<RecentGroup>,
     /// Only the deliveries that have yet to be merged into the on-disk history.
-    pending: Vec<RecentGroup>,
+    pending: Pending,
 }
 
 impl List {
@@ -260,7 +329,7 @@ impl List {
             return false;
         };
         let changed = *self.epoch != saved.generation;
-        if changed || self.pending.is_empty() && !self.forget_failed {
+        if changed || self.pending.groups.is_empty() && !self.forget_failed {
             self.adopt(saved);
         }
         changed
@@ -272,7 +341,7 @@ impl List {
             self.opening.clear();
         }
         self.entries = Arc::new(if self.enabled { saved.groups } else { Vec::new() });
-        self.pending.clear();
+        self.pending = Pending::default();
         self.forget_failed = false;
     }
 
@@ -334,7 +403,7 @@ impl List {
         self.epoch = Arc::new(*self.epoch);
         self.entries = Arc::default();
         self.opening.clear();
-        self.pending.clear();
+        self.pending = Pending::default();
         self.forget_failed = true;
     }
     pub(crate) fn record(
@@ -343,7 +412,7 @@ impl List {
         app: Option<&str>,
         document: Option<&PickerHistoryDocument>,
         items: &[ItemRef],
-        cited: Option<Cited>,
+        capture: Option<CitationCapture>,
     ) {
         let Some(app) = app.filter(|app| valid(app) && self.enabled && Arc::ptr_eq(epoch, &self.epoch)) else {
             return;
@@ -361,18 +430,33 @@ impl List {
             return;
         }
         let document = document.filter(|document| valid_document(document));
+        let CitationCapture { repeat, mut revisions } = capture.unwrap_or_default();
+        let mut seen = HashSet::new();
+        revisions.retain(|entry| recent.contains(&entry.item) && seen.insert(entry.item.clone()));
         let update = RecentGroup {
+            revisions,
             app: app.into(),
             document: document.cloned(),
-            cited: cited
+            cited: repeat
                 .filter(|citation| document.is_some() && citation.valid())
                 .into_iter()
                 .collect(),
             items: recent,
         };
-        merge_group(Arc::make_mut(&mut self.entries), update.clone());
-        merge_group(&mut self.opening, update.clone());
-        merge_group(&mut self.pending, update);
+        let delivered: HashSet<_> = items.iter().filter(|item| valid(&item.key)).cloned().collect();
+        // Bound the backlog if the writer stalls. Beyond the limit the merge
+        // discards old version hints rather than suggesting a stale reference.
+        if self.pending.superseded.len() <= crate::MAX_CITATION_ITEMS {
+            self.pending.superseded.extend(delivered.iter().cloned());
+        }
+        for groups in [
+            Arc::make_mut(&mut self.entries),
+            &mut self.opening,
+            &mut self.pending.groups,
+        ] {
+            forget_versions(groups, &delivered);
+            merge_group(groups, update.clone());
+        }
     }
 }
 
@@ -420,9 +504,9 @@ impl SessionReferences {
         app: Option<&str>,
         document: Option<&PickerHistoryDocument>,
         items: &[ItemRef],
-        cited: Option<Cited>,
+        capture: Option<CitationCapture>,
     ) {
-        self.lock().record(epoch, app, document, items, cited);
+        self.lock().record(epoch, app, document, items, capture);
         let _ = self.writer.try_send(None);
     }
     /// Wait for the serialized writer without holding the memory/clipboard lock.
@@ -451,7 +535,7 @@ fn valid(value: &str) -> bool {
 fn save(
     paths: Option<(PathBuf, PathBuf)>,
     generation: u64,
-    merge: Option<Vec<RecentGroup>>,
+    merge: Option<Pending>,
 ) -> io::Result<Option<SavedHistory>> {
     let Some((path, settings)) = paths else { return Ok(None) };
     #[cfg(test)]
@@ -469,10 +553,19 @@ fn save(
         return Ok(Some(saved));
     }
     if let Some(updates) = merge.filter(|_| !disabled(&settings)) {
-        if updates.is_empty() {
+        if updates.groups.is_empty() {
             return Ok(Some(saved));
         }
-        for update in updates.into_iter().rev() {
+        // Clear old entries before merging any pending groups. A single batch
+        // can contain the same item in two apps but only one latest version.
+        if updates.superseded.len() > crate::MAX_CITATION_ITEMS {
+            for group in &mut saved.groups {
+                group.revisions.clear();
+            }
+        } else {
+            forget_versions(&mut saved.groups, &updates.superseded);
+        }
+        for update in updates.groups.into_iter().rev() {
             merge_group(&mut saved.groups, update);
         }
     } else {

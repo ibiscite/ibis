@@ -439,10 +439,17 @@ pub(super) fn declare_reference_set(subcommand: Command) -> Command {
                 .help(cli("cli-set-collection", &[])),
         )
         .arg(
+            Arg::new("cited")
+                .long("cited")
+                .value_name("KEY")
+                .conflicts_with("bibliography")
+                .help(cli("cli-set-cited", &[])),
+        )
+        .arg(
             Arg::new("confirm")
                 .long("confirm")
                 .value_name("TOKEN")
-                .requires("collection")
+                .requires("review")
                 .help(cli("cli-set-confirm", &[])),
         )
         .arg(
@@ -474,20 +481,27 @@ pub(super) fn declare_reference_set(subcommand: Command) -> Command {
                 .value_parser(clap::value_parser!(PathBuf))
                 .help("Use this project's bibliography to avoid keys in use"),
         )
+        .group(clap::ArgGroup::new("review").args(["collection", "cited"]))
         .group(
             clap::ArgGroup::new("edit")
-                .args(["mint", "id", "forget", "collection"])
+                .args(["mint", "id", "forget", "collection", "cited"])
                 .required(true),
         )
 }
 
 pub(super) fn reference_set<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let Run { args, .. } = run;
-    let edit = if let Some(library) = args.get_one::<String>("collection") {
+    let confirm = serde_json::from_value(json!(args.get_one::<String>("confirm")))
+        .map_err(|_| EngineError::new(ErrorCode::BadInput))?;
+    let edit = if let Some(key) = args.get_one::<String>("cited") {
+        ibis_engine::ReferenceSetEdit::Cited {
+            key: key.clone(),
+            confirm,
+        }
+    } else if let Some(library) = args.get_one::<String>("collection") {
         ibis_engine::ReferenceSetEdit::ZoteroCollection {
             library: LibraryId::new(library).map_err(|_| EngineError::new(ErrorCode::BadInput))?,
-            confirm: serde_json::from_value(json!(args.get_one::<String>("confirm")))
-                .map_err(|_| EngineError::new(ErrorCode::BadInput))?,
+            confirm,
         }
     } else if let Some(key) = args.get_one::<String>("forget") {
         ibis_engine::ReferenceSetEdit::Forget { key: key.clone() }

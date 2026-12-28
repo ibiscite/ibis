@@ -311,6 +311,27 @@ impl Work {
             Err(error) => service_error(error, &mut notes),
         }
 
+        // Local history is for this library review only. It is never an input to
+        // the online checks, manuscript reports, or a shared reference set.
+        for review in self
+            .engine
+            .recent_revisions(&self.cancel)
+            .map_err(|error| self.words.error(error))?
+        {
+            if let Some(confirm) = &review.confirm {
+                let text = review.message(self.words.0);
+                let mut finding = self.library_finding(HomeFindingKind::Citation, text, None);
+                finding.action = Some(self.action(Target::SaveRevision {
+                    key: review.key,
+                    confirm: confirm.clone(),
+                    file: HomeSave {
+                        basename: self.words.get("revision-filename"),
+                        extension: "json".into(),
+                    },
+                }));
+                findings.push(finding);
+            }
+        }
         let mut fixes = crate::online::fixes(&suggested);
         fixes.retain_mut(|fix| {
             fix.said = said.get(&fix.key).cloned();

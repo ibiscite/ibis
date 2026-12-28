@@ -2137,7 +2137,7 @@ mod reference_set;
 mod revision;
 mod written;
 pub use reference_set::{ReferenceSetEdit, ReferenceSetRequest, ReferenceSetResult, SetOffer};
-pub use revision::{CitedRevision, Revision, RevisionChange};
+pub use revision::{CitedRevision, Revision, RevisionChange, RevisionReview};
 pub use written::Written;
 
 #[cfg(test)]
