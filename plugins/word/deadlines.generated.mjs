@@ -93,6 +93,7 @@ export const deadlineMs = {
   "system/action": 60000,
   "system/reference-change": 20000,
   "system/spotlight-change": 20000,
+  "system/shortcuts-change": 20000,
   "system/integration": 1800000,
   "system/maintenance": 1800000,
   "settings/search": 10000,

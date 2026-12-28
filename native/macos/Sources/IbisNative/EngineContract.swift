@@ -133,6 +133,7 @@ enum ActionId: String, Codable, Hashable, Sendable {
     case systemAction = "system/action"
     case systemReferenceChange = "system/reference-change"
     case systemSpotlightChange = "system/spotlight-change"
+    case systemShortcutsChange = "system/shortcuts-change"
     case systemIntegration = "system/integration"
     case systemMaintenance = "system/maintenance"
     case settingsSearch = "settings/search"
@@ -579,6 +580,15 @@ enum SystemSpotlightChangeMethod: PickerRPC {
     typealias Reply = SpotlightChangeResult
 }
 
+/// Let the Mac's Shortcuts use a saved library, or stop them.
+enum SystemShortcutsChangeMethod: PickerRPC {
+    static let action = ActionId.systemShortcutsChange
+    static let name = action.rawValue
+    static let deadlineMs = 20000
+    typealias Parameters = ShortcutsChangeRequest
+    typealias Reply = ShortcutsChangeResult
+}
+
 /// Read or change a writing integration and return its localized controls.
 enum SystemIntegrationMethod: PickerRPC {
     static let action = ActionId.systemIntegration
@@ -884,6 +894,9 @@ extension EngineClient {
     func requestSystemSpotlightChange(_ request: SpotlightChangeRequest) async throws -> SpotlightChangeResult {
         try await sendChange(SystemSpotlightChangeMethod.self, request)
     }
+    func requestSystemShortcutsChange(_ request: ShortcutsChangeRequest) async throws -> ShortcutsChangeResult {
+        try await sendChange(SystemShortcutsChangeMethod.self, request)
+    }
     func requestSystemIntegration(_ request: IntegrationRequest) async throws -> IntegrationResult {
         try await sendChange(SystemIntegrationMethod.self, request)
     }
@@ -1054,6 +1067,7 @@ let pickerMethods: [any PickerRPC.Type] = [
     SystemActionMethod.self,
     SystemReferenceChangeMethod.self,
     SystemSpotlightChangeMethod.self,
+    SystemShortcutsChangeMethod.self,
     SystemIntegrationMethod.self,
     SystemMaintenanceMethod.self,
     SettingsSearchMethod.self,
@@ -8556,6 +8570,15 @@ enum ShellSystem: String, Codable, Hashable, Sendable {
     case linux = "linux"
 }
 
+struct ShortcutsChangeRequest: Codable, Hashable, Sendable {
+    let enabled: Bool
+    let library: LibraryId
+}
+
+struct ShortcutsChangeResult: Codable, Hashable, Sendable {
+    let enabled: Bool
+}
+
 struct SourceDiagnostic: Codable, Hashable, Sendable {
     let kind: LibraryKind
     let references: UInt64
@@ -8591,6 +8614,7 @@ struct SpotlightLibrary: Codable, Hashable, Sendable {
     let enabled: Bool
     let id: LibraryId
     let name: String
+    let shortcuts: Bool
 }
 
 struct SpotlightPage: Codable, Hashable, Sendable {
