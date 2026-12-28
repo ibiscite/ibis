@@ -79,7 +79,7 @@ impl Picker {
             .build();
         details_button.set_tooltip_text(Some(&word("picker-citation-details")));
         details_button.update_state(&[gtk::accessible::State::Expanded(Some(false))]);
-        let status = gtk::Label::builder().wrap(true).xalign(0.0).build();
+        let status = gtk::Label::builder().wrap(true).xalign(0.0).visible(false).build();
         let empty_title = gtk::Label::builder()
             .xalign(0.0)
             .wrap(true)
@@ -417,7 +417,12 @@ impl Picker {
             .child(&content)
             .build();
         toolbar.set_content(Some(&body));
+        // The scrolling body has no natural height. Start at the engine's
+        // default until fit_frame applies the saved preset and text scale.
+        let initial = ibis_engine::picker::layout::picker_frame(Platform::Linux, PickerSize::default());
         let window = adw::ApplicationWindow::builder()
+            .default_width(initial.width as i32)
+            .default_height(initial.height as i32)
             .application(app)
             .title(if cfg!(feature = "nightly") {
                 "Ibis Nightly"

@@ -381,13 +381,23 @@ def row_menu_keys(frame, _citation, _reopen, process):
 
     empty = wait(placement, "the empty picker did not show Commands")
     type_text("Example03")
-    wait(lambda: selected(frame, "Synthetic signals 03"), "the single result did not load")
+
+    def single_selected():
+        rows = list(result_rows(frame, MENU_TITLES))
+        return (len(rows) == 1 and rows[0][0] == "Synthetic signals 03"
+                and rows[0][1].getState().contains(pyatspi.STATE_SELECTED))
+
+    wait(single_selected, "the single result did not load")
     assert placement() == empty, "one result moved the window or footer"
     key("ctrl+a")
     type_text("Synthetic signals")
+
     def ordered_titles():
-        rows = list(result_rows(frame, MENU_TITLES))
-        return [title for title, _ in rows] if len(rows) == len(MENU_TITLES) else None
+        # An AT-SPI walk can start with the old single row and finish
+        # with eleven new ones. Require every title exactly once.
+        titles = [title for title, _ in result_rows(frame, MENU_TITLES)]
+        if len(titles) == len(MENU_TITLES) and set(titles) == MENU_TITLES.keys():
+            return titles
 
     titles = wait(ordered_titles, "the long results list did not load")
     wait(lambda: selected(frame, titles[0]), "the first result was not selected")
