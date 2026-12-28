@@ -342,7 +342,10 @@ fn keeps_draft(effect: DeliveryEffect) -> bool {
 
 /// `MINIMUM` with that rule, for the generated clients.
 pub(crate) fn minimum() -> Vec<(DeliveryEffect, &'static str, bool)> {
-    MINIMUM.iter().map(|&(effect, key)| (effect, key, keeps_draft(effect))).collect()
+    MINIMUM
+        .iter()
+        .map(|&(effect, key)| (effect, key, keeps_draft(effect)))
+        .collect()
 }
 
 pub fn disconnected_receipt(effect: DeliveryEffect) -> DeliveryReceipt {
@@ -1329,8 +1332,15 @@ mod tests {
             assert!(receipt.show && receipt.needs_attention && receipt.copied_text.is_none());
             assert!(!receipt.counts_for_login && receipt.fix.is_none());
         }
-        let kept: Vec<_> = minimum().into_iter().filter(|(.., keep)| *keep).map(|(_, key, _)| key).collect();
-        assert_eq!(kept, ["deliveryClipboardChanged", "deliveryStopped", "deliveryWriteFailed"]);
+        let kept: Vec<_> = minimum()
+            .into_iter()
+            .filter(|(.., keep)| *keep)
+            .map(|(_, key, _)| key)
+            .collect();
+        assert_eq!(
+            kept,
+            ["deliveryClipboardChanged", "deliveryStopped", "deliveryWriteFailed"]
+        );
         assert_eq!(copy_confirmation(Language::English, false), None);
         assert!(
             copy_confirmation(Language::English, true)

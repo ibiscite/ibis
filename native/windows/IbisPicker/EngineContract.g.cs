@@ -8466,6 +8466,7 @@ public sealed partial record SystemActionResultText(
 public sealed partial record SystemActionResultMcpClients(
     [property: JsonPropertyName("clients"), JsonRequired] SettingsCatalogueOption[] Clients) : SystemActionResult;
 public sealed partial record SystemActionResultAiStatus(
+    [property: JsonPropertyName("can_pause"), JsonRequired] bool CanPause,
     [property: JsonPropertyName("history_enabled"), JsonRequired] bool HistoryEnabled,
     [property: JsonPropertyName("paused"), JsonRequired] bool Paused,
     [property: JsonPropertyName("last_request_ms")] ulong? LastRequestMs = null,

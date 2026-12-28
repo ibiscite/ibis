@@ -3230,6 +3230,36 @@ fn reopen_last_delivers_without_a_history_file() {
 }
 
 #[test]
+fn paused_ai_access_can_always_be_resumed_from_the_menu() {
+    use ibis_core::contract::system_actions::{SystemActionRequest, SystemActionResult};
+    let rig = Switching::new();
+    let mut desktop = rig.picker();
+    desktop.call(
+        ShellMethod::SettingsChange,
+        json!(SettingsChangeRequest::PauseAi { paused: true }),
+    );
+    crate::settings::agent_access::record(&rig.settings, "codex", "search", None, None, true);
+    let status = desktop.call(
+        ShellMethod::SystemAction,
+        json!(SystemActionRequest {
+            language: Language::default(),
+            file: None,
+            action: SystemAction::AiStatus {},
+        }),
+    );
+    let SystemActionResult::AiStatus {
+        paused,
+        can_pause,
+        last_request_ms,
+        ..
+    } = serde_json::from_value(status).unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!((paused, can_pause, last_request_ms), (true, true, None));
+}
+
+#[test]
 fn proposed_edits_use_the_desktop_grant_and_only_the_reviewed_row_changes() {
     use ibis_core::contract::system_actions::{SystemActionRequest, SystemActionResult, SystemReferenceChange};
 

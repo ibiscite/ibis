@@ -263,7 +263,9 @@ mod tests {
             ("", false),
         ] {
             let query = query.to_owned();
-            let result = practice.act(PickerPracticeRequest::Type { query: query.clone() }).unwrap();
+            let result = practice
+                .act(PickerPracticeRequest::Type { query: query.clone() })
+                .unwrap();
             assert_eq!(result.typed, typed, "{query:?}");
         }
     }
