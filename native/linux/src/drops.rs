@@ -13,7 +13,7 @@ pub fn accept<Page: 'static>(
     widget: &impl IsA<gtk::Widget>,
     place: impl Fn() -> Option<(DropPlace, Page)> + 'static,
     used: impl Fn(Page, io::Result<DroppedFiles>) + Clone + 'static,
-) {
+) -> gtk::DropTarget {
     let target = gtk::DropTarget::new(gdk::FileList::static_type(), gdk::DragAction::COPY);
     target.connect_drop(move |_, value, _, _| {
         let (Some((place, page)), Ok(files)) = (place(), value.get::<gdk::FileList>()) else {
@@ -33,7 +33,8 @@ pub fn accept<Page: 'static>(
         });
         true
     });
-    widget.add_controller(target);
+    widget.add_controller(target.clone());
+    target
 }
 
 fn ask(place: DropPlace, paths: Vec<String>) -> io::Result<DroppedFiles> {
