@@ -1638,7 +1638,7 @@ mod tests {
             .unwrap();
         let listed = engine.libraries().unwrap().libraries;
         let open: Vec<_> = listed.into_iter().map(|open| open.id).collect();
-        assert_eq!(open, [on.clone()]);
+        assert_eq!(open, std::slice::from_ref(&on));
         let snapshot = engine.snapshot().unwrap();
         assert!(snapshot.objects().iter().all(|item| item.object.id().library == on));
         let opaque = |library: &LibraryId| {
