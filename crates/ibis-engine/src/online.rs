@@ -8,6 +8,7 @@ pub(crate) mod gist;
 mod grant;
 pub(crate) mod http;
 mod integrate;
+mod later_citations;
 pub(crate) mod legal;
 pub(crate) mod lookup_input;
 mod medical;
@@ -47,6 +48,7 @@ pub use grant::GrantMatch;
 use http::{Http, location};
 pub use integrate::{AddRequest, AddUndo, Added, AdditionPreview, Destination, UndoRequest, Undone};
 pub(crate) use integrate::{add, undo, zotero_item};
+pub use later_citations::LaterCitation;
 pub(crate) use legal::identity as legal_identity;
 #[cfg(test)]
 pub(crate) use lookup_input::sent;
@@ -303,12 +305,19 @@ pub struct RetractionCheck {
     pub doi: String,
     pub status: RetractionStatus,
     pub updates: Vec<WorkUpdate>,
+    #[serde(skip)]
+    pub(crate) facts: later_citations::Facts,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct RetractionResult {
     pub checks: Vec<RetractionCheck>,
     pub unresolved_citations: usize,
+    /// Checked papers published after Retraction Watch's date for the withdrawal
+    /// of a work they cite. Empty does not mean there are none: a paper is named
+    /// only when its publisher's reference list and both dates are known.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub later_citations: Vec<LaterCitation>,
 }
 
 /// What Unpaywall says about a DOI's free copies.
@@ -643,24 +652,44 @@ pub(crate) fn retraction(
     let settings = engine.online_permission(cancel)?;
     let http = &engine.online_http(cancel)?;
     http.require(OnlineService::Crossref)?;
-    let (inputs, unresolved_citations) = inputs(engine, request.target, Kind::Doi, cancel)?;
+    let (inputs, unresolved_citations, every_doi) = match request.target {
+        CheckScope::Manuscript { document } => {
+            let document = engine.online_manuscript(&document, cancel)?;
+            (
+                manuscript_inputs(&document, Kind::Doi, cancel)?,
+                document.unresolved,
+                Some(later_citations::knows_every_doi(&document)),
+            )
+        }
+        target => {
+            let (inputs, unresolved) = inputs(engine, target, Kind::Doi, cancel)?;
+            (inputs, unresolved, None)
+        }
+    };
     let checks = retraction_checks(http, inputs, cancel)?;
     remember_retractions(settings, &checks);
+    let later_citations = later_citations::find(&checks, &later_citations::kept(engine, settings), every_doi);
+    let say = |id: &str, args: &[(&str, &str)]| crate::catalogue::say(None, id, args);
     let text = lines(
-        checks.iter().map(retraction_line),
+        checks
+            .iter()
+            .map(retraction_line)
+            .chain(later_citations.iter().map(|later| later.message(say))),
         "No DOIs to check.",
         unresolved_citations,
     );
     let findings = checks
         .iter()
         .any(|check| check.status != RetractionStatus::NoUpdatesListed);
+    let findings = findings || !later_citations.is_empty() || unresolved_citations > 0;
     answer(
         RetractionResult {
             checks,
             unresolved_citations,
+            later_citations,
         },
         text,
-        findings || unresolved_citations > 0,
+        findings,
     )
 }
 
@@ -677,12 +706,14 @@ pub(crate) fn retraction_checks(
             doi,
             status: RetractionStatus::CouldNotCheck,
             updates: Vec::new(),
+            facts: Default::default(),
         };
         if !rate_limited {
             match lookup_crossref::updates(http, &check.doi) {
-                Ok((status, updates)) => {
+                Ok((status, updates, facts)) => {
                     check.status = status;
                     check.updates = updates;
+                    check.facts = facts;
                 }
                 Err(Limited) => rate_limited = true,
             }
@@ -716,6 +747,7 @@ pub(crate) fn remember_retractions(settings: &std::path::Path, checks: &[Retract
             entry.retraction_checked = Some(checked);
             entry.retraction = Some(check.status);
             entry.updates.clone_from(&check.updates);
+            entry.withdrawn.clone_from(&check.facts.withdrawn);
         }
     });
 }
@@ -993,11 +1025,17 @@ fn inputs(
     }
 }
 
+pub(crate) struct DocumentChecks {
+    pub urls: Vec<LinkCheck>,
+    pub dois: Vec<RetractionCheck>,
+    pub later: Vec<LaterCitation>,
+}
+
 pub(crate) fn check_document_links(
     engine: &Engine,
     document: &crate::OnlineDocument,
     cancel: &Cancellation,
-) -> Result<(Vec<LinkCheck>, Vec<RetractionCheck>), EngineError> {
+) -> Result<DocumentChecks, EngineError> {
     // Each check runs only while its service is switched on.
     let settings = engine.online_permission(cancel)?;
     let http = &engine.online_http(cancel)?;
@@ -1013,7 +1051,16 @@ pub(crate) fn check_document_links(
     };
     remember_retractions(settings, &dois);
     remember_links(settings, &links);
-    Ok((links, dois))
+    let later = later_citations::find(
+        &dois,
+        &later_citations::kept(engine, settings),
+        Some(later_citations::knows_every_doi(document)),
+    );
+    Ok(DocumentChecks {
+        urls: links,
+        dois,
+        later,
+    })
 }
 
 fn manuscript_inputs(

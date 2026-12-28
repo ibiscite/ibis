@@ -2585,6 +2585,9 @@ online-doi-invalid = { $doi } — هذا ليس DOI صالحًا.
 online-doi-updates = { $doi } — يذكر Crossref: { $updates }. اقرأ إشعار الناشر قبل الاستشهاد به.
 online-update-notice = إشعار { $update }
 online-update-related = { $update } ({ $doi })
+later-citation = يستشهد البحث { $doi } المنشور بتاريخ { $published } بالعمل { $cited }. وفقًا لـ Retraction Watch، سُحب هذا العمل بتاريخ { $withdrawn }. تحقّق من كيفية استخدامه في البحث.
+later-citation-direct = { $finding } يستشهد مستندك أيضًا بالعمل { $cited } مباشرةً.
+later-citation-indirect = { $finding } لم يجد Ibis في مستندك استشهادًا بالعمل { $cited }.
 # Lines of `ibis open-access`. $version is Unpaywall's word for the copy, such as acceptedVersion.
 online-oa-free = { $doi } — نسخة مجانية ({ $version }): { $url } تحقّق من أن النص الكامل هو النسخة التي تستشهد بها.
 online-oa-closed = { $doi } — يعرف Unpaywall هذا العمل لكنه لم يجد نسخة مجانية.

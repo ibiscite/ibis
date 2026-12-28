@@ -1283,9 +1283,41 @@ open library. A manuscript check includes identifiers and links written in
 the manuscript and in the references it cites from the open libraries.
 Crossref can list retractions, corrections, expressions of concern, and
 notices about other works. An empty Crossref update list means only that
-Crossref listed no updates. A link check reports whether a public link is
-alive, redirected, dead, or could not be checked. With `--json`, a Wayback
-result provides `data.snapshot_url` and `data.snapshot_date` when it has a
+Crossref listed no updates.
+
+The same check names a paper published after a work in its own reference list
+was withdrawn. In the window, Check Document shows it at the paper's first
+citation when it checks online with Crossref on. The result says whether the
+manuscript also cites the withdrawn work itself or only reaches it through
+that paper. It leaves this out when the manuscript cites a work whose DOI Ibis
+doesn't know, or has a DOI typed in its text that no cited record has.
+`--json` has both dates in `later_citations`. A paper can cite a
+withdrawn work on purpose, so read how it does.
+
+Ibis reads this from the Crossref answers the check already gets and sends
+nothing more. It names a paper only when all of this is known:
+
+- Crossref has the paper's reference list, and the publisher gave the withdrawn
+  work's DOI there. A DOI Crossref matched itself is left out.
+- Crossref passes on a Retraction Watch date for a retraction or withdrawal of
+  that work. Corrections, concerns, partial retractions, reinstated works and
+  dates only a publisher gave are left out.
+- Ibis asked Crossref about that work in this check or in the last 30 days. To
+  include works you have but the manuscript doesn't cite, first run
+  `ibis check --online retractions --library --file references.bib`. An AI app
+  gets only what its own request finds, never what you checked earlier.
+- The cited work came out before its withdrawal and the citing paper came
+  out afterward. If either date says only 2020 and the withdrawal was in
+  2020, or a date is unreadable, Ibis leaves out the finding.
+- Neither record at Crossref says the paper is a notice about that work.
+
+The date is when the paper came out, not when it was written. Ibis looks one
+step, at the works a checked paper cites, not at what those cite. No finding
+doesn't mean there is no such citation. Zotero's own retraction marks aren't
+used here, and `ibis check` without `--online` doesn't look for this.
+
+A link check reports whether a public link is alive, redirected, dead, or
+could not be checked. With `--json`, a Wayback result provides `data.snapshot_url` and `data.snapshot_date` when it has a
 snapshot. With Wayback on, a link check also looks up a snapshot for each
 dead link. Save asks Wayback to make a public snapshot only if the check
 finds none.

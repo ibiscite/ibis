@@ -295,7 +295,8 @@ document text, or library file, and no email address except to Unpaywall,
 which needs one and is off until you enter it. An explicitly submitted title
 or search phrase goes to OpenAlex unless you name a catalogue as described below.
 
-What the checks found (DOIs, links, Crossref's updates, Unpaywall's answer,
+What the checks found (DOIs, links, Crossref's updates with Retraction Watch's
+withdrawal date, Unpaywall's answer,
 Wayback snapshot links and dates, and when each was checked) is kept in
 `online-status.json` beside the settings, so search can flag a retracted work
 or a dead link and a source pack can list them without going online. Checks

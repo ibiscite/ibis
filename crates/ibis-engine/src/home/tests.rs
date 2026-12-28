@@ -2442,6 +2442,55 @@ fn a_document_report_shows_what_leaves_before_it_looks_for_new_works() {
 }
 
 #[test]
+fn a_document_report_places_a_paper_that_cites_a_work_withdrawn_before_it() {
+    let fixture = Fixture::new();
+    let on = r#"{"online_actions":true,"online_services":["crossref"]}"#;
+    fs::write(&fixture.settings, on).unwrap();
+    fs::write(
+        &fixture.library,
+        "@article{vale2020, title={Invented tides}, year={2020}, doi={10.5555/later-citing}}\n\
+         @article{fen2015, title={Invented lamps}, year={2015}, doi={10.5555/later-withdrawn}}\n\
+         @book{moss2016, title={Invented moss}, year={2016}}\n",
+    )
+    .unwrap();
+    let path = fixture.path("draft.md");
+    let server = crate::online::tests::Server::new();
+    let mut engine = Fixture::engine().unwrap();
+    engine.online_test_http = Some(Arc::new(server.http()));
+    engine.open_file(&fixture.library, &Cancellation::default()).unwrap();
+    let direct = "Your document also cites 10.5555/later-withdrawn itself.";
+    let indirect = "Ibis found no citation of 10.5555/later-withdrawn in your document.";
+    // The first check keeps the withdrawal for the others.
+    for (others, says) in [
+        (" and [@fen2015]", Some(direct)),
+        ("", Some(indirect)),
+        (" and [@moss2016]", None),
+    ] {
+        fs::write(&path, format!("Invented.\n\nSee [@vale2020]{others}.\n")).unwrap();
+        let work = Work::local(&fixture.settings, Words(Language::English), engine.clone());
+        let HomeResult::Report { report } = work.check(work.standing(&path).unwrap(), true).unwrap() else {
+            panic!("expected a report")
+        };
+        // The interface sets names apart with invisible isolation marks.
+        let plain = |finding: &HomeFinding| finding.text.replace(['\u{2068}', '\u{2069}'], "");
+        let texts: Vec<_> = report.findings.iter().map(plain).collect();
+        let at = texts
+            .iter()
+            .position(|text| {
+                text.contains("10.5555/later-citing, published 2020-03-05, cites 10.5555/later-withdrawn.")
+            })
+            .unwrap_or_else(|| panic!("{texts:?}"));
+        let (later, text) = (&report.findings[at], &texts[at]);
+        assert!(matches!(later.kind, HomeFindingKind::Retraction));
+        assert!(text.contains("2018-01-02"), "{text}");
+        for wording in [direct, indirect] {
+            assert_eq!(text.contains(wording), says == Some(wording), "{text}");
+        }
+        assert_eq!(later.place.as_ref().map(|place| place.line), Some(3));
+    }
+}
+
+#[test]
 fn citations_preserve_reverse_library_order_and_repetitions() {
     let mut fixture = Fixture::new();
     fs::write(
