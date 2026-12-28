@@ -192,6 +192,45 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
+    func testManuscriptShortcutOffersOnlyTheChosenFileUntilHistoryIsCleared() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let client = fixture.client()
+        let store = PickerStore(engine: client, file: nil)
+        defer { store.dismiss() }
+        let draft = fixture.root.appendingPathComponent("Estuary notes.md")
+        let other = fixture.root.appendingPathComponent("Other draft.md")
+        let library = fixture.root.appendingPathComponent("tides.bib")
+        for file in [draft, other] {
+            try Data("---\nbibliography: tides.bib\n---\n".utf8).write(to: file)
+        }
+        try Data("@book{vale,title={Invented Tides},author={Vale, Ann}}".utf8).write(to: library)
+        let editor = "com.apple.TextEdit"
+        store.present(app: editor, foregroundDocument: draft.absoluteString)
+        try await eventually { store.settled }
+        XCTAssertNil(store.highlightCard)
+        store.send(.suggestDocument(path: draft.path))
+        try await eventually { store.settled && store.highlightCard?.kind == .documentLibrary }
+        store.send(.useDocumentLibrary(shown: try XCTUnwrap(store.state?.revision)))
+        try await eventually { store.settled && store.libraryReady }
+        XCTAssertEqual(store.catalog?.libraries.first?.name, "tides.bib")
+        store.applySettings(try await client.readSettings())
+        XCTAssertTrue(store.canSuggestManuscript)
+
+        store.present(app: editor, foregroundDocument: other.absoluteString)
+        try await eventually { store.settled }
+        XCTAssertNil(store.highlightCard)
+        store.present(app: editor, foregroundDocument: draft.absoluteString)
+        try await eventually { store.settled && store.highlightCard?.title == "tides.bib" }
+        XCTAssertFalse(store.libraryReady)
+        store.applySettings(try await client.changeSettings(.clearHistory))
+        XCTAssertFalse(store.canSuggestManuscript)
+        store.present(app: editor, foregroundDocument: draft.absoluteString)
+        try await eventually { store.settled }
+        XCTAssertNil(store.highlightCard)
+    }
+
+    @MainActor
     func testPickerShowsWhatReturnWillDoForTheCapturedTarget() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
@@ -1209,6 +1248,39 @@ final class PickerTests: XCTestCase {
             try await eventually { store.settled && store.libraryReady }
             XCTAssertTrue(checkedFront)
             XCTAssertEqual(finished, before ? nil : .wordInserted)
+        }
+    }
+
+    @MainActor
+    func testRecordingRowCopiesTheChosenTimeOrTheOriginalLink() async throws {
+        let fixture = try Fixture()
+        let original = "https://www.youtube.com/watch?v=coast&list=sea&t=9s#notes"
+        let records = #"[{"id":"coast","title":"Coastcast","type":"broadcast","URL":"\#(original)"}]"#
+        try Data(records.utf8).write(to: fixture.library)
+        try fixture.identifyDaemon()
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        store.beginRowCopy = {
+            return { content in
+                board.clearContents()
+                return board.setString(content.text, forType: .string)
+            }
+        }
+        store.present(app: fixture.opening.app)
+        defer { store.dismiss() }
+        try await eventually { store.libraryReady && store.settled }
+        store.type("Coastcast 12:34")
+        try await eventually { store.settled && store.highlight != nil }
+        let item = try XCTUnwrap(store.highlight)
+        let citation = try XCTUnwrap(store.screen?.preview?.text)
+        let timed = "https://www.youtube.com/watch?v=coast&t=754s"
+        for (action, expected) in [(PickerRowAction.copyAtTimestamp, timed), (.copyLink, original)] {
+            board.clearContents()
+            store.send(.rowAction(action: action, item: item))
+            try await eventually { store.settled && board.string(forType: .string) != nil }
+            XCTAssertEqual(board.string(forType: .string), expected)
+            XCTAssertEqual(store.screen?.preview?.text, citation)
         }
     }
 

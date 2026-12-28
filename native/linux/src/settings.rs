@@ -298,6 +298,11 @@ impl Settings {
                 // One renderer per kind; the engine declares here only the kinds this window draws.
                 let mut previous = None;
                 for row in &group.rows {
+                    if row.id == RowId::GiveBackClipboard
+                        && !crate::give_back::supported(&gtk::prelude::WidgetExt::display(&window))
+                    {
+                        continue;
+                    }
                     // A row that only works while the switch above it is on sits indented under it.
                     let follows = matches!(row.enabled_when, Some(Condition::On { key }) if previous == Some(key));
                     previous = match row.binding {

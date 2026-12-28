@@ -41,6 +41,12 @@ fn bibdesk_link(key: &str) -> String {
     uri
 }
 
+struct Recording<'a> {
+    time: &'a str,
+    open: String,
+    copy: Option<String>,
+}
+
 /// What a row's library offers beyond the record itself.
 #[derive(Clone, Copy, Default)]
 struct Offers {
@@ -51,6 +57,7 @@ struct Offers {
     attachments: bool,
     page: Option<NonZeroU32>,
     timestamp: bool,
+    copy_timestamp: bool,
     quick_look: bool,
     /// macOS, and the library is a `.bib` file BibDesk can open.
     bibdesk: bool,
@@ -73,6 +80,7 @@ fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<I
         attachments,
         page,
         timestamp,
+        copy_timestamp,
         quick_look,
         bibdesk,
     } = offers;
@@ -96,6 +104,7 @@ fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<I
             ibis_core::identifier::record_doi(record).is_some(),
         ),
         (CopyLink, "picker-row-copy-link", has_link),
+        (CopyAtTimestamp, "picker-row-copy-at-timestamp", copy_timestamp),
         (CopyAiQuestion, "picker-row-copy-ai-question", copy_ai_question),
         (CopyBibtex, "picker-row-copy-bibtex", true),
         (CopyRis, "picker-row-copy-ris", true),
@@ -121,8 +130,8 @@ fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<I
 fn submenu(id: PickerRowAction) -> Option<&'static str> {
     use PickerRowAction::*;
     match id {
-        CopyCitation | CopyEntry | CopyKey | CopyDoi | CopyLink | CopyAiQuestion | CopyBibtex | CopyRis
-        | CopyCslJson => Some("picker-native-copy"),
+        CopyCitation | CopyEntry | CopyKey | CopyDoi | CopyLink | CopyAtTimestamp | CopyAiQuestion | CopyBibtex
+        | CopyRis | CopyCslJson => Some("picker-native-copy"),
         Attachments | OpenPdf | OpenPdfInZotero | QuickLookPdf | SavePdfCopy | RevealPdf | CopyPdfPath => {
             Some("picker-row-files")
         }
@@ -306,7 +315,7 @@ impl PickerSession {
 
     // A row command names an item, not an occurrence. Never guess which of
     // two citations to follow, or open a link changed since the row was shown.
-    fn row_recording<'a>(entries: &'a [PickerEntry], object: &SnapshotObject) -> Option<(&'a str, String)> {
+    fn row_recording<'a>(entries: &'a [PickerEntry], object: &SnapshotObject) -> Option<Recording<'a>> {
         let record = object.object.as_record()?;
         let mut matches = entries.iter().filter(|entry| entry.row.id == record.id);
         let entry = matches.next()?;
@@ -314,7 +323,11 @@ impl PickerSession {
             return None;
         }
         let locator = entry.details.locator.as_ref()?;
-        Some((&locator.value, ibis_core::identifier::recording_link(record, locator)?))
+        Some(Recording {
+            time: &locator.value,
+            open: ibis_core::identifier::recording_link(record, locator)?,
+            copy: ibis_core::identifier::shared_recording_link(record, locator),
+        })
     }
 
     fn row_page(entries: &[PickerEntry], item: &ItemRef) -> Option<NonZeroU32> {
@@ -402,6 +415,7 @@ impl PickerSession {
                             attachments: lookup.is_none() && (zotero || files.choose),
                             page: pdf.then(|| Self::row_page(entries, &row.id)).flatten(),
                             timestamp: recording.is_some(),
+                            copy_timestamp: recording.as_ref().is_some_and(|at| at.copy.is_some()),
                             quick_look: local,
                             bibdesk: bibdesk && lookup.is_none(),
                         },
@@ -418,8 +432,8 @@ impl PickerSession {
                             .map(|&(id, label)| PickerRowCommand {
                                 id,
                                 label: match (id, &recording) {
-                                    (PickerRowAction::OpenAtTimestamp, Some((time, _))) => {
-                                        crate::catalogue::say(self.language, label, &[("time", time)])
+                                    (PickerRowAction::OpenAtTimestamp | PickerRowAction::CopyAtTimestamp, Some(at)) => {
+                                        crate::catalogue::say(self.language, label, &[("time", at.time)])
                                     }
                                     _ => crate::catalogue::say(self.language, label, &[]),
                                 },
@@ -589,6 +603,7 @@ impl PickerSession {
             attachments: zotero || files.choose,
             page,
             timestamp: recording.is_some(),
+            copy_timestamp: recording.as_ref().is_some_and(|at| at.copy.is_some()),
             quick_look,
             bibdesk: self.bibdesk_rows() && lookup.is_none(),
         };
@@ -690,7 +705,7 @@ impl PickerSession {
                 page: None,
             },
             OpenAtTimestamp => PickerEffect::Open {
-                uri: recording.ok_or(ErrorCode::BadInput)?.1,
+                uri: recording.ok_or(ErrorCode::BadInput)?.open,
                 page: None,
             },
             OpenLink => PickerEffect::Open {
@@ -751,6 +766,7 @@ impl PickerSession {
                     CopyKey => row.citation_key.clone(),
                     CopyDoi => ibis_core::identifier::record_doi(record),
                     CopyLink => link(record),
+                    CopyAtTimestamp => recording.and_then(|at| at.copy),
                     CopyAiQuestion => question.and_then(|reference| {
                         crate::catalogue::text_in(
                             self.language,

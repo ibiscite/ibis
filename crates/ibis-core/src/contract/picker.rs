@@ -1038,6 +1038,10 @@ pub enum WordRefusal {
 #[derive(Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PickerPresentation {
+    /// A file URL from the focused window on a native shortcut. Consumed
+    /// only at opening, for a choice remembered with citation history.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub foreground_document: Option<String>,
     pub target_name: Option<String>,
     pub zotero_presence: Option<ZoteroPresence>,
     #[serde(default)]
@@ -1329,6 +1333,8 @@ pub enum PickerRowAction {
     CopyCslJson,
     CopyEntry,
     CopyLink,
+    /// Share a supported recording at the single time shown on this citation.
+    CopyAtTimestamp,
     /// A question to paste into an AI app, with just this work's bibliographic details.
     CopyAiQuestion,
     /// The DOI or web page in the browser.

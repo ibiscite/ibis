@@ -78,8 +78,9 @@ impl PickerSession {
         self.again.clear();
         self.recent.clear();
         self.held_return = None;
+        let withdrawn = self.forget_foreground();
         if !self.opening.ready() {
-            return None;
+            return withdrawn.then(|| self.state(engine));
         }
         self.added.retain(|entry| entry.origin.repeat.is_none());
         self.missing.retain(|entry| entry.kept.origin.repeat.is_none());

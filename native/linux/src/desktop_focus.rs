@@ -56,6 +56,7 @@ enum Target {
 #[derive(Default)]
 pub struct Focus {
     target: RefCell<Option<Target>>,
+    foreground_document: RefCell<Option<String>>,
     app: RefCell<Option<App>>,
     kwin: OnceCell<Rc<kwin::Windows>>,
     at_spi: Rc<RefCell<Option<Target>>>,
@@ -94,7 +95,8 @@ impl Focus {
         self.at_spi_pid.take();
     }
 
-    pub fn capture(&self, window: &impl IsA<gtk::Window>) {
+    pub fn capture(&self, window: &impl IsA<gtk::Window>, shortcut: bool) {
+        self.foreground_document.take();
         let window = window.upcast_ref::<gtk::Window>();
         // GTK 4.14 (Ubuntu 24.04) can leave a hidden window marked active, so only a shown one counts.
         let focused = |window: &gtk::Window| window.is_visible() && window.is_active();
@@ -160,13 +162,30 @@ impl Focus {
             Some(app) if matches!(target, Some(Target::AtSpi(..))) && app.id == MUTTER_X11_FRAMES => app_xwayland(),
             app => app,
         };
+        if shortcut
+            && app.is_some()
+            && let (Some(Target::AtSpi(sender, path)), Some(pid)) = (&target, pid)
+        {
+            self.foreground_document.replace(document_url(sender, path, pid));
+        }
         self.app.replace(app);
         self.target.replace(target);
+    }
+
+    pub fn take_document(&self) -> Option<String> {
+        self.foreground_document.take()
     }
 
     /// The app this capture can name, if any.
     pub fn app(&self) -> Option<App> {
         self.app.borrow().clone()
+    }
+
+    pub(crate) fn x11_target(&self) -> Option<u32> {
+        match *self.target.borrow() {
+            Some(Target::X11(window)) => Some(window),
+            _ => None,
+        }
     }
 
     pub fn captured(&self) -> bool {
@@ -423,6 +442,21 @@ pub fn desktop_name(id: &str) -> Option<String> {
     name
 }
 
+// Check X resource ownership for both the clipboard owner and paste target.
+// A Flatpak's process ID need not match the server's.
+pub(crate) fn same_x11_client(
+    connection: &RustConnection,
+    group: u32,
+    owner: u32,
+) -> Result<bool, x11rb::errors::ReplyError> {
+    let clients = connection.res_query_clients()?.reply()?;
+    Ok(owner != x11rb::NONE
+        && clients.clients.iter().any(|client| {
+            let owns = |id: u32| id & !client.resource_mask == client.resource_base;
+            owns(group) && owns(owner)
+        }))
+}
+
 fn paste_x11(connection: &RustConnection, target: u32, group: u32) -> Paste {
     let run = || -> Result<Paste, Box<dyn std::error::Error>> {
         let setup = connection.setup();
@@ -462,13 +496,7 @@ fn paste_x11(connection: &RustConnection, target: u32, group: u32) -> Paste {
             // actual selection owner under the same server grab as the keys.
             let atom = connection.intern_atom(true, b"CLIPBOARD")?.reply()?.atom;
             let owner = connection.get_selection_owner(atom)?.reply()?.owner;
-            // The owner and GTK's group leader must belong to the same X
-            // client. A Flatpak's process ID need not match the server's.
-            let ours = connection.res_query_clients()?.reply()?.clients.iter().any(|client| {
-                let owns = |id: u32| id & !client.resource_mask == client.resource_base;
-                owns(group) && owns(owner)
-            });
-            if owner == x11rb::NONE || !ours {
+            if !same_x11_client(connection, group, owner)? {
                 return Ok(Paste::Refused(CopyReason::ClipboardChanged));
             }
             let key = |event, code| -> Result<(), Box<dyn std::error::Error>> {
@@ -525,6 +553,53 @@ async fn sender_pid(bus: &Connection, sender: &str) -> Option<u32> {
     .body()
     .deserialize()
     .ok()
+}
+
+/// Only ask the captured AT-SPI window itself, before the picker takes
+/// focus. No window enumeration, accessible names or text. Most windows
+/// don't implement Document and fall back to the file chooser.
+fn document_url(sender: &str, path: &str, pid: u32) -> Option<String> {
+    let read = async {
+        let bus = accessibility_bus().await.ok()?;
+        if sender_pid(&bus, sender).await? != pid {
+            return None;
+        }
+        let url: String = bus
+            .call_method(
+                Some(sender),
+                path,
+                Some("org.a11y.atspi.Document"),
+                "GetAttributeValue",
+                &("DocURL",),
+            )
+            .await
+            .ok()?
+            .body()
+            .deserialize()
+            .ok()?;
+        if !url.starts_with("file:///") {
+            return None;
+        }
+        let state: Vec<u32> = bus
+            .call_method(Some(sender), path, Some("org.a11y.atspi.Accessible"), "GetState", &())
+            .await
+            .ok()?
+            .body()
+            .deserialize()
+            .ok()?;
+        const ACTIVE: u32 = 1 << 1;
+        (state.first()? & ACTIVE != 0).then_some(url)
+    };
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .ok()?;
+    runtime.block_on(async {
+        tokio::time::timeout(std::time::Duration::from_millis(40), read)
+            .await
+            .ok()
+            .flatten()
+    })
 }
 
 async fn watch(current: &RefCell<Option<Target>>, pid: &Cell<Option<u32>>) -> Result<(), Box<dyn std::error::Error>> {

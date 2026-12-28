@@ -2329,8 +2329,8 @@ impl Platform {
             Capability::NativePaste | Capability::LoginItem => true,
             Capability::PastePermission => matches!(self, Self::MacOS | Self::Linux),
             Capability::PickerAppearance => matches!(self, Self::MacOS | Self::Windows | Self::Linux),
-            // GNOME lets only the focused app set the clipboard, so a hidden picker cannot put it back.
-            Capability::ClipboardRestore => matches!(self, Self::MacOS | Self::Windows),
+            // GTK further restricts this to displays with safe selection ownership checks.
+            Capability::ClipboardRestore => true,
             // Sparkle on the Mac and engine-managed per-user installs elsewhere.
             Capability::Updates => true,
             Capability::SettingsFile => true,
@@ -2797,7 +2797,7 @@ mod tests {
                 assert!(!declaration.words.contains_key("picker-native-settings-paste-access"));
             }
             Platform::Linux => {
-                assert_eq!(paste_rows, [RowId::Paste, RowId::PasteAccess]);
+                assert_eq!(paste_rows, [RowId::Paste, RowId::PasteAccess, RowId::GiveBackClipboard]);
                 assert!(declaration.words["general-paste-description"].contains("Ctrl+V"));
             }
         }
@@ -3002,13 +3002,7 @@ mod tests {
             let omitted: &[Preference] = match platform {
                 Platform::MacOS => &[InterfaceLanguage, SearchLibrary],
                 Platform::Windows => &[MonochromeMenuBar, PickerPlacement],
-                Platform::Linux => &[
-                    GiveBackClipboard,
-                    MonochromeMenuBar,
-                    PickerPlacement,
-                    PreviewPanel,
-                    WordFields,
-                ],
+                Platform::Linux => &[MonochromeMenuBar, PickerPlacement, PreviewPanel, WordFields],
             };
             let mut expected: Vec<_> = Preference::ALL
                 .iter()

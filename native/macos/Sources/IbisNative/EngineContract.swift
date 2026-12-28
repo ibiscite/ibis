@@ -5618,6 +5618,7 @@ struct PickerPracticeResult: Codable, Hashable, Sendable {
 
 struct PickerPresentation: Codable, Hashable, Sendable {
     let copy: CopyReason?
+    let foregroundDocument: String?
     let hasPreviousZotero: Bool?
     let pasteReady: Bool?
     let targetName: String?
@@ -5626,6 +5627,7 @@ struct PickerPresentation: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case copy = "copy"
+        case foregroundDocument = "foreground_document"
         case hasPreviousZotero = "has_previous_zotero"
         case pasteReady = "paste_ready"
         case targetName = "target_name"
@@ -5793,6 +5795,7 @@ enum PickerRowAction: String, Codable, Hashable, Sendable {
     case addLookupBibtex = "add-lookup-bibtex"
     case addLookupZotero = "add-lookup-zotero"
     case copyCitation = "copy-citation"
+    case copyAtTimestamp = "copy-at-timestamp"
     case copyAiQuestion = "copy-ai-question"
     case openLink = "open-link"
     case openAtTimestamp = "open-at-timestamp"
@@ -8525,6 +8528,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let buildChannel: String
     let buildCommit: String?
     let buildNumber: String?
+    let canSuggestManuscript: Bool
     let changedRows: [SettingsRowId]
     let citationLocale: String?
     let copyConfirmation: String?
@@ -8574,6 +8578,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case buildChannel = "build_channel"
         case buildCommit = "build_commit"
         case buildNumber = "build_number"
+        case canSuggestManuscript = "can_suggest_manuscript"
         case changedRows = "changed_rows"
         case citationLocale = "citation_locale"
         case copyConfirmation = "copy_confirmation"

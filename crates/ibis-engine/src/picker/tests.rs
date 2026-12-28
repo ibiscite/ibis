@@ -6161,6 +6161,23 @@ fn opening_a_recording_at_a_timestamp_needs_an_explicit_current_row_action() {
             .flat_map(|group| &group.commands)
             .any(|command| command.id == PickerRowAction::OpenAtTimestamp && command.label == "Open at 12:34")
     );
+    assert!(
+        shown
+            .screen
+            .row_menus
+            .iter()
+            .flat_map(|menu| &menu.groups)
+            .flat_map(|group| &group.commands)
+            .any(|command| command.id == PickerRowAction::CopyAtTimestamp && command.label == "Copy Link at 12:34")
+    );
+    let copied = picker
+        .act(&engine, intent(&shown, PickerRowAction::CopyAtTimestamp))
+        .unwrap();
+    assert!(matches!(copied.effect, Some(PickerEffect::Copy { text })
+        if text == "https://www.youtube.com/watch?v=coast&t=754s"));
+    assert_eq!(copied.citation[0].details.locator, shown.citation[0].details.locator);
+    let plain = picker.act(&engine, intent(&shown, PickerRowAction::CopyLink)).unwrap();
+    assert!(matches!(plain.effect, Some(PickerEffect::Copy { text }) if text == original));
     let seek = || intent(&shown, PickerRowAction::OpenAtTimestamp);
     let opened = picker.act(&engine, seek()).unwrap();
     assert!(matches!(opened.effect, Some(PickerEffect::Open { uri, page: None })
@@ -6177,6 +6194,12 @@ fn opening_a_recording_at_a_timestamp_needs_an_explicit_current_row_action() {
         "Fieldbook time 1:02",
     ] {
         let state = typed(&mut picker, &engine, query);
+        assert!(
+            picker
+                .act(&engine, intent(&state, PickerRowAction::CopyAtTimestamp))
+                .is_err(),
+            "{query}"
+        );
         assert!(state.effect.is_none() && !offered(&state), "{query}");
         assert!(
             picker
@@ -6188,15 +6211,41 @@ fn opening_a_recording_at_a_timestamp_needs_an_explicit_current_row_action() {
 }
 
 #[test]
+fn a_playlist_can_open_but_has_no_shareable_recording_time() {
+    let (_dir, engine) = library(vec![json!({
+        "id":"series","title":"Coastcast","type":"broadcast",
+        "URL":"https://www.youtube.com/embed/videoseries?list=private"
+    })]);
+    let mut picker = session(&engine, "apa");
+    let shown = typed(&mut picker, &engine, "Coastcast 12:34");
+    let offered = |action| {
+        shown
+            .screen
+            .row_menus
+            .iter()
+            .flat_map(|menu| &menu.groups)
+            .flat_map(|group| &group.commands)
+            .any(|command| command.id == action)
+    };
+    assert!(offered(PickerRowAction::OpenAtTimestamp));
+    assert!(!offered(PickerRowAction::CopyAtTimestamp));
+    let copy = PickerIntent::RowAction {
+        item: shown.highlight.unwrap(),
+        action: PickerRowAction::CopyAtTimestamp,
+    };
+    assert!(picker.act(&engine, copy).is_err());
+}
+
+#[test]
 fn recording_menu_rejects_repeated_and_changed_recordings() {
     let film =
         |id: &str| json!({"id":"film","type":"broadcast","title":"Coastcast","URL":format!("https://youtu.be/{id}")});
     let (dir, engine) = library(vec![film("first")]);
     let mut picker = session(&engine, "apa");
     let shown = typed(&mut picker, &engine, "Coastcast 1:23");
-    let seek = || PickerIntent::RowAction {
+    let seek = |action| PickerIntent::RowAction {
         item: shown.highlight.clone().unwrap(),
-        action: PickerRowAction::OpenAtTimestamp,
+        action,
     };
     let added = act(&mut picker, &engine, json!({"intent":"add"}));
     let occurrence = added.citation[0].edit_target.occurrence.unwrap();
@@ -6211,7 +6260,9 @@ fn recording_menu_rejects_repeated_and_changed_recordings() {
             .flat_map(|group| &group.commands)
             .any(|command| command.id == PickerRowAction::OpenAtTimestamp)
     );
-    assert!(picker.act(&engine, seek()).is_err());
+    for action in [PickerRowAction::OpenAtTimestamp, PickerRowAction::CopyAtTimestamp] {
+        assert!(picker.act(&engine, seek(action)).is_err());
+    }
 
     let mut current = session(&engine, "apa");
     let original = typed(&mut current, &engine, "Coastcast 1:23");
@@ -6219,7 +6270,9 @@ fn recording_menu_rejects_repeated_and_changed_recordings() {
     let path = dir.path().join("invented.csljson");
     std::fs::write(&path, serde_json::to_vec(&[film("other")]).unwrap()).unwrap();
     engine.open_file_id(&path, &Cancellation::default()).unwrap();
-    assert!(current.act(&engine, seek()).is_err());
+    for action in [PickerRowAction::OpenAtTimestamp, PickerRowAction::CopyAtTimestamp] {
+        assert!(current.act(&engine, seek(action)).is_err());
+    }
 }
 
 #[test]

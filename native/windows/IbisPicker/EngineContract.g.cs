@@ -5354,6 +5354,7 @@ public sealed partial record PickerPracticeResult(
 
 public sealed partial record PickerPresentation(
     [property: JsonPropertyName("copy")] CopyReason? Copy = null,
+    [property: JsonPropertyName("foreground_document")] string? ForegroundDocument = null,
     [property: JsonPropertyName("has_previous_zotero")] bool? HasPreviousZotero = null,
     [property: JsonPropertyName("paste_ready")] bool? PasteReady = null,
     [property: JsonPropertyName("target_name")] string? TargetName = null,
@@ -5496,7 +5497,7 @@ public sealed partial record PickerRow(
     [property: JsonPropertyName("year")] string? Year = null);
 
 [JsonConverter(typeof(PickerRowActionConverter))]
-public enum PickerRowAction { CopyKey, CopyDoi, CopyBibtex, CopyRis, CopyCslJson, CopyEntry, CopyLink, OpenPreview, Highlights, OpenAtPage, QuickLookPdf, AddLookupBibtex, AddLookupZotero, CopyCitation, CopyAiQuestion, OpenLink, OpenAtTimestamp, Attachments, OpenPdf, OpenPdfInZotero, RevealPdf, CopyPdfPath, SavePdfCopy, RevealInZotero, ShowInBibdesk, OpenFlagged }
+public enum PickerRowAction { CopyKey, CopyDoi, CopyBibtex, CopyRis, CopyCslJson, CopyEntry, CopyLink, OpenPreview, Highlights, OpenAtPage, QuickLookPdf, AddLookupBibtex, AddLookupZotero, CopyCitation, CopyAtTimestamp, CopyAiQuestion, OpenLink, OpenAtTimestamp, Attachments, OpenPdf, OpenPdfInZotero, RevealPdf, CopyPdfPath, SavePdfCopy, RevealInZotero, ShowInBibdesk, OpenFlagged }
 
 internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
 {
@@ -5516,6 +5517,7 @@ internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
         "add-lookup-bibtex" => PickerRowAction.AddLookupBibtex,
         "add-lookup-zotero" => PickerRowAction.AddLookupZotero,
         "copy-citation" => PickerRowAction.CopyCitation,
+        "copy-at-timestamp" => PickerRowAction.CopyAtTimestamp,
         "copy-ai-question" => PickerRowAction.CopyAiQuestion,
         "open-link" => PickerRowAction.OpenLink,
         "open-at-timestamp" => PickerRowAction.OpenAtTimestamp,
@@ -5547,6 +5549,7 @@ internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
         PickerRowAction.AddLookupBibtex => "add-lookup-bibtex",
         PickerRowAction.AddLookupZotero => "add-lookup-zotero",
         PickerRowAction.CopyCitation => "copy-citation",
+        PickerRowAction.CopyAtTimestamp => "copy-at-timestamp",
         PickerRowAction.CopyAiQuestion => "copy-ai-question",
         PickerRowAction.OpenLink => "open-link",
         PickerRowAction.OpenAtTimestamp => "open-at-timestamp",
@@ -7857,6 +7860,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("app_formats"), JsonRequired] SettingsAppFormat[] AppFormats,
     [property: JsonPropertyName("appearance_sample"), JsonRequired] PickerRow AppearanceSample,
     [property: JsonPropertyName("build_channel"), JsonRequired] string BuildChannel,
+    [property: JsonPropertyName("can_suggest_manuscript"), JsonRequired] bool CanSuggestManuscript,
     [property: JsonPropertyName("changed_rows"), JsonRequired] SettingsRowId[] ChangedRows,
     [property: JsonPropertyName("editor_endpoint"), JsonRequired] SettingsEditorEndpoint EditorEndpoint,
     [property: JsonPropertyName("file"), JsonRequired] SettingsFile File,

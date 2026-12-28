@@ -374,7 +374,10 @@ pub fn change_settings(
             })?;
             return result(&saved, owner.path(), opened);
         }
-        SettingsChangeRequest::ClearHistory {} => return read_settings(SettingsReadRequest::Read {}, owner, opened),
+        SettingsChangeRequest::ClearHistory {} => {
+            let saved = save(owner, |settings| settings.device.document_libraries.clear())?;
+            return result(&saved, owner.path(), opened);
+        }
         SettingsChangeRequest::ClearSearchHistory {} => {
             crate::recents::learning::clear(owner.path()).map_err(|_| ErrorCode::SourceUnavailable)?;
             return read_settings(SettingsReadRequest::Read {}, owner, opened);
@@ -1351,6 +1354,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Result<S
     let source = libraries.first();
     let language = catalogue::language();
     Ok(SettingsResult {
+        can_suggest_manuscript: portable.recent_citations() && !settings.device.document_libraries.is_empty(),
         copy_confirmation: crate::picker::delivery::copy_confirmation(language, portable.show_copy_receipt()),
         appearance_sample: appearance_sample(portable).ok_or(ErrorCode::Internal)?,
         tray_library: declaration::tray_library(

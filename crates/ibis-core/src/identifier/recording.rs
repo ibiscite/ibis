@@ -10,6 +10,37 @@ pub fn recording_link(record: &Record, locator: &Locator) -> Option<String> {
     at_time(record.csl.get("URL")?.as_str()?, seconds)
 }
 
+/// Opening a recording can retain the original link's other parameters.
+/// Sharing it must not pass on access tokens, tracking IDs or private anchors.
+pub fn shared_recording_link(record: &Record, locator: &Locator) -> Option<String> {
+    let mut url = Url::parse(&recording_link(record, locator)?).ok()?;
+    if matches!(url.host_str()?, "vimeo.com" | "www.vimeo.com" | "player.vimeo.com") {
+        if url.query_pairs().any(|(key, _)| key == "h") {
+            return None;
+        }
+        url.set_query(None);
+        let time = url.fragment()?.split('&').next()?.to_owned();
+        url.set_fragment(Some(&time));
+    } else {
+        // Playlist and channel embeds identify no individual recording.
+        if matches!(url.path(), "/embed/videoseries" | "/embed/live_stream") {
+            return None;
+        }
+        url.set_fragment(None);
+        let watch = url.path() == "/watch" && url.host_str()? != "youtu.be";
+        let query: Vec<_> = url
+            .query_pairs()
+            .filter(|(key, _)| matches!(key.as_ref(), "start" | "t") || (watch && key == "v"))
+            .map(|pair| (pair.0.into_owned(), pair.1.into_owned()))
+            .collect();
+        url.set_query(None);
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query);
+        }
+    }
+    Some(url.into())
+}
+
 fn at_time(link: &str, seconds: u32) -> Option<String> {
     let mut url = Url::parse(&super::public_url(link)?).ok()?;
     if url.scheme() != "https" || url.port().is_some() {
