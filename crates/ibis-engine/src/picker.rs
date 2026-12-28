@@ -43,6 +43,7 @@ mod screen_text;
 pub(crate) mod session;
 pub(crate) mod watches;
 mod words;
+mod written;
 pub(crate) use actions::library_display_name;
 pub use draft::{Drafts, KEPT_FOR as DRAFT_KEPT_FOR, KeptItem, PickerDraft, PickerResume};
 pub use format_scope::{change_format, read_format, scope_is_current};

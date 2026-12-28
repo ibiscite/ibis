@@ -4463,6 +4463,7 @@ struct PickerDeliverResult: Codable, Hashable, Sendable {
     let editor: PickerEditorDelivery?
     let giveBack: Bool
     let html: String?
+    let over: PickerOver?
     let plan: DeliveryPlan
     let reopen: Bool?
     let rtf: String?
@@ -4475,6 +4476,7 @@ struct PickerDeliverResult: Codable, Hashable, Sendable {
         case editor = "editor"
         case giveBack = "give_back"
         case html = "html"
+        case over = "over"
         case plan = "plan"
         case reopen = "reopen"
         case rtf = "rtf"
@@ -4901,6 +4903,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case sort(sort: PickerSort)
     case selected(text: String)
     case citationHere(citation: String)
+    case textHere(after: String, before: String)
     case suggest(source: PickerSuggestionKind, text: String)
     case suggestReaderPage(reader: PickerReaderPage)
     case suggestDocument(path: String)
@@ -4966,6 +4969,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case sort = "sort"
         case text = "text"
         case citation = "citation"
+        case after = "after"
+        case before = "before"
         case source = "source"
         case reader = "reader"
         case path = "path"
@@ -5018,6 +5023,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "sort": self = .sort(sort: try container.decode(PickerSort.self, forKey: .sort))
         case "selected": self = .selected(text: try container.decode(String.self, forKey: .text))
         case "citation-here": self = .citationHere(citation: try container.decode(String.self, forKey: .citation))
+        case "text-here": self = .textHere(after: try container.decode(String.self, forKey: .after), before: try container.decode(String.self, forKey: .before))
         case "suggest": self = .suggest(source: try container.decode(PickerSuggestionKind.self, forKey: .source), text: try container.decode(String.self, forKey: .text))
         case "suggest-reader-page": self = .suggestReaderPage(reader: try container.decode(PickerReaderPage.self, forKey: .reader))
         case "suggest-document": self = .suggestDocument(path: try container.decode(String.self, forKey: .path))
@@ -5104,6 +5110,10 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case let .citationHere(citation):
             try container.encode("citation-here", forKey: .intent)
             try container.encode(citation, forKey: .citation)
+        case let .textHere(after, before):
+            try container.encode("text-here", forKey: .intent)
+            try container.encode(after, forKey: .after)
+            try container.encode(before, forKey: .before)
         case let .suggest(source, text):
             try container.encode("suggest", forKey: .intent)
             try container.encode(source, forKey: .source)
@@ -5491,6 +5501,12 @@ enum PickerOutputDecision: String, Codable, Hashable, Sendable {
 enum PickerOutputKind: String, Codable, Hashable, Sendable {
     case insert = "insert"
     case export = "export"
+}
+
+struct PickerOver: Codable, Hashable, Sendable {
+    let after: UInt64
+    let before: UInt64
+    let text: String
 }
 
 struct PickerPalette: Codable, Hashable, Sendable {

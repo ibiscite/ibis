@@ -101,6 +101,12 @@ pub enum Turned {
     Draining,
 }
 
+/// What the app in front has at its cursor.
+enum Here {
+    Citation(crate::Asked),
+    Line(String, String),
+}
+
 /// One shell's picker session and the settings profile it reads.
 pub struct Connection<'a> {
     services: Services<'a>,
@@ -129,7 +135,7 @@ pub struct Connection<'a> {
     site: Option<AppId>,
     session: PickerSession,
     /// The citation at the cursor, until the library is there to open it with.
-    here: Option<crate::Asked>,
+    here: Option<Here>,
     pending: Option<(Instant, Delivered)>,
     /// Typing and moving answer with the rows; the citation follows (`rows_first`).
     rows_first: bool,
@@ -1302,7 +1308,7 @@ impl<'a> Connection<'a> {
         let continuing_pending = pending.is_some();
         let mut resume = if let Some(asked) = asked {
             Some(PickerResume {
-                correcting: Some(Correcting::Asked(asked)),
+                correcting: Some(Correcting::Asked(super::correction::Source::Field(asked))),
                 ..PickerResume::default()
             })
         } else if let Some(loading) = pending {

@@ -421,7 +421,7 @@ impl PickerSession {
         Ok(added)
     }
 
-    fn picker_draft<'a>(
+    pub(super) fn picker_draft<'a>(
         &self,
         items: impl IntoIterator<Item = (&'a PickerRow, &'a PickerDetails)>,
         format: &str,
@@ -715,7 +715,7 @@ impl PickerSession {
         self.presentation.paste_ready
     }
 
-    fn can_paste_text(&self) -> bool {
+    pub(super) fn can_paste_text(&self) -> bool {
         // The native window alone cannot prove which Writer document is
         // active. Only an editable citation can go through insert_for.
         self.paste_ready() && self.opening.writer_binding == WriterBinding::Ordinary
@@ -1635,7 +1635,7 @@ impl PickerSession {
             }
             Selected { text } => self.search_selected(engine, &text)?,
             // The connection reads it, once the library is there.
-            CitationHere { .. } => return Err(ErrorCode::BadInput.into()),
+            CitationHere { .. } | TextHere { .. } => return Err(ErrorCode::BadInput.into()),
             Suggest { source, text } => self.suggest(engine, source, &text),
             SuggestReaderPage { reader } => self.suggest_reader(engine, reader),
             DismissSuggestion => self.clear_suggestion(),
@@ -3227,7 +3227,10 @@ impl PickerSession {
     /// References the library does not have: one looked up online, and those the
     /// document holds.
     pub(super) fn outside(&self) -> Option<Arc<Snapshot>> {
-        let held = self.correction.as_ref().map(super::correction::Correction::outside);
+        let held = self
+            .correction
+            .as_ref()
+            .and_then(super::correction::Correction::outside);
         match (self.online.lookup(), held) {
             (Some(found), Some(held)) => held.merged(found, |_| true).ok().map(Arc::new),
             (one, other) => one.or(other).cloned(),
@@ -3265,8 +3268,8 @@ impl PickerSession {
             .map(|output| output.forms.clone())
             .unwrap_or_default()
             .into_iter()
-            // A citation in a document has only these.
-            .filter(|form| !self.corrects() || matches!(form, CitationForm::Normal | CitationForm::YearOnly))
+            // A field in a document has only these.
+            .filter(|form| !self.corrects_field() || matches!(form, CitationForm::Normal | CitationForm::YearOnly))
             .collect()
     }
 
@@ -3708,7 +3711,7 @@ impl PickerSession {
         };
         let writer = self.opening.writer_ready
             && self.opening.writer_binding != WriterBinding::Unverified
-            && (self.choices.word_fields || self.corrects())
+            && (self.choices.word_fields || self.corrects_field())
             && offers_delivery
             && !shares
             && !self.is_editor()
@@ -3745,7 +3748,7 @@ impl PickerSession {
                     super::delivery::plan(language, crate::SYSTEM, self.delivery_target(), None, false, false);
             }
         }
-        if self.corrects() {
+        if self.corrects_field() || self.corrects() && delivery_plan.action == DeliveryAction::Paste {
             super::delivery::label_correction(&mut delivery_plan, language);
         } else if (offers_delivery || saves_and_cites) && entries.len() > 1 {
             super::delivery::label_several(&mut delivery_plan, entries.len(), language);

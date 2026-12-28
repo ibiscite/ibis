@@ -4402,6 +4402,7 @@ public sealed partial record PickerDeliverResult(
     [property: JsonPropertyName("destination_send")] DestinationSend? DestinationSend = null,
     [property: JsonPropertyName("editor")] PickerEditorDelivery? Editor = null,
     [property: JsonPropertyName("html")] string? Html = null,
+    [property: JsonPropertyName("over")] PickerOver? Over = null,
     [property: JsonPropertyName("reopen")] bool? Reopen = null,
     [property: JsonPropertyName("rtf")] string? Rtf = null,
     [property: JsonPropertyName("word")] PickerWordCitation? Word = null);
@@ -4801,6 +4802,7 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentSort), "sort")]
 [JsonDerivedType(typeof(PickerIntentSelected), "selected")]
 [JsonDerivedType(typeof(PickerIntentCitationHere), "citation-here")]
+[JsonDerivedType(typeof(PickerIntentTextHere), "text-here")]
 [JsonDerivedType(typeof(PickerIntentSuggest), "suggest")]
 [JsonDerivedType(typeof(PickerIntentSuggestReaderPage), "suggest-reader-page")]
 [JsonDerivedType(typeof(PickerIntentSuggestDocument), "suggest-document")]
@@ -4873,6 +4875,9 @@ public sealed partial record PickerIntentSelected(
     [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerIntent;
 public sealed partial record PickerIntentCitationHere(
     [property: JsonPropertyName("citation"), JsonRequired] string Citation) : PickerIntent;
+public sealed partial record PickerIntentTextHere(
+    [property: JsonPropertyName("after"), JsonRequired] string After,
+    [property: JsonPropertyName("before"), JsonRequired] string Before) : PickerIntent;
 public sealed partial record PickerIntentSuggest(
     [property: JsonPropertyName("source"), JsonRequired] PickerSuggestionKind Source,
     [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerIntent;
@@ -5240,6 +5245,11 @@ internal sealed class PickerOutputKindConverter : JsonConverter<PickerOutputKind
     public override void Write(Utf8JsonWriter writer, PickerOutputKind value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+public sealed partial record PickerOver(
+    [property: JsonPropertyName("after"), JsonRequired] ulong After,
+    [property: JsonPropertyName("before"), JsonRequired] ulong Before,
+    [property: JsonPropertyName("text"), JsonRequired] string Text);
 
 public sealed partial record PickerPalette(
     [property: JsonPropertyName("behind"), JsonRequired] PickerSection[] Behind,
