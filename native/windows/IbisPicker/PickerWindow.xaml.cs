@@ -1493,6 +1493,28 @@ public sealed partial class PickerWindow : Window
         // A library screen's body owns its message; the bar would only repeat it. Undo is still offered there.
         var visibleMessage = LibraryScreen && notice?.Kind != PickerNoticeKind.Undo ? null : message;
         SetNoticeBar(visibleMessage, severity, action, title, announceReplacement: false);
+        if (visibleMessage is not null && notice?.Copies is { } copies)
+        {
+            var choices = new StackPanel();
+            foreach (var link in copies.Links)
+            {
+                var button = new HyperlinkButton
+                {
+                    Content = new TextBlock { Text = link.Label, TextWrapping = TextWrapping.Wrap },
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Left,
+                };
+                AutomationProperties.SetName(button, link.Label);
+                ToolTipService.SetToolTip(button, link.Url);
+                button.Click += async (_, _) =>
+                {
+                    if (!await LaunchAsync(link.Url))
+                        SetStatus(SettingsDeclaration.Text("requestFailed"));
+                };
+                choices.Children.Add(button);
+            }
+            NoticeBar.Content = choices;
+        }
         // A tip is a "Did you know?", not news: a neutral bulb instead of the accent-filled info badge.
         if (notice?.Kind == PickerNoticeKind.Tip)
             NoticeBar.IconSource = TipIcon;
@@ -1581,6 +1603,7 @@ public sealed partial class PickerWindow : Window
     private void SetNoticeBar(string? message, InfoBarSeverity severity = InfoBarSeverity.Informational,
         Microsoft.UI.Xaml.Controls.Primitives.ButtonBase? action = null, string? title = null, bool announceReplacement = true)
     {
+        NoticeBar.Content = null;
         if (message is null)
         {
             NoticeBar.IsOpen = false;

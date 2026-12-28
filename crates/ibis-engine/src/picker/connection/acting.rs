@@ -241,6 +241,7 @@ impl<'a> Connection<'a> {
             dismissible: true,
             prompt: None,
             opening: 0,
+            copies: None,
             assistant_output: Some(PickerAssistantOutput {
                 id: proposal.id,
                 kind: proposal.kind,

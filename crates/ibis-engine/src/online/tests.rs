@@ -4989,3 +4989,94 @@ fn university_library_free_copy_first_then_only_the_confirmed_destination_then_w
             .all(|request| request.line.starts_with("GET /v2/10.5555/"))
     );
 }
+
+#[test]
+fn university_library_picker_shows_manual_links_and_preserves_the_unpaywall_setting() {
+    use crate::settings::{
+        Owner,
+        native::{get_key, set_key},
+    };
+    use ibis_core::contract::{
+        Language,
+        picker::{PickerActionId, PickerIntent},
+    };
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let owner = Owner::open(folder.path().join("settings.json"));
+    let set = |key, value| set_key(&owner, key, value).unwrap();
+    set("university_domain", json!("lantern.example"));
+    set(
+        "university_library",
+        get_key(&owner, "university_library").unwrap()["confirm"].clone(),
+    );
+    let find = |query: &str| {
+        let mut picker = crate::picker::PickerSession::default();
+        let format = crate::picker::read_format(&owner, None, None).unwrap();
+        picker.open(
+            &engine,
+            crate::picker::PickerOpening::default(),
+            format,
+            Vec::new(),
+            Language::English,
+            None,
+        );
+        picker.act(&engine, PickerIntent::Type { query: query.into() }).unwrap();
+        let command = PickerActionId::FindFreeCopy;
+        let result = picker
+            .act(&engine, PickerIntent::Online { command, sends: None })
+            .unwrap();
+        assert!(result.effect.is_none());
+        result.screen.notice.unwrap()
+    };
+    let manual = |reason: &str| {
+        let notice = find("10.5555/closed");
+        assert_eq!(notice.command, Some(PickerActionId::Settings));
+        assert!(
+            notice.text.contains("Unpaywall") && notice.text.contains(reason),
+            "{}",
+            notice.text
+        );
+        assert!(!notice.text.contains("https://"));
+        let copies = notice.copies.unwrap();
+        assert_eq!(copies.links.len(), 2);
+        assert!(copies.links[0].url.starts_with("https://library.lantern.example/"));
+        assert!(copies.links[1].url.starts_with("https://search.worldcat.org/"));
+        assert!(copies.links.iter().all(|link| copies.copy_text.contains(&link.url)));
+    };
+    set("online_services", json!([]));
+    manual("is off");
+    set("unpaywall_email", Value::Null);
+    set("online_services", json!(["unpaywall"]));
+    manual("email");
+    set("online_actions", json!(false));
+    let offline = find("10.5555/closed");
+    assert!(offline.copies.is_none());
+    assert_eq!(offline.command, Some(PickerActionId::Settings));
+    assert!(server.requests.lock().unwrap().is_empty());
+    set("online_actions", json!(true));
+    set("unpaywall_email", json!("reader@example.org"));
+    let free = find("10.5555/lanterns");
+    let links = free.copies.unwrap().links;
+    assert_eq!(links.len(), 1);
+    assert_eq!(links[0].url, "https://example.invalid/lanterns.pdf");
+    assert_eq!(server.requests.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn university_library_links_are_never_added_to_a_batch_even_with_one_doi() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let file = folder.path().join("invented.bib");
+    std::fs::write(&file, "@book{coast, title={Invented Coast}, doi={10.5555/closed}}").unwrap();
+    engine.open_file_id(&file, &Cancellation::default()).unwrap();
+    for target in [json!({"scope":"bib","path":file}), json!({"scope":"library"})] {
+        let result = engine
+            .dispatch(Method::OpenAccess, &json!({"target":target}), &Cancellation::default())
+            .unwrap();
+        assert_eq!(result.data["checks"].as_array().unwrap().len(), 1);
+        assert!(result.data.get("other_copies").is_none());
+        assert!(!result.text.unwrap().contains("WorldCat"));
+    }
+}

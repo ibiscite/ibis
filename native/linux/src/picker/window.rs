@@ -306,7 +306,11 @@ impl Picker {
             .build();
         let notice_icon = gtk::Image::builder().visible(false).css_classes(["dim-label"]).build();
         notice_line.append(&notice_icon);
-        notice_line.append(&status);
+        let notice_body = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
+        notice_body.append(&status);
+        let copy_links = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        notice_body.append(&copy_links);
+        notice_line.append(&notice_body);
         status
             .bind_property("visible", &notice_line, "visible")
             .sync_create()
@@ -497,6 +501,7 @@ impl Picker {
             lookup_sends: RefCell::default(),
             reference_count,
             notice_icon,
+            copy_links,
             notice_fix,
             places,
             notice_dismiss,
@@ -1563,5 +1568,11 @@ impl Picker {
             self.status.set_text(text);
         }
         self.status.set_visible(!text.is_empty());
+        let current = self.notice.borrow();
+        self.copy_links.set_visible(
+            current
+                .as_ref()
+                .is_some_and(|notice| notice.text == text && notice.copies.is_some()),
+        );
     }
 }

@@ -1,5 +1,6 @@
 //! Local suggestions and browser handoffs. No HTTP client, account lookup or
 //! cache: each result reflects the current resolver and this device's choice.
+use super::CopyLink;
 use crate::catalogue::say;
 use crate::settings::{Device, Settings};
 use ibis_core::citable::PublicUrl;
@@ -164,12 +165,6 @@ impl Library {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
-pub struct CopyLink {
-    pub label: String,
-    pub url: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct CopyOptions {
     pub note: Option<String>,
     pub links: Vec<CopyLink>,
@@ -186,15 +181,9 @@ impl CopyOptions {
         }
     }
 
-    pub(super) fn for_dois<'a>(
-        engine: &crate::Engine,
-        language: Option<Language>,
-        dois: impl Iterator<Item = &'a str>,
-    ) -> Option<Self> {
-        let mut dois = dois.peekable();
-        dois.peek()?;
+    pub(crate) fn for_doi(engine: &crate::Engine, language: Option<Language>, doi: &str) -> Option<Self> {
         let options = Alternatives::read(engine, language)?;
-        let links = dois.flat_map(|doi| options.links(doi, language)).collect();
+        let links = options.links(doi, language);
         Some(Self {
             note: options.note,
             links,

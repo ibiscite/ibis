@@ -1346,8 +1346,8 @@ no online check, once Ibis has read Zotero while it was closed; a recent
 Crossref answer, which names the notice, takes its place.
 
 `check --online open-access` asks Unpaywall where a free copy is and says which version it
-is. Check that its full text is the version you cite. If no copy is available, Ibis
-offers links for the DOI at your confirmed university library and then WorldCat.
+is. Check that its full text is the version you cite. If a single DOI check
+finds no copy, Ibis offers links for the DOI at your confirmed university library and then WorldCat.
 Open a link yourself to send the DOI. With Unpaywall off, a single DOI still
 gets these links while Online actions is on.
 

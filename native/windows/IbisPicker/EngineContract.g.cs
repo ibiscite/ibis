@@ -1355,6 +1355,10 @@ internal sealed class CloudServiceConverter : JsonConverter<CloudService>
         writer.WriteStringValue(Wire(value));
 }
 
+public sealed partial record CopyLink(
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("url"), JsonRequired] string Url);
+
 [JsonConverter(typeof(CopyReasonConverter))]
 public enum CopyReason { PasteOff, UnsupportedSystem, NoTarget, CopyOnly, TargetChanged, ClipboardChanged, PasteExpired, SecureField, ElevatedApp, Terminal, RemoteDesktop, VirtualMachine, NonstandardShortcut, NoPermission, SecureInput, PasteUnavailable, AccessibilityRequired, SelectionNotShown, CitationNotSelected, PriorPaste }
 
@@ -4357,6 +4361,10 @@ public sealed partial record PickerCitationToken(
     [property: JsonPropertyName("label"), JsonRequired] string Label,
     [property: JsonPropertyName("locator")] string? Locator = null);
 
+public sealed partial record PickerCopies(
+    [property: JsonPropertyName("copy_text"), JsonRequired] string CopyText,
+    [property: JsonPropertyName("links"), JsonRequired] CopyLink[] Links);
+
 public sealed partial record PickerDeliverRequest(
     [property: JsonPropertyName("content_hash"), JsonRequired] string ContentHash,
     [property: JsonPropertyName("delivery"), JsonRequired] string Delivery,
@@ -5037,6 +5045,7 @@ public sealed partial record PickerNotice(
     [property: JsonPropertyName("action_label")] string? ActionLabel = null,
     [property: JsonPropertyName("assistant_output")] PickerAssistantOutput? AssistantOutput = null,
     [property: JsonPropertyName("command")] PickerActionId? Command = null,
+    [property: JsonPropertyName("copies")] PickerCopies? Copies = null,
     [property: JsonPropertyName("prompt")] NoticePrompt? Prompt = null,
     [property: JsonPropertyName("remaining_ms")] ulong? RemainingMs = null,
     [property: JsonPropertyName("status")] PickerStatus? Status = null);

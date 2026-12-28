@@ -1413,6 +1413,11 @@ enum CloudService: String, Codable, Hashable, Sendable {
     case other = "other"
 }
 
+struct CopyLink: Codable, Hashable, Sendable {
+    let label: String
+    let url: String
+}
+
 enum CopyReason: String, Codable, Hashable, Sendable {
     case pasteOff = "paste-off"
     case unsupportedSystem = "unsupported-system"
@@ -4386,6 +4391,16 @@ struct PickerCitationToken: Codable, Hashable, Sendable {
     let locator: String?
 }
 
+struct PickerCopies: Codable, Hashable, Sendable {
+    let copyText: String
+    let links: [CopyLink]
+
+    enum CodingKeys: String, CodingKey {
+        case copyText = "copy_text"
+        case links = "links"
+    }
+}
+
 struct PickerDeliverRequest: Codable, Hashable, Sendable {
     let contentHash: String
     let delivery: DeliveryId
@@ -5279,6 +5294,7 @@ struct PickerNotice: Codable, Hashable, Sendable {
     let actionLabel: String?
     let assistantOutput: PickerAssistantOutput?
     let command: PickerActionId?
+    let copies: PickerCopies?
     let dismissible: Bool
     let id: UInt64
     let kind: PickerNoticeKind
@@ -5293,6 +5309,7 @@ struct PickerNotice: Codable, Hashable, Sendable {
         case actionLabel = "action_label"
         case assistantOutput = "assistant_output"
         case command = "command"
+        case copies = "copies"
         case dismissible = "dismissible"
         case id = "id"
         case kind = "kind"

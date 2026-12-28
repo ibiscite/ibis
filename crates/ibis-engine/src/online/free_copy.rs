@@ -104,7 +104,7 @@ impl Engine {
             Found { pages: Some(pages) } => say("free-copy-found", &[("pages", pages)]),
         };
         let other_copies = if matches!(outcome, NoCopy | Unchecked) {
-            super::CopyOptions::for_dois(self, language, std::iter::once(doi.as_str()))
+            super::CopyOptions::for_doi(self, language, &doi)
         } else {
             None
         };

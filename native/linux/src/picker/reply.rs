@@ -324,7 +324,13 @@ impl Picker {
                 .as_ref()
                 .filter(|notice| matches!(notice.kind, PickerNoticeKind::OnlineResult))
                 .filter(|_| action(&state.screen, PickerActionId::CopyOnlineResult).is_some_and(|copy| copy.enabled))
-                .map(|notice| notice.text.clone()),
+                .map(|notice| {
+                    notice
+                        .copies
+                        .as_ref()
+                        .map_or(&notice.text, |copies| &copies.copy_text)
+                        .clone()
+                }),
         );
         if let Some(review) = state
             .screen

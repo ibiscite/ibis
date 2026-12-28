@@ -288,10 +288,6 @@ impl Work {
                         .counted("review-not-checked", &[("count", free.data.not_checked)]);
                     notes.push(format!("{service} · {left}"));
                 }
-                if let Some(options) = free.data.other_copies {
-                    notes.extend(options.note);
-                    findings.extend(self.copy_links(options.links));
-                }
                 let titles = self.titles_by_doi();
                 for check in free.data.checks {
                     let Some(found) = check.open_access.filter(|found| found.is_oa) else {

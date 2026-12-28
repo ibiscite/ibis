@@ -178,6 +178,22 @@ impl Picker {
                     || matches!(notice.kind, PickerNoticeKind::OnlineResult))
         });
         self.notice_dismiss.set_visible(dismissible);
+        let copies = notice.and_then(|notice| notice.copies.as_ref());
+        if self.notice.borrow().as_ref().and_then(|old| old.copies.as_ref()) != copies {
+            while let Some(child) = self.copy_links.first_child() {
+                self.copy_links.remove(&child);
+            }
+            for link in copies.into_iter().flat_map(|copies| &copies.links) {
+                let button = gtk::LinkButton::with_label(&link.url, &link.label);
+                button.set_halign(gtk::Align::Start);
+                if let Some(label) = button.child().and_downcast::<gtk::Label>() {
+                    label.set_wrap(true);
+                    label.set_wrap_mode(gtk::pango::WrapMode::WordChar);
+                    label.set_xalign(0.0);
+                }
+                self.copy_links.append(&button);
+            }
+        }
         self.notice.replace(notice.cloned());
     }
 

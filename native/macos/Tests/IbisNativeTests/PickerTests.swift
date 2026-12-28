@@ -1874,7 +1874,7 @@ final class PickerTests: XCTestCase {
                 let problem = PickerStatus(cause: .libraryRefreshFailed, fix: .reloadLibrary, item: nil,
                                            kind: .library, occurrence: nil, subject: nil, text: "The library could not be refreshed.")
                 store.actOnNotice(PickerNotice(action: .fix, actionLabel: PickerWords.text(.reload), assistantOutput: nil,
-                                               command: .reload, dismissible: false, id: 1, kind: .problem,
+                                               command: .reload, copies: nil, dismissible: false, id: 1, kind: .problem,
                                                opening: 0, prompt: nil, remainingMs: nil,
                                                status: problem, text: problem.text))
             }),
