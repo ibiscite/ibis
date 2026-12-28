@@ -400,7 +400,9 @@ enum PickerWord {
     case generalShowTipsLabel
     case generalSmallSurprisesDescription
     case generalSmallSurprisesLabel
+    case homeLocalDetails
     case homeOpen
+    case homeRefresh
     case homeShareReferences
     case importPreflightChoose
     case importPreflightHelp
@@ -484,6 +486,18 @@ enum PickerWord {
     case pickerWordRefresh
     case pickerWordRestoreStyle
     case pickerWordRestyle
+    case previewBack
+    case previewFind
+    case previewForward
+    case previewGoToPage
+    case previewNextMatch
+    case previewPreviousMatch
+    case previewPrint
+    case previewShortcuts
+    case previewSidebar
+    case previewZoomIn
+    case previewZoomOut
+    case previewZoomReset
     case recommendedAllOn
     case recommendedExcept
     case recommendedTitle
@@ -577,6 +591,8 @@ enum PickerWord {
     case settingsKeyHelp
     case settingsKeyLine
     case settingsKeyNoticeAction
+    case settingsKeyReaderLine
+    case settingsKeyWindowLine
     case settingsKeyWords
     case settingsKeysCiting
     case settingsKeysHelp
@@ -584,6 +600,7 @@ enum PickerWord {
     case settingsKeysMoreFooter
     case settingsKeysNavigation
     case settingsKeysView
+    case settingsKeysWindow
     case settingsLearnSearch
     case settingsLearnSearchLine
     case settingsLibraries
@@ -861,7 +878,6 @@ enum PickerWord {
     case welcomeStyleTitle
     case welcomeType
     case previewActualSize
-    case previewBack
     case previewChooseFile
     case previewCite
     case previewCitePage
@@ -888,13 +904,10 @@ enum PickerWord {
     case previewErrorShareSpace
     case previewErrorSlow
     case previewErrorUnavailable
-    case previewFind
     case previewFindHint
     case previewFindIncomplete
     case previewFindOneUnknown
     case previewFitWidth
-    case previewForward
-    case previewGoToPage
     case previewInferred
     case previewLink
     case previewLinkCancel
@@ -908,7 +921,6 @@ enum PickerWord {
     case previewLinkUnavailable
     case previewLoading
     case previewMatches
-    case previewNextMatch
     case previewNextPage
     case previewNoMatches
     case previewNoText
@@ -932,9 +944,7 @@ enum PickerWord {
     case previewPassageMissing
     case previewPassagePartly
     case previewPassageUnplaced
-    case previewPreviousMatch
     case previewPreviousPage
-    case previewPrint
     case previewQuoteLimited
     case previewReading
     case previewReadingSlow
@@ -944,10 +954,8 @@ enum PickerWord {
     case previewReviewScan
     case previewSaveAs
     case previewShare
-    case previewShortcuts
     case previewShowOriginal
     case previewShowTranslation
-    case previewSidebar
     case previewSimilarPassage
     case previewSinceCited
     case previewTranslation
@@ -958,9 +966,6 @@ enum PickerWord {
     case previewUseOriginal
     case previewWindow
     case previewZoom
-    case previewZoomIn
-    case previewZoomOut
-    case previewZoomReset
     case settingsDetailSelect
 }
 
@@ -1425,7 +1430,9 @@ enum PickerWords {
             .generalShowTipsLabel: "اعرض النصائح",
             .generalSmallSurprisesDescription: "اعرض ملاحظة قصيرة حين تبلغ إنجازًا.",
             .generalSmallSurprisesLabel: "مفاجآت صغيرة",
+            .homeLocalDetails: "Details",
             .homeOpen: "افتح نافذة Ibis",
+            .homeRefresh: "حدّث",
             .homeShareReferences: "شارك هذه المراجع",
             .importPreflightChoose: "اختر ملف الاستيراد",
             .importPreflightHelp: "اعرف أي المدخلات يستطيع Ibis استيرادها من ملف BibTeX أو RIS أو EndNote XML.",
@@ -1509,6 +1516,18 @@ enum PickerWords {
             .pickerWordRefresh: "حدّث الاستشهادات",
             .pickerWordRestoreStyle: "Restore previous style",
             .pickerWordRestyle: "غيّر نمط المستند",
+            .previewBack: "رجوع",
+            .previewFind: "بحث",
+            .previewForward: "تقدّم",
+            .previewGoToPage: "انتقل إلى صفحة",
+            .previewNextMatch: "النتيجة التالية",
+            .previewPreviousMatch: "النتيجة السابقة",
+            .previewPrint: "طباعة…",
+            .previewShortcuts: "في المعاينة",
+            .previewSidebar: "إظهار الشريط الجانبي أو إخفاؤه",
+            .previewZoomIn: "تكبير",
+            .previewZoomOut: "تصغير",
+            .previewZoomReset: "إعادة ضبط التكبير",
             .recommendedAllOn: "كلها مفعّلة",
             .recommendedExcept: "كلها مفعّلة، عدا: \u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedTitle: "الإعدادات الموصى بها",
@@ -1599,16 +1618,19 @@ enum PickerWords {
             .settingsItemTypeWords: "أيقونة كتاب مقال نوع حقول الصف icon book article type",
             .settingsKeptBib: "الاحتفاظ بملف \u{200e}.bib لمكتباتك",
             .settingsKeptBibLine: "ملف \u{200e}.bib واحد تقرؤه محررات Zettlr وTypst وLaTeX، ويُعاد إنشاؤه عند تغيّر مكتباتك.",
-            .settingsKeyHelp: "اضغط تركيبة مفاتيح جديدة لتغييره، أو أعِده إلى الافتراضي. يرفض Ibis تركيبة يستخدمها النظام أو مفتاح آخر في Ibis.",
+            .settingsKeyHelp: "اضغط تركيبة مفاتيح جديدة لتغييره، أو اضغط Backspace لإزالة المفتاح، أو أعِده إلى الافتراضي. يرفض Ibis تركيبة يستخدمها النظام أو مفتاح آخر في Ibis.",
             .settingsKeyLine: "يعمل حين يكون المنتقي مفتوحًا.",
             .settingsKeyNoticeAction: "إجراء الإشعار",
+            .settingsKeyReaderLine: "يعمل حين يكون ملف PDF مفتوحًا في Ibis.",
+            .settingsKeyWindowLine: "يعمل في نافذة Ibis.",
             .settingsKeyWords: "اختصار مفتاح لوحة المفاتيح تركيبة ربط shortcut key keyboard hotkey",
             .settingsKeysCiting: "الاستشهاد",
             .settingsKeysHelp: "المساعدة والأوامر",
             .settingsKeysLibrary: "المكتبة",
-            .settingsKeysMoreFooter: "تجد الأوامر التي بلا اختصار دائمًا في «الأوامر». عيّن اختصارًا لما تستخدمه كثيرًا.",
+            .settingsKeysMoreFooter: "تجد الأوامر التي بلا اختصار دائمًا في «الأوامر». عيّن اختصارًا لما تستخدمه كثيرًا. ولإزالة اختصار، اضغط Backspace أثناء تعيينه.",
             .settingsKeysNavigation: "التنقل",
             .settingsKeysView: "العرض",
+            .settingsKeysWindow: "نافذة Ibis",
             .settingsLearnSearch: "تعلّم مما أستشهد به",
             .settingsLearnSearchLine: "استخدم الاستشهادات على هذا الحاسوب لترتيب نتائج البحث المتساوية في الصلة.",
             .settingsLibraries: "المكتبات",
@@ -1704,8 +1726,8 @@ enum PickerWords {
             .settingsResetAllLine: "يعيد كل إعداد كما جاء به Ibis، عدا مكتبتك.",
             .settingsResetPage: "أعد ضبط هذه الصفحة",
             .settingsResetPageConfirm: "أتعيد ضبط هذه الصفحة إلى قيمها الافتراضية؟",
-            .settingsResetPickerKeys: "أعد ضبط كل مفاتيح المنتقي",
-            .settingsResetPickerKeysLine: "استعد المفاتيح الافتراضية لكل أوامر المنتقي على هذا الحاسوب.",
+            .settingsResetPickerKeys: "أعد ضبط كل المفاتيح",
+            .settingsResetPickerKeysLine: "استعد المفتاح الافتراضي لكل أمر على هذا الحاسوب.",
             .settingsResetRow: "أعد إلى الافتراضي",
             .settingsResumeAi: "استأنف وصول الذكاء الاصطناعي",
             .settingsRowAuthors: "اعرض المؤلفين",
@@ -1886,7 +1908,6 @@ enum PickerWords {
             .welcomeStyleTitle: "From two citations to a bibliography",
             .welcomeType: "Type \u{2068}{IBIS_VALUE}\u{2069}",
             .previewActualSize: "الحجم الفعلي",
-            .previewBack: "رجوع",
             .previewChooseFile: "اختر ملف PDF…",
             .previewCite: "استشهد",
             .previewCitePage: "استشهد بهذه الصفحة",
@@ -1913,13 +1934,10 @@ enum PickerWords {
             .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "استغرق فتح ملف PDF هذا وقتًا طويلًا جدًا",
             .previewErrorUnavailable: "تعذّر على Ibis فتح ملف PDF هذا",
-            .previewFind: "بحث",
             .previewFindHint: "Find words or “a quotation”",
             .previewFindIncomplete: "البحث غير مكتمل",
             .previewFindOneUnknown: "Couldn’t search 1 PDF page",
             .previewFitWidth: "ملاءمة العرض",
-            .previewForward: "تقدّم",
-            .previewGoToPage: "انتقل إلى صفحة",
             .previewInferred: "فهرس مستخرج من العناوين",
             .previewLink: "ربط بمرجع",
             .previewLinkCancel: "إلغاء",
@@ -1933,7 +1951,6 @@ enum PickerWords {
             .previewLinkUnavailable: "يتعذّر على Ibis فتح مكتبتك الآن، لذلك هذه القائمة فارغة.",
             .previewLoading: "جارٍ فتح ملف PDF…",
             .previewMatches: "النتائج",
-            .previewNextMatch: "النتيجة التالية",
             .previewNextPage: "الصفحة التالية",
             .previewNoMatches: "لا توجد نتائج",
             .previewNoText: "هذه الصفحة صورة بلا نص",
@@ -1957,9 +1974,7 @@ enum PickerWords {
             .previewPassageMissing: "لم يعثر Ibis على الصفحة التي فيها كلماتك. تحقق من الصفحة قبل الاستشهاد بها.",
             .previewPassagePartly: "هذا الملف طويل، لذلك لم يفحص Ibis كل صفحاته. قد ترد كلماتك في صفحة أخرى أيضًا.",
             .previewPassageUnplaced: "لم يعثر Ibis على الصفحة التي فيها كلماتك. أدخل الصفحة التي تريد الاستشهاد بها.",
-            .previewPreviousMatch: "النتيجة السابقة",
             .previewPreviousPage: "الصفحة السابقة",
-            .previewPrint: "طباعة…",
             .previewQuoteLimited: "Showing up to 100 matches per page. Try a longer quotation.",
             .previewReading: "Reading this page…",
             .previewReadingSlow: "Reading this page took too long. Try again.",
@@ -1969,10 +1984,8 @@ enum PickerWords {
             .previewReviewScan: "مراجعة النص المتعرّف عليه",
             .previewSaveAs: "احفظ باسم…",
             .previewShare: "مشاركة",
-            .previewShortcuts: "في المعاينة",
             .previewShowOriginal: "عرض الأصل",
             .previewShowTranslation: "عرض الترجمة",
-            .previewSidebar: "إظهار الشريط الجانبي أو إخفاؤه",
             .previewSimilarPassage: "Select words in the PDF to cite their page.",
             .previewSinceCited: "من آخر استشهاد لك حتى هذه الصفحة",
             .previewTranslation: "الترجمة",
@@ -1983,9 +1996,6 @@ enum PickerWords {
             .previewUseOriginal: "استخدام كنص أصلي",
             .previewWindow: "معاينة",
             .previewZoom: "التكبير والتصغير",
-            .previewZoomIn: "تكبير",
-            .previewZoomOut: "تصغير",
-            .previewZoomReset: "إعادة ضبط التكبير",
             .settingsDetailSelect: "اختر",
         ],
         .enUS: [
@@ -2386,7 +2396,9 @@ enum PickerWords {
             .generalShowTipsLabel: "Show tips",
             .generalSmallSurprisesDescription: "Show a short note when you reach a milestone.",
             .generalSmallSurprisesLabel: "Small surprises",
+            .homeLocalDetails: "Details",
             .homeOpen: "Open Ibis Window",
+            .homeRefresh: "Refresh",
             .homeShareReferences: "Share These References",
             .importPreflightChoose: "Choose Import File",
             .importPreflightHelp: "See which entries Ibis can import from a BibTeX, RIS or EndNote XML file.",
@@ -2470,6 +2482,18 @@ enum PickerWords {
             .pickerWordRefresh: "Update Citations",
             .pickerWordRestoreStyle: "Restore previous style",
             .pickerWordRestyle: "Restyle Document",
+            .previewBack: "Back",
+            .previewFind: "Find",
+            .previewForward: "Forward",
+            .previewGoToPage: "Go to Page",
+            .previewNextMatch: "Next Match",
+            .previewPreviousMatch: "Previous Match",
+            .previewPrint: "Print…",
+            .previewShortcuts: "In Preview",
+            .previewSidebar: "Toggle Sidebar",
+            .previewZoomIn: "Zoom In",
+            .previewZoomOut: "Zoom Out",
+            .previewZoomReset: "Reset Zoom",
             .recommendedAllOn: "All on",
             .recommendedExcept: "All on, except: \u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedTitle: "Recommended settings",
@@ -2560,16 +2584,19 @@ enum PickerWords {
             .settingsItemTypeWords: "icon book article kind type row fields",
             .settingsKeptBib: "Keep a .bib of Your Libraries",
             .settingsKeptBibLine: "One .bib that Zettlr, Typst and LaTeX editors read, rewritten as your libraries change.",
-            .settingsKeyHelp: "Press a new key combination to change it, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.",
+            .settingsKeyHelp: "Press a new key combination to change it, press Backspace to take the key away, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.",
             .settingsKeyLine: "Works while the picker is open.",
             .settingsKeyNoticeAction: "Notice Action",
+            .settingsKeyReaderLine: "Works while a PDF is open in Ibis.",
+            .settingsKeyWindowLine: "Works in the Ibis window.",
             .settingsKeyWords: "shortcut key keyboard hotkey accelerator binding",
             .settingsKeysCiting: "Citing",
             .settingsKeysHelp: "Help and commands",
             .settingsKeysLibrary: "Library",
-            .settingsKeysMoreFooter: "Commands without a key are always in Commands. Give one a key if you use it often.",
+            .settingsKeysMoreFooter: "Commands without a key are always in Commands. Give one a key if you use it often. To take a key away, press Backspace while setting it.",
             .settingsKeysNavigation: "Navigation",
             .settingsKeysView: "View",
+            .settingsKeysWindow: "Ibis window",
             .settingsLearnSearch: "Learn from what I cite",
             .settingsLearnSearchLine: "Use citations on this computer to order equally relevant search results.",
             .settingsLibraries: "Libraries",
@@ -2665,8 +2692,8 @@ enum PickerWords {
             .settingsResetAllLine: "Puts every setting back as Ibis came, apart from your library.",
             .settingsResetPage: "Reset This Page",
             .settingsResetPageConfirm: "Reset this page to its defaults?",
-            .settingsResetPickerKeys: "Reset all picker keys",
-            .settingsResetPickerKeysLine: "Restore the default keys for all picker commands on this computer.",
+            .settingsResetPickerKeys: "Reset all keys",
+            .settingsResetPickerKeysLine: "Restore every key to its default on this computer.",
             .settingsResetRow: "Reset to Default",
             .settingsResumeAi: "Resume AI Access",
             .settingsRowAuthors: "Show authors",
@@ -2847,7 +2874,6 @@ enum PickerWords {
             .welcomeStyleTitle: "From two citations to a bibliography",
             .welcomeType: "Type \u{2068}{IBIS_VALUE}\u{2069}",
             .previewActualSize: "Actual Size",
-            .previewBack: "Back",
             .previewChooseFile: "Choose PDF…",
             .previewCite: "Cite",
             .previewCitePage: "Cite This Page",
@@ -2874,13 +2900,10 @@ enum PickerWords {
             .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "This PDF took too long to open",
             .previewErrorUnavailable: "Ibis couldn’t open this PDF",
-            .previewFind: "Find",
             .previewFindHint: "Find words or “a quotation”",
             .previewFindIncomplete: "Search incomplete",
             .previewFindOneUnknown: "Couldn’t search 1 PDF page",
             .previewFitWidth: "Fit Width",
-            .previewForward: "Forward",
-            .previewGoToPage: "Go to Page",
             .previewInferred: "Contents found from headings",
             .previewLink: "Link to Reference",
             .previewLinkCancel: "Cancel",
@@ -2894,7 +2917,6 @@ enum PickerWords {
             .previewLinkUnavailable: "Ibis can’t open your library right now, so this list is empty.",
             .previewLoading: "Opening PDF…",
             .previewMatches: "Matches",
-            .previewNextMatch: "Next Match",
             .previewNextPage: "Next Page",
             .previewNoMatches: "No matches",
             .previewNoText: "This page is an image without text",
@@ -2918,9 +2940,7 @@ enum PickerWords {
             .previewPassageMissing: "Ibis couldn’t find the page with your words. Check the page before you cite it.",
             .previewPassagePartly: "This PDF is long, so Ibis didn’t check every page. Your words may be on another page too.",
             .previewPassageUnplaced: "Ibis couldn’t find the page with your words. Enter the page you want to cite.",
-            .previewPreviousMatch: "Previous Match",
             .previewPreviousPage: "Previous Page",
-            .previewPrint: "Print…",
             .previewQuoteLimited: "Showing up to 100 matches per page. Try a longer quotation.",
             .previewReading: "Reading this page…",
             .previewReadingSlow: "Reading this page took too long. Try again.",
@@ -2930,10 +2950,8 @@ enum PickerWords {
             .previewReviewScan: "Review recognized text",
             .previewSaveAs: "Save As…",
             .previewShare: "Share",
-            .previewShortcuts: "In Preview",
             .previewShowOriginal: "Show Original",
             .previewShowTranslation: "Show Translation",
-            .previewSidebar: "Toggle Sidebar",
             .previewSimilarPassage: "Select words in the PDF to cite their page.",
             .previewSinceCited: "From your last citation through this page",
             .previewTranslation: "Translation",
@@ -2944,9 +2962,6 @@ enum PickerWords {
             .previewUseOriginal: "Use as Original",
             .previewWindow: "Preview",
             .previewZoom: "Zoom",
-            .previewZoomIn: "Zoom In",
-            .previewZoomOut: "Zoom Out",
-            .previewZoomReset: "Reset Zoom",
             .settingsDetailSelect: "Select",
         ],
         .es: [
@@ -3347,7 +3362,9 @@ enum PickerWords {
             .generalShowTipsLabel: "Mostrar consejos",
             .generalSmallSurprisesDescription: "Muestra una nota breve cuando alcances un hito.",
             .generalSmallSurprisesLabel: "Pequeñas sorpresas",
+            .homeLocalDetails: "Details",
             .homeOpen: "Abrir la ventana de Ibis",
+            .homeRefresh: "Actualizar",
             .homeShareReferences: "Compartir estas referencias",
             .importPreflightChoose: "Elegir archivo para importar",
             .importPreflightHelp: "Comprueba qué entradas puede importar Ibis de un archivo BibTeX, RIS o EndNote XML.",
@@ -3431,6 +3448,18 @@ enum PickerWords {
             .pickerWordRefresh: "Actualizar citas",
             .pickerWordRestoreStyle: "Restore previous style",
             .pickerWordRestyle: "Cambiar el estilo del documento",
+            .previewBack: "Atrás",
+            .previewFind: "Buscar",
+            .previewForward: "Adelante",
+            .previewGoToPage: "Ir a la página",
+            .previewNextMatch: "Coincidencia siguiente",
+            .previewPreviousMatch: "Coincidencia anterior",
+            .previewPrint: "Imprimir…",
+            .previewShortcuts: "En la vista previa",
+            .previewSidebar: "Mostrar u ocultar la barra lateral",
+            .previewZoomIn: "Acercar",
+            .previewZoomOut: "Alejar",
+            .previewZoomReset: "Restablecer zoom",
             .recommendedAllOn: "Todos activados",
             .recommendedExcept: "Todos activados, excepto: \u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedTitle: "Ajustes recomendados",
@@ -3521,16 +3550,19 @@ enum PickerWords {
             .settingsItemTypeWords: "icono libro artículo tipo fila campos",
             .settingsKeptBib: "Mantener un .bib de tus bibliotecas",
             .settingsKeptBibLine: "Un único .bib para Zettlr, Typst y editores de LaTeX que se actualiza al cambiar tus bibliotecas.",
-            .settingsKeyHelp: "Pulsa una combinación de teclas para cambiar el atajo o restablece el valor por omisión. Ibis no acepta combinaciones que ya usa el sistema u otro atajo de Ibis.",
+            .settingsKeyHelp: "Pulsa una combinación de teclas para cambiar el atajo, pulsa Retroceso para quitarlo o restablece el valor por omisión. Ibis no acepta combinaciones que ya usa el sistema u otro atajo de Ibis.",
             .settingsKeyLine: "Funciona mientras el selector está abierto.",
             .settingsKeyNoticeAction: "Acción del aviso",
+            .settingsKeyReaderLine: "Funciona mientras hay un PDF abierto en Ibis.",
+            .settingsKeyWindowLine: "Funciona en la ventana de Ibis.",
             .settingsKeyWords: "atajo teclas teclado tecla rápida combinación asignación",
             .settingsKeysCiting: "Citar",
             .settingsKeysHelp: "Ayuda y comandos",
             .settingsKeysLibrary: "Biblioteca",
-            .settingsKeysMoreFooter: "Los comandos sin atajo siempre están en Comandos. Asigna un atajo a los que uses a menudo.",
+            .settingsKeysMoreFooter: "Los comandos sin atajo siempre están en Comandos. Asigna un atajo a los que uses a menudo. Para quitar un atajo, pulsa Retroceso mientras lo asignas.",
             .settingsKeysNavigation: "Navegación",
             .settingsKeysView: "Vista",
+            .settingsKeysWindow: "Ventana de Ibis",
             .settingsLearnSearch: "Aprender de mis citas",
             .settingsLearnSearchLine: "Usa tus citas en este equipo para ordenar los resultados de búsqueda que tengan la misma relevancia.",
             .settingsLibraries: "Bibliotecas",
@@ -3626,8 +3658,8 @@ enum PickerWords {
             .settingsResetAllLine: "Restaura los ajustes que tenía Ibis al instalarse y conserva tu biblioteca.",
             .settingsResetPage: "Restablecer esta página",
             .settingsResetPageConfirm: "¿Restablecer los valores por omisión de esta página?",
-            .settingsResetPickerKeys: "Restablecer todos los atajos del selector",
-            .settingsResetPickerKeysLine: "Restaura los atajos por omisión de todos los comandos del selector en este equipo.",
+            .settingsResetPickerKeys: "Restablecer todos los atajos",
+            .settingsResetPickerKeysLine: "Restaura todos los atajos por omisión en este equipo.",
             .settingsResetRow: "Restablecer el valor por omisión",
             .settingsResumeAi: "Reanudar el acceso de las apps de IA a Ibis",
             .settingsRowAuthors: "Mostrar autores",
@@ -3808,7 +3840,6 @@ enum PickerWords {
             .welcomeStyleTitle: "From two citations to a bibliography",
             .welcomeType: "Type \u{2068}{IBIS_VALUE}\u{2069}",
             .previewActualSize: "Tamaño real",
-            .previewBack: "Atrás",
             .previewChooseFile: "Elegir PDF…",
             .previewCite: "Citar",
             .previewCitePage: "Citar esta página",
@@ -3835,13 +3866,10 @@ enum PickerWords {
             .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "Este PDF tardó demasiado en abrirse",
             .previewErrorUnavailable: "Ibis no pudo abrir este PDF",
-            .previewFind: "Buscar",
             .previewFindHint: "Find words or “a quotation”",
             .previewFindIncomplete: "Búsqueda incompleta",
             .previewFindOneUnknown: "Couldn’t search 1 PDF page",
             .previewFitWidth: "Ajustar al ancho",
-            .previewForward: "Adelante",
-            .previewGoToPage: "Ir a la página",
             .previewInferred: "Índice obtenido de los encabezados",
             .previewLink: "Vincular a una referencia",
             .previewLinkCancel: "Cancelar",
@@ -3855,7 +3883,6 @@ enum PickerWords {
             .previewLinkUnavailable: "Ibis no puede abrir tu biblioteca ahora, así que esta lista está vacía.",
             .previewLoading: "Abriendo PDF…",
             .previewMatches: "Coincidencias",
-            .previewNextMatch: "Coincidencia siguiente",
             .previewNextPage: "Página siguiente",
             .previewNoMatches: "Sin coincidencias",
             .previewNoText: "Esta página es una imagen sin texto",
@@ -3879,9 +3906,7 @@ enum PickerWords {
             .previewPassageMissing: "Ibis no encontró la página con tus palabras. Comprueba la página antes de citarla.",
             .previewPassagePartly: "Este PDF es largo y Ibis no revisó todas las páginas. Tus palabras también pueden estar en otra página.",
             .previewPassageUnplaced: "Ibis no encontró la página con tus palabras. Escribe la página que quieres citar.",
-            .previewPreviousMatch: "Coincidencia anterior",
             .previewPreviousPage: "Página anterior",
-            .previewPrint: "Imprimir…",
             .previewQuoteLimited: "Showing up to 100 matches per page. Try a longer quotation.",
             .previewReading: "Reading this page…",
             .previewReadingSlow: "Reading this page took too long. Try again.",
@@ -3891,10 +3916,8 @@ enum PickerWords {
             .previewReviewScan: "Revisar texto reconocido",
             .previewSaveAs: "Guardar como…",
             .previewShare: "Compartir",
-            .previewShortcuts: "En la vista previa",
             .previewShowOriginal: "Mostrar original",
             .previewShowTranslation: "Mostrar traducción",
-            .previewSidebar: "Mostrar u ocultar la barra lateral",
             .previewSimilarPassage: "Select words in the PDF to cite their page.",
             .previewSinceCited: "Desde tu última cita hasta esta página",
             .previewTranslation: "Traducción",
@@ -3905,9 +3928,6 @@ enum PickerWords {
             .previewUseOriginal: "Usar como original",
             .previewWindow: "Vista previa",
             .previewZoom: "Zoom",
-            .previewZoomIn: "Acercar",
-            .previewZoomOut: "Alejar",
-            .previewZoomReset: "Restablecer zoom",
             .settingsDetailSelect: "Seleccionar",
         ],
         .ja: [
@@ -4308,7 +4328,9 @@ enum PickerWords {
             .generalShowTipsLabel: "ヒントを表示",
             .generalSmallSurprisesDescription: "引用数などの節目に短いお知らせを表示します。",
             .generalSmallSurprisesLabel: "小さなサプライズ",
+            .homeLocalDetails: "Details",
             .homeOpen: "Ibisのウインドウを開く",
+            .homeRefresh: "更新",
             .homeShareReferences: "これらの参考文献を共有",
             .importPreflightChoose: "読み込むファイルを選択",
             .importPreflightHelp: "BibTeX、RIS、EndNote XMLのファイルから読み込める項目を確認します。",
@@ -4392,6 +4414,18 @@ enum PickerWords {
             .pickerWordRefresh: "引用を更新",
             .pickerWordRestoreStyle: "Restore previous style",
             .pickerWordRestyle: "書類の引用スタイルを変更",
+            .previewBack: "戻る",
+            .previewFind: "検索",
+            .previewForward: "進む",
+            .previewGoToPage: "ページに移動",
+            .previewNextMatch: "次の検索結果",
+            .previewPreviousMatch: "前の検索結果",
+            .previewPrint: "印刷…",
+            .previewShortcuts: "プレビュー内",
+            .previewSidebar: "サイドバーを表示／非表示",
+            .previewZoomIn: "拡大",
+            .previewZoomOut: "縮小",
+            .previewZoomReset: "ズームをリセット",
             .recommendedAllOn: "すべてオン",
             .recommendedExcept: "次を除きすべてオン：\u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedTitle: "おすすめの設定",
@@ -4482,16 +4516,19 @@ enum PickerWords {
             .settingsItemTypeWords: "アイコン 書籍 論文 種類 行 フィールド",
             .settingsKeptBib: "ライブラリの.bibを維持",
             .settingsKeptBibLine: "ライブラリの変更に合わせて、Zettlr、Typst、LaTeXエディタで読める1つの.bibファイルを更新します。",
-            .settingsKeyHelp: "新しいキーの組み合わせを押すと変更できます。デフォルトに戻すこともできます。システムやIbisがすでに使っている組み合わせは設定できません。",
+            .settingsKeyHelp: "新しいキーの組み合わせを押すと変更できます。Backspaceキーを押すとキーを外せます。デフォルトに戻すこともできます。システムやIbisがすでに使っている組み合わせは設定できません。",
             .settingsKeyLine: "ピッカーを開いている間に使えます。",
             .settingsKeyNoticeAction: "通知のアクション",
+            .settingsKeyReaderLine: "IbisでPDFを開いている間に使えます。",
+            .settingsKeyWindowLine: "Ibisウインドウで使えます。",
             .settingsKeyWords: "ショートカット キー キーボード ホットキー アクセラレータ キー割り当て",
             .settingsKeysCiting: "引用",
             .settingsKeysHelp: "ヘルプとコマンド",
             .settingsKeysLibrary: "ライブラリ",
-            .settingsKeysMoreFooter: "キーを割り当てていないコマンドも「コマンド」から使えます。よく使うものにキーを割り当ててください。",
+            .settingsKeysMoreFooter: "キーを割り当てていないコマンドも「コマンド」から使えます。よく使うものにキーを割り当ててください。キーを外すには、設定中にBackspaceキーを押します。",
             .settingsKeysNavigation: "ナビゲーション",
             .settingsKeysView: "表示",
+            .settingsKeysWindow: "Ibisウインドウ",
             .settingsLearnSearch: "引用履歴を検索に反映",
             .settingsLearnSearchLine: "検索語との関連度が同じ場合、このコンピュータの引用履歴を使って検索結果を並べ替えます。",
             .settingsLibraries: "ライブラリ",
@@ -4587,8 +4624,8 @@ enum PickerWords {
             .settingsResetAllLine: "ライブラリ以外の設定をデフォルトに戻します。",
             .settingsResetPage: "このページをリセット",
             .settingsResetPageConfirm: "このページの設定をデフォルトに戻しますか？",
-            .settingsResetPickerKeys: "ピッカーの全ショートカットをリセット",
-            .settingsResetPickerKeysLine: "このコンピュータでピッカーのすべてのショートカットをデフォルトに戻します。",
+            .settingsResetPickerKeys: "すべてのショートカットをリセット",
+            .settingsResetPickerKeysLine: "このコンピュータですべてのショートカットをデフォルトに戻します。",
             .settingsResetRow: "デフォルトに戻す",
             .settingsResumeAi: "AIアクセスを再開",
             .settingsRowAuthors: "著者を表示",
@@ -4769,7 +4806,6 @@ enum PickerWords {
             .welcomeStyleTitle: "From two citations to a bibliography",
             .welcomeType: "Type \u{2068}{IBIS_VALUE}\u{2069}",
             .previewActualSize: "実際のサイズ",
-            .previewBack: "戻る",
             .previewChooseFile: "PDFを選択…",
             .previewCite: "引用",
             .previewCitePage: "このページを引用",
@@ -4796,13 +4832,10 @@ enum PickerWords {
             .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "このPDFを開くのに時間がかかりすぎました",
             .previewErrorUnavailable: "IbisでこのPDFを開けませんでした",
-            .previewFind: "検索",
             .previewFindHint: "Find words or “a quotation”",
             .previewFindIncomplete: "検索が完了しませんでした",
             .previewFindOneUnknown: "Couldn’t search 1 PDF page",
             .previewFitWidth: "幅に合わせる",
-            .previewForward: "進む",
-            .previewGoToPage: "ページに移動",
             .previewInferred: "見出しから作成した目次",
             .previewLink: "参考文献にリンク",
             .previewLinkCancel: "キャンセル",
@@ -4816,7 +4849,6 @@ enum PickerWords {
             .previewLinkUnavailable: "現在ライブラリを開けないため、この一覧は空です。",
             .previewLoading: "PDFを開いています…",
             .previewMatches: "検索結果",
-            .previewNextMatch: "次の検索結果",
             .previewNextPage: "次のページ",
             .previewNoMatches: "一致する結果はありません",
             .previewNoText: "このページはテキストのない画像です",
@@ -4840,9 +4872,7 @@ enum PickerWords {
             .previewPassageMissing: "入力した語句のあるページが見つかりませんでした。引用する前にページを確認してください。",
             .previewPassagePartly: "この PDF は長いため、すべてのページを確認していません。語句は別のページにもある可能性があります。",
             .previewPassageUnplaced: "入力した語句のあるページが見つかりませんでした。引用するページを入力してください。",
-            .previewPreviousMatch: "前の検索結果",
             .previewPreviousPage: "前のページ",
-            .previewPrint: "印刷…",
             .previewQuoteLimited: "Showing up to 100 matches per page. Try a longer quotation.",
             .previewReading: "Reading this page…",
             .previewReadingSlow: "Reading this page took too long. Try again.",
@@ -4852,10 +4882,8 @@ enum PickerWords {
             .previewReviewScan: "認識したテキストを確認",
             .previewSaveAs: "名前を付けて保存…",
             .previewShare: "共有",
-            .previewShortcuts: "プレビュー内",
             .previewShowOriginal: "原文を表示",
             .previewShowTranslation: "訳文を表示",
-            .previewSidebar: "サイドバーを表示／非表示",
             .previewSimilarPassage: "Select words in the PDF to cite their page.",
             .previewSinceCited: "前回の引用箇所からこのページまで",
             .previewTranslation: "訳文",
@@ -4866,9 +4894,6 @@ enum PickerWords {
             .previewUseOriginal: "原文として使う",
             .previewWindow: "プレビュー",
             .previewZoom: "ズーム",
-            .previewZoomIn: "拡大",
-            .previewZoomOut: "縮小",
-            .previewZoomReset: "ズームをリセット",
             .settingsDetailSelect: "選択",
         ],
         .zhHans: [
@@ -5269,7 +5294,9 @@ enum PickerWords {
             .generalShowTipsLabel: "显示提示",
             .generalSmallSurprisesDescription: "达到里程碑时显示一条简短提示。",
             .generalSmallSurprisesLabel: "小惊喜",
+            .homeLocalDetails: "Details",
             .homeOpen: "打开 Ibis 窗口",
+            .homeRefresh: "刷新",
             .homeShareReferences: "共享这些参考文献",
             .importPreflightChoose: "选择导入文件",
             .importPreflightHelp: "查看 Ibis 可以从 BibTeX、RIS 或 EndNote XML 文件中导入哪些条目。",
@@ -5353,6 +5380,18 @@ enum PickerWords {
             .pickerWordRefresh: "更新引用",
             .pickerWordRestoreStyle: "Restore previous style",
             .pickerWordRestyle: "更改文稿样式",
+            .previewBack: "后退",
+            .previewFind: "查找",
+            .previewForward: "前进",
+            .previewGoToPage: "前往页面",
+            .previewNextMatch: "下一个匹配项",
+            .previewPreviousMatch: "上一个匹配项",
+            .previewPrint: "打印…",
+            .previewShortcuts: "在预览中",
+            .previewSidebar: "显示或隐藏边栏",
+            .previewZoomIn: "放大",
+            .previewZoomOut: "缩小",
+            .previewZoomReset: "重置缩放",
             .recommendedAllOn: "全部开启",
             .recommendedExcept: "全部开启，除了：\u{2068}{IBIS_VALUE}\u{2069}",
             .recommendedTitle: "推荐设置",
@@ -5443,16 +5482,19 @@ enum PickerWords {
             .settingsItemTypeWords: "图标 书籍 文章 类型 行 字段 icon book article kind type row fields",
             .settingsKeptBib: "为文献库维护 .bib 文件",
             .settingsKeptBibLine: "供 Zettlr、Typst 和 LaTeX 编辑器读取的单个 .bib 文件，随文献库更改而更新。",
-            .settingsKeyHelp: "按下新的组合键进行更改，或将其恢复为默认值。如果系统或 Ibis 的其他按键已使用某个组合，Ibis 会拒绝它。",
+            .settingsKeyHelp: "按下新的组合键进行更改，按 Backspace 移除按键，或将其恢复为默认值。如果系统或 Ibis 的其他按键已使用某个组合，Ibis 会拒绝它。",
             .settingsKeyLine: "在选取器打开时有效。",
             .settingsKeyNoticeAction: "通知操作",
+            .settingsKeyReaderLine: "在 Ibis 中打开 PDF 时有效。",
+            .settingsKeyWindowLine: "在 Ibis 窗口中有效。",
             .settingsKeyWords: "快捷键 按键 键盘 热键 加速键 绑定 shortcut key keyboard hotkey accelerator binding",
             .settingsKeysCiting: "引用",
             .settingsKeysHelp: "帮助与命令",
             .settingsKeysLibrary: "文献库",
-            .settingsKeysMoreFooter: "没有快捷键的命令始终可以在“命令”中找到。可为常用命令设置快捷键。",
+            .settingsKeysMoreFooter: "没有快捷键的命令始终可以在“命令”中找到。可为常用命令设置快捷键。要移除快捷键，请在设置时按 Backspace。",
             .settingsKeysNavigation: "导航",
             .settingsKeysView: "显示",
+            .settingsKeysWindow: "Ibis 窗口",
             .settingsLearnSearch: "从我的引用中学习",
             .settingsLearnSearchLine: "使用这台电脑上的引用，为相关性相同的搜索结果排序。",
             .settingsLibraries: "文献库",
@@ -5548,8 +5590,8 @@ enum PickerWords {
             .settingsResetAllLine: "除你的文献库外，将所有设置恢复为 Ibis 的初始状态。",
             .settingsResetPage: "重置此页",
             .settingsResetPageConfirm: "要将此页恢复为默认值吗？",
-            .settingsResetPickerKeys: "重置所有选取器按键",
-            .settingsResetPickerKeysLine: "在这台电脑上将所有选取器命令的按键恢复为默认。",
+            .settingsResetPickerKeys: "重置所有按键",
+            .settingsResetPickerKeysLine: "在这台电脑上将所有按键恢复为默认。",
             .settingsResetRow: "恢复默认",
             .settingsResumeAi: "恢复 AI 访问",
             .settingsRowAuthors: "显示作者",
@@ -5730,7 +5772,6 @@ enum PickerWords {
             .welcomeStyleTitle: "From two citations to a bibliography",
             .welcomeType: "Type \u{2068}{IBIS_VALUE}\u{2069}",
             .previewActualSize: "实际大小",
-            .previewBack: "后退",
             .previewChooseFile: "选择 PDF…",
             .previewCite: "引用",
             .previewCitePage: "引用此页",
@@ -5757,13 +5798,10 @@ enum PickerWords {
             .previewErrorShareSpace: "There isn’t enough disk space to share this file. Free some space and try again.",
             .previewErrorSlow: "打开此 PDF 超时",
             .previewErrorUnavailable: "Ibis 无法打开此 PDF",
-            .previewFind: "查找",
             .previewFindHint: "Find words or “a quotation”",
             .previewFindIncomplete: "搜索未完成",
             .previewFindOneUnknown: "Couldn’t search 1 PDF page",
             .previewFitWidth: "适合宽度",
-            .previewForward: "前进",
-            .previewGoToPage: "前往页面",
             .previewInferred: "根据标题生成的目录",
             .previewLink: "关联参考文献",
             .previewLinkCancel: "取消",
@@ -5777,7 +5815,6 @@ enum PickerWords {
             .previewLinkUnavailable: "Ibis 目前无法打开你的文献库，因此此列表为空。",
             .previewLoading: "正在打开 PDF…",
             .previewMatches: "匹配项",
-            .previewNextMatch: "下一个匹配项",
             .previewNextPage: "下一页",
             .previewNoMatches: "无匹配项",
             .previewNoText: "此页是没有文本的图像",
@@ -5801,9 +5838,7 @@ enum PickerWords {
             .previewPassageMissing: "Ibis 找不到包含这些词的页面。引用前请核对页面。",
             .previewPassagePartly: "此 PDF 较长，Ibis 未检查所有页面。这些词也可能出现在其他页面。",
             .previewPassageUnplaced: "Ibis 找不到包含这些词的页面。请输入要引用的页码。",
-            .previewPreviousMatch: "上一个匹配项",
             .previewPreviousPage: "上一页",
-            .previewPrint: "打印…",
             .previewQuoteLimited: "Showing up to 100 matches per page. Try a longer quotation.",
             .previewReading: "Reading this page…",
             .previewReadingSlow: "Reading this page took too long. Try again.",
@@ -5813,10 +5848,8 @@ enum PickerWords {
             .previewReviewScan: "核对识别的文本",
             .previewSaveAs: "另存为…",
             .previewShare: "共享",
-            .previewShortcuts: "在预览中",
             .previewShowOriginal: "显示原文",
             .previewShowTranslation: "显示译文",
-            .previewSidebar: "显示或隐藏边栏",
             .previewSimilarPassage: "Select words in the PDF to cite their page.",
             .previewSinceCited: "从上次引用处到此页",
             .previewTranslation: "译文",
@@ -5827,9 +5860,6 @@ enum PickerWords {
             .previewUseOriginal: "用作原文",
             .previewWindow: "预览",
             .previewZoom: "缩放",
-            .previewZoomIn: "放大",
-            .previewZoomOut: "缩小",
-            .previewZoomReset: "重置缩放",
             .settingsDetailSelect: "选择",
         ],
     ]

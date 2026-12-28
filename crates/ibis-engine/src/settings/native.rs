@@ -1,10 +1,11 @@
 use super::declaration::{self, Binding, Native, Platform};
 use super::{Device, LibrarySetting, Owner, Portable, Settings, SettingsError, ZoteroLibrary, unless_default};
 use crate::Cancellation;
+use crate::keys::KeyCommand;
 use crate::{catalogue, format, integrations, outputs};
 use ibis_core::contract::OutputSpec;
 use ibis_core::contract::integration::{SourceControl, SourceInfo};
-use ibis_core::contract::picker::{PickerActionId, PickerFix};
+use ibis_core::contract::picker::PickerFix;
 use ibis_core::contract::settings::*;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason};
 use ibis_os::sync::MutexExt;
@@ -186,550 +187,552 @@ pub fn change_settings(
             }
     )
     .then(|| owner.read());
-    let library = match request {
-        SettingsChangeRequest::NameProject { existing, name } => {
-            use super::writings;
-            let name = name.trim().to_owned();
-            let (saved, _) = owner
-                .change(|settings| match existing {
-                    Some(existing) => writings::rename(settings, &existing, name),
-                    None => {
-                        let format = outputs::or_default(settings.portable.output.as_deref()).output.clone();
-                        writings::create(settings, name, format, None)
-                    }
-                })
-                .map_err(project_error)?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::SetProjectFormat { name, format } => {
-            let output = outputs::find(&format)
-                .filter(|format| !format.exports_records && !format.zotero_items)
-                .ok_or(ErrorCode::BadInput)?
-                .output
-                .clone();
-            let (saved, _) = owner
-                .change(|settings| {
-                    let keep = super::writings::Bibliography::Keep;
-                    super::writings::update(settings, &name, output, keep, None)
-                })
-                .map_err(project_error)?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::SetProjectFile { name, file } => {
-            use super::writings;
-            let (saved, _) = owner
-                .change(|settings| {
-                    let format = writings::find(settings, &name)?.format.clone();
-                    let clear = file.is_none();
-                    let file = writings::Bibliography::given(file.map(PathBuf::from), clear);
-                    writings::update(settings, &name, format, file, None)
-                })
-                .map_err(project_error)?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::RemoveProject { name } => {
-            let (saved, _) = owner
-                .change(|settings| super::writings::remove(settings, &name))
-                .map_err(project_error)?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::Set { key, value } => {
-            // A value the row does not offer is refused before anything is written.
-            if key == Preference::OnlineActions {
-                let on = bool::read(&value).ok_or(ErrorCode::BadInput)?;
-                return change(owner, opened, |portable| portable.set_online_actions(on));
-            }
-            set_preference(&mut Portable::default(), key, &value).ok_or(ErrorCode::BadInput)?;
-            return change(owner, opened, |portable| {
-                let _ = set_preference(portable, key, &value);
-            });
-        }
-        SettingsChangeRequest::SetAiSearch { app, enabled } => {
-            if !crate::agent_apps::ids().any(|id| id == app) {
-                return Err(ErrorCode::BadInput.into());
-            }
-            let saved = save(owner, |settings| {
-                settings.device.edit_ai_access();
-                if enabled {
-                    settings.device.ai_search_denied.remove(&app);
-                    settings.device.ai_grants.entry(app).or_default().search =
-                        Some(super::agent_access::attribution(SettingsGrantActor::Settings));
-                } else {
-                    if let Some(grants) = settings.device.ai_grants.get_mut(&app) {
-                        grants.search = None;
-                    }
-                    settings.device.ai_search_denied.insert(app);
-                }
-            })?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::SetAiEdits { app, library, enabled } => {
-            if !crate::agent_apps::ids().any(|id| id == app) {
-                return Err(ErrorCode::BadInput.into());
-            }
-            let saved = save(owner, |settings| {
-                if super::agent_access::edit_library(settings).as_ref() == Some(&library) {
-                    settings.device.ai_grants.entry(app).or_default().edits =
-                        enabled.then(|| (library, super::agent_access::attribution(SettingsGrantActor::Settings)));
-                }
-            })?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::SetAiOutputs { app, enabled } => {
-            if !crate::agent_apps::ids().any(|id| id == app) {
-                return Err(ErrorCode::BadInput.into());
-            }
-            let saved = save(owner, |settings| {
-                let grants = settings.device.ai_grants.entry(app).or_default();
-                grants.outputs_denied = !enabled;
-                grants.outputs = enabled.then(|| super::agent_access::attribution(SettingsGrantActor::Settings));
-            })?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::SetAiHighlights { app, enabled } => {
-            if !super::agent_access::adding_app(&app) {
-                return Err(ErrorCode::BadInput.into());
-            }
-            let saved = save(owner, |settings| {
-                settings.device.ai_grants.entry(app).or_default().highlights =
-                    enabled.then(|| super::agent_access::attribution(SettingsGrantActor::Settings));
-            })?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::SetProjectAppend { name, enabled } => {
-            let (saved, ()) = owner
-                .change(|settings| super::writings::set_append(settings, &name, enabled))
-                .map_err(project_error)?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::SetAiAdding { app, enabled } => {
-            if !super::agent_access::adding_app(&app) {
-                return Err(ErrorCode::BadInput.into());
-            }
-            let saved = save(owner, |settings| {
-                settings.device.ai_grants.entry(app).or_default().adding_denied = !enabled;
-            })?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::SetAttachmentText { app, library, grant } => {
-            super::agent_access::change_attachment(owner, app, library, grant, SettingsGrantActor::Settings)?;
-            return read_settings(SettingsReadRequest::Read {}, owner, opened);
-        }
-        SettingsChangeRequest::SetOnlineService { service, on } => {
-            return change_services(owner, opened, |services| {
-                if on {
-                    services.insert(service);
-                } else {
-                    services.remove(&service);
-                }
-            });
-        }
-        SettingsChangeRequest::SetUniversityDomain { domain } => {
-            let domain = domain
-                .map(|value| crate::online::university::domain(&value).ok_or(ErrorCode::BadInput))
-                .transpose()?;
-            let saved = save(owner, |settings| {
-                if settings.device.university_domain != domain {
-                    settings.device.university_domain = domain;
-                    settings.device.university_library = None;
-                }
-            })?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::SetUniversityLibrary { decision } => {
-            let (saved, ()) = owner.change(|settings| {
-                if let Some(token) = &decision
-                    && token != "off"
-                    && !crate::online::university::Library::offered(&settings.device)
-                        .is_some_and(|library| library.token == *token)
-                {
-                    return Err(EngineError::new(ErrorCode::BadInput));
-                }
-                settings.device.university_library = decision;
-                Ok(())
-            })?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::SetUnpaywallEmail { email } => {
-            let email = match email.as_deref().map(str::trim) {
-                None | Some("") => None,
-                Some(email) => Some(unpaywall_email(email).ok_or(ErrorCode::BadInput)?),
-            };
-            return change(owner, opened, |portable| portable.unpaywall_email = email);
-        }
-        SettingsChangeRequest::SetAiQueryLog { enabled } => {
-            let saved = save(owner, |settings| {
-                settings.device.ai_log_queries = enabled;
-            })?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::ClearAiActivity { app } => {
-            super::agent_access::clear(owner.path(), &app)?;
-            return read_settings(SettingsReadRequest::Read {}, owner, opened);
-        }
-        SettingsChangeRequest::PauseAi { paused } => {
-            let saved = save(owner, |settings| {
-                settings.device.edit_ai_access();
-                settings.device.pause_ai = paused;
-            })?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::ClearHistory {} => {
-            let saved = save(owner, |settings| settings.device.document_libraries.clear())?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::ClearSearchHistory {} => {
-            crate::recents::learning::clear(owner.path()).map_err(|_| ErrorCode::SourceUnavailable)?;
-            return read_settings(SettingsReadRequest::Read {}, owner, opened);
-        }
-        SettingsChangeRequest::SetPinnedStyle { style, pinned } => {
-            let saved = crate::picker::set_format_pin(owner, style, pinned)?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::ImportStyle { file } => {
-            super::custom_styles::import(Path::new(&file))?;
-            return read_settings(SettingsReadRequest::Read {}, owner, opened);
-        }
-        SettingsChangeRequest::KeepBib { file } => {
-            let file = file.map(|file| crate::kept::accepts(Path::new(&file))).transpose()?;
-            let saved = save(owner, |settings| {
-                settings.device.kept_bib = file;
-            })?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::ReplaceKeptBib { confirm } => {
-            let saved = owner.read();
-            let file = saved.settings.device.kept_bib.clone().ok_or(ErrorCode::BadInput)?;
-            crate::kept::replace(owner.path(), &file, &confirm)?;
-            return read_settings(SettingsReadRequest::Read {}, owner, opened);
-        }
-        SettingsChangeRequest::InstallCli { directory } => {
-            let mut saved = read_settings(SettingsReadRequest::Read {}, owner, opened)?;
-            super::detail::install_cli(directory.as_deref())?;
-            saved.notice = Some(crate::catalogue::say(None, "settings-tool-installed", &[]));
-            return Ok(saved);
-        }
-        SettingsChangeRequest::ResetPage { page } => return reset_page(owner, opened, page),
-        SettingsChangeRequest::ResetRow { row } => return reset_one(owner, opened, row),
-        SettingsChangeRequest::ResetPickerKeys {} => {
-            return change(owner, opened, reset_picker_keys);
-        }
-        SettingsChangeRequest::SetDefaultFormat { format } => {
-            if let Some(id) = format.as_deref() {
-                crate::outputs::find(id)
-                    .filter(|entry| document_format(entry))
-                    .ok_or(ErrorCode::BadInput)?;
-            }
-            return change(owner, opened, |portable| portable.output = format);
-        }
-        SettingsChangeRequest::SetDefaultKeyFormat { format } => {
-            if let Some(id) = format.as_deref() {
-                crate::outputs::find(id)
-                    .filter(|entry| key_format(entry))
-                    .ok_or(ErrorCode::BadInput)?;
-            }
-            return change(owner, opened, |portable| portable.key_output = format);
-        }
-        SettingsChangeRequest::FinishWelcome { place, practiced } => {
-            let saved = save(owner, |settings| {
-                let memory = &mut settings.device.picker_notices;
-                if memory.welcome_practiced.is_some() {
-                    return;
-                }
-                memory.welcome_practiced = Some(practiced);
-                if let Some(format) = declaration::key_format(place) {
-                    settings.portable.key_output = Some(format.into());
-                    // Show the key unless the person chose otherwise.
-                    settings.portable.row_citekey.get_or_insert(true);
-                }
-                settings.device.documents_for_unlisted_apps = place == WritingPlace::Anywhere;
-            })?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::UseRecommended { on, login } => return use_recommended(owner, opened, on, login),
-        SettingsChangeRequest::SetCitationLocale { locale } => {
-            if let Some(locale) = locale.as_deref()
-                && !ibis_csl::locales().is_ok_and(|locales| locales.iter().any(|entry| entry.tag == locale))
-            {
-                return Err(ErrorCode::BadInput.into());
-            }
-            return change(owner, opened, |portable| portable.citation_locale = locale);
-        }
-        SettingsChangeRequest::SetAppFormat { app, format } => {
-            let (saved, _) = owner
-                .change(|settings| {
-                    let known = settings
-                        .app_output(&app)
-                        .and_then(outputs::find)
-                        .ok_or_else(bad_choice)?;
-                    if let Some(format) = format {
-                        outputs::find(&format)
-                            .filter(|entry| {
-                                !entry.exports_records
-                                    && !entry.zotero_items
-                                    && format::kind_of(&entry.output) == format::kind_of(&known.output)
-                            })
-                            .ok_or_else(bad_choice)?;
-                        settings.remember_app_output(&app, format);
-                    } else {
-                        settings.forget_app_output(&app);
-                    }
-                    Ok::<_, SettingsError>(())
-                })
-                .map_err(EngineError::from)?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::ForgetApp { app } => {
-            use ibis_core::destination::System;
-            if app.system != crate::SYSTEM && app.system != System::Web || app.normalized().is_empty() {
-                return Err(ErrorCode::BadInput.into());
-            }
-            owner.read().cites().map_err(crate::settings::SettingsError::code)?;
-            if app.system != System::Web {
-                crate::grants::Grants::beside(owner.path())
-                    .edit_delivery(&app, None)
-                    .map_err(|_| ErrorCode::SourceUnavailable)?;
-            }
-            let saved = save(owner, |settings| {
-                settings.forget_app_output(&app);
-            })?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::SetZoteroProfile { profile } => {
-            if let Some(profile) = profile.as_ref()
-                && !zotero_profiles()?.contains(profile)
-            {
-                return Err(ErrorCode::BadInput.into());
-            }
-            let saved = save(owner, |settings| settings.device.zotero_profile = profile)?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::SetZoteroBetterBibtex { enabled } => {
-            let saved = save(owner, |settings| {
-                settings.device.zotero_better_bibtex = (!enabled).then_some(enabled);
-            })?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::SetOutsideFiles { enabled } => {
-            let saved = save(owner, |settings| {
-                settings.device.edit_ai_access();
-                settings.device.attachment_text_outside_library = enabled;
-            })?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::SetZoteroLibrary { group, include } => {
-            let loaded = before.as_ref().ok_or(ErrorCode::BadInput)?;
-            let settings = loaded.cites().map_err(crate::settings::SettingsError::code)?;
-            let Some(LibrarySetting::Zotero(current)) = &settings.portable.library else {
-                return Err(ErrorCode::BadInput.into());
-            };
-            if group.is_some_and(|id| id == 0 || i64::try_from(id).is_err()) {
-                return Err(ErrorCode::BadInput.into());
-            }
-            let member = group.map_or(ZoteroLibrary::User, ZoteroLibrary::Group);
-            let mut libraries = current.libraries().to_vec();
-            if include {
-                if !libraries.contains(&member) {
-                    libraries.push(member);
-                }
-            } else {
-                libraries.retain(|library| library != &member);
-            }
-            let choice = super::ZoteroLibraries::new(libraries).ok_or(ErrorCode::BadInput)?;
-            LibrarySetting::Zotero(choice)
-        }
-        SettingsChangeRequest::SetZoteroWebLibrary { library, include } => {
-            let library: super::WebLibrary = library.parse().map_err(|_| ErrorCode::BadInput)?;
-            let loaded = before.as_ref().ok_or(ErrorCode::BadInput)?;
-            let settings = loaded.cites().map_err(crate::settings::SettingsError::code)?;
-            let mut libraries = match &settings.portable.library {
-                Some(LibrarySetting::ZoteroWeb(current)) => current.libraries().to_vec(),
-                _ => Vec::new(),
-            };
-            if include {
-                if !libraries.contains(&library) {
-                    libraries.push(library);
-                }
-            } else {
-                libraries.retain(|chosen| chosen != &library);
-            }
-            LibrarySetting::ZoteroWeb(super::WebLibraries::new(libraries).ok_or(ErrorCode::BadInput)?)
-        }
-        SettingsChangeRequest::Enter {
-            purpose: SettingsEntryPurpose::SharedBib,
-            text,
-        } => LibrarySetting::SharedBib(
-            text.parse()
-                .map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::SharedBibAddress))?,
-        ),
-        // The password store is the engine's: the connection handles these.
-        SettingsChangeRequest::ForgetAccount { .. }
-        | SettingsChangeRequest::SyncZoteroWeb {}
-        | SettingsChangeRequest::AskZotero {}
-        | SettingsChangeRequest::Enter { .. } => {
-            return Err(ErrorCode::BadInput.into());
-        }
-        SettingsChangeRequest::SetKey { command, binding } => {
-            if !crate::keys::rebindable(command, crate::SYSTEM) {
-                return Err(ErrorCode::BadInput.into());
-            }
-            let (saved, refusal) = owner
-                .change(|settings| {
-                    let portable = &mut settings.portable;
-                    let binding = if let Some(key) = binding {
-                        match crate::keys::check(
-                            crate::keys::Target::Command(command),
-                            &key,
-                            crate::SYSTEM,
-                            portable.shortcut.here(),
-                            &portable.keys_here(),
-                        ) {
-                            Ok(key) => Some(key),
-                            Err(refusal) => return Ok::<_, SettingsError>(Some(refusal)),
+    let library =
+        match request {
+            SettingsChangeRequest::NameProject { existing, name } => {
+                use super::writings;
+                let name = name.trim().to_owned();
+                let (saved, _) = owner
+                    .change(|settings| match existing {
+                        Some(existing) => writings::rename(settings, &existing, name),
+                        None => {
+                            let format = outputs::or_default(settings.portable.output.as_deref()).output.clone();
+                            writings::create(settings, name, format, None)
                         }
+                    })
+                    .map_err(project_error)?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::SetProjectFormat { name, format } => {
+                let output = outputs::find(&format)
+                    .filter(|format| !format.exports_records && !format.zotero_items)
+                    .ok_or(ErrorCode::BadInput)?
+                    .output
+                    .clone();
+                let (saved, _) = owner
+                    .change(|settings| {
+                        let keep = super::writings::Bibliography::Keep;
+                        super::writings::update(settings, &name, output, keep, None)
+                    })
+                    .map_err(project_error)?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::SetProjectFile { name, file } => {
+                use super::writings;
+                let (saved, _) = owner
+                    .change(|settings| {
+                        let format = writings::find(settings, &name)?.format.clone();
+                        let clear = file.is_none();
+                        let file = writings::Bibliography::given(file.map(PathBuf::from), clear);
+                        writings::update(settings, &name, format, file, None)
+                    })
+                    .map_err(project_error)?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::RemoveProject { name } => {
+                let (saved, _) = owner
+                    .change(|settings| super::writings::remove(settings, &name))
+                    .map_err(project_error)?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::Set { key, value } => {
+                // A value the row does not offer is refused before anything is written.
+                if key == Preference::OnlineActions {
+                    let on = bool::read(&value).ok_or(ErrorCode::BadInput)?;
+                    return change(owner, opened, |portable| portable.set_online_actions(on));
+                }
+                set_preference(&mut Portable::default(), key, &value).ok_or(ErrorCode::BadInput)?;
+                return change(owner, opened, |portable| {
+                    let _ = set_preference(portable, key, &value);
+                });
+            }
+            SettingsChangeRequest::SetAiSearch { app, enabled } => {
+                if !crate::agent_apps::ids().any(|id| id == app) {
+                    return Err(ErrorCode::BadInput.into());
+                }
+                let saved = save(owner, |settings| {
+                    settings.device.edit_ai_access();
+                    if enabled {
+                        settings.device.ai_search_denied.remove(&app);
+                        settings.device.ai_grants.entry(app).or_default().search =
+                            Some(super::agent_access::attribution(SettingsGrantActor::Settings));
                     } else {
-                        None
-                    };
-                    set_picker_key(portable, command, binding);
-                    Ok(None)
-                })
-                .map_err(EngineError::from)?;
-            let mut reply = result(&saved, owner.path(), opened)?;
-            reply.key_refusal = refusal.map(key_refusal);
-            return Ok(reply);
-        }
-        SettingsChangeRequest::SetEditorEndpoint { on } => {
-            let (saved, ()) = owner
-                .change(|settings| {
-                    let endpoint = &mut settings.device.editor_endpoint;
-                    if !on {
-                        *endpoint = None;
-                    } else if endpoint.is_none() {
-                        *endpoint =
-                            Some(super::EditorEndpoint::fresh().ok_or_else(|| {
+                        if let Some(grants) = settings.device.ai_grants.get_mut(&app) {
+                            grants.search = None;
+                        }
+                        settings.device.ai_search_denied.insert(app);
+                    }
+                })?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::SetAiEdits { app, library, enabled } => {
+                if !crate::agent_apps::ids().any(|id| id == app) {
+                    return Err(ErrorCode::BadInput.into());
+                }
+                let saved = save(owner, |settings| {
+                    if super::agent_access::edit_library(settings).as_ref() == Some(&library) {
+                        settings.device.ai_grants.entry(app).or_default().edits =
+                            enabled.then(|| (library, super::agent_access::attribution(SettingsGrantActor::Settings)));
+                    }
+                })?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::SetAiOutputs { app, enabled } => {
+                if !crate::agent_apps::ids().any(|id| id == app) {
+                    return Err(ErrorCode::BadInput.into());
+                }
+                let saved = save(owner, |settings| {
+                    let grants = settings.device.ai_grants.entry(app).or_default();
+                    grants.outputs_denied = !enabled;
+                    grants.outputs = enabled.then(|| super::agent_access::attribution(SettingsGrantActor::Settings));
+                })?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::SetAiHighlights { app, enabled } => {
+                if !super::agent_access::adding_app(&app) {
+                    return Err(ErrorCode::BadInput.into());
+                }
+                let saved = save(owner, |settings| {
+                    settings.device.ai_grants.entry(app).or_default().highlights =
+                        enabled.then(|| super::agent_access::attribution(SettingsGrantActor::Settings));
+                })?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::SetProjectAppend { name, enabled } => {
+                let (saved, ()) = owner
+                    .change(|settings| super::writings::set_append(settings, &name, enabled))
+                    .map_err(project_error)?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::SetAiAdding { app, enabled } => {
+                if !super::agent_access::adding_app(&app) {
+                    return Err(ErrorCode::BadInput.into());
+                }
+                let saved = save(owner, |settings| {
+                    settings.device.ai_grants.entry(app).or_default().adding_denied = !enabled;
+                })?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::SetAttachmentText { app, library, grant } => {
+                super::agent_access::change_attachment(owner, app, library, grant, SettingsGrantActor::Settings)?;
+                return read_settings(SettingsReadRequest::Read {}, owner, opened);
+            }
+            SettingsChangeRequest::SetOnlineService { service, on } => {
+                return change_services(owner, opened, |services| {
+                    if on {
+                        services.insert(service);
+                    } else {
+                        services.remove(&service);
+                    }
+                });
+            }
+            SettingsChangeRequest::SetUniversityDomain { domain } => {
+                let domain = domain
+                    .map(|value| crate::online::university::domain(&value).ok_or(ErrorCode::BadInput))
+                    .transpose()?;
+                let saved = save(owner, |settings| {
+                    if settings.device.university_domain != domain {
+                        settings.device.university_domain = domain;
+                        settings.device.university_library = None;
+                    }
+                })?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::SetUniversityLibrary { decision } => {
+                let (saved, ()) = owner.change(|settings| {
+                    if let Some(token) = &decision
+                        && token != "off"
+                        && !crate::online::university::Library::offered(&settings.device)
+                            .is_some_and(|library| library.token == *token)
+                    {
+                        return Err(EngineError::new(ErrorCode::BadInput));
+                    }
+                    settings.device.university_library = decision;
+                    Ok(())
+                })?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::SetUnpaywallEmail { email } => {
+                let email = match email.as_deref().map(str::trim) {
+                    None | Some("") => None,
+                    Some(email) => Some(unpaywall_email(email).ok_or(ErrorCode::BadInput)?),
+                };
+                return change(owner, opened, |portable| portable.unpaywall_email = email);
+            }
+            SettingsChangeRequest::SetAiQueryLog { enabled } => {
+                let saved = save(owner, |settings| {
+                    settings.device.ai_log_queries = enabled;
+                })?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::ClearAiActivity { app } => {
+                super::agent_access::clear(owner.path(), &app)?;
+                return read_settings(SettingsReadRequest::Read {}, owner, opened);
+            }
+            SettingsChangeRequest::PauseAi { paused } => {
+                let saved = save(owner, |settings| {
+                    settings.device.edit_ai_access();
+                    settings.device.pause_ai = paused;
+                })?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::ClearHistory {} => {
+                let saved = save(owner, |settings| settings.device.document_libraries.clear())?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::ClearSearchHistory {} => {
+                crate::recents::learning::clear(owner.path()).map_err(|_| ErrorCode::SourceUnavailable)?;
+                return read_settings(SettingsReadRequest::Read {}, owner, opened);
+            }
+            SettingsChangeRequest::SetPinnedStyle { style, pinned } => {
+                let saved = crate::picker::set_format_pin(owner, style, pinned)?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::ImportStyle { file } => {
+                super::custom_styles::import(Path::new(&file))?;
+                return read_settings(SettingsReadRequest::Read {}, owner, opened);
+            }
+            SettingsChangeRequest::KeepBib { file } => {
+                let file = file.map(|file| crate::kept::accepts(Path::new(&file))).transpose()?;
+                let saved = save(owner, |settings| {
+                    settings.device.kept_bib = file;
+                })?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::ReplaceKeptBib { confirm } => {
+                let saved = owner.read();
+                let file = saved.settings.device.kept_bib.clone().ok_or(ErrorCode::BadInput)?;
+                crate::kept::replace(owner.path(), &file, &confirm)?;
+                return read_settings(SettingsReadRequest::Read {}, owner, opened);
+            }
+            SettingsChangeRequest::InstallCli { directory } => {
+                let mut saved = read_settings(SettingsReadRequest::Read {}, owner, opened)?;
+                super::detail::install_cli(directory.as_deref())?;
+                saved.notice = Some(crate::catalogue::say(None, "settings-tool-installed", &[]));
+                return Ok(saved);
+            }
+            SettingsChangeRequest::ResetPage { page } => return reset_page(owner, opened, page),
+            SettingsChangeRequest::ResetRow { row } => return reset_one(owner, opened, row),
+            SettingsChangeRequest::ResetPickerKeys {} => {
+                return change(owner, opened, reset_picker_keys);
+            }
+            SettingsChangeRequest::SetDefaultFormat { format } => {
+                if let Some(id) = format.as_deref() {
+                    crate::outputs::find(id)
+                        .filter(|entry| document_format(entry))
+                        .ok_or(ErrorCode::BadInput)?;
+                }
+                return change(owner, opened, |portable| portable.output = format);
+            }
+            SettingsChangeRequest::SetDefaultKeyFormat { format } => {
+                if let Some(id) = format.as_deref() {
+                    crate::outputs::find(id)
+                        .filter(|entry| key_format(entry))
+                        .ok_or(ErrorCode::BadInput)?;
+                }
+                return change(owner, opened, |portable| portable.key_output = format);
+            }
+            SettingsChangeRequest::FinishWelcome { place, practiced } => {
+                let saved = save(owner, |settings| {
+                    let memory = &mut settings.device.picker_notices;
+                    if memory.welcome_practiced.is_some() {
+                        return;
+                    }
+                    memory.welcome_practiced = Some(practiced);
+                    if let Some(format) = declaration::key_format(place) {
+                        settings.portable.key_output = Some(format.into());
+                        // Show the key unless the person chose otherwise.
+                        settings.portable.row_citekey.get_or_insert(true);
+                    }
+                    settings.device.documents_for_unlisted_apps = place == WritingPlace::Anywhere;
+                })?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::UseRecommended { on, login } => return use_recommended(owner, opened, on, login),
+            SettingsChangeRequest::SetCitationLocale { locale } => {
+                if let Some(locale) = locale.as_deref()
+                    && !ibis_csl::locales().is_ok_and(|locales| locales.iter().any(|entry| entry.tag == locale))
+                {
+                    return Err(ErrorCode::BadInput.into());
+                }
+                return change(owner, opened, |portable| portable.citation_locale = locale);
+            }
+            SettingsChangeRequest::SetAppFormat { app, format } => {
+                let (saved, _) = owner
+                    .change(|settings| {
+                        let known = settings
+                            .app_output(&app)
+                            .and_then(outputs::find)
+                            .ok_or_else(bad_choice)?;
+                        if let Some(format) = format {
+                            outputs::find(&format)
+                                .filter(|entry| {
+                                    !entry.exports_records
+                                        && !entry.zotero_items
+                                        && format::kind_of(&entry.output) == format::kind_of(&known.output)
+                                })
+                                .ok_or_else(bad_choice)?;
+                            settings.remember_app_output(&app, format);
+                        } else {
+                            settings.forget_app_output(&app);
+                        }
+                        Ok::<_, SettingsError>(())
+                    })
+                    .map_err(EngineError::from)?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::ForgetApp { app } => {
+                use ibis_core::destination::System;
+                if app.system != crate::SYSTEM && app.system != System::Web || app.normalized().is_empty() {
+                    return Err(ErrorCode::BadInput.into());
+                }
+                owner.read().cites().map_err(crate::settings::SettingsError::code)?;
+                if app.system != System::Web {
+                    crate::grants::Grants::beside(owner.path())
+                        .edit_delivery(&app, None)
+                        .map_err(|_| ErrorCode::SourceUnavailable)?;
+                }
+                let saved = save(owner, |settings| {
+                    settings.forget_app_output(&app);
+                })?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::SetZoteroProfile { profile } => {
+                if let Some(profile) = profile.as_ref()
+                    && !zotero_profiles()?.contains(profile)
+                {
+                    return Err(ErrorCode::BadInput.into());
+                }
+                let saved = save(owner, |settings| settings.device.zotero_profile = profile)?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::SetZoteroBetterBibtex { enabled } => {
+                let saved = save(owner, |settings| {
+                    settings.device.zotero_better_bibtex = (!enabled).then_some(enabled);
+                })?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::SetOutsideFiles { enabled } => {
+                let saved = save(owner, |settings| {
+                    settings.device.edit_ai_access();
+                    settings.device.attachment_text_outside_library = enabled;
+                })?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::SetZoteroLibrary { group, include } => {
+                let loaded = before.as_ref().ok_or(ErrorCode::BadInput)?;
+                let settings = loaded.cites().map_err(crate::settings::SettingsError::code)?;
+                let Some(LibrarySetting::Zotero(current)) = &settings.portable.library else {
+                    return Err(ErrorCode::BadInput.into());
+                };
+                if group.is_some_and(|id| id == 0 || i64::try_from(id).is_err()) {
+                    return Err(ErrorCode::BadInput.into());
+                }
+                let member = group.map_or(ZoteroLibrary::User, ZoteroLibrary::Group);
+                let mut libraries = current.libraries().to_vec();
+                if include {
+                    if !libraries.contains(&member) {
+                        libraries.push(member);
+                    }
+                } else {
+                    libraries.retain(|library| library != &member);
+                }
+                let choice = super::ZoteroLibraries::new(libraries).ok_or(ErrorCode::BadInput)?;
+                LibrarySetting::Zotero(choice)
+            }
+            SettingsChangeRequest::SetZoteroWebLibrary { library, include } => {
+                let library: super::WebLibrary = library.parse().map_err(|_| ErrorCode::BadInput)?;
+                let loaded = before.as_ref().ok_or(ErrorCode::BadInput)?;
+                let settings = loaded.cites().map_err(crate::settings::SettingsError::code)?;
+                let mut libraries = match &settings.portable.library {
+                    Some(LibrarySetting::ZoteroWeb(current)) => current.libraries().to_vec(),
+                    _ => Vec::new(),
+                };
+                if include {
+                    if !libraries.contains(&library) {
+                        libraries.push(library);
+                    }
+                } else {
+                    libraries.retain(|chosen| chosen != &library);
+                }
+                LibrarySetting::ZoteroWeb(super::WebLibraries::new(libraries).ok_or(ErrorCode::BadInput)?)
+            }
+            SettingsChangeRequest::Enter {
+                purpose: SettingsEntryPurpose::SharedBib,
+                text,
+            } => LibrarySetting::SharedBib(
+                text.parse()
+                    .map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::SharedBibAddress))?,
+            ),
+            // The password store is the engine's: the connection handles these.
+            SettingsChangeRequest::ForgetAccount { .. }
+            | SettingsChangeRequest::SyncZoteroWeb {}
+            | SettingsChangeRequest::AskZotero {}
+            | SettingsChangeRequest::Enter { .. } => {
+                return Err(ErrorCode::BadInput.into());
+            }
+            SettingsChangeRequest::SetKey { row, binding } => {
+                let command = KeyCommand::of_row(row)
+                    .filter(|command| command.rebindable(crate::SYSTEM))
+                    .ok_or(ErrorCode::BadInput)?;
+                let (saved, refusal) = owner
+                    .change(|settings| {
+                        let portable = &mut settings.portable;
+                        let binding = if let Some(key) = binding {
+                            match crate::keys::check(
+                                command,
+                                &key,
+                                crate::SYSTEM,
+                                portable.shortcut.here(),
+                                &portable.keys_here(),
+                            ) {
+                                // Nothing to take away from a command that has no key.
+                                Ok(key) => Some(key)
+                                    .filter(|key| !key.is_empty() || !command.defaults(crate::SYSTEM).is_empty()),
+                                Err(refusal) => return Ok::<_, SettingsError>(Some(refusal)),
+                            }
+                        } else {
+                            None
+                        };
+                        save_key(portable, command, binding);
+                        Ok(None)
+                    })
+                    .map_err(EngineError::from)?;
+                let mut reply = result(&saved, owner.path(), opened)?;
+                reply.key_refusal = refusal.map(key_refusal);
+                return Ok(reply);
+            }
+            SettingsChangeRequest::SetEditorEndpoint { on } => {
+                let (saved, ()) = owner
+                    .change(|settings| {
+                        let endpoint = &mut settings.device.editor_endpoint;
+                        if !on {
+                            *endpoint = None;
+                        } else if endpoint.is_none() {
+                            *endpoint = Some(super::EditorEndpoint::fresh().ok_or_else(|| {
                                 std::io::Error::other("an editor endpoint token could not be created")
                             })?);
-                    }
-                    Ok::<_, SettingsError>(())
-                })
-                .map_err(EngineError::from)?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::SetAppDelivery { app, choice } => {
-            let loaded = owner.read();
-            let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
-            let app = ibis_core::destination::AppId {
-                id: app,
-                system: crate::SYSTEM,
-            };
-            crate::grants::Grants::beside(owner.path())
-                .edit_delivery(&app, choice)
-                .map_err(|error| match error.kind() {
-                    std::io::ErrorKind::InvalidInput | std::io::ErrorKind::PermissionDenied => ErrorCode::BadInput,
-                    std::io::ErrorKind::NotFound => ErrorCode::NotFound,
-                    _ => ErrorCode::SourceUnavailable,
-                })?;
-            return result(saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::ResetAll {} => {
-            let (saved, token) = owner.reset_all().map_err(EngineError::from)?;
-            return Ok(with_undo(
-                result(&saved, owner.path(), opened)?,
-                token,
-                "settings-reset-all-done",
-            ));
-        }
-        SettingsChangeRequest::UndoReset { token } => {
-            let saved = owner.undo_reset(token).map_err(EngineError::from)?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::SetBackupFolder { folder } => {
-            let folder = folder.map(PathBuf::from);
-            if folder.as_ref().is_some_and(|folder| !folder.is_absolute()) {
-                return Err(ErrorCode::BadInput.into());
-            }
-            // Saving names the folder; the save itself then writes the copy there,
-            // unless another computer's copy waits for review.
-            let saved = save(owner, |settings| {
-                settings.device.backup_folder = folder.as_deref().map(super::folder::written);
-                settings.device.backup_seen = None;
-                if folder.is_some() && settings.device.computer.is_none() {
-                    settings.device.computer = Some(super::folder::new_computer());
-                }
-            })?;
-            return result(&saved, owner.path(), opened);
-        }
-        SettingsChangeRequest::ApplyFolderBackup { ref identity }
-        | SettingsChangeRequest::KeepMySettings { ref identity } => {
-            let apply = matches!(request, SettingsChangeRequest::ApplyFolderBackup { .. });
-            let loaded = owner.read();
-            let current = loaded.cites().map_err(SettingsError::code)?.clone();
-            let folder = super::folder::folder(&current).ok_or(ErrorCode::BadInput)?;
-            let offered = crate::settings_backup::within({
-                let current = current.clone();
-                move || match super::folder::state(&folder, &current) {
-                    super::folder::State::Offer { backup, plan, identity } => {
-                        Some((backup.fingerprint, plan, identity))
-                    }
-                    _ => None,
-                }
-            })
-            .ok_or(ErrorCode::SourceUnavailable)?;
-            let (copy, plan, _) = offered
-                .filter(|(_, _, reviewed)| reviewed == identity)
-                .ok_or(SettingsError::Changed.code())?;
-            let saved = if apply {
-                owner
-                    .restore_offer(*plan, copy)
-                    .map_err(|error| crate::settings_backup::code(&error))?
-            } else {
-                owner
-                    .change(|settings| {
-                        if *settings != plan.current {
-                            return Err(SettingsError::Changed);
                         }
-                        settings.device.backup_seen = Some(copy);
-                        Ok(())
+                        Ok::<_, SettingsError>(())
                     })
-                    .map_err(EngineError::from)?
-                    .0
-            };
-            let mut reply = result(&saved, owner.path(), opened)?;
-            reply.reset_undo = owner
-                .pending_edit_undo(&saved)
-                .filter(|_| apply)
-                .map(|(token, seconds, message)| undo(token, seconds, message));
-            return Ok(reply);
-        }
-        SettingsChangeRequest::SetShortcut { binding } => {
-            return change(owner, opened, |portable| portable.shortcut.set_here(binding));
-        }
-        SettingsChangeRequest::ChooseFile { file } => {
-            let path = PathBuf::from(file);
-            if !path.is_absolute() {
-                return Err(ErrorCode::BadInput.into());
+                    .map_err(EngineError::from)?;
+                return result(&saved, owner.path(), opened);
             }
-            let candidate = path.clone();
-            let metadata =
-                ibis_sources::inspect_io(move || candidate.metadata()).ok_or(ErrorCode::SourceUnavailable)?;
-            if metadata.is_ok_and(|metadata| !metadata.is_file() && !metadata.is_dir()) {
-                return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::UnknownFormat));
+            SettingsChangeRequest::SetAppDelivery { app, choice } => {
+                let loaded = owner.read();
+                let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
+                let app = ibis_core::destination::AppId {
+                    id: app,
+                    system: crate::SYSTEM,
+                };
+                crate::grants::Grants::beside(owner.path())
+                    .edit_delivery(&app, choice)
+                    .map_err(|error| match error.kind() {
+                        std::io::ErrorKind::InvalidInput | std::io::ErrorKind::PermissionDenied => ErrorCode::BadInput,
+                        std::io::ErrorKind::NotFound => ErrorCode::NotFound,
+                        _ => ErrorCode::SourceUnavailable,
+                    })?;
+                return result(saved, owner.path(), opened);
             }
-            LibrarySetting::Bibtex(path)
-        }
-        SettingsChangeRequest::StartFile { file } => {
-            LibrarySetting::Bibtex(crate::write::start_file(Path::new(&file))?)
-        }
-        SettingsChangeRequest::ChooseZotero {} => LibrarySetting::Zotero(ZoteroLibrary::User.into()),
-        SettingsChangeRequest::RestoreNightly {} => {
-            let current = before.as_ref().ok_or(ErrorCode::BadInput)?;
-            let settings = current.cites().map_err(crate::settings::SettingsError::code)?;
-            if settings.portable.library.is_some() {
-                return Err(SettingsError::Changed.code().into());
+            SettingsChangeRequest::ResetAll {} => {
+                let (saved, token) = owner.reset_all().map_err(EngineError::from)?;
+                return Ok(with_undo(
+                    result(&saved, owner.path(), opened)?,
+                    token,
+                    "settings-reset-all-done",
+                ));
             }
-            previous_nightly_zotero(owner.path())?.ok_or_else(|| SettingsError::Changed.code())?
-        }
-    };
+            SettingsChangeRequest::UndoReset { token } => {
+                let saved = owner.undo_reset(token).map_err(EngineError::from)?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::SetBackupFolder { folder } => {
+                let folder = folder.map(PathBuf::from);
+                if folder.as_ref().is_some_and(|folder| !folder.is_absolute()) {
+                    return Err(ErrorCode::BadInput.into());
+                }
+                // Saving names the folder; the save itself then writes the copy there,
+                // unless another computer's copy waits for review.
+                let saved = save(owner, |settings| {
+                    settings.device.backup_folder = folder.as_deref().map(super::folder::written);
+                    settings.device.backup_seen = None;
+                    if folder.is_some() && settings.device.computer.is_none() {
+                        settings.device.computer = Some(super::folder::new_computer());
+                    }
+                })?;
+                return result(&saved, owner.path(), opened);
+            }
+            SettingsChangeRequest::ApplyFolderBackup { ref identity }
+            | SettingsChangeRequest::KeepMySettings { ref identity } => {
+                let apply = matches!(request, SettingsChangeRequest::ApplyFolderBackup { .. });
+                let loaded = owner.read();
+                let current = loaded.cites().map_err(SettingsError::code)?.clone();
+                let folder = super::folder::folder(&current).ok_or(ErrorCode::BadInput)?;
+                let offered = crate::settings_backup::within({
+                    let current = current.clone();
+                    move || match super::folder::state(&folder, &current) {
+                        super::folder::State::Offer { backup, plan, identity } => {
+                            Some((backup.fingerprint, plan, identity))
+                        }
+                        _ => None,
+                    }
+                })
+                .ok_or(ErrorCode::SourceUnavailable)?;
+                let (copy, plan, _) = offered
+                    .filter(|(_, _, reviewed)| reviewed == identity)
+                    .ok_or(SettingsError::Changed.code())?;
+                let saved = if apply {
+                    owner
+                        .restore_offer(*plan, copy)
+                        .map_err(|error| crate::settings_backup::code(&error))?
+                } else {
+                    owner
+                        .change(|settings| {
+                            if *settings != plan.current {
+                                return Err(SettingsError::Changed);
+                            }
+                            settings.device.backup_seen = Some(copy);
+                            Ok(())
+                        })
+                        .map_err(EngineError::from)?
+                        .0
+                };
+                let mut reply = result(&saved, owner.path(), opened)?;
+                reply.reset_undo = owner
+                    .pending_edit_undo(&saved)
+                    .filter(|_| apply)
+                    .map(|(token, seconds, message)| undo(token, seconds, message));
+                return Ok(reply);
+            }
+            SettingsChangeRequest::SetShortcut { binding } => {
+                return change(owner, opened, |portable| portable.shortcut.set_here(binding));
+            }
+            SettingsChangeRequest::ChooseFile { file } => {
+                let path = PathBuf::from(file);
+                if !path.is_absolute() {
+                    return Err(ErrorCode::BadInput.into());
+                }
+                let candidate = path.clone();
+                let metadata =
+                    ibis_sources::inspect_io(move || candidate.metadata()).ok_or(ErrorCode::SourceUnavailable)?;
+                if metadata.is_ok_and(|metadata| !metadata.is_file() && !metadata.is_dir()) {
+                    return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::UnknownFormat));
+                }
+                LibrarySetting::Bibtex(path)
+            }
+            SettingsChangeRequest::StartFile { file } => {
+                LibrarySetting::Bibtex(crate::write::start_file(Path::new(&file))?)
+            }
+            SettingsChangeRequest::ChooseZotero {} => LibrarySetting::Zotero(ZoteroLibrary::User.into()),
+            SettingsChangeRequest::RestoreNightly {} => {
+                let current = before.as_ref().ok_or(ErrorCode::BadInput)?;
+                let settings = current.cites().map_err(crate::settings::SettingsError::code)?;
+                if settings.portable.library.is_some() {
+                    return Err(SettingsError::Changed.code().into());
+                }
+                previous_nightly_zotero(owner.path())?.ok_or_else(|| SettingsError::Changed.code())?
+            }
+        };
     let before = before.as_ref().ok_or(ErrorCode::BadInput)?;
     let before = before.cites().map_err(SettingsError::code)?;
     let references = validate_library(&library, before).map_err(|error| {
@@ -1087,7 +1090,7 @@ fn matches_choice(query: &str, fields: &[&str]) -> bool {
         .all(|term| fields.iter().any(|field| field.to_lowercase().contains(term)))
 }
 
-fn set_picker_key(portable: &mut Portable, command: PickerActionId, binding: Option<String>) {
+fn save_key(portable: &mut Portable, command: KeyCommand, binding: Option<String>) {
     let keys = portable.keys.entry(command).or_default();
     keys.set_here(binding);
     if keys.is_empty() {
@@ -1134,7 +1137,11 @@ fn reset_row(portable: &mut Portable, device: &mut Device, row: &declaration::Ro
             }
             reset_preference(portable, *key);
         }
-        (Binding::PickerKey { command }, _) => set_picker_key(portable, *command, None),
+        (Binding::Key, id) => {
+            if let Some(command) = KeyCommand::of_row(id) {
+                save_key(portable, command, None);
+            }
+        }
         (_, R::ResetPickerKeys) => reset_picker_keys(portable),
         (_, R::PinnedStyles) => portable.pinned_styles.clear(),
         (_, R::DefaultFormat) => portable.output = None,
@@ -1189,7 +1196,7 @@ fn changed_rows(
                     },
                     _,
                 ) => settings.portable.shortcut.here().is_some(),
-                (Binding::PickerKey { command }, _) => keys.iter().any(|key| key.command == *command && key.custom),
+                (Binding::Key, id) => keys.iter().any(|key| key.row == Some(id) && key.custom),
                 (_, R::PinnedStyles) => !settings.portable.pinned_styles.is_empty(),
                 (_, R::DefaultFormat) => settings.portable.output.is_some(),
                 (_, R::DefaultKeyFormat) => settings.portable.key_output.is_some(),
@@ -1312,17 +1319,19 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Result<S
     let custom = portable.keys_here();
     let mut effective = portable.effective_keys();
     let preferences = preferences(portable);
-    let keys: Vec<_> = crate::keys::COMMANDS
-        .into_iter()
-        .map(|command| SettingsKey {
-            command,
-            keys: effective
-                .remove(&crate::keys::Target::Command(command))
-                .unwrap_or_default()
-                .iter()
-                .map(crate::keys::Binding::chord)
-                .collect(),
-            custom: crate::keys::rebindable(command, crate::SYSTEM) && custom.contains_key(&command),
+    let keys: Vec<_> = KeyCommand::all()
+        .map(|command| {
+            let row = command.row().filter(|_| command.rebindable(crate::SYSTEM));
+            SettingsKey {
+                row,
+                keys: effective
+                    .remove(&crate::keys::Target::Command(command))
+                    .unwrap_or_default()
+                    .iter()
+                    .map(crate::keys::Binding::chord)
+                    .collect(),
+                custom: row.is_some() && custom.contains_key(&command),
+            }
         })
         .collect();
     let app_formats: Vec<_> = settings
@@ -1417,6 +1426,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Result<S
             .unwrap_or_default(),
         shortcut: portable.shortcut.here().map(str::to_owned),
         keys,
+        home_shortcuts: crate::keys::home_shortcuts(&custom, crate::SYSTEM),
         libraries,
         library_extensions: crate::library_file_extensions().map(str::to_owned).collect(),
         zotero_presence: None,
@@ -1717,8 +1727,8 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
                     Binding::Native {
                         key: Native::OpeningShortcut,
                     } => SettingsChangeRequest::SetShortcut { binding: choice()? },
-                    Binding::PickerKey { command } => SettingsChangeRequest::SetKey {
-                        command,
+                    Binding::Key => SettingsChangeRequest::SetKey {
+                        row: row.id,
                         binding: choice()?,
                     },
                     _ => return Err(ErrorCode::BadInput.into()),
@@ -1908,10 +1918,7 @@ fn key_refusal(refusal: crate::keys::Refusal) -> String {
         Refusal::Taken(Target::Command(command)) => crate::catalogue::text(
             "settings-key-taken",
             None,
-            &[(
-                "command",
-                &crate::catalogue::say(None, crate::keys::label_id(command), &[]),
-            )],
+            &[("command", &crate::catalogue::say(None, command.label_id(), &[]))],
         )
         .unwrap_or_default(),
     }
@@ -1920,6 +1927,7 @@ fn key_refusal(refusal: crate::keys::Refusal) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ibis_core::contract::picker::PickerActionId;
 
     use std::sync::{
         Arc,
@@ -2034,30 +2042,35 @@ mod tests {
 
     #[test]
     fn resetting_one_shortcut_restores_its_default() {
-        use PickerActionId::{Peek, Reload};
+        use SettingsRowId::{KeyPeek as Peek, KeyReload as Reload};
         let directory = tempfile::tempdir().unwrap();
         let owner = Owner::open(directory.path().join("settings.json"));
         let change = |request| change_settings(request, &owner, None, |_, _| unreachable!()).unwrap();
 
-        for (command, binding) in [(Peek, "F8"), (Reload, "F7")] {
+        for (row, binding) in [(Peek, "F8"), (Reload, "F7")] {
             let saved = change(SettingsChangeRequest::SetKey {
-                command,
+                row,
                 binding: Some(binding.into()),
             });
             assert!(saved.key_refusal.is_none());
-            assert!(saved.keys.iter().any(|key| key.command == command && key.custom));
+            assert!(saved.keys.iter().any(|key| key.row == Some(row) && key.custom));
         }
-        let restored = change(SettingsChangeRequest::ResetRow {
-            row: SettingsRowId::KeyPeek,
-        });
-        let peek = restored.keys.iter().find(|key| key.command == Peek).unwrap();
+        let restored = change(SettingsChangeRequest::ResetRow { row: Peek });
+        let peek = restored.keys.iter().find(|key| key.row == Some(Peek)).unwrap();
         assert!(!peek.custom);
         assert_eq!(
             crate::keys::written(&peek.keys),
-            crate::keys::defaults(Peek, crate::SYSTEM)
+            crate::keys::defaults(PickerActionId::Peek, crate::SYSTEM)
         );
-        assert!(restored.keys.iter().any(|key| key.command == Reload && key.custom));
-        assert!(!owner.read().settings.portable.keys.contains_key(&Peek));
+        assert!(restored.keys.iter().any(|key| key.row == Some(Reload) && key.custom));
+        assert!(
+            !owner
+                .read()
+                .settings
+                .portable
+                .keys
+                .contains_key(&PickerActionId::Peek.into())
+        );
 
         if matches!(Platform::HERE, Platform::MacOS) {
             let saved = change(SettingsChangeRequest::SetShortcut {
@@ -2068,7 +2081,7 @@ mod tests {
                 row: SettingsRowId::GeneralShortcut,
             });
             assert!(restored.shortcut.is_none());
-            assert!(restored.keys.iter().any(|key| key.command == Reload && key.custom));
+            assert!(restored.keys.iter().any(|key| key.row == Some(Reload) && key.custom));
         }
     }
 
@@ -2242,13 +2255,13 @@ mod tests {
 
     #[test]
     fn a_custom_key_is_saved_here_refused_when_taken_and_reset_to_the_default() {
-        use ibis_core::contract::picker::PickerActionId::{Peek, Reload, Toggle};
+        use SettingsRowId::KeyPeek as Peek;
         let directory = tempfile::tempdir().unwrap();
         let owner = Owner::open(directory.path().join("settings.json"));
-        let set = |command, binding: Option<&str>| {
+        let set = |row, binding: Option<&str>| {
             change_settings(
                 SettingsChangeRequest::SetKey {
-                    command,
+                    row,
                     binding: binding.map(str::to_owned),
                 },
                 &owner,
@@ -2257,14 +2270,19 @@ mod tests {
             )
             .unwrap()
         };
-        let keys = |result: &SettingsResult, command| {
-            let key = result.keys.iter().find(|key| key.command == command).unwrap();
+        let keys = |result: &SettingsResult, row| {
+            let key = result.keys.iter().find(|key| key.row == Some(row)).unwrap();
             (crate::keys::written(&key.keys), key.custom)
         };
-        let reload = crate::keys::defaults(Reload, crate::SYSTEM)[0];
+        let reload = crate::keys::defaults(PickerActionId::Reload, crate::SYSTEM)[0];
         // A custom key replaces the primary key; fixed aliases such as Linux's F9 stay.
         let custom: Vec<String> = std::iter::once("F8")
-            .chain(crate::keys::defaults(Peek, crate::SYSTEM).iter().copied().skip(1))
+            .chain(
+                crate::keys::defaults(PickerActionId::Peek, crate::SYSTEM)
+                    .iter()
+                    .copied()
+                    .skip(1),
+            )
             .map(str::to_owned)
             .collect();
 
@@ -2282,7 +2300,7 @@ mod tests {
         assert_eq!(keys(&refused, Peek), (custom, true));
 
         let reset = set(Peek, None);
-        let defaults = crate::keys::defaults(Peek, crate::SYSTEM);
+        let defaults = crate::keys::defaults(PickerActionId::Peek, crate::SYSTEM);
         assert_eq!(
             keys(&reset, Peek),
             (defaults.iter().map(|key| key.to_string()).collect(), false)
@@ -2291,11 +2309,21 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(directory.path().join("settings.json")).unwrap()).unwrap();
         assert!(written.get("keys").is_none(), "a reset key leaves no entry: {written}");
 
-        // Keys that move the picker or deliver are not changed here.
+        // Backspace takes the key away, and a Reader key saves the same way.
+        assert_eq!(keys(&set(Peek, Some("Backspace")), Peek), (Vec::new(), true));
+        let sidebar = SettingsRowId::KeyReaderSidebar;
+        assert_eq!(keys(&set(sidebar, Some("F8")), sidebar), (vec!["F8".into()], true));
+        let written = std::fs::read_to_string(directory.path().join("settings.json")).unwrap();
+        assert_eq!(owner.read().settings.portable.keys.len(), 2, "{written}");
+        // A command that never had a key has none to take away.
+        let practice = SettingsRowId::KeyPractice;
+        assert_eq!(keys(&set(practice, Some("Delete")), practice), (Vec::new(), false));
+
+        // Only a row with a key takes one.
         assert!(
             change_settings(
                 SettingsChangeRequest::SetKey {
-                    command: Toggle,
+                    row: SettingsRowId::Library,
                     binding: Some("F8".into())
                 },
                 &owner,

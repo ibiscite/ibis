@@ -811,7 +811,7 @@ final class PickerTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let engine = fixture.client()
-        _ = try await engine.setKey(.copy, "Control+Alt+Shift+F6")
+        _ = try await engine.setKey(.keyCopy, "Control+Alt+Shift+F6")
         let store = PickerStore(engine: engine, file: fixture.library)
         defer { store.dismiss() }
         store.present(app: "com.example.writer")

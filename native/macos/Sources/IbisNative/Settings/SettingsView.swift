@@ -227,7 +227,6 @@ private struct SettingsPaneView: View {
     @State private var confirmingPageReset = false
     /// Closed groups the person opened, or a search opened, on this page.
     @State private var openGroups: Set<String> = []
-    @State private var previewKeys: [PreviewClient.Shortcut] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var pageChanged: Bool {
@@ -307,13 +306,6 @@ private struct SettingsPaneView: View {
                     }
                 }
             }
-            if pane == .shortcuts, !previewKeys.isEmpty {
-                Section(PickerWords.text(.previewShortcuts)) {
-                    ForEach(previewKeys, id: \.id) { shortcut in
-                        LabeledContent(shortcut.title, value: shortcut.label)
-                    }
-                }
-            }
             if pageChanged {
                 Section {
                     Button { confirmingPageReset = true } label: {
@@ -325,11 +317,6 @@ private struct SettingsPaneView: View {
         }
         .formStyle(.grouped)
         .environment(\.backgroundMaterial, nil)
-        .task(id: pane) {
-            if pane == .shortcuts {
-                previewKeys = (try? await PreviewClient(engine: model.engine).keys().shortcuts) ?? []
-            }
-        }
         .alert(model.maintenance?.title ?? "", isPresented: Binding(
             get: { model.maintenance != nil },
             set: { if !$0 { model.maintenance = nil } }
@@ -573,7 +560,7 @@ struct SettingsRowView: View {
                 }
             }
         case .shortcut:
-            if case let .pickerKey(command) = row.binding { keyRecorder(command) } else { shortcutRecorder }
+            if case .key = row.binding { keyRecorder } else { shortcutRecorder }
         case let .library(choose):
             library(choose: choose)
         case .editorEndpoint:
@@ -679,7 +666,7 @@ struct SettingsRowView: View {
                     set: { model.change(key, .boolean($0)) })
         case .native(.loginItem):
             Binding(get: { loginItem.status.isOn }, set: loginItem.setEnabled)
-        case .native, .action, .pickerKey, .control, .detailLink:
+        case .native, .action, .key, .control, .detailLink:
             nil
         }
     }
@@ -698,15 +685,15 @@ struct SettingsRowView: View {
         }
     }
 
-    /// A picker command's key: press the button and type the new key, or reset it.
-    private func keyRecorder(_ command: PickerActionId) -> some View {
-        let key = model.saved?.keys.first { $0.command == command }
-        let restore: (() -> Void)? = key?.custom == true ? { model.setKey(command, nil) } : nil
-        let note: String? = model.askedKey == command ? model.saved?.keyRefusal : nil
+    /// A command's key: press the button and type the new key, or reset it.
+    private var keyRecorder: some View {
+        let key = model.saved?.keys.first { $0.row == row.id }
+        let restore: (() -> Void)? = key?.custom == true ? { model.setKey(row.id, nil) } : nil
+        let note: String? = model.askedKey == row.id ? model.saved?.keyRefusal : nil
         return recorderRow(restore: restore, note: note) {
             ShortcutRecorder(key: key?.keys.first.flatMap { PickerActionKey($0)?.glyph },
-                             recording: model.recordingKey == command, name: title) {
-                model.recordKey(for: command)
+                             recording: model.recordingKey == row.id, name: title) {
+                model.recordKey(for: row.id)
             }
         }
     }

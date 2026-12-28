@@ -4045,6 +4045,7 @@ impl PickerSession {
             notice: notice.as_ref(),
             citation_problem: problem.as_ref(),
             keys: &self.choices.keys,
+            reader_keys: &self.choices.reader_keys,
             online: &online,
             key_offer: self.key_offer().as_ref(),
             sort: self.sort,

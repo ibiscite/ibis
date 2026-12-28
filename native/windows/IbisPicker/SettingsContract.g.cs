@@ -52,24 +52,24 @@ internal sealed record OnboardingTryStep(string? Key, string Title);
 internal sealed record OnboardingWriting(string Example, WritingPlace Id, string Line, SettingsRow[] Setup, string Title);
 internal enum SettingsAction { ShowScreenAccess, OpenShortcuts, AllowPaste, CheckForUpdates, InstallUpdate, RestartToUpdate }
 internal abstract record SettingsBinding {
-    internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey);
+    internal abstract void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<Key> onKey);
     internal sealed record Preference(SettingsPreference Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey) => onPreference(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<Key> onKey) => onPreference(this);
     }
     internal sealed record Native(SettingsNative Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey) => onNative(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<Key> onKey) => onNative(this);
     }
     internal sealed record Action(SettingsButtonCommand Key) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey) => onAction(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<Key> onKey) => onAction(this);
     }
     internal sealed record Control : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey) => onControl(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<Key> onKey) => onControl(this);
     }
     internal sealed record DetailLink : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey) => onDetailLink(this);
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<Key> onKey) => onDetailLink(this);
     }
-    internal sealed record PickerKey(PickerActionId Command) : SettingsBinding {
-        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<PickerKey> onPickerKey) => onPickerKey(this);
+    internal sealed record Key : SettingsBinding {
+        internal override void Match(System.Action<Preference> onPreference, System.Action<Native> onNative, System.Action<Action> onAction, System.Action<Control> onControl, System.Action<DetailLink> onDetailLink, System.Action<Key> onKey) => onKey(this);
     }
 }
 internal enum SettingsButtonCommand { ReloadLibrary, OpenLanguageSettings, CopyDiagnostics, OpenSettingsFile, ResetSettings, RepairIbis, RemoveIbis }
@@ -1294,7 +1294,7 @@ internal static partial class SettingsDeclaration {
                     "citing",
                     [
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.Page),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1307,7 +1307,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.Format),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1320,7 +1320,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.Copy),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1333,7 +1333,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.Undo),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1346,7 +1346,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.Redo),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1359,7 +1359,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.ReopenLast),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1372,7 +1372,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.CopyEntry),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1393,7 +1393,7 @@ internal static partial class SettingsDeclaration {
                     "navigation",
                     [
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.ClearSearch),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1406,7 +1406,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.SearchFromScreen),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1427,7 +1427,7 @@ internal static partial class SettingsDeclaration {
                     "library",
                     [
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.OpenSource),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1440,7 +1440,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.ChooseLibrary),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1453,7 +1453,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.Reload),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1474,7 +1474,7 @@ internal static partial class SettingsDeclaration {
                     "view",
                     [
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.Peek),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1487,7 +1487,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.LargerText),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1500,7 +1500,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.SmallerText),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1513,7 +1513,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.ResetTextSize),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1534,7 +1534,7 @@ internal static partial class SettingsDeclaration {
                     "help",
                     [
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.Actions),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1547,7 +1547,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.Settings),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1560,7 +1560,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.KeyboardHelp),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1573,7 +1573,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.OpenIbisWindow),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1589,12 +1589,223 @@ internal static partial class SettingsDeclaration {
                     "settings-keys-help"
                 ),
                 new SettingsGroup(
+                    false,
+                    null,
+                    "reader",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Key(),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-reader-line",
+                            SettingsRowId.KeyReaderFind,
+                            "preview-find",
+                            ["settings-key-words"],
+                            "keys.find.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Key(),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-reader-line",
+                            SettingsRowId.KeyReaderNextMatch,
+                            "preview-next-match",
+                            ["settings-key-words"],
+                            "keys.next-match.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Key(),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-reader-line",
+                            SettingsRowId.KeyReaderPreviousMatch,
+                            "preview-previous-match",
+                            ["settings-key-words"],
+                            "keys.previous-match.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Key(),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-reader-line",
+                            SettingsRowId.KeyReaderGoToPage,
+                            "preview-go-to-page",
+                            ["settings-key-words"],
+                            "keys.go-to-page.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Key(),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-reader-line",
+                            SettingsRowId.KeyReaderBack,
+                            "preview-back",
+                            ["settings-key-words"],
+                            "keys.back.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Key(),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-reader-line",
+                            SettingsRowId.KeyReaderForward,
+                            "preview-forward",
+                            ["settings-key-words"],
+                            "keys.forward.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Key(),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-reader-line",
+                            SettingsRowId.KeyReaderSidebar,
+                            "preview-sidebar",
+                            ["settings-key-words"],
+                            "keys.sidebar.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Key(),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-reader-line",
+                            SettingsRowId.KeyReaderZoomIn,
+                            "preview-zoom-in",
+                            ["settings-key-words"],
+                            "keys.zoom-in.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Key(),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-reader-line",
+                            SettingsRowId.KeyReaderZoomOut,
+                            "preview-zoom-out",
+                            ["settings-key-words"],
+                            "keys.zoom-out.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Key(),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-reader-line",
+                            SettingsRowId.KeyReaderZoomReset,
+                            "preview-zoom-reset",
+                            ["settings-key-words"],
+                            "keys.zoom-reset.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Key(),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-reader-line",
+                            SettingsRowId.KeyReaderPrint,
+                            "preview-print",
+                            ["settings-key-words"],
+                            "keys.print.windows",
+                            null
+                        )
+                    ],
+                    "preview-shortcuts"
+                ),
+                new SettingsGroup(
+                    false,
+                    null,
+                    "window",
+                    [
+                        new SettingsRow(
+                            new SettingsBinding.Key(),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-window-line",
+                            SettingsRowId.KeyHomeFind,
+                            "preview-find",
+                            ["settings-key-words"],
+                            "keys.find-references.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Key(),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-window-line",
+                            SettingsRowId.KeyHomeAdd,
+                            "picker-add-reference",
+                            ["settings-key-words"],
+                            "keys.new-reference.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Key(),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-window-line",
+                            SettingsRowId.KeyHomeDetails,
+                            "home-local-details",
+                            ["settings-key-words"],
+                            "keys.show-details.windows",
+                            null
+                        ),
+                        new SettingsRow(
+                            new SettingsBinding.Key(),
+                            SettingsCapability.Always,
+                            new SettingsControl.Shortcut(true, null),
+                            null,
+                            "settings-key-help",
+                            "settings-key-window-line",
+                            SettingsRowId.KeyHomeRefresh,
+                            "home-refresh",
+                            ["settings-key-words"],
+                            "keys.refresh-library.windows",
+                            null
+                        )
+                    ],
+                    "settings-keys-window"
+                ),
+                new SettingsGroup(
                     true,
                     "settings-keys-more-footer",
                     "more",
                     [
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.WhyFormat),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1607,7 +1818,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.KeepOrder),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1620,7 +1831,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.DeliverBibliography),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1633,7 +1844,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.ReferenceList),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1646,7 +1857,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.CitationDetails),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1659,7 +1870,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.StartOver),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1672,7 +1883,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.RespondToNotice),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1685,7 +1896,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.DismissNotice),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1698,7 +1909,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.SuggestClipboard),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1711,7 +1922,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.ReadPagePhoto),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1724,7 +1935,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.LocateLibrary),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1737,7 +1948,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.AddReference),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1750,7 +1961,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.QuickLookPdf),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1763,7 +1974,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.SortRelevance),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1776,7 +1987,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.SortYear),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1789,7 +2000,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.SortDateAdded),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1802,7 +2013,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.CitedSinceOpening),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1815,7 +2026,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.ChooseManuscript),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1828,7 +2039,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.LookupOnline),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1841,7 +2052,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.RetractionCheck),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1854,7 +2065,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.FindFreeCopy),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1867,7 +2078,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.CopyOnlineResult),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1880,7 +2091,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.WordBibliography),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1893,7 +2104,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.WordRefresh),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1906,7 +2117,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.WordRestyle),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1919,7 +2130,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.LargerPicker),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1932,7 +2143,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.KeepOpen),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1945,7 +2156,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.ResetPosition),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1958,7 +2169,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.ShareReferences),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1971,7 +2182,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.VerifyCitations),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1984,7 +2195,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.Practice),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -1997,7 +2208,7 @@ internal static partial class SettingsDeclaration {
                             null
                         ),
                         new SettingsRow(
-                            new SettingsBinding.PickerKey(PickerActionId.CheckCopiedCitation),
+                            new SettingsBinding.Key(),
                             SettingsCapability.Always,
                             new SettingsControl.Shortcut(true, null),
                             null,
@@ -3149,7 +3360,9 @@ internal static partial class SettingsDeclaration {
             ["general-show-tips-label"] = "اعرض النصائح",
             ["general-small-surprises-description"] = "اعرض ملاحظة قصيرة حين تبلغ إنجازًا.",
             ["general-small-surprises-label"] = "مفاجآت صغيرة",
+            ["home-local-details"] = "Details",
             ["home-open"] = "افتح نافذة Ibis",
+            ["home-refresh"] = "حدّث",
             ["home-share-references"] = "شارك هذه المراجع",
             ["import-preflight-choose"] = "اختر ملف الاستيراد",
             ["import-preflight-help"] = "اعرف أي المدخلات يستطيع Ibis استيرادها من ملف BibTeX أو RIS أو EndNote XML.",
@@ -3228,6 +3441,18 @@ internal static partial class SettingsDeclaration {
             ["picker-word-refresh"] = "حدّث الاستشهادات",
             ["picker-word-restore-style"] = "Restore previous style",
             ["picker-word-restyle"] = "غيّر نمط المستند",
+            ["preview-back"] = "رجوع",
+            ["preview-find"] = "بحث",
+            ["preview-forward"] = "تقدّم",
+            ["preview-go-to-page"] = "انتقل إلى صفحة",
+            ["preview-next-match"] = "النتيجة التالية",
+            ["preview-previous-match"] = "النتيجة السابقة",
+            ["preview-print"] = "طباعة…",
+            ["preview-shortcuts"] = "في المعاينة",
+            ["preview-sidebar"] = "إظهار الشريط الجانبي أو إخفاؤه",
+            ["preview-zoom-in"] = "تكبير",
+            ["preview-zoom-out"] = "تصغير",
+            ["preview-zoom-reset"] = "إعادة ضبط التكبير",
             ["recommended-all-on"] = "كلها مفعّلة",
             ["recommended-except"] = "كلها مفعّلة، عدا: \u2068{IBIS_VALUE}\u2069",
             ["recommended-title"] = "الإعدادات الموصى بها",
@@ -3319,16 +3544,19 @@ internal static partial class SettingsDeclaration {
             ["settings-item-type-words"] = "أيقونة كتاب مقال نوع حقول الصف icon book article type",
             ["settings-kept-bib"] = "الاحتفاظ بملف \u200e.bib لمكتباتك",
             ["settings-kept-bib-line"] = "ملف \u200e.bib واحد تقرؤه محررات Zettlr وTypst وLaTeX، ويُعاد إنشاؤه عند تغيّر مكتباتك.",
-            ["settings-key-help"] = "اضغط تركيبة مفاتيح جديدة لتغييره، أو أعِده إلى الافتراضي. يرفض Ibis تركيبة يستخدمها النظام أو مفتاح آخر في Ibis.",
+            ["settings-key-help"] = "اضغط تركيبة مفاتيح جديدة لتغييره، أو اضغط Backspace لإزالة المفتاح، أو أعِده إلى الافتراضي. يرفض Ibis تركيبة يستخدمها النظام أو مفتاح آخر في Ibis.",
             ["settings-key-line"] = "يعمل حين يكون المنتقي مفتوحًا.",
             ["settings-key-notice-action"] = "إجراء الإشعار",
+            ["settings-key-reader-line"] = "يعمل حين يكون ملف PDF مفتوحًا في Ibis.",
+            ["settings-key-window-line"] = "يعمل في نافذة Ibis.",
             ["settings-key-words"] = "اختصار مفتاح لوحة المفاتيح تركيبة ربط shortcut key keyboard hotkey",
             ["settings-keys-citing"] = "الاستشهاد",
             ["settings-keys-help"] = "المساعدة والأوامر",
             ["settings-keys-library"] = "المكتبة",
-            ["settings-keys-more-footer"] = "تجد الأوامر التي بلا اختصار دائمًا في «الأوامر». عيّن اختصارًا لما تستخدمه كثيرًا.",
+            ["settings-keys-more-footer"] = "تجد الأوامر التي بلا اختصار دائمًا في «الأوامر». عيّن اختصارًا لما تستخدمه كثيرًا. ولإزالة اختصار، اضغط Backspace أثناء تعيينه.",
             ["settings-keys-navigation"] = "التنقل",
             ["settings-keys-view"] = "العرض",
+            ["settings-keys-window"] = "نافذة Ibis",
             ["settings-learn-search"] = "تعلّم مما أستشهد به",
             ["settings-learn-search-line"] = "استخدم الاستشهادات على هذا الحاسوب لترتيب نتائج البحث المتساوية في الصلة.",
             ["settings-libraries"] = "المكتبات",
@@ -3409,8 +3637,8 @@ internal static partial class SettingsDeclaration {
             ["settings-reset-all-line"] = "يعيد كل إعداد كما جاء به Ibis، عدا مكتبتك.",
             ["settings-reset-page"] = "أعد ضبط هذه الصفحة",
             ["settings-reset-page-confirm"] = "أتعيد ضبط هذه الصفحة إلى قيمها الافتراضية؟",
-            ["settings-reset-picker-keys"] = "أعد ضبط كل مفاتيح المنتقي",
-            ["settings-reset-picker-keys-line"] = "استعد المفاتيح الافتراضية لكل أوامر المنتقي على هذا الحاسوب.",
+            ["settings-reset-picker-keys"] = "أعد ضبط كل المفاتيح",
+            ["settings-reset-picker-keys-line"] = "استعد المفتاح الافتراضي لكل أمر على هذا الحاسوب.",
             ["settings-reset-row"] = "أعد إلى الافتراضي",
             ["settings-resume-ai"] = "استأنف وصول الذكاء الاصطناعي",
             ["settings-row-authors"] = "اعرض المؤلفين",
@@ -3584,7 +3812,6 @@ internal static partial class SettingsDeclaration {
             ["welcome-style-title"] = "From two citations to a bibliography",
             ["welcome-type"] = "Type \u2068{IBIS_VALUE}\u2069",
             ["preview-actual-size"] = "الحجم الفعلي",
-            ["preview-back"] = "رجوع",
             ["preview-choose-file"] = "اختر ملف PDF…",
             ["preview-cite"] = "استشهد",
             ["preview-cite-page"] = "استشهد بهذه الصفحة",
@@ -3612,7 +3839,6 @@ internal static partial class SettingsDeclaration {
             ["preview-error-share-space"] = "There isn’t enough disk space to share this file. Free some space and try again.",
             ["preview-error-slow"] = "استغرق فتح ملف PDF هذا وقتًا طويلًا جدًا",
             ["preview-error-unavailable"] = "تعذّر على Ibis فتح ملف PDF هذا",
-            ["preview-find"] = "بحث",
             ["preview-find-count"] = "{$index} من {$count}",
             ["preview-find-few-skipped"] = "Couldn’t search {$count} PDF pages ({$pages})",
             ["preview-find-hint"] = "Find words or “a quotation”",
@@ -3623,8 +3849,6 @@ internal static partial class SettingsDeclaration {
             ["preview-find-one-unknown"] = "Couldn’t search 1 PDF page",
             ["preview-find-skipped"] = "Couldn’t search {$count} PDF pages",
             ["preview-fit-width"] = "ملاءمة العرض",
-            ["preview-forward"] = "تقدّم",
-            ["preview-go-to-page"] = "انتقل إلى صفحة",
             ["preview-go-to-pdf-page"] = "انتقل إلى الصفحة {$page} من ملف PDF",
             ["preview-inferred"] = "فهرس مستخرج من العناوين",
             ["preview-link"] = "ربط بمرجع",
@@ -3643,7 +3867,6 @@ internal static partial class SettingsDeclaration {
             ["preview-loading"] = "جارٍ فتح ملف PDF…",
             ["preview-match-count"] = "{$index} من {$count}",
             ["preview-matches"] = "النتائج",
-            ["preview-next-match"] = "النتيجة التالية",
             ["preview-next-page"] = "الصفحة التالية",
             ["preview-no-matches"] = "لا توجد نتائج",
             ["preview-no-printed-page"] = "لا توجد صفحة تحمل الرقم المطبوع {$page} في ملف PDF هذا",
@@ -3674,9 +3897,7 @@ internal static partial class SettingsDeclaration {
             ["preview-passage-several"] = "ترد كلماتك في عدة صفحات ({$count}). تأكد من أن هذه هي الصفحة التي تريدها.",
             ["preview-passage-unplaced"] = "لم يعثر Ibis على الصفحة التي فيها كلماتك. أدخل الصفحة التي تريد الاستشهاد بها.",
             ["preview-pdf-page"] = "صفحة PDF رقم {$page}",
-            ["preview-previous-match"] = "النتيجة السابقة",
             ["preview-previous-page"] = "الصفحة السابقة",
-            ["preview-print"] = "طباعة…",
             ["preview-quote-across"] = "PDF pages {$page}–{$next}",
             ["preview-quote-from-app"] = "Open quotation from {$app} · PDF page {$page}",
             ["preview-quote-from-assistant"] = "Open quotation from AI app · PDF page {$page}",
@@ -3692,10 +3913,8 @@ internal static partial class SettingsDeclaration {
             ["preview-selection-no-text"] = "Page {$page} has no text to read. Select text on one side of that page.",
             ["preview-several-printed-pages"] = "تحمل عدة صفحات الرقم المطبوع {$page}",
             ["preview-share"] = "مشاركة",
-            ["preview-shortcuts"] = "في المعاينة",
             ["preview-show-original"] = "عرض الأصل",
             ["preview-show-translation"] = "عرض الترجمة",
-            ["preview-sidebar"] = "إظهار الشريط الجانبي أو إخفاؤه",
             ["preview-similar-passage"] = "Select words in the PDF to cite their page.",
             ["preview-since-cited"] = "من آخر استشهاد لك حتى هذه الصفحة",
             ["preview-translation"] = "الترجمة",
@@ -3706,9 +3925,6 @@ internal static partial class SettingsDeclaration {
             ["preview-use-original"] = "استخدام كنص أصلي",
             ["preview-window"] = "معاينة",
             ["preview-zoom"] = "التكبير والتصغير",
-            ["preview-zoom-in"] = "تكبير",
-            ["preview-zoom-out"] = "تصغير",
-            ["preview-zoom-reset"] = "إعادة ضبط التكبير",
             ["reader-close-find"] = "أغلق البحث",
             ["reader-next-match"] = "التطابق التالي",
             ["reader-no-matches"] = "لا تطابقات",
@@ -4021,7 +4237,9 @@ internal static partial class SettingsDeclaration {
             ["general-show-tips-label"] = "Show tips",
             ["general-small-surprises-description"] = "Show a short note when you reach a milestone.",
             ["general-small-surprises-label"] = "Small surprises",
+            ["home-local-details"] = "Details",
             ["home-open"] = "Open Ibis Window",
+            ["home-refresh"] = "Refresh",
             ["home-share-references"] = "Share These References",
             ["import-preflight-choose"] = "Choose Import File",
             ["import-preflight-help"] = "See which entries Ibis can import from a BibTeX, RIS or EndNote XML file.",
@@ -4100,6 +4318,18 @@ internal static partial class SettingsDeclaration {
             ["picker-word-refresh"] = "Update Citations",
             ["picker-word-restore-style"] = "Restore previous style",
             ["picker-word-restyle"] = "Restyle Document",
+            ["preview-back"] = "Back",
+            ["preview-find"] = "Find",
+            ["preview-forward"] = "Forward",
+            ["preview-go-to-page"] = "Go to Page",
+            ["preview-next-match"] = "Next Match",
+            ["preview-previous-match"] = "Previous Match",
+            ["preview-print"] = "Print…",
+            ["preview-shortcuts"] = "In Preview",
+            ["preview-sidebar"] = "Toggle Sidebar",
+            ["preview-zoom-in"] = "Zoom In",
+            ["preview-zoom-out"] = "Zoom Out",
+            ["preview-zoom-reset"] = "Reset Zoom",
             ["recommended-all-on"] = "All on",
             ["recommended-except"] = "All on, except: \u2068{IBIS_VALUE}\u2069",
             ["recommended-title"] = "Recommended settings",
@@ -4191,16 +4421,19 @@ internal static partial class SettingsDeclaration {
             ["settings-item-type-words"] = "icon book article kind type row fields",
             ["settings-kept-bib"] = "Keep a .bib of Your Libraries",
             ["settings-kept-bib-line"] = "One .bib that Zettlr, Typst and LaTeX editors read, rewritten as your libraries change.",
-            ["settings-key-help"] = "Press a new key combination to change it, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.",
+            ["settings-key-help"] = "Press a new key combination to change it, press Backspace to take the key away, or reset it to the default. Ibis refuses a combination the system or another Ibis key already uses.",
             ["settings-key-line"] = "Works while the picker is open.",
             ["settings-key-notice-action"] = "Notice Action",
+            ["settings-key-reader-line"] = "Works while a PDF is open in Ibis.",
+            ["settings-key-window-line"] = "Works in the Ibis window.",
             ["settings-key-words"] = "shortcut key keyboard hotkey accelerator binding",
             ["settings-keys-citing"] = "Citing",
             ["settings-keys-help"] = "Help and commands",
             ["settings-keys-library"] = "Library",
-            ["settings-keys-more-footer"] = "Commands without a key are always in Commands. Give one a key if you use it often.",
+            ["settings-keys-more-footer"] = "Commands without a key are always in Commands. Give one a key if you use it often. To take a key away, press Backspace while setting it.",
             ["settings-keys-navigation"] = "Navigation",
             ["settings-keys-view"] = "View",
+            ["settings-keys-window"] = "Ibis window",
             ["settings-learn-search"] = "Learn from what I cite",
             ["settings-learn-search-line"] = "Use citations on this computer to order equally relevant search results.",
             ["settings-libraries"] = "Libraries",
@@ -4281,8 +4514,8 @@ internal static partial class SettingsDeclaration {
             ["settings-reset-all-line"] = "Puts every setting back as Ibis came, apart from your library.",
             ["settings-reset-page"] = "Reset This Page",
             ["settings-reset-page-confirm"] = "Reset this page to its defaults?",
-            ["settings-reset-picker-keys"] = "Reset all picker keys",
-            ["settings-reset-picker-keys-line"] = "Restore the default keys for all picker commands on this computer.",
+            ["settings-reset-picker-keys"] = "Reset all keys",
+            ["settings-reset-picker-keys-line"] = "Restore every key to its default on this computer.",
             ["settings-reset-row"] = "Reset to Default",
             ["settings-resume-ai"] = "Resume AI Access",
             ["settings-row-authors"] = "Show authors",
@@ -4456,7 +4689,6 @@ internal static partial class SettingsDeclaration {
             ["welcome-style-title"] = "From two citations to a bibliography",
             ["welcome-type"] = "Type \u2068{IBIS_VALUE}\u2069",
             ["preview-actual-size"] = "Actual Size",
-            ["preview-back"] = "Back",
             ["preview-choose-file"] = "Choose PDF…",
             ["preview-cite"] = "Cite",
             ["preview-cite-page"] = "Cite This Page",
@@ -4484,7 +4716,6 @@ internal static partial class SettingsDeclaration {
             ["preview-error-share-space"] = "There isn’t enough disk space to share this file. Free some space and try again.",
             ["preview-error-slow"] = "This PDF took too long to open",
             ["preview-error-unavailable"] = "Ibis couldn’t open this PDF",
-            ["preview-find"] = "Find",
             ["preview-find-count"] = "{$index} of {$count}",
             ["preview-find-few-skipped"] = "Couldn’t search {$count} PDF pages ({$pages})",
             ["preview-find-hint"] = "Find words or “a quotation”",
@@ -4495,8 +4726,6 @@ internal static partial class SettingsDeclaration {
             ["preview-find-one-unknown"] = "Couldn’t search 1 PDF page",
             ["preview-find-skipped"] = "Couldn’t search {$count} PDF pages",
             ["preview-fit-width"] = "Fit Width",
-            ["preview-forward"] = "Forward",
-            ["preview-go-to-page"] = "Go to Page",
             ["preview-go-to-pdf-page"] = "Go to PDF Page {$page}",
             ["preview-inferred"] = "Contents found from headings",
             ["preview-link"] = "Link to Reference",
@@ -4515,7 +4744,6 @@ internal static partial class SettingsDeclaration {
             ["preview-loading"] = "Opening PDF…",
             ["preview-match-count"] = "{$index} of {$count}",
             ["preview-matches"] = "Matches",
-            ["preview-next-match"] = "Next Match",
             ["preview-next-page"] = "Next Page",
             ["preview-no-matches"] = "No matches",
             ["preview-no-printed-page"] = "No page printed {$page} in this PDF",
@@ -4546,9 +4774,7 @@ internal static partial class SettingsDeclaration {
             ["preview-passage-several"] = "Your words are on several pages ({$count}). Check that this is the one you want.",
             ["preview-passage-unplaced"] = "Ibis couldn’t find the page with your words. Enter the page you want to cite.",
             ["preview-pdf-page"] = "PDF page {$page}",
-            ["preview-previous-match"] = "Previous Match",
             ["preview-previous-page"] = "Previous Page",
-            ["preview-print"] = "Print…",
             ["preview-quote-across"] = "PDF pages {$page}–{$next}",
             ["preview-quote-from-app"] = "Open quotation from {$app} · PDF page {$page}",
             ["preview-quote-from-assistant"] = "Open quotation from AI app · PDF page {$page}",
@@ -4564,10 +4790,8 @@ internal static partial class SettingsDeclaration {
             ["preview-selection-no-text"] = "Page {$page} has no text to read. Select text on one side of that page.",
             ["preview-several-printed-pages"] = "Several pages are printed {$page}",
             ["preview-share"] = "Share",
-            ["preview-shortcuts"] = "In Preview",
             ["preview-show-original"] = "Show Original",
             ["preview-show-translation"] = "Show Translation",
-            ["preview-sidebar"] = "Toggle Sidebar",
             ["preview-similar-passage"] = "Select words in the PDF to cite their page.",
             ["preview-since-cited"] = "From your last citation through this page",
             ["preview-translation"] = "Translation",
@@ -4578,9 +4802,6 @@ internal static partial class SettingsDeclaration {
             ["preview-use-original"] = "Use as Original",
             ["preview-window"] = "Preview",
             ["preview-zoom"] = "Zoom",
-            ["preview-zoom-in"] = "Zoom In",
-            ["preview-zoom-out"] = "Zoom Out",
-            ["preview-zoom-reset"] = "Reset Zoom",
             ["reader-close-find"] = "Close Find",
             ["reader-next-match"] = "Next Match",
             ["reader-no-matches"] = "No matches",
@@ -4893,7 +5114,9 @@ internal static partial class SettingsDeclaration {
             ["general-show-tips-label"] = "Mostrar consejos",
             ["general-small-surprises-description"] = "Muestra una nota breve cuando alcances un hito.",
             ["general-small-surprises-label"] = "Pequeñas sorpresas",
+            ["home-local-details"] = "Details",
             ["home-open"] = "Abrir la ventana de Ibis",
+            ["home-refresh"] = "Actualizar",
             ["home-share-references"] = "Compartir estas referencias",
             ["import-preflight-choose"] = "Elegir archivo para importar",
             ["import-preflight-help"] = "Comprueba qué entradas puede importar Ibis de un archivo BibTeX, RIS o EndNote XML.",
@@ -4972,6 +5195,18 @@ internal static partial class SettingsDeclaration {
             ["picker-word-refresh"] = "Actualizar citas",
             ["picker-word-restore-style"] = "Restore previous style",
             ["picker-word-restyle"] = "Cambiar el estilo del documento",
+            ["preview-back"] = "Atrás",
+            ["preview-find"] = "Buscar",
+            ["preview-forward"] = "Adelante",
+            ["preview-go-to-page"] = "Ir a la página",
+            ["preview-next-match"] = "Coincidencia siguiente",
+            ["preview-previous-match"] = "Coincidencia anterior",
+            ["preview-print"] = "Imprimir…",
+            ["preview-shortcuts"] = "En la vista previa",
+            ["preview-sidebar"] = "Mostrar u ocultar la barra lateral",
+            ["preview-zoom-in"] = "Acercar",
+            ["preview-zoom-out"] = "Alejar",
+            ["preview-zoom-reset"] = "Restablecer zoom",
             ["recommended-all-on"] = "Todos activados",
             ["recommended-except"] = "Todos activados, excepto: \u2068{IBIS_VALUE}\u2069",
             ["recommended-title"] = "Ajustes recomendados",
@@ -5063,16 +5298,19 @@ internal static partial class SettingsDeclaration {
             ["settings-item-type-words"] = "icono libro artículo tipo fila campos",
             ["settings-kept-bib"] = "Mantener un .bib de tus bibliotecas",
             ["settings-kept-bib-line"] = "Un único .bib para Zettlr, Typst y editores de LaTeX que se actualiza al cambiar tus bibliotecas.",
-            ["settings-key-help"] = "Pulsa una combinación de teclas para cambiar el atajo o restablece el valor por omisión. Ibis no acepta combinaciones que ya usa el sistema u otro atajo de Ibis.",
+            ["settings-key-help"] = "Pulsa una combinación de teclas para cambiar el atajo, pulsa Retroceso para quitarlo o restablece el valor por omisión. Ibis no acepta combinaciones que ya usa el sistema u otro atajo de Ibis.",
             ["settings-key-line"] = "Funciona mientras el selector está abierto.",
             ["settings-key-notice-action"] = "Acción del aviso",
+            ["settings-key-reader-line"] = "Funciona mientras hay un PDF abierto en Ibis.",
+            ["settings-key-window-line"] = "Funciona en la ventana de Ibis.",
             ["settings-key-words"] = "atajo teclas teclado tecla rápida combinación asignación",
             ["settings-keys-citing"] = "Citar",
             ["settings-keys-help"] = "Ayuda y comandos",
             ["settings-keys-library"] = "Biblioteca",
-            ["settings-keys-more-footer"] = "Los comandos sin atajo siempre están en Comandos. Asigna un atajo a los que uses a menudo.",
+            ["settings-keys-more-footer"] = "Los comandos sin atajo siempre están en Comandos. Asigna un atajo a los que uses a menudo. Para quitar un atajo, pulsa Retroceso mientras lo asignas.",
             ["settings-keys-navigation"] = "Navegación",
             ["settings-keys-view"] = "Vista",
+            ["settings-keys-window"] = "Ventana de Ibis",
             ["settings-learn-search"] = "Aprender de mis citas",
             ["settings-learn-search-line"] = "Usa tus citas en este equipo para ordenar los resultados de búsqueda que tengan la misma relevancia.",
             ["settings-libraries"] = "Bibliotecas",
@@ -5153,8 +5391,8 @@ internal static partial class SettingsDeclaration {
             ["settings-reset-all-line"] = "Restaura los ajustes que tenía Ibis al instalarse y conserva tu biblioteca.",
             ["settings-reset-page"] = "Restablecer esta página",
             ["settings-reset-page-confirm"] = "¿Restablecer los valores por omisión de esta página?",
-            ["settings-reset-picker-keys"] = "Restablecer todos los atajos del selector",
-            ["settings-reset-picker-keys-line"] = "Restaura los atajos por omisión de todos los comandos del selector en este equipo.",
+            ["settings-reset-picker-keys"] = "Restablecer todos los atajos",
+            ["settings-reset-picker-keys-line"] = "Restaura todos los atajos por omisión en este equipo.",
             ["settings-reset-row"] = "Restablecer el valor por omisión",
             ["settings-resume-ai"] = "Reanudar el acceso de las apps de IA a Ibis",
             ["settings-row-authors"] = "Mostrar autores",
@@ -5328,7 +5566,6 @@ internal static partial class SettingsDeclaration {
             ["welcome-style-title"] = "From two citations to a bibliography",
             ["welcome-type"] = "Type \u2068{IBIS_VALUE}\u2069",
             ["preview-actual-size"] = "Tamaño real",
-            ["preview-back"] = "Atrás",
             ["preview-choose-file"] = "Elegir PDF…",
             ["preview-cite"] = "Citar",
             ["preview-cite-page"] = "Citar esta página",
@@ -5356,7 +5593,6 @@ internal static partial class SettingsDeclaration {
             ["preview-error-share-space"] = "There isn’t enough disk space to share this file. Free some space and try again.",
             ["preview-error-slow"] = "Este PDF tardó demasiado en abrirse",
             ["preview-error-unavailable"] = "Ibis no pudo abrir este PDF",
-            ["preview-find"] = "Buscar",
             ["preview-find-count"] = "{$index} de {$count}",
             ["preview-find-few-skipped"] = "Couldn’t search {$count} PDF pages ({$pages})",
             ["preview-find-hint"] = "Find words or “a quotation”",
@@ -5367,8 +5603,6 @@ internal static partial class SettingsDeclaration {
             ["preview-find-one-unknown"] = "Couldn’t search 1 PDF page",
             ["preview-find-skipped"] = "Couldn’t search {$count} PDF pages",
             ["preview-fit-width"] = "Ajustar al ancho",
-            ["preview-forward"] = "Adelante",
-            ["preview-go-to-page"] = "Ir a la página",
             ["preview-go-to-pdf-page"] = "Ir a la página {$page} del PDF",
             ["preview-inferred"] = "Índice obtenido de los encabezados",
             ["preview-link"] = "Vincular a una referencia",
@@ -5387,7 +5621,6 @@ internal static partial class SettingsDeclaration {
             ["preview-loading"] = "Abriendo PDF…",
             ["preview-match-count"] = "{$index} de {$count}",
             ["preview-matches"] = "Coincidencias",
-            ["preview-next-match"] = "Coincidencia siguiente",
             ["preview-next-page"] = "Página siguiente",
             ["preview-no-matches"] = "Sin coincidencias",
             ["preview-no-printed-page"] = "Ninguna página de este PDF lleva impreso el número {$page}",
@@ -5418,9 +5651,7 @@ internal static partial class SettingsDeclaration {
             ["preview-passage-several"] = "Tus palabras están en varias páginas ({$count}). Comprueba que esta es la que quieres.",
             ["preview-passage-unplaced"] = "Ibis no encontró la página con tus palabras. Escribe la página que quieres citar.",
             ["preview-pdf-page"] = "Página {$page} del PDF",
-            ["preview-previous-match"] = "Coincidencia anterior",
             ["preview-previous-page"] = "Página anterior",
-            ["preview-print"] = "Imprimir…",
             ["preview-quote-across"] = "PDF pages {$page}–{$next}",
             ["preview-quote-from-app"] = "Open quotation from {$app} · PDF page {$page}",
             ["preview-quote-from-assistant"] = "Open quotation from AI app · PDF page {$page}",
@@ -5436,10 +5667,8 @@ internal static partial class SettingsDeclaration {
             ["preview-selection-no-text"] = "Page {$page} has no text to read. Select text on one side of that page.",
             ["preview-several-printed-pages"] = "Varias páginas llevan impreso el número {$page}",
             ["preview-share"] = "Compartir",
-            ["preview-shortcuts"] = "En la vista previa",
             ["preview-show-original"] = "Mostrar original",
             ["preview-show-translation"] = "Mostrar traducción",
-            ["preview-sidebar"] = "Mostrar u ocultar la barra lateral",
             ["preview-similar-passage"] = "Select words in the PDF to cite their page.",
             ["preview-since-cited"] = "Desde tu última cita hasta esta página",
             ["preview-translation"] = "Traducción",
@@ -5450,9 +5679,6 @@ internal static partial class SettingsDeclaration {
             ["preview-use-original"] = "Usar como original",
             ["preview-window"] = "Vista previa",
             ["preview-zoom"] = "Zoom",
-            ["preview-zoom-in"] = "Acercar",
-            ["preview-zoom-out"] = "Alejar",
-            ["preview-zoom-reset"] = "Restablecer zoom",
             ["reader-close-find"] = "Cerrar búsqueda",
             ["reader-next-match"] = "Siguiente coincidencia",
             ["reader-no-matches"] = "No hay coincidencias",
@@ -5765,7 +5991,9 @@ internal static partial class SettingsDeclaration {
             ["general-show-tips-label"] = "ヒントを表示",
             ["general-small-surprises-description"] = "引用数などの節目に短いお知らせを表示します。",
             ["general-small-surprises-label"] = "小さなサプライズ",
+            ["home-local-details"] = "Details",
             ["home-open"] = "Ibisのウインドウを開く",
+            ["home-refresh"] = "更新",
             ["home-share-references"] = "これらの参考文献を共有",
             ["import-preflight-choose"] = "読み込むファイルを選択",
             ["import-preflight-help"] = "BibTeX、RIS、EndNote XMLのファイルから読み込める項目を確認します。",
@@ -5844,6 +6072,18 @@ internal static partial class SettingsDeclaration {
             ["picker-word-refresh"] = "引用を更新",
             ["picker-word-restore-style"] = "Restore previous style",
             ["picker-word-restyle"] = "書類の引用スタイルを変更",
+            ["preview-back"] = "戻る",
+            ["preview-find"] = "検索",
+            ["preview-forward"] = "進む",
+            ["preview-go-to-page"] = "ページに移動",
+            ["preview-next-match"] = "次の検索結果",
+            ["preview-previous-match"] = "前の検索結果",
+            ["preview-print"] = "印刷…",
+            ["preview-shortcuts"] = "プレビュー内",
+            ["preview-sidebar"] = "サイドバーを表示／非表示",
+            ["preview-zoom-in"] = "拡大",
+            ["preview-zoom-out"] = "縮小",
+            ["preview-zoom-reset"] = "ズームをリセット",
             ["recommended-all-on"] = "すべてオン",
             ["recommended-except"] = "次を除きすべてオン：\u2068{IBIS_VALUE}\u2069",
             ["recommended-title"] = "おすすめの設定",
@@ -5935,16 +6175,19 @@ internal static partial class SettingsDeclaration {
             ["settings-item-type-words"] = "アイコン 書籍 論文 種類 行 フィールド",
             ["settings-kept-bib"] = "ライブラリの.bibを維持",
             ["settings-kept-bib-line"] = "ライブラリの変更に合わせて、Zettlr、Typst、LaTeXエディタで読める1つの.bibファイルを更新します。",
-            ["settings-key-help"] = "新しいキーの組み合わせを押すと変更できます。デフォルトに戻すこともできます。システムやIbisがすでに使っている組み合わせは設定できません。",
+            ["settings-key-help"] = "新しいキーの組み合わせを押すと変更できます。Backspaceキーを押すとキーを外せます。デフォルトに戻すこともできます。システムやIbisがすでに使っている組み合わせは設定できません。",
             ["settings-key-line"] = "ピッカーを開いている間に使えます。",
             ["settings-key-notice-action"] = "通知のアクション",
+            ["settings-key-reader-line"] = "IbisでPDFを開いている間に使えます。",
+            ["settings-key-window-line"] = "Ibisウインドウで使えます。",
             ["settings-key-words"] = "ショートカット キー キーボード ホットキー アクセラレータ キー割り当て",
             ["settings-keys-citing"] = "引用",
             ["settings-keys-help"] = "ヘルプとコマンド",
             ["settings-keys-library"] = "ライブラリ",
-            ["settings-keys-more-footer"] = "キーを割り当てていないコマンドも「コマンド」から使えます。よく使うものにキーを割り当ててください。",
+            ["settings-keys-more-footer"] = "キーを割り当てていないコマンドも「コマンド」から使えます。よく使うものにキーを割り当ててください。キーを外すには、設定中にBackspaceキーを押します。",
             ["settings-keys-navigation"] = "ナビゲーション",
             ["settings-keys-view"] = "表示",
+            ["settings-keys-window"] = "Ibisウインドウ",
             ["settings-learn-search"] = "引用履歴を検索に反映",
             ["settings-learn-search-line"] = "検索語との関連度が同じ場合、このコンピュータの引用履歴を使って検索結果を並べ替えます。",
             ["settings-libraries"] = "ライブラリ",
@@ -6025,8 +6268,8 @@ internal static partial class SettingsDeclaration {
             ["settings-reset-all-line"] = "ライブラリ以外の設定をデフォルトに戻します。",
             ["settings-reset-page"] = "このページをリセット",
             ["settings-reset-page-confirm"] = "このページの設定をデフォルトに戻しますか？",
-            ["settings-reset-picker-keys"] = "ピッカーの全ショートカットをリセット",
-            ["settings-reset-picker-keys-line"] = "このコンピュータでピッカーのすべてのショートカットをデフォルトに戻します。",
+            ["settings-reset-picker-keys"] = "すべてのショートカットをリセット",
+            ["settings-reset-picker-keys-line"] = "このコンピュータですべてのショートカットをデフォルトに戻します。",
             ["settings-reset-row"] = "デフォルトに戻す",
             ["settings-resume-ai"] = "AIアクセスを再開",
             ["settings-row-authors"] = "著者を表示",
@@ -6200,7 +6443,6 @@ internal static partial class SettingsDeclaration {
             ["welcome-style-title"] = "From two citations to a bibliography",
             ["welcome-type"] = "Type \u2068{IBIS_VALUE}\u2069",
             ["preview-actual-size"] = "実際のサイズ",
-            ["preview-back"] = "戻る",
             ["preview-choose-file"] = "PDFを選択…",
             ["preview-cite"] = "引用",
             ["preview-cite-page"] = "このページを引用",
@@ -6228,7 +6470,6 @@ internal static partial class SettingsDeclaration {
             ["preview-error-share-space"] = "There isn’t enough disk space to share this file. Free some space and try again.",
             ["preview-error-slow"] = "このPDFを開くのに時間がかかりすぎました",
             ["preview-error-unavailable"] = "IbisでこのPDFを開けませんでした",
-            ["preview-find"] = "検索",
             ["preview-find-count"] = "全{$count}件中{$index}件目",
             ["preview-find-few-skipped"] = "Couldn’t search {$count} PDF pages ({$pages})",
             ["preview-find-hint"] = "Find words or “a quotation”",
@@ -6239,8 +6480,6 @@ internal static partial class SettingsDeclaration {
             ["preview-find-one-unknown"] = "Couldn’t search 1 PDF page",
             ["preview-find-skipped"] = "Couldn’t search {$count} PDF pages",
             ["preview-fit-width"] = "幅に合わせる",
-            ["preview-forward"] = "進む",
-            ["preview-go-to-page"] = "ページに移動",
             ["preview-go-to-pdf-page"] = "PDFの{$page}ページ目に移動",
             ["preview-inferred"] = "見出しから作成した目次",
             ["preview-link"] = "参考文献にリンク",
@@ -6259,7 +6498,6 @@ internal static partial class SettingsDeclaration {
             ["preview-loading"] = "PDFを開いています…",
             ["preview-match-count"] = "全{$count}件中{$index}件目",
             ["preview-matches"] = "検索結果",
-            ["preview-next-match"] = "次の検索結果",
             ["preview-next-page"] = "次のページ",
             ["preview-no-matches"] = "一致する結果はありません",
             ["preview-no-printed-page"] = "このPDFに印刷ページ番号が{$page}のページはありません",
@@ -6290,9 +6528,7 @@ internal static partial class SettingsDeclaration {
             ["preview-passage-several"] = "入力した語句は複数のページ（{$count}）にあります。このページでよいか確認してください。",
             ["preview-passage-unplaced"] = "入力した語句のあるページが見つかりませんでした。引用するページを入力してください。",
             ["preview-pdf-page"] = "PDFの{$page}ページ目",
-            ["preview-previous-match"] = "前の検索結果",
             ["preview-previous-page"] = "前のページ",
-            ["preview-print"] = "印刷…",
             ["preview-quote-across"] = "PDF pages {$page}–{$next}",
             ["preview-quote-from-app"] = "Open quotation from {$app} · PDF page {$page}",
             ["preview-quote-from-assistant"] = "Open quotation from AI app · PDF page {$page}",
@@ -6308,10 +6544,8 @@ internal static partial class SettingsDeclaration {
             ["preview-selection-no-text"] = "Page {$page} has no text to read. Select text on one side of that page.",
             ["preview-several-printed-pages"] = "印刷ページ番号が{$page}のページが複数あります",
             ["preview-share"] = "共有",
-            ["preview-shortcuts"] = "プレビュー内",
             ["preview-show-original"] = "原文を表示",
             ["preview-show-translation"] = "訳文を表示",
-            ["preview-sidebar"] = "サイドバーを表示／非表示",
             ["preview-similar-passage"] = "Select words in the PDF to cite their page.",
             ["preview-since-cited"] = "前回の引用箇所からこのページまで",
             ["preview-translation"] = "訳文",
@@ -6322,9 +6556,6 @@ internal static partial class SettingsDeclaration {
             ["preview-use-original"] = "原文として使う",
             ["preview-window"] = "プレビュー",
             ["preview-zoom"] = "ズーム",
-            ["preview-zoom-in"] = "拡大",
-            ["preview-zoom-out"] = "縮小",
-            ["preview-zoom-reset"] = "ズームをリセット",
             ["reader-close-find"] = "検索を閉じる",
             ["reader-next-match"] = "次の一致箇所",
             ["reader-no-matches"] = "一致はありません",
@@ -6637,7 +6868,9 @@ internal static partial class SettingsDeclaration {
             ["general-show-tips-label"] = "显示提示",
             ["general-small-surprises-description"] = "达到里程碑时显示一条简短提示。",
             ["general-small-surprises-label"] = "小惊喜",
+            ["home-local-details"] = "Details",
             ["home-open"] = "打开 Ibis 窗口",
+            ["home-refresh"] = "刷新",
             ["home-share-references"] = "共享这些参考文献",
             ["import-preflight-choose"] = "选择导入文件",
             ["import-preflight-help"] = "查看 Ibis 可以从 BibTeX、RIS 或 EndNote XML 文件中导入哪些条目。",
@@ -6716,6 +6949,18 @@ internal static partial class SettingsDeclaration {
             ["picker-word-refresh"] = "更新引用",
             ["picker-word-restore-style"] = "Restore previous style",
             ["picker-word-restyle"] = "更改文稿样式",
+            ["preview-back"] = "后退",
+            ["preview-find"] = "查找",
+            ["preview-forward"] = "前进",
+            ["preview-go-to-page"] = "前往页面",
+            ["preview-next-match"] = "下一个匹配项",
+            ["preview-previous-match"] = "上一个匹配项",
+            ["preview-print"] = "打印…",
+            ["preview-shortcuts"] = "在预览中",
+            ["preview-sidebar"] = "显示或隐藏边栏",
+            ["preview-zoom-in"] = "放大",
+            ["preview-zoom-out"] = "缩小",
+            ["preview-zoom-reset"] = "重置缩放",
             ["recommended-all-on"] = "全部开启",
             ["recommended-except"] = "全部开启，除了：\u2068{IBIS_VALUE}\u2069",
             ["recommended-title"] = "推荐设置",
@@ -6807,16 +7052,19 @@ internal static partial class SettingsDeclaration {
             ["settings-item-type-words"] = "图标 书籍 文章 类型 行 字段 icon book article kind type row fields",
             ["settings-kept-bib"] = "为文献库维护 .bib 文件",
             ["settings-kept-bib-line"] = "供 Zettlr、Typst 和 LaTeX 编辑器读取的单个 .bib 文件，随文献库更改而更新。",
-            ["settings-key-help"] = "按下新的组合键进行更改，或将其恢复为默认值。如果系统或 Ibis 的其他按键已使用某个组合，Ibis 会拒绝它。",
+            ["settings-key-help"] = "按下新的组合键进行更改，按 Backspace 移除按键，或将其恢复为默认值。如果系统或 Ibis 的其他按键已使用某个组合，Ibis 会拒绝它。",
             ["settings-key-line"] = "在选取器打开时有效。",
             ["settings-key-notice-action"] = "通知操作",
+            ["settings-key-reader-line"] = "在 Ibis 中打开 PDF 时有效。",
+            ["settings-key-window-line"] = "在 Ibis 窗口中有效。",
             ["settings-key-words"] = "快捷键 按键 键盘 热键 加速键 绑定 shortcut key keyboard hotkey accelerator binding",
             ["settings-keys-citing"] = "引用",
             ["settings-keys-help"] = "帮助与命令",
             ["settings-keys-library"] = "文献库",
-            ["settings-keys-more-footer"] = "没有快捷键的命令始终可以在“命令”中找到。可为常用命令设置快捷键。",
+            ["settings-keys-more-footer"] = "没有快捷键的命令始终可以在“命令”中找到。可为常用命令设置快捷键。要移除快捷键，请在设置时按 Backspace。",
             ["settings-keys-navigation"] = "导航",
             ["settings-keys-view"] = "显示",
+            ["settings-keys-window"] = "Ibis 窗口",
             ["settings-learn-search"] = "从我的引用中学习",
             ["settings-learn-search-line"] = "使用这台电脑上的引用，为相关性相同的搜索结果排序。",
             ["settings-libraries"] = "文献库",
@@ -6897,8 +7145,8 @@ internal static partial class SettingsDeclaration {
             ["settings-reset-all-line"] = "除你的文献库外，将所有设置恢复为 Ibis 的初始状态。",
             ["settings-reset-page"] = "重置此页",
             ["settings-reset-page-confirm"] = "要将此页恢复为默认值吗？",
-            ["settings-reset-picker-keys"] = "重置所有选取器按键",
-            ["settings-reset-picker-keys-line"] = "在这台电脑上将所有选取器命令的按键恢复为默认。",
+            ["settings-reset-picker-keys"] = "重置所有按键",
+            ["settings-reset-picker-keys-line"] = "在这台电脑上将所有按键恢复为默认。",
             ["settings-reset-row"] = "恢复默认",
             ["settings-resume-ai"] = "恢复 AI 访问",
             ["settings-row-authors"] = "显示作者",
@@ -7072,7 +7320,6 @@ internal static partial class SettingsDeclaration {
             ["welcome-style-title"] = "From two citations to a bibliography",
             ["welcome-type"] = "Type \u2068{IBIS_VALUE}\u2069",
             ["preview-actual-size"] = "实际大小",
-            ["preview-back"] = "后退",
             ["preview-choose-file"] = "选择 PDF…",
             ["preview-cite"] = "引用",
             ["preview-cite-page"] = "引用此页",
@@ -7100,7 +7347,6 @@ internal static partial class SettingsDeclaration {
             ["preview-error-share-space"] = "There isn’t enough disk space to share this file. Free some space and try again.",
             ["preview-error-slow"] = "打开此 PDF 超时",
             ["preview-error-unavailable"] = "Ibis 无法打开此 PDF",
-            ["preview-find"] = "查找",
             ["preview-find-count"] = "第 {$index} 项，共 {$count} 项",
             ["preview-find-few-skipped"] = "Couldn’t search {$count} PDF pages ({$pages})",
             ["preview-find-hint"] = "Find words or “a quotation”",
@@ -7111,8 +7357,6 @@ internal static partial class SettingsDeclaration {
             ["preview-find-one-unknown"] = "Couldn’t search 1 PDF page",
             ["preview-find-skipped"] = "Couldn’t search {$count} PDF pages",
             ["preview-fit-width"] = "适合宽度",
-            ["preview-forward"] = "前进",
-            ["preview-go-to-page"] = "前往页面",
             ["preview-go-to-pdf-page"] = "前往 PDF 第 {$page} 页",
             ["preview-inferred"] = "根据标题生成的目录",
             ["preview-link"] = "关联参考文献",
@@ -7131,7 +7375,6 @@ internal static partial class SettingsDeclaration {
             ["preview-loading"] = "正在打开 PDF…",
             ["preview-match-count"] = "第 {$index} 项，共 {$count} 项",
             ["preview-matches"] = "匹配项",
-            ["preview-next-match"] = "下一个匹配项",
             ["preview-next-page"] = "下一页",
             ["preview-no-matches"] = "无匹配项",
             ["preview-no-printed-page"] = "此 PDF 中没有印刷页码为 {$page} 的页面",
@@ -7162,9 +7405,7 @@ internal static partial class SettingsDeclaration {
             ["preview-passage-several"] = "这些词出现在多个页面（{$count}）。请确认这是您要的页面。",
             ["preview-passage-unplaced"] = "Ibis 找不到包含这些词的页面。请输入要引用的页码。",
             ["preview-pdf-page"] = "PDF 第 {$page} 页",
-            ["preview-previous-match"] = "上一个匹配项",
             ["preview-previous-page"] = "上一页",
-            ["preview-print"] = "打印…",
             ["preview-quote-across"] = "PDF pages {$page}–{$next}",
             ["preview-quote-from-app"] = "Open quotation from {$app} · PDF page {$page}",
             ["preview-quote-from-assistant"] = "Open quotation from AI app · PDF page {$page}",
@@ -7180,10 +7421,8 @@ internal static partial class SettingsDeclaration {
             ["preview-selection-no-text"] = "Page {$page} has no text to read. Select text on one side of that page.",
             ["preview-several-printed-pages"] = "有多个页面的印刷页码为 {$page}",
             ["preview-share"] = "共享",
-            ["preview-shortcuts"] = "在预览中",
             ["preview-show-original"] = "显示原文",
             ["preview-show-translation"] = "显示译文",
-            ["preview-sidebar"] = "显示或隐藏边栏",
             ["preview-similar-passage"] = "Select words in the PDF to cite their page.",
             ["preview-since-cited"] = "从上次引用处到此页",
             ["preview-translation"] = "译文",
@@ -7194,9 +7433,6 @@ internal static partial class SettingsDeclaration {
             ["preview-use-original"] = "用作原文",
             ["preview-window"] = "预览",
             ["preview-zoom"] = "缩放",
-            ["preview-zoom-in"] = "放大",
-            ["preview-zoom-out"] = "缩小",
-            ["preview-zoom-reset"] = "重置缩放",
             ["reader-close-find"] = "关闭查找",
             ["reader-next-match"] = "下一个匹配项",
             ["reader-no-matches"] = "没有匹配项",
