@@ -437,7 +437,7 @@ final class StatusItemMenuTests: XCTestCase {
         try Data("not CSL JSON".utf8).write(to: invalid)
         let refused = try await fixture.client().openWhenRead(PickerOpenRequest(
             app: nil, appRun: nil, editor: nil, file: invalid.path, historyDocument: nil, identity: nil, language: PickerWords.language,
-            presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil
+            presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil, writerToken: nil
         ))
         XCTAssertEqual(refused.libraries.first?.condition, .unreadable)
         state.opened(refused)

@@ -1,6 +1,7 @@
 """Drive the GTK picker and read its accessible state and clipboard."""
 import argparse
 from contextlib import closing, contextmanager, nullcontext
+import ctypes
 import json
 import os
 from pathlib import Path
@@ -1107,10 +1108,39 @@ def resume_draft(binary):
     print("A new picker resumed the saved draft with its locator. Start Over cleared it.")
 
 
+@contextmanager
+def clipboard_writes():
+    """Observe a fresh X11 clipboard claim, even for two identical citations in a row."""
+    x11 = ctypes.CDLL("libX11.so.6")
+    fixes = ctypes.CDLL("libXfixes.so.3")
+    x11.XOpenDisplay.restype = ctypes.c_void_p
+    x11.XDefaultRootWindow.restype = x11.XInternAtom.restype = ctypes.c_ulong
+    display = ctypes.c_void_p(x11.XOpenDisplay(None))
+    assert display, "could not watch the X11 clipboard"
+    try:
+        event, error = ctypes.c_int(), ctypes.c_int()
+        if not fixes.XFixesQueryExtension(display, ctypes.byref(event), ctypes.byref(error)):
+            raise AssertionError("XFixes unavailable")
+        root = ctypes.c_ulong(x11.XDefaultRootWindow(display))
+        selection = ctypes.c_ulong(x11.XInternAtom(display, b"CLIPBOARD", 0))
+        fixes.XFixesSelectSelectionInput(display, root, selection, ctypes.c_ulong(1))  # SetSelectionOwner
+        # The first XFixes event is SelectionNotify. Xlib reserves 24 longs for an XEvent.
+        packet = (ctypes.c_long * 24)()
+
+        def watch():
+            x11.XSync(display, True)  # Discard earlier claims on this dedicated connection.
+            return lambda: x11.XCheckTypedEvent(display, event, packet)
+
+        yield watch
+    finally:
+        x11.XCloseDisplay(display)
+
+
 class LibraryPage:
     """The Ibis window's hands for the Library steps every system shares: native_check.library."""
 
-    def __init__(self, folder, app, reopen):
+    def __init__(self, folder, app, reopen, watch_clipboard):
+        self.watch_clipboard = watch_clipboard
         self.folder, self.app, self.reopen = Path(folder), app, reopen
         self.desktop = pyatspi.Registry.getDesktop(0)
         key("ctrl+shift+l")
@@ -1305,8 +1335,9 @@ class LibraryPage:
         self.frame = self.reopen()
         key("ctrl+a", "BackSpace")
         wait(lambda: named(self.frame, say("picker-search-label")).queryText().getText(0, -1) == "", "Search was not empty")
-        subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before the citation", check=True,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        # Writing a sentinel here races Return. GTK can learn its formats only after
+        # the press, when the picker must refuse to overwrite a newer clipboard.
+        self.clipboard_written = self.watch_clipboard()
 
     def reader(self):
         # The page's own text has the same name as the command.
@@ -1417,12 +1448,15 @@ class LibraryPage:
         wait(lambda: named(self.frame, plain(message)), f"the picker did not say {message}")
 
     def cited(self, seconds=15):
-        return until(lambda: (text := clipboard().decode()) != "before the citation" and text, seconds=seconds)
+        if until(self.clipboard_written, seconds=seconds):
+            text = clipboard().decode()
+            assert text, "Return left the clipboard empty"
+            return text
 
 
 def library_page(_frame, _citation, reopen, app):
-    with tempfile.TemporaryDirectory() as folder:
-        library(LibraryPage(folder, app, reopen), ATTEMPT.step)
+    with tempfile.TemporaryDirectory() as folder, clipboard_writes() as watch:
+        library(LibraryPage(folder, app, reopen, watch), ATTEMPT.step)
 
 
 def showing_picker(desktop):

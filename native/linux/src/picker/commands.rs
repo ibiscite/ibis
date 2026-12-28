@@ -1,6 +1,7 @@
 //! The commands and menus, and what each one does.
 
 use super::*;
+use ibis_core::contract::picker::PickerHighlights;
 
 /// A lookup as the pressed screen offers it. It is taken at the press, because a later screen can name another text.
 pub(super) fn pressed_lookup(action: &PickerAction) -> Option<PickerIntent> {
@@ -315,6 +316,10 @@ impl Picker {
                 self.save_file_copy(item, name, None);
                 true
             }
+            PickerEffect::Highlights { value } => {
+                highlights_dialog(value).present(Some(&self.search));
+                true
+            }
             PickerEffect::QuickLook { uris } => quick_look::show(self.search.upcast_ref(), uris),
             PickerEffect::Preview { item, printed, words } => {
                 self.open_preview(
@@ -576,4 +581,55 @@ impl Picker {
             }
         ));
     }
+}
+
+/// One selectable, read-only document. The reference, quotes and comments are plain text.
+fn highlights_dialog(value: PickerHighlights) -> adw::Dialog {
+    use glib::translate::IntoGlib;
+    let text = gtk::TextView::builder()
+        .editable(false)
+        .wrap_mode(gtk::WrapMode::WordChar)
+        .left_margin(design::GAP_SECTION)
+        .right_margin(design::GAP_SECTION)
+        .top_margin(design::GAP_GROUP)
+        .bottom_margin(design::GAP_SECTION)
+        .build();
+    text.update_property(&[gtk::accessible::Property::Label(&value.reference)]);
+    let buffer = text.buffer();
+    let heading = gtk::TextTag::builder().weight(pango::Weight::Bold.into_glib()).build();
+    let supporting = gtk::TextTag::builder().style(pango::Style::Italic).build();
+    buffer.tag_table().add(&heading);
+    buffer.tag_table().add(&supporting);
+    let mut end = buffer.end_iter();
+    buffer.insert_with_tags(&mut end, &value.reference, &[&heading]);
+    if let Some(message) = value.message {
+        buffer.insert(&mut end, "\n\n");
+        buffer.insert(&mut end, &message);
+    }
+    for mark in value.marks {
+        buffer.insert(&mut end, "\n\n");
+        if let Some(page) = mark.page {
+            buffer.insert_with_tags(&mut end, &page, &[&supporting]);
+            buffer.insert(&mut end, "\n");
+        }
+        buffer.insert(&mut end, &mark.quote);
+        if let Some(comment) = mark.comment {
+            buffer.insert(&mut end, "\n");
+            buffer.insert_with_tags(&mut end, &comment, &[&supporting]);
+        }
+    }
+    buffer.place_cursor(&buffer.start_iter());
+    let scroll = gtk::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk::PolicyType::Never)
+        .child(&text)
+        .build();
+    let view = adw::ToolbarView::new();
+    view.add_top_bar(&adw::HeaderBar::new());
+    view.set_content(Some(&scroll));
+    adw::Dialog::builder()
+        .title(value.title)
+        .content_width(layout_tokens::PICKER_COMPACT_DESKTOP_WIDTH as i32)
+        .content_height(layout_tokens::SETTINGS_HEIGHT as i32)
+        .child(&view)
+        .build()
 }
