@@ -475,6 +475,9 @@ final class PickerStore: ObservableObject {
     var listNote: String? { readsAs ?? searchHint?.text }
     var headerNote: String? {
         guard showsList else { return listNote }
+        // The placeholder's help belongs above command rows without a result heading.
+        if rows.first(where: { $0.id == highlight })?.command == .leavePlaceholder,
+           resultSections.first?.heading != true || resultSections.first?.title != nil { return readsAs }
         guard let searchHint else { return nil }
         // Some lists have no heading or use the heading for their own words.
         if screen?.empty == nil, let first = resultSections.first, first.heading == true, first.title == nil { return nil }
@@ -1762,7 +1765,9 @@ final class PickerStore: ObservableObject {
     private func current(_ mark: UInt64, ticket: String? = nil) -> Bool {
         guard deliveryMark == mark, panel?.leavingPicker != true else { return false }
         // A Word reservation has already hidden its own window.
-        return ticket == nil || opening == nil || state?.screen.preview?.ticket == ticket
+        if ticket == nil || opening == nil || state?.screen.preview?.ticket == ticket { return true }
+        // A plain-text placeholder has a delivery ticket but no citation preview.
+        return state?.deliver?.press == mark && state?.deliver?.ticket == ticket
     }
 
     private func endDelivery() {

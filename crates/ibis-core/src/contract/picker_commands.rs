@@ -177,6 +177,9 @@ macro_rules! picker_commands {
         shown: |c| c.in_word }
 
     @buttons
+    LeavePlaceholder => { "picker-leave-placeholder", symbol("text.badge.plus", "\u{E70F}", "insert-text-symbolic"), "palette-citation", 56,
+        |_| true, Select,
+        shown: |c| c.input.placeholder.is_some(), target: Target::Search, keywords: Keywords::Words("picker-leave-placeholder"), run: Run::Placeholder }
     ReviewAiAdditions => { "home-added-by-ai", symbol("books.vertical", "\u{E8F1}", "accessories-dictionary-symbolic"), "", 54,
         |_| false, NoNotice,
         palette: false, shown: |c| c.input.notice.is_some_and(|notice| notice.command == Some(PickerActionId::ReviewAiAdditions)) }

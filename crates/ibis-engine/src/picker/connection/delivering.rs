@@ -120,7 +120,12 @@ impl<'a> Connection<'a> {
         }
         let copy_to_clipboard = matches!(request.intent, DeliveryIntent::Copy {});
         let corrects = self.session.corrects();
-        let remember_citation = !request.intent.bibliography()
+        let placeholder = match self.session.take_placeholder(&request) {
+            Ok(mark) => mark,
+            Err(error) => return refuse(self, error),
+        };
+        let remember_citation = placeholder.is_none()
+            && !request.intent.bibliography()
             && !corrects
             && !self.session.shares_references()
             && !self.session.has_prepared_reference_list();
@@ -151,6 +156,7 @@ impl<'a> Connection<'a> {
             request,
             delivery::Context {
                 additions: &owner.additions,
+                placeholder: placeholder.as_deref(),
                 session: self.changes.as_ref().map(|changes| changes.session()),
                 draft: (editor.is_none() && !corrects && !self.memory_only_draft)
                     .then(|| session.saved_draft().fingerprint())
@@ -168,10 +174,10 @@ impl<'a> Connection<'a> {
                         (!session.paste_ready()).then_some(CopyReason::PasteUnavailable)
                     }
                 }),
-                promised_editable: session.promises_editable(),
+                promised_editable: placeholder.is_none() && session.promises_editable(),
                 corrected: corrects.then_some(&corrected),
                 entered,
-                shares_references: session.shares_references(),
+                shares_references: placeholder.is_none() && session.shares_references(),
                 language: self.language,
                 editor: editor.map(|request| PickerEditorDelivery {
                     copy: copy_to_clipboard || request.copy,
@@ -344,7 +350,8 @@ impl<'a> Connection<'a> {
                         if let Some(grant) = &self.last_delivery
                             && matches!(grant.expected, delivery::Expected::Clipboard(..))
                         {
-                            self.confirming_copy = Some((grant.id.clone(), self.session.copy_resume()));
+                            self.confirming_copy =
+                                Some((grant.id.clone(), self.session.copy_resume(placeholder.is_some())));
                         }
                         self.record_delivery(delivered);
                         self.session.delivery_closed();

@@ -18,6 +18,7 @@ pub(super) struct ScreenInput<'a> {
     pub practice_words: &'a str,
     pub presentation: &'a PickerPresentation,
     pub delivery_plan: DeliveryPlan,
+    pub placeholder: Option<String>,
     pub reference_list: Option<(usize, DeliveryPlan)>,
     /// The reference list holds BibTeX for citation keys, not a bibliography.
     pub reference_list_bibtex: bool,
@@ -206,6 +207,7 @@ impl ScreenInput<'_> {
                 let enabled = (cmd.enabled)(&context) || notice_command == Some(id);
                 let label = match id {
                     Toggle => toggle.clone(),
+                    LeavePlaceholder => self.placeholder.clone().unwrap_or_default(),
                     KeepOrder if self.keep_order => w("picker-use-style-order"),
                     ReferenceList => reference_list_label.clone(),
                     Actions if mac => w("picker-commands"),

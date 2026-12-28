@@ -23,6 +23,7 @@ pub(super) struct Shown {
     /// What the reference list row said it does.
     list: Option<Plan>,
     offer: Option<Offer>,
+    placeholder: Option<Placeholder>,
 }
 
 #[derive(Clone)]
@@ -182,6 +183,109 @@ fn shown_citation(screen: &PickerScreen) -> Option<String> {
 
 type Plan = (DeliveryAction, Option<CopyReason>);
 
+#[derive(Clone, PartialEq)]
+pub(super) struct Placeholder {
+    text: String,
+    plan: Plan,
+}
+
+impl Placeholder {
+    pub(super) fn label(&self, language: Language) -> String {
+        let id = match self.plan.0 {
+            DeliveryAction::Paste => "picker-placeholder-paste",
+            DeliveryAction::Copy | DeliveryAction::SendToEditor => "picker-placeholder-copy",
+        };
+        catalogue::say(language, id, &[("mark", &self.text)])
+    }
+}
+
+impl PickerSession {
+    pub(super) fn placeholder_row(&self, item: &ItemRef) -> bool {
+        matches!(
+            self.palette_commands.get(item),
+            Some((PickerActionId::LeavePlaceholder, ..))
+        )
+    }
+
+    /// One local search, exactly as Word's Find Placeholders can read it.
+    /// A filter is private to the library and a semicolon starts another work.
+    pub(super) fn placeholder(&self) -> Option<Placeholder> {
+        let query = self.reference_query().trim();
+        if !self.opening.ready()
+            || self.practice
+            || self.word_pane()
+            || self.asked_from_outside()
+            || self.has_citation()
+            || self.waiting.is_some()
+            || self.online.has_lookup()
+            || self.online.reviews()
+            || self.online.waits()
+            || query.is_empty()
+            || query.contains(['[', ']', ';'])
+            || query.contains(char::is_control)
+            || filter_tokens(query).next().is_some()
+        {
+            return None;
+        }
+        let plan = crate::picker::delivery::plan(
+            self.language,
+            crate::SYSTEM,
+            self.delivery_target(),
+            self.delivery_refusal(),
+            !self.paste_ready(),
+            false,
+        );
+        Some(Placeholder {
+            text: format!("[cite: {query}]"),
+            plan: (plan.action, plan.reason),
+        })
+    }
+
+    pub(super) fn leave_placeholder(&mut self, engine: &Engine, press: Press) -> Result<PickerState, EngineError> {
+        let Some(mark) = press
+            .placeholder
+            .filter(|mark| self.placeholder().as_ref() == Some(mark))
+        else {
+            return Ok(self.state(engine));
+        };
+        if self.palette_open {
+            self.close_palette(engine)?;
+        }
+        let mut state = self.state(engine);
+        let (shown, shown_reason) = mark.plan;
+        let order = PickerDelivery {
+            press: press.id.unwrap_or_default(),
+            ticket: format!(
+                "placeholder-{}",
+                getrandom::u64().map_err(|_| ErrorCode::SourceUnavailable)?
+            ),
+            content_hash: Fingerprint::of_bytes(mark.text.as_bytes()).as_str().to_owned(),
+            intent: DeliveryIntent::Return { shown, shown_reason },
+            waiting: None,
+        };
+        self.placeholder_order = Some((order.clone(), mark.text));
+        state.deliver = Some(order);
+        Ok(state)
+    }
+
+    /// Only the engine's own text and the exact action shown can leave this opening.
+    pub(in crate::picker) fn take_placeholder(
+        &mut self,
+        request: &PickerDeliverRequest,
+    ) -> Result<Option<String>, EngineError> {
+        let Some((order, text)) = self.placeholder_order.take() else {
+            return Ok(None);
+        };
+        if order.ticket != request.ticket
+            || order.content_hash != request.content_hash
+            || order.intent != request.intent
+        {
+            return Err(ErrorCode::Cancelled.into());
+        }
+        Ok(Some(text))
+    }
+}
+
 /// A press, with what was on screen when it was made.
 pub(super) struct Press {
     id: Option<u64>,
@@ -197,6 +301,7 @@ pub(super) struct Press {
     editable: Option<bool>,
     list: Option<Plan>,
     offer: Option<Offer>,
+    placeholder: Option<Placeholder>,
     pages: Pages,
 }
 
@@ -229,7 +334,7 @@ impl PickerSession {
         screen.scopes.get(index).cloned()
     }
 
-    pub(super) fn note_shown(&mut self, state: &PickerState, pending: Pending) {
+    pub(super) fn note_shown(&mut self, state: &PickerState, pending: Pending, placeholder: Option<Placeholder>) {
         // Only a reload can withdraw a shelf entry without an edit. A press
         // made before or during that read must wait for the changed shelf.
         if self.opening.ready()
@@ -301,6 +406,7 @@ impl PickerSession {
                 .reference_list
                 .as_ref()
                 .map(|list| (list.plan.action, list.plan.reason)),
+            placeholder,
             offer,
         });
     }
@@ -433,6 +539,7 @@ impl PickerSession {
     /// The picker closed. Its screens say nothing about the next opening, where
     /// an app can still name the last one it drew.
     pub(super) fn forget_shown(&mut self) {
+        self.placeholder_order = None;
         self.shown.clear();
         self.reloading_shelf = None;
         self.closed_at = self.revision;
@@ -478,6 +585,15 @@ impl PickerSession {
             .filter(|screen| screen.query != self.query)
             .and_then(|screen| screen.highlight.clone());
         let unchanged = screen.filter(|screen| screen.query == self.query);
+        let placeholder = screen.and_then(|screen| {
+            let mark = screen.placeholder.as_ref()?;
+            let item = clicked.or(screen.highlight.as_ref())?;
+            (screen.rows.contains(item) && item == &palette::command_id(PickerActionId::LeavePlaceholder))
+                .then_some(mark)
+        });
+        if placeholder.is_some() && (unchanged.is_none() || variant != DeliveryVariant::Primary || copy) {
+            return None;
+        }
         let mut pending = screen.and_then(|screen| screen.pending_for(self));
         // An arrow or click can choose a row that wasn't in the preview.
         // While loading even the highlighted row is still only in the list.
@@ -511,6 +627,7 @@ impl PickerSession {
                 editable: None,
                 list: None,
                 offer: None,
+                placeholder: None,
                 pages: screen.map(|screen| screen.pages.clone()).unwrap_or_default(),
             });
         }
@@ -533,6 +650,7 @@ impl PickerSession {
             editable: screen.map(|screen| screen.editable),
             list: screen.and_then(|screen| screen.list).or(copies),
             offer: unchanged.and_then(|screen| screen.offer.clone()),
+            placeholder: placeholder.cloned(),
             pages: screen.map(|screen| screen.pages.clone()).unwrap_or_default(),
         })
     }
@@ -554,6 +672,15 @@ impl PickerSession {
             // Only the command that was on screen runs, as only a paper that was is cited.
             None => run_action && self.marks_command(),
         };
+        // A stale Return on a placeholder cannot cite a paper or run a different command.
+        if press.placeholder.is_some()
+            && !clicked
+                .as_ref()
+                .or(self.palette_highlight.as_ref())
+                .is_some_and(|id| self.placeholder_row(id))
+        {
+            return Ok(self.state(engine));
+        }
         if command || !below {
             let unseen = below && clicked.is_none() && press.seen != self.palette_highlight;
             if unseen || !below && !run_action {

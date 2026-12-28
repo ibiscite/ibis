@@ -523,7 +523,7 @@ impl<'a> Connection<'a> {
                     && request.word.is_none()
                     && let Some((_, resume)) = self.confirming_copy.take_if(|(id, _)| *id == request.delivery)
                 {
-                    self.session.resume_citation(&self.engine, resume);
+                    self.session.restore_copy(&self.engine, resume)?;
                     self.keep();
                     let mut receipt = delivery::clipboard_changed(self.language);
                     self.session.set_receipt(&mut receipt);

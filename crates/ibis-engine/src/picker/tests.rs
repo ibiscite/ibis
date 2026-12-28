@@ -2941,7 +2941,11 @@ fn picker_screen_does_not_offer_paste_without_a_citation() {
     assert!(missed.screen.empty.is_none());
     assert_eq!(
         commands_shown(&missed),
-        [PickerActionId::LookupOnline, PickerActionId::AddReference]
+        [
+            PickerActionId::LookupOnline,
+            PickerActionId::AddReference,
+            PickerActionId::LeavePlaceholder
+        ]
     );
     assert_eq!(
         crate::catalogue::unmarked(missed.screen.lookup_line.as_deref().unwrap()),
@@ -3311,7 +3315,8 @@ fn only_the_first_two_words_with_papers_get_a_sample() {
             catalogue::unmarked(&online.rows[0].title),
             format!("Look online for “{query}”")
         );
-        assert!(!online.heading && online.rows.len() == 1 && state.citation.is_empty());
+        assert!(!online.heading && online.rows.len() == 2 && state.citation.is_empty());
+        assert_eq!(online.rows[1].command, Some(PickerActionId::LeavePlaceholder));
         assert_eq!(
             catalogue::unmarked(state.screen.lookup_line.as_ref().unwrap()),
             format!("Sends only “{query}” to OpenAlex.")
@@ -3486,6 +3491,74 @@ fn a_pane_without_lookups_never_marks_a_near_paper() {
     assert!(near.highlight.is_none() && near.screen.lookup_line.is_none());
     assert!(commands_shown(&near).is_empty());
     assert!(press_return(&mut picker, &engine, &near).deliver.is_none());
+}
+
+#[test]
+fn only_return_on_the_visible_placeholder_leaves_a_mark() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    act(
+        &mut picker,
+        &engine,
+        json!({"intent":"presentation","presentation":{"target_name":"Word","paste_ready":true}}),
+    );
+    let search = act(&mut picker, &engine, json!({"intent":"type","query":"zzqxv"}));
+    let add = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"move","step":1,"shown":search.revision}),
+    );
+    let mark = act(
+        &mut picker,
+        &engine,
+        json!({"intent":"move","step":1,"shown":add.revision}),
+    );
+    let row = mark
+        .screen
+        .sections
+        .iter()
+        .flat_map(|s| &s.rows)
+        .find(|row| Some(&row.id) == mark.highlight.as_ref())
+        .unwrap();
+    assert_eq!(row.command, Some(PickerActionId::LeavePlaceholder));
+    assert_eq!(catalogue::unmarked(&row.title), "Paste Placeholder [cite: zzqxv]");
+    assert!(mark.reads_as.as_deref().unwrap().contains("Find Placeholders"));
+    assert!(mark.screen.lookup_line.is_none());
+    assert!(press_return(&mut picker, &engine, &search).deliver.is_none());
+    let sent = press_return(&mut picker, &engine, &mark);
+    let order = sent.deliver.unwrap();
+    assert!(order.intent.promised_paste());
+    assert_eq!(order.content_hash, Fingerprint::of_bytes(b"[cite: zzqxv]").as_str());
+    assert!(!picker.awaiting_lookup_consent());
+    assert!(press_return(&mut picker, &engine, &mark).deliver.is_none());
+}
+
+#[test]
+fn cancelling_a_placeholder_keeps_the_search_and_a_draft_never_becomes_a_mark() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    for query in ["", "Vale; Fen", "Vale [42]", "Vale\nFen", "Vale #private"] {
+        act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        let commands = act(&mut picker, &engine, json!({"intent":"open-palette"}));
+        assert!(
+            !commands_shown(&commands).contains(&PickerActionId::LeavePlaceholder),
+            "{query}"
+        );
+        act(&mut picker, &engine, json!({"intent":"close-palette"}));
+    }
+    let found = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let commands = act(&mut picker, &engine, json!({"intent":"open-palette"}));
+    assert!(commands_shown(&commands).contains(&PickerActionId::LeavePlaceholder));
+    let closed = act(&mut picker, &engine, json!({"intent":"close-palette"}));
+    assert!(closed.deliver.is_none());
+    assert_eq!(closed.query, found.query);
+    assert_eq!(closed.highlight, found.highlight);
+    act(&mut picker, &engine, json!({"intent":"add"}));
+    act(&mut picker, &engine, json!({"intent":"type","query":"zzqxv"}));
+    let commands = act(&mut picker, &engine, json!({"intent":"open-palette"}));
+    assert!(!commands_shown(&commands).contains(&PickerActionId::LeavePlaceholder));
+    let closed = act(&mut picker, &engine, json!({"intent":"close-palette"}));
+    assert_eq!(closed.screen.preview.unwrap().text, "(Vale, 2024)");
 }
 
 #[test]
