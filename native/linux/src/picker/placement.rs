@@ -25,10 +25,6 @@ impl Placement {
             job.abort();
         }
     }
-
-    pub(super) fn constrained(&self) -> bool {
-        self.temporary.get().is_some()
-    }
 }
 
 impl PickerWindow {
