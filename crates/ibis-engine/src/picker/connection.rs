@@ -600,7 +600,7 @@ impl<'a> Connection<'a> {
                 let store = crate::write::Proposals::beside(&self.settings);
                 let append = &request.append;
                 let result = if self.owner().additions.offers(&append.token) {
-                    crate::write::bib::undo(&store, &append.file, &append.token, &Cancellation::default())
+                    crate::write::change::undo(&store, &append.file, &append.token, &Cancellation::default())
                 } else {
                     Err(crate::write::WriteProblem::Changed.into())
                 };

@@ -689,7 +689,7 @@ impl Work {
     fn undo_offer(&self, document: &Path) -> Option<Box<HomeUndo>> {
         let undo = super::library::repaired(&self.last, document)?;
         let store = self.engine.project_store().ok()?;
-        crate::write::manuscript::can_undo(&store, document, &undo.token).then(|| Box::new(undo))
+        crate::write::change::can_undo(&store, document, &undo.token).then(|| Box::new(undo))
     }
 
     pub(super) fn undo_rename(
@@ -700,7 +700,7 @@ impl Work {
         let document = self.known(Chosen::saved(Path::new(&path)))?;
         self.engine
             .project_store()
-            .and_then(|store| crate::write::manuscript::undo(&store, Path::new(&document.path), token, &self.cancel))
+            .and_then(|store| crate::write::change::undo(&store, Path::new(&document.path), token, &self.cancel))
             .map_err(|error| self.words.error(error.into()))?;
         super::library::taken_back(&self.last, token);
         // The undo is written, whatever stops the new check.

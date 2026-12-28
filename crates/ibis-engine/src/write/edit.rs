@@ -9,8 +9,6 @@ pub struct Edit {
     pub key: String,
     entry: Fingerprint,
     pub change: FieldChange,
-    /// The ordinary BibTeX backup, never an addition's removal receipt.
-    undo: Option<Fingerprint>,
 }
 
 fn permitted(saved: Option<&settings::Settings>, app: &str, file: &Target) -> Result<(), WriteError> {
@@ -65,7 +63,6 @@ impl Edit {
                 key: key.into(),
                 entry: Fingerprint::of_bytes(entry.text().as_bytes()),
                 change,
-                undo: None,
             },
             after,
         ))
@@ -181,52 +178,41 @@ impl Engine {
                 return Err(WriteProblem::Changed.into());
             }
             let mut writing = row.clone();
+            writing.status = Status::Writing;
+            let key = edit.key.clone();
             settings::with_delivery_settings(settings, |saved| {
                 permitted(saved, &source.app, file)?;
-                store
-                    .replace_library(file, before.as_bytes(), after.as_bytes(), None, |backup| {
-                        writing.status = Status::Writing;
-                        writing.edit.as_mut().ok_or(WriteProblem::Invalid)?.undo =
-                            Some(bib::token(backup, &before, &after));
-                        store.save(&writing)?;
-                        Ok(bib::check_write(file, &before, cancel)?)
-                    })
-                    .inspect_err(|_| {
-                        // A failed replacement left the file untouched. Make the
-                        // request immediately available for review or rejection.
-                        if writing.status == Status::Writing {
-                            let _ = store.save(&row);
-                        }
-                    })
+                let noted = |change: &Fingerprint| {
+                    writing.receipt = Some(Receipt::Bibtex {
+                        key,
+                        pdf: None,
+                        change: Some(change.clone()),
+                    });
+                    store.save(&writing)
+                };
+                let plan = change::Plan::edit(file, &before, &after);
+                change::write(store, plan, noted, || Ok(()), cancel).inspect_err(|_| {
+                    // A failed replacement left the file untouched. Make the
+                    // request immediately available for review or rejection.
+                    if store.get(id).is_ok_and(|now| now.status == Status::Writing) {
+                        let _ = store.save(&row);
+                    }
+                })
             })
             .map_err(|_| WriteProblem::EditsDisabled)??;
             row = writing;
             Status::Applied
         } else {
             // Undo is the person's own action, even after disconnecting the app.
-            if row.status != Status::Applied || row.undo_broke_off() {
+            if row.status != Status::Applied {
                 return Err(WriteProblem::Decided.into());
             }
-            let token = edit.undo.as_ref().ok_or(WriteProblem::Decided)?;
-            let (backup, original, ()) = store.replaced_by(file, |backup, old| {
-                (bib::token(backup, old, &before) == *token).then_some(())
-            })?;
+            let change = row.change().ok_or(WriteProblem::Decided)?;
             settings::with_delivery_settings(settings, |saved| {
                 if saved.and_then(agent_access::edit_library).as_ref() != Some(&file.library) {
                     return Err(WriteProblem::NotOpen.into());
                 }
-                // If the process stops after replacement but before settling
-                // the row, the same recovery path as an addition can tell
-                // whether Undo finished without repeating it.
-                let mut begun = row.clone();
-                begun.undoing = Some(PendingUndo {
-                    before: bib::created(&file.path, &file.resolved, &before).ok(),
-                    after: Fingerprint::of_bytes(original.as_bytes()),
-                });
-                store.save(&begun)?;
-                bib::put_back(store, file, &before, &backup, &original, cancel).inspect_err(|_| {
-                    let _ = store.save(&row);
-                })
+                change::undo_locked(store, &file.path, change, cancel)
             })
             .map_err(|_| WriteProblem::NotOpen)??;
             Status::Undone
@@ -244,32 +230,13 @@ impl Proposal {
         Some(Fingerprint::of_bytes(&serde_json::to_vec(self).ok()?))
     }
 
-    /// A crash around publication can only settle the receipt, never retry a write.
-    pub(super) fn recover_edit(&mut self, store: &Proposals) -> Result<(), WriteError> {
-        let (Some(edit), Destination::Bibtex { file, .. }) = (&mut self.edit, &self.target) else {
-            return Ok(());
+    /// Whether the library has what an edit wrote, whatever changed around it.
+    pub(super) fn edit_stands(&self, bib: &BibFile<'_>) -> Option<bool> {
+        let edit = self.edit.as_ref()?;
+        let written = |entry: &ibis_sources::bibtex_edit::Entry<'_>| {
+            let now = entry.written(&edit.change.field);
+            now.is_some() && now == edit.change.after.as_deref()
         };
-        let Some(token) = &edit.undo else { return Ok(()) };
-        let Ok(current) = bib::read(&file.path) else {
-            return Ok(());
-        };
-        if bib::backup_of(store, file, &current, token).is_some() {
-            self.status = Status::Applied;
-        } else if BibFile::read(&current).is_ok_and(|bib| {
-            bib.entry(&edit.key).is_ok_and(|entry| {
-                entry
-                    .written(&edit.change.field)
-                    .is_some_and(|value| Some(value) == edit.change.after.as_deref())
-            })
-        }) {
-            // The proposed value is present but the file has since changed.
-            // Neither apply it again nor offer a whole-file rollback.
-            edit.undo = None;
-            self.status = Status::Kept;
-        } else {
-            edit.undo = None;
-            self.status = Status::Pending;
-        }
-        store.save(self)
+        Some(bib.entry(&edit.key).is_ok_and(written))
     }
 }

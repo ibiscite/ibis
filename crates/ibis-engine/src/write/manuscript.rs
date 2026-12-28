@@ -9,7 +9,7 @@ use ibis_core::syntax::manuscript;
 use ibis_sources::document::without_bom;
 use std::collections::BTreeMap;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// The manuscript at `path`, which must be an absolute plain-text manuscript.
 pub(crate) fn target(path: &Path) -> Result<Target, WriteError> {
@@ -188,46 +188,6 @@ pub(crate) fn rename_key(
         return Err(WriteProblem::Changed.into());
     }
     bib::replace(store, &target, &before, &after, cancel)
-}
-
-/// Put back what the rename `token` names, while the manuscript is as it left it.
-pub(crate) fn undo(
-    store: &Proposals,
-    path: &Path,
-    token: &Fingerprint,
-    cancel: &Cancellation,
-) -> Result<(), WriteError> {
-    let _lock = store.lock()?;
-    if let Some(undone) = super::merge_text::undo(store, token) {
-        return undone;
-    }
-    let target = target(path)?;
-    let current = bib::read(path)?;
-    let (backup, before) = replaced(store, &target, &current, token)?;
-    bib::put_back(store, &target, &current, &backup, &before, cancel)
-}
-
-/// The text the change `token` names put `current` in place of, with its backup.
-fn replaced(
-    store: &Proposals,
-    target: &Target,
-    current: &str,
-    token: &Fingerprint,
-) -> Result<(PathBuf, String), WriteError> {
-    let (backup, before, ()) = store.replaced_by(target, |backup, before| {
-        (bib::token(backup, before, current) == *token).then_some(())
-    })?;
-    Ok((backup, before))
-}
-
-/// Whether [`undo`] would still take that change back.
-pub(crate) fn can_undo(store: &Proposals, path: &Path, token: &Fingerprint) -> bool {
-    let found = || {
-        let target = target(path)?;
-        let _lock = store.lock()?;
-        replaced(store, &target, &bib::read(path)?, token)
-    };
-    found().is_ok()
 }
 
 #[cfg(test)]

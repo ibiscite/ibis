@@ -1,6 +1,5 @@
 //! Bounded reads and byte-preserving writes for bibliography files.
-use super::folder::FileIdentity;
-use super::{Proposals, Target, WriteError, WriteProblem};
+use super::{Proposals, Target, WriteError, WriteProblem, change};
 use crate::Cancellation;
 use crate::chosen::Chosen;
 use ibis_core::citable::CitableFields;
@@ -10,7 +9,7 @@ use ibis_sources::LoadedLibrary;
 use ibis_sources::bibtex_edit::{BibFile, EditProblem};
 use serde_json::{Map, Value};
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Read regular UTF-8 text within the library size bound, I/O pool and deadline.
 /// Refuse links: replacement would put a file where the link was.
@@ -27,7 +26,7 @@ fn read_sync(path: &Path) -> Result<String, WriteError> {
     read_file(&std::fs::File::open(path).map_err(|_| WriteProblem::Unreadable)?)
 }
 
-fn read_file(file: &std::fs::File) -> Result<String, WriteError> {
+pub(super) fn read_file(file: &std::fs::File) -> Result<String, WriteError> {
     let mut bytes = Vec::new();
     file.take(ibis_sources::MAX_LIBRARY_BYTES + 1)
         .read_to_end(&mut bytes)
@@ -49,11 +48,16 @@ pub(super) fn ours(file: &Path) -> Result<(), WriteProblem> {
 
 /// The last look before every write: an export can start after a review opened.
 pub(super) fn check_write(target: &Target, text: &str, cancel: &Cancellation) -> Result<(), WriteProblem> {
+    check_same(target, &Fingerprint::of_bytes(text.as_bytes()), cancel)
+}
+
+/// [`check_write`] by what the text's fingerprint is.
+pub(super) fn check_same(target: &Target, text: &Fingerprint, cancel: &Cancellation) -> Result<(), WriteProblem> {
     ours(&target.resolved)?;
     if std::fs::canonicalize(&target.path).ok().as_ref() != Some(&target.resolved) {
         return Err(WriteProblem::LinkMoved);
     }
-    if !read(&target.path).is_ok_and(|latest| latest == text) {
+    if !read(&target.path).is_ok_and(|latest| Fingerprint::of_bytes(latest.as_bytes()) == *text) {
         return Err(WriteProblem::Changed);
     }
     cancel.check().map_err(|_| WriteProblem::Cancelled)
@@ -135,13 +139,13 @@ pub(crate) fn target(path: Chosen) -> Result<Target, WriteError> {
     Target::of(path)
 }
 
-/// Names one replacement of `before` by `after`, kept in `backup`.
-pub(super) fn token(backup: &Path, before: &str, after: &str) -> Fingerprint {
+/// Names one replacement of `before` by `after` in the file at `path`.
+pub(super) fn token(path: &Path, before: &str, after: &str) -> Fingerprint {
     let before = Fingerprint::of_bytes(before.as_bytes());
     let after = Fingerprint::of_bytes(after.as_bytes());
     Fingerprint::of_bytes(
         &[
-            backup.as_os_str().as_encoded_bytes(),
+            path.as_os_str().as_encoded_bytes(),
             before.as_str().as_bytes(),
             after.as_str().as_bytes(),
         ]
@@ -149,43 +153,9 @@ pub(super) fn token(backup: &Path, before: &str, after: &str) -> Fingerprint {
     )
 }
 
-/// The backup of the change `named`, which left the library holding `after`.
-pub(super) fn backup_of(store: &Proposals, target: &Target, after: &str, named: &Fingerprint) -> Option<PathBuf> {
-    let is = |backup: &Path, before: &str| (token(backup, before, after) == *named).then_some(());
-    store.replaced_by(target, is).ok().map(|(backup, ..)| backup)
-}
-
-/// Names the file at `path`, not only its text `after`: every save makes another one.
-pub(super) fn created(path: &Path, object: &Path, after: &str) -> Result<Fingerprint, WriteError> {
-    let identity = FileIdentity::of(object, false).ok_or(WriteProblem::Changed)?;
-    Ok(creation(path, identity, after))
-}
-
-fn creation(path: &Path, FileIdentity(volume, index, detail): FileIdentity, after: &str) -> Fingerprint {
-    token(path, &format!("\0created:{volume}:{index}:{detail}"), after)
-}
-
-/// The backup is safe again. Leave a temporary file we cannot identify alone.
-pub(super) fn discard_stage(stage: &Path, stamp: &str) {
-    #[cfg(windows)]
-    if let Ok(file) = ibis_os::checked_file::windows_file(stage, true)
-        && let Some(identity) = FileIdentity::opened(&file)
-        && let Ok(text) = read_file(&file)
-        && creation(stage, identity, &text).as_str() == stamp
-    {
-        let _ = ibis_os::checked_file::remove_opened(file);
-    }
-    #[cfg(not(windows))]
-    if let Ok(text) = read(stage)
-        && created(stage, stage, &text).is_ok_and(|named| named.as_str() == stamp)
-    {
-        let _ = std::fs::remove_file(stage);
-    }
-}
-
 /// Replace `before` with `after` in `target`, keeping a backup, while the
 /// file still holds `before`. The caller holds the store's writer lock. The
-/// token returned undoes exactly this replacement with [`undo`].
+/// token returned undoes exactly this replacement with [`super::change::undo`].
 pub(crate) fn replace(
     store: &Proposals,
     target: &Target,
@@ -205,101 +175,7 @@ pub(super) fn replace_while(
     check: impl FnOnce() -> Result<(), WriteError>,
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
-    let backup = store.replace_library(target, before.as_bytes(), after.as_bytes(), None, |_| {
-        check()?;
-        Ok(check_write(target, before, cancel)?)
-    })?;
-    Ok(token(&backup, before, after))
-}
-
-/// Put `before`, which `backup` holds, back in `target` for `current`.
-pub(super) fn put_back(
-    store: &Proposals,
-    target: &Target,
-    current: &str,
-    backup: &Path,
-    before: &str,
-    cancel: &Cancellation,
-) -> Result<(), WriteError> {
-    store.replace_library(target, current.as_bytes(), before.as_bytes(), Some(backup), |_| {
-        Ok(check_write(target, current, cancel)?)
-    })?;
-    Ok(())
-}
-
-/// The one undo of a written `.bib` change: put back what the change `token`
-/// names replaced, or remove the file it created, only while the file is
-/// exactly as that change left it. Returns the PDFs the change attached, which
-/// stay, from the file's folder.
-pub(crate) fn undo(
-    store: &Proposals,
-    path: &Path,
-    expected: &Fingerprint,
-    cancel: &Cancellation,
-) -> Result<Vec<String>, WriteError> {
-    let _lock = store.lock()?;
-    if let Some(undone) = super::merge_text::undo(store, expected) {
-        return undone.map(|()| Vec::new());
-    }
-    #[cfg(windows)]
-    let current = {
-        let name = path.to_owned();
-        let (file, text) = ibis_sources::inspect_io(move || {
-            // The same opaque token can also name a backup. Restoring one
-            // only needs the ordinary read when a writer prevents deletion.
-            let Ok(file) = ibis_os::checked_file::windows_file(&name, true) else {
-                let text = read_sync(&name).map_err(|_| WriteProblem::Changed)?;
-                return Ok((None, text));
-            };
-            let text = read_file(&file)?;
-            Ok::<_, WriteError>((Some(file), text))
-        })
-        .ok_or(WriteProblem::Unreadable)??;
-        let named = match &file {
-            Some(file) => FileIdentity::opened(file).map(|identity| creation(path, identity, &text)),
-            None => created(path, path, &text).ok(),
-        };
-        if named.as_ref() == Some(expected) {
-            let file = file.ok_or(WriteProblem::Changed)?;
-            target(Chosen::saved(path))?;
-            cancel.check().map_err(|_| WriteProblem::Cancelled)?;
-            ibis_os::checked_file::remove_opened(file).map_err(|_| WriteProblem::NotWritten)?;
-            return Ok(Vec::new());
-        }
-        text
-    };
-    #[cfg(not(windows))]
-    let current = read(path)?;
-    #[cfg(not(windows))]
-    if created(path, path, &current).as_ref() == Ok(expected) {
-        check_write(&target(Chosen::saved(path))?, &current, cancel)?;
-        if created(path, path, &current)? != *expected {
-            return Err(WriteProblem::Changed.into());
-        }
-        std::fs::remove_file(path).map_err(|_| WriteProblem::NotWritten)?;
-        ibis_os::atomic_file::sync_directory(path);
-        return Ok(Vec::new());
-    }
-    let target = target(Chosen::saved(path))?;
-    let (backup, before, files_too) = store.replaced_by(&target, |backup, before| {
-        let text = token(backup, before, &current);
-        if text == *expected {
-            return Some(false);
-        }
-        (super::files::token(&text) == *expected).then_some(true)
-    })?;
-    let renamed = if files_too {
-        super::files::reversed(path, &backup, cancel)?
-    } else {
-        Vec::new()
-    };
-    let write = || put_back(store, &target, &current, &backup, &before, cancel);
-    super::files::rename_and(store, path, renamed, write, |()| None)?;
-    Ok(if files_too {
-        Vec::new()
-    } else {
-        super::saved::left(path, &before, &current)
-    })
+    change::write(store, change::Plan::edit(target, before, after), |_| Ok(()), check, cancel)
 }
 
 /// Append cited entries under their chosen keys. The caller holds the writer
@@ -313,179 +189,9 @@ pub(super) fn append_while(
     check: impl FnOnce() -> Result<(), WriteError>,
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
-    check_write(file, before, cancel)?;
-    let keys: Vec<_> = keys.iter().map(String::as_str).collect();
-    Adding::Batch(&keys).publish(store, file, before, after, || {
-        replace_while(store, file, before, after, check, cancel)
-    })
-}
-
-pub(super) enum Adding<'a> {
-    One(&'a super::Proposal),
-    Batch(&'a [&'a str]),
-}
-
-impl Adding<'_> {
-    /// The caller holds the writer lock and has checked that the keys are free.
-    /// Even if an earlier Undo never made it to disk, its receipt must not
-    /// become usable again when the very same entry goes back in.
-    pub(super) fn publish(
-        self,
-        store: &Proposals,
-        file: &Target,
-        before: &str,
-        after: &str,
-        write: impl FnOnce() -> Result<Fingerprint, WriteError>,
-    ) -> Result<Fingerprint, WriteError> {
-        use super::{Destination, Receipt, Status};
-        let mut older = Vec::new();
-        for mut old in store.for_addition()? {
-            let (Destination::Bibtex { file: target, .. }, Some(Receipt::Bibtex { key, .. })) =
-                (&old.target, &old.receipt)
-            else {
-                continue;
-            };
-            let reused = match self {
-                Self::One(new) => {
-                    new.id != old.id && new.receipt.as_ref().and_then(Receipt::bibtex_key) == Some(key.as_str())
-                }
-                Self::Batch(keys) => keys.contains(&key.as_str()),
-            };
-            if target.resolved != file.resolved || !reused {
-                continue;
-            }
-            // A batch can arrive before recovery. Replacing a completed Undo
-            // with a new guard would revive its receipt if this write stopped.
-            if old.undo_broke_off() {
-                store.recover_undo(&mut old)?;
-                if old.undoing.is_some() {
-                    return Err(WriteProblem::Changed.into());
-                }
-                if old.receipt.is_none() {
-                    continue;
-                }
-            }
-            match old.status {
-                // Recovery must not mistake the new entry for this unfinished write.
-                Status::Writing => {
-                    old.unwritten();
-                    store.save(&old)?;
-                }
-                Status::Kept | Status::Applied => older.push(old),
-                _ => {}
-            }
-        }
-        if older.is_empty() {
-            return write();
-        }
-        // Use the same two file states as a stopped Undo. A stop before the
-        // replacement leaves the old receipt ready, one after it retires it.
-        let guard = super::PendingUndo {
-            before: created(&file.path, &file.resolved, before).ok(),
-            after: Fingerprint::of_bytes(after.as_bytes()),
-        };
-        let guarded = older.iter().try_for_each(|old| {
-            let mut pending = old.clone();
-            pending.undoing = Some(guard.clone());
-            store.save(&pending)
-        });
-        let result = guarded.and_then(|()| write());
-        for old in older {
-            if result.is_ok() {
-                let _ = store.decide(&old.id, Status::Undone);
-            } else {
-                let _ = store.save(&old);
-            }
-        }
-        result
-    }
-}
-
-impl super::PendingUndo {
-    pub(super) fn completed(&self, file: &Target, text: &str) -> Result<bool, WriteError> {
-        if std::fs::canonicalize(&file.path).ok().as_ref() != Some(&file.resolved) {
-            return Err(WriteProblem::LinkMoved.into());
-        }
-        if Fingerprint::of_bytes(text.as_bytes()) == self.after {
-            return Ok(true);
-        }
-        if self.before.as_ref() == Some(&created(&file.path, &file.resolved, text)?) {
-            return Ok(false);
-        }
-        Err(WriteProblem::Changed.into())
-    }
-}
-
-/// Remove one appended entry its receipt names, while that entry is as it
-/// was added; an entry already gone is left gone. `begun` names the file an
-/// earlier try to remove it began on, and `begin` notes this one's. The caller
-/// holds the store's writer lock.
-pub(super) fn remove_appended(
-    store: &Proposals,
-    file: &Target,
-    receipt: &super::Receipt,
-    begun: Option<&super::PendingUndo>,
-    begin: impl FnOnce(super::PendingUndo) -> Result<(), WriteError>,
-    cancel: &Cancellation,
-) -> Result<(), WriteError> {
-    let super::Receipt::Bibtex {
-        key,
-        entry,
-        offset,
-        length,
-        appended,
-        ..
-    } = receipt
-    else {
-        return Err(WriteProblem::Invalid.into());
+    let plan = change::Plan {
+        keys: keys.to_vec(),
+        ..change::Plan::edit(file, before, after)
     };
-    let before = read(&file.path)?;
-    if let Some(begun) = begun
-        && begun.completed(file, &before)?
-    {
-        return Ok(());
-    }
-    let bibliography = BibFile::for_adding(&before).map_err(problem)?;
-    let current = match bibliography.entry(key) {
-        // Its key still stands here, in an entry that changed since.
-        Err(EditProblem::NotFound) if bibliography.key_taken(key) => return Err(WriteProblem::Changed.into()),
-        // The library already has the result of Undo. Record it before returning
-        // so an interrupted Undo can never remove a later addition.
-        Err(EditProblem::NotFound) => {
-            return begin(super::PendingUndo {
-                before: None,
-                after: Fingerprint::of_bytes(before.as_bytes()),
-            });
-        }
-        current => current.map_err(problem)?,
-    };
-    if Fingerprint::of_bytes(current.text().as_bytes()) != *entry {
-        return Err(WriteProblem::Changed.into());
-    }
-    let bounds = *offset..offset.checked_add(*length).ok_or(WriteProblem::Changed)?;
-    // The same text can stand at the old place inside another entry.
-    let place = current.place();
-    if place.start < bounds.start || place.end > bounds.end {
-        return Err(WriteProblem::Changed.into());
-    }
-    let removed = before
-        .get(bounds.clone())
-        .filter(|text| Fingerprint::of_bytes(text.as_bytes()) == *appended)
-        .ok_or(WriteProblem::Changed)?;
-    // Keep the text written after the entry off the line before it.
-    let separator = if bounds.start > 0
-        && !before[..bounds.start].ends_with('\n')
-        && before[bounds.end..].starts_with(|ch| ch != '\n' && ch != '\r')
-    {
-        if removed.starts_with("\r\n") { "\r\n" } else { "\n" }
-    } else {
-        ""
-    };
-    let mut after = before.clone();
-    after.replace_range(bounds, separator);
-    begin(super::PendingUndo {
-        before: created(&file.path, &file.resolved, &before).ok(),
-        after: Fingerprint::of_bytes(after.as_bytes()),
-    })?;
-    replace(store, file, &before, &after, cancel).map(|_| ())
+    change::write(store, plan, |_| Ok(()), check, cancel)
 }
