@@ -239,7 +239,7 @@ impl Reader {
             pages: Some(pages),
             selection: self.selection.borrow().value().map(|s| s.id),
             preview: Some(true),
-            ..PreviewActRequest::new(doc, self.citation_action())
+            ..PreviewActRequest::new(doc, Action::Cite)
         };
         let weak = Rc::downgrade(self);
         glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
