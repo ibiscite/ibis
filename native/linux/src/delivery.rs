@@ -12,6 +12,8 @@ use std::{
 pub struct Delivery {
     pub focus: Focus,
     pub enabled: Cell<bool>,
+    pub give_back: Cell<bool>,
+    pub restored: Rc<glib::WeakRef<gtk::gdk::ContentProvider>>,
     pub keyboard: RefCell<Option<Rc<Keyboard>>>,
     profile: RefCell<Option<PathBuf>>,
     request: RefCell<Option<glib::JoinHandle<()>>>,
@@ -25,6 +27,7 @@ impl Delivery {
                 .parent()
                 .map(|dir| dir.join("gtk-paste-token")),
         );
+        self.give_back.set(saved.preferences.give_back_clipboard);
         let was_enabled = self.enabled.replace(saved.preferences.paste);
         if !saved.preferences.paste {
             self.stop_paste();

@@ -169,6 +169,13 @@ impl Focus {
         self.app.borrow().clone()
     }
 
+    pub(crate) fn x11_target(&self) -> Option<u32> {
+        match *self.target.borrow() {
+            Some(Target::X11(window)) => Some(window),
+            _ => None,
+        }
+    }
+
     pub fn captured(&self) -> bool {
         self.target.borrow().is_some()
     }
@@ -423,6 +430,21 @@ pub fn desktop_name(id: &str) -> Option<String> {
     name
 }
 
+// Check X resource ownership for both the clipboard owner and paste target.
+// A Flatpak's process ID need not match the server's.
+pub(crate) fn same_x11_client(
+    connection: &RustConnection,
+    group: u32,
+    owner: u32,
+) -> Result<bool, x11rb::errors::ReplyError> {
+    let clients = connection.res_query_clients()?.reply()?;
+    Ok(owner != x11rb::NONE
+        && clients.clients.iter().any(|client| {
+            let owns = |id: u32| id & !client.resource_mask == client.resource_base;
+            owns(group) && owns(owner)
+        }))
+}
+
 fn paste_x11(connection: &RustConnection, target: u32, group: u32) -> Paste {
     let run = || -> Result<Paste, Box<dyn std::error::Error>> {
         let setup = connection.setup();
@@ -462,13 +484,7 @@ fn paste_x11(connection: &RustConnection, target: u32, group: u32) -> Paste {
             // actual selection owner under the same server grab as the keys.
             let atom = connection.intern_atom(true, b"CLIPBOARD")?.reply()?.atom;
             let owner = connection.get_selection_owner(atom)?.reply()?.owner;
-            // The owner and GTK's group leader must belong to the same X
-            // client. A Flatpak's process ID need not match the server's.
-            let ours = connection.res_query_clients()?.reply()?.clients.iter().any(|client| {
-                let owns = |id: u32| id & !client.resource_mask == client.resource_base;
-                owns(group) && owns(owner)
-            });
-            if owner == x11rb::NONE || !ours {
+            if !same_x11_client(connection, group, owner)? {
                 return Ok(Paste::Refused(CopyReason::ClipboardChanged));
             }
             let key = |event, code| -> Result<(), Box<dyn std::error::Error>> {
