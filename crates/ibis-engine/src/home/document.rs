@@ -10,6 +10,7 @@ use crate::{
 };
 use ibis_core::contract::change::ChangePresentation;
 use ibis_core::contract::home::*;
+use ibis_core::contract::settings::OnlineService;
 use ibis_core::contract::{
     CitationResult, ErrorCode, Fingerprint, ItemOutcome, LibraryObject, OutputSpec, Place, Snapshot,
 };
@@ -127,6 +128,10 @@ fn beside(document: &Path, files: &[crate::BibliographyName]) -> String {
         .collect::<Vec<_>>()
         .join(", ")
 }
+
+/// The fields of the form for new related works.
+const LABEL: &str = "label";
+const SINCE: &str = "since";
 
 impl Work {
     /// The document the person chose, resolved here once for the whole job.
@@ -293,6 +298,18 @@ impl Work {
             }
         }
         let checked_snapshot = links.as_ref().map(|links| links.snapshot.clone());
+        let new_works = match &links {
+            Some(links) if read.complete && self.finds_new_works() => {
+                let dois = online::document_dois(links, &self.cancel).map_err(|error| self.words.error(error))?;
+                (!online::asked(&dois).is_empty()).then(|| Target::NewWorks {
+                    path: document.path.clone(),
+                    dois,
+                    unresolved: links.unresolved,
+                    shown: false,
+                })
+            }
+            _ => None,
+        };
         let mut caveat = (!read.complete).then(|| self.words.get("home-incomplete-check"));
         if read.complete
             && let Some(links) = links
@@ -443,6 +460,7 @@ impl Work {
                 }
             }
         }
+        report.actions.extend(new_works.map(|target| self.action(target)));
         report.tools = Some(Box::new(tools));
         report.citations = citations;
         report.note = (!notes.is_empty()).then(|| notes.join(" "));
@@ -734,6 +752,114 @@ impl Work {
             .ok_or_else(|| self.words.get("home-no-snapshot"))
     }
 
+    fn finds_new_works(&self) -> bool {
+        self.engine
+            .check_online_service(OnlineService::Openalex, &self.cancel)
+            .is_ok()
+    }
+
+    /// Every DOI that would leave, with a form for the label and the date. `answered`
+    /// holds a label and a date that can't be used, to correct.
+    pub(super) fn ask_new_works(
+        &self,
+        path: String,
+        dois: Vec<String>,
+        unresolved: usize,
+        answered: Option<(String, String)>,
+    ) -> Result<HomeResult, String> {
+        let name = online::new_works_label(Path::new(&path), None);
+        let sent = online::asked(&dois);
+        let message = crate::catalogue::counted_in(
+            self.words.0,
+            "home-new-works-ask",
+            &[("label", &name)],
+            &[("count", sent.len())],
+        )
+        .unwrap_or_else(|| "home-new-works-ask".to_owned());
+        let HomeResult::Report { mut report } = report(message, Vec::new(), None) else {
+            unreachable!()
+        };
+        report.citations = sent
+            .into_iter()
+            .map(|doi| HomeCitation {
+                text: doi.to_owned(),
+                place: String::new(),
+                items: Vec::new(),
+                works: Vec::new(),
+            })
+            .collect();
+        let problem = answered.is_some().then(|| self.words.get("home-new-works-bad-date"));
+        let (label, since) = answered.unwrap_or_else(|| (name, online::months_ago(3).unwrap_or_default()));
+        let field = |id: &str, label, value, control, problem| RecordField {
+            id: id.to_owned(),
+            label: self.words.get(label),
+            value,
+            control,
+            visible: true,
+            problem,
+        };
+        report.form = Some(Box::new(HomeForm {
+            fields: vec![
+                field(LABEL, "home-new-works-label", label, RecordControl::Line, None),
+                field(SINCE, "home-new-works-date", since, RecordControl::Date, problem),
+            ],
+            submit: self.words.get("home-new-works-search"),
+            help: self.words.get("home-new-works-search-help"),
+            offer: self.offer(Target::NewWorks {
+                path: path.clone(),
+                dois,
+                unresolved,
+                shown: true,
+            }),
+        }));
+        report.actions.push(self.action(Target::CheckDocument { path }));
+        Ok(HomeResult::Report { report })
+    }
+
+    /// Search for the DOIs the form showed, with the label and the date typed in it.
+    pub(super) fn new_works(
+        &self,
+        path: String,
+        dois: Vec<String>,
+        unresolved: usize,
+        values: &[RecordValue],
+    ) -> Result<HomeResult, String> {
+        let _language = crate::catalogue::speak(self.words.0);
+        let value = |id: &str| {
+            let mut values = values.iter();
+            values
+                .find(|value| value.id == id)
+                .map_or("", |value| value.value.as_str())
+        };
+        let (label, since) = (value(LABEL), value(SINCE));
+        if online::baseline(since).is_none() {
+            let answered = (label.to_owned(), since.to_owned());
+            return self.ask_new_works(path, dois, unresolved, Some(answered));
+        }
+        let label = online::new_works_label(Path::new(&path), Some(label));
+        self.phase("home-new-works-searching")?;
+        let found = online::search_new_works(&self.engine, label, &dois, unresolved, since, &self.cancel)
+            .map_err(|error| self.words.error(error))?;
+        let findings = found
+            .works
+            .iter()
+            .map(|work| HomeFinding {
+                kind: HomeFindingKind::NewWork,
+                text: work.line(),
+                place: None,
+                location: None,
+                action: Some(self.action(Target::OpenLink { url: work.link() })),
+            })
+            .collect();
+        // With the message, so every window shows what was left out.
+        let message: Vec<_> = std::iter::once(found.summary()).chain(found.notes()).collect();
+        let HomeResult::Report { mut report } = report(message.join(" "), findings, None) else {
+            unreachable!()
+        };
+        report.actions.push(self.action(Target::CheckDocument { path }));
+        Ok(HomeResult::Report { report })
+    }
+
     fn finding(
         &self,
         document: &HomeDocument,
@@ -955,6 +1081,7 @@ pub(super) fn report(message: String, findings: Vec<HomeFinding>, saved: Option<
             actions: Vec::new(),
             tools: None,
             message,
+            form: None,
             findings,
             saved,
             files: Vec::new(),

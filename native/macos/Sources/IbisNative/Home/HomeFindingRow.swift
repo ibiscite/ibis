@@ -30,7 +30,7 @@ struct HomeFindingRow: View {
                     Text(location).foregroundStyle(supportingInk)
                 }
             } icon: {
-                Image(systemName: finding.kind == .retraction ? "exclamationmark.octagon.fill"
+                Image(systemName: finding.kind == .newWork ? "doc.text" : finding.kind == .retraction ? "exclamationmark.octagon.fill"
                                                                 : "exclamationmark.triangle.fill")
                     .symbolRenderingMode(.multicolor)
                     .accessibilityHidden(true)

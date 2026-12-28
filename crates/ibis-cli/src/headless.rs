@@ -831,7 +831,7 @@ fn absolute_params(method: Method, params: &mut Value) -> Result<(), EngineError
         Method::ImportPreflight => &["file"],
         Method::Format => &["document", "output"],
         Method::Authorities => &["document", "output"],
-        Method::Trials => &["document"],
+        Method::Trials | Method::NewWorks => &["document"],
         Method::ReferenceSet => {
             if let Some(edit) = params.get_mut("edit") {
                 absolute_fields(edit, &["bibliography"])?;

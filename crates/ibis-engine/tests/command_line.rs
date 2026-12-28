@@ -49,6 +49,7 @@ const COMMANDS: &[(&str, &str)] = &[
          document:check-document-local check-library document:check-library home/overview",
     ),
     ("verify", "verify-citations check-copied-citation"),
+    ("new-works", "document:answered"),
     ("format", "document:finish-document"),
     (
         "pack",
