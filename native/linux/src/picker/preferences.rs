@@ -184,6 +184,7 @@ impl Picker {
         tray::settings(state);
         let saved = &state.preferences;
         let resize = self.picker_size.get() != saved.picker_size && self.screen_size.get().is_some();
+        self.placement.preference.set(Some(saved.picker_placement));
         self.apply_picker_preferences(saved.picker_size, saved.search_icon, saved.double_click_sends);
         self.apply_look(saved.appearance, saved.accent, saved.density, saved.text_size);
         self.show_item_type.set(saved.show_item_type);
