@@ -3692,9 +3692,10 @@ google-docs-allow = Allow
 google-docs-update = Update this Google document from your library?
 google-docs-update-detail =
     { $count ->
-        [one] The document gets your library’s current details for one citation.
-       *[other] The document gets your library’s current details for { $count } citations.
+        [one] The document gets your library’s current details of one work:
+       *[other] The document gets your library’s current details of { $count } works:
     }
+google-docs-update-more = and { $count } more
 google-docs-cite = Cite
 google-docs-again = Insert the Picked Citation
 google-docs-picking = Choose the paper in the Ibis window.
@@ -3724,6 +3725,8 @@ google-docs-unlink-body = Every citation and the bibliography in this tab become
 google-docs-caret = Place the cursor in a paragraph outside a citation.
 google-docs-storage = This document has too much citation data. Try a shorter document.
 google-docs-missing = A citation is missing its data. Check the original document.
+google-docs-blank-notes = Nothing was changed, but an empty footnote may be left. Delete it if nobody else made it.
+google-docs-stripped = Nothing was changed. The text holds symbols that Google Docs can’t take, such as the bullets of a symbol font. Delete them, then try again.
 google-docs-bibl = This tab already has a bibliography. Refresh it to update the entries.
 google-docs-kept = Kept as edited
 google-docs-language-help = Interface language tag for the sidebar

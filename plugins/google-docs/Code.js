@@ -264,6 +264,10 @@ function runs_(ctx, f) {
   });
 }
 
+// Docs leaves these out of what it inserts, and every place after them is then
+// counted wrong. The engine filters what it writes; nothing else goes in either.
+const stripped_ = /[\u0000-\u0008\u000c-\u001f\ue000-\uf8ff]/;
+
 // Changes go from the end of the document to its start, so a change never
 // moves a place that is still to come. Docs moves the ranges of all others
 // itself, and text put right beside a range never joins it.
@@ -337,6 +341,7 @@ function plan_(ctx, fields, pending, prefs, edits, moves, source, renew) {
       if (bibl && inline !== "\n") suffix = "\n";
     }
     const text = prefix + value + suffix;
+    if (stripped_.test(text)) throw Error("stripped");
     const from = start + prefix.length, to = from + value.length;
     if (text) changes.push({ insertText: { location: { ...target, index: start }, text } });
     if (gone) changes.push({ deleteContentRange: { range: { ...target, startIndex: start + text.length, endIndex: start + text.length + gone } } });
@@ -388,7 +393,9 @@ function commit_(ctx, { create, requests }) {
 
 // After a failure the document itself says how far the change came, even when a
 // reply was lost or somebody wrote in it meanwhile: all of it is in, or only
-// the blank footnotes staged for it, which go.
+// the blank footnotes staged for it. Docs' own reply names those, and they go.
+// Without it nobody can tell them from somebody else's: they stay, and the
+// person hears of them.
 function settled_(ctx, create, requests, ids, batch) {
   const now = context_(ctx.tab);
   const names = ({ body }) => new Set(Object.values(body.namedRanges || {}).flatMap(g => g.namedRanges.map(n => n.name)));
@@ -398,15 +405,14 @@ function settled_(ctx, create, requests, ids, batch) {
   const idOf = ref => ref.footnoteReference.footnoteId;
   const blank = ref => now.body.footnotes[idOf(ref)].content.every(l =>
     l.paragraph?.elements.every(e => e.textRun && !e.textRun.content.trim()));
-  // Without the reply that named them, new notes are the staged ones only if
-  // they stand exactly where those went. Somebody else's is never touched.
-  const fresh = now.refs.filter(ref => ids ? ids.includes(idOf(ref)) : !ctx.body.footnotes?.[idOf(ref)]);
-  const put = create.map(r => r.createFootnote.location.index).sort((a, b) => a - b).map((at, i) => at + i);
-  const staged = fresh.filter(blank);
-  if (staged.length && (ids || String(fresh.map(ref => ref.startIndex)) === String(put))) {
+  const staged = now.refs.filter(ref =>
+    (ids ? ids.includes(idOf(ref)) : create.length && !ctx.body.footnotes?.[idOf(ref)]) && blank(ref));
+  if (!staged.length) return false;
+  if (!ids) throw Error("blankNotes");
+  try {
     batch(staged.reverse().map(({ startIndex, endIndex }) =>
       ({ deleteContentRange: { range: { tabId: ctx.tab, startIndex, endIndex } } })), now.revision);
-  }
+  } catch { throw Error("blankNotes"); }
   return false;
 }
 
@@ -433,7 +439,11 @@ function applyEdits(before, pending, prefs, edits, moves, adopted = []) {
   if (ctx.id !== before.id || ctx.tab !== before.tab) return false;
   const now = snapshot_(ctx);
   if (!stands_(now, before)) return false;
-  const { fields, cursor, source } = now;
+  const { fields, source } = now;
+  // The citation goes where the caret stood when the person asked for it, also
+  // if they clicked elsewhere since. Only a document that changed has to show
+  // where that is now.
+  const cursor = ctx.revision === before.revision ? before.cursor : stays_(now.cursor, before.cursor) ? now.cursor : null;
   if (adopted.length) {
     // Text that becomes a citation has to stand exactly where the person saw it.
     if (ctx.revision !== before.revision) return false;
@@ -444,7 +454,7 @@ function applyEdits(before, pending, prefs, edits, moves, adopted = []) {
     sort_(fields);
   }
   if (pending) {
-    if (!stays_(cursor, before.cursor) || fields.some(f => f.id === pending.id) ||
+    if (!cursor || fields.some(f => f.id === pending.id) ||
         fields.some(f => f.segment === cursor.segment && f.from < cursor.index && cursor.index < f.to) ||
         pending.place !== place_(fields, cursor)) return false;
     fields.splice(pending.place, 0, { ...pending, segment: cursor.segment, at: cursor.at, from: cursor.index, to: cursor.index });
@@ -468,20 +478,28 @@ function unlinkAll(before) {
   return !requests.length || commit_(ctx, { requests, create: [] });
 }
 
+// Where a story says a text by itself: a 1 isn't in 1980.
+function said_({ plain }, text) {
+  const word = ch => /[\p{L}\p{N}]/u.test(ch || "");
+  const found = [];
+  for (let from = plain.indexOf(text), seen = 0; text && from >= 0 && seen < 50; from = plain.indexOf(text, from + 1), seen++) {
+    if (!(word(text[0]) && word(plain[from - 1]) || word(text.at(-1)) && word(plain[from + text.length]))) found.push(from);
+  }
+  return found;
+}
+
 // Where the tab says one of `texts` without a citation there. A paragraph cut
 // or copied in Google Docs leaves its citations' ranges behind.
 function findPlain(before, texts) {
   const ctx = context_();
   if (ctx.id !== before.id || ctx.tab !== before.tab || ctx.revision !== before.revision) return null;
   const { fields } = snapshot_(ctx);
-  const word = ch => /[\p{L}\p{N}]/u.test(ch || "");
   const spots = [];
   const look = (story, segment, at, note) => {
     for (const text of texts) {
-      for (let from = story.plain.indexOf(text), seen = 0; text && from >= 0 && seen < 50; from = story.plain.indexOf(text, from + 1), seen++) {
+      for (const from of said_(story, text)) {
         const to = from + text.length;
-        if (word(text[0]) && word(story.plain[from - 1]) || word(text.at(-1)) && word(story.plain[to]) ||
-            fields.some(f => f.segment === segment && f.from < to && from < f.to) ||
+        if (fields.some(f => f.segment === segment && f.from < to && from < f.to) ||
             story.suggested.some(e => e.startIndex < to && from < e.endIndex)) continue;
         spots.push({ text, from, to, segment, note: !!segment, at: at ?? from,
           before: note ?? ctx.main.refs.filter(r => r.startIndex < from).length, lead: lead_(story, from),
@@ -496,7 +514,9 @@ function findPlain(before, texts) {
 
 // Explicit Word import is the only time we bind fields to unmarked text
 // without showing each one. Require one exact match per result, in order, in
-// the same story.
+// the same story. Somebody may have added notes since, so a note's number is no
+// proof: every note that says the same has to be one of these citations, and
+// one without letters has to be all its note says, or stand in brackets.
 function attachWord(before, fields, prefs, edits, source) {
   const ctx = context_();
   if (ctx.id !== before.id || ctx.tab !== before.tab || ctx.revision !== before.revision ||
@@ -507,9 +527,12 @@ function attachWord(before, fields, prefs, edits, source) {
     const ref = f.note ? ctx.refs[f.note - 1] : null;
     if (!text || text.includes("\ufffc") || f.note && (!ref || f.id === "bibl")) return false;
     const segment = ref?.footnoteReference.footnoteId ?? null;
-    const { plain, lines } = segment ? ctx.notes[segment] : ctx.main;
-    const from = plain.indexOf(text, segment ? 0 : 1);
-    if (from < 0 || from !== plain.lastIndexOf(text)) return false;
+    const story = segment ? ctx.notes[segment] : ctx.main, { plain, lines } = story;
+    const [from] = said_(story, text);
+    if (from == null || plain.indexOf(text) !== plain.lastIndexOf(text)) return false;
+    if (!/\p{L}/u.test(text) && (segment ? plain.trim() !== text.trim() : !/^[[(].*[\])]$/.test(text))) return false;
+    const owns = i => fields.some(o => o.note === i + 1 && o.text === f.text);
+    if (segment && ctx.refs.some((r, i) => said_(ctx.notes[r.footnoteReference.footnoteId], text).length && !owns(i))) return false;
     const to = from + text.length;
     if (f.id === "bibl" ? !lines.some(l => l.startIndex === from) || plain[to] !== "\n" : text.includes("\n")) return false;
     Object.assign(f, { segment, from, to, at: ref?.startIndex ?? from });

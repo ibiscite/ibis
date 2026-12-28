@@ -160,19 +160,19 @@ async function plainText(doc) {
   const spots = known.length ? await script("findPlain", snapshot, [...new Set(known.map(({ text }) => text))]) : [];
   // Null: somebody typed in the meantime. The next look finds them.
   const { plain, lost } = plainCitations(snapshot, known, (spots ?? []).filter(spot => !left.includes(place(spot))));
-  return { tab, known, left, plain, lost };
+  return { snapshot, tab, known, left, plain, lost };
 }
 const place = ({ text, around }) => JSON.stringify([text, around]);
 
 /** Offer them. The words alone prove nothing, so each waits for a person. */
 async function listPlain(doc) {
-  const { tab, known, left, plain, lost } = await plainText(doc);
+  const { snapshot, tab, known, left, plain, lost } = await plainText(doc);
   seen.keep(tab, { citations: known, left });
   const list = get("plain");
   list.replaceChildren(...plain.flatMap(spot => {
     const [before, after] = spot.around;
     const repair = element("button", words.repair), leave = element("button", words.leaveText);
-    repair.onclick = () => perform(() => repairPlain([spot]));
+    repair.onclick = () => perform(() => repairPlain([spot], snapshot));
     leave.onclick = () => perform(async () => {
       const live = known.filter(({ id }) => id !== spot.id);
       seen.keep(tab, { citations: live, left: [...left, place(spot)].slice(-200) });
@@ -184,11 +184,11 @@ async function listPlain(doc) {
     return [element("strong", spot.text), ...titles(spot).map(title => element("small", title)), element("small", `… ${before}${spot.text}${after} …`.replace(/\s+/g, " ")), actions];
   }), ...(lost.length ? [element("small", words.lost.replace("{citations}", () => lost.map(({ text }) => text).join(" · ")))] : []));
   get("repair-all").hidden = plain.length < 2;
-  get("repair-all").onclick = () => perform(() => repairPlain(plain));
+  get("repair-all").onclick = () => perform(() => repairPlain(plain, snapshot));
   get("plain-area").hidden = !plain.length && !lost.length;
 }
-async function repairPlain(chosen) {
-  const adopted = [], doc = googleDocument(undefined, rpc, adopted);
+async function repairPlain(chosen, shown) {
+  const adopted = [], doc = googleDocument(undefined, rpc, adopted, shown);
   const exact = spot => JSON.stringify([place(spot), spot.segment, spot.from, spot.code]);
   const wanted = new Set(chosen.map(exact));
   // Only what the person saw, and only where it still stands.
@@ -199,7 +199,9 @@ async function repairPlain(chosen) {
 
 async function listDocument(result) {
   const doc = googleDocument();
-  const snapshot = await doc.read();
+  const snapshot = await doc.read(), shown = await doc.held();
+  // What is chosen in this list is for the tab it lists.
+  const change = (name, options) => command(name, options, shown);
   get("import-word").disabled = !!snapshot.prefs;
   get("return-word").hidden = !snapshot.source;
   const surveyed = await survey(doc);
@@ -211,7 +213,7 @@ async function listDocument(result) {
   styles.value = currentStyle || styles.value || words.defaultStyle;
   get("edit-bibliography").hidden = !bibliography;
   const edited = settings.list?.issues.length ? element("button", words.restore) : null;
-  if (edited) edited.onclick = () => perform(() => command("restore", { field: bibliography, original: surveyed.list }));
+  if (edited) edited.onclick = () => perform(() => change("restore", { field: bibliography, original: surveyed.list }));
   get("list-edited").replaceChildren(...(edited ? [element("small", words.listEdited), edited] : []));
   get("unlink").hidden = !listed.length && !bibliography;
   await listPlain(doc).catch(() => { get("plain-area").hidden = true; });
@@ -224,7 +226,7 @@ async function listDocument(result) {
     if (issues.length) rows.append(element("small", issues.map(id => words[id]).join(" · ")));
     for (const action of actions) {
       const choice = element("button", words[action]);
-      choice.onclick = () => perform(() => command(action, { field: original.id, original }));
+      choice.onclick = () => perform(() => change(action, { field: original.id, original }));
       rows.append(choice);
     }
     if (original.damaged) rows.append(element("small", words.broken));
@@ -236,7 +238,7 @@ async function listDocument(result) {
       pageInput.value = item.locator;
       const save = element("button", words.save);
       save.onclick = () => perform(async () => {
-        await command("revise", { original, field: original.id, references: located(original, index,
+        await change("revise", { original, field: original.id, references: located(original, index,
           pageInput.value.trim() ? { term: item.label, value: pageInput.value.trim() } : null) });
       });
       const line = element("div", "");
@@ -257,10 +259,11 @@ async function listDocument(result) {
   } else if (!result.written) tell(words.noUpdates);
 }
 
-function write(name, options = {}, beginWrite) {
-  return run(name, { defaultStyle: true, style: styles.value, ...options }, googleDocument(undefined, rpc), p => rpc("fields", p), beginWrite);
+const inTab = shown => googleDocument(undefined, rpc, [], shown);
+function write(name, options = {}, doc = inTab(), beginWrite) {
+  return run(name, { defaultStyle: true, style: styles.value, ...options }, doc, p => rpc("fields", p), beginWrite);
 }
-const command = (name, options) => write(name, options).then(listDocument);
+const command = (name, options, shown) => write(name, options, inTab(shown)).then(listDocument);
 
 // The person picks in Ibis's own window. This page never sees the library,
 // only what was picked: someone else may have changed the script it is in.
@@ -274,7 +277,12 @@ async function pick() {
   tell(words.picking);
   try {
     let answer = await ask({ ask: "begin", style: currentStyle || styles.value });
-    while (answer.state === "waiting") answer = await ask({ ask: stopped ? "cancel" : "wait" });
+    while (answer.state === "waiting" && !stopped) answer = await ask({ ask: "wait" });
+    // Cancel holds whatever came back meanwhile.
+    if (stopped) {
+      if (answer.state === "waiting") await ask({ ask: "cancel" });
+      return null;
+    }
     if (answer.state === "busy" || answer.state === "closed") throw Error(answer.state);
     return answer.citation;
   } finally { get("cancel").hidden = true; }
@@ -286,21 +294,25 @@ function keepPicked(citation) {
 }
 async function cite() {
   keepPicked(null);
+  // The citation goes where the cursor is now, not where it is after the pick.
+  const doc = inTab();
+  await doc.held();
   const citation = await pick();
   tell("");
-  if (citation) await insert(citation);
+  if (citation) await insert(citation, doc);
 }
-async function insert(citation) {
+async function insert(citation, doc) {
   keepPicked(null);
   let begun = false, result;
   try {
-    result = await write("insert", { ...citationValues(citation), style: styles.value }, () => {
+    result = await write("insert", { ...citationValues(citation), style: styles.value }, doc, () => {
       begun = true;
       return () => { begun = false; };
     });
   } catch (error) {
     // Once Google has the change, only its answer proves what happened.
-    if (begun) throw Object.assign(error, { unconfirmed: true });
+    // It says so where only an empty note came of it.
+    if (begun && !error.message?.endsWith("blankNotes")) throw Object.assign(error, { unconfirmed: true });
     if (token) keepPicked(citation);
     throw error;
   }
@@ -311,12 +323,13 @@ get("cite").onclick = () => perform(cite);
 get("again").onclick = () => perform(() => insert(picked));
 get("cancel").onclick = () => stopPicking();
 get("edit-bibliography").onclick = () => perform(async () => {
-  const review = await write("review-bibliography");
+  const doc = inTab(), shown = await doc.held();
+  const review = await write("review-bibliography", {}, doc);
   if (review.listKept) return tell(words.listEdited);
   if (!review.entries.length) return tell(words.noUpdates);
   const editor = get("entry-editor");
   bibliographyEditor(editor, review, words, values => perform(async () => {
-    await command("edit-bibliography", values);
+    await command("edit-bibliography", values, shown);
     editor.replaceChildren();
   }));
 });
@@ -345,8 +358,9 @@ get("import-word").onchange = event => perform(async () => {
   if (!file) return;
   if (file.size > 1024 * 1024) throw Error("storage");
   const snapshot = JSON.parse(await file.text());
+  const doc = inTab();
   const load = async adopt => {
-    await googleDocument(undefined, rpc).importWord(snapshot, adopt);
+    await doc.importWord(snapshot, adopt);
     await listDocument();
   };
   try { await load(false); }
@@ -362,13 +376,16 @@ function confirm(place, question, answer, work) {
   place.replaceChildren(element("small", question), yes, no);
   no.focus();
 }
-get("unlink").onclick = () => confirm(get("unlink-ask"), words.unlinkBody, words.unlinkConfirm, async () => {
-  const doc = googleDocument(), { id, tab } = await doc.held();
-  await unlink(doc);
-  // They are plain text because the person asked for it.
-  seen.keep(`${id} ${tab}`, null);
-  await listDocument();
-  tell(words.unlinked);
+get("unlink").onclick = () => perform(async () => {
+  // The question is about the tab as it is now, and so is the answer.
+  const doc = inTab(), { id, tab } = await doc.held();
+  confirm(get("unlink-ask"), words.unlinkBody, words.unlinkConfirm, async () => {
+    await unlink(doc);
+    // They are plain text because the person asked for it.
+    seen.keep(`${id} ${tab}`, null);
+    await listDocument();
+    tell(words.unlinked);
+  });
 });
 get("return-word").onclick = () => perform(async () => {
   const snapshot = await googleDocument().read();

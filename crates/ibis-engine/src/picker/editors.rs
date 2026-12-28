@@ -366,15 +366,18 @@ pub(super) struct Asked {
 
 impl Asked {
     pub(super) fn wait(&self) -> PickerPickResult {
-        if let Some(pending) = self
-            .editors
-            .state
-            .recover_lock()
-            .pending
-            .as_mut()
-            .filter(|pending| pending.request.id == self.id && Instant::now() < pending.until)
         {
-            pending.until = Instant::now() + LAPSE;
+            let mut state = self.editors.state.recover_lock();
+            let now = Instant::now();
+            // One that lapsed, or made way for another, never gets an answer.
+            let pending = state
+                .pending
+                .as_mut()
+                .filter(|p| p.request.id == self.id && now < p.until);
+            let Some(pending) = pending else {
+                return PickerPickResult::Ended {};
+            };
+            pending.until = now + LAPSE;
         }
         match self.answer.recv_timeout(WAIT) {
             Ok(answer) => {
@@ -449,4 +452,36 @@ impl Drop for Attached {
             drop(pending);
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+#[allow(clippy::unwrap_used)]
+fn a_google_documents_request_that_lapsed_or_made_way_ends() {
+    let folder = tempfile::tempdir().unwrap();
+    let editors = Editors::new(Arc::new(Owner::open(folder.path().join("settings.json"))));
+    let ask = || {
+        let format = outputs::named(&OutputSpec::Csl {
+            style: outputs::DEFAULT_STYLE.into(),
+        });
+        let mut state = editors.state.recover_lock();
+        let until = Instant::now() + LAPSE;
+        let (id, answer) = editors
+            .ask(&mut state, format.unwrap(), CitationForm::Normal, false, true, until)
+            .ok()
+            .unwrap();
+        Asked {
+            editors: editors.clone(),
+            id,
+            answer,
+        }
+    };
+    let lapse = || editors.state.recover_lock().pending.as_mut().unwrap().until = Instant::now();
+    let first = ask();
+    assert!(matches!(first.wait(), PickerPickResult::Waiting {}));
+    lapse();
+    assert!(matches!(first.wait(), PickerPickResult::Ended {}));
+    let second = ask();
+    assert!(matches!(first.wait(), PickerPickResult::Ended {}));
+    assert!(matches!(second.wait(), PickerPickResult::Waiting {}));
 }
