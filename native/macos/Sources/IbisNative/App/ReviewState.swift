@@ -510,27 +510,10 @@ enum ReviewState: String, CaseIterable {
             return
         }
         if self == .permission {
-            let alert = PermissionHelper.shared.showForReview()
-            backdrop(behind: alert)
-            // AppKit draws the alert in a window server window of its own, so find it there.
-            var previous: CGRect?
-            var shown: CGRect?
-            await waitFor("the alert on screen") {
-                let pid = ProcessInfo.processInfo.processIdentifier
-                let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
-                let frame = list.first { entry in
-                    entry[kCGWindowOwnerPID as String] as? Int32 == pid
-                        && entry[kCGWindowLayer as String] as? Int == Int(NSWindow.Level.modalPanel.rawValue)
-                }.flatMap { ($0[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) } }
-                defer { previous = frame }
-                guard let frame, frame == previous else { return false }
-                shown = frame
-                return true
-            }
-            if let shown {
-                let area = shown.insetBy(dx: -DesignTokens.gapPage, dy: -DesignTokens.gapPage)
-                report("rect \(Int(area.minX)),\(Int(area.minY)),\(Int(area.width)),\(Int(area.height))")
-            }
+            let guide = PermissionHelper.shared.showForReview()
+            backdrop(behind: guide)
+            _ = await readyWindows { [guide] }
+            report(area(captureFrame(of: [guide])))
             return
         }
         showIntegrationsForReview()
