@@ -655,6 +655,7 @@ settings-online-services-help = Ibis sends data only to the services that are on
 settings-online-services-words = privacy internet network services Crossref DataCite PubMed arXiv Open Library OpenAlex Wayback archive Unpaywall ORCID email open access software PyPI npm CRAN GitHub Zenodo YouTube Vimeo Spotify podcast
 settings-online-service-crossref = Crossref and DataCite
 settings-online-service-crossref-line = Sends a DOI or a title and year to doi.org, Crossref and DataCite to look up, check, or check for retractions.
+settings-online-grants = In the picker, grant:NUMBER sends an award number to Crossref. Add funder:10.13039/ID to include the funder DOI.
 settings-online-service-pubmed = PubMed
 settings-online-service-pubmed-line = Sends a PMID or PMCID to NCBI to look up an article.
 settings-online-service-arxiv = arXiv
@@ -2226,6 +2227,11 @@ settings-monochrome-menu-bar-words = menu bar tray icon colour color monochrome 
 online-doi-no-updates = { $doi } — Crossref lists no retraction or correction.
 online-lookup-choices = These works fit your words. Look up the one you mean by its identifier:
     { $works }
+online-grant-choices = These works list the award number in the first 100 Crossref results. Check the funder before using a work’s DOI.
+    { $works }
+online-grant-unknown = Funder unknown
+intake-grant-search = Search for this grant in the picker, then choose a work to add.
+picker-online-grants = First 100 Crossref results · Check the funder
 online-doi-not-found = { $doi } — Crossref has no record of this DOI.
 online-doi-unavailable = { $doi } — Ibis couldn’t check this DOI with Crossref.
 online-doi-invalid = { $doi } — This isn’t a valid DOI.

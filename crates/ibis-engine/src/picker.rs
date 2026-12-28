@@ -936,6 +936,15 @@ fn search_row(
         language,
     );
     row.sentence = hit.said.as_ref().map(|said| sentence(said, language));
+    show_match(&mut row);
+    if let LibraryObject::Record(record) = &hit.item.object {
+        let retracted = zotero.is_some_and(|zotero| zotero.retracted(&record.id));
+        row.flag = flag(status, record, retracted, language).map(|(flag, _)| flag);
+    }
+    Some(row)
+}
+
+fn show_match(row: &mut PickerRow) {
     let tail = match &row.sentence {
         Some(sentence) => sentence.place.clone(),
         None => row.match_reasons.join(" · "),
@@ -947,11 +956,6 @@ fn search_row(
             priority: 0,
         });
     }
-    if let LibraryObject::Record(record) = &hit.item.object {
-        let retracted = zotero.is_some_and(|zotero| zotero.retracted(&record.id));
-        row.flag = flag(status, record, retracted, language).map(|(flag, _)| flag);
-    }
-    Some(row)
 }
 
 fn highlight_page(hit: &crate::service::SearchHit) -> Option<Locator> {

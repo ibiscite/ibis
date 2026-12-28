@@ -4,7 +4,7 @@ pub(super) fn declare_lookup(method: Method, subcommand: Command) -> Command {
     let flag = flags(method);
     subcommand
     .group(clap::ArgGroup::new("lookup-input").args(["identifier", "pdf"]).required(true))
-    .arg(Arg::new("identifier").value_name("REFERENCE").help("An identifier, software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, BibTeX, RIS or CSL JSON, a reference copied from a reference list, title or search phrase"))
+    .arg(Arg::new("identifier").value_name("REFERENCE").help("An identifier, grant:NUMBER (optionally followed by funder:10.13039/ID), software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, BibTeX, RIS or CSL JSON, a reference copied from a reference list, title or search phrase"))
     .arg(flag("pdf", "FILE").value_parser(clap::value_parser!(PathBuf)))
     .arg(flag("style", "STYLE"))
 }
@@ -121,13 +121,15 @@ pub(super) fn add_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
             let Response::Engine(Reply::Lookup(found)) = found.data else {
                 return Err(EngineError::new(ErrorCode::Internal).into());
             };
-            // Found by words, it is a guess, and nothing may save a guess.
+            // A search never chooses a work to save, even with just one match.
             let Some(work) = found.found else {
                 let works = ibis_engine::online::offered(&found.choices);
-                return Err(Failure::new(
-                    ErrorCode::Usage,
-                    cli("cli-add-choose", &[("works", &works)]),
-                ));
+                let message = if found.choices.iter().any(|choice| !choice.grants.is_empty()) {
+                    "online-grant-choices"
+                } else {
+                    "cli-add-choose"
+                };
+                return Err(Failure::new(ErrorCode::Usage, cli(message, &[("works", &works)])));
             };
             work.record
         }

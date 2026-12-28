@@ -201,6 +201,87 @@ fn update_kind(kind: &str) -> Option<UpdateKind> {
     }
 }
 
+/// Crossref's award.number filter can match approximately. Verify the
+/// deposited number and, when requested, the DOI on that same funder.
+/// <https://github.com/CrossRef/rest-api-doc#dot-filters>
+pub(super) fn by_grant(http: &Http, grant: &grant::Grant) -> Result<Vec<LookupChoice>, EngineError> {
+    let mut endpoint = http.endpoint("https://api.crossref.org/works")?;
+    endpoint
+        .query_pairs_mut()
+        .append_pair("filter", &grant.filter())
+        .append_pair("rows", "100")
+        .append_pair(
+            "select",
+            "DOI,type,title,author,issued,container-title,volume,issue,page,publisher,funder",
+        );
+    let reply = metadata(http, &endpoint, JSON)?;
+    let message = &reply["message"];
+    let items = message["items"].as_array().ok_or_else(service)?;
+    let mut seen = BTreeSet::new();
+    let mut choices = Vec::new();
+    for item in items.iter().take(100) {
+        let Some(doi) = item["DOI"].as_str().and_then(public_doi) else {
+            continue;
+        };
+        if item["type"] == "grant" || seen.contains(&doi) {
+            continue;
+        }
+        let mut grants = Vec::new();
+        for agency in array(&item["funder"]) {
+            let funder_doi = agency["DOI"].as_str().and_then(grant::funder_doi);
+            if grant.funder.is_some() && grant.funder != funder_doi {
+                continue;
+            }
+            let Some(number) = array(&agency["award"])
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .find(|number| *number == grant.number)
+            else {
+                continue;
+            };
+            let funder = agency["name"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && !s.chars().any(char::is_control))
+                .map(str::to_owned);
+            let evidence = GrantMatch {
+                source: OnlineService::Crossref,
+                number: number.to_owned(),
+                funder,
+                funder_doi,
+            };
+            if !grants.contains(&evidence) {
+                grants.push(evidence);
+            }
+        }
+        if grants.is_empty() {
+            continue;
+        }
+        let mut work = item.clone();
+        work.as_object_mut().ok_or_else(service)?.remove("funder");
+        work["DOI"] = json!(doi);
+        let Ok(record) = normalize_record(work, &doi) else {
+            continue;
+        };
+        seen.insert(doi);
+        choices.push(LookupChoice {
+            record,
+            open_pdf: None,
+            grants,
+        });
+    }
+    if choices.is_empty() {
+        if message["total-results"]
+            .as_u64()
+            .is_some_and(|total| total > items.len() as u64)
+        {
+            return Err(EngineError::new(ErrorCode::ResourceLimit));
+        }
+        return Err(not_found());
+    }
+    Ok(choices)
+}
+
 fn search(http: &Http, query: &str) -> Result<Vec<Value>, EngineError> {
     let reply = bibliographic(http, query, "DOI,title,author,issued,page,container-title")?;
     Ok(array(&reply["message"]["items"])
