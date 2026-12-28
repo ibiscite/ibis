@@ -3,6 +3,7 @@
 mod cases;
 pub(crate) mod typed;
 use super::{Cancellation, DispatchResult, Engine, health};
+use crate::catalogue::Audience;
 use crate::online::lookup_input::Found;
 use crate::online::{self, RetractionStatus, UpdateKind, WorkUpdate};
 use ibis_core::contract::settings::OnlineService;
@@ -2059,7 +2060,7 @@ pub(crate) fn answer(
     cancel: &Cancellation,
 ) -> Result<DispatchResult<health::Checked<Verification>>, EngineError> {
     let data = engine.verify(&request, cancel)?;
-    let text = data.value.report(Language::default());
+    let text = data.value.report_for(Language::default(), Audience::Cli);
     let findings = !data.value.complete
         || data.value.citations.is_empty()
         || data.value.citations.iter().any(|row| {
@@ -2127,7 +2128,12 @@ impl Verification {
     }
 
     pub(crate) fn report(&self, language: Language) -> String {
-        let word = |id| crate::catalogue::say(language, id, &[]);
+        self.report_for(language, Audience::App)
+    }
+
+    fn report_for(&self, language: Language, audience: Audience) -> String {
+        let say = |id: &str, args: &[(&str, &str)]| crate::catalogue::render_in(language, id, audience, None, args);
+        let word = |id| say(id, &[]);
         let mut lines = Vec::new();
         for citation in &self.citations {
             if citation.year_only_mismatch() {
@@ -2175,7 +2181,7 @@ impl Verification {
                     .collect();
                 let asked = asked.join(", ");
                 problems.push_str(" · ");
-                problems.push_str(&crate::catalogue::say(language, "verify-asked", &[("sources", &asked)]));
+                problems.push_str(&say("verify-asked", &[("sources", &asked)]));
             }
             lines.push(format!(
                 "{} · {} · {status}{key}{problems}",
