@@ -166,8 +166,15 @@ class WriterAdapterTest(unittest.TestCase):
 
         def on(start, end, own=20):
             self.writer.span = Mock(return_value=SimpleNamespace(start=10, end=own))
-            self.writer.cursor = Mock(return_value=SimpleNamespace(
-                start=start, end=end, getText=lambda: self.story, isCollapsed=lambda: start == end))
+            # As in Writer, the cursor for a new field is only the selection's end.
+            cursor = SimpleNamespace(start=end, end=end, isCollapsed=lambda: cursor.start == cursor.end)
+
+            def go(place, expand):
+                cursor.start, cursor.end = cursor.start if expand else place, place
+
+            cursor.gotoRange = go
+            self.writer.selection = (self.story, start, end)
+            self.writer.cursor = Mock(return_value=cursor)
             return self.writer.on_citation()
 
         self.assertTrue(on(11, 11) and on(12, 15) and on(10, 20))
