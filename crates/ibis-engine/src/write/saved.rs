@@ -226,6 +226,11 @@ impl crate::Engine {
             return Ok(None);
         }
         let literal = entry.literal("file");
+        // The first file field would hide BibDesk's numbered attachments,
+        // even on an entry with no crossref or xdata.
+        if literal.is_none() && entry.fields().any(|(name, _)| name.starts_with("bdsk-file-")) {
+            return Err(WriteProblem::Invalid.into());
+        }
         if !matches!(literal, Some(Ok(_))) && tools::file_is_inherited(&bibliography, entry) != Some(false) {
             return Err(WriteProblem::Invalid.into());
         }

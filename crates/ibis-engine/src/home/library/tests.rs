@@ -2030,6 +2030,20 @@ fn attaching_a_pdf_in_parts_does_not_give_a_chapter_its_books_new_file() {
 }
 
 #[test]
+fn attaching_a_pdf_never_hides_a_local_bibdesk_link() {
+    // BibDesk bookmark for first.pdf.
+    let before = "@book{moon, title={Invented moon}, bdsk-file-1={YnBsaXN0MDDRAQJccmVsYXRpdmVQYXRoWWZpcnN0LnBkZggLGAAAAAAAAAEBAAAAAAAAAAMAAAAAAAAAAAAAAAAAAAAi}}";
+    let mut page = Page::new(before);
+    pdf(&page.path("first.pdf"));
+    let new = pdf(&page.path("new.pdf"));
+    let row = page.all().rows.into_iter().next().unwrap();
+    assert!(row.has_pdf);
+    assert!(page.work.change_library(attach_pdf(&row, new)).is_err());
+    assert_eq!(page.text(), before);
+    assert!(page.all().rows[0].has_pdf);
+}
+
+#[test]
 fn attaching_a_pdf_to_a_chapter_never_masks_an_inherited_file() {
     let before = r#"@book{moon, title={Invented moon}, file="papers/" # "scan.pdf"}
 @inbook{tides, title={Invented tides}, crossref={moon}}
