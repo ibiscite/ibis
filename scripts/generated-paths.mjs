@@ -24,3 +24,8 @@ export const OUTPUTS = Object.freeze({
   wordActionErrors: "plugins/word/action-errors.generated.mjs",
 });
 
+/** Written by each build of the app and ignored by Git: 35,000 lines that every
+ * change of the contract would rewrite, so that no two could merge together. */
+export const MADE_WITH_THE_APP = new Set([
+  OUTPUTS.engineSwift, OUTPUTS.pickerWords, OUTPUTS.macSettings, OUTPUTS.windowsContract, OUTPUTS.windowsSettings,
+]);
