@@ -443,7 +443,11 @@ impl PickerSession {
 
     /// Where a typed or pasted identifier leads when the library has no row for it.
     pub(super) fn typed_link(&self) -> Option<String> {
-        ibis_core::identifier::parse_query(self.reference_query())?.public_link()
+        let query = self.reference_query().trim();
+        if query.len() > 512 || query.chars().any(|c| c.is_control() || ibis_core::model::is_hidden(c)) {
+            return None;
+        }
+        ibis_core::identifier::open_link(query).or_else(|| crate::online::legal::case_link(query))
     }
 
     /// Opens the paper: its PDF in Ibis's Reader, else its page on the web or in Zotero.
@@ -468,7 +472,9 @@ impl PickerSession {
                 }
                 let found = self.online.lookup().and_then(|snapshot| snapshot.get(item));
                 match found.map(|found| &found.object) {
-                    Some(LibraryObject::Record(record)) => link(record),
+                    Some(LibraryObject::Record(record)) => {
+                        link(record).or_else(|| crate::online::legal::record_case_link(&record.csl))
+                    }
                     _ => super::palette::Links::for_reference(engine, Some(item), None, &cancel).open,
                 }
             }
