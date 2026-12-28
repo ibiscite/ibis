@@ -1943,6 +1943,12 @@ def x11_paste(binary, wm):
                 editor_window = wait(lambda: output("xdotool", "search", "--onlyvisible", "--pid", str(writer.pid),
                                                     "--name", "^Invented editor$"), "the editor did not open")
 
+                def copy_text(data):
+                    subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=data,
+                                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                    wait(lambda: clipboard() == data and set(clipboard("TARGETS").splitlines()) == {b"TARGETS", b"UTF8_STRING"},
+                         "the new plain-text owner did not take the clipboard")
+
                 def open_for_paste():
                     output("xdotool", "windowactivate", "--sync", editor_window)
                     subprocess.run([binary], env=environment, check=True, timeout=5)
@@ -1960,8 +1966,7 @@ def x11_paste(binary, wm):
                 key("Return")
                 wait(lambda: clipboard() == expected.encode(), "missing handoff citation")
                 replacement = b"replacement during handoff"
-                subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=replacement,
-                               check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                copy_text(replacement)
                 output("xdotool", "windowactivate", "--sync", editor_window)
                 time.sleep(1.6)  # Beyond the 1.5 s paste deadline.
                 assert clipboard() == replacement, "Ibis overwrote a newer copy"
@@ -1993,7 +1998,7 @@ def x11_paste(binary, wm):
                     finally:
                         output("xdotool", "keyup", "Return")
                     assert editor_text() == cited, f"One held Return left {editor_text()!r}"
-                    assert clipboard() == expected.encode()
+                    assert clipboard() == before == replacement, "automatic paste did not restore the original text"
                     assert not frame.getState().contains(pyatspi.STATE_SHOWING)
                     look()
                     # Somebody who knows the name types it and presses Return before the match shows.
@@ -2022,7 +2027,9 @@ def x11_paste(binary, wm):
                     finally:
                         wm.send_signal(signal.SIGCONT)
                     assert editor_text() == cited, f"A citation that came too late left {editor_text()!r}"
+                    assert clipboard() == expected.encode(), "fallback lost the citation for manual paste"
                     for count, missed in ((2, False), (3, True)):
+                        copy_text(b"earlier invented copy")
                         cited = (expected * count).join(SENTENCE)
                         for _ in range(3):
                             frame, said = cite_at_once(missed)
@@ -2042,9 +2049,13 @@ def x11_paste(binary, wm):
                             if not too_late(said):
                                 break
                         assert editor_text() == cited, f"Ibis came too late three times and left {editor_text()!r}"
+                        # A copy after insertion must win even if its bytes equal the citation.
+                        newer = expected.encode() if missed else b"newer invented copy"
+                        copy_text(newer)
+                        time.sleep(1.3)  # Beyond the one-second restoration delay.
+                        assert clipboard() == newer, "the earlier text replaced a newer copy"
                 print(f"X11 Return hid the picker and pasted into the invented editor: {expected}")
-                subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before Alt+Enter",
-                               check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+                copy_text(b"before Alt+Enter")
                 subprocess.run([binary], env=environment, check=True, timeout=5)
                 output("xdotool", "windowactivate", "--sync", window)
                 frame = wait(lambda: named(desktop, "Ibis", pyatspi.ROLE_FRAME), "the picker did not reopen for copy")

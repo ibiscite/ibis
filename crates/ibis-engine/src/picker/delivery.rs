@@ -1051,7 +1051,7 @@ pub(super) fn deliver(
             plan = make_plan(Some(CopyReason::PasteExpired), false, false);
         }
         let give_back = plan.action == DeliveryAction::Paste
-            && matches!(context.system, System::Macos | System::Windows)
+            && matches!(context.system, System::Macos | System::Windows | System::Linux)
             && saved.is_some_and(|settings| settings.portable.give_back_clipboard());
         let plain_bibliography = (bibliography.is_some()
             || citation.is_some_and(|citation| {
@@ -1373,7 +1373,7 @@ mod tests {
         ] {
             let grant = desktop_grant(system, id, "apa", None, None, return_to(DeliveryAction::Paste), None);
             assert_eq!(grant.text, "(Vale, 2024)");
-            assert_eq!(grant.give_back, system != System::Linux && expected_paste);
+            assert_eq!(grant.give_back, expected_paste);
             assert_eq!(grant.word.is_some(), id == "WINWORD.EXE", "{id}");
             assert_eq!(
                 grant.plan.action == DeliveryAction::Paste,
@@ -1476,7 +1476,11 @@ mod tests {
             } else {
                 DeliveryIntent::Copy {}
             };
-            for (system, id) in [(System::Macos, "com.apple.TextEdit"), (System::Windows, "notepad.exe")] {
+            for (system, id) in [
+                (System::Macos, "com.apple.TextEdit"),
+                (System::Windows, "notepad.exe"),
+                (System::Linux, "org.example.InventedEditor"),
+            ] {
                 let grant = desktop_grant(system, id, "apa", None, setting, intent, None);
                 assert_eq!(grant.plan.action == DeliveryAction::Paste, paste, "{setting:?}");
                 assert_eq!(grant.give_back, expected, "{setting:?}, paste {paste}");
@@ -1748,7 +1752,7 @@ mod tests {
         std::fs::write(&settings_path, r#"{"paste":true,"give_back_clipboard":true}"#).unwrap();
         let grant = deliver_linux("b", until()).unwrap();
         assert!(grant.plan.action == DeliveryAction::Paste);
-        assert!(!grant.give_back);
+        assert!(grant.give_back);
         assert!(
             matches!(deliver_linux("b", until()), Err(SessionError::Engine(error)) if error.code == ErrorCode::AlreadyDelivered)
         );

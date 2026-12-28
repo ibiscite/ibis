@@ -53,8 +53,17 @@ while the installed app is open. They share the picker, and cites fall back to
 ## 2. Cite in each place you write
 
 For each target, open a new document, press the shortcut, search, press
-Return, and check the citation landed at the cursor and the clipboard holds
-what it held before.
+Return, and check that exactly one citation landed at the cursor. With
+**Restore the clipboard after pasting** on, copy a unique line of invented
+plain text before summoning Ibis and check it returns a second after the paste.
+Copy something new during that second and check the new copy stays, even
+when it matches the citation. Turn restoration off or make the automatic
+paste fall back to Copy and check Ctrl+V still pastes the citation.
+
+On Ubuntu, run the restoration checks in a local X11 session with Text Editor.
+Also try an unresponsive clipboard owner and a copy offering private or rich
+formats. The citation must still paste and stay available. On Wayland and
+XWayland the switch is absent and the citation stays on the clipboard.
 
 | Target | Mac | Windows | Ubuntu |
 | --- | --- | --- | --- |
