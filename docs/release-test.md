@@ -62,8 +62,10 @@ paste fall back to Copy and check Ctrl+V still pastes the citation.
 
 On Ubuntu, run the restoration checks in a local X11 session with Text Editor.
 Also try an unresponsive clipboard owner and a copy offering private or rich
-formats. The citation must still paste and stay available. On Wayland and
-XWayland the switch is absent and the citation stays on the clipboard.
+formats. The citation must still paste and stay available. If the reader exits
+before receiving the citation, check that Ctrl+V still works in a new window.
+On Wayland and XWayland the switch is absent and the citation stays on the
+clipboard.
 
 | Target | Mac | Windows | Ubuntu |
 | --- | --- | --- | --- |

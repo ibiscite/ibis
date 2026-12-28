@@ -1897,6 +1897,21 @@ def editor():
         # GTK 4.14 (Ubuntu 24.04) leaves an entry's text out of AT-SPI, so the editor reports it.
         written = Path(os.environ["IBIS_CHECK_EDITOR_TEXT"])
         entry.connect("changed", lambda entry: written.write_text(entry.get_text()))
+        if os.environ.get("GDK_BACKEND") == "x11":
+            from gi.repository import Gdk
+
+            def paste(_controller, keyval, _code, state):
+                abandon = written.with_suffix(".abandon")
+                if keyval == Gdk.KEY_v and state & Gdk.ModifierType.CONTROL_MASK and abandon.exists():
+                    abandon_clipboard_request()
+                    abandon.unlink()
+                    return True
+                return False
+
+            keys = Gtk.EventControllerKey()
+            keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+            keys.connect("key-pressed", paste)
+            window.add_controller(keys)
         window.set_child(entry)
         window.present()
         entry.grab_focus_without_selecting()
@@ -1909,6 +1924,26 @@ def after_editor(writer, command, environment):
     wait(lambda: output("xdotool", "search", "--onlyvisible", "--pid", str(writer.pid), "--name", "^Invented editor$"),
          "the editor did not open")
     return subprocess.Popen(command, env=environment)
+
+
+def abandon_clipboard_request():
+    """Ask for actual bytes, then destroy the requestor before the owner can reply."""
+    x = ctypes.CDLL("libX11.so.6")
+    x.XOpenDisplay.restype = ctypes.c_void_p
+    x.XDefaultRootWindow.restype = x.XCreateSimpleWindow.restype = x.XInternAtom.restype = ctypes.c_ulong
+    display = ctypes.c_void_p(x.XOpenDisplay(None))
+    assert display, "could not open the test display"
+    try:
+        root = ctypes.c_ulong(x.XDefaultRootWindow(display))
+        window = ctypes.c_ulong(x.XCreateSimpleWindow(display, root, 0, 0, 1, 1, 0, 0, 0))
+        selection, target = (ctypes.c_ulong(x.XInternAtom(display, atom, 0)) for atom in (b"CLIPBOARD", b"UTF8_STRING"))
+        x.XGrabServer(display)
+        x.XConvertSelection(display, selection, target, target, window, 0)
+        x.XDestroyWindow(display, window)
+        x.XUngrabServer(display)
+        x.XSync(display, False)
+    finally:
+        x.XCloseDisplay(display)
 
 
 def x11_paste(binary, wm):
@@ -2054,6 +2089,20 @@ def x11_paste(binary, wm):
                         copy_text(newer)
                         time.sleep(1.3)  # Beyond the one-second restoration delay.
                         assert clipboard() == newer, "the earlier text replaced a newer copy"
+                    # The editor receives Ctrl+V but its requestor exits before
+                    # GDK writes the reply. Keep the citation for a later paste.
+                    copy_text(b"earlier invented copy")
+                    open_for_paste()
+                    abandon = written.with_suffix(".abandon")
+                    abandon.touch()
+                    key("Return")
+                    wait(lambda: not abandon.exists(), "the test editor did not request the paste")
+                    time.sleep(1.3)
+                    assert editor_text() == cited
+                    assert clipboard() == expected.encode(), "a vanished requestor triggered restoration"
+                    key("ctrl+v")
+                    cited = (expected * 4).join(SENTENCE)
+                    wait(lambda: editor_text() == cited, "the delayed reader lost the citation")
                 print(f"X11 Return hid the picker and pasted into the invented editor: {expected}")
                 copy_text(b"before Alt+Enter")
                 subprocess.run([binary], env=environment, check=True, timeout=5)

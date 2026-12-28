@@ -48,6 +48,29 @@ pub fn supported(display: &gdk::Display) -> bool {
     connect(display).is_some()
 }
 
+// GTK and the observer use separate sockets. Even a round trip on
+// GTK's connection wouldn't guarantee delivery to the observer yet.
+// Never send the observer a request while GTK holds the X server.
+fn await_marker(group: u32, marker: Atom, mut poll: impl FnMut() -> Option<Option<Event>>) -> bool {
+    let until = Instant::now() + Duration::from_millis(3);
+    while Instant::now() < until {
+        match poll() {
+            Some(Some(Event::PropertyNotify(e)))
+                if e.atom == marker
+                    && e.state == Property::NEW_VALUE
+                    && e.window == group
+                    && e.response_type & 0x80 == 0 =>
+            {
+                return true;
+            }
+            None | Some(Some(Event::XfixesSelectionNotify(_) | Event::Error(_))) => return false,
+            Some(Some(_)) => (),
+            Some(None) => std::thread::yield_now(),
+        }
+    }
+    false
+}
+
 struct Selection {
     x: RustConnection,
     window: u32,
@@ -179,20 +202,9 @@ impl Selection {
             .ok()?;
         display.grab();
         group.set_utf8_property(MARKER, Some(""));
-        display.sync();
-        let clear = (0..32).find_map(|_| match self.poll() {
-            Some(Some(Event::PropertyNotify(e)))
-                if e.atom == marker
-                    && e.state == Property::NEW_VALUE
-                    && e.window == group.xid() as u32
-                    && e.response_type & 0x80 == 0 =>
-            {
-                Some(!self.changed.get())
-            }
-            Some(Some(_)) => None,
-            _ => Some(false),
-        });
-        let wrote = clear == Some(true) && write();
+        display.flush();
+        let clear = await_marker(group.xid() as u32, marker, || self.poll());
+        let wrote = clear && !self.changed.get() && write();
         group.set_utf8_property(MARKER, None);
         display.ungrab();
         display.flush();
@@ -209,7 +221,7 @@ impl Selection {
             .ok()?;
         let x = &self.x;
         let owner = x.get_selection_owner(self.clipboard).ok()?.reply().ok()?.owner;
-        crate::desktop_focus::owns_selection(x, group.xid() as u32, owner)
+        crate::desktop_focus::same_x11_client(x, group.xid() as u32, owner)
             .ok()?
             .then_some(owner)
     }
@@ -283,17 +295,20 @@ pub struct Saved {
     selection: Selection,
     previous: Option<Previous>,
     restored: Rc<glib::WeakRef<gdk::ContentProvider>>,
+    target: u32,
     transfer: transfer::Transfer,
 }
 
 impl Saved {
     pub async fn capture(
         clipboard: &gdk::Clipboard,
-        restored: &Rc<glib::WeakRef<gdk::ContentProvider>>,
+        delivery: &crate::delivery::Delivery,
         deadline: Instant,
         current: impl Fn() -> bool,
     ) -> Option<Self> {
         // This is optional. A stalled owner never gets the paste's time budget.
+        let target = delivery.focus.x11_target()?;
+        let restored = &delivery.restored;
         let now = Instant::now();
         if deadline.saturating_duration_since(now) < PASTE_RESERVE {
             return None;
@@ -321,6 +336,7 @@ impl Saved {
             selection,
             previous,
             restored: Rc::clone(restored),
+            target,
             transfer: glib::Object::new(),
         })
     }
@@ -349,7 +365,7 @@ impl Saved {
 
     pub fn sent(self, clipboard: gdk::Clipboard, written: gdk::ContentProvider, current: impl Fn() -> bool + 'static) {
         let Some(previous) = self.previous else { return };
-        self.transfer.arm();
+        self.transfer.arm(self.target);
         glib::timeout_add_local_once(Duration::from_secs(1), move || {
             if self.transfer.completed() && current() && clipboard.content().as_ref() == Some(&written) {
                 self.selection.restore(&clipboard, previous, &self.restored);
@@ -361,6 +377,26 @@ impl Saved {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_observer_can_lag_but_a_selection_change_or_error_refuses_the_write() {
+        use x11rb::protocol::xproto::PropertyNotifyEvent;
+        let marker = || {
+            Some(Some(Event::PropertyNotify(PropertyNotifyEvent {
+                window: 12,
+                atom: 34,
+                state: Property::NEW_VALUE,
+                ..Default::default()
+            })))
+        };
+        let mut delayed = [Some(None), Some(None), marker()].into_iter();
+        assert!(await_marker(12, 34, || delayed.next().unwrap()));
+        for stop in [None, Some(Some(Event::XfixesSelectionNotify(Default::default())))] {
+            let mut changed = [Some(None), stop, marker()].into_iter();
+            assert!(!await_marker(12, 34, || changed.next().unwrap()));
+        }
+        assert!(!await_marker(12, 34, || Some(None)));
+    }
 
     fn target(names: &[&str]) -> Option<Atom> {
         ordinary_text(0..names.len() as u32, |id| Some(names[id as usize].as_bytes().to_vec()))

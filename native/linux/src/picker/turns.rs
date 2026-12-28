@@ -819,7 +819,7 @@ impl Picker {
                     {
                         crate::give_back::Saved::capture(
                             &picker.search.clipboard(),
-                            &picker.delivery.restored,
+                            &picker.delivery,
                             started + Duration::from_millis(PASTE_DEADLINE_MS),
                             can_copy,
                         )

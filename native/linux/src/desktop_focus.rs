@@ -169,6 +169,13 @@ impl Focus {
         self.app.borrow().clone()
     }
 
+    pub(crate) fn x11_target(&self) -> Option<u32> {
+        match *self.target.borrow() {
+            Some(Target::X11(window)) => Some(window),
+            _ => None,
+        }
+    }
+
     pub fn captured(&self) -> bool {
         self.target.borrow().is_some()
     }
@@ -337,7 +344,7 @@ fn app_xwayland() -> Option<App> {
     app_of(pid).filter(|app| app.id != MUTTER_X11_FRAMES)
 }
 
-fn active_x11_window(reply: &xproto::GetPropertyReply) -> Option<u32> {
+pub(crate) fn active_x11_window(reply: &xproto::GetPropertyReply) -> Option<u32> {
     if reply.type_ != u32::from(xproto::AtomEnum::WINDOW) || reply.value_len != 1 || reply.bytes_after != 0 {
         return None;
     }
@@ -423,9 +430,9 @@ pub fn desktop_name(id: &str) -> Option<String> {
     name
 }
 
-// The owner and GTK's group leader must belong to the same X client.
+// Check X resource ownership for both the clipboard owner and paste target.
 // A Flatpak's process ID need not match the server's.
-pub(crate) fn owns_selection(
+pub(crate) fn same_x11_client(
     connection: &RustConnection,
     group: u32,
     owner: u32,
@@ -477,7 +484,7 @@ fn paste_x11(connection: &RustConnection, target: u32, group: u32) -> Paste {
             // actual selection owner under the same server grab as the keys.
             let atom = connection.intern_atom(true, b"CLIPBOARD")?.reply()?.atom;
             let owner = connection.get_selection_owner(atom)?.reply()?.owner;
-            if !owns_selection(connection, group, owner)? {
+            if !same_x11_client(connection, group, owner)? {
                 return Ok(Paste::Refused(CopyReason::ClipboardChanged));
             }
             let key = |event, code| -> Result<(), Box<dyn std::error::Error>> {
