@@ -257,6 +257,8 @@ pub struct PickerSession {
     query: String,
     /// Nobody typed this search in this opening.
     query_offered: bool,
+    /// The PDF window emptied this search, which the next reply says.
+    query_emptied: bool,
     read_query: bool,
     /// The app's selection that last became the search.
     selected: Option<String>,
@@ -479,7 +481,10 @@ impl PickerSession {
         self.entries.clear();
         match next {
             PreviewNext::Deliver => Ok(()),
-            PreviewNext::Search => self.search_for_next(engine),
+            PreviewNext::Search => {
+                self.query_emptied = true;
+                self.search_for_next(engine)
+            }
         }
     }
 
@@ -1535,8 +1540,14 @@ impl PickerSession {
     pub fn act(&mut self, engine: &Engine, intent: PickerIntent) -> Result<PickerState, EngineError> {
         let before = self.observe_input(&intent);
         let mut state = self.apply_intent(engine, intent)?;
-        state.query_set = before.is_some_and(|text| text != state.query);
+        self.say_query(before, &mut state);
         Ok(state)
+    }
+
+    /// Marks a search the shell has to put in its field, as nobody typed it there.
+    pub(super) fn say_query(&mut self, before: Option<String>, state: &mut PickerState) {
+        let emptied = std::mem::take(&mut self.query_emptied) && state.query.is_empty();
+        state.query_set = emptied || before.is_some_and(|text| text != state.query);
     }
 
     pub(super) fn apply_intent(&mut self, engine: &Engine, intent: PickerIntent) -> Result<PickerState, EngineError> {
