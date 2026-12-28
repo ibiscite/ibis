@@ -988,8 +988,8 @@ $undo = $null
         $null = Write-Batch $word $doc { Write-Edits $index $request.edits }
         if ($timer) { $times.format = $timer.ElapsedMilliseconds; $timer.Restart() }
         if ($null -ne $request.pieces) {
-          # Fields are already written. A late switch is unconfirmed, not a clean refusal.
-          if (!(Test-InsertTarget $word $doc $request)) { throw 'The document changed.' }
+          # Complete the update on the document whose fields were just written,
+          # even if another window has since come to the front.
           Write-Preferences $doc $request.pref $request.pieces
           if ($timer) { $times.preferences = $timer.ElapsedMilliseconds }
         }
