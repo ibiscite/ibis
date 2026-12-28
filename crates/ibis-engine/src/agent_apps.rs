@@ -1171,6 +1171,11 @@ fn visible(app: &AgentApp) -> bool {
     app.found || app.planned.entry().is_some() || app.planned == Found::Plugin
 }
 
+/// Whether pausing AI access would stop anything: an app here has Ibis set up.
+pub(crate) fn any_connected() -> bool {
+    Home::here().is_some_and(|home| settings(&home).apps.iter().any(|app| app.connected))
+}
+
 pub(crate) fn settings(home: &Home) -> SettingsAiResult {
     let apps = list(home)
         .iter()

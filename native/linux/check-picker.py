@@ -2061,6 +2061,7 @@ def x11_paste(binary, wm):
                     assert not frame.getState().contains(pyatspi.STATE_SHOWING)
                     look()
                     # Somebody who knows the name types it and presses Return before the match shows.
+                    # Ibis shows it first and cites it at the next Return, unless it was already there.
                     def cite_at_once(missed, before_return=lambda: None):
                         output("xdotool", "windowactivate", "--sync", editor_window)
                         subprocess.run([binary], env=environment, check=True, timeout=5)
@@ -2075,8 +2076,16 @@ def x11_paste(binary, wm):
                             key("ctrl+a")
                         type_text("Synthetic signals")
                         before_return()
-                        said = len(notices())
+                        said, there = len(notices()), editor_text()
                         key("Return")
+                        closed = time.monotonic() + 1.5
+                        while time.monotonic() < closed and frame.getState().contains(pyatspi.STATE_SHOWING):
+                            time.sleep(0.05)
+                        if frame.getState().contains(pyatspi.STATE_SHOWING):
+                            wait(lambda: named(frame, "Paste into the previous app", pyatspi.ROLE_PUSH_BUTTON),
+                                 "Return before the match did not show it")
+                            assert editor_text() == there, "Return cited a match that was not on screen"
+                            key("Return")
                         return frame, said
 
                     # A desktop that is too late in giving the editor its keyboard back: Ibis only copies, and says so.

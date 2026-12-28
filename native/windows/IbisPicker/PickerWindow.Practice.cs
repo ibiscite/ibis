@@ -187,16 +187,10 @@ public sealed partial class PickerWindow
 
     private void ShowPracticeProgress(WelcomeWindow owner, PickerPracticeResult result)
     {
-        // A preview for "Turing" already matches. Keep prompting for the page until
-        // the complete example (or a different valid search) has actually been typed.
-        string query = result.State.Query;
-        string? words = owner.Practice.Words;
-        bool prefix = words is not null && query.Length < words.Length && words.StartsWith(query, StringComparison.OrdinalIgnoreCase);
-        bool typed = result.Preview is not null && !prefix && !string.IsNullOrWhiteSpace(query);
-        if (practiceTyped == typed)
+        if (practiceTyped == result.Typed)
             return;
-        practiceTyped = typed;
-        owner.Progress(typed ? new WelcomeActionTyped() : new WelcomeActionOpened());
+        practiceTyped = result.Typed;
+        owner.Progress(result.Typed ? new WelcomeActionTyped() : new WelcomeActionOpened());
     }
 
     /// <summary>Leave the practice; the next showing opens the picker as usual.</summary>

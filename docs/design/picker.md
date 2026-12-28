@@ -77,7 +77,7 @@ Built in `ibis-core`, so every client shares them.
 - ⇧↩ adds the highlighted reference, or every reference a finished search names, and clears the search for the next one. It never removes. ⌘-click adds or removes. Tab only moves. In an empty search, ⌫ removes the last one added.
 - The card shows exactly what Return delivers, and a count when it holds several. It stays, in secondary ink, while a search catches up, and it survives a search with no matches.
 - The citation itself says when finished text leaves out a page or year letters. A screen reader speaks the explanation. A receipt or tip can still stand in the notice line. Live Word citations use the document’s numbering and year letters.
-- One Return cites, even while the preview is being prepared. If Return beats the explanation, the receipt gives it in the same words, once.
+- One Return cites what was marked on screen when it was pressed, even while the preview is being prepared. A Return that beats the search shows the match first, and the next one cites it. When the last letters didn't change the match, it is cited at once. If Return beats the explanation, the receipt gives it in the same words, once.
 - **Keep My Order** turns on when a person moves a reference in a style that sorts, and is in Commands. Keys always keep the order. `ibis cite --keep-order` matches.
 - Undo and Redo step through changes to the citation.
 
