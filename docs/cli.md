@@ -345,6 +345,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `add` | — |
 | `undo` | — |
 | `retraction-check` | `retraction_check` |
+| `new-works` | — |
 | `open-access` | `open_access` |
 | `check-identifiers` | `check_identifiers` |
 | `suggest-names` | `suggest_names` |
@@ -472,6 +473,14 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | --- | --- |
 | `ADDITION` | The addition to undo, as ibis add printed it |
 | `--yes` | Remove the addition without asking |
+
+**`ibis new-works`**: Works published since a date that share references with a draft, the largest overlap first
+
+| Option | Does |
+| --- | --- |
+| `MANUSCRIPT` | The draft in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed |
+| `--since DATE` | The first day of publication to include, as YYYY-MM-DD. |
+| `--label NAME` | Your name for this draft in the result. The file's name without one. Never sent. |
 
 **`ibis project`**: Check keys, append missing references or undo an append in one project's own `.bib`
 
