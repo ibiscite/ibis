@@ -772,22 +772,32 @@ public sealed partial class PickerWindow : Window
                 if (!Reveal(reveal.Uri))
                     SetStatus(SettingsDeclaration.Text("requestFailed"));
                 break;
-            case PickerEffectSaveCopy save:
-                try
-                {
-                    if (LibraryFilePicker.SaveCopy(this, save.Name) is not { } destination) break;
-                    long input = BeginInput();
-                    long source = libraryRevision;
-                    // Check after any earlier requests in the queue have finished.
-                    Enqueue(client => destination.Confirm(closing.Token) is { } target
-                        ? Act(client, new PickerIntentSavePdfCopy(target.Path, save.Item, target.Replace), source, input)
-                        : Task.CompletedTask);
-                }
-                catch (Exception error) when (IsShellError(error))
-                {
-                    SetStatus(SettingsDeclaration.Text("requestFailed"));
-                }
+            case PickerEffectAttachments choices:
+                ShowAttachments(choices);
                 break;
+            case PickerEffectSaveCopy save:
+                SaveFileCopy(save.Item, save.Name);
+                break;
+        }
+    }
+
+    private void SaveFileCopy(ItemRef item, string name, string? attachment = null)
+    {
+        try
+        {
+            if (LibraryFilePicker.SaveCopy(this, name) is not { } destination) return;
+            long input = BeginInput();
+            long source = libraryRevision;
+            // Check after any earlier requests in the queue have finished.
+            Enqueue(client => destination.Confirm(closing.Token) is { } target
+                ? Act(client, attachment is null
+                    ? new PickerIntentSavePdfCopy(target.Path, item, target.Replace)
+                    : new PickerIntentSaveAttachment(attachment, target.Path, item, target.Replace), source, input)
+                : Task.CompletedTask);
+        }
+        catch (Exception error) when (IsShellError(error))
+        {
+            SetStatus(SettingsDeclaration.Text("requestFailed"));
         }
     }
 
