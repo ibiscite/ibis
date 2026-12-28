@@ -300,9 +300,8 @@ public sealed partial class IbisWindow
 
     private Task ReadingWeekAsync() => RunAsync(async client =>
     {
-        var generation = libraryGeneration;
-        var week = await client.HomeWeekAsync(new(client.InterfaceLanguage), closing.Token);
-        if (generation != libraryGeneration || closing.IsCancellationRequested) return;
+        if (await JobAsync(client, new HomeWorkReadingWeek()) is not HomeResultReadingWeek result) return;
+        var week = result.Week;
         var panel = new StackPanel { Spacing = DesignTokens.GapRelated };
         var comments = new CheckBox { Content = week.Filter };
         panel.Children.Add(comments);

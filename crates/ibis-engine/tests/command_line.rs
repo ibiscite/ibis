@@ -22,7 +22,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("read", "preview/text"),
     ("quote", "preview/act"),
     ("highlights", "preview/highlights"),
-    ("reading-week", "home/week"),
+    ("reading-week", "document:reading-week"),
     ("page-image", "preview/tile"),
     ("zotero-link", "open-source reveal-in-zotero"),
     (

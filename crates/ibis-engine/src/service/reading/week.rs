@@ -44,7 +44,8 @@ impl Engine {
     ) -> Result<health::Checked<ReadingWeekResult>, EngineError> {
         cancel.check()?;
         let opened = self.state()?;
-        let deadline = Instant::now() + Duration::from_secs(5);
+        // Cold starts can need two 30-second passes plus an in-flight local request.
+        let deadline = Instant::now() + Duration::from_secs(75);
         let state = self
             .wait_for_inventory(opened.clone(), TextAccess::Local, None, cancel, deadline)?
             .filter(|ready| opened.same_publication(ready))

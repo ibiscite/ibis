@@ -466,11 +466,16 @@ fn is_local_pdf(file: &Attachment) -> bool {
     file.media_type == "application/pdf" && file.availability != Availability::Online
 }
 
-impl Browse {
-    pub(crate) fn reading_week(&self, request: HomeReadRequest) -> Result<HomeReadingWeek, EngineError> {
-        let words = Words(request.language);
-        let engine = self.engine.as_ref().ok_or(ErrorCode::SourceUnavailable)?;
-        let result = engine.reading_week(&crate::Cancellation::default())?.value;
+impl Work {
+    /// The job has opened the current selection, even when only annotations changed
+    /// since Browse read the papers.
+    pub(super) fn reading_week(&self) -> Result<HomeResult, String> {
+        let words = self.words;
+        let result = self
+            .engine
+            .reading_week(&self.cancel)
+            .map_err(|error| words.error(error))?
+            .value;
         let marks = result
             .marks
             .into_iter()
@@ -479,8 +484,8 @@ impl Browse {
                 if let Some(page) = mark.page {
                     parts.push(words.with("word-pane-printed-page", &[("page", &page)]));
                 }
-                if let Some(library) = self.libraries.get(&mark.item.library) {
-                    parts.push(library.name.clone());
+                if let Some(name) = self.engine.picker_library_name(&mark.item.library) {
+                    parts.push(name);
                 }
                 parts.push(mark.added);
                 HomeReadingMark {
@@ -491,15 +496,19 @@ impl Browse {
                 }
             })
             .collect();
-        Ok(HomeReadingWeek {
-            title: words.get("reading-week-title"),
-            filter: words.get("reading-week-filter"),
-            empty: words.get("reading-week-empty"),
-            notice: result.truncated.then(|| words.get("reading-week-limited")),
-            marks,
+        Ok(HomeResult::ReadingWeek {
+            week: HomeReadingWeek {
+                title: words.get("reading-week-title"),
+                filter: words.get("reading-week-filter"),
+                empty: words.get("reading-week-empty"),
+                notice: result.truncated.then(|| words.get("reading-week-limited")),
+                marks,
+            },
         })
     }
+}
 
+impl Browse {
     pub(crate) fn read(
         &mut self,
         request: HomeBrowseRequest,

@@ -45,7 +45,7 @@ struct HomeLibraryBrowser: View {
                     if narrow && store.libraryPane != nil { notices }
                 }
             }
-            .sheet(isPresented: $store.showingReadingWeek) {
+            .sheet(isPresented: $store.showingReadingWeek, onDismiss: store.closeReadingWeek) {
                 ReadingWeekSheet(store: store)
             }
             .onChange(of: store.libraryPane) { _, pane in
@@ -291,7 +291,7 @@ struct HomeLibraryActions: View {
         HomeReferenceActions(store: store, library: library, items: store.selectedItems, toolbar: true)
         Button(words.selectAll, action: store.selectAllLibraryItems).disabled(!library.canSelectAll)
         if let title = words.readingWeek {
-            Button(title) { store.showingReadingWeek = true }
+            Button(title, action: store.showReadingWeek).disabled(store.busy)
         }
         if let undo = library.undo {
             Button(undo.label) { store.changeLibrary(.undo(change: undo.change)) }
@@ -315,8 +315,6 @@ struct HomeLibraryActions: View {
 
 private struct ReadingWeekSheet: View {
     @ObservedObject var store: HomeStore
-    @State private var week: HomeReadingWeek?
-    @State private var failure: String?
     @State private var commentsOnly = false
     @Environment(\.dismiss) private var dismiss
 
@@ -327,7 +325,7 @@ private struct ReadingWeekSheet: View {
                 Spacer()
                 Button(PickerWords.text(.done)) { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            if let week {
+            if let week = store.readingWeek {
                 let marks = week.marks.filter { !commentsOnly || $0.comment != nil }
                 Toggle(week.filter, isOn: $commentsOnly)
                 if let notice = week.notice { Text(notice).foregroundStyle(.secondary) }
@@ -347,7 +345,7 @@ private struct ReadingWeekSheet: View {
                         .padding(.vertical, DesignTokens.gapRelated)
                     }
                 }
-            } else if let failure {
+            } else if let failure = store.messages[.library] {
                 Text(failure)
             } else {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -355,17 +353,9 @@ private struct ReadingWeekSheet: View {
         }
         .padding()
         .frame(minWidth: 420, idealWidth: 560, minHeight: 320, idealHeight: 520)
-        .task(id: store.library?.query.revision) {
-            week = nil
-            failure = nil
-            do {
-                let result = try await store.engine.requestHomeWeek(.init(language: PickerWords.language))
-                try Task.checkCancellation()
-                week = result
-            } catch {
-                guard !Task.isCancelled else { return }
-                failure = (error as? LocalizedError)?.errorDescription ?? PickerWords.text(.requestFailed)
-            }
+        // Returning from Zotero can mean new marks on an otherwise unchanged paper.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if store.showingReadingWeek { store.showReadingWeek() }
         }
     }
 }

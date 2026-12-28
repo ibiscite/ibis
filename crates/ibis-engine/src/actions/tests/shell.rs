@@ -366,8 +366,6 @@ fn home(s: &mut Session<'_>, root: &Path, file: &str) {
     );
     assert!(refused["problem"].is_string(), "{refused}");
     assert!(!copy.exists());
-    let week = s.request::<HomeWeek>(json!({"language": language})).unwrap();
-    assert_eq!(week["marks"], json!([]));
     let cited = |s: &mut Session<'_>, list: &str| {
         s.run(
             ShellMethod::HomeBrowse,

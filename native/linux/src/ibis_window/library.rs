@@ -1593,35 +1593,7 @@ impl Home {
         w.pane_page.append(&details);
     }
 
-    fn reading_week(self: &Rc<Self>) {
-        if self.after_reading(|| Box::new(Self::reading_week)) {
-            return;
-        }
-        let home = self.clone();
-        let source = self.library.source_generation.get();
-        let generation = self.generation.get();
-        glib::spawn_future_local(async move {
-            let result = home
-                .call(|stream| {
-                    stream.request_home_week(&ibis_core::contract::home::HomeReadRequest {
-                        language: ibis_engine::catalogue::language(),
-                    })
-                })
-                .await;
-            if generation != home.generation.get() || source != home.library.source_generation.get() {
-                return;
-            }
-            match result {
-                Ok(week) => home.show_week(week),
-                Err(error) => {
-                    home.messages.borrow_mut()[slot(HomeSection::Library)] = Some(problem(&error));
-                    home.render();
-                }
-            }
-        });
-    }
-
-    fn show_week(self: &Rc<Self>, week: ibis_core::contract::home::HomeReadingWeek) {
+    pub(super) fn show_week(self: &Rc<Self>, week: ibis_core::contract::home::HomeReadingWeek) {
         let view = adw::ToolbarView::new();
         view.add_top_bar(&adw::HeaderBar::new());
         let body = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_GROUP);
@@ -1726,7 +1698,13 @@ impl Home {
             menu.append_section(Some(&plain(&overview.checked)), &tools);
         }
         if let Some(title) = &words.reading_week {
-            command(menu, "week", title, true, Box::new(Self::reading_week));
+            command(
+                menu,
+                "week",
+                title,
+                true,
+                Box::new(|home| home.run(HomeWork::ReadingWeek {})),
+            );
         }
         command(menu, "refresh", &word("home-refresh"), true, Box::new(Self::refresh));
         self.menu.insert_action_group("library", Some(&actions));

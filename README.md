@@ -110,7 +110,8 @@ Choose **A Week of Reading** in the Library menu to see PDF highlights and
 underlines added in the last seven days across your selected local Zotero
 libraries. Filter to marks with comments, or follow a paper’s title back to
 the exact mark in Zotero. `ibis reading-week` prints the same list with links.
-Both show up to 100 marks, newest first, with creation times in UTC. A shared
+Both show up to 100 marks, newest first, with creation times in UTC. Only PDFs
+attached to a reference are included. Standalone PDFs are skipped. A shared
 group library can include marks from other readers. AI apps have no weekly view.
 
 Keys come from Zotero's Citation Key field, Extra or Better BibTeX. Conflicts

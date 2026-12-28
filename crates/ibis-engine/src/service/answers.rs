@@ -227,6 +227,12 @@ pub(crate) fn outline(engine: &Engine, request: OutlineRequest, cancel: &Cancell
 }
 
 pub(crate) fn reading_week(engine: &Engine, _: OutputsRequest, cancel: &Cancellation) -> Checked<ReadingWeekResult> {
+    // A daemon may still have the papers it opened for an earlier command.
+    // Check Zotero's revision even when the reference list itself is unchanged.
+    if engine.state()?.libraries.values().any(|info| info.zotero.is_some()) {
+        let prepared = engine.prepare_zotero_reload(false, None, None, cancel)?;
+        engine.accept_zotero_reload(prepared)?;
+    }
     checked(engine.reading_week(cancel)?, ExitCode::Ok)
 }
 
