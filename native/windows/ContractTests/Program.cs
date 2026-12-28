@@ -231,7 +231,7 @@ try
         int checks = 0;
         var failed = await engine.DeliverAsync(copy, null, _ => true, (_, _) => Task.FromResult<uint?>(5),
             _ => throw new Exception("Copy pasted"), receipt => receipt == 5 && ++checks != replaceAt, token);
-        if (checks != replaceAt || failed?.Effect is not DeliveryEffectWriteFailed ||
+        if (checks != replaceAt || failed is not { Effect: DeliveryEffectWriteFailed, KeepDraft: true } ||
             failed.Text != "The clipboard changed. Copy the citation again.")
             throw new Exception("A newer clipboard was reported as a successful copy.");
         retry = await engine.PickerActAsync(new PickerIntentPreview(), token);
@@ -837,18 +837,19 @@ static async Task CheckPickerReplies()
             throw new Exception($"No saved value for the {key} setting.");
 
     const string receipt = """
-        {"copied_text":"Vale, p. 7","text":"Copied","show":true,"effect":{"reason":null,"outcome":"copied"},"counts_for_login":true,"needs_attention":false,"say_outside":false}
+        {"copied_text":"Vale, p. 7","text":"Copied","show":true,"effect":{"reason":null,"outcome":"copied"},"counts_for_login":true,"keep_draft":false,"needs_attention":false,"say_outside":false}
         """;
     if (Read<DeliveryReceipt>(receipt) is not { CopiedText: "Vale, p. 7", CountsForLogin: true, NeedsAttention: false, Effect: DeliveryEffectCopied })
         throw new Exception("Lost copied text or login eligibility.");
     Reject<DeliveryReceipt>(receipt.Replace("copied", "future"));
     Reject<DeliveryReceipt>(receipt.Replace("counts_for_login", "missing"));
+    Reject<DeliveryReceipt>(receipt.Replace("keep_draft", "missing"));
     Reject<DeliveryReceipt>(receipt.Replace("needs_attention", "missing"));
     Reject<DeliveryReceipt>(receipt.Replace("say_outside", "missing"));
     Reject<DeliveryReceipt>(receipt[..^1]);
     if (DeliveryReceipt.Disconnected(new DeliveryEffectUnknown(PasteUncertainty.CtrlHeld), false)
-        is not { Text: "deliveryCtrlHeld", CopiedText: null, Fix: null, Show: true, NeedsAttention: true, SayOutside: true, CountsForLogin: false }
-        || DeliveryReceipt.Disconnected(new DeliveryEffectWriteFailed(), true).Text != "wordInsertFailed")
+        is not { Text: "deliveryCtrlHeld", CopiedText: null, Fix: null, Show: true, NeedsAttention: true, SayOutside: true, CountsForLogin: false, KeepDraft: false }
+        || DeliveryReceipt.Disconnected(new DeliveryEffectWriteFailed(), true) is not { Text: "wordInsertFailed", KeepDraft: true })
         throw new Exception("Lost the private receipt after a disconnected paste or Word grant.");
 
     foreach (string frame in new[] { "Content-Len", "Content-Length: 16777217\r\n\r\n", "Content-Length: 3\r\n\r\n{}", "Content-Length: -1\r\n\r\n" })

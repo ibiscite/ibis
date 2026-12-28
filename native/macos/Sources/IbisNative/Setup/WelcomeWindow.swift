@@ -381,7 +381,7 @@ private struct WelcomeView: View {
                 TimelineView(.animation(paused: choosing || setup.sceneTime != nil)) { context in
                     let run = min(WelcomeStage.end, context.date.timeIntervalSince(setup.sceneStart))
                     WelcomeStage(time: choosing ? WelcomeStage.end : setup.sceneTime ?? run,
-                                 shortcut: shortcuts.active?.label ?? text(declaration.shortcut.label),
+                                 shortcut: shortcuts.active?.label ?? text(declaration.ready[0].label),
                                  focus: focus, dockHeight: dockHeight,
                                  firstSample: setup.firstTime == true && setup.place == nil && !voiceOver,
                                  onSampleReady: { setup.sampleReady = true }, choose: choose)

@@ -468,7 +468,7 @@ internal sealed class PickerEngine : IDisposable
         uint published = 0;
         DeliveryReceipt LostCopy() =>
             DeliveryReceipt.Disconnected(new DeliveryEffectCopied(CopyReason.ClipboardChanged), false)
-                with { Effect = new DeliveryEffectWriteFailed() };
+                with { Effect = new DeliveryEffectWriteFailed(), KeepDraft = true };
         DeliveryReceipt DisconnectedReceipt(DeliveryEffect effect, bool held) =>
             effect is DeliveryEffectCopied && !copyCurrent(published) ? LostCopy() : DeliveryReceipt.Disconnected(effect, held);
         async Task<DeliveryReceipt?> RecoverAsync()

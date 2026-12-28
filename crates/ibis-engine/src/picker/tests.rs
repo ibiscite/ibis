@@ -212,12 +212,12 @@ fn return_during_library_read_belongs_to_one_uninterrupted_search() {
         let mut loading = ready_library();
         loading.library.as_mut().unwrap().condition = PickerLibraryCondition::Loading;
         picker.open(&engine, loading, scope("pandoc"), vec![], Language::English, None);
-        act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+        let shown = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
         for press in [3, 4] {
             let early = act(
                 &mut picker,
                 &engine,
-                json!({"intent":"enter","press":press,"run_action":true}),
+                json!({"intent":"enter","press":press,"shown":shown.revision,"run_action":true}),
             );
             assert!(early.deliver.is_none() && early.effect.is_none());
         }
@@ -361,34 +361,40 @@ fn a_return_before_a_button_showed_follows_the_paste_setting() {
     };
 
     // Nothing drawn yet: an app names no screen, or none it ever had.
+    let waits = |picker: &mut PickerSession, shown: Option<u64>| {
+        let enter = json!({"intent":"enter","press":1,"shown":shown,"run_action":true});
+        let state = act(picker, &engine, enter);
+        assert!(state.deliver.is_none(), "{shown:?}");
+        state.revision
+    };
     for shown in [None, Some(0)] {
         open(&mut picker, true);
         search(&mut picker, "lanterns");
-        assert_eq!(press(&mut picker, shown), returns(DeliveryAction::Paste), "{shown:?}");
+        let now = waits(&mut picker, shown);
+        assert_eq!(
+            press(&mut picker, Some(now)),
+            returns(DeliveryAction::Paste),
+            "{shown:?}"
+        );
     }
-    // An online offer said nothing about where a citation goes.
+    // An online offer showed no citation either.
     let missed = search(&mut picker, "qqqqq");
     assert!(missed.screen.preview.is_none());
     search(&mut picker, "lanterns");
-    assert_eq!(
-        press(&mut picker, Some(missed.revision)),
-        returns(DeliveryAction::Paste)
-    );
+    waits(&mut picker, Some(missed.revision));
 
     // A button that said Copy is taken at its word, whatever was searched since.
     open(&mut picker, false);
     let copies = search(&mut picker, "lanterns");
     assert_eq!(copies.screen.delivery_plan.action, DeliveryAction::Copy);
-    search(&mut picker, "bridges");
+    search(&mut picker, "lantern");
     assert_eq!(press(&mut picker, Some(copies.revision)), returns(DeliveryAction::Copy));
     // The next opening owes it nothing, although an app may still name its screen.
     act(&mut picker, &engine, json!({"intent":"dismiss"}));
     open(&mut picker, true);
     search(&mut picker, "lanterns");
-    assert_eq!(
-        press(&mut picker, Some(copies.revision)),
-        returns(DeliveryAction::Paste)
-    );
+    let now = waits(&mut picker, Some(copies.revision));
+    assert_eq!(press(&mut picker, Some(now)), returns(DeliveryAction::Paste));
 }
 
 #[test]
@@ -2469,6 +2475,49 @@ fn a_typed_reference_is_decided_only_by_a_best_or_chosen_row() {
     assert!(decided(&state), "an added citation cites no guessed row");
 }
 
+/// A Return that beats the search brings the match up. The next one cites it.
+#[test]
+fn an_early_return_shows_the_match_and_waits_for_the_next() {
+    let (_dir, engine) = ambiguous_books();
+    let mut picker = session(&engine, "apa");
+    let press = |state: &PickerState| json!({"intent":"enter","shown":state.revision,"run_action":true});
+    let typed = |query: &str| json!({"intent":"type","query":query});
+
+    let empty = act(&mut picker, &engine, typed(""));
+    act(&mut picker, &engine, typed("lanterns"));
+    let first = act(&mut picker, &engine, press(&empty));
+    assert!(first.deliver.is_none(), "the match was not on screen");
+    assert!(first.highlight.is_some() && first.citation_decided && first.screen.preview.is_some());
+    let again = act(&mut picker, &engine, press(&empty));
+    assert!(
+        again.deliver.is_none(),
+        "a second press on the same old screen saw no more"
+    );
+    let second = act(&mut picker, &engine, press(&again));
+    assert!(second.deliver.is_some(), "now it was");
+
+    // Another match took the place of the one on screen.
+    let bridges = act(&mut picker, &engine, typed("imaginary bridges"));
+    let lanterns = act(&mut picker, &engine, typed("lanterns"));
+    assert_ne!(bridges.highlight, lanterns.highlight);
+    let stale = act(&mut picker, &engine, press(&bridges));
+    assert!(stale.deliver.is_none());
+
+    // The last letters changed nothing: a quick writer waits for nothing.
+    let part = act(&mut picker, &engine, typed("lantern"));
+    let whole = act(&mut picker, &engine, typed("lanterns"));
+    assert_eq!(part.highlight, whole.highlight);
+    let quick = act(&mut picker, &engine, press(&part));
+    assert!(quick.deliver.is_some());
+
+    // Nor does a second work slip in behind the one that was on screen.
+    act(&mut picker, &engine, typed("lanterns; imaginary bridges"));
+    let half = act(&mut picker, &engine, press(&whole));
+    assert_eq!((half.citation.len(), half.deliver.is_none()), (2, true));
+    let both = act(&mut picker, &engine, press(&half));
+    assert!(both.deliver.is_some());
+}
+
 /// Return is decided once, in the engine, for every shell: a citation the
 /// engine only guessed is delivered only when it cites the row on screen.
 #[test]
@@ -2478,11 +2527,7 @@ fn enter_delivers_only_a_decided_citation_or_the_row_on_screen() {
     let best = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
     assert!(best.deliver.is_none(), "only enter answers with a delivery");
     let state = act(&mut picker, &engine, json!({"intent":"enter","run_action":false}));
-    assert!(
-        state.deliver.is_some() && state.screen.preview.is_some(),
-        "a best match delivers unseen"
-    );
-
+    assert!(state.deliver.is_none(), "even a best match is shown first");
     let tie = act(&mut picker, &engine, json!({"intent":"type","query":"imaginary"}));
     let shown = tie.highlight.clone().unwrap();
     let rows = tie.screen.references();
@@ -4425,6 +4470,7 @@ fn copy_receipt_switches_control_confirmation_and_preview_independently() {
             ] {
                 let result = decide(effect, attempted_paste);
                 assert!(result.show, "{effect:?}");
+                assert_eq!(result.keep_draft, matches!(effect, DeliveryEffect::WriteFailed {}));
                 assert_eq!(result.needs_attention, !matches!(effect, DeliveryEffect::PasteSent {}));
                 assert_eq!(result.say_outside, result.needs_attention, "{effect:?}");
                 assert!(!result.text.contains(citation));
@@ -8932,11 +8978,11 @@ fn only_the_reply_that_sets_the_search_replaces_it() {
     let mut loading = ready_library();
     loading.library.as_mut().unwrap().condition = PickerLibraryCondition::Loading;
     let switched = picker.open(&engine, loading, scope("pandoc"), vec![], Language::English, None);
-    typed(&mut picker, &engine, "lanterns");
+    let loading = typed(&mut picker, &engine, "lanterns");
     let held = act(
         &mut picker,
         &engine,
-        json!({"intent":"enter","press":4,"run_action":true}),
+        json!({"intent":"enter","press":4,"shown":loading.revision,"run_action":true}),
     );
     let ready = picker.complete_library(&engine, ready_library(), None);
     assert_eq!(ready.deliver.as_ref().unwrap().press, 4);

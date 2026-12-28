@@ -183,6 +183,9 @@ pub enum SystemActionResult {
     },
     AiStatus {
         paused: bool,
+        /// Whether the menu offers to pause or resume: an AI app is connected, or access is paused.
+        can_pause: bool,
+        /// Absent while access is paused.
         last_request_ms: Option<u64>,
         pdf_index: Option<String>,
         history_enabled: bool,
