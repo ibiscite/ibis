@@ -261,6 +261,14 @@ fn credit(value: &str, creator: bool) -> Option<(&'static str, Value)> {
     }) {
         (name, role)
     } else if creator {
+        // A qualified BnF heading may carry a role we cannot cite. Do not
+        // append it to a given name. Preserve initials such as "J. Paul".
+        if let Some((_, given)) = value.split_once(", ")
+            && let Some((before, _)) = given.rsplit_once(". ")
+            && before.split_whitespace().next_back()?.chars().count() > 1
+        {
+            return None;
+        }
         (value, "author")
     } else {
         return None;
@@ -275,6 +283,7 @@ fn credit(value: &str, creator: bool) -> Option<(&'static str, Value)> {
         && let Some((from, to)) = dates.split_once(['-', '–'])
     {
         let year = |s: &str| s.len() == 4 && s.chars().all(|c| c.is_ascii_digit() || c == '.');
+        let to = to.strip_suffix('.').filter(|s| s.len() == 4).unwrap_or(to);
         if year(from) && (to.is_empty() || year(to)) {
             clean = person;
         }
@@ -282,7 +291,14 @@ fn credit(value: &str, creator: bool) -> Option<(&'static str, Value)> {
     if clean.is_empty() || clean.contains(['[', ']', '(', ')']) || clean.matches(',').count() > 1 {
         return None;
     }
-    Some((role, super::super::person(clean)))
+    // These catalogues invert personal headings. An undivided heading
+    // can be an institution, so do not invent a family name.
+    let author = if clean.contains(',') {
+        super::super::person(clean)
+    } else {
+        json!({"literal": clean})
+    };
+    Some((role, author))
 }
 
 /// A slash can be part of the title. Only remove a byline confirmed by a credit.

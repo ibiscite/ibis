@@ -9,7 +9,8 @@
       <recordData>
         <srw_dc:dc xmlns:srw_dc="info:srw/schema/1/dc-schema" xmlns:dc="http://purl.org/dc/elements/1.1/">
           <dc:title>Wellen / Licht / Nino Vale</dc:title>
-          <dc:creator>Vale, Nino, 1932-2016</dc:creator>
+          <dc:creator>Vale, Nino, 1932-2016.</dc:creator>
+          <dc:creator>Schweiz. Büro für Mondlicht</dc:creator>
           <dc:contributor>Brook, Zoé, 1978-, editor.</dc:contributor>
           <dc:contributor>Example University</dc:contributor>
           <dc:date>cop. 2019</dc:date>

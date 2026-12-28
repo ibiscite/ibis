@@ -48,6 +48,8 @@ fn choices_keep_attribution_and_require_an_explicit_id() -> Result<(), EngineErr
     assert_eq!(first["issued"]["date-parts"][0], json!([2021]));
     assert_eq!(first["author"][0]["family"], "Vale");
     assert_eq!(first["author"][0]["given"], "Camille");
+    assert_eq!(first["author"][1], json!({"literal": "Comité du Phare"}));
+    assert_eq!(first["author"].as_array().unwrap().len(), 2);
     assert_eq!(first["editor"], json!([{"family":"Rive", "given":"Luc"}]));
     assert_eq!(first["ISBN"], "9780000000002");
     assert_eq!(first["type"], "book");
@@ -73,6 +75,7 @@ fn german_authority_roles_and_control_numbers_stay_out_of_book_fields() -> Resul
     assert_eq!(record["issued"]["date-parts"][0], json!([2021]));
     assert_eq!(record["author"][0]["given"], "Pat");
     assert_eq!(record["author"][1]["family"], "Brook");
+    assert_eq!(record["author"][2], json!({"literal": "Institut für Mondwellen"}));
     assert_eq!(record["editor"], json!([{"family":"Moos", "given":"Jule"}]));
     assert!(record.get("URL").is_none() && record.get("ISBN").is_none());
     Ok(())
@@ -85,7 +88,10 @@ fn alma_keeps_the_mms_id_and_the_slash_in_the_title() -> Result<(), EngineError>
     let work = select(&reply, "swisscovery:alma:41SLSP_NETWORK/bibs/123")?;
     assert_eq!(work["source"], SWISSCOVERY.name);
     assert_eq!(work["title"], "Wellen / Licht");
-    assert_eq!(work["author"], json!([{"family":"Vale", "given":"Nino"}]));
+    assert_eq!(
+        work["author"],
+        json!([{"family":"Vale", "given":"Nino"}, {"literal":"Schweiz. Büro für Mondlicht"}])
+    );
     assert_eq!(work["editor"], json!([{"family":"Brook", "given":"Zoé"}]));
     assert_eq!(work["issued"]["date-parts"][0], json!([2019]));
     assert_eq!(work["ISBN"], "9780000000422");
