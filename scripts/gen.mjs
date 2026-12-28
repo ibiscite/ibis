@@ -166,7 +166,7 @@ export const WINDOWS_PICKER_WORDS = ["open", "bibliographyCopied", "choose", "se
   "shortcutReserved", "shortcutInUse", "shortcutNotSaved", "paste", "sampleReferences", "practiceConfirm", "practiceResult", "ownLibrary", "formatPreviewUnavailable", "updateOfferTitle", "updateOfferBody",
   "readPagePhoto", "photoCheck", "photoPage", "photoCopy", "photoInvalid", "photoUnreadable", "photoLanguage", "photoPrefix",
   "searchFromScreen", "addReferenceMenu", "reviewAdditions", "lastAiRequest",
-  "aiKeep", "aiRemove", "aiKeepAll", "aiConfirmAdd", "aiDontAdd",
+  "aiKeep", "aiRemove", "aiKeepAll",
   "verifyCitations", "verifyFix", "verifyAdd", "verifyCopied",
   "readerPage", "readerPageOf",
   "ocrLanguage", "ocrUnavailable", "suggestClipboard", "dismissSuggestion", "snipUnavailable", "useCopiedScreenshot", "readingScreenText",

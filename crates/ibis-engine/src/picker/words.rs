@@ -89,8 +89,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("aiKeepAll", "ai-add-keep-all"),
         ("aiReviewPrevious", "ai-add-review-previous"),
         ("aiReviewNext", "ai-add-review-next"),
-        ("aiConfirmAdd", "ai-add-confirm-yes"),
-        ("aiDontAdd", "ai-add-confirm-no"),
         ("aiAuthorizeZotero", "ai-add-zotero-authorize"),
         ("missingShortcut", "picker-native-shortcut-unavailable"),
         ("search", "picker-search-label"),

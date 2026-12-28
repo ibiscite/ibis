@@ -5,6 +5,7 @@ use ibis_core::contract::home::{
     HomeLibraryChange, HomeLibraryListId, HomeLibraryPdf, HomeLibraryQuery, HomeLibraryRow, HomeLibraryUndo,
     HomeLibraryView,
 };
+use ibis_core::contract::system_actions::AiAdditionConfirmation;
 
 /// What stands beside the list.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -32,8 +33,8 @@ pub(super) struct Browser {
     /// What a change did, until the list that offers its Undo is read.
     pub done: RefCell<Option<(String, Option<Fingerprint>, bool)>>,
     problem: RefCell<Option<String>>,
-    /// Pending additions, each with its own id, heading and explanation.
-    asked: RefCell<Vec<(String, String, String)>>,
+    /// Each AI request carries the actions offered for this review.
+    asked: RefCell<Vec<AiAdditionConfirmation>>,
     /// The page asks again soon for what a read beside it finds.
     pub waiting: Cell<bool>,
     pub reading: Cell<bool>,
@@ -510,11 +511,7 @@ impl Home {
                         home.library.choosing_all.set(false);
                         if !more {
                             home.library.chosen.replace(view.selection.iter().cloned().collect());
-                            let requests = additions
-                                .into_iter()
-                                .flat_map(|state| state.confirmations)
-                                .map(|request| (request.id, request.title, request.explanation))
-                                .collect();
+                            let requests = additions.into_iter().flat_map(|state| state.confirmations).collect();
                             home.show_requests(requests);
                         }
                         if let Some(overview) = overview {
@@ -1333,7 +1330,7 @@ impl Home {
         refill(&w.add, &add);
     }
 
-    fn show_requests(self: &Rc<Self>, requests: Vec<(String, String, String)>) {
+    fn show_requests(self: &Rc<Self>, requests: Vec<AiAdditionConfirmation>) {
         // Rereading the Library must not move the keyboard off a decision.
         if *self.library.asked.borrow() == requests {
             return;
@@ -1345,7 +1342,7 @@ impl Home {
             .margin_start(design::GAP_GROUP)
             .margin_end(design::GAP_GROUP)
             .build();
-        for (id, title, text) in &requests {
+        for request in &requests {
             let row = gtk::Box::builder()
                 .orientation(gtk::Orientation::Vertical)
                 .spacing(design::GAP_RELATED)
@@ -1354,28 +1351,21 @@ impl Home {
                 .margin_start(design::GAP_GROUP)
                 .margin_end(design::GAP_GROUP)
                 .build();
-            let heading = label(title);
+            let heading = label(&request.title);
             heading.add_css_class("heading");
-            let explanation = label(text);
+            let explanation = label(&request.explanation);
             row.append(&heading);
             row.append(&explanation);
             let actions = buttons();
             actions.set_halign(gtk::Align::End);
-            for (key, add) in [("ai-add-confirm-no", false), ("ai-add-confirm-yes", true)] {
-                let answer = button(&word(key), false);
+            for choice in &request.choices {
+                let answer = button(&choice.label, false);
                 answer.update_relation(&[gtk::accessible::Relation::DescribedBy(&[
                     heading.upcast_ref(),
                     explanation.upcast_ref(),
                 ])]);
-                let id = id.clone();
-                self.on_click(&answer, move |home| {
-                    let id = id.clone();
-                    home.review_addition(if add {
-                        AiAdditionDecision::Add { id }
-                    } else {
-                        AiAdditionDecision::DontAdd { id }
-                    })
-                });
+                let decision = choice.decision.clone();
+                self.on_click(&answer, move |home| home.review_addition(decision.clone()));
                 actions.append(&answer);
             }
             row.append(&actions);

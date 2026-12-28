@@ -906,11 +906,11 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--no-bibliography` | Stop using a bibliography in this project |
 | `--append-bibliography APPEND-BIBLIOGRAPHY` | Add cited references to the project bibliography (default: true when set) |
 
-**`ibis proposals`**: Inspect AI reference additions or decline a pending request
+**`ibis proposals`**: Inspect AI reference requests or decline a pending request
 
-**`ibis proposals list`**: List addition requests, newest first
+**`ibis proposals list`**: List reference requests, newest first
 
-**`ibis proposals show`**: Show an addition request or receipt
+**`ibis proposals show`**: Show a reference request or receipt
 
 | Option | Does |
 | --- | --- |
@@ -2451,7 +2451,7 @@ an available legacy revision. Each input line can hold up to 1 MiB of JSON.
 A malformed or oversized line gets one error and the next line can proceed.
 Give each outstanding request a distinct ID, including pings. Tool calls run
 in order. A `notifications/cancelled` notification with `params.requestId`
-withdraws that request. Check `additions` before retrying a proposal, since
+withdraws that request. Check `additions` before retrying an addition, since
 cancellation can arrive after Ibis has recorded it.
 
 On macOS or Linux, run the [client check](../scripts/mcp-smoke.py) against a
@@ -2550,7 +2550,7 @@ node scripts/mcpb.mjs bundle ibis-mcp-macOS.mcpb VERSION ibis-macOS-Apple-silico
 Settings backup/restore instructions live in
 [moving to a new computer](moving-to-a-new-computer.md).
 
-### Adding references
+### Adding references and proposing edits
 
 Apps can propose references by default. Turn this off per app in
 **Settings › AI Apps**. Every new reference and project append waits for
@@ -2567,6 +2567,16 @@ for you to try again.
 | `add_reference` | `identifier` (DOI, arXiv, ISBN or PubMed), optional CSL-JSON `fields` and the `library` id from `libraries` when several can be added to. Returns an addition ID and status. |
 | `project_append` | An existing `ref` and one of the `projects` from `libraries`. Returns an addition ID and status. |
 | `additions` | No input; what became of the connected app’s recent additions. |
+| `propose_edit` | The complete `ref` from search, a `field` of `title` or `year`, and the new plain-text `value`. Returns a request ID. |
+
+For a connected app, turn on **Propose edits to this library** in its
+**AI Apps** settings. The permission applies to the selected BibTeX library.
+Send one request per change to an existing literal title or four-digit year.
+In **AI Requests**, compare the field as written with its proposed replacement.
+Choose **Apply Edit** or **Decline** for each request. Ibis refuses a changed
+entry. After applying, choose **Undo** while the file is unchanged, or **Keep**
+to finish. Undo multiple edits in reverse order. Ibis keeps the five most
+recent backups per file. An edit whose backup has expired cannot be undone.
 
 If a proposal includes a `wikidata` field, a catalogue match on another
 identifier alone leaves the supplied record unverified for review. Zotero
@@ -2575,7 +2585,7 @@ additions with a Wikidata ID require an item type that supports Extra.
 MCP and the desktop app use one journal. `ibis proposals list` lists requests,
 `ibis proposals show ID` displays a request or receipt, and `ibis proposals
 reject ID` declines a pending request. JSON errors include the reason and
-recovery action. After approval, **Added by AI** in the Ibis window lets
+recovery action. After approval, **AI Requests** in the Ibis window lets
 you keep an addition or remove it if it’s still unchanged.
 
 BibTeX additions are appended atomically, tagged in `keywords` and backed up.

@@ -213,7 +213,7 @@ impl Proposals {
         before: &[u8],
         after: &[u8],
         undone: Option<&Path>,
-        check: impl FnOnce() -> Result<(), WriteError>,
+        check: impl FnOnce(&Path) -> Result<(), WriteError>,
     ) -> Result<PathBuf, WriteError> {
         if after.len() as u64 > ibis_sources::MAX_LIBRARY_BYTES {
             return Err(WriteProblem::TooLarge.into());
@@ -250,7 +250,7 @@ impl Proposals {
         };
         // On refusal keep the stage alive until the receipt has its
         // original name again. Its absence would signal a published Undo.
-        let written = match check() {
+        let written = match check(&backup) {
             Ok(()) => staged.replace().map_err(|_| WriteProblem::NotWritten.into()),
             Err(problem) => Err(problem),
         };
@@ -397,7 +397,10 @@ impl Proposals {
         if proposal.source.is_some()
             && kept
                 .iter()
-                .filter(|proposal| proposal.status == Status::Pending)
+                .filter(|proposal| {
+                    proposal.status == Status::Pending
+                        || proposal.edit.is_some() && matches!(proposal.status, Status::Writing | Status::Applied)
+                })
                 .count()
                 >= MAX_PENDING
         {

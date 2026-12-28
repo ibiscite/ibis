@@ -16,13 +16,13 @@ pub(crate) fn command() -> Command {
             .help("The request's id, as ibis proposals list prints it")
     };
     Command::new("proposals")
-        .about("Inspect AI reference additions or decline a pending request")
+        .about("Inspect AI reference requests or decline a pending request")
         .subcommand_required(true)
         .arg_required_else_help(true)
-        .subcommand(Command::new("list").about("List addition requests, newest first"))
+        .subcommand(Command::new("list").about("List reference requests, newest first"))
         .subcommand(
             Command::new("show")
-                .about("Show an addition request or receipt")
+                .about("Show a reference request or receipt")
                 .arg(id()),
         )
         .subcommand(Command::new("reject").about("Decline a pending request").arg(id()))
@@ -40,7 +40,7 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<DispatchResult, Failure> {
                 .filter(|proposal| proposal.source.is_some())
                 .collect();
             let text = if proposals.is_empty() {
-                "No AI addition requests.".to_owned()
+                "No AI reference requests.".to_owned()
             } else {
                 proposals.iter().map(line).collect::<Vec<_>>().join("\n")
             };
@@ -68,11 +68,15 @@ pub(crate) fn run(matches: &ArgMatches) -> Result<DispatchResult, Failure> {
 fn line(proposal: &Proposal) -> String {
     let status = json!(proposal.status);
     let app = proposal.source.as_ref().map_or("Ibis", |source| source.name.as_str());
+    let edit = proposal
+        .edit
+        .as_ref()
+        .map(|edit| format!("{} · {} {}", edit.key, edit.change.field, edit.change.comparison));
     format!(
         "{} · {} · {} · {} · {}",
         proposal.id,
         status.as_str().unwrap_or_default(),
-        proposal.title(),
+        edit.as_deref().unwrap_or_else(|| proposal.title()),
         app,
         proposal.target.name()
     )

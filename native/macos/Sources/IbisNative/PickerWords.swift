@@ -17,8 +17,6 @@ enum PickerWord {
     case afterExample
     case aiAdded
     case aiAuthorizeZotero
-    case aiConfirmAdd
-    case aiDontAdd
     case aiKeep
     case aiKeepAll
     case aiRemove
@@ -1040,10 +1038,8 @@ enum PickerWords {
             .addReferenceMenu: "أضف مرجعًا…",
             .after: "نص بعده",
             .afterExample: "التشديد مضاف",
-            .aiAdded: "أضافه الذكاء الاصطناعي",
+            .aiAdded: "طلبات الذكاء الاصطناعي",
             .aiAuthorizeZotero: "اسأل Zotero",
-            .aiConfirmAdd: "أضف",
-            .aiDontAdd: "لا تضف",
             .aiKeep: "أبقِ",
             .aiKeepAll: "أبقِ كل الإضافات الموثّقة",
             .aiRemove: "أزل",
@@ -2001,10 +1997,8 @@ enum PickerWords {
             .addReferenceMenu: "Add Reference…",
             .after: "Text after",
             .afterExample: "emphasis added",
-            .aiAdded: "Added by AI",
+            .aiAdded: "AI Requests",
             .aiAuthorizeZotero: "Ask Zotero",
-            .aiConfirmAdd: "Add",
-            .aiDontAdd: "Don’t Add",
             .aiKeep: "Keep",
             .aiKeepAll: "Keep All Verified",
             .aiRemove: "Remove",
@@ -2962,10 +2956,8 @@ enum PickerWords {
             .addReferenceMenu: "Añadir referencia…",
             .after: "Texto posterior a la cita",
             .afterExample: "énfasis añadido",
-            .aiAdded: "Añadido por IA",
+            .aiAdded: "Solicitudes de IA",
             .aiAuthorizeZotero: "Preguntar a Zotero",
-            .aiConfirmAdd: "Añadir",
-            .aiDontAdd: "No añadir",
             .aiKeep: "Conservar",
             .aiKeepAll: "Conservar todas las verificadas",
             .aiRemove: "Quitar",
@@ -3923,10 +3915,8 @@ enum PickerWords {
             .addReferenceMenu: "参考文献を追加…",
             .after: "後ろに付けるテキスト",
             .afterExample: "強調は引用者",
-            .aiAdded: "AIで追加",
+            .aiAdded: "AIからのリクエスト",
             .aiAuthorizeZotero: "Zoteroに確認",
-            .aiConfirmAdd: "追加",
-            .aiDontAdd: "追加しない",
             .aiKeep: "残す",
             .aiKeepAll: "確認済みをすべて残す",
             .aiRemove: "削除",
@@ -4884,10 +4874,8 @@ enum PickerWords {
             .addReferenceMenu: "添加参考文献…",
             .after: "后置文本",
             .afterExample: "着重号为引者所加",
-            .aiAdded: "AI 添加",
+            .aiAdded: "AI 请求",
             .aiAuthorizeZotero: "询问 Zotero",
-            .aiConfirmAdd: "添加",
-            .aiDontAdd: "不添加",
             .aiKeep: "保留",
             .aiKeepAll: "保留所有已验证的条目",
             .aiRemove: "移除",

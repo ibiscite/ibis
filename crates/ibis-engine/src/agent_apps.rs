@@ -1154,6 +1154,8 @@ fn settings_app(home: &Home, app: &AgentApp) -> SettingsAiApp {
         search_grant: None,
         outputs_grant: None,
         outputs_enabled: false,
+        edit_library: None,
+        edit_grant: None,
         highlights_grant: None,
         highlights_enabled: false,
         libraries: Vec::new(),

@@ -263,6 +263,18 @@ pub fn change_settings(
             })?;
             return result(&saved, owner.path(), opened);
         }
+        SettingsChangeRequest::SetAiEdits { app, library, enabled } => {
+            if !crate::agent_apps::ids().any(|id| id == app) {
+                return Err(ErrorCode::BadInput.into());
+            }
+            let saved = save(owner, |settings| {
+                if super::agent_access::edit_library(settings).as_ref() == Some(&library) {
+                    settings.device.ai_grants.entry(app).or_default().edits =
+                        enabled.then(|| (library, super::agent_access::attribution(SettingsGrantActor::Settings)));
+                }
+            })?;
+            return result(&saved, owner.path(), opened);
+        }
         SettingsChangeRequest::SetAiOutputs { app, enabled } => {
             if !crate::agent_apps::ids().any(|id| id == app) {
                 return Err(ErrorCode::BadInput.into());
@@ -2643,6 +2655,7 @@ mod tests {
                 | SettingsChangeRequest::PauseAi { .. }
                 | SettingsChangeRequest::SetAttachmentText { .. }
                 | SettingsChangeRequest::SetAiSearch { .. }
+                | SettingsChangeRequest::SetAiEdits { .. }
                 | SettingsChangeRequest::SetAiOutputs { .. }
                 | SettingsChangeRequest::SetAiAdding { .. }
                 | SettingsChangeRequest::SetAiHighlights { .. }
