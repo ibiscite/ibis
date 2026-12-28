@@ -1602,6 +1602,16 @@ fn a_title_the_person_typed_stands_when_the_paper_is_found_online() {
 }
 
 #[test]
+fn intake_preserves_a_book_title_starting_with_grant() {
+    let page = Page::new("");
+    page.settings(json!({"online_actions":false}));
+    let review = page.pasted("Grant: A Biography");
+    assert_eq!(review.rows.len(), 1);
+    assert_eq!(review.rows[0].title, "Grant: A Biography");
+    assert!(!review.rows[0].reason.contains("Search for this grant"));
+}
+
+#[test]
 fn intake_offline_keeps_what_was_given_and_reads_a_case_here() {
     let page = Page::new("");
     page.settings(json!({"online_actions":false}));

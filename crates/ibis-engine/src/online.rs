@@ -4,6 +4,7 @@ pub mod catalogue_search;
 mod download;
 pub(crate) mod find;
 pub(crate) mod gist;
+mod grant;
 pub(crate) mod http;
 mod integrate;
 pub(crate) mod legal;
@@ -39,6 +40,7 @@ use std::time::{Duration, Instant};
 use url::Url;
 
 pub(crate) use download::pdf as download_pdf;
+pub use grant::GrantMatch;
 use http::{Http, location};
 pub use integrate::{AddRequest, AddUndo, Added, AdditionPreview, Destination, UndoRequest, Undone};
 pub(crate) use integrate::{add, undo, zotero_item};
@@ -111,6 +113,7 @@ pub struct LookupRequest {
     pub related: Option<RelatedDirection>,
     /// Identifier, software package (`pypi:NAME`, `cran:NAME`, `npm:NAME`, `github:OWNER/REPO` or a Zenodo
     /// record), Wikidata QID, public URL, legal citation, pasted reference, title or search text.
+    /// `grant:NUMBER` finds works by award number. Add `funder:10.13039/ID` to require the same funder.
     /// Never a file: a file goes in a field of its own, which AI apps do not have.
     #[serde(default)]
     pub identifier: String,
@@ -131,7 +134,7 @@ pub struct LookupResult {
     /// none of those is the answer before a person chooses it.
     #[serde(flatten)]
     pub found: Option<LookedUp>,
-    /// The works a search by words found, the best fit first and no more than five.
+    /// Up to five matches by words, or verified awards from the first 100 Crossref results.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<LookupChoice>,
 }
@@ -147,10 +150,13 @@ pub struct LookedUp {
     pub open_pdf: Option<String>,
 }
 
-/// One work a search by words offers.
+/// One work a search offers.
 #[derive(Debug, Clone, Deserialize, Serialize, JsonSchema)]
 pub struct LookupChoice {
     pub record: Value,
+    /// Matching award numbers with their own funders, as listed by the source.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grants: Vec<GrantMatch>,
     /// A freely available PDF link reported by OpenAlex.
     pub open_pdf: Option<String>,
 }
@@ -415,20 +421,14 @@ pub(crate) fn lookup(engine: &Engine, request: LookupRequest, cancel: &Cancellat
         .transpose()?;
     let (record, open_pdf) = match lookup_input::look_up(engine, &request, cancel)? {
         lookup_input::Found::Named(record, open_pdf) => (record, open_pdf),
+        lookup_input::Found::Grants(choices) => return offer_choices(choices, "online-grant-choices"),
         lookup_input::Found::Offered(works) => {
             let offer = |work: find::Work| LookupChoice {
                 record: work.record,
                 open_pdf: work.open_pdf,
+                grants: Vec::new(),
             };
-            let choices: Vec<_> = works.into_iter().map(offer).collect();
-            let language = crate::catalogue::language();
-            let text = crate::catalogue::say(language, "online-lookup-choices", &[("works", &offered(&choices))]);
-            let result = LookupResult {
-                related: None,
-                found: None,
-                choices,
-            };
-            return answer(result, text, false);
+            return offer_choices(works.into_iter().map(offer).collect(), "online-lookup-choices");
         }
     };
     let found = preview_lookup(engine, record, open_pdf, request.style, cancel)?;
@@ -441,6 +441,16 @@ pub(crate) fn lookup(engine: &Engine, request: LookupRequest, cancel: &Cancellat
         related,
         found: Some(found),
         choices: Vec::new(),
+    };
+    answer(result, text, false)
+}
+
+fn offer_choices(choices: Vec<LookupChoice>, message: &str) -> Answer<LookupResult> {
+    let text = crate::catalogue::say(crate::catalogue::language(), message, &[("works", &offered(&choices))]);
+    let result = LookupResult {
+        related: None,
+        found: None,
+        choices,
     };
     answer(result, text, false)
 }
@@ -469,6 +479,9 @@ pub fn offered(choices: &[LookupChoice]) -> String {
             choice.record["DOI"].as_str().unwrap_or(key)
         };
         lines.push(format!("{}. {short} ({}) {id}", at + 1, about.join(", ")));
+        for grant in &choice.grants {
+            lines.push(format!("   {}", grant.line(crate::catalogue::language())));
+        }
     }
     lines.join("\n")
 }

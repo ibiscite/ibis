@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Windows.ApplicationModel.DataTransfer;
 
@@ -11,6 +12,7 @@ public sealed partial class PickerWindow
 {
     private readonly MenuFlyout rowMenu = new();
     private IbisWindow? ibisWindow;
+    private bool checkingLibrary;
 
     private void ConfigureRows()
     {
@@ -200,14 +202,82 @@ public sealed partial class PickerWindow
             SetStatus(message);
     }
 
+    // The capture identifies an app, not a file. Only Ibis knows the document
+    // on its own active page. Never infer a path from a title or a recent file.
+    private HomeDocument? DocumentAtOpening =>
+        !captureSuperseded && targetWindow != 0 && ibisWindow is { } home &&
+        WinRT.Interop.WindowNative.GetWindowHandle(home) == targetWindow ? home.CurrentDocument : null;
+
+    private bool EmptyForDocument => mode == PickerMode.Results && palette is null && !LibraryScreen &&
+        !Practicing && editorRequest is null && !opening && !composing && inputQuery.Length == 0 && Search.Text.Length == 0;
+
+    private void ShowDocumentCheck(string[]? extensions, HomeDocument? current)
+    {
+        if (!EmptyForDocument || extensions is not { Length: > 0 })
+        {
+            CheckDocument.Visibility = Visibility.Collapsed;
+            CheckDocument.Tag = null;
+            return;
+        }
+        if (current is not null &&
+            !extensions.Contains(Path.GetExtension(current.Path).TrimStart('.'), StringComparer.OrdinalIgnoreCase))
+            current = null;
+        string label = current is null ? SettingsDeclaration.Text("checkDocumentAction")
+            : SettingsDeclaration.Text("checkDocument", current.Name);
+        CheckDocument.Tag = current;
+        CheckDocumentLabel.Text = label;
+        AutomationProperties.SetName(CheckDocument, label);
+        ToolTipService.SetToolTip(CheckDocument, label);
+        CheckDocument.Visibility = Visibility.Visible;
+    }
+
+    private void CheckDocumentClicked(object sender, RoutedEventArgs args)
+    {
+        if (!CanDropFiles || !EmptyForDocument || InputPending || CheckDocument.Visibility != Visibility.Visible ||
+            catalog is not { } opened)
+            return;
+        if (CheckDocument.Tag is HomeDocument shown && ReferenceEquals(shown, DocumentAtOpening))
+        {
+            OpenIbisWindow()?.CheckDocument(shown.Path);
+            return;
+        }
+
+        long started = showing;
+        choosingLibraryFile = true;
+        try
+        {
+            string? path = LibraryFilePicker.Pick(this, opened.DocumentExtensions, null,
+                button: SettingsDeclaration.Text("checkDocumentAction"));
+            if (path is not null && AppWindow.IsVisible && showing == started && ReferenceEquals(catalog, opened) &&
+                EmptyForDocument && !InputPending)
+                OpenIbisWindow()?.CheckDocument(path);
+        }
+        catch (Exception error) when (IsShellError(error))
+        {
+            SetStatus(SettingsDeclaration.Text("requestFailed"));
+        }
+        finally
+        {
+            choosingLibraryFile = false;
+            if (AppWindow.IsVisible && showing == started && active)
+                FocusPicker();
+        }
+    }
+
     internal void OpenManuscript(PickerLaunch request) => OpenIbisWindow()?.OpenManuscript(request);
 
     /// <summary>Opens My Library or brings the existing Ibis window forward.</summary>
-    private IbisWindow? OpenIbisWindow(HomeLibraryListId? list = null)
+    private IbisWindow? OpenIbisWindow(HomeLibraryListId? list = null, bool checkLibrary = false)
     {
         if (closing.IsCancellationRequested)
             return null;
-        if (AppWindow.IsVisible)
+        if (checkLibrary && AppWindow.IsVisible)
+        {
+            // Hide just the window. HidePopup ends editing and releases the captured destination.
+            checkingLibrary = true;
+            AppWindow.Hide();
+        }
+        else if (AppWindow.IsVisible)
             HidePopup();
         if (ibisWindow is { } open)
         {
@@ -227,9 +297,23 @@ public sealed partial class PickerWindow
             window.ShowLibraryList(list);
         ibisWindow = window;
         ApplyAppearance(window);
-        window.Closed += (_, _) => ibisWindow = null;
+        window.Closed += (_, _) =>
+        {
+            ibisWindow = null;
+            ReturnFromLibraryCheck();
+        };
         BringForward(window, true);
         return window;
+    }
+
+    private bool ReturnFromLibraryCheck()
+    {
+        if (!checkingLibrary || closing.IsCancellationRequested)
+            return false;
+        checkingLibrary = false;
+        AppWindow.Show();
+        BringForward(this, true);
+        return true;
     }
 
     private void OpenAddReference() => OpenIbisWindow()?.AddReference();

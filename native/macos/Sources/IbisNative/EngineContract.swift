@@ -4092,6 +4092,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case wordRefresh = "word-refresh"
     case wordRestyle = "word-restyle"
     case leavePlaceholder = "leave-placeholder"
+    case checkLibrary = "check-library"
     case reviewAiAdditions = "review-ai-additions"
     case allowPaste = "allow-paste"
     case allowFileAccess = "allow-file-access"

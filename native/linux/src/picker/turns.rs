@@ -286,6 +286,7 @@ impl Picker {
                 return;
             };
             let mut attempt = None;
+            let mut editing = None;
             let turn = match input {
                 Input::Open(_) | Input::Reload | Input::ReopenLibrary => Turn::Open {
                     writer_token: self.writer_token.borrow().clone(),
@@ -380,6 +381,7 @@ impl Picker {
                     self.close_peek();
                     self.cancel_speech();
                     self.practice.set(true);
+                    self.update_search_tools();
                     self.practice_can_complete.set(false);
                     self.welcome_practice.set(welcome);
                     self.sample_button.set_visible(false);
@@ -388,8 +390,9 @@ impl Picker {
                     self.applying_query.set(false);
                     Turn::PracticeOpen(request)
                 }
-                Input::EditReference(target) => {
+                Input::EditReference { target, in_context } => {
                     let index = target.index;
+                    let popover = in_context && target.occurrence.is_some();
                     if !self.entries.borrow().iter().any(|entry| entry.edit_target == target) {
                         continue;
                     }
@@ -398,9 +401,10 @@ impl Picker {
                         content_hash: preview.content_hash.clone(),
                         item: index,
                     }) else {
-                        self.open_editor(index, None);
+                        self.open_editor(&target, popover, None);
                         continue;
                     };
+                    editing = Some((target, popover));
                     Turn::Forms(ticket)
                 }
                 Input::Command(command) => match command {
@@ -416,7 +420,10 @@ impl Picker {
                                 .find(|action| action.id == command)
                                 .and_then(|action| action.edit_target.clone())
                         }) {
-                            self.pending.borrow_mut().push_front(Input::EditReference(target));
+                            self.pending.borrow_mut().push_front(Input::EditReference {
+                                target,
+                                in_context: false,
+                            });
                         }
                         continue;
                     }
@@ -515,7 +522,7 @@ impl Picker {
                     Turn::Deliver(press, glib::uuid_string_random().replace('-', ""), refusal)
                 }
             };
-            self.request_timed(turn, stream, attempt);
+            self.request_timed(turn, stream, attempt, editing);
             return;
         }
     }
@@ -593,6 +600,7 @@ impl Picker {
             .activate_action("app.library-changed", Some(&(completing || chosen).to_variant()));
         picker.search.set_sensitive(true);
         picker.library_extensions.replace(opened.library_extensions);
+        picker.document_extensions.replace(opened.document_extensions);
         picker.manuscript_extensions.replace(opened.manuscript_extensions);
         picker.details_tab_order.replace(opened.details_tab_order);
         picker.locators.replace(opened.locators);
@@ -639,10 +647,16 @@ impl Picker {
     }
 
     pub(crate) fn request(self: &Rc<Self>, turn: Turn, stream: Stream) {
-        self.request_timed(turn, stream, None);
+        self.request_timed(turn, stream, None, None);
     }
 
-    fn request_timed(self: &Rc<Self>, turn: Turn, mut stream: Stream, attempt: Option<Press>) {
+    fn request_timed(
+        self: &Rc<Self>,
+        turn: Turn,
+        mut stream: Stream,
+        attempt: Option<Press>,
+        editing: Option<(PickerEditTarget, bool)>,
+    ) {
         let submitted_query = self.format.reference_query();
         let submitted_revision = attempt.map_or_else(|| self.search_revision.get(), |press| press.search);
         let input_revision = self.input_revision.get();
@@ -681,10 +695,6 @@ impl Picker {
             turn,
             Turn::FormatMenu(..) | Turn::FormatPreview(..) | Turn::WhyFormat(_)
         );
-        let editing = match &turn {
-            Turn::Forms(request) => Some(request.item),
-            _ => None,
-        };
         let finishing = matches!(&turn, Turn::ChangeSettings(Change::FinishWelcome { .. }));
         let delivering = match &turn {
             Turn::Deliver(_, id, _) => Some((id.clone(), stream.session.clone())),
@@ -1179,10 +1189,10 @@ impl Picker {
                     }
                 }
                 Ok(Reply::Forms(forms)) => {
-                    if let Some(index) = editing.filter(|_| {
+                    if let Some((target, popover)) = editing.filter(|_| {
                         picker.search_revision.get() == submitted_revision && picker.presentation.get() == presentation
                     }) {
-                        picker.open_editor(index, Some(&forms));
+                        picker.open_editor(&target, popover, Some(&forms));
                     }
                     picker.resume_turns(stream);
                 }
@@ -1314,11 +1324,11 @@ impl Picker {
                         picker.next();
                         return;
                     }
-                    if let Some(index) = editing {
+                    if let Some((target, popover)) = editing {
                         if picker.search_revision.get() == submitted_revision
                             && picker.presentation.get() == presentation
                         {
-                            picker.open_editor(index, None);
+                            picker.open_editor(&target, popover, None);
                         }
                     } else if copying_recent {
                         notify("copy-recent", &error.to_string());

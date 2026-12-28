@@ -132,7 +132,7 @@ public sealed partial class PickerWindow
     private void ShowPopup(bool forceForeground = false, bool openLibrary = true, nint? pressedIn = null,
         PopupFrame? frame = null, string? writerToken = null)
     {
-        if (closing.IsCancellationRequested)
+        if (closing.IsCancellationRequested || ReturnFromLibraryCheck())
             return;
 
         // Every press takes the window in front, so a picker left behind another app closes and opens for it.
@@ -591,6 +591,7 @@ public sealed partial class PickerWindow
 
     private void HidePopup(bool returnFocus = false, bool keepCapture = false, bool forDelivery = false)
     {
+        checkingLibrary = false;
         handingOff = forDelivery;
         StopWatchingForeground();
         if (!forDelivery)

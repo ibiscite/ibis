@@ -289,8 +289,15 @@ fn the_entry_count_precedes_the_tip_and_leaves_on_typing() {
         let notice = opened.screen.notice.unwrap();
         assert_eq!(notice.status.unwrap().cause, PickerProblemKind::LibraryWarnings);
         assert_eq!(notice.text, crate::health::entries_to_check(Language::English, 1));
+        let check = PickerActionId::CheckLibrary;
+        assert_eq!(notice.command, Some(check));
+        let action = opened.screen.actions.iter().find(|a| a.id == check).unwrap();
+        assert!(action.enabled && action.keys.is_empty());
+        assert_eq!(notice.action_label.as_deref(), Some("Check Library"));
+        assert_eq!(action.label, "Check Library");
         let typed = picker.act(PickerIntent::Type { query: "Atlas".into() });
         assert!(typed.screen.notice.is_none());
+        assert!(typed.screen.actions.iter().all(|a| a.id != check));
     }
 }
 
@@ -1683,7 +1690,7 @@ fn a_citation_being_built_never_takes_the_same_key_from_another_library() {
 
 #[test]
 fn home_jobs_know_rows_from_browse_and_another_picker_connection() {
-    use ibis_core::contract::{events::Event, home::*};
+    use ibis_core::contract::home::*;
     let rig = Switching::new();
     let file = rig.file(
         "books.bib",
@@ -1707,14 +1714,6 @@ fn home_jobs_know_rows_from_browse_and_another_picker_connection() {
         .id
         .clone();
     let mut window = rig.picker();
-    let (wake, ready) = std::sync::mpsc::channel();
-    window.picker.changes = Some(Arc::new(
-        crate::events::Feed::default()
-            .subscribe(None, move || {
-                let _ = wake.send(());
-            })
-            .unwrap(),
-    ));
     window.call(ShellMethod::HomeOverview, json!({"language":"en-US"}));
     let rows = window.call(
         ShellMethod::HomeBrowse,
@@ -1732,6 +1731,23 @@ fn home_jobs_know_rows_from_browse_and_another_picker_connection() {
             options: Default::default(),
         },
     };
+    let result = run_home_job(&mut window, request);
+    assert!(matches!(result, HomeResult::Pack { pack } if pack.titles.len() == 2));
+}
+
+fn run_home_job(
+    window: &mut Switcher<'_>,
+    request: ibis_core::contract::home::HomeStartRequest,
+) -> ibis_core::contract::home::HomeResult {
+    use ibis_core::contract::events::Event;
+    let (wake, ready) = std::sync::mpsc::channel();
+    window.picker.changes = Some(Arc::new(
+        crate::events::Feed::default()
+            .subscribe(None, move || {
+                let _ = wake.send(());
+            })
+            .unwrap(),
+    ));
     window.call(ShellMethod::HomeStart, json!(request));
     loop {
         ready.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
@@ -1739,15 +1755,89 @@ fn home_jobs_know_rows_from_browse_and_another_picker_connection() {
             if let Event::Job { job } = change.event
                 && !job.running
             {
-                assert!(
-                    matches!(&job.result,Some(HomeResult::Pack{pack}) if pack.titles.len()==2),
-                    "{}",
-                    job.status
-                );
-                return;
+                return job.result.clone().unwrap_or_else(|| panic!("{}", job.status));
             }
         }
     }
+}
+
+#[test]
+fn checking_the_library_keeps_the_live_draft_and_its_undo_history() {
+    use ibis_core::contract::home::*;
+    let rig = Switching::new();
+    let file = rig.file("coast.bib", &format!("{COAST}\n@book{{broken,title={{Unclosed\n"));
+    std::fs::write(
+        &rig.settings,
+        json!({"online_actions":false,"show_tips":false}).to_string(),
+    )
+    .unwrap();
+    let mut picker = rig.picker();
+    picker.open_with(json!({"language":"en-US","file":file}));
+    picker.act(PickerIntent::UseFormat { id: Some("apa".into()) });
+    type_in(&mut picker, "vale 17");
+    picker.act(add());
+    type_in(&mut picker, "moss 32");
+    picker.act(add());
+    let staged = picker.act(PickerIntent::KeepOrder { on: true });
+    assert_eq!(titles(&staged), ["Island Atlas", "Tide Tables"]);
+    let mut details = staged.citation[1].details.clone();
+    details.prefix = Some("see ".into());
+    let draft = picker.act(PickerIntent::Details {
+        target: staged.citation[1].edit_target.clone(),
+        details,
+        keep_search: None,
+    });
+    let notice = draft.screen.notice.as_ref().unwrap();
+    assert_eq!(notice.command, Some(PickerActionId::CheckLibrary));
+
+    // The Library window checks the source on its own connection, even before it has been saved in Settings.
+    let mut window = rig.picker();
+    let overview: HomeLibraryOverview = serde_json::from_value(window.call(
+        ShellMethod::HomeOverview,
+        json!({"language":"en-US","library_file":file}),
+    ))
+    .unwrap();
+    let check = overview
+        .actions
+        .iter()
+        .find(|action| matches!(action.target, HomeTarget::CheckLibrary {}))
+        .unwrap();
+    assert_eq!(notice.action_label.as_ref(), Some(&check.label));
+    let result = run_home_job(
+        &mut window,
+        HomeStartRequest {
+            language: Language::English,
+            library_file: overview.path,
+            work: HomeWork::CheckLibrary {},
+        },
+    );
+    assert!(matches!(result, HomeResult::Report { report } if !report.findings.is_empty()));
+    drop(window);
+
+    let returned = picker.act(PickerIntent::RefreshNotice {});
+    assert_eq!(cited(&returned), cited(&draft));
+    assert!(returned.keep_order && returned.can_undo && returned.resumed.is_none());
+    for (entry, page) in returned.citation.iter().zip(["17", "32"]) {
+        assert_eq!(entry.details.locator.as_ref().unwrap().value, page);
+    }
+    assert_eq!(returned.citation[1].details.prefix.as_deref(), Some("see "));
+    // The editor still addresses the occurrence on which it opened, before the check.
+    let mut continued = returned.citation[1].details.clone();
+    continued.suffix = Some(" and following".into());
+    let edited = picker.act(PickerIntent::Details {
+        target: staged.citation[1].edit_target.clone(),
+        details: continued.clone(),
+        keep_search: None,
+    });
+    assert_eq!(edited.citation[1].details, continued);
+    let undone = picker.act(PickerIntent::Undo);
+    let original = &staged.citation[1];
+    let restored = undone
+        .citation
+        .iter()
+        .find(|entry| entry.row.id == original.row.id)
+        .unwrap();
+    assert_eq!(restored.details, original.details);
 }
 
 /// Opens the picker over a document of an invented app, or over none.
