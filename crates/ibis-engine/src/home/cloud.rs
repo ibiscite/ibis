@@ -11,18 +11,11 @@ impl Work {
         if !crate::resting::offered(crate::resting::Resting::Uploads) {
             return Ok(Vec::new());
         }
-        let mut offers = plan
+        let offers = plan
             .review(self.engine.online_actions_enabled(), self.words, accounts::read)
             .map_err(|error| self.words.error(error))?;
         if offers.iter().any(|offer| offer.confirmation.is_some()) {
             self.progress.update(|job, _| job.upload = Some(plan));
-        } else if let [first, rest @ ..] = offers.as_mut_slice()
-            && rest.iter().all(|offer| offer.review == first.review)
-        {
-            // One recovery for a shared problem such as Online actions being off.
-            first.destination = self.words.get("account-uploads");
-            first.label.clear();
-            offers.truncate(1);
         }
         Ok(offers)
     }

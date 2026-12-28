@@ -463,10 +463,13 @@ enum PickerWord {
     case pickerNativeTextLarger
     case pickerNativeTextReset
     case pickerNativeTextSmaller
+    case pickerOnlineArchive
     case pickerOnlineCopy
+    case pickerOnlineDeadLink
     case pickerOnlineFreeCopy
     case pickerOnlineLookup
     case pickerOnlineRetraction
+    case pickerOnlineSave
     case pickerOrderKept
     case pickerOrderStyle
     case pickerReferences
@@ -1488,10 +1491,13 @@ enum PickerWords {
             .pickerNativeTextLarger: "نص أكبر",
             .pickerNativeTextReset: "حجم النص الافتراضي",
             .pickerNativeTextSmaller: "نص أصغر",
+            .pickerOnlineArchive: "ابحث عن لقطة في Wayback",
             .pickerOnlineCopy: "انسخ النتيجة من الإنترنت",
+            .pickerOnlineDeadLink: "افحص الرابط",
             .pickerOnlineFreeCopy: "ابحث عن نسخة مجانية",
             .pickerOnlineLookup: "ابحث على الإنترنت",
             .pickerOnlineRetraction: "تحقّق من سحب أو تصحيح",
+            .pickerOnlineSave: "اطلب لقطة عامة في Wayback",
             .pickerOrderKept: "يُحافَظ على ترتيبك",
             .pickerOrderStyle: "الترتيب حسب النمط",
             .pickerReferences: "المراجع",
@@ -2449,10 +2455,13 @@ enum PickerWords {
             .pickerNativeTextLarger: "Larger Text",
             .pickerNativeTextReset: "Default Text Size",
             .pickerNativeTextSmaller: "Smaller Text",
+            .pickerOnlineArchive: "Find Wayback Snapshot",
             .pickerOnlineCopy: "Copy Online Result",
+            .pickerOnlineDeadLink: "Check Link",
             .pickerOnlineFreeCopy: "Find Free Copy",
             .pickerOnlineLookup: "Look Up Online",
             .pickerOnlineRetraction: "Check for Retraction or Correction",
+            .pickerOnlineSave: "Request a Public Wayback Snapshot",
             .pickerOrderKept: "Keeping your order",
             .pickerOrderStyle: "Sorted by style",
             .pickerReferences: "References",
@@ -3410,10 +3419,13 @@ enum PickerWords {
             .pickerNativeTextLarger: "Texto más grande",
             .pickerNativeTextReset: "Tamaño de texto por omisión",
             .pickerNativeTextSmaller: "Texto más pequeño",
+            .pickerOnlineArchive: "Buscar una copia en Wayback Machine",
             .pickerOnlineCopy: "Copiar resultado en línea",
+            .pickerOnlineDeadLink: "Ver enlace",
             .pickerOnlineFreeCopy: "Buscar copia gratuita",
             .pickerOnlineLookup: "Buscar en línea",
             .pickerOnlineRetraction: "Comprobar si ha habido una retractación o corrección",
+            .pickerOnlineSave: "Solicitar una copia pública en Wayback Machine",
             .pickerOrderKept: "Se conserva tu orden",
             .pickerOrderStyle: "En el orden del estilo",
             .pickerReferences: "Referencias",
@@ -4371,10 +4383,13 @@ enum PickerWords {
             .pickerNativeTextLarger: "文字を大きくする",
             .pickerNativeTextReset: "デフォルトの文字サイズ",
             .pickerNativeTextSmaller: "文字を小さくする",
+            .pickerOnlineArchive: "Wayback Machineのスナップショットを探す",
             .pickerOnlineCopy: "オンライン照会の結果をコピー",
+            .pickerOnlineDeadLink: "リンクを確認",
             .pickerOnlineFreeCopy: "無料版を探す",
             .pickerOnlineLookup: "オンラインで照会",
             .pickerOnlineRetraction: "撤回や訂正を確認",
+            .pickerOnlineSave: "Wayback Machineに公開スナップショットを作成するよう依頼",
             .pickerOrderKept: "指定した順序を保持",
             .pickerOrderStyle: "引用スタイル順",
             .pickerReferences: "参考文献",
@@ -5332,10 +5347,13 @@ enum PickerWords {
             .pickerNativeTextLarger: "放大文字",
             .pickerNativeTextReset: "默认文字大小",
             .pickerNativeTextSmaller: "缩小文字",
+            .pickerOnlineArchive: "查找 Wayback 快照",
             .pickerOnlineCopy: "拷贝在线结果",
+            .pickerOnlineDeadLink: "检查链接",
             .pickerOnlineFreeCopy: "查找免费副本",
             .pickerOnlineLookup: "在线查询",
             .pickerOnlineRetraction: "检查撤稿或更正",
+            .pickerOnlineSave: "请求公开的 Wayback 快照",
             .pickerOrderKept: "保持你的顺序",
             .pickerOrderStyle: "按样式排序",
             .pickerReferences: "参考文献",

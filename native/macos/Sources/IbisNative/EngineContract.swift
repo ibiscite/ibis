@@ -56,6 +56,7 @@ let publicDeadlines: [String: Int] = [
     "trials": 10000,
     "typed-citations": 10000,
     "undo": 20000,
+    "upload": 900000,
     "verify": 60000,
     "zotero-link": 10000,
 ]
@@ -8224,6 +8225,7 @@ enum SettingsEntryPurpose: String, Codable, Hashable, Sendable {
     case zenodoToken = "zenodo-token"
     case zenodoSandboxToken = "zenodo-sandbox-token"
     case gistToken = "gist-token"
+    case courtListenerToken = "court-listener-token"
     case zoteroWebKey = "zotero-web-key"
     case sharedBib = "shared-bib"
 }

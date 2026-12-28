@@ -274,6 +274,7 @@ fn summary_reply(
         | Reply::CorrectPages(_)
         | Reply::ReferenceSet(_)
         | Reply::Share(_)
+        | Reply::Upload(_)
         | Reply::ExportBib(_)
         | Reply::Fields(_)
         | Reply::Placement(_)
@@ -349,6 +350,18 @@ pub(super) fn share_report(
     }))
     .collect();
     (lines.join("\n"), notes)
+}
+
+/// What an upload would send or sent, with each file's size.
+pub(super) fn upload_report(upload: &ibis_engine::UploadResult) -> String {
+    let mut lines = vec![crate::terminal_display(&upload.message)];
+    if let Some(link) = &upload.link {
+        lines.push(field(link));
+    } else if upload.confirm.is_some() {
+        let total = upload.files.iter().map(|file| file.bytes).sum();
+        lines.push(cli("cli-upload-size", &[("size", &size(total))]));
+    }
+    lines.join("\n")
 }
 
 /// Bytes as a person reads them: 812 bytes, 4.2 KB, 18.6 MB.

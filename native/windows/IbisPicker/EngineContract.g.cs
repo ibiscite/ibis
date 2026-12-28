@@ -500,6 +500,7 @@ internal static class PublicDeadlines
     internal const int Trials = 10000;
     internal const int TypedCitations = 10000;
     internal const int Undo = 20000;
+    internal const int Upload = 900000;
     internal const int Verify = 60000;
     internal const int ZoteroLink = 10000;
 }
@@ -7488,7 +7489,7 @@ public sealed partial record SettingsEditorEndpoint(
     [property: JsonPropertyName("note")] string? Note = null);
 
 [JsonConverter(typeof(SettingsEntryPurposeConverter))]
-public enum SettingsEntryPurpose { ZenodoToken, ZenodoSandboxToken, GistToken, ZoteroWebKey, SharedBib }
+public enum SettingsEntryPurpose { ZenodoToken, ZenodoSandboxToken, GistToken, CourtListenerToken, ZoteroWebKey, SharedBib }
 
 internal sealed class SettingsEntryPurposeConverter : JsonConverter<SettingsEntryPurpose>
 {
@@ -7497,6 +7498,7 @@ internal sealed class SettingsEntryPurposeConverter : JsonConverter<SettingsEntr
         "zenodo-token" => SettingsEntryPurpose.ZenodoToken,
         "zenodo-sandbox-token" => SettingsEntryPurpose.ZenodoSandboxToken,
         "gist-token" => SettingsEntryPurpose.GistToken,
+        "court-listener-token" => SettingsEntryPurpose.CourtListenerToken,
         "zotero-web-key" => SettingsEntryPurpose.ZoteroWebKey,
         "shared-bib" => SettingsEntryPurpose.SharedBib,
         _ => null,
@@ -7507,6 +7509,7 @@ internal sealed class SettingsEntryPurposeConverter : JsonConverter<SettingsEntr
         SettingsEntryPurpose.ZenodoToken => "zenodo-token",
         SettingsEntryPurpose.ZenodoSandboxToken => "zenodo-sandbox-token",
         SettingsEntryPurpose.GistToken => "gist-token",
+        SettingsEntryPurpose.CourtListenerToken => "court-listener-token",
         SettingsEntryPurpose.ZoteroWebKey => "zotero-web-key",
         SettingsEntryPurpose.SharedBib => "shared-bib",
         _ => throw new JsonException($"Unknown SettingsEntryPurpose {value}"),

@@ -2250,6 +2250,139 @@
       "openWorldHint": true,
       "readOnlyHint": true
     },
+    "description": "Check that web links still open and follow their redirects: one link, a manuscript or .bib file, or a library.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "library": {
+          "description": "A library id from libraries. With no argument, every open library is checked.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "path": {
+          "description": "The absolute path of a saved manuscript or .bib file; it is never changed.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "url": {
+          "description": "One public web link.",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "dead_link_check",
+    "outputSchema": {
+      "oneOf": [
+        {
+          "properties": {
+            "checks": {
+              "type": "array"
+            },
+            "guidance": {
+              "type": "string"
+            },
+            "unresolved_citations": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "checks",
+            "unresolved_citations"
+          ]
+        },
+        {
+          "properties": {
+            "error": {
+              "required": [
+                "code",
+                "message",
+                "recovery",
+                "focus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "title": "Check web links"
+  },
+  {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
+    "description": "Find an existing Wayback snapshot for a public URL.",
+    "inputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "type": "object"
+    },
+    "name": "archive_link",
+    "outputSchema": {
+      "oneOf": [
+        {
+          "properties": {
+            "guidance": {
+              "type": "string"
+            },
+            "snapshot_date": {},
+            "snapshot_url": {},
+            "status": {}
+          },
+          "required": [
+            "status"
+          ]
+        },
+        {
+          "properties": {
+            "error": {
+              "required": [
+                "code",
+                "message",
+                "recovery",
+                "focus"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "error"
+          ]
+        }
+      ],
+      "type": "object"
+    },
+    "title": "Find a Wayback snapshot"
+  },
+  {
+    "_meta": {
+      "anthropic/maxResultSizeChars": 262144
+    },
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true,
+      "readOnlyHint": true
+    },
     "description": "Find a free, legal copy with Unpaywall for one DOI, or for the works of a manuscript, .bib file or library.",
     "inputSchema": {
       "additionalProperties": false,

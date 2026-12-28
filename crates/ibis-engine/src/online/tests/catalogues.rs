@@ -206,6 +206,65 @@ fn courtlistener_checks_only_reporter_citations_once_and_keeps_conflicts_visible
     assert_eq!(form[0].1, "123 F.3d 456\n123 F.3d 457\n123 F.3d 458\n123 F.3d 459");
 }
 
+/// Checking a document asks about each case it cites once, and sends no party's name.
+#[test]
+fn a_document_check_asks_about_the_cases_it_cites() {
+    use crate::online::cases::Holds;
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let case = |id: &str, title: &str, page: &str, year: u16| {
+        json!({"id":id,"citation-key":id,"type":"legal_case","title":title,"volume":"123","container-title":"F.3d",
+            "page":page,"issued":{"date-parts":[[year]]}})
+    };
+    let library = folder.path().join("cases.json");
+    std::fs::write(
+        &library,
+        json!([
+            case("right", "Vale v. Northwind Trading Co.", "456", 1999),
+            case("year", "Vale v. Northwind", "456", 1998),
+            case("other", "Fen v. Eastwind", "456", 1999),
+            case("missing", "Fen v. Eastwind", "457", 1999),
+            case("several", "Fen v. Eastwind", "458", 1999),
+            case("silent", "Fen v. Eastwind", "459", 1999),
+            case("uncited", "Fen v. Eastwind", "999", 1999),
+        ])
+        .to_string(),
+    )
+    .unwrap();
+    dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":library}));
+    let draft = folder.path().join("brief.md");
+    std::fs::write(&draft, "See [@right; @year; @other; @missing; @several; @silent].").unwrap();
+    let cancel = Cancellation::default();
+    let check = |services: &str| {
+        std::fs::write(folder.path().join("settings.json"), services).unwrap();
+        let document = engine.online_manuscript(&draft, &cancel).unwrap();
+        crate::online::check_document_links(&engine, &document, &cancel).unwrap()
+    };
+    assert!(
+        check(r#"{"online_actions":true,"online_services":["websites"]}"#)
+            .cases
+            .is_empty()
+    );
+    assert!(server.requests.lock().unwrap().is_empty());
+    let mut checks = check(r#"{"online_actions":true,"online_services":["court-listener"]}"#).cases;
+    checks.sort_by(|a, b| a.item.key.cmp(&b.item.key));
+    let found: Vec<_> = checks.iter().map(|check| &check.holds).collect();
+    let [missing, other, right, several, silent, year] = found.as_slice() else {
+        panic!("{found:?}")
+    };
+    assert_eq!(**missing, Holds::Nothing);
+    assert!(matches!(other, Holds::Another { name, .. } if name == "Vale v. Northwind"));
+    assert_eq!(**right, Holds::Case { decided: None });
+    assert_eq!(**silent, Holds::Unanswered);
+    assert!(matches!(several, Holds::Several { named: false, links } if links.len() == 2));
+    assert_eq!(**year, Holds::Case { decided: Some(1999) });
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    let form: Vec<_> = url::form_urlencoded::parse(&requests[0].body).collect();
+    assert_eq!(form[0].1, "123 F.3d 456\n123 F.3d 457\n123 F.3d 458\n123 F.3d 459");
+}
+
 #[test]
 fn picker_keeps_case_import_local_with_online_actions_off() {
     use crate::picker::{PickerOpening, PickerSession, read_format};

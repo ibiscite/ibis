@@ -2183,6 +2183,45 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
+                            binding: .pickerKey(command: .deadLinkCheck),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyDeadLinkCheck,
+                            label: "picker-online-dead-link",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.dead-link-check.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .archiveLink),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyArchiveLink,
+                            label: "picker-online-archive",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.archive-link.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .pickerKey(command: .saveArchiveLink),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keySaveArchiveLink,
+                            label: "picker-online-save",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.save-archive-link.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
                             binding: .pickerKey(command: .copyOnlineResult),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
@@ -2631,19 +2670,22 @@ enum SettingsDeclaration {
     static let keyLookupOnline = pages[5].groups[5].rows[12]
     static let keyRetractionCheck = pages[5].groups[5].rows[13]
     static let keyFindFreeCopy = pages[5].groups[5].rows[14]
-    static let keyCopyOnlineResult = pages[5].groups[5].rows[15]
-    static let keyWordBibliography = pages[5].groups[5].rows[16]
-    static let keyWordRefresh = pages[5].groups[5].rows[17]
-    static let keyWordRestyle = pages[5].groups[5].rows[18]
-    static let keyLargerPicker = pages[5].groups[5].rows[19]
-    static let keyKeepOpen = pages[5].groups[5].rows[20]
-    static let keyResetPosition = pages[5].groups[5].rows[21]
-    static let keyOpenIbisWindow = pages[5].groups[5].rows[22]
-    static let keyShareReferences = pages[5].groups[5].rows[23]
-    static let keyVerifyCitations = pages[5].groups[5].rows[24]
-    static let keyPractice = pages[5].groups[5].rows[25]
-    static let keyCheckCopiedCitation = pages[5].groups[5].rows[26]
-    static let resetPickerKeys = pages[5].groups[5].rows[27]
+    static let keyDeadLinkCheck = pages[5].groups[5].rows[15]
+    static let keyArchiveLink = pages[5].groups[5].rows[16]
+    static let keySaveArchiveLink = pages[5].groups[5].rows[17]
+    static let keyCopyOnlineResult = pages[5].groups[5].rows[18]
+    static let keyWordBibliography = pages[5].groups[5].rows[19]
+    static let keyWordRefresh = pages[5].groups[5].rows[20]
+    static let keyWordRestyle = pages[5].groups[5].rows[21]
+    static let keyLargerPicker = pages[5].groups[5].rows[22]
+    static let keyKeepOpen = pages[5].groups[5].rows[23]
+    static let keyResetPosition = pages[5].groups[5].rows[24]
+    static let keyOpenIbisWindow = pages[5].groups[5].rows[25]
+    static let keyShareReferences = pages[5].groups[5].rows[26]
+    static let keyVerifyCitations = pages[5].groups[5].rows[27]
+    static let keyPractice = pages[5].groups[5].rows[28]
+    static let keyCheckCopiedCitation = pages[5].groups[5].rows[29]
+    static let resetPickerKeys = pages[5].groups[5].rows[30]
     static let aiPage = pages[6]
     static let pauseAi = pages[6].groups[0].rows[0]
     static let aiApps = pages[6].groups[0].rows[1]
@@ -3763,10 +3805,13 @@ enum SettingsDeclaration {
         "picker-native-text-larger": .pickerNativeTextLarger,
         "picker-native-text-reset": .pickerNativeTextReset,
         "picker-native-text-smaller": .pickerNativeTextSmaller,
+        "picker-online-archive": .pickerOnlineArchive,
         "picker-online-copy": .pickerOnlineCopy,
+        "picker-online-dead-link": .pickerOnlineDeadLink,
         "picker-online-free-copy": .pickerOnlineFreeCopy,
         "picker-online-lookup": .pickerOnlineLookup,
         "picker-online-retraction": .pickerOnlineRetraction,
+        "picker-online-save": .pickerOnlineSave,
         "picker-order-kept": .pickerOrderKept,
         "picker-order-style": .pickerOrderStyle,
         "picker-references": .pickerReferences,
