@@ -21,11 +21,26 @@ pub(super) fn wait_seconds(work: &PreviewWork) -> Option<u64> {
         work,
         PreviewWork::ReadPage(_)
             | PreviewWork::Inspect {
-                recognize_inside: true,
+                scans: Scans::Inside | Scans::All,
                 ..
             }
     )
     .then_some(READ_TIME.as_secs() + 5)
+}
+
+/// The words of a scanned page, whose places on it are not known.
+pub(super) fn recognized(text: String) -> PageText {
+    PageText {
+        chars: vec![
+            PreviewChar {
+                rect: None,
+                font_size: 0
+            };
+            text.chars().count()
+        ],
+        text,
+        runs: Vec::new(),
+    }
 }
 
 static NEXT_VIEW: AtomicU64 = AtomicU64::new(1);
@@ -255,9 +270,15 @@ impl PreviewSession {
                     PreviewWork::Inspect {
                         start,
                         end,
-                        recognize_inside: true,
+                        scans: Scans::Inside,
                         ..
                     } => Some(start.saturating_add(1)..end),
+                    PreviewWork::Inspect {
+                        start,
+                        end,
+                        scans: Scans::All,
+                        ..
+                    } => Some(start..end.saturating_add(1)),
                     _ => None,
                 };
                 let open = |target, at: OpenAt<'_>| {
@@ -364,17 +385,7 @@ impl PreviewSession {
                                     for (info, words) in &mut pages {
                                         if needs_scan(info, words) {
                                             let Some(text) = scan(info.page) else { break };
-                                            *words = Some(PageText {
-                                                chars: vec![
-                                                    PreviewChar {
-                                                        rect: None,
-                                                        font_size: 0
-                                                    };
-                                                    text.chars().count()
-                                                ],
-                                                text,
-                                                runs: Vec::new(),
-                                            });
+                                            *words = Some(recognized(text));
                                         }
                                     }
                                     Ok(Completion::PageWork(PreviewResult::Inspected(pages)))

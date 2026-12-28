@@ -6245,7 +6245,8 @@ public sealed partial record PreviewWireEffectNone : PreviewWireEffect;
 public sealed partial record PreviewWireFindRequest(
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
     [property: JsonPropertyName("query"), JsonRequired] string Query,
-    [property: JsonPropertyName("from")] ulong? From = null);
+    [property: JsonPropertyName("from")] ulong? From = null,
+    [property: JsonPropertyName("recognize")] bool? Recognize = null);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "kind", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(PreviewWireGoToPage), "page")]
@@ -6283,7 +6284,9 @@ public sealed partial record PreviewWireHits(
     [property: JsonPropertyName("review"), JsonRequired] bool Review,
     [property: JsonPropertyName("searched_pages"), JsonRequired] ulong SearchedPages,
     [property: JsonPropertyName("incomplete")] string? Incomplete = null,
-    [property: JsonPropertyName("notice")] string? Notice = null);
+    [property: JsonPropertyName("notice")] string? Notice = null,
+    [property: JsonPropertyName("reading")] string? Reading = null,
+    [property: JsonPropertyName("scans")] string? Scans = null);
 
 public sealed partial record PreviewWireJobRequest(
     [property: JsonPropertyName("job"), JsonRequired] ulong Job);
