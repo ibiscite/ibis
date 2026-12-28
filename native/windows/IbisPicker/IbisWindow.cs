@@ -515,7 +515,7 @@ public sealed partial class IbisWindow : Window
         var place = ReferenceEquals(Navigation.SelectedItem, LibraryItem) ? DropPlace.Library : DropPlace.Window;
         var source = libraryGeneration;
         // The container can be recycled while the provider supplies the files.
-        var row = place == DropPlace.Library ? LibraryEntryAt(args.OriginalSource as DependencyObject)?.Row : null;
+        var row = place == DropPlace.Library ? LibraryHit(args.OriginalSource as DependencyObject)?.Entry.Row : null;
         var (paths, text) = await DroppedPaths.ReadAsync(args, allowText: place == DropPlace.Library);
         if (closing.IsCancellationRequested)
             return;

@@ -492,17 +492,19 @@ public sealed partial class IbisWindow
         return Task.CompletedTask;
     }
 
-    private LibraryEntry? LibraryEntryAt(DependencyObject? at)
+    private (ListViewItem Container, LibraryEntry Entry)? LibraryHit(DependencyObject? at)
     {
         while (at is not null and not ListViewItem) at = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(at);
-        return at is ListViewItem container ? LibraryRows.ItemFromContainer(container) as LibraryEntry : null;
+        if (at is not ListViewItem container || LibraryRows.ItemFromContainer(container) is not LibraryEntry entry) return null;
+        return (container, entry);
     }
 
     private void LibraryMenuRequested(UIElement sender, ContextRequestedEventArgs args)
     {
         if (libraryView is not { Words: var w } || model is not { } loaded || busy) return;
         // The row under the pointer, or the one with the keyboard.
-        if (LibraryEntryAt(args.OriginalSource as DependencyObject) is not { } entry) return;
+        if (LibraryHit(args.OriginalSource as DependencyObject) is not { } hit) return;
+        var (container, entry) = hit;
         args.Handled = true;
         if (!LibraryRows.SelectedItems.Contains(entry)) LibraryRows.SelectedItem = entry;
         var rows = SelectedRows;
