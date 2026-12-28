@@ -32,8 +32,8 @@ pub(super) struct Browser {
     /// What a change did, until the list that offers its Undo is read.
     pub done: RefCell<Option<(String, Option<Fingerprint>, bool)>>,
     problem: RefCell<Option<String>>,
-    /// An AI app asks before it adds: the request, its title and what it wants.
-    asked: RefCell<Option<(String, String, String)>>,
+    /// Pending additions, each with its own id, heading and explanation.
+    asked: RefCell<Vec<(String, String, String)>>,
     /// The page asks again soon for what a read beside it finds.
     pub waiting: Cell<bool>,
     pub reading: Cell<bool>,
@@ -80,8 +80,8 @@ struct Widgets {
     search: gtk::SearchEntry,
     filter: gtk::MenuButton,
     add: gtk::MenuButton,
-    /// An AI addition waiting for an answer.
-    notices: gtk::Box,
+    /// Requests can outnumber the references already added. Both lists scroll.
+    notices: gtk::ScrolledWindow,
     pages: gtk::Stack,
     rows: gio::ListStore,
     lines: RefCell<Vec<Line>>,
@@ -447,12 +447,13 @@ impl Home {
                         home.library.choosing_all.set(false);
                         if !more {
                             home.library.chosen.replace(view.selection.iter().cloned().collect());
+                            let requests = additions
+                                .into_iter()
+                                .flat_map(|state| state.confirmations)
+                                .map(|request| (request.id, request.title, request.explanation))
+                                .collect();
+                            home.show_requests(requests);
                         }
-                        home.library.asked.replace(
-                            additions
-                                .and_then(|state| state.confirmation)
-                                .map(|request| (request.id, request.title, request.explanation)),
-                        );
                         if let Some(overview) = overview {
                             home.overview.replace(Some(overview));
                         }
@@ -518,13 +519,10 @@ impl Home {
         for button in [&filter, &add] {
             strip.append(button);
         }
-        let notices = gtk::Box::builder()
-            .orientation(gtk::Orientation::Vertical)
-            .spacing(design::GAP_GROUP)
-            .margin_top(design::GAP_RELATED)
-            .margin_bottom(design::GAP_RELATED)
-            .margin_start(design::GAP_GROUP)
-            .margin_end(design::GAP_GROUP)
+        let notices = gtk::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .vexpand(true)
+            .visible(false)
             .build();
 
         let rows = gio::ListStore::new::<glib::BoxedAnyObject>();
@@ -601,14 +599,11 @@ impl Home {
         pages.add_named(&loading, Some("loading"));
         pages.add_named(&scroller, Some("rows"));
         pages.add_named(&empty, Some("empty"));
-        pages.add_named(&gtk::Box::default(), Some("asked"));
 
-        let content = gtk::Overlay::new();
-        content.set_child(Some(&pages));
-        notices.set_valign(gtk::Align::End);
-        notices.add_css_class("background");
-        self.clearance.add_widget(&notices);
-        content.add_overlay(&notices);
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        content.set_homogeneous(true);
+        content.append(&notices);
+        content.append(&pages);
 
         let pane_title = adw::WindowTitle::new("", "");
         let close = gtk::Button::from_icon_name("window-close-symbolic");
@@ -1126,21 +1121,18 @@ impl Home {
                 self.toast_message(text, Some((&model.words.refresh, Box::new(Self::refresh))), 0);
             }
         }
-        while let Some(child) = w.notices.first_child() {
-            w.notices.remove(&child);
-        }
         let view = self.library.view.borrow();
         w.strip.set_sensitive(view.is_some());
         if let Some(view) = view.as_ref() {
             self.draw_strip(w, model, view);
-            self.draw_notes(w);
             self.draw_empty(w, view, &model.words);
         }
-        w.notices.set_visible(w.notices.first_child().is_some());
+        let pending = view.is_some() && !self.library.asked.borrow().is_empty();
+        w.notices.set_visible(pending);
+        w.pages
+            .set_visible(!pending || view.as_ref().is_some_and(|v| !v.rows.is_empty()));
         w.pages.set_visible_child_name(match view.as_ref() {
             None => "loading",
-            // A question about an addition stands alone: there is nothing to list yet.
-            Some(view) if view.rows.is_empty() && self.library.asked.borrow().is_some() => "asked",
             Some(view) if view.rows.is_empty() => "empty",
             Some(_) => "rows",
         });
@@ -1274,16 +1266,40 @@ impl Home {
         refill(&w.add, &add);
     }
 
-    fn draw_notes(self: &Rc<Self>, w: &Widgets) {
-        if let Some((id, title, text)) = self.library.asked.borrow().as_ref() {
-            let line = adw::ActionRow::builder()
-                .title(title)
-                .subtitle(text)
-                .use_markup(false)
+    fn show_requests(self: &Rc<Self>, requests: Vec<(String, String, String)>) {
+        // Rereading the Library must not move the keyboard off a decision.
+        if *self.library.asked.borrow() == requests {
+            return;
+        }
+        let w = self.library.widgets.get_or_init(|| self.library_widgets());
+        let group = adw::PreferencesGroup::builder()
+            .margin_top(design::GAP_RELATED)
+            .margin_bottom(design::GAP_RELATED)
+            .margin_start(design::GAP_GROUP)
+            .margin_end(design::GAP_GROUP)
+            .build();
+        for (id, title, text) in &requests {
+            let row = gtk::Box::builder()
+                .orientation(gtk::Orientation::Vertical)
+                .spacing(design::GAP_RELATED)
+                .margin_top(design::GAP_GROUP)
+                .margin_bottom(design::GAP_GROUP)
+                .margin_start(design::GAP_GROUP)
+                .margin_end(design::GAP_GROUP)
                 .build();
-            for (label, add) in [("ai-add-confirm-yes", true), ("ai-add-confirm-no", false)] {
-                let answer = button(&word(label), false);
-                answer.set_valign(gtk::Align::Center);
+            let heading = label(title);
+            heading.add_css_class("heading");
+            let explanation = label(text);
+            row.append(&heading);
+            row.append(&explanation);
+            let actions = buttons();
+            actions.set_halign(gtk::Align::End);
+            for (key, add) in [("ai-add-confirm-no", false), ("ai-add-confirm-yes", true)] {
+                let answer = button(&word(key), false);
+                answer.update_relation(&[gtk::accessible::Relation::DescribedBy(&[
+                    heading.upcast_ref(),
+                    explanation.upcast_ref(),
+                ])]);
                 let id = id.clone();
                 self.on_click(&answer, move |home| {
                     let id = id.clone();
@@ -1293,12 +1309,13 @@ impl Home {
                         AiAdditionDecision::DontAdd { id }
                     })
                 });
-                line.add_suffix(&answer);
+                actions.append(&answer);
             }
-            let group = adw::PreferencesGroup::new();
-            group.add(&line);
-            w.notices.append(&group);
+            row.append(&actions);
+            group.add(&row);
         }
+        w.notices.set_child(Some(&group));
+        self.library.asked.replace(requests);
     }
 
     fn draw_empty(self: &Rc<Self>, w: &Widgets, view: &HomeLibraryView, words: &HomeWords) {

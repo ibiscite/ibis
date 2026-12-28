@@ -7391,13 +7391,13 @@ fn managed_project_append_uses_the_app_switch_and_native_confirmation() {
     // should be needed even when it creates the journal directory.
     let pending = loop {
         let event = desktop_event(&mut desktop, "ai-additions");
-        if !event["state"]["confirmation"].is_null() {
+        if !event["state"]["confirmations"][0].is_null() {
             break event;
         }
     };
     desktop.close();
-    assert_eq!(pending["state"]["confirmation"]["id"], id);
-    let explanation = pending["state"]["confirmation"]["explanation"].as_str().unwrap();
+    assert_eq!(pending["state"]["confirmations"][0]["id"], id);
+    let explanation = pending["state"]["confirmations"][0]["explanation"].as_str().unwrap();
     for text in ["Invented project", "~/real/kept.bib"] {
         assert!(explanation.contains(text), "{explanation}");
     }

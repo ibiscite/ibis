@@ -1158,7 +1158,7 @@ struct AiAdditionReceipt: Codable, Hashable, Sendable {
 
 struct AiAdditionState: Codable, Hashable, Sendable {
     let authorizeZotero: Bool
-    let confirmation: AiAdditionConfirmation?
+    let confirmations: [AiAdditionConfirmation]
     let count: UInt64
     let keepAll: AiAdditionDecision?
     let label: String
@@ -1170,7 +1170,7 @@ struct AiAdditionState: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case authorizeZotero = "authorize_zotero"
-        case confirmation = "confirmation"
+        case confirmations = "confirmations"
         case count = "count"
         case keepAll = "keep_all"
         case label = "label"

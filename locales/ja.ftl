@@ -2222,7 +2222,9 @@ ai-add-keep-all = 確認済みをすべて残す
 ai-add-review-previous = 前へ
 ai-add-review-next = 次へ
 ai-add-confirm-title = { $app }から参考文献の追加リクエスト
-ai-add-confirm-message = 「{ $reference }」を「{ $library }」に追加しますか？ { $reason }
+ai-add-confirm-message = このリクエストによって { $library } はまだ変更されていません。
+    「追加」を選ぶと「{ $reference }」の項目が新たに作成されます。
+    { $reason }
 ai-add-confirm-yes = 追加
 ai-add-confirm-no = 追加しない
 ai-add-no-identifier = アプリから DOI や ISBN などの番号が渡されなかったため、この文献を確認できませんでした。

@@ -2300,7 +2300,9 @@ Settings backup/restore instructions live in
 Apps can propose references by default. Turn this off per app in
 **Settings › AI Apps**. Every new reference and project append waits for
 you to choose **Add** in Ibis, even when Online actions finds a catalogue
-match. Choose **Don’t Add** to decline. MCP cannot approve a request,
+match. Open **Settings › AI Apps › Review** to compare waiting requests and
+their destinations. Decide in any order. **Don’t Add** declines just that
+request. Closing the list leaves unanswered requests pending. MCP cannot approve a request,
 edit an item or remove one. Ibis checks permission and duplicates again
 when you confirm. If the library can’t be written then, the request stays
 for you to try again.

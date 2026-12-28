@@ -168,7 +168,9 @@ fn a_doi_match_does_not_verify_or_discard_a_proposed_wikidata_item() {
     assert_eq!(pending.unverified, Some(Unverified::NoMatch));
     let confirmation = crate::write::review_state(&settings, ibis_core::contract::Language::English, 0)
         .unwrap()
-        .confirmation
+        .confirmations
+        .into_iter()
+        .next()
         .unwrap();
     assert!(confirmation.explanation.contains("Q999900001"));
     assert_eq!(
