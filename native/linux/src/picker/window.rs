@@ -622,6 +622,8 @@ impl Picker {
             row_menu_target: RefCell::default(),
             row_menus: RefCell::default(),
             row_menu_open: Cell::default(),
+            preview_pending: Cell::default(),
+            menu_after_preview: Cell::default(),
             share: RefCell::default(),
             restarted: Cell::new(false),
             numbers: RefCell::default(),

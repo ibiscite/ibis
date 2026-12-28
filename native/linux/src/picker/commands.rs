@@ -57,7 +57,14 @@ impl Picker {
         if self.row_menu_target.borrow().as_ref() != Some(&item) {
             self.enqueue(Input::Edit(PickerIntent::Highlight { item: item.clone() }));
         }
-        self.enqueue(Input::ShowRowMenu(Some(item)));
+        self.request_row_menu(Some(item));
+    }
+
+    fn request_row_menu(self: &Rc<Self>, expected: Option<ItemRef>) {
+        self.enqueue(Input::ShowRowMenu {
+            expected,
+            input: self.input_revision.get(),
+        });
     }
 
     fn current_menu_target(&self, item: &ItemRef, revision: u64) -> bool {
@@ -591,7 +598,7 @@ impl Picker {
                 } else {
                     None
                 };
-                self.enqueue(Input::ShowRowMenu(target));
+                self.request_row_menu(target);
             }
             OpenIbisWindow => {
                 let _ = self.search.activate_action("app.ibis-window", None);
