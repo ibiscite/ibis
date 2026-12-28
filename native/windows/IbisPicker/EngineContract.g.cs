@@ -18,7 +18,7 @@ internal sealed class EngineMethod<TParams, TReply>(string name, bool resend, in
 }
 
 [JsonConverter(typeof(ActionIdConverter))]
-public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, NewWorks, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, PageImage, Pack, ExportBib, Fields, Placement, Clues, TypedCitations, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerPracticePaper, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewGoTo, PreviewSelect, PreviewAct, PreviewPlace, PreviewHighlights, PreviewClose, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, PickerProjectDecide, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeRecord, HomeBrowse, HomeOverview, HomeSaveShare, HomeStart }
+public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, NewWorks, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, PageImage, Pack, ExportBib, Fields, Placement, Clues, TypedCitations, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerPracticePaper, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewGoTo, PreviewSelect, PreviewAct, PreviewPlace, PreviewHighlights, PreviewClose, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, PickerProjectDecide, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemShortcutsChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeRecord, HomeBrowse, HomeOverview, HomeSaveShare, HomeStart }
 
 internal sealed class ActionIdConverter : JsonConverter<ActionId>
 {
@@ -100,6 +100,7 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         "system/action" => ActionId.SystemAction,
         "system/reference-change" => ActionId.SystemReferenceChange,
         "system/spotlight-change" => ActionId.SystemSpotlightChange,
+        "system/shortcuts-change" => ActionId.SystemShortcutsChange,
         "system/integration" => ActionId.SystemIntegration,
         "system/maintenance" => ActionId.SystemMaintenance,
         "settings/search" => ActionId.SettingsSearch,
@@ -199,6 +200,7 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         ActionId.SystemAction => "system/action",
         ActionId.SystemReferenceChange => "system/reference-change",
         ActionId.SystemSpotlightChange => "system/spotlight-change",
+        ActionId.SystemShortcutsChange => "system/shortcuts-change",
         ActionId.SystemIntegration => "system/integration",
         ActionId.SystemMaintenance => "system/maintenance",
         ActionId.SettingsSearch => "settings/search",
@@ -376,6 +378,9 @@ internal static class EngineMethods
     /// <summary>Grant or revoke local system indexing of a saved library.</summary>
     internal static EngineMethod<SpotlightChangeRequest, SpotlightChangeResult> SystemSpotlightChange { get; } =
         new(ActionIdConverter.Wire(ActionId.SystemSpotlightChange), false, 20000, EngineContractJson.Default.SpotlightChangeRequest, EngineContractJson.Default.SpotlightChangeResult);
+    /// <summary>Let the Mac's Shortcuts use a saved library, or stop them.</summary>
+    internal static EngineMethod<ShortcutsChangeRequest, ShortcutsChangeResult> SystemShortcutsChange { get; } =
+        new(ActionIdConverter.Wire(ActionId.SystemShortcutsChange), false, 20000, EngineContractJson.Default.ShortcutsChangeRequest, EngineContractJson.Default.ShortcutsChangeResult);
     /// <summary>Read or change a writing integration and return its localized controls.</summary>
     internal static EngineMethod<IntegrationRequest, IntegrationResult> SystemIntegration { get; } =
         new(ActionIdConverter.Wire(ActionId.SystemIntegration), false, 1800000, EngineContractJson.Default.IntegrationRequest, EngineContractJson.Default.IntegrationResult);
@@ -440,7 +445,7 @@ internal static class EngineMethods
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, 20000, EngineContractJson.Default.HomeJobRequest, EngineContractJson.Default.HomeJobState);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/practice-paper", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/place", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/go-to", "preview/select", "preview/act", "preview/link", "preview/place", "preview/highlights", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "write/lookup", "picker/delivery-receipt", "bib/run", "picker/project-undo", "picker/project-decide", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/step", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/record", "home/browse", "home/overview", "home/save-share", "home/start", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/practice-paper", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/place", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/go-to", "preview/select", "preview/act", "preview/link", "preview/place", "preview/highlights", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "write/lookup", "picker/delivery-receipt", "bib/run", "picker/project-undo", "picker/project-decide", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/shortcuts-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/step", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/record", "home/browse", "home/overview", "home/save-share", "home/start", "home/cancel"];
 }
 
 /// <summary>How long a shell waits for a command that is no picker method, in milliseconds.</summary>
@@ -557,6 +562,8 @@ internal static class EngineRequests
         client.CallAsync(EngineMethods.SystemReferenceChange, request, cancellation);
     internal static Task<SpotlightChangeResult> SystemSpotlightChangeAsync(this PickerEngine client, SpotlightChangeRequest request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.SystemSpotlightChange, request, cancellation);
+    internal static Task<ShortcutsChangeResult> SystemShortcutsChangeAsync(this PickerEngine client, ShortcutsChangeRequest request, CancellationToken cancellation) =>
+        client.CallAsync(EngineMethods.SystemShortcutsChange, request, cancellation);
     internal static Task<IntegrationResult> SystemIntegrationAsync(this PickerEngine client, IntegrationRequest request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.SystemIntegration, request, cancellation);
     internal static Task<MaintenanceResult> SystemMaintenanceAsync(this PickerEngine client, MaintenanceRequest request, CancellationToken cancellation) =>
@@ -766,6 +773,8 @@ public sealed partial record DeliveryReceipt
 [JsonSerializable(typeof(SettingsSearchResult))]
 [JsonSerializable(typeof(SettingsWatchResult))]
 [JsonSerializable(typeof(ShellError))]
+[JsonSerializable(typeof(ShortcutsChangeRequest))]
+[JsonSerializable(typeof(ShortcutsChangeResult))]
 [JsonSerializable(typeof(SpotlightChangeRequest))]
 [JsonSerializable(typeof(SpotlightChangeResult))]
 [JsonSerializable(typeof(Subscribe))]
@@ -1863,7 +1872,7 @@ internal sealed class ErrorCodeConverter : JsonConverter<ErrorCode>
 }
 
 [JsonConverter(typeof(ErrorReasonConverter))]
-public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineDoiRegistry, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StoreLocked, StoreUnavailable, StoreDenied, StoreAmbiguous, StoreFailed, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, PdfChanged, ProjectName, FilePermission, LinkRefused, AppMissing, NotIbis, NoAnswer, NotTaken, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, LabCatalogueMissing, OnlineOffline, OnlineLimited, OnlinePath, OnlineUnknownPrefix, ReferenceGone, UploadSignIn, NoLibraryChosen, ZoteroSharingOff, ZoteroUpdateNeeded, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, NoPdfReader, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationInUse, DestinationChanged, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed, ZoteroWebKeyNeeded, ZoteroWebKeyRefused, ZoteroWebUnfinished, SettingsInvalid, SettingsUnavailable, SharedBibUnread, SharedBibAddress, SharedBibNotFound }
+public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineDoiRegistry, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StoreLocked, StoreUnavailable, StoreDenied, StoreAmbiguous, StoreFailed, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, PdfChanged, ProjectName, FilePermission, LinkRefused, AppMissing, NotIbis, NoAnswer, NotTaken, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, LabCatalogueMissing, OnlineOffline, OnlineLimited, OnlinePath, OnlineUnknownPrefix, ReferenceGone, UploadSignIn, NoLibraryChosen, ShortcutsPermission, ZoteroSharingOff, ZoteroUpdateNeeded, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, NoPdfReader, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationInUse, DestinationChanged, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed, ZoteroWebKeyNeeded, ZoteroWebKeyRefused, ZoteroWebUnfinished, SettingsInvalid, SettingsUnavailable, SharedBibUnread, SharedBibAddress, SharedBibNotFound }
 
 internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 {
@@ -1919,6 +1928,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         "reference-gone" => ErrorReason.ReferenceGone,
         "upload-sign-in" => ErrorReason.UploadSignIn,
         "no-library-chosen" => ErrorReason.NoLibraryChosen,
+        "shortcuts-permission" => ErrorReason.ShortcutsPermission,
         "zotero-sharing-off" => ErrorReason.ZoteroSharingOff,
         "zotero-update-needed" => ErrorReason.ZoteroUpdateNeeded,
         "zotero-profile-needed" => ErrorReason.ZoteroProfileNeeded,
@@ -2017,6 +2027,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         ErrorReason.ReferenceGone => "reference-gone",
         ErrorReason.UploadSignIn => "upload-sign-in",
         ErrorReason.NoLibraryChosen => "no-library-chosen",
+        ErrorReason.ShortcutsPermission => "shortcuts-permission",
         ErrorReason.ZoteroSharingOff => "zotero-sharing-off",
         ErrorReason.ZoteroUpdateNeeded => "zotero-update-needed",
         ErrorReason.ZoteroProfileNeeded => "zotero-profile-needed",
@@ -3167,6 +3178,7 @@ public sealed partial record HomeWords(
 [JsonDerivedType(typeof(HomeWorkOpenDocument), "open-document")]
 [JsonDerivedType(typeof(HomeWorkCheckDocument), "check-document")]
 [JsonDerivedType(typeof(HomeWorkCheckDocumentLocal), "check-document-local")]
+[JsonDerivedType(typeof(HomeWorkCheckDocumentForShortcut), "check-document-for-shortcut")]
 [JsonDerivedType(typeof(HomeWorkExportDocument), "export-document")]
 [JsonDerivedType(typeof(HomeWorkFinishDocument), "finish-document")]
 [JsonDerivedType(typeof(HomeWorkCopyCitation), "copy-citation")]
@@ -3191,6 +3203,8 @@ public sealed partial record HomeWorkOpenDocument(
 public sealed partial record HomeWorkCheckDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeWork;
 public sealed partial record HomeWorkCheckDocumentLocal(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeWork;
+public sealed partial record HomeWorkCheckDocumentForShortcut(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeWork;
 public sealed partial record HomeWorkExportDocument(
     [property: JsonPropertyName("destination"), JsonRequired] string Destination,
@@ -8099,6 +8113,13 @@ internal sealed class ShellSystemConverter : JsonConverter<ShellSystem>
         writer.WriteStringValue(Wire(value));
 }
 
+public sealed partial record ShortcutsChangeRequest(
+    [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled,
+    [property: JsonPropertyName("library"), JsonRequired] string Library);
+
+public sealed partial record ShortcutsChangeResult(
+    [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled);
+
 public sealed partial record SourceDiagnostic(
     [property: JsonPropertyName("kind"), JsonRequired] LibraryKind Kind,
     [property: JsonPropertyName("references"), JsonRequired] ulong References,
@@ -8119,7 +8140,8 @@ public sealed partial record SpotlightChangeResult(
 public sealed partial record SpotlightLibrary(
     [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled,
     [property: JsonPropertyName("id"), JsonRequired] string Id,
-    [property: JsonPropertyName("name"), JsonRequired] string Name);
+    [property: JsonPropertyName("name"), JsonRequired] string Name,
+    [property: JsonPropertyName("shortcuts"), JsonRequired] bool Shortcuts);
 
 public sealed partial record SpotlightPage(
     [property: JsonPropertyName("entries"), JsonRequired] SpotlightReference[] Entries,
@@ -8145,6 +8167,7 @@ public sealed partial record Subscribe(
 [JsonDerivedType(typeof(SystemActionDoiQuery), "doi-query")]
 [JsonDerivedType(typeof(SystemActionCheckCopiedCitation), "check-copied-citation")]
 [JsonDerivedType(typeof(SystemActionVerifyCitations), "verify-citations")]
+[JsonDerivedType(typeof(SystemActionShortcutVerifyCitations), "shortcut-verify-citations")]
 [JsonDerivedType(typeof(SystemActionFixCitation), "fix-citation")]
 [JsonDerivedType(typeof(SystemActionRecent), "recent")]
 [JsonDerivedType(typeof(SystemActionAiStatus), "ai-status")]
@@ -8180,6 +8203,8 @@ public sealed partial record SystemActionDoiQuery(
 public sealed partial record SystemActionCheckCopiedCitation(
     [property: JsonPropertyName("text"), JsonRequired] string Text) : SystemAction;
 public sealed partial record SystemActionVerifyCitations(
+    [property: JsonPropertyName("text"), JsonRequired] string Text) : SystemAction;
+public sealed partial record SystemActionShortcutVerifyCitations(
     [property: JsonPropertyName("text"), JsonRequired] string Text) : SystemAction;
 public sealed partial record SystemActionFixCitation(
     [property: JsonPropertyName("index"), JsonRequired] ulong Index,

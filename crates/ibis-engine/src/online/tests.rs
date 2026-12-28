@@ -2555,6 +2555,83 @@ fn checking_one_copied_citation_stays_local_with_online_actions_enabled() {
 }
 
 #[test]
+fn an_online_check_for_shortcuts_sends_nothing_of_a_library_that_is_off() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let whole = server.engine(folder.path(), true);
+    let (on, off) = (folder.path().join("on.bib"), folder.path().join("off.bib"));
+    std::fs::write(&on, "@book{shore, title={Invented shore}}\n").unwrap();
+    std::fs::write(&off, "@book{secret, title={Hidden title}, doi={10.5555/beacon}}\n").unwrap();
+    let cancel = Cancellation::default();
+    let granted = whole.open_file_id(&on, &cancel).unwrap();
+    whole.open_file_id(&off, &cancel).unwrap();
+    let sent = |engine: &Engine| {
+        let request = crate::VerifyRequest {
+            text: "See [@secret] and [@shore].".into(),
+            online: true,
+            search: true,
+            related: None,
+        };
+        engine.verify(&request, &cancel).unwrap();
+        let mut requests = server.requests.lock().unwrap();
+        std::mem::take(&mut *requests)
+            .into_iter()
+            .map(|request| format!("{}{}", request.line, String::from_utf8_lossy(&request.body)))
+            .collect::<String>()
+    };
+    let on = crate::settings::LibrarySetting::Bibtex(on);
+    let engine = whole.open_granted(&on, &[granted].into(), None, &cancel).unwrap();
+    let requests = sent(&engine);
+    assert!(
+        !requests.contains("beacon") && !requests.contains("Hidden"),
+        "{requests}"
+    );
+    // The app's own check asks about the DOI the library has, so the test would see it.
+    assert!(sent(&whole).contains("beacon"));
+}
+
+#[test]
+fn a_shortcut_without_a_library_looks_up_only_the_identifier_it_was_given() {
+    use crate::system_actions::{Spotlight, perform};
+    use ibis_core::contract::Language;
+    use ibis_core::contract::system_actions::*;
+
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let settings = folder.path().join("settings.json");
+    let engine = server.engine(folder.path(), true);
+    let library = folder.path().join("off.bib");
+    std::fs::write(&library, "@book{secret, title={Hidden title}, doi={10.5555/beacon}}\n").unwrap();
+    crate::settings::Owner::open(settings.clone())
+        .change(|saved| {
+            saved.portable.library = Some(crate::settings::LibrarySetting::Bibtex(library.clone()));
+            // Spotlight may show its titles, which gives a shortcut nothing.
+            saved.device.spotlight_libraries = [ibis_sources::named_library_id(&library)].into();
+            Ok::<_, crate::settings::SettingsError>(())
+        })
+        .unwrap();
+    let request = SystemActionRequest {
+        language: Language::English,
+        file: Some(library.to_string_lossy().into_owned()),
+        action: SystemAction::Lookup {
+            identifier: "10.5555/beacon".into(),
+        },
+    };
+    let Ok(SystemActionResult::Text { text }) =
+        perform(request, &settings, || Ok(engine.clone()), &mut Spotlight::default())
+    else {
+        panic!("expected the reference found online")
+    };
+    assert!(
+        text.contains("Invented beacon study") && !text.contains("Hidden"),
+        "{text}"
+    );
+    let requests = server.requests.lock().unwrap();
+    assert!(!requests.is_empty());
+    assert!(requests.iter().all(|request| !request.line.contains("Hidden")));
+}
+
+#[test]
 fn citation_review_adds_one_verified_work_and_updates_all_occurrences() {
     use crate::system_actions::{Spotlight, change_reference, perform};
     use ibis_core::contract::Language;

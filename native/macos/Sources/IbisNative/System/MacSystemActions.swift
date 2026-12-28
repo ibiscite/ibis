@@ -47,6 +47,14 @@ final class MacSystemActions {
         return review
     }
 
+    /// The same check for Shortcuts, which has only the libraries Settings lets it use.
+    func shortcutVerification(_ text: String) async throws -> CitationReview {
+        guard case let .citationReview(review) = try await call(.shortcutVerifyCitations(text: text)) else {
+            throw LinkError.invalidFrame
+        }
+        return review
+    }
+
     func changeReference(_ request: SystemReferenceChange) async throws -> SystemReferenceChanged {
         try await engine.changeReference(request)
     }
@@ -70,10 +78,10 @@ final class MacSystemActions {
         try await engine.citationFormats(matching: query, includingKeys: includeKeyFormats)
     }
 
-    func checkDocument(_ url: URL) async throws -> HomeReport {
+    func shortcutCheckDocument(_ url: URL) async throws -> HomeReport {
         let connection = engine.separateConnection()
         let step = try await connection.runHome(
-            .init(language: PickerWords.language, libraryFile: libraryFile()?.path, work: .checkDocumentLocal(path: url.path))
+            .init(language: PickerWords.language, libraryFile: nil, work: .checkDocumentForShortcut(path: url.path))
         )
         guard case let .report(report) = step.result else { throw SystemActionError.message(step.status) }
         return report
@@ -82,9 +90,23 @@ final class MacSystemActions {
     func setSpotlight(_ library: LibraryId, enabled: Bool) async throws {
         _ = try await engine.requestSystemSpotlightChange(.init(enabled: enabled, library: library))
     }
+
+    func setShortcuts(_ library: LibraryId, enabled: Bool) async throws {
+        _ = try await engine.requestSystemShortcutsChange(.init(enabled: enabled, library: library))
+    }
 }
 
-enum SystemActionError: LocalizedError {
+/// Shortcuts shows these words. It gives any other error only a number.
+extension CustomLocalizedStringResourceConvertible where Self: LocalizedError {
+    var localizedStringResource: LocalizedStringResource {
+        "\(errorDescription ?? localizedDescription)"
+    }
+}
+
+extension EngineClient.Rejected: CustomLocalizedStringResourceConvertible {}
+extension LinkError: CustomLocalizedStringResourceConvertible {}
+
+enum SystemActionError: LocalizedError, CustomLocalizedStringResourceConvertible {
     case unavailable
     case invalidFile
     case message(String)

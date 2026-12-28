@@ -99,9 +99,23 @@ device. Ibis uses Screen Recording only to capture the box you draw.
 - **Clipboard:** copying replaces its contents. Clipboard managers, cloud
   clipboard and other apps may retain them. Copy Entry preserves original
   BibTeX fields, including `file` and `note`; inspect it before sharing.
-- **Spotlight on macOS** starts with indexing off. Enable it for a library in
-  Settings to give this Mac’s Spotlight the reference titles and opaque
-  identifiers. Turning off the setting removes the titles from the index.
+- **Spotlight on macOS** starts with every library off. Turn a library on in
+  Settings › Libraries to give this Mac’s Spotlight the reference titles and
+  opaque identifiers. Turning it off removes the titles from the index.
+- **Shortcuts on macOS** starts with every library off too, with a switch of its
+  own: turning on Spotlight doesn’t let shortcuts in. Turn a library on in
+  Settings › Libraries to let shortcuts search its references, read their
+  titles, authors and years, cite them and check citations against them. A
+  shortcut never reads or syncs a library that is off. Turning it off means no
+  shortcut can search, cite, check or list its references. Text a shortcut
+  already received stays where it went.
+  With several Zotero profiles, choose one in Ibis. Shortcuts use its local
+  database and require a signed-in account with a reference in My Library.
+  If Ibis cannot identify the account, the shortcut stops.
+  A shortcut can’t use a bibliography file a document names unless that file is
+  the chosen library and is on. With Online actions on, Look Up can still send
+  the identifier the shortcut was given; nothing from a library that is off is
+  sent. This doesn’t change what you do in Ibis itself.
 - **macOS paste:** reads app/process and opaque Accessibility document/surface
   identities, plus secure-input state and elapsed time since keyboard/button
   input. It does not read document titles, field values, key contents or click
