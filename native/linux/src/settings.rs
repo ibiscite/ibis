@@ -1235,6 +1235,11 @@ fn link_suffix(row: &adw::ActionRow) -> gtk::Label {
         .ellipsize(gtk::pango::EllipsizeMode::End)
         .max_width_chars(20)
         .build();
+    // A long help line would otherwise squeeze the value to a letter or two.
+    state.connect_label_notify(|state| {
+        let length = i32::try_from(state.text().chars().count()).unwrap_or(i32::MAX);
+        state.set_width_chars(length.min(state.max_width_chars()));
+    });
     row.add_suffix(&state);
     row.add_suffix(&gtk::Image::from_icon_name("go-next-symbolic"));
     row.set_activatable(true);

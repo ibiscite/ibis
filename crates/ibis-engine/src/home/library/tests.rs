@@ -1861,6 +1861,14 @@ fn the_list_shows_what_was_cited_alone_by_document_with_the_latest_first() {
     );
     assert!(cited.sorts.iter().any(|row| row.sort == HomeLibrarySort::LastCited));
     assert!(all.sorts.iter().all(|row| row.sort != HomeLibrarySort::LastCited));
+    for stale in [HomeLibrarySort::LastCited, HomeLibrarySort::Relevance] {
+        let query = HomeLibraryQuery {
+            sort: Some(stale),
+            ..Default::default()
+        };
+        let back = page.read(query);
+        assert_eq!((keys(&back), back.sort), (keys(&all), HomeLibrarySort::DateAdded));
+    }
     assert_eq!(
         keys(&show(
             &mut page,
