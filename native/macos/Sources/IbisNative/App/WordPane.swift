@@ -52,7 +52,7 @@ final class WordPane {
             inspect(copies, failed: result.problem != nil)
             if previous != placementBlocked {
                 let checked = try await request(.wordStatus)
-                result = IntegrationResult(button: checked.button, copies: checked.copies,
+                result = IntegrationResult(button: checked.button, copies: checked.copies, docsServer: nil,
                                            problem: result.problem ?? checked.problem, status: checked.status,
                                            vaults: checked.vaults, wordServer: result.wordServer ?? checked.wordServer)
             }

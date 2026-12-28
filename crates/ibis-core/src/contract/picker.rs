@@ -794,6 +794,34 @@ pub struct PickerWordReference {
     pub in_zotero: bool,
 }
 
+/// What the Google Docs connection asks of the desktop picker. The document's
+/// own script never searches: the person picks in Ibis's window.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "ask", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum PickerPickRequest {
+    /// Open the picker in the document's style.
+    Begin { style: String },
+    /// Wait a moment for the citation. Without the next one the request lapses.
+    Wait {},
+    /// The document no longer wants one.
+    Cancel {},
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "state", rename_all = "kebab-case")]
+pub enum PickerPickResult {
+    Waiting {},
+    Picked {
+        citation: PickerWordCitation,
+    },
+    /// The person closed the picker, or the request lapsed.
+    Ended {},
+    /// The picker already collects a citation for another request.
+    Busy {},
+    /// No Ibis window can open.
+    Closed {},
+}
+
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerEditorDelivery {
     /// Write to the clipboard for Copy or when the editor also requested a copy.

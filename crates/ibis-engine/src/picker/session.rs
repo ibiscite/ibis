@@ -1352,6 +1352,13 @@ impl PickerSession {
         self.opening.editor_form.is_some()
     }
 
+    /// The editor that asked is a Google document, which takes only live citations.
+    fn is_docs(&self) -> bool {
+        self.scope
+            .as_ref()
+            .is_some_and(|scope| scope.from == ibis_core::destination::FormatFrom::GoogleDocs)
+    }
+
     /// An editor asked for this citation, or it is one of a document.
     pub(super) fn asked_from_outside(&self) -> bool {
         self.is_editor() || self.corrects()
@@ -3748,7 +3755,7 @@ impl PickerSession {
         let input = self.palette_input().map(str::to_owned);
         let shares = self.shares_references();
         let mut delivery_plan = if self.is_editor() {
-            super::delivery::editor_plan(language)
+            super::delivery::editor_plan(language, self.is_docs())
         } else {
             super::delivery::plan(
                 language,
