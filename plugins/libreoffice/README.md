@@ -30,6 +30,13 @@ In Writer:
   bibliography is written again. They are plain text, without italics.
 - A document has one bibliography. Asked for a second, Ibis says so and leaves
   the first as it is.
+- **Ibis › Find Citations…** looks for citations with author and year that came
+  back as plain text, as from another word processor, and lists them. The ones
+  this document’s own reference list settles, in the same words, are ticked. Look
+  at the others, pick the work, and tick what you want. **Repair** makes only
+  those live, and one Undo takes them all back. What has a comment, bookmark,
+  tracked change or formatting of its own stays as text. The old reference list
+  stays as it is.
 - **Ibis › Unlink Citations** asks before turning every Ibis and Zotero citation
   and the bibliography into plain text. The words and formatting stay as they
   are. Track Changes won’t show this step to a reviewer. One Undo brings back

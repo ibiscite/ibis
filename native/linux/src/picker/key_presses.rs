@@ -421,7 +421,7 @@ impl Picker {
     /// The keys dialog: the Shortcuts page's groups, each command with its live keys.
     pub(super) fn show_key_help(self: &Rc<Self>, window: &gtk::Window) {
         use ibis_core::contract::settings::SettingsPageId;
-        use ibis_engine::settings::declaration::{Binding, Control};
+        use ibis_engine::keys::KeyCommand;
         let declaration = Rc::clone(self.settings_declaration());
         let Some(page) = declaration
             .pages
@@ -438,16 +438,18 @@ impl Picker {
             let section = adw::ShortcutsSection::new(group.title.map(text).as_deref());
             let mut any = false;
             for row in &group.rows {
-                let (Control::Shortcut { .. }, Binding::PickerKey { command }) = (&row.control, &row.binding) else {
-                    continue;
-                };
                 // Before the picker's first answer, its keys are the usual ones.
-                let chords = match actions.iter().find(|action| action.id == *command) {
-                    Some(action) => action.keys.clone(),
-                    None if actions.is_empty() => {
-                        ibis_engine::keys::default_chords(*command, ibis_core::destination::System::Linux)
-                    }
-                    None => Vec::new(),
+                let chords = match KeyCommand::of_row(row.id) {
+                    Some(KeyCommand::Picker(command)) => match actions.iter().find(|action| action.id == command) {
+                        Some(action) => action.keys.clone(),
+                        None if actions.is_empty() => {
+                            ibis_engine::keys::default_chords(command, ibis_core::destination::System::Linux)
+                        }
+                        None => Vec::new(),
+                    },
+                    Some(KeyCommand::Home(command)) => keys::home_keys(command),
+                    // The PDF window's section below also has its fixed keys.
+                    Some(KeyCommand::Reader(_)) | None => continue,
                 };
                 let accelerators: Vec<String> = chords.iter().filter_map(keys::accelerator).collect();
                 if accelerators.is_empty() {

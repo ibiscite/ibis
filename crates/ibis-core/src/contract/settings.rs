@@ -111,6 +111,21 @@ macro_rules! settings_rows {
             WordPane,
             ObsidianVaults,
             EditorEndpoint,
+            KeyReaderFind,
+            KeyReaderNextMatch,
+            KeyReaderPreviousMatch,
+            KeyReaderGoToPage,
+            KeyReaderBack,
+            KeyReaderForward,
+            KeyReaderSidebar,
+            KeyReaderZoomIn,
+            KeyReaderZoomOut,
+            KeyReaderZoomReset,
+            KeyReaderPrint,
+            KeyHomeFind,
+            KeyHomeAdd,
+            KeyHomeDetails,
+            KeyHomeRefresh,
             $($($row,)?)*
         }
     };
@@ -683,10 +698,11 @@ pub enum SettingsChangeRequest {
     SetEditorEndpoint {
         on: bool,
     },
-    /// Save one picker command's key here; none returns to the default.
-    /// The engine refuses a key the system or another Ibis key uses.
+    /// Save the key of one Shortcuts row here; none returns to the default,
+    /// and Backspace or Delete alone takes the key away. The engine refuses a
+    /// key the system or another Ibis key uses.
     SetKey {
-        command: super::picker::PickerActionId,
+        row: SettingsRowId,
         binding: Option<String>,
     },
     /// Change a remembered app's choice, or forget it when the choice is absent.
@@ -1369,7 +1385,7 @@ pub struct SettingsRowState {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsResult {
-    /// Whether an explicit shortcut may recheck a remembered local manuscript.
+    /// Whether an explicit shortcut may name the local manuscript in front.
     pub can_suggest_manuscript: bool,
     /// A private announcement after a native copy without a delivery ticket.
     pub copy_confirmation: Option<String>,
@@ -1404,6 +1420,8 @@ pub struct SettingsResult {
     /// Each picker command's keys on this system, primary first: a custom
     /// key or the default, then fixed aliases. Empty means menu only.
     pub keys: Vec<SettingsKey>,
+    /// The keys of the Ibis window, by what they do there.
+    pub home_shortcuts: Vec<super::home::HomeShortcut>,
     /// Why the key just asked for was not saved; nothing changed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key_refusal: Option<String>,
@@ -1533,9 +1551,11 @@ pub struct SettingsLibrary {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsKey {
-    pub command: super::picker::PickerActionId,
+    /// The Shortcuts row that changes this key. A key without one is fixed: it is
+    /// listed so that the opening shortcut can't take it.
+    pub row: Option<SettingsRowId>,
     pub keys: Vec<super::picker::PickerKeyChord>,
-    /// The primary key is a custom one; Reset returns to the default.
+    /// The primary key is a custom one, or was taken away; Reset returns to the default.
     pub custom: bool,
 }
 

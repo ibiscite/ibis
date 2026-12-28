@@ -573,7 +573,7 @@ impl Home {
                 }
             }
         });
-        let filter = gtk::MenuButton::builder().icon_name("view-filter-symbolic").build();
+        let filter = gtk::MenuButton::builder().icon_name("ibis-filter-symbolic").build();
         let add = gtk::MenuButton::builder().icon_name("list-add-symbolic").build();
         strip.append(&search);
         for button in [&filter, &add] {

@@ -913,8 +913,12 @@ mod tests {
 
     /// A new message needs no draft: English says it. A draft of English that
     /// has changed since would say something else, so it is redone or taken out.
+    /// While nobody can choose a draft, English changes alone: all are redone together.
     #[test]
     fn no_draft_says_what_english_no_longer_does() {
+        if !ibis_core::contract::Resting::DraftLanguages.offered() {
+            return;
+        }
         let drafts = Language::ALL
             .into_iter()
             .filter(|language| language.review() == ibis_core::contract::Review::Machine);

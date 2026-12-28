@@ -1394,6 +1394,29 @@ fn library_copy_keeps_the_numbered_style() {
     assert_eq!(text, expected);
 }
 
+#[test]
+fn library_copy_says_which_key_is_missing() {
+    let mut fixture = Fixture::new();
+    let library = fixture.library.with_extension("csljson");
+    fs::write(
+        &library,
+        r#"[{"id":"lantern","type":"book","title":"An Invented Lantern"}]"#,
+    )
+    .unwrap();
+    fixture.library = library;
+    fixture.rows();
+    let loaded = ibis_sources::load_file(&fixture.library).unwrap();
+    let copy = fixture.run(HomeWork::CopyCitation {
+        items: vec![loaded.snapshot.objects()[0].object.id().clone()],
+        app: Some("org.example.writer".into()),
+    });
+    assert!(copy.result.is_none());
+    assert_eq!(
+        copy.status,
+        Words(Language::default()).problem(ibis_core::contract::CitationError::MissingKey.problem())
+    );
+}
+
 /// It counts under the app its list belongs to, or under Ibis.
 #[test]
 fn a_citation_copied_in_the_library_window_counts_as_cited() {
@@ -4827,4 +4850,108 @@ fn page_corrections_never_replace_an_existing_destination() {
     assert_eq!(fs::read_link(link).unwrap(), Path::new(&file));
     assert_eq!(fs::read_link(dangling).unwrap(), Path::new(&absent));
     assert!(!Path::new(&absent).exists());
+}
+
+#[test]
+fn a_checked_document_asks_for_another_look_once_per_save() {
+    let mut fixture = Fixture::new();
+    let bib = fixture.path("own.bib");
+    let path = fixture.path("draft.md");
+    let entry = |key: &str| format!("@book{{{key}, title={{Invented Lamps}}, year={{2020}}}}\n");
+    fs::write(&bib, entry("lamps")).unwrap();
+    fs::write(&path, "---\nbibliography: own.bib\n---\n\nSee [@lamps; @harbour].\n").unwrap();
+    let changes = fixture.changes.clone();
+    // Without a watcher nothing is promised, so there is nothing to see here.
+    let seen = |fixture: &mut Fixture| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(path) = fixture.jobs.outdated(&changes) {
+                return Some(path);
+            }
+            if Instant::now() > deadline {
+                return None;
+            }
+            let _ = fixture.ready.recv_timeout(Duration::from_millis(100));
+        }
+    };
+    let report = fixture.report(HomeWork::CheckDocument { path: path.clone() });
+    assert_eq!(report.findings.len(), 1);
+    assert_eq!(fixture.jobs.outdated(&changes), None);
+
+    fs::write(&bib, entry("lamps") + &entry("harbour")).unwrap();
+    assert_eq!(seen(&mut fixture).as_ref(), Some(&path));
+    assert_eq!(fixture.jobs.outdated(&changes), None);
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    assert!(report.findings.is_empty(), "{}", report.message);
+
+    fs::write(&path, "---\nbibliography: own.bib\n---\n\nSee [@lamps; @absent].\n").unwrap();
+    assert_eq!(seen(&mut fixture).as_ref(), Some(&path));
+    fixture.jobs.clear();
+    fs::write(&path, "Closed.\n").unwrap();
+    assert_eq!(fixture.jobs.outdated(&changes), None);
+}
+
+#[test]
+fn missing_pdfs_stand_in_one_line_that_counts_for_nothing() {
+    let mut fixture = Fixture::new();
+    let bib = fixture.path("own.bib");
+    let path = fixture.path("draft.md");
+    fs::write(fixture.path("lamps.pdf"), b"%PDF-1.4\n%%EOF\n").unwrap();
+    let entry = |key: &str, more: &str| format!("@book{{{key}, title={{Invented {key}}}, year={{2020}}{more}}}\n");
+    fs::write(
+        &path,
+        "---\nbibliography: own.bib\n---\n\nSee [@lamps; @harbour; @kites].\n",
+    )
+    .unwrap();
+
+    // Someone who keeps no PDFs here hears nothing of them.
+    let plain = ["lamps", "harbour", "kites"].map(|key| entry(key, "")).concat();
+    fs::write(&bib, plain).unwrap();
+    let report = fixture.report(HomeWork::CheckDocument { path: path.clone() });
+    assert!(report.findings.is_empty(), "{}", report.message);
+
+    let with_one = entry("lamps", ", file={lamps.pdf}") + &entry("harbour", "") + &entry("kites", "");
+    fs::write(&bib, with_one).unwrap();
+    let report = fixture.report(HomeWork::CheckDocument { path });
+    let [finding] = report.findings.as_slice() else {
+        panic!("{}", report.message)
+    };
+    assert_eq!(
+        finding.text.replace(['\u{2068}', '\u{2069}'], ""),
+        "No PDF for 2 references: harbour, kites"
+    );
+    assert!(finding.place.is_none() && finding.action.is_none());
+    assert!(!report.message.contains("attention"), "{}", report.message);
+    let review = report.tools.unwrap().review;
+    assert!(!matches!(review.primary.kind, ReviewKind::ReviewNext));
+    assert_eq!(review.evidence.len(), 1);
+}
+
+#[test]
+fn an_offline_check_keeps_what_crossref_said_before() {
+    let mut fixture = Fixture::new();
+    let bib = fixture.path("own.bib");
+    let path = fixture.path("draft.md");
+    fs::write(
+        &bib,
+        "@article{lamps, title={Invented Lamps}, year={2020}, doi={10.5555/Lamps}}\n",
+    )
+    .unwrap();
+    fs::write(&path, "---\nbibliography: own.bib\n---\n\nSee [@lamps].\n").unwrap();
+    crate::online::status::update(&fixture.settings, |kept| {
+        let entry = kept.dois.entry("10.5555/lamps".into()).or_default();
+        entry.retraction_checked = Some(crate::online::status::now());
+        entry.retraction = Some(crate::online::RetractionStatus::UpdatesListed);
+        entry.updates = vec![crate::online::WorkUpdate {
+            kind: crate::online::UpdateKind::Retracted,
+            is_notice: false,
+            related_doi: None,
+        }];
+    });
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path });
+    let [finding] = report.findings.as_slice() else {
+        panic!("{}", report.message)
+    };
+    assert!(matches!(finding.kind, HomeFindingKind::Retraction));
+    assert!(finding.text.contains("retraction"), "{}", finding.text);
 }

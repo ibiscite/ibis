@@ -293,6 +293,7 @@ const WORDS: &[&str] = &[
     "restore-edited",
     "kept-held",
     "copied",
+    "typed-protected",
     "file-kept",
     "document",
     "position",
@@ -379,6 +380,13 @@ fn extension() -> Vec<u8> {
         ("unlink-title", "word-pane-unlink-title"),
         ("unlink-tracked", "word-pane-unlink-tracked"),
         ("unlink-confirm", "word-pane-unlink-confirm"),
+        ("step-typed", "word-pane-find-typed"),
+        ("typed-none", "word-pane-typed-none"),
+        ("typed-notes", "word-pane-action-typed-notes"),
+        ("typed-changed", "word-pane-action-typed-changed"),
+        ("typed-work-changed", "word-pane-action-typed-work-changed"),
+        ("typed-pick", "word-pane-pick"),
+        ("typed-reference", "picker-native-other-reference"),
         ("entry-text", "word-pane-entry-text"),
         ("omit-entry", "word-pane-omit-entry"),
         ("restore-entry", "word-pane-restore-entry"),
@@ -392,6 +400,8 @@ fn extension() -> Vec<u8> {
     ] {
         words.insert(key.into(), word(id).into());
     }
+    let repair = crate::catalogue::say(language, "word-pane-typed-repair", &[("count", "{count}")]);
+    words.insert("typed-repair".into(), repair.into());
     words.insert("title".into(), title.clone().into());
     for reason in [
         "no-style",
@@ -439,6 +449,7 @@ fn extension() -> Vec<u8> {
                 .replace("@RESTYLE@", &xml(addon("restyle")))
                 .replace("@CHANGE@", &xml(addon("change")))
                 .replace("@ENTRIES@", &xml(word("word-pane-edit-bibliography") + "…"))
+                .replace("@TYPED@", &xml(word("word-pane-find-typed") + "…"))
                 .replace("@UNLINK@", &xml(word("word-pane-unlink") + "…"))
                 .replace("@SAVE_FOR_WORD@", &xml(addon("save-for-word")))
                 .replace("@REFRESH@", &xml(addon("refresh")))
@@ -459,7 +470,7 @@ fn extension() -> Vec<u8> {
 fn version() -> String {
     let version = ibis_core::VERSION;
     let release = version.find(['-', '+']).map_or(version, |end| &version[..end]);
-    format!("{release}.15")
+    format!("{release}.16")
 }
 
 /// LibreOffice's `soffice` here, if it is installed where its installers put it.
