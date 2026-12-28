@@ -3622,3 +3622,21 @@ loss-publication-date = 出版日期
 source-warning-key-case = 两个引用键仅大小写不同。Ibis 保留了两条文献。
 
 home-export-short-dates = RIS 简化或省略了 { $count } 条文献的出版日期。
+
+home-check-changed = { $key } 自保存参考文献后已有更改
+home-check-key-changed = { $key } 现在可能指向另一条参考文献
+home-check-not-in-set = 已保存的参考文献中没有 { $key }
+home-check-keyless-not-in-set = 有一条引文未包含在已保存的参考文献中
+home-check-twice-in-set = { $key } 在已保存的参考文献中出现了两次
+home-check-uncompared = 无法将 { $key } 与已保存的参考文献进行比较
+revision-changed = 保存时：{ $saved }。当前文献库中：{ $current }。
+revision-version = 版本 { $value }
+revision-no-version = 无版本号
+revision-date = 日期 { $value }
+revision-no-date = 无日期
+revision-doi = DOI { $value }
+revision-no-doi = 无 DOI
+home-compare-set = 与 { $file } 比较
+home-compare-set-help = 查看自保存 { $file } 后哪些引用的文献发生了变化。文件不会被修改。
+home-compared-set = 已与 { $file } 比较。文件未被修改。
+home-set-unreadable = Ibis 无法读取已保存的参考文献。请重新导出，或选择“检查文稿”。

@@ -3927,3 +3927,21 @@ home-export-short-dates = { $count ->
     [one] RIS abrevió u omitió una fecha de publicación.
    *[other] RIS abrevió u omitió { $count } fechas de publicación.
 }
+
+home-check-changed = La referencia { $key } cambió desde que se guardaron las referencias
+home-check-key-changed = Es posible que { $key } corresponda ahora a otra referencia
+home-check-not-in-set = { $key } no está en las referencias guardadas
+home-check-keyless-not-in-set = Una referencia citada no está entre las guardadas
+home-check-twice-in-set = { $key } aparece dos veces en las referencias guardadas
+home-check-uncompared = No se pudo comparar { $key } con las referencias guardadas
+revision-changed = Datos guardados: { $saved }. Ahora en tu biblioteca: { $current }.
+revision-version = versión { $value }
+revision-no-version = sin versión
+revision-date = fecha { $value }
+revision-no-date = sin fecha
+revision-doi = DOI { $value }
+revision-no-doi = sin DOI
+home-compare-set = Comparar con { $file }
+home-compare-set-help = Comprueba qué referencias citadas han cambiado desde que se guardó { $file }. Tus archivos no se modificarán.
+home-compared-set = Se comparó con { $file }. Tus archivos no se han modificado.
+home-set-unreadable = Ibis no pudo leer las referencias guardadas. Vuelve a exportarlas o elige Comprobar documento.

@@ -984,8 +984,8 @@ impl Engine {
             .ok()
             .filter(|scan| scan.kind != ManuscriptKind::Comments);
         let online = manuscript.map(Scanned::online);
-        let saved_sets = if manuscript.is_some() {
-            checker.sets_beside(path, cancel)?
+        let saved_sets = if manuscript.is_some_and(|scan| !scan.manuscript.citations.is_empty()) {
+            checker.sets_beside(path, set, cancel)?
         } else {
             Vec::new()
         };

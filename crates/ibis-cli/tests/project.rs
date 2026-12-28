@@ -325,6 +325,17 @@ fn reference_set_mints_pins_and_forgets_without_reusing_a_changed_key() -> Resul
         "{changed}"
     );
     assert_eq!(std::fs::read_to_string(root.join("references.json"))?, bytes);
+    // Another record now owns the pinned key. Do not attribute a revision to it.
+    next.as_array_mut().unwrap().push(serde_json::json!({
+        "id":"other-id", "type":"book", "title":"Another work", "citation-key":key
+    }));
+    std::fs::write(&source, serde_json::to_vec(&next)?)?;
+    let (_, collision) = check()?;
+    assert_eq!(
+        collision["data"]["findings"][0]["problem"], "project-key-changed",
+        "{collision}"
+    );
+    assert!(collision["data"]["findings"][0]["revision"].is_null(), "{collision}");
     std::fs::write(&source, serde_json::to_vec(&record("Lantern atlas revised"))?)?;
     assert_eq!(run(&["reference-set", "references.json", "--forget", key])?.0, Some(0));
     let (code, minted) = run(&[

@@ -272,6 +272,7 @@ fn opening_keeps_the_selection_when_the_local_check_fails() {
 fn source_comments_open_locally_with_no_script_launch_or_edit() {
     let mut fixture = Fixture::new();
     fs::write(&fixture.settings, r#"{"online_actions":true}"#).unwrap();
+    fs::write(fixture.path("model.json"), r#"[{"citation-key":"lantern2026"}]"#).unwrap();
     for (name, code, prefix) in [
         ("model.PY", "label = \"NCT1234567 https://example.org/ [@string]\"", "#"),
         (
@@ -294,6 +295,12 @@ fn source_comments_open_locally_with_no_script_launch_or_edit() {
         let Some(HomeResult::Report { report }) = opened.result else {
             panic!("{}", opened.status)
         };
+        assert!(
+            !report
+                .actions
+                .iter()
+                .any(|action| action.label_id == "home-compare-set")
+        );
         assert_eq!(report.citations.len(), 2);
         assert_eq!(report.citations[0].works, ["An Invented Lantern"]);
         let [finding] = report.findings.as_slice() else {
@@ -1761,6 +1768,31 @@ fn a_check_uses_the_manuscripts_own_bibliography_and_names_it() {
 }
 
 #[test]
+fn a_check_offers_to_compare_each_distinct_set_even_with_identical_bytes() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("draft.md");
+    let saved = r#"[{"citation-key":"lantern2026","type":"book","title":"An Invented Lantern"}]"#;
+    for name in ["draft.json", "References.json"] {
+        fs::write(fixture.path(name), saved).unwrap();
+    }
+    for text in ["No citations.", "See [@lantern2026]."] {
+        fs::write(&path, text).unwrap();
+        let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+        let actions: Vec<_> = report
+            .actions
+            .iter()
+            .filter(|action| action.label_id == "home-compare-set")
+            .map(|action| crate::catalogue::unmarked(&action.label).to_string())
+            .collect();
+        if text.starts_with("No") {
+            assert!(actions.is_empty());
+        } else {
+            assert_eq!(actions, ["Compare with draft.json", "Compare with References.json"]);
+        }
+    }
+}
+
+#[test]
 fn a_check_offers_to_compare_with_the_references_saved_beside_the_document() {
     let mut fixture = Fixture::new();
     let path = fixture.path("draft.md");
@@ -1781,7 +1813,7 @@ fn a_check_offers_to_compare_with_the_references_saved_beside_the_document() {
     assert!(compares(&report).is_empty());
 
     let saved = r#"[{"id": "lantern2026", "citation-key": "lantern2026", "type": "book",
-        "title": "An Invented Lantern", "version": "1", "issued": {"date-parts": [[2025, 3, 4]]}}]"#;
+        "title": "An Invented Lantern", "author":[{"family":"Vale","given":"Ada"}], "version": "1", "issued": {"date-parts": [[2025, 3, 4]]}}]"#;
     fs::write(&set, saved).unwrap();
     let library = fs::read_to_string(&fixture.library).unwrap();
     let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });

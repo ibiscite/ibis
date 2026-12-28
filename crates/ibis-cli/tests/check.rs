@@ -214,6 +214,7 @@ fn a_reference_set_locks_the_cited_records_for_co_authors() {
     );
 
     // A new revision is shown beside the saved one, without saying which is newer.
+    project.library("Invented seas");
     let library = std::fs::read_to_string(project.home.path().join("refs.bib")).unwrap();
     project.write(
         "refs.bib",

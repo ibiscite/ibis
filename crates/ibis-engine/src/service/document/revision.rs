@@ -1,6 +1,7 @@
 //! Which revision of a dataset, protocol or other work a reference set saved,
 //! beside the one the library holds now. Ibis shows both and claims nothing
 //! about which is newer.
+use super::reference_set::normalize;
 use ibis_core::summary::full_date_text;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -48,9 +49,25 @@ impl Revision {
 }
 
 impl RevisionChange {
-    /// `None` when version, date and DOI are the same: something else changed.
+    /// A reused citation key alone cannot identify two revisions of the same work.
     pub(super) fn between(saved: &Value, current: &Value) -> Option<Self> {
+        let title = |record: &Value| record.get("title").and_then(Value::as_str).map(normalize);
+        let author = |record: &Value| {
+            record.pointer("/author/0").map(|first| {
+                ["family", "given", "literal"].map(|part| first.get(part).and_then(Value::as_str).map(normalize))
+            })
+        };
+        let name = title(saved)?;
+        if name.is_empty() || Some(name) != title(current) || author(saved) != author(current) {
+            return None;
+        }
         let (saved, current) = (Revision::of(saved), Revision::of(current));
+        // Omit the entire detail rather than describing a suppressed value as absent.
+        if saved.texts().chain(current.texts()).any(|text| {
+            text.chars().count() > 200 || text.chars().any(|c| c.is_control() || ibis_core::model::is_hidden(c))
+        }) {
+            return None;
+        }
         // Letter case does not make another DOI.
         let same_doi = match (&saved.doi, &current.doi) {
             (Some(one), Some(other)) => one.eq_ignore_ascii_case(other),
@@ -84,5 +101,20 @@ impl RevisionChange {
                 ("current", &side(&self.current, &self.saved)),
             ],
         )
+    }
+}
+
+#[test]
+fn revision_details_require_the_same_work_and_readable_values() {
+    let work = |author: &str, version: &str| {
+        serde_json::json!({
+            "title": "Tides", "author": [{"literal": author}], "version": version
+        })
+    };
+    let saved = work("River Group", "1");
+    assert!(RevisionChange::between(&saved, &work("river   group", "2")).is_some());
+    assert!(RevisionChange::between(&saved, &work("Other Group", "2")).is_none());
+    for version in ["2\u{202e}1", "1\n2", &"9".repeat(201)] {
+        assert!(RevisionChange::between(&saved, &work("River Group", version)).is_none());
     }
 }

@@ -1200,7 +1200,7 @@ fn check_shows_the_saved_and_current_revision_of_a_changed_record() {
     let check = |version: String| {
         let set = json!([{
             "id":"tides", "citation-key":"tides", "type":"dataset", "title":"Invented tides",
-            "version":version, "DOI":"10.5555/tides.v1", "issued":{"date-parts":[[2025,3,4]]}
+            "author":[{"family":"Lee","given":"Ada"}], "version":version, "DOI":"10.5555/tides.v1", "issued":{"date-parts":[[2025,3,4]]}
         }]);
         let answer = tool(
             &engine,

@@ -394,7 +394,7 @@ fn a_set_keeps_the_cited_revision_and_shows_it_beside_the_librarys() {
     );
 
     // Another title is a change, but not another revision.
-    let retitled = check(&library("Imagined tides", "1.2", "2025-03-04", "10.5555/tides.v1"));
+    let retitled = check(&library("Imagined tides", "2.0", "2026-05-06", "10.5555/tides.v2"));
     assert_eq!(problems(&retitled), [(1, Some("tides"), Problem::Changed)]);
     assert_eq!(retitled.findings[0].revision, None);
     assert!(

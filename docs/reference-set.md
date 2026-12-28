@@ -117,11 +117,13 @@ changed, and the comparison needs no stored fingerprint.
 
 ### Datasets, protocols and other revised works
 
-A set keeps the version, date and DOI each record had when you saved it. If any
-of them differs at a later check, a `changed` or `project-key-changed` finding
-shows both: `revision` in `--json` holds `saved` and `current`, each with the
-`version`, `issued` and `doi` its record has. A set or library that lacks one is
-shown as lacking it. Ibis compares the two records. It doesn't look online for
+A set keeps the version, date and DOI each record had when you saved it.
+When the title and first author still match, Ibis can show those details
+side by side if any of them change. A reused key or a value that contains
+hidden characters or exceeds 200 characters can leave you with just the
+change warning. In `--json`, look for `revision` on a `changed` or
+`project-key-changed` finding. The `saved` and `current` records include
+`version`, `issued` and `doi` when present. Ibis compares the two records. It doesn't look online for
 other revisions or say which one is newer.
 
 The check changes nothing. To keep the cited revision, leave the set as it is

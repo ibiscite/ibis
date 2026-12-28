@@ -14,8 +14,6 @@ use std::path::PathBuf;
 pub const MAX_FINDINGS: usize = 200;
 /// The longest citation key a finding names; longer ones are manuscript text.
 const MAX_KEY: usize = 100;
-/// The longest version, date or DOI a finding gives.
-const MAX_REVISION: usize = 200;
 
 pub(super) fn check_input() -> Value {
     json!({
@@ -277,18 +275,7 @@ fn finding(finding: &Finding) -> Value {
     {
         fields.remove("key");
     }
-    if let Some(change) = &finding.revision
-        && !change.saved.texts().chain(change.current.texts()).all(presentable)
-        && let Some(fields) = value.as_object_mut()
-    {
-        fields.remove("revision");
-    }
     value
-}
-
-/// A version, date or DOI short enough to be one, with nothing hidden in it.
-fn presentable(text: &str) -> bool {
-    text.chars().count() <= MAX_REVISION && !text.chars().any(|c| c.is_control() || ibis_core::model::is_hidden(c))
 }
 
 fn keylike(key: &str) -> bool {
