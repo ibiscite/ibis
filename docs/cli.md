@@ -1341,6 +1341,33 @@ ibis add --bib references.bib --confirm TOKEN --json < reference.json > addition
 ibis undo --yes "$(jq -r '.data.undo.addition' addition.json)"
 ```
 
+### Library catalogues and Canadian datasets
+
+In **Settings › Libraries**, turn on **Online actions** and enable the
+service you want under **Online services**. Use `dnb:` for the German
+National Library, `bnf:` for the French National Library, `swisscovery:`
+for Swiss libraries or `canada:` for Canada's Open Government Portal.
+The search goes only to the service you name. If that service is off,
+Ibis stops before sending your words.
+
+```sh
+ibis lookup 'dnb: Atlas der Nebelinseln'
+ibis lookup 'bnf: Les lanternes du marais'
+ibis lookup 'swisscovery: Nebel über dem See'
+ibis lookup 'canada: Lantern Bay tide gauges' --json > results.json
+jq '.data.choices[].record | {id, title, source, accessed}' results.json
+```
+
+Review up to five matches with their source and retrieval date. To preview
+an addition, replace `canada:example-id` with the exact `id` you chose.
+Use the same file and the token from the preview to save it. Neither step
+repeats the search.
+
+```sh
+ibis add --choice canada:example-id --bib references.bib --json < results.json
+ibis add --choice canada:example-id --bib references.bib --confirm TOKEN < results.json
+```
+
 ### Software
 
 `lookup` also cites software as a CSL `software` item, with its version, its

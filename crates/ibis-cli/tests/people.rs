@@ -303,3 +303,36 @@ fn a_key_past_the_part_ibis_could_read_says_the_library_was_cut_short() {
     assert!(stderr.contains("too large to read in full"), "{stderr}");
     assert!(stderr.contains("Split the library"), "{stderr}");
 }
+
+#[test]
+fn adding_a_saved_choice_uses_only_the_exact_record_without_repeating_the_search() {
+    let lab = Lab::new();
+    let original = "@book{other, title={The Lost Canal}}\n";
+    let bib = lab.file("shelf.bib", original);
+    let first = serde_json::json!({"record":{"id":"bnf:1","type":"book","title":"Red Lanterns"}});
+    let second = serde_json::json!({"record":{"id":"dnb:1","type":"book","title":"Green Lanterns","author":[{"family":"Vale"}],"issued":{"date-parts":[[2024]]}}});
+    let run = |id: &str, choices: serde_json::Value, save: bool| {
+        let data = serde_json::json!({"data":{"choices":choices}});
+        let path = lab.file("results.json", &data.to_string());
+        let mut cmd = lab.0.command(env!("CARGO_BIN_EXE_ibis"));
+        cmd.args(["add", "--choice", id, "--bib", &bib]);
+        if save {
+            cmd.arg("--yes");
+        }
+        cmd.stdin(std::fs::File::open(path).unwrap()).output().unwrap()
+    };
+    let choices = serde_json::json!([first, second]);
+    let preview = run("dnb:1", choices.clone(), false);
+    let text = String::from_utf8(preview.stdout).unwrap();
+    assert!(preview.status.success(), "{:?}", preview.stderr);
+    assert!(
+        text.contains("Green Lanterns") && !text.contains("Red Lanterns"),
+        "{text}"
+    );
+    assert!(!run("1", choices.clone(), true).status.success());
+    assert!(!run("dnb:1", serde_json::json!([second, second]), true).status.success());
+    assert_eq!(std::fs::read_to_string(&bib).unwrap(), original);
+    assert!(run("dnb:1", choices, true).status.success());
+    let saved = std::fs::read_to_string(&bib).unwrap();
+    assert!(saved.contains("Green Lanterns") && !saved.contains("Red Lanterns"));
+}
