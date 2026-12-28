@@ -1255,7 +1255,7 @@ fn read_papers(dir: &Path, work: &mut Work) {
     let program = {
         use std::os::unix::fs::PermissionsExt;
         let program = dir.join("invented-ibis");
-        std::fs::write(&program, "#!/bin/sh\ngrep -a '^{\"details\"'\n").unwrap();
+        std::fs::write(&program, "#!/bin/sh\ngrep -a '^{'\n").unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
         program
     };
@@ -2059,6 +2059,31 @@ fn a_reused_key_shows_one_ai_review_in_this_library() {
     assert_eq!(added.rows[0].to_review.as_ref().unwrap().id, latest);
     if let Some(AiAdditionDecision::KeepAll { ids }) = added.keep_all {
         assert_eq!(ids, [latest]);
+    }
+}
+
+#[test]
+fn mixed_pdf_search_keeps_words_after_scanned_and_broken_pages() {
+    let mut page = Page::new("@book{atlas,title={Atlas},file={atlas.pdf}}");
+    read_papers(page.dir.path(), &mut page.work);
+    let answer = json!({"read":{"pages":4,"labels":null,"text":["Maps"," -- ","","Brass lantern"]}});
+    std::fs::write(page.path("atlas.pdf"), format!("%PDF-1.7\n{answer}\n")).unwrap();
+    page.overview();
+    // Wait for the Library's own background reader before checking either result.
+    let engine = page.session.browse.engine.as_ref().unwrap();
+    let request = serde_json::from_value(json!({"query":"brass lantern"})).unwrap();
+    let found = engine
+        .command_search(&request, &crate::Cancellation::default())
+        .unwrap();
+    assert_eq!(found.hits.len(), 1);
+    assert!(found.hint.is_some());
+    for (query, hits) in [("brass lantern", 1), ("periwinkle", 0)] {
+        let view = page.read(HomeLibraryQuery {
+            query: query.into(),
+            ..Default::default()
+        });
+        assert_eq!(view.rows.len(), hits);
+        assert!(view.matches.contains("1 PDF (only partly read)"), "{}", view.matches);
     }
 }
 
