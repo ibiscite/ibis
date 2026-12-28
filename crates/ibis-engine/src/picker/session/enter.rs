@@ -890,6 +890,10 @@ impl PickerSession {
 
     pub(super) fn delivery(&mut self, state: &mut PickerState, mut press: Press, page: Option<PickerEnterPage>) {
         let Some(preview) = &state.screen.preview else { return };
+        // Return can beat the search, and the library can change under it. A match that was
+        // not on screen is shown first, however good it is, and the next Return cites it.
+        let drawn = |entry: &PickerEntry| entry.added || press.drawn.contains(&entry.row.id);
+        let decided = state.citation_decided && state.citation.iter().all(drawn);
         let chosen = if let Some(page) = page {
             press.pages.shown.push((page.item.clone(), page.locator.clone()));
             state
@@ -898,12 +902,10 @@ impl PickerSession {
                 .any(|entry| entry.row.id == page.item && entry.details.locator.as_ref() == Some(&page.locator))
         } else if let (Some(seen), Some(marked)) = (&press.seen, &state.highlight) {
             // An arrow or click can beat the redraw. A new best match cannot replace the paper on screen.
-            seen == marked || state.citation_decided && self.moved_to().is_some()
+            let listed = press.selected.as_ref().is_some_and(|(id, _)| id == marked);
+            seen == marked || state.citation_decided && listed && self.moved_to().is_some()
         } else {
-            // Return can beat the search. A match that was not on screen is shown first,
-            // however good it is, and the next Return cites it.
-            let mut found = state.citation.iter().filter(|entry| !entry.added);
-            state.citation_decided && found.all(|entry| press.drawn.contains(&entry.row.id))
+            decided
         };
         if let Some((id, cite)) = &press.selected
             && state

@@ -628,6 +628,11 @@ fn titles(state: &PickerState) -> Vec<String> {
     cited(state).into_iter().map(|(title, _)| title).collect()
 }
 
+/// The whole citation, with what is only highlighted.
+fn whole(state: &PickerState) -> Vec<&str> {
+    state.citation.iter().map(|entry| entry.row.title.as_str()).collect()
+}
+
 fn return_while_loading(picker: &mut Switcher<'_>, paper: &ItemRef) -> PickerState {
     let request = json!({"language":"en-US","resume":true,"summoned":false,"reload":true});
     let loading: PickerOpenResult = serde_json::from_value(picker.call(ShellMethod::Open, request)).unwrap();
@@ -673,6 +678,35 @@ fn return_during_a_reload_cites_the_row_on_screen_once() {
             let fresh = picker.open(false).1.state;
             assert_eq!(fresh.highlight.as_ref(), Some(&fresh.screen.sections[0].rows[0].id));
         }
+    }
+}
+
+#[test]
+fn return_shows_a_paper_that_came_with_a_refresh_before_it_cites_it() {
+    // With one more letter before Return, and with the same words sent again.
+    for query in ["lanterns", "lantern"] {
+        let rig = Switching::new();
+        let book = "@book{lake,title={Lake Lanterns}}";
+        let file = rig.file("lanterns.bib", book);
+        std::fs::write(
+            &rig.settings,
+            json!({"library":{"bibtex":file},"output":"pandoc"}).to_string(),
+        )
+        .unwrap();
+        let mut picker = rig.picker();
+        picker.open(false);
+        let shown = type_in(&mut picker, "lantern");
+        assert_eq!(whole(&shown), ["Lake Lanterns"]);
+        rig.file("lanterns.bib", "@book{new,title={Lanterns}}");
+        let read = (picker.picker.engine)
+            .prepare_file_reload(Path::new(&file), &Cancellation::default())
+            .unwrap();
+        *picker.picker.found.lock().unwrap() = Some((SystemTime::now(), Found::File(read)));
+        picker.act(PickerIntent::Type { query: query.into() });
+        let new = picker.act(press(&shown, None));
+        assert_eq!(whole(&new), ["Lanterns"], "{query}");
+        assert!(new.deliver.is_none(), "{query}: it was never on screen");
+        assert!(picker.act(press(&new, None)).deliver.is_some(), "{query}");
     }
 }
 
