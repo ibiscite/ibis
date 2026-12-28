@@ -611,6 +611,7 @@ impl FieldsRequest {
         let id = match (self.app, safe) {
             (FieldsApp::Libreoffice, _) => "picker-writer-damaged",
             (_, true) => "picker-damaged-kept",
+            (FieldsApp::GoogleDocs, _) => "google-docs-damaged",
             _ => "picker-damaged-citation",
         };
         let describe = |(position, field): (usize, &Field)| {
@@ -794,7 +795,7 @@ fn refresh(
                     || matches!(Read::parse(&field.code), Some(Read::Citation { json, .. }) if json.is_empty()))
         });
     let safe = inserting && resolved.independent_citations();
-    let request = if (request.app == FieldsApp::Libreoffice || inserting && request.app == FieldsApp::Word)
+    let request = if (request.app == FieldsApp::Libreoffice || inserting)
         && let Some((field, message)) = request.damaged_citation(safe)
     {
         if !safe {

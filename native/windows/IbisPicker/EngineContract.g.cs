@@ -343,6 +343,9 @@ internal static class EngineMethods
     /// <summary>Copy or paste the previewed citation; held open until the shell's native write ends.</summary>
     internal static EngineMethod<PickerDeliverRequest, PickerDeliverResult> PickerDeliver { get; } =
         new(ActionIdConverter.Wire(ActionId.PickerDeliver), false, 10000, EngineContractJson.Default.PickerDeliverRequest, EngineContractJson.Default.PickerDeliverResult);
+    /// <summary>Ask the open app's picker for one citation for a Google document.</summary>
+    internal static EngineMethod<PickerPickRequest, PickerPickResult> PickerPick { get; } =
+        new("picker/pick", false, 10000, EngineContractJson.Default.PickerPickRequest, EngineContractJson.Default.PickerPickResult);
     /// <summary>Reconcile one operation after a lost reply, without repeating it.</summary>
     internal static EngineMethod<WriteLookup, WriteResolution> WriteLookup { get; } =
         new("write/lookup", true, 10000, EngineContractJson.Default.WriteLookup, EngineContractJson.Default.WriteResolution);
@@ -449,7 +452,7 @@ internal static class EngineMethods
     internal static EngineMethod<HomeJobRequest, HomeJobState> HomeCancel { get; } =
         new("home/cancel", false, 20000, EngineContractJson.Default.HomeJobRequest, EngineContractJson.Default.HomeJobState);
 
-    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/practice-paper", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/place", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/go-to", "preview/select", "preview/act", "preview/link", "preview/place", "preview/highlights", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "write/lookup", "picker/delivery-receipt", "bib/run", "picker/project-undo", "picker/project-decide", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/shortcuts-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/step", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/record", "home/browse", "home/overview", "home/save-share", "home/start", "home/cancel"];
+    internal static IReadOnlyList<string> Names { get; } = ["picker/hello", "changes/subscribe", "picker/capture-policy", "library/open", "library/watch", "picker/practice-open", "picker/practice", "picker/practice-paper", "picker/act", "picker/format", "picker/format-menu", "picker/format-preview", "picker/why-format", "picker/peek", "picker/place", "picker/drag", "preview/open", "preview/page", "preview/outline", "preview/tile", "preview/release", "preview/text", "preview/find", "preview/go-to", "preview/select", "preview/act", "preview/link", "preview/place", "preview/highlights", "preview/close", "preview/cancel", "preview/keys", "preview/words", "picker/change-format", "picker/forms", "picker/deliver", "picker/pick", "write/lookup", "picker/delivery-receipt", "bib/run", "picker/project-undo", "picker/project-decide", "settings/read", "settings/watch", "settings/change", "settings/ai", "settings/ai-change", "system/action", "system/reference-change", "system/spotlight-change", "system/shortcuts-change", "system/integration", "system/maintenance", "settings/search", "settings/detail", "settings/file", "app/updates", "settings/catalogue", "settings/licences", "settings/import", "settings/export", "welcome/step", "welcome/lookup", "diagnostics/report", "app/feedback", "home/model", "home/record", "home/browse", "home/overview", "home/save-share", "home/start", "home/cancel"];
 }
 
 /// <summary>How long a shell waits for a command that is no picker method, in milliseconds.</summary>
@@ -542,6 +545,8 @@ internal static class EngineRequests
         client.CallAsync(EngineMethods.PickerChangeFormat, request, cancellation);
     internal static Task<FormDetails> PickerFormsAsync(this PickerEngine client, PickerFormsRequest request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.PickerForms, request, cancellation);
+    internal static Task<PickerPickResult> PickerPickAsync(this PickerEngine client, PickerPickRequest request, CancellationToken cancellation) =>
+        client.CallAsync(EngineMethods.PickerPick, request, cancellation);
     internal static Task<WriteResolution> WriteLookupAsync(this PickerEngine client, WriteLookup request, CancellationToken cancellation) =>
         client.CallAsync(EngineMethods.WriteLookup, request, cancellation);
     internal static Task<DeliveryReceipt> PickerDeliveryReceiptAsync(this PickerEngine client, PickerDeliveryReceiptRequest request, CancellationToken cancellation) =>
@@ -730,6 +735,8 @@ public sealed partial record DeliveryReceipt
 [JsonSerializable(typeof(PickerOpenResult))]
 [JsonSerializable(typeof(PickerPeek))]
 [JsonSerializable(typeof(PickerPeekRequest))]
+[JsonSerializable(typeof(PickerPickRequest))]
+[JsonSerializable(typeof(PickerPickResult))]
 [JsonSerializable(typeof(PickerPlace))]
 [JsonSerializable(typeof(PickerPlaceRequest))]
 [JsonSerializable(typeof(PickerPracticeOpenRequest))]
@@ -2243,13 +2250,14 @@ internal sealed class FormUnavailableConverter : JsonConverter<FormUnavailable>
 }
 
 [JsonConverter(typeof(FormatFromConverter))]
-public enum FormatFrom { Editor, Writing, App, Yours, Suggestion }
+public enum FormatFrom { Editor, GoogleDocs, Writing, App, Yours, Suggestion }
 
 internal sealed class FormatFromConverter : JsonConverter<FormatFrom>
 {
     internal static FormatFrom? Parse(string? wire) => wire switch
     {
         "editor" => FormatFrom.Editor,
+        "google-docs" => FormatFrom.GoogleDocs,
         "writing" => FormatFrom.Writing,
         "app" => FormatFrom.App,
         "yours" => FormatFrom.Yours,
@@ -2260,6 +2268,7 @@ internal sealed class FormatFromConverter : JsonConverter<FormatFrom>
     internal static string Wire(FormatFrom value) => value switch
     {
         FormatFrom.Editor => "editor",
+        FormatFrom.GoogleDocs => "google-docs",
         FormatFrom.Writing => "writing",
         FormatFrom.App => "app",
         FormatFrom.Yours => "yours",
@@ -3402,6 +3411,7 @@ internal sealed class IntakeStateConverter : JsonConverter<IntakeState>
 [JsonDerivedType(typeof(IntegrationActionLibreOfficeStatus), "libre-office-status")]
 [JsonDerivedType(typeof(IntegrationActionAddToLibreOffice), "add-to-libre-office")]
 [JsonDerivedType(typeof(IntegrationActionGoogleDocsStatus), "google-docs-status")]
+[JsonDerivedType(typeof(IntegrationActionTurnOnGoogleDocs), "turn-on-google-docs")]
 [JsonDerivedType(typeof(IntegrationActionDisconnectGoogleDocs), "disconnect-google-docs")]
 public abstract partial record IntegrationAction;
 public sealed partial record IntegrationActionWordStatus : IntegrationAction;
@@ -3417,6 +3427,7 @@ public sealed partial record IntegrationActionUpdateVault(
 public sealed partial record IntegrationActionLibreOfficeStatus : IntegrationAction;
 public sealed partial record IntegrationActionAddToLibreOffice : IntegrationAction;
 public sealed partial record IntegrationActionGoogleDocsStatus : IntegrationAction;
+public sealed partial record IntegrationActionTurnOnGoogleDocs : IntegrationAction;
 public sealed partial record IntegrationActionDisconnectGoogleDocs : IntegrationAction;
 
 public sealed partial record IntegrationButton(
@@ -3437,6 +3448,7 @@ public sealed partial record IntegrationResult(
     [property: JsonPropertyName("vaults"), JsonRequired] IntegrationVault[] Vaults,
     [property: JsonPropertyName("button")] IntegrationButton? Button = null,
     [property: JsonPropertyName("copies")] WordCopies? Copies = null,
+    [property: JsonPropertyName("docs_server")] bool? DocsServer = null,
     [property: JsonPropertyName("problem")] string? Problem = null,
     [property: JsonPropertyName("word_server")] WordServerChange? WordServer = null);
 
@@ -5298,6 +5310,30 @@ public sealed partial record PickerPeekText(
     [property: JsonPropertyName("text"), JsonRequired] string Text,
     [property: JsonPropertyName("html")] string? Html = null,
     [property: JsonPropertyName("rtf")] string? Rtf = null);
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "ask", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(PickerPickRequestBegin), "begin")]
+[JsonDerivedType(typeof(PickerPickRequestWait), "wait")]
+[JsonDerivedType(typeof(PickerPickRequestCancel), "cancel")]
+public abstract partial record PickerPickRequest;
+public sealed partial record PickerPickRequestBegin(
+    [property: JsonPropertyName("style"), JsonRequired] string Style) : PickerPickRequest;
+public sealed partial record PickerPickRequestWait : PickerPickRequest;
+public sealed partial record PickerPickRequestCancel : PickerPickRequest;
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "state", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(PickerPickResultWaiting), "waiting")]
+[JsonDerivedType(typeof(PickerPickResultPicked), "picked")]
+[JsonDerivedType(typeof(PickerPickResultEnded), "ended")]
+[JsonDerivedType(typeof(PickerPickResultBusy), "busy")]
+[JsonDerivedType(typeof(PickerPickResultClosed), "closed")]
+public abstract partial record PickerPickResult;
+public sealed partial record PickerPickResultWaiting : PickerPickResult;
+public sealed partial record PickerPickResultPicked(
+    [property: JsonPropertyName("citation"), JsonRequired] PickerWordCitation Citation) : PickerPickResult;
+public sealed partial record PickerPickResultEnded : PickerPickResult;
+public sealed partial record PickerPickResultBusy : PickerPickResult;
+public sealed partial record PickerPickResultClosed : PickerPickResult;
 
 public sealed partial record PickerPlace(
     [property: JsonPropertyName("frame"), JsonRequired] PickerBox Frame,

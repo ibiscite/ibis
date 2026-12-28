@@ -472,6 +472,14 @@ enum PickerDeliverMethod: PickerRPC {
     typealias Reply = PickerDeliverResult
 }
 
+/// Ask the open app's picker for one citation for a Google document.
+enum PickerPickMethod: PickerRPC {
+    static let name = "picker/pick"
+    static let deadlineMs = 10000
+    typealias Parameters = PickerPickRequest
+    typealias Reply = PickerPickResult
+}
+
 /// Reconcile one operation after a lost reply, without repeating it.
 enum WriteLookupMethod: ReconnectableRPC {
     static let name = "write/lookup"
@@ -861,6 +869,9 @@ extension EngineClient {
     func requestPickerForms(_ request: PickerFormsRequest) async throws -> FormDetails {
         try await sendRead(PickerFormsMethod.self, request)
     }
+    func requestPickerPick(_ request: PickerPickRequest) async throws -> PickerPickResult {
+        try await sendChange(PickerPickMethod.self, request)
+    }
     func requestWriteLookup(_ request: WriteLookup) async throws -> WriteResolution {
         try await sendRead(WriteLookupMethod.self, request)
     }
@@ -1060,6 +1071,7 @@ let pickerMethods: [any PickerRPC.Type] = [
     PickerChangeFormatMethod.self,
     PickerFormsMethod.self,
     PickerDeliverMethod.self,
+    PickerPickMethod.self,
     WriteLookupMethod.self,
     PickerDeliveryReceiptMethod.self,
     BibRunMethod.self,
@@ -2118,6 +2130,7 @@ enum FormUnavailable: String, Codable, Hashable, Sendable {
 
 enum FormatFrom: String, Codable, Hashable, Sendable {
     case editor = "editor"
+    case googleDocs = "google-docs"
     case writing = "writing"
     case app = "app"
     case yours = "yours"
@@ -3748,6 +3761,7 @@ enum IntegrationAction: Codable, Hashable, Sendable {
     case libreOfficeStatus
     case addToLibreOffice
     case googleDocsStatus
+    case turnOnGoogleDocs
     case disconnectGoogleDocs
 
     private enum CodingKeys: String, CodingKey {
@@ -3768,6 +3782,7 @@ enum IntegrationAction: Codable, Hashable, Sendable {
         case "libre-office-status": self = .libreOfficeStatus
         case "add-to-libre-office": self = .addToLibreOffice
         case "google-docs-status": self = .googleDocsStatus
+        case "turn-on-google-docs": self = .turnOnGoogleDocs
         case "disconnect-google-docs": self = .disconnectGoogleDocs
         default: throw DecodingError.dataCorruptedError(forKey: .action, in: container, debugDescription: "Unknown IntegrationAction")
         }
@@ -3799,6 +3814,8 @@ enum IntegrationAction: Codable, Hashable, Sendable {
             try container.encode("add-to-libre-office", forKey: .action)
         case .googleDocsStatus:
             try container.encode("google-docs-status", forKey: .action)
+        case .turnOnGoogleDocs:
+            try container.encode("turn-on-google-docs", forKey: .action)
         case .disconnectGoogleDocs:
             try container.encode("disconnect-google-docs", forKey: .action)
         }
@@ -3830,6 +3847,7 @@ struct IntegrationRequest: Codable, Hashable, Sendable {
 struct IntegrationResult: Codable, Hashable, Sendable {
     let button: IntegrationButton?
     let copies: WordCopies?
+    let docsServer: Bool?
     let problem: String?
     let status: String
     let vaults: [IntegrationVault]
@@ -3838,6 +3856,7 @@ struct IntegrationResult: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case button = "button"
         case copies = "copies"
+        case docsServer = "docs_server"
         case problem = "problem"
         case status = "status"
         case vaults = "vaults"
@@ -5538,6 +5557,72 @@ struct PickerPeekText: Codable, Hashable, Sendable {
     let label: String
     let rtf: String?
     let text: String
+}
+
+enum PickerPickRequest: Encodable, Hashable, Sendable {
+    case begin(style: String)
+    case wait
+    case cancel
+
+    private enum CodingKeys: String, CodingKey {
+        case ask = "ask"
+        case style = "style"
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case let .begin(style):
+            try container.encode("begin", forKey: .ask)
+            try container.encode(style, forKey: .style)
+        case .wait:
+            try container.encode("wait", forKey: .ask)
+        case .cancel:
+            try container.encode("cancel", forKey: .ask)
+        }
+    }
+}
+
+enum PickerPickResult: Codable, Hashable, Sendable {
+    case waiting
+    case picked(citation: PickerWordCitation)
+    case ended
+    case busy
+    case closed
+
+    private enum CodingKeys: String, CodingKey {
+        case state = "state"
+        case citation = "citation"
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .state) {
+        case "waiting": self = .waiting
+        case "picked": self = .picked(citation: try container.decode(PickerWordCitation.self, forKey: .citation))
+        case "ended": self = .ended
+        case "busy": self = .busy
+        case "closed": self = .closed
+        default: throw DecodingError.dataCorruptedError(forKey: .state, in: container, debugDescription: "Unknown PickerPickResult")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .waiting:
+            try container.encode("waiting", forKey: .state)
+        case let .picked(citation):
+            try container.encode("picked", forKey: .state)
+            try container.encode(citation, forKey: .citation)
+        case .ended:
+            try container.encode("ended", forKey: .state)
+        case .busy:
+            try container.encode("busy", forKey: .state)
+        case .closed:
+            try container.encode("closed", forKey: .state)
+        }
+    }
 }
 
 struct PickerPlace: Codable, Hashable, Sendable {

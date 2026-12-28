@@ -5,16 +5,18 @@ mod http;
 
 use crate::cayw::{self, CaywOutput, CaywPick, Refusal};
 use crate::events::Subscription;
+use crate::google_docs::GoogleDocs;
 use crate::outputs::{self, OutputInfo};
 use crate::settings::{self, EditorEndpoint, Owner};
 use ibis_core::contract::events::Event;
+use ibis_core::contract::picker::{PickerPickResult, PickerWordCitation};
 use ibis_core::contract::settings::SettingsEditorEndpoint;
 use ibis_core::contract::{CitationForm, EngineError, OutputSpec};
 use ibis_os::sync::MutexExt;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak, mpsc};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[derive(Clone)]
 pub(super) struct Request {
@@ -22,6 +24,8 @@ pub(super) struct Request {
     pub format: std::borrow::Cow<'static, OutputInfo>,
     pub form: CitationForm,
     pub copy: bool,
+    /// A Google document asks, not a text editor.
+    pub docs: bool,
 }
 
 struct Pending {
@@ -181,7 +185,7 @@ impl Editors {
     /// Only the connection that opened a request may answer or dismiss it.
     pub(super) fn claim(&self, id: &str, continuing: bool) -> Option<Request> {
         let mut state = self.state.recover_lock();
-        if !self.enabled(&state) {
+        if !self.pending_enabled(&state) {
             return None;
         }
         let pending = state.pending.as_mut()?;
@@ -194,7 +198,7 @@ impl Editors {
 
     pub(super) fn waiting(&self, id: &str) -> bool {
         let state = self.state.recover_lock();
-        self.enabled(&state)
+        self.pending_enabled(&state)
             && state
                 .pending
                 .as_ref()
@@ -203,14 +207,26 @@ impl Editors {
 
     /// Whether all of the citation went out in time; `None` when it was never
     /// handed over. After `Some(false)` the editor may have it all the same.
-    pub(super) fn answer(&self, id: &str, text: String, until: Instant) -> Option<bool> {
+    pub(super) fn answer(
+        &self,
+        id: &str,
+        text: String,
+        live: Option<PickerWordCitation>,
+        until: Instant,
+    ) -> Option<bool> {
         let (written, result) = mpsc::sync_channel(1);
         let until = {
             let mut state = self.state.recover_lock();
             let pending = state.pending.as_mut().filter(|p| p.claimed && p.request.id == id)?;
             let until = until.min(pending.until);
             let sender = pending.answer.take()?;
-            sender.try_send(http::Answer { text, written, until }).ok()?;
+            let answer = http::Answer {
+                text,
+                live,
+                written,
+                until,
+            };
+            sender.try_send(answer).ok()?;
             until
         };
         Some(result.recv_timeout(until.saturating_duration_since(Instant::now())) == Ok(true))
@@ -239,6 +255,21 @@ impl Editors {
         })
     }
 
+    /// Whether the person still allows whoever asked.
+    fn pending_enabled(&self, state: &State) -> bool {
+        if state.pending.as_ref().is_some_and(|pending| pending.request.docs) {
+            self.docs_connected()
+        } else {
+            self.enabled(state)
+        }
+    }
+
+    fn docs_connected(&self) -> bool {
+        settings::load(self.owner.path())
+            .cites()
+            .is_ok_and(|saved| saved.device.google_docs.as_ref().is_some_and(GoogleDocs::connected))
+    }
+
     fn ready(&self) -> bool {
         let state = self.state.recover_lock();
         self.enabled(&state)
@@ -258,11 +289,47 @@ impl Editors {
         let loaded = self.owner.view();
         let saved = loaded.cites().map_err(|_| Refusal::Unavailable)?;
         let format = pick_format(&pick, saved)?;
-        let issuer = self.issuer.ok_or(Refusal::Unavailable)?;
         let mut state = self.state.recover_lock();
         if stopped.load(Ordering::Acquire) || !self.enabled(&state) {
             return Err(Refusal::Unavailable);
         }
+        self.ask(&mut state, format, pick.form, pick.clipboard, false, until)
+    }
+
+    /// The desktop picker, for a Google document in `style`. It asks nothing
+    /// while no window of Ibis could open.
+    pub(super) fn begin_docs(self: &Arc<Self>, style: &str) -> Result<Asked, Refusal> {
+        let named = |style: &str| outputs::named(&OutputSpec::Csl { style: style.into() });
+        // A document can come from someone with a style this computer lacks. The
+        // document formats what it gets in its own, so any will do to choose in.
+        let format = named(style)
+            .or_else(|| named(outputs::DEFAULT_STYLE))
+            .ok_or(Refusal::Format)?;
+        let mut state = self.state.recover_lock();
+        if state.shells.iter().all(|shell| shell.strong_count() == 0) || !self.docs_connected() {
+            return Err(Refusal::Unavailable);
+        }
+        let until = Instant::now() + LAPSE;
+        let (id, answer) = self.ask(&mut state, format, CitationForm::Normal, false, true, until)?;
+        Ok(Asked {
+            editors: self.clone(),
+            id,
+            answer,
+        })
+    }
+
+    fn ask(
+        &self,
+        state: &mut State,
+        format: std::borrow::Cow<'static, OutputInfo>,
+        form: CitationForm,
+        copy: bool,
+        docs: bool,
+        until: Instant,
+    ) -> Result<(String, mpsc::Receiver<http::Answer>), Refusal> {
+        let issuer = self.issuer.ok_or(Refusal::Unavailable)?;
+        // One that lapsed makes way.
+        state.pending.take_if(|pending| Instant::now() >= pending.until);
         if state.pending.is_some() {
             return Err(Refusal::Busy);
         }
@@ -272,15 +339,60 @@ impl Editors {
             request: Request {
                 id: id.clone(),
                 format,
-                form: pick.form,
-                copy: pick.clipboard,
+                form,
+                copy,
+                docs,
             },
             claimed: false,
             until,
             answer: Some(answer),
         });
-        self.notify(&mut state);
+        self.notify(state);
         Ok((id, receive))
+    }
+}
+
+/// A request for a Google document lapses this long after its last wait.
+const LAPSE: Duration = Duration::from_secs(10);
+/// How long one wait holds its connection.
+const WAIT: Duration = Duration::from_secs(1);
+
+/// A Google document's request. It ends with the connection that holds it.
+pub(super) struct Asked {
+    editors: Arc<Editors>,
+    id: String,
+    answer: mpsc::Receiver<http::Answer>,
+}
+
+impl Asked {
+    pub(super) fn wait(&self) -> PickerPickResult {
+        if let Some(pending) = self
+            .editors
+            .state
+            .recover_lock()
+            .pending
+            .as_mut()
+            .filter(|pending| pending.request.id == self.id && Instant::now() < pending.until)
+        {
+            pending.until = Instant::now() + LAPSE;
+        }
+        match self.answer.recv_timeout(WAIT) {
+            Ok(answer) => {
+                let citation = answer.live.filter(|_| Instant::now() < answer.until);
+                let _ = answer.written.try_send(citation.is_some());
+                citation.map_or(PickerPickResult::Ended {}, |citation| PickerPickResult::Picked {
+                    citation,
+                })
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => PickerPickResult::Waiting {},
+            Err(mpsc::RecvTimeoutError::Disconnected) => PickerPickResult::Ended {},
+        }
+    }
+}
+
+impl Drop for Asked {
+    fn drop(&mut self) {
+        self.editors.cancel(&self.id);
     }
 }
 

@@ -6,12 +6,12 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { setTimeout as pause } from "node:timers/promises";
 import vm from "node:vm";
-import { FakeDoc, mountSidebar } from "./fake.mjs";
+import { table, FakeDoc, mountSidebar } from "./fake.mjs";
 import { call, citations, documentStyle, located, run, survey, returnToWord } from "../word/client.mjs";
 import { served } from "../word/served.mjs";
-import { googleDocument } from "./gdocs.mjs";
-import { pickerSession } from "../word/session.mjs";
+import { citationsSeen, googleDocument, plainCitations } from "./gdocs.mjs";
 
 assert.ok(process.env.IBIS, "Run cargo test --locked -p ibis --test all -- --exact plugins::google_docs");
 const folder = mkdtempSync(join(tmpdir(), "ibis-google-docs-"));
@@ -58,7 +58,7 @@ test("a fresh tab can read a copy without properties and cannot commit the sourc
   doc.tab = "another-tab";
   assert.deepEqual(await citations(doc.adapter()), original);
   delete doc.data.names[Object.keys(doc.data.names).at(-1)];
-  await assert.rejects(doc.command("refresh"), /missing/);
+  await assert.rejects(doc.command("refresh"), /unreadable-field/);
 });
 
 test("notes and text restyle through the same refresh and retain the page", async () => {
@@ -94,7 +94,7 @@ test("spaces, neighbours and hand-edited wording come through a note style and b
   const to = (style) => doc.command("refresh", { style, defaultStyle: false });
   doc.get = () => {
     const data = Doc.prototype.get.call(doc);
-    for (const { textRun } of data.tabs[0].documentTab.body.content[0].paragraph.elements) {
+    for (const { textRun } of data.tabs[0].documentTab.body.content[1].paragraph.elements) {
       if (textRun) textRun.textStyle = { link: { url: "https://example.org/reed" } };
     }
     return data;
@@ -114,10 +114,10 @@ test("spaces, neighbours and hand-edited wording come through a note style and b
   const [first, second] = Object.values(doc.data.marks);
   doc.data.notes[first] = " Reed, as I put it. See also the maps.\n";
   doc.data.notes[second] = doc.data.notes[second].replace("\n", " See also the maps.\n");
-  const said = Object.values(doc.data.notes);
   await to("apa");
   assert.equal(doc.line.value, "Lanterns light the way\ufffc\ufffc");
-  assert.deepEqual(Object.values(doc.data.notes), said);
+  assert.equal(doc.data.notes[first], " Reed, as I put it. See also the maps.\n");
+  assert.equal(doc.data.notes[second], " (Fen, 2023) See also the maps.\n");
 });
 
 test("the shared placement steps, bibliography formatting and metadata undo together", async () => {
@@ -441,7 +441,7 @@ test("missing metadata and a changed document stop the write without replacing t
   for (const key of [Object.keys(intact)[0], Object.keys(intact).at(-1)]) {
     doc.data.names = structuredClone(intact);
     delete doc.data.names[key];
-    await assert.rejects(doc.command("refresh"), /missing/);
+    await assert.rejects(doc.command("refresh"), /unreadable-field/);
   }
   assert.equal(doc.writes, 2);
 });
@@ -462,11 +462,11 @@ test("Unicode range pieces reassemble and overflow is refused before any text ch
   const code = "🌤".repeat(5500);
   const field = { id: "large", code, from: 1, to: 2 };
   const requests = [];
-  doc.context.anchor_(requests, doc.tab, field, "prefs", null);
+  doc.context.anchor_(requests, { tabId: doc.tab }, field, "prefs", null);
   assert.ok(requests.length > 1);
   doc.batch({ requests, writeControl: { requiredRevisionId: "1" } }, doc.id);
   assert.equal(doc.context.readDocument().fields[0].code, code);
-  assert.throws(() => doc.context.anchor_([], doc.tab, { ...field, id: "x".repeat(256) }, "prefs", null), /storage/);
+  assert.throws(() => doc.context.anchor_([], { tabId: doc.tab }, { ...field, id: "x".repeat(256) }, "prefs", null), /storage/);
   assert.equal(doc.line.value, "x");
 });
 
@@ -487,47 +487,56 @@ test("a lost Docs reply is uncertain only once the host write starts", async () 
   assert.deepEqual(before, ["readDocument", "begin", "applyEdits"]);
 });
 
-test("a lost reply after a Docs commit leaves one citation and one unknown receipt across reconnect", async () => {
+test("a lost reply after a Docs commit leaves one citation and never offers it again", async () => {
   const doc = new Doc();
-  const receipts = [];
-  const delivery = "c".repeat(32);
-  const call = async (_, { frame, acknowledge }) => {
-    if (acknowledge) return null;
-    if (frame.method === "picker/delivery-receipt") receipts.push(frame.params);
-    const result = frame.method === "library/open" ? { state: { revision: 1 } } : { word: {} };
-    return { jsonrpc: "2.0", id: frame.id, result };
-  };
-  const session = pickerSession(() => ({ language: "en-US" }), call, "unavailable");
-  const adapter = googleDocument(async (name, ...args) => {
-    const result = structuredClone(doc.context[name](...structuredClone(args)));
-    if (name === "applyEdits") throw Error("lost reply");
-    return result;
-  }, async () => ({ steps: [{ step: "insert-field" }] }));
-  await assert.rejects(session.deliver({ delivery }, (_, beginWrite) =>
-    run("insert", { style: "apa", key: "vale2024" }, adapter, ibis, beginWrite)), { unconfirmed: true });
-  session.close();
-  await session.open();
-  assert.equal((await doc.command("refresh")).written, 0);
-  assert.equal(doc.batches.length, 1);
+  const { elements, words } = await openedSidebar(doc, picks());
+  doc.loseReply = true;
+  await elements.cite.onclick();
   assert.equal(doc.line.value, "(Vale, 2024)");
-  assert.equal(receipts.length, 1);
-  assert.equal(receipts[0].delivery, delivery);
-  assert.deepEqual(receipts[0].effect, { outcome: "unknown", uncertainty: "word-field" });
+  assert.match(elements.status.textContent, /Check your document/);
+  assert.equal(elements.again.hidden, true);
+  assert.notEqual(elements.status.textContent, words.unavailable);
+});
+
+test("a picked citation waits for a better place, and a cancelled one leaves nothing", async () => {
+  const doc = new Doc();
+  const asked = [];
+  const { elements, words } = await openedSidebar(doc, picks(ask => asked.push(ask.ask)));
+  const { offset } = doc;
+  doc.offset = null;
+  await elements.cite.onclick();
+  assert.equal(elements.status.textContent, words.caret);
+  assert.equal(elements.again.hidden, false);
+  doc.offset = offset;
+  await elements.again.onclick();
+  assert.equal(doc.line.value, "(Vale, 2024)", elements.status.textContent);
+  assert.equal(elements.again.hidden, true);
+  assert.deepEqual(asked, ["begin", "wait"], "picked once");
+
+  const other = new Doc(), pane = await openedSidebar(other, (method, { ask } = {}, ok) => {
+    if (method !== "pick") return;
+    if (ask.ask === "wait") pane.elements.cancel.onclick();
+    return ok({ state: ask.ask === "cancel" ? "ended" : "waiting" });
+  });
+  await pane.elements.cite.onclick();
+  assert.equal(other.line.value, "");
+  assert.equal(pane.elements.status.textContent, "");
+  assert.equal(pane.elements.cancel.hidden, true);
 });
 
 test("the packaged sidebar forgets expired permission and reconnects only on request", async () => {
   const dir = join(folder, "build");
-  execFileSync(process.execPath, [join(import.meta.dirname, "build.mjs"), "en-US", dir], { env: { ...process.env, IBIS: binary }, stdio: "inherit" });
-  assert.deepEqual(readdirSync(dir).sort(), ["Code.js", "appsscript.json", "sidebar.html"]);
+  execFileSync(binary, ["gdocs", "files", dir, "--language", "en-US"]);
+  assert.deepEqual(readdirSync(dir).sort(), ["Code.gs", "appsscript.json", "sidebar.html"]);
   const html = readFileSync(join(dir, "sidebar.html"), "utf8");
   const js = html.split('<script type="module">')[1].split("</script>")[0];
   assert.doesNotMatch(js, /(?:^import |^export |node:child_process|\/\* ibis \*\/)/m);
-  for (const value of ["function run(", "function pickerSession(", "function googleDocument(", "Connect to Ibis"]) assert.ok(js.includes(value));
+  for (const value of ["function run(", "function googleDocument(", "Connect to Ibis"]) assert.ok(js.includes(value));
   new vm.Script(js);
-  new vm.Script(readFileSync(join(dir, "Code.js"), "utf8"));
-  const doc = new FakeDoc("", 0, readFileSync(join(dir, "Code.js"), "utf8"));
+  new vm.Script(readFileSync(join(dir, "Code.gs"), "utf8"));
+  const doc = new FakeDoc("", 0, readFileSync(join(dir, "Code.gs"), "utf8"));
   const events = [], requests = [];
-  let expired = false, changes;
+  let expired = false;
   const { elements, main, document } = await mountSidebar(html, doc, events, (url, options) => {
     const { method, params } = JSON.parse(options.body);
     requests.push(method ?? "pair");
@@ -536,35 +545,26 @@ test("the packaged sidebar forgets expired permission and reconnects only on req
     assert.equal(options.headers.Authorization, "Bearer invented");
     if (expired) return Response.json({ ok: false, error: "token" }, { status: 401 });
     if (method === "styles") return ok({ styles: [{ id: "apa", title: "APA" }] });
-    if (method === "changes") return new Response(new ReadableStream({ start(controller) { changes = controller; } }));
     if (method === "disconnect") return ok(null);
-    const { id, method: turn } = params.frame;
-    const state = { revision: id, screen: { sections: [], actions: [] }, citation: [], status: [] };
-    return ok({ id, jsonrpc: "2.0", result: turn === "library/open" ? { state } : state });
+    if (method === "pick") return ok({ state: "closed" });
+    throw Error(method);
   });
-  const { connect, query, disconnect } = elements;
+  const { connect, cite, disconnect } = elements;
   assert.deepEqual(events, []);
   await connect.onclick();
   assert.equal(main.hidden, false, elements.status.textContent);
-  assert.equal(document.activeElement, query);
+  assert.equal(document.activeElement, cite);
   assert.deepEqual(events, ["readDocument"]);
   assert.equal(doc.context.pairingToken, undefined);
   assert.equal(doc.context.savePairing, undefined);
   assert.deepEqual(doc.data.names, {});
-  // A lost stream closes the picker, while the sidebar grant remains usable.
-  const first = changes;
-  first.error(Error("interrupted"));
-  await new Promise(resolve => setImmediate(resolve));
+  await cite.onclick();
+  assert.match(elements.status.textContent, /Open Ibis/);
   assert.equal(main.hidden, false);
-  query.value = "Lantern";
-  await query.oninput();
-  assert.notEqual(changes, first);
   expired = true;
-  query.value = "Invented";
-  await query.oninput();
+  await cite.onclick();
   assert.equal(main.hidden, true);
   assert.equal(document.activeElement, connect);
-  assert.equal(query.value, "");
   assert.equal(requests.filter(method => method === "pair").length, 1);
   expired = false;
   await connect.onclick();
@@ -574,30 +574,40 @@ test("the packaged sidebar forgets expired permission and reconnects only on req
 });
 
 // The packaged sidebar over an invented Doc. The engine answers fields,
-// placement and styles; only the picker and the pairing are played here.
-async function openedSidebar(doc, answer = () => undefined) {
+// placement and styles; only the pick and the pairing are played here.
+let built;
+function sidebar() {
+  if (built) return built;
   const dir = mkdtempSync(join(folder, "sidebar-"));
-  execFileSync(process.execPath, [join(import.meta.dirname, "build.mjs"), "en-US", dir], { env: { ...process.env, IBIS: binary }, stdio: "inherit" });
-  const words = JSON.parse(execFileSync(binary, ["gdocs", "words", "--language", "en-US"], { encoding: "utf8" })).words;
-  const pane = await mountSidebar(readFileSync(join(dir, "sidebar.html"), "utf8"), doc, [], async (url, options) => {
+  execFileSync(binary, ["gdocs", "files", dir, "--language", "en-US"]);
+  const html = readFileSync(join(dir, "sidebar.html"), "utf8");
+  return built = { html, words: JSON.parse(/^const catalogue = (.*);$/m.exec(html)[1]).words };
+}
+// Ibis's own picker, where the person takes a moment and then picks one paper.
+const picks = (seen = () => {}) => (method, params, ok) => {
+  if (method !== "pick") return;
+  seen(params.ask);
+  if (params.ask.ask === "begin") return ok({ state: "waiting" });
+  return ok({ state: "picked", citation: { style: "apa", references: [{
+    identity: "urn:ibis:document:item-vale", item_data: JSON.stringify({ id: "urn:ibis:document:item-vale", type: "book",
+      title: "Lanterns of the North", author: [{ family: "Vale", given: "Avery" }], issued: { "date-parts": [[2024]] } }),
+  }] } });
+};
+async function openedSidebar(doc, answer = () => undefined, kept = new Map()) {
+  const { html, words } = sidebar();
+  const known = kept.has("ibis-connection");
+  const pane = await mountSidebar(html, doc, [], async (url, options) => {
     const { method, params } = JSON.parse(options.body);
     const ok = data => Response.json({ ok: true, data });
     const own = answer(method, params, ok);
     if (own) return own;
     if (url.endsWith("/pair")) return ok({ token: "invented" });
-    if (method === "changes") return new Response(new ReadableStream({}));
     if (method === "field-review") return ok({ prefs: params.prefs, fields: params.fields.map(() => ({ issues: [], actions: [] })) });
-    if (method !== "picker") return ok(await call(binary, ["--file", bib], method, params));
-    if (params.acknowledge) return ok(null);
-    const { id, method: turn, params: intent } = params.frame;
-    const state = { revision: id, query: "", highlight: "vale", citation: [], status: [],
-      deliver: intent.intent === "enter",
-      screen: { sections: [], actions: [], enter_action: "deliver", delivery_plan: { action: "insert" },
-        preview: { ticket: "t", content_hash: "h" } } };
-    const result = turn === "library/open" ? { state } : turn === "picker/deliver" ? { word: { style: "apa", references: [] } } : state;
-    return ok({ id, jsonrpc: "2.0", result });
-  });
-  await pane.elements.connect.onclick();
+    return ok(await call(binary, ["--file", bib], method, params));
+  }, kept);
+  // It connects by itself where it did before.
+  if (known) for (let i = 0; i < 400 && pane.document.body["aria-busy"]; i++) await pause(25);
+  else await pane.elements.connect.onclick();
   return { ...pane, words };
 }
 
@@ -681,7 +691,7 @@ for (const [name, kinds] of [["a list item", [4]], ["a paragraph after an equati
     Object.assign(doc.context.DocumentApp.ElementType, { LIST_ITEM: 4, EQUATION: 5, DATE: 6, FOOTNOTE: 7 });
     doc.getCursor = () => {
       const body = { getType: () => 3, getChildIndex: () => 0 };
-      const text = { getType: () => 1, getParent: () => p, asText: () => ({ getText: () => " holds" }) };
+      const text = { getType: () => 1, getParent: () => p, asText: () => ({ getText: () => before ? " holds" : "It holds" }) };
       const children = before ? [{ getType: () => before }, text] : [text];
       const p = { getType: () => kind, getParent: () => body, getChildIndex: el => children.indexOf(el), getChild: i => children[i] };
       return { getElement: () => text, getOffset: () => before ? " holds".length : "It holds".length };
@@ -725,6 +735,7 @@ test("pressing Return in one note still leaves a sidebar that opens", async () =
 test("a citation that went in is not reported as a failure when the list cannot be read back", async () => {
   const doc = new Doc();
   const { elements, words } = await openedSidebar(doc, (method, params, ok) => {
+    if (method === "pick") return picks()(method, params, ok);
     const fresh = method === "fields" && params.fields.find(f => f.set);
     if (method !== "fields") return;
     return ok({ outcome: "refreshed", prefs: '<data><style id="apa"/></data>', notes: false, kept: [], edits: fresh
@@ -735,8 +746,7 @@ test("a citation that went in is not reported as a failure when the list cannot 
     if (doc.batches.length) throw Error("Exception: Service Documents failed while accessing document");
     return read();
   };
-  elements.query.value = "";
-  await elements.insert.onclick();
+  await elements.cite.onclick();
   assert.equal(doc.line.value, "(Vale, 2024)");
   assert.notEqual(elements.status.textContent, words.unavailable);
 });
@@ -758,4 +768,255 @@ test("a document the person may only view does not ask to run it again", async (
   doc.get = function () { const { revisionId, ...data } = get.call(this); return data; };
   const { elements, words } = await openedSidebar(doc);
   assert.notEqual(elements.status.textContent, words.actionDocumentChanged);
+});
+
+const inNote = (doc, said, insert = {}) => {
+  // A note somebody wrote themselves, after the first word.
+  const word = doc.data.text.indexOf(" ", 2);
+  doc.data.text = doc.data.text.slice(0, word) + "\ufffc" + doc.data.text.slice(word);
+  doc.data.marks[word] = "own-note";
+  doc.data.notes["own-note"] = said + "\n";
+  Object.assign(doc, { segment: "own-note", at: said.length });
+  return doc.command("insert", { key: "vale2024", ...insert });
+};
+
+test("a citation goes into a table cell and a bibliography after the table", async () => {
+  const doc = new Doc("Seen.\n" + table(["Place", "Marsh maps"], ["Year", "1931"]) + "\nAfter");
+  const cell = doc.data.text.indexOf("Marsh maps") + "Marsh maps".length;
+  doc.at = cell;
+  await doc.insert();
+  assert.ok(doc.data.text.includes("Marsh maps (Vale, 2024)\n"));
+  doc.at = doc.data.text.indexOf("maps");
+  await assert.rejects(doc.command("bibliography"), /caret/);
+  doc.at = doc.data.text.indexOf("After") - 1;
+  await doc.command("bibliography");
+  assert.ok(doc.data.text.includes("Marsh maps (Vale, 2024)\n"));
+  assert.match(doc.data.text, /Vale, A\. \(2024\).*\n(.*\n)*After\n$/);
+  assert.equal((await doc.command("refresh")).written, 0);
+});
+
+test("a citation joins the words of a note that is there, in every style", async () => {
+  for (const style of ["apa", "chicago-notes-bibliography"]) {
+    const doc = new Doc("Lanterns light the way");
+    await inNote(doc, " As I heard it", { style });
+    assert.equal(Object.keys(doc.data.notes).length, 1);
+    assert.match(doc.data.notes["own-note"], /^ As I heard it \(?(Avery )?Vale, /);
+    const said = structuredClone(doc.data);
+    await doc.command("refresh", { style: "nature", defaultStyle: false });
+    assert.match(doc.data.notes["own-note"], /^ As I heard it ?1\n$/);
+    assert.equal(doc.line.value, "Lanterns\ufffc light the way");
+    doc.undo();
+    assert.deepEqual(doc.data, said);
+    assert.equal((await doc.command("refresh")).written, 0);
+  }
+});
+
+test("two citations share a note and leave it together", async () => {
+  const doc = new Doc("Lanterns light the way");
+  await doc.command("insert", { key: "vale2024", style: "chicago-notes-bibliography" });
+  const [note] = Object.keys(doc.data.notes);
+  Object.assign(doc, { segment: note, at: doc.data.notes[note].length - 1 });
+  await doc.insert("fen2023");
+  assert.equal(Object.keys(doc.data.notes).length, 1);
+  assert.equal((await citations(doc.adapter())).length, 2);
+  await doc.command("refresh", { style: "apa", defaultStyle: false });
+  assert.deepEqual(doc.data.notes, {});
+  assert.match(doc.line.value, /^Lanterns light the way \(Vale, 2024\).*\(Fen, 2023\)$/);
+});
+
+test("a citation with a line break or a suggestion in it is left alone and the others change", async () => {
+  for (const kind of ["break", "suggestion"]) {
+    const doc = new Doc("Maps");
+    await doc.insert();
+    await doc.insert("fen2023");
+    const inside = doc.data.text.indexOf("Vale,") + 5;
+    if (kind === "break") doc.edit(inside, inside, "\n");
+    else {
+      const get = doc.get;
+      doc.get = () => {
+        const data = get.call(doc);
+        const run = data.tabs[0].documentTab.body.content[1].paragraph.elements.find(e => e.startIndex === inside);
+        run.textRun.suggestedInsertionIds = ["invented"];
+        return data;
+      };
+    }
+    const vale = doc.data.text.slice(doc.data.text.indexOf("(Vale"), doc.data.text.indexOf("4)") + 2);
+    const result = await doc.command("refresh", { style: "chicago-author-date", defaultStyle: false });
+    assert.equal(result.kept.length, 1, kind);
+    assert.ok(doc.data.text.includes(vale), kind);
+    assert.ok(doc.data.text.includes("(Fen 2023)"), kind);
+    assert.equal((await citations(doc.adapter())).length, 2);
+  }
+});
+
+test("a damaged citation never miscounts the others", async () => {
+  const doc = new Doc("Maps");
+  await doc.insert();
+  const [name] = Object.entries(doc.data.names).find(([, n]) => n.name.includes(".0."));
+  delete doc.data.names[name];
+  await assert.rejects(doc.insert("fen2023"), /couldn’t read citation 1 .*Vale, 2024/);
+  assert.equal(doc.line.value, "Maps (Vale, 2024)");
+  // Its advice works: without the damaged one, everything goes on.
+  doc.edit(5, 5 + " (Vale, 2024)".length);
+  doc.offset = 4;
+  await doc.insert("fen2023");
+  assert.equal(doc.line.value, "Maps (Fen, 2023)");
+  const numbered = new Doc("Maps");
+  await numbered.command("insert", { key: "vale2024", style: "nature" });
+  const [lost] = Object.entries(numbered.data.names).find(([, n]) => n.name.includes(".0."));
+  delete numbered.data.names[lost];
+  await assert.rejects(numbered.command("insert", { key: "fen2023", style: "nature" }), /couldn’t read|refused/);
+  assert.equal(numbered.line.value, "Maps1");
+});
+
+test("a raised number stays apart from the one after it", async () => {
+  const doc = new Doc("Lanterns light the way");
+  await doc.command("insert", { key: "vale2024", style: "nature" });
+  doc.at = doc.data.text.indexOf("1");
+  await doc.insert("fen2023");
+  assert.equal(doc.line.value, "Lanterns light the way1 2");
+});
+
+test("a long document writes only what changed, and Undo takes it back at once", async () => {
+  const doc = new Doc("Start");
+  for (let i = 0; i < 6; i++) await doc.insert(i % 2 ? "fen2023" : "vale2024");
+  const before = structuredClone(doc.data);
+  const listed = await citations(doc.adapter());
+  const original = listed[3];
+  await doc.command("revise", { original, field: original.id, references: located(original, 0, { term: "page", value: "8" }) });
+  const batch = doc.batches.at(-1);
+  assert.equal(batch.filter(r => r.insertText).length, 1);
+  assert.equal(new Set(batch.filter(r => r.createNamedRange).map(r => r.createNamedRange.name.split(".")[0])).size, 1);
+  doc.undo();
+  assert.deepEqual(doc.data, before);
+});
+
+/** What the sidebar offers for a tab it has seen before. */
+async function offered(doc, known) {
+  const base = await doc.adapter().held();
+  const seen = citationsSeen(base, known);
+  return { seen, ...plainCitations(base, seen, doc.context.findPlain(structuredClone(base), [...new Set(seen.map(f => f.text))])) };
+}
+async function repair(doc, plain) {
+  const call = (name, ...args) => Promise.resolve(structuredClone(doc.context[name](...structuredClone(args))));
+  return run("refresh", { style: "apa", defaultStyle: true }, googleDocument(call, engine.call, plain), ibis);
+}
+
+test("a citation that was cut and pasted comes back as itself, and a copy as another", async () => {
+  const doc = new Doc("Maps of the marsh.\nLater, someone wrote it down");
+  doc.at = "Maps of the marsh".length + 1;
+  await doc.insert("vale2024", "7");
+  const { seen, plain: none } = await offered(doc, []);
+  assert.deepEqual(none, []);
+  const from = doc.data.text.indexOf(" (Vale"), words = " (Vale, 2024, p. 7)";
+  doc.edit(from, from + words.length);
+  assert.deepEqual(await citations(doc.adapter()), []);
+  doc.paste(doc.data.text.length - 1, words);
+  const { plain, seen: still } = await offered(doc, seen);
+  assert.equal(plain.length, 1);
+  assert.equal(plain[0].id, seen[0].id);
+  assert.equal((await citations(doc.adapter())).length, 0, "nothing is live before a person says so");
+  await repair(doc, plain);
+  const [back] = await citations(doc.adapter());
+  assert.deepEqual([back.id, back.text, back.items[0].locator], [seen[0].id, words.trim(), "7"]);
+  doc.paste(doc.data.text.length - 1, words);
+  const copy = await offered(doc, still);
+  assert.equal(copy.plain.length, 1);
+  assert.notEqual(copy.plain[0].id, back.id);
+  await repair(doc, copy.plain);
+  assert.equal((await citations(doc.adapter())).length, 2);
+  assert.deepEqual((await offered(doc, copy.seen)).plain, []);
+});
+
+test("a pasted number comes back only beside its own words", async () => {
+  const doc = new Doc("The marsh was mapped by lantern light");
+  await doc.command("insert", { key: "vale2024", style: "ieee" });
+  const { seen } = await offered(doc, []);
+  const cited = "The marsh was mapped by lantern light [1]";
+  assert.equal(doc.line.value, cited);
+  doc.edit(1, 1 + cited.length, "Another line [1]");
+  assert.deepEqual((await offered(doc, seen)).plain, []);
+  doc.edit(1, 1 + "Another line [1]".length, cited);
+  const { plain } = await offered(doc, seen);
+  assert.deepEqual(plain.map(({ text }) => text), ["[1]"]);
+});
+
+test("a repair is refused when the words moved since the person saw them", async () => {
+  const doc = new Doc("Maps");
+  await doc.insert();
+  const { seen } = await offered(doc, []);
+  const said = doc.line.value;
+  doc.edit(1, 1 + said.length, said);
+  const { plain } = await offered(doc, seen);
+  assert.equal(plain.length, 1);
+  const call = (name, ...args) => {
+    if (name === "applyEdits") doc.edit(1, 1, "More ");
+    return Promise.resolve(structuredClone(doc.context[name](...structuredClone(args))));
+  };
+  await assert.rejects(run("refresh", { style: "apa", defaultStyle: true }, googleDocument(call, engine.call, plain), ibis), /changed/);
+  assert.equal(doc.line.value, "More " + said);
+  assert.deepEqual(doc.data.names, {});
+});
+
+test("the sidebar repairs, leaves and unlinks", async () => {
+  const doc = new Doc("Maps");
+  await doc.insert();
+  const kept = new Map();
+  const { elements } = await openedSidebar(doc, undefined, kept);
+  assert.equal(elements["plain-area"].hidden, true);
+  const said = doc.line.value;
+  doc.edit(1, 1 + said.length, said);
+  const again = (await openedSidebar(doc, undefined, kept)).elements;
+  assert.equal(again["plain-area"].hidden, false);
+  const actions = () => again.plain.children.find(el => el.className === "actions").children;
+  await actions()[0].onclick();
+  assert.equal(again["plain-area"].hidden, true, again.status.textContent);
+  assert.equal((await citations(doc.adapter())).length, 1);
+  doc.edit(1, 1 + said.length, said);
+  const third = (await openedSidebar(doc, undefined, kept)).elements;
+  await third.plain.children.find(el => el.className === "actions").children[1].onclick();
+  assert.equal(third["plain-area"].hidden, true);
+  assert.equal((await openedSidebar(doc, undefined, kept)).elements["plain-area"].hidden, true, "asks once");
+  await doc.insert("fen2023");
+  const last = (await openedSidebar(doc, undefined, kept)).elements;
+  last.unlink.onclick();
+  const text = doc.line.value;
+  await last["unlink-ask"].children[1].onclick();
+  assert.equal(doc.line.value, text);
+  assert.deepEqual(doc.data.names, {});
+  assert.equal(last["plain-area"].hidden, true, "unlinked on purpose");
+});
+
+test("one lost citation inside another's words is not repaired twice", async () => {
+  const known = [["a", "Smith (2020)"], ["b", "(2020)"]].map(([id, text]) => ({ id, text, code: `X {"citationItems":[{"id":"${id}"}]}`, around: ["", ""] }));
+  const spot = (text, from) => ({ text, from, to: from + text.length, segment: null, around: ["", ""] });
+  const { plain } = plainCitations({ fields: [] }, known, [spot("Smith (2020)", 4), spot("(2020)", 10)]);
+  assert.deepEqual(plain.map(({ id }) => id), ["a"]);
+  const doc = new Doc("As Smith (2020) argued");
+  const base = doc.context.readDocument();
+  const both = [spot("Smith (2020)", 4), spot("(2020)", 10)].map((s, i) => ({ ...s, id: "x" + i, at: s.from, code: known[i].code }));
+  assert.equal(doc.context.applyEdits(base, null, "prefs", [], {}, both), false);
+  assert.equal(doc.line.value, "As Smith (2020) argued");
+});
+
+test("words a person put over a citation are never offered as that work", async () => {
+  const doc = new Doc("Maps");
+  await doc.insert();
+  const from = doc.data.text.indexOf("Vale");
+  doc.edit(from + 1, from + 4, "ile");
+  doc.edit(from, from + 1, "");
+  doc.paste(doc.data.text.length - 1, " and " + doc.data.text.slice(from - 1, doc.data.text.indexOf(")") + 1));
+  assert.deepEqual((await offered(doc, [])).plain, []);
+});
+
+test("a citation goes into the note the caret is in, whatever else says the same", async () => {
+  const doc = new Doc("One\ufffc two\ufffc");
+  doc.data.marks = { 4: "n1", 9: "n2" };
+  doc.data.notes = { n1: " See Smith \ufffc\n", n2: " See Smith\n" };
+  Object.assign(doc, { segment: "n1", at: 10 });
+  await assert.rejects(doc.insert(), /caret/);
+  doc.edit(10, 10, " alone", "n2");
+  await doc.insert();
+  assert.match(doc.data.notes.n1, /\(Vale, 2024\)/);
+  assert.equal(doc.data.notes.n2, " See Smith alone\n");
 });

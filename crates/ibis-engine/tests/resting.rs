@@ -8,9 +8,8 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 const METHODS: [Method; 2] = [Method::DeadLinkCheck, Method::ArchiveLink];
-const ROWS: [SettingsRowId; 5] = [
+const ROWS: [SettingsRowId; 4] = [
     SettingsRowId::InterfaceLanguage,
-    SettingsRowId::ConnectionGoogleDocs,
     SettingsRowId::KeyDeadLinkCheck,
     SettingsRowId::KeyArchiveLink,
     SettingsRowId::KeySaveArchiveLink,
@@ -29,8 +28,7 @@ fn strings(value: &Value, found: &mut Vec<String>) {
 #[test]
 fn settings_welcome_menus_and_the_demo_leave_it_out() {
     let mut hidden: Vec<String> = ROWS.map(|row| json!(row).as_str().unwrap().to_owned()).into();
-    hidden.extend(["demo-present", "settings-welcome-writing-google-docs-line"].map(str::to_owned));
-    hidden.extend(["dead-link-check", "archive-link", "save-archive-link"].map(str::to_owned));
+    hidden.extend(["demo-present", "dead-link-check", "archive-link", "save-archive-link"].map(str::to_owned));
     for platform in Platform::ALL {
         let mut declaration = json!(compile(platform, Language::English).unwrap());
         // The word table may hold more than any page shows.

@@ -1483,6 +1483,19 @@ enum SettingsDeclaration {
                             searchWords: ["settings-libreoffice-words"],
                             settingsKey: nil,
                             target: nil
+                        ),
+                        SettingsRow(
+                            binding: .control,
+                            capability: .always,
+                            control: .integration(app: .googleDocs),
+                            enabledWhen: nil,
+                            help: "settings-google-docs-line",
+                            helpLine: "settings-google-docs-line",
+                            id: .connectionGoogleDocs,
+                            label: "settings-google-docs",
+                            searchWords: [],
+                            settingsKey: nil,
+                            target: nil
                         )
                     ],
                     title: nil
@@ -2541,6 +2554,7 @@ enum SettingsDeclaration {
     static let wordFields = pages[3].groups[0].rows[1]
     static let obsidianVaults = pages[3].groups[0].rows[2]
     static let connectionLibreOffice = pages[3].groups[0].rows[3]
+    static let connectionGoogleDocs = pages[3].groups[0].rows[4]
     static let editorEndpoint = pages[3].groups[1].rows[0]
     static let syncPage = pages[4]
     static let backupFolder = pages[4].groups[0].rows[0]
@@ -3043,9 +3057,23 @@ enum SettingsDeclaration {
                 document: "welcome-document-docs",
                 finished: nil,
                 id: .googleDocs,
-                line: "settings-welcome-writing-anywhere-line",
+                line: "settings-welcome-writing-google-docs-line",
                 output: "apa",
-                setup: [],
+                setup: [
+                    SettingsRow(
+                        binding: .control,
+                        capability: .always,
+                        control: .integration(app: .googleDocs),
+                        enabledWhen: nil,
+                        help: "settings-google-docs-line",
+                        helpLine: "settings-google-docs-line",
+                        id: .connectionGoogleDocs,
+                        label: "settings-google-docs",
+                        searchWords: [],
+                        settingsKey: nil,
+                        target: nil
+                    )
+                ],
                 styles: [
                     OnboardingStyle(output: "apa", title: "welcome-style-apa"),
                     OnboardingStyle(output: "ieee", title: "welcome-style-ieee"),
@@ -3606,6 +3634,7 @@ enum SettingsDeclaration {
         "settings-found-title": .settingsFoundTitle,
         "settings-general": .settingsGeneral,
         "settings-google-docs": .settingsGoogleDocs,
+        "settings-google-docs-line": .settingsGoogleDocsLine,
         "settings-import": .settingsImport,
         "settings-import-button": .settingsImportButton,
         "settings-import-line": .settingsImportLine,
@@ -3793,6 +3822,7 @@ enum SettingsDeclaration {
         "settings-welcome-finish": .settingsWelcomeFinish,
         "settings-welcome-writing-anywhere-line": .settingsWelcomeWritingAnywhereLine,
         "settings-welcome-writing-google-docs": .settingsWelcomeWritingGoogleDocs,
+        "settings-welcome-writing-google-docs-line": .settingsWelcomeWritingGoogleDocsLine,
         "settings-welcome-writing-latex-line": .settingsWelcomeWritingLatexLine,
         "settings-welcome-writing-markdown-line": .settingsWelcomeWritingMarkdownLine,
         "settings-welcome-writing-title": .settingsWelcomeWritingTitle,

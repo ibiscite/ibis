@@ -1,0 +1,87 @@
+//! The add-on as Google's script editor takes it: three files, with every
+//! module the sidebar needs in one page and the words of one language. They
+//! come from this binary, so the sidebar and the listener are one version.
+use ibis_core::contract::Language;
+use serde_json::json;
+
+const SIDEBAR: &str = include_str!("../../../../../plugins/google-docs/sidebar.html");
+const SERVER: &str = include_str!("../../../../../plugins/google-docs/Code.js");
+const MANIFEST: &str = include_str!("../../../../../plugins/google-docs/appsscript.json");
+/// In the order they use each other. Each has only named exports.
+const MODULES: [&str; 6] = [
+    include_str!("../../../../../plugins/word/deadlines.generated.mjs"),
+    include_str!("../../../../../plugins/word/client.mjs"),
+    include_str!("../../../../../plugins/word/picker-inputs.generated.mjs"),
+    include_str!("../../../../../plugins/word/session.mjs"),
+    include_str!("../../../../../plugins/google-docs/gdocs.mjs"),
+    include_str!("../../../../../plugins/google-docs/sidebar.mjs"),
+];
+
+/// What each file is called in the editor, and what goes in it.
+pub(super) fn files(language: Language) -> [(&'static str, String); 3] {
+    let catalogue = ibis_engine::picker::google_docs_words(language);
+    let mut script = format!(
+        "const catalogue = {};\nconst english = catalogue.words;\n",
+        inline(&json!(catalogue))
+    );
+    for module in MODULES {
+        script.push_str(&browser(module));
+    }
+    let app = ibis_engine::catalogue::say(language, "picker-native-app", &[]);
+    [
+        (
+            "Code.gs",
+            format!("const ibisWords_ = {};\n{SERVER}", inline(&json!({"app": app}))),
+        ),
+        ("sidebar.html", SIDEBAR.replace("/* ibis */", &script)),
+        ("appsscript.json", MANIFEST.to_owned()),
+    ]
+}
+
+/// JSON that can't end the script element it stands in.
+fn inline(value: &serde_json::Value) -> String {
+    value.to_string().replace('<', "\\u003c")
+}
+
+/// One module without its imports and exports, and without what only a
+/// command line uses.
+fn browser(module: &str) -> String {
+    let module = match (
+        module.find("/** Ask `ibis call fields`"),
+        module.find("export async function returnToWord("),
+    ) {
+        (Some(from), Some(to)) if from < to => format!("{}{}", &module[..from], &module[to..]),
+        _ => module.to_owned(),
+    };
+    let mut text = String::with_capacity(module.len());
+    for line in module.lines().filter(|line| !line.starts_with("import ")) {
+        text.push_str(line.strip_prefix("export ").unwrap_or(line));
+        text.push('\n');
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    #[test]
+    fn the_sidebar_is_one_page_with_every_label_in_each_language() {
+        for language in Language::ALL {
+            let pane = ibis_engine::picker::google_docs_words(language);
+            for (source, marker) in [(SIDEBAR, "data-word=\""), (MODULES[5], "words.")] {
+                for rest in source.split(marker).skip(1) {
+                    let key = rest.split(|c: char| !c.is_ascii_alphanumeric()).next().unwrap();
+                    assert!(pane.words.contains_key(key), "{language:?}: {key}");
+                }
+            }
+            let [(_, server), (_, page), _] = files(language);
+            assert!(server.starts_with("const ibisWords_ = {\"app\":"));
+            for left in ["\nimport ", "\nexport ", "node:", "/* ibis */"] {
+                assert!(!page.contains(left), "{left}");
+            }
+            assert_eq!(page.matches("</script>").count(), 1);
+        }
+    }
+}
