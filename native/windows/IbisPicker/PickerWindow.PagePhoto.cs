@@ -18,14 +18,22 @@ public sealed partial class PickerWindow
         long opened = showing;
         using var reading = CancellationTokenSource.CreateLinkedTokenSource(closing.Token);
         bool Current() => !reading.IsCancellationRequested && showing == opened && AppWindow.IsVisible;
-        choosingLibraryFile = true;
         try
         {
-            await Task.Yield();
-            if (!Current())
-                return;
             string title = SettingsDeclaration.Text("readPagePhoto");
-            string? path = LibraryFilePicker.Pick(this, ["jpg", "jpeg", "png"], null, button: title);
+            string? path;
+            choosingLibraryFile = true;
+            try
+            {
+                await Task.Yield();
+                if (!Current())
+                    return;
+                path = LibraryFilePicker.Pick(this, ["jpg", "jpeg", "png"], null, button: title);
+            }
+            finally
+            {
+                choosingLibraryFile = false;
+            }
             if (path is null || !Current())
                 return;
             screenReading = reading;
@@ -68,7 +76,6 @@ public sealed partial class PickerWindow
         {
             if (screenReading == reading)
                 screenReading = null;
-            choosingLibraryFile = false;
         }
     }
 
@@ -85,7 +92,7 @@ public sealed partial class PickerWindow
             CloseButtonText = SettingsDeclaration.Text("cancel"), PrimaryButtonText = SettingsDeclaration.Text("photoCopy") };
         dialog.PrimaryButtonClick += (_, args) =>
         {
-            string quote = PhotoWords(editor.SelectedText, page.Text);
+            string quote = PhotoWords(editor.SelectedText.ReplaceLineEndings(Environment.NewLine), page.Text);
             if (quote.Length != 0 && Copying.Put(quote))
                 return;
             args.Cancel = true;

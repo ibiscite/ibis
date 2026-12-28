@@ -4068,7 +4068,7 @@ public sealed partial record PickerAction(
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
 
 [JsonConverter(typeof(PickerActionIdConverter))]
-public enum PickerActionId { FocusFooter, Toggle, Page, CitationDetails, AddReference, Peek, QuickLookPdf, OpenReference, Format, WhyFormat, KeepOrder, Undo, Redo, StartOver, ReopenLast, DeliverBibliography, CopyEntry, ReferenceList, RowMenu, ClearSearch, SuggestClipboard, SearchFromScreen, RespondToNotice, DismissNotice, OpenSource, OpenIbisWindow, ShareReferences, VerifyCitations, CheckCopiedCitation, LocateLibrary, ChooseLibrary, ChooseManuscript, Reload, SortRelevance, SortYear, SortDateAdded, CitedSinceOpening, LargerText, SmallerText, ResetTextSize, LargerPicker, KeepOpen, ResetPosition, Settings, Actions, KeyboardHelp, Copy, Deliver, Practice, LookupOnline, RetractionCheck, FindFreeCopy, DeadLinkCheck, ArchiveLink, SaveArchiveLink, CopyOnlineResult, WordBibliography, WordRefresh, WordRestyle, LeavePlaceholder, CheckLibrary, ReviewAiAdditions, AllowPaste, AllowFileAccess, Library, OpenAtPage, RevealInZotero, EnableOnlineLookup, AddLookupBibtex, AddLookupZotero, SaveCitationKeys, UndoLookup }
+public enum PickerActionId { FocusFooter, Toggle, Page, CitationDetails, AddReference, Peek, QuickLookPdf, OpenReference, Format, WhyFormat, KeepOrder, Undo, Redo, StartOver, ReopenLast, DeliverBibliography, CopyEntry, ReferenceList, RowMenu, ClearSearch, SuggestClipboard, SearchFromScreen, ReadPagePhoto, RespondToNotice, DismissNotice, OpenSource, OpenIbisWindow, ShareReferences, VerifyCitations, CheckCopiedCitation, LocateLibrary, ChooseLibrary, ChooseManuscript, Reload, SortRelevance, SortYear, SortDateAdded, CitedSinceOpening, LargerText, SmallerText, ResetTextSize, LargerPicker, KeepOpen, ResetPosition, Settings, Actions, KeyboardHelp, Copy, Deliver, Practice, LookupOnline, RetractionCheck, FindFreeCopy, DeadLinkCheck, ArchiveLink, SaveArchiveLink, CopyOnlineResult, WordBibliography, WordRefresh, WordRestyle, LeavePlaceholder, CheckLibrary, ReviewAiAdditions, AllowPaste, AllowFileAccess, Library, OpenAtPage, RevealInZotero, EnableOnlineLookup, AddLookupBibtex, AddLookupZotero, SaveCitationKeys, UndoLookup }
 
 internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
 {
@@ -4096,6 +4096,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         "clear-search" => PickerActionId.ClearSearch,
         "suggest-clipboard" => PickerActionId.SuggestClipboard,
         "search-from-screen" => PickerActionId.SearchFromScreen,
+        "read-page-photo" => PickerActionId.ReadPagePhoto,
         "respond-to-notice" => PickerActionId.RespondToNotice,
         "dismiss-notice" => PickerActionId.DismissNotice,
         "open-source" => PickerActionId.OpenSource,
@@ -4173,6 +4174,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         PickerActionId.ClearSearch => "clear-search",
         PickerActionId.SuggestClipboard => "suggest-clipboard",
         PickerActionId.SearchFromScreen => "search-from-screen",
+        PickerActionId.ReadPagePhoto => "read-page-photo",
         PickerActionId.RespondToNotice => "respond-to-notice",
         PickerActionId.DismissNotice => "dismiss-notice",
         PickerActionId.OpenSource => "open-source",

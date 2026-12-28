@@ -4124,6 +4124,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case clearSearch = "clear-search"
     case suggestClipboard = "suggest-clipboard"
     case searchFromScreen = "search-from-screen"
+    case readPagePhoto = "read-page-photo"
     case respondToNotice = "respond-to-notice"
     case dismissNotice = "dismiss-notice"
     case openSource = "open-source"

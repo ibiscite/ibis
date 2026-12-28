@@ -2009,6 +2009,15 @@ picker-native-text-smaller = 文字を小さくする
 picker-native-text-reset = デフォルトの文字サイズ
 picker-native-density = 行の大きさ
 # macOS and Windows: search the library for text recognized on screen.
+picker-native-read-page-photo = 写真から本のページを読み取る
+picker-native-photo-check = 候補のページ番号を確認するか、写真に写っている番号を入力してください。本文を修正してから、引用する箇所を選択します。
+picker-native-photo-page = 印刷されたページ番号
+picker-native-photo-copy = ページ番号と一緒に選択範囲をコピー
+picker-native-photo-invalid = ページ番号を1つ入力し、コピーする箇所を選択してください。
+picker-native-photo-unreadable = ページを読み取れませんでした。1ページだけが鮮明に写ったJPEGまたはPNG画像を選択してください。
+picker-native-photo-reader = 写真からページを読み取るには、Tesseract（tesseract-ocrパッケージ）と英語の言語データをインストールしてください。
+picker-native-photo-language = Windowsの設定でお使いの言語の文字認識をインストールし、もう一度お試しください。
+picker-native-photo-prefix = p.
 picker-native-search-from-screen = 画面から検索
 picker-native-snip-no-text = 指定した範囲にテキストが見つかりませんでした。
 # Windows: the snipping overlay would not open.

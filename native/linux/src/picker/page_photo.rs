@@ -38,14 +38,16 @@ impl Picker {
                 picker.set_status(&word("picker-native-reading-screen-text"));
                 glib::spawn_future_local(async move {
                     let read = read(path).await;
-                    drop(outside);
                     if !picker.search.is_mapped() || picker.presentation.get() != opening {
                         return;
                     }
                     match read {
                         Ok((image, text)) => {
                             picker.set_status("");
-                            review(&picker, &image, &text).present(Some(&picker.search));
+                            let dialog = review(&picker, &image, &text);
+                            let guard = std::cell::Cell::new(Some(outside));
+                            dialog.connect_closed(move |_| drop(guard.take()));
+                            dialog.present(Some(&picker.search));
                         }
                         Err(id) => picker.set_status(&word(id)),
                     }
@@ -137,6 +139,11 @@ fn review(picker: &Rc<Picker>, image: &gdk::Texture, text: &str) -> adw::Dialog 
     columns.append(&photo);
     let editor = gtk::TextView::builder().wrap_mode(gtk::WrapMode::WordChar).build();
     editor.update_property(&[gtk::accessible::Property::Label(&hint.text())]);
+    // A selection in this private draft must not be published to PRIMARY
+    // or cleared when the person selects the page number. Balance GTK's
+    // own realize/unrealize pair for each appearance of the view.
+    editor.connect_realize(|view| view.buffer().remove_selection_clipboard(&view.primary_clipboard()));
+    editor.connect_unrealize(|view| view.buffer().add_selection_clipboard(&view.primary_clipboard()));
     let buffer = editor.buffer();
     buffer.set_text(text);
     buffer.place_cursor(&buffer.start_iter());

@@ -2068,6 +2068,15 @@ picker-native-text-smaller = Texto más pequeño
 picker-native-text-reset = Tamaño de texto por omisión
 picker-native-density = Tamaño de las filas
 # macOS and Windows: search the library for text recognized on screen.
+picker-native-read-page-photo = Leer una página de un libro desde una foto
+picker-native-photo-check = Comprueba el número de página sugerido o escribe el que aparece en la foto. Corrige el texto y selecciona las palabras que quieras citar.
+picker-native-photo-page = Página impresa
+picker-native-photo-copy = Copiar selección con página
+picker-native-photo-invalid = Escribe un número de página y selecciona las palabras que quieras copiar.
+picker-native-photo-unreadable = Ibis no pudo leer esta página. Elige una foto nítida de una sola página en formato JPEG o PNG.
+picker-native-photo-reader = Para leer una página desde una foto, instala Tesseract (el paquete tesseract-ocr) y sus datos de idioma para inglés.
+picker-native-photo-language = Instala el reconocimiento de texto para tu idioma en la configuración de Windows y vuelve a intentarlo.
+picker-native-photo-prefix = p.
 picker-native-search-from-screen = Buscar texto de la pantalla
 picker-native-snip-no-text = No se encontró texto en esa área.
 # Windows: the snipping overlay would not open.
