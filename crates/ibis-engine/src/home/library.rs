@@ -464,7 +464,6 @@ pub(crate) struct Browse {
     /// What the overview read, for a search to use as the picker does.
     pub(super) engine: Option<crate::Engine>,
     /// What Undo takes back.
-    undos: crate::write::change::Seen,
     cache: Option<Cache>,
 }
 
@@ -548,7 +547,6 @@ impl Browse {
             problem,
             reading,
             engine,
-            undos,
             cache,
         } = self;
         let words = Words(request.language);
@@ -890,7 +888,7 @@ impl Browse {
             selection,
             positions,
             total: count,
-            undo: adding::offered(settings, undos, engine.as_ref(), words),
+            undo: adding::offered(settings, engine.as_ref(), words),
             keep_all: (list.is_some_and(lists::List::is_added_by_ai) && !verified.is_empty())
                 .then_some(AiAdditionDecision::KeepAll { ids: verified }),
             note: list

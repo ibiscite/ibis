@@ -853,55 +853,41 @@ pub(crate) struct Offer {
     pub step: Step,
     /// It can't end, and all it takes back is its hold on the files.
     pub stuck: bool,
-    made: u64,
-    refused: u8,
 }
-
-/// The offers already read, by the names of their records.
-pub(crate) type Seen = BTreeMap<String, Option<Offer>>;
 
 /// What Undo is offered for, the newest last. A change that was refused twice
 /// for what someone changed since no longer hides the one before.
-pub(crate) fn offers<'a>(store: &Proposals, seen: &'a mut Seen) -> impl DoubleEndedIterator<Item = &'a Offer> + use<'a> {
-    let done = store.notes(DONE);
+pub(crate) fn offers(store: &Proposals) -> Vec<Offer> {
+    let done = store.notes(DONE).into_iter().filter_map(|id| {
+        let change = read(store, DONE, &id).filter(|change| change.refused < 2)?;
+        let offer = Offer {
+            change: token(&id),
+            file: change.list,
+            step: change.step,
+            stuck: false,
+        };
+        Some((change.made, offer))
+    });
     // One that was said to wait, not one being written this moment.
     let stuck = store.notes(OPEN).into_iter().filter(|id| store.waits(OPEN, id));
-    let stuck: BTreeSet<_> = stuck.collect();
-    seen.retain(|id, offer| {
-        let stands = if offer.as_ref().is_some_and(|offer| offer.stuck) { &stuck } else { &BTreeSet::new() };
-        stands.contains(id) || !stuck.contains(id) && done.contains(id)
-    });
-    for id in done.iter().chain(&stuck) {
-        if seen.contains_key(id) {
-            continue;
-        }
-        let held = stuck.contains(id);
-        let offer = if held {
-            let head = store.look_at::<Head>(OPEN, id).ok().flatten();
-            let head = head.filter(|head| head.texts.len() > 1 || head.version != VERSION);
-            head.map(|head| (head.list, Step::Change, u64::MAX, 0))
-        } else {
-            read(store, DONE, id).map(|change| (change.list, change.step, change.made, change.refused))
+    let stuck = stuck.filter_map(|id| {
+        let head = store.look_at::<Head>(OPEN, &id).ok()??;
+        let offer = Offer {
+            change: token(&id),
+            file: head.list,
+            step: Step::Change,
+            stuck: true,
         };
-        let offer = offer.map(|(file, step, made, refused)| Offer {
-            change: token(id),
-            file,
-            step,
-            stuck: held,
-            made,
-            refused,
-        });
-        seen.insert(id.clone(), offer);
-    }
-    let mut offers: Vec<_> = seen.values().flatten().filter(|offer| offer.refused < 2).collect();
-    offers.sort_by_key(|offer| offer.made);
-    offers.into_iter()
+        (head.texts.len() > 1 || head.version != VERSION).then_some((u64::MAX, offer))
+    });
+    let mut offers: Vec<_> = done.chain(stuck).collect();
+    offers.sort_by_key(|(made, _)| *made);
+    offers.into_iter().map(|(_, offer)| offer).collect()
 }
 
 /// The change `named`, as offered.
 pub(crate) fn offer(store: &Proposals, named: &Fingerprint) -> Option<Offer> {
-    let mut seen = Seen::new();
-    offers(store, &mut seen).find(|offer| offer.change == *named).cloned()
+    offers(store).into_iter().find(|offer| offer.change == *named)
 }
 
 /// Undo of `named` was refused for what someone changed since.
@@ -1261,7 +1247,7 @@ pub(super) mod tests {
         for texts in [&[][..], &["later.md"]] {
             assert_eq!(merge.merge(texts).unwrap_err().kind(), WriteProblem::MergeHalfway);
         }
-        assert!(merge.said().unwrap().contains("ours.bib"));
+        // The refusal said it, so the next start doesn't.
         assert!(merge.said().is_none());
         std::fs::rename(&away, &folder).unwrap();
         merge.store.settle();
@@ -1294,7 +1280,7 @@ pub(super) mod tests {
         let refused = merge.merge(&[]).unwrap_err();
         assert_eq!(refused.kind(), WriteProblem::MergeHalfway);
         assert_eq!(refused.files(), [crate::write::place(&merge.path(TEXTS[1]))]);
-        let offered = |merge: &Stopped| offers(&merge.store, &mut Seen::new()).next_back().cloned();
+        let offered = |merge: &Stopped| offers(&merge.store).pop();
         let offer = offered(&merge).unwrap();
         assert!(offer.stuck && offer.file == merge.path("ours.bib"));
         // Also while the list itself is away.

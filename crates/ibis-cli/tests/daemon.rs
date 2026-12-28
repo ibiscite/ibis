@@ -2465,7 +2465,7 @@ fn a_failed_addition_names_the_paper_and_one_press_tries_again() {
     picker.decide(&open, "try-again");
     let added = picker.additions(|news| news["undo"].is_object());
     assert_eq!(added["open"], json!([]));
-    assert_eq!(added["undo"]["project"], "Invented atlas");
+    assert_eq!(added["undo"]["label"], "Undo Bibliography Append for Invented atlas");
     assert!(added["notice"]["text"].as_str().unwrap().contains("Invented Lantern"));
     assert!(picker.bib().contains("@book{lantern,") && picker.rows().is_empty());
     picker.engine.close();
@@ -2750,13 +2750,13 @@ fn undo_takes_back_only_what_its_own_project_added() {
         });
     }
     let undo = picker.additions(|news| news["undo"].is_object())["undo"].clone();
-    assert_eq!(undo["project"], "Invented map");
+    assert_eq!(undo["label"], "Undo Bibliography Append for Invented map");
     let both = picker.bib();
     assert!(
         both.contains("@book{lantern,") && both.contains("@article{bridge,"),
         "{both}"
     );
-    let request = json!({"append":undo,"language":"en-US"});
+    let request = json!({"undo":undo["change"],"language":"en-US"});
     let undone = picker.engine.call(shell_action(ActionId::ProjectUndo), request);
     assert_eq!(undone["undone"], true, "{undone}");
     let left = picker.close();
@@ -2777,7 +2777,7 @@ fn citing_again_from_the_same_file_ends_the_undo_of_the_reference_it_added() {
     assert!(picker.cite()["result"].is_object());
     picker.answer("written");
     picker.additions(|news| news["undo"].is_null());
-    let request = json!({"append":undo,"language":"en-US"});
+    let request = json!({"undo":undo["change"],"language":"en-US"});
     let undone = picker.engine.call(shell_action(ActionId::ProjectUndo), request);
     assert_eq!(undone["undone"], false, "{undone}");
     assert_eq!(picker.close().matches("@book{lantern,").count(), 1);
@@ -2834,7 +2834,7 @@ fn project_transcript() -> Vec<Value> {
     );
     picker.answer("written");
     let undo = picker.additions(|news| news["undo"].is_object())["undo"].clone();
-    assert_eq!(undo["project"], "Invented atlas", "{undo}");
+    assert_eq!(undo["label"], "Undo Bibliography Append for Invented atlas", "{undo}");
     let appended = picker.bib();
     assert!(appended.starts_with(before) && appended.contains("@book{lantern,"));
     // It undoes the addition itself, whatever the project is called or uses now.
@@ -2844,7 +2844,7 @@ fn project_transcript() -> Vec<Value> {
     ] {
         picker.engine.call("settings/change", change);
     }
-    let request = json!({"append":undo,"language":"en-US"});
+    let request = json!({"undo":undo["change"],"language":"en-US"});
     let undone = shell_turn(&mut picker.engine, shell_action(ActionId::ProjectUndo), request.clone());
     assert_eq!(undone[1]["engine"]["result"]["undone"], true);
     assert_eq!(picker.bib(), before);
@@ -2853,7 +2853,7 @@ fn project_transcript() -> Vec<Value> {
     let settled = shell_turn(
         &mut picker.engine,
         shell_action(ActionId::ProjectDecide),
-        json!({"id":undo["token"],"decision":"dismiss"}),
+        json!({"id":undo["change"],"decision":"dismiss"}),
     );
     picker.engine.close();
     let mut turns = typed;
