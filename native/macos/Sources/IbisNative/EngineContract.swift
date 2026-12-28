@@ -4161,6 +4161,20 @@ struct PickerAssistantOutput: Codable, Hashable, Sendable {
     let kind: PickerOutputKind
 }
 
+struct PickerAttachment: Codable, Hashable, Sendable {
+    let canOpen: Bool
+    let id: String
+    let label: String
+    let name: String
+
+    enum CodingKeys: String, CodingKey {
+        case canOpen = "can_open"
+        case id = "id"
+        case label = "label"
+        case name = "name"
+    }
+}
+
 struct PickerBox: Codable, Hashable, Sendable {
     let height: Int64
     let width: Int64
@@ -4347,6 +4361,7 @@ enum PickerEffect: Codable, Hashable, Sendable {
     case open(page: UInt64?, uri: String)
     case preview(item: ItemRef, printed: String?, words: String?)
     case quickLook(uris: [String])
+    case attachments(files: [PickerAttachment], item: ItemRef, open: String, save: String)
     case reveal(uri: String)
     case saveCopy(item: ItemRef, name: String)
     case reopenLibrary
@@ -4362,6 +4377,9 @@ enum PickerEffect: Codable, Hashable, Sendable {
         case printed = "printed"
         case words = "words"
         case uris = "uris"
+        case files = "files"
+        case open = "open"
+        case save = "save"
         case name = "name"
     }
 
@@ -4374,6 +4392,7 @@ enum PickerEffect: Codable, Hashable, Sendable {
         case "open": self = .open(page: try container.decodeIfPresent(UInt64.self, forKey: .page), uri: try container.decode(String.self, forKey: .uri))
         case "preview": self = .preview(item: try container.decode(ItemRef.self, forKey: .item), printed: try container.decodeIfPresent(String.self, forKey: .printed), words: try container.decodeIfPresent(String.self, forKey: .words))
         case "quick-look": self = .quickLook(uris: try container.decode([String].self, forKey: .uris))
+        case "attachments": self = .attachments(files: try container.decode([PickerAttachment].self, forKey: .files), item: try container.decode(ItemRef.self, forKey: .item), open: try container.decode(String.self, forKey: .open), save: try container.decode(String.self, forKey: .save))
         case "reveal": self = .reveal(uri: try container.decode(String.self, forKey: .uri))
         case "save-copy": self = .saveCopy(item: try container.decode(ItemRef.self, forKey: .item), name: try container.decode(String.self, forKey: .name))
         case "reopen-library": self = .reopenLibrary
@@ -4405,6 +4424,12 @@ enum PickerEffect: Codable, Hashable, Sendable {
         case let .quickLook(uris):
             try container.encode("quick-look", forKey: .effect)
             try container.encode(uris, forKey: .uris)
+        case let .attachments(files, item, open, save):
+            try container.encode("attachments", forKey: .effect)
+            try container.encode(files, forKey: .files)
+            try container.encode(item, forKey: .item)
+            try container.encode(open, forKey: .open)
+            try container.encode(save, forKey: .save)
         case let .reveal(uri):
             try container.encode("reveal", forKey: .effect)
             try container.encode(uri, forKey: .uri)
@@ -4703,6 +4728,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case presentation(presentation: PickerPresentation)
     case noticeFeedback(feedback: NoticeFeedback, opening: UInt64, prompt: NoticePrompt)
     case assistantOutput(decision: PickerOutputDecision, file: String?, id: Fingerprint)
+    case openAttachment(attachment: String, item: ItemRef)
+    case saveAttachment(attachment: String, destination: String, item: ItemRef, replace: Bool)
     case savePdfCopy(destination: String, item: ItemRef, replace: Bool)
     case dismiss
     case startOver
@@ -4750,6 +4777,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case prompt = "prompt"
         case decision = "decision"
         case file = "file"
+        case attachment = "attachment"
         case destination = "destination"
         case replace = "replace"
     }
@@ -4808,6 +4836,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "presentation": self = .presentation(presentation: try container.decode(PickerPresentation.self, forKey: .presentation))
         case "notice-feedback": self = .noticeFeedback(feedback: try container.decode(NoticeFeedback.self, forKey: .feedback), opening: try container.decode(UInt64.self, forKey: .opening), prompt: try container.decode(NoticePrompt.self, forKey: .prompt))
         case "assistant-output": self = .assistantOutput(decision: try container.decode(PickerOutputDecision.self, forKey: .decision), file: try container.decodeIfPresent(String.self, forKey: .file), id: try container.decode(Fingerprint.self, forKey: .id))
+        case "open-attachment": self = .openAttachment(attachment: try container.decode(String.self, forKey: .attachment), item: try container.decode(ItemRef.self, forKey: .item))
+        case "save-attachment": self = .saveAttachment(attachment: try container.decode(String.self, forKey: .attachment), destination: try container.decode(String.self, forKey: .destination), item: try container.decode(ItemRef.self, forKey: .item), replace: try container.decode(Bool.self, forKey: .replace))
         case "save-pdf-copy": self = .savePdfCopy(destination: try container.decode(String.self, forKey: .destination), item: try container.decode(ItemRef.self, forKey: .item), replace: try container.decode(Bool.self, forKey: .replace))
         case "dismiss": self = .dismiss
         case "start-over": self = .startOver
@@ -4986,6 +5016,16 @@ enum PickerIntent: Codable, Hashable, Sendable {
             try container.encode(decision, forKey: .decision)
             try container.encodeIfPresent(file, forKey: .file)
             try container.encode(id, forKey: .id)
+        case let .openAttachment(attachment, item):
+            try container.encode("open-attachment", forKey: .intent)
+            try container.encode(attachment, forKey: .attachment)
+            try container.encode(item, forKey: .item)
+        case let .saveAttachment(attachment, destination, item, replace):
+            try container.encode("save-attachment", forKey: .intent)
+            try container.encode(attachment, forKey: .attachment)
+            try container.encode(destination, forKey: .destination)
+            try container.encode(item, forKey: .item)
+            try container.encode(replace, forKey: .replace)
         case let .savePdfCopy(destination, item, replace):
             try container.encode("save-pdf-copy", forKey: .intent)
             try container.encode(destination, forKey: .destination)
@@ -5497,6 +5537,7 @@ enum PickerRowAction: String, Codable, Hashable, Sendable {
     case addLookupZotero = "add-lookup-zotero"
     case copyCitation = "copy-citation"
     case openLink = "open-link"
+    case attachments = "attachments"
     case openPdf = "open-pdf"
     case openPdfInZotero = "open-pdf-in-zotero"
     case revealPdf = "reveal-pdf"

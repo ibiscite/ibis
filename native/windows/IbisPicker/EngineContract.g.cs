@@ -4191,6 +4191,12 @@ public sealed partial record PickerAssistantOutput(
     [property: JsonPropertyName("id"), JsonRequired] string Id,
     [property: JsonPropertyName("kind"), JsonRequired] PickerOutputKind Kind);
 
+public sealed partial record PickerAttachment(
+    [property: JsonPropertyName("can_open"), JsonRequired] bool CanOpen,
+    [property: JsonPropertyName("id"), JsonRequired] string Id,
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("name"), JsonRequired] string Name);
+
 public sealed partial record PickerBox(
     [property: JsonPropertyName("height"), JsonRequired] long Height,
     [property: JsonPropertyName("width"), JsonRequired] long Width,
@@ -4326,6 +4332,7 @@ public sealed partial record PickerEditorDelivery(
 [JsonDerivedType(typeof(PickerEffectOpen), "open")]
 [JsonDerivedType(typeof(PickerEffectPreview), "preview")]
 [JsonDerivedType(typeof(PickerEffectQuickLook), "quick-look")]
+[JsonDerivedType(typeof(PickerEffectAttachments), "attachments")]
 [JsonDerivedType(typeof(PickerEffectReveal), "reveal")]
 [JsonDerivedType(typeof(PickerEffectSaveCopy), "save-copy")]
 [JsonDerivedType(typeof(PickerEffectReopenLibrary), "reopen-library")]
@@ -4345,6 +4352,11 @@ public sealed partial record PickerEffectPreview(
     [property: JsonPropertyName("words")] string? Words = null) : PickerEffect;
 public sealed partial record PickerEffectQuickLook(
     [property: JsonPropertyName("uris"), JsonRequired] string[] Uris) : PickerEffect;
+public sealed partial record PickerEffectAttachments(
+    [property: JsonPropertyName("files"), JsonRequired] PickerAttachment[] Files,
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("open"), JsonRequired] string Open,
+    [property: JsonPropertyName("save"), JsonRequired] string Save) : PickerEffect;
 public sealed partial record PickerEffectReveal(
     [property: JsonPropertyName("uri"), JsonRequired] string Uri) : PickerEffect;
 public sealed partial record PickerEffectSaveCopy(
@@ -4664,6 +4676,8 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentPresentation), "presentation")]
 [JsonDerivedType(typeof(PickerIntentNoticeFeedback), "notice-feedback")]
 [JsonDerivedType(typeof(PickerIntentAssistantOutput), "assistant-output")]
+[JsonDerivedType(typeof(PickerIntentOpenAttachment), "open-attachment")]
+[JsonDerivedType(typeof(PickerIntentSaveAttachment), "save-attachment")]
 [JsonDerivedType(typeof(PickerIntentSavePdfCopy), "save-pdf-copy")]
 [JsonDerivedType(typeof(PickerIntentDismiss), "dismiss")]
 [JsonDerivedType(typeof(PickerIntentStartOver), "start-over")]
@@ -4785,6 +4799,14 @@ public sealed partial record PickerIntentAssistantOutput(
     [property: JsonPropertyName("decision"), JsonRequired] PickerOutputDecision Decision,
     [property: JsonPropertyName("id"), JsonRequired] string Id,
     [property: JsonPropertyName("file")] string? File = null) : PickerIntent;
+public sealed partial record PickerIntentOpenAttachment(
+    [property: JsonPropertyName("attachment"), JsonRequired] string Attachment,
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
+public sealed partial record PickerIntentSaveAttachment(
+    [property: JsonPropertyName("attachment"), JsonRequired] string Attachment,
+    [property: JsonPropertyName("destination"), JsonRequired] string Destination,
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("replace"), JsonRequired] bool Replace) : PickerIntent;
 public sealed partial record PickerIntentSavePdfCopy(
     [property: JsonPropertyName("destination"), JsonRequired] string Destination,
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
@@ -5273,7 +5295,7 @@ public sealed partial record PickerRow(
     [property: JsonPropertyName("year")] string? Year = null);
 
 [JsonConverter(typeof(PickerRowActionConverter))]
-public enum PickerRowAction { CopyKey, CopyDoi, CopyBibtex, CopyRis, CopyCslJson, CopyEntry, CopyLink, OpenPreview, OpenAtPage, QuickLookPdf, AddLookupBibtex, AddLookupZotero, CopyCitation, OpenLink, OpenPdf, OpenPdfInZotero, RevealPdf, CopyPdfPath, SavePdfCopy, RevealInZotero, ShowInBibdesk, OpenFlagged }
+public enum PickerRowAction { CopyKey, CopyDoi, CopyBibtex, CopyRis, CopyCslJson, CopyEntry, CopyLink, OpenPreview, OpenAtPage, QuickLookPdf, AddLookupBibtex, AddLookupZotero, CopyCitation, OpenLink, Attachments, OpenPdf, OpenPdfInZotero, RevealPdf, CopyPdfPath, SavePdfCopy, RevealInZotero, ShowInBibdesk, OpenFlagged }
 
 internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
 {
@@ -5293,6 +5315,7 @@ internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
         "add-lookup-zotero" => PickerRowAction.AddLookupZotero,
         "copy-citation" => PickerRowAction.CopyCitation,
         "open-link" => PickerRowAction.OpenLink,
+        "attachments" => PickerRowAction.Attachments,
         "open-pdf" => PickerRowAction.OpenPdf,
         "open-pdf-in-zotero" => PickerRowAction.OpenPdfInZotero,
         "reveal-pdf" => PickerRowAction.RevealPdf,
@@ -5320,6 +5343,7 @@ internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
         PickerRowAction.AddLookupZotero => "add-lookup-zotero",
         PickerRowAction.CopyCitation => "copy-citation",
         PickerRowAction.OpenLink => "open-link",
+        PickerRowAction.Attachments => "attachments",
         PickerRowAction.OpenPdf => "open-pdf",
         PickerRowAction.OpenPdfInZotero => "open-pdf-in-zotero",
         PickerRowAction.RevealPdf => "reveal-pdf",

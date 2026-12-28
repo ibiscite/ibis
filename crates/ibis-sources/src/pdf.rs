@@ -910,7 +910,7 @@ fn handle_stamp(file: &std::fs::File, metadata: &std::fs::Metadata) -> Option<Pd
     clippy::disallowed_methods,
     reason = "Opened-handle checks run inside the bounded local-file I/O owner."
 )]
-fn sized_metadata(file: &mut std::fs::File) -> Result<std::fs::Metadata, Refusal> {
+fn sized_metadata(file: &std::fs::File) -> Result<std::fs::Metadata, Refusal> {
     let metadata = file.metadata().map_err(|_| Refusal::NotLocal)?;
     if metadata.len() > MAX_FILE_BYTES {
         return Err(Refusal::TooLarge);
@@ -919,15 +919,8 @@ fn sized_metadata(file: &mut std::fs::File) -> Result<std::fs::Metadata, Refusal
 }
 
 /// Verify the open file as a PDF within the size bound.
-#[allow(
-    clippy::disallowed_methods,
-    reason = "Opened-handle checks run inside the bounded local-file I/O owner."
-)]
 fn checked_metadata(file: &mut std::fs::File) -> Result<std::fs::Metadata, Refusal> {
-    let metadata = file.metadata().map_err(|_| Refusal::NotLocal)?;
-    if metadata.len() > MAX_FILE_BYTES {
-        return Err(Refusal::TooLarge);
-    }
+    let metadata = sized_metadata(file)?;
     let mut start = Vec::with_capacity(MARK_WITHIN);
     file.rewind().map_err(|_| Refusal::NotLocal)?;
     (&mut *file)
