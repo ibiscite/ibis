@@ -5,7 +5,8 @@ description: Take one feature, fix or issue in Ibis from the idea to merged. Use
 
 # One change, from idea to merged
 
-One change, one owner, one fresh conversation, one small pull request, merged the same day.
+One change, one owner, one fresh conversation, one pull request, merged the same day. Keep it
+small; the rebuild of a whole part may be one large step.
 Keep out what is not needed for it: a second fault found on the way becomes its own change.
 
 1. **Say in one line what a person will notice**, or for a move of code, what the next change
@@ -20,7 +21,7 @@ Keep out what is not needed for it: a second fault found on the way becomes its 
 5. **Build it in the other two apps.** Run `scripts/dev.sh verify` once. After a failure run
    only the tests it names. List in the pull request what it says still needs a device: that
    waits for [one round of tries](../../../docs/decisions.md#the-first-release).
-6. **Get one review** where AGENTS.md asks for it. Fix what loses work, cites wrongly or
+6. **Get the review** AGENTS.md asks for, if it asks for one. Fix what loses work, cites wrongly or
    stops a person; the rest becomes an issue or nothing.
 7. **Push once**, mark the pull request ready and turn on squash auto-merge.
    If the agent can wake on pull request events, subscribe through merge and end the
