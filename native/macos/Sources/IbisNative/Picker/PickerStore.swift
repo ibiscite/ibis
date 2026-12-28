@@ -20,7 +20,7 @@ final class PickerStore: ObservableObject {
     /// row's icon and title let review shots check the grid.
     enum Anchor: Hashable {
         case format, formatDisclosure, citation, actions, glyph, query, rowIcon, rowTitle, selectedRow, results, status
-        case delivery, systemButton, additionSave, searchChrome, footerChrome, emptyBody, resultsContent, flagMark
+        case delivery, systemButton, additionSave, searchChrome, footerChrome, emptyBody, resultsContent, flagMark, documentCheck
         case referenceRow(ItemRef), noticeAction(PickerCommand), trailingRowAction
         case citationQuote, citationText, citationDisclosure, referenceTitle(ItemRef), referenceActions(ItemRef)
         case recoveryAction(String)
