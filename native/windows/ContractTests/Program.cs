@@ -268,6 +268,19 @@ try
         is not HomeResultReport { Report.Saved: var saved } || saved != output || !File.Exists(output))
         throw new Exception("Missing reading list.");
 
+    var revisionPath = Path.Combine(home.FullName, "revision.txt");
+    var letterPath = Path.Combine(home.FullName, "response.md");
+    const string revisedPaper = "Results\n\nWe counted six lanterns.\nThe river froze.\nThe river froze.";
+    const string responseText = "Line 1:\n“We counted four lanterns.”\n“The river froze.” (Line 4)";
+    File.WriteAllText(revisionPath, revisedPaper);
+    File.WriteAllText(letterPath, responseText);
+    var comparison = await engine.RunHomeAsync(new HomeWorkCompareReply(revisionPath, letterPath), token, file);
+    if (comparison.Result is not HomeResultReport { Report.Findings: [
+            { Action.Target: HomeTargetCopyReply { Text: "“We counted six lanterns.” (Line 3)" } },
+            { Action: null }
+        ] } || File.ReadAllText(revisionPath) != revisedPaper || File.ReadAllText(letterPath) != responseText)
+        throw new Exception("A reviewer reply must offer only the unique replacement and leave both files intact.");
+
     // Pass the offer in the engine's nested fix, then each reply's own request, straight back.
     string library = Path.Combine(home.FullName, "library.bib");
     string refs = Path.Combine(home.FullName, "refs.bib");

@@ -600,7 +600,8 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 
 | Option | Does |
 | --- | --- |
-| `MANUSCRIPT` | A Markdown, Quarto, R Markdown, LaTeX, Typst, Word, OpenDocument, Python or Rust file. Ibis never changes it. |
+| `MANUSCRIPT` | A Markdown, Quarto, R Markdown, LaTeX, Typst, Word, OpenDocument, Python or Rust file, or plain text with --reply. Ibis never changes it. |
+| `--reply REPLY` | Compare double-quoted sentences and line references in a reviewer reply with the manuscript. Both must be local UTF-8 text or Markdown files. Skips citation checks. |
 | `--set SET_FILE` | A reference set (a CSL-JSON file `export` wrote) the cited records must still match: a lock file for co-authors and builds. |
 | `--quotes` | Check each quotation just before a citation against the text of the cited reference's attachments, and on the cited page. |
 | `--online CHECK` | Ask an online service: identifiers, retractions, links, open-access or names |
@@ -1500,6 +1501,20 @@ Open the Zotero libraries named by those markers to resolve them by item ID.
 Markers in headers and notes are reported for review. Run `format` again
 on the original to change the style. The Mac's **Finish Document…** action
 uses the same formatter.
+
+### Checking a reply to reviewers
+
+Run `ibis check paper.md --reply response.txt` or open the manuscript in
+Ibis and choose **Check Reviewer Reply**. Both files must be local UTF-8
+text or Markdown, including Quarto and R Markdown. The comparison skips
+library and online checks and leaves both files unchanged.
+
+Put a sentence in double quotation marks with its source line numbers
+next to it, for example `Lines 8–9: “We counted six lanterns.”` Count from
+the first line of the file, including blank lines. Ibis flags a moved passage
+or a possible one-word change and lets you copy a unique replacement.
+Check the wording before pasting it. Repeated passages and unverified line
+references need your judgment. An empty reply never counts as a match.
 
 ### Checking a manuscript
 

@@ -1958,6 +1958,7 @@ reply-location = Reply line { $line }
 reply-empty = No quotations found. Put quoted sentences between double quotation marks.
 reply-current = All quotations and their line references match the manuscript.
 reply-review = Review these quotations against the manuscript. Line numbers count from the first line of the source file.
+reply-lines-unverified = Couldn’t verify the line reference. Check the source lines shown.
 reply-unchanged = Wording matches
 reply-moved = Line reference changed
 reply-edited = Possible wording change

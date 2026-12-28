@@ -3195,6 +3195,8 @@ struct HomeStartRequest: Codable, Hashable, Sendable {
 
 enum HomeTarget: Codable, Hashable, Sendable {
     case checkDocument(path: String)
+    case compareReply(extensions: [String], path: String)
+    case copyReply(message: String, text: String)
     case checkLibrary
     case merge(extensions: [String])
     case openDocument(path: String)
@@ -3207,6 +3209,8 @@ enum HomeTarget: Codable, Hashable, Sendable {
         case command = "command"
         case path = "path"
         case extensions = "extensions"
+        case message = "message"
+        case text = "text"
         case url = "url"
         case clearsReport = "clears_report"
         case offer = "offer"
@@ -3217,6 +3221,8 @@ enum HomeTarget: Codable, Hashable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .command) {
         case "check-document": self = .checkDocument(path: try container.decode(String.self, forKey: .path))
+        case "compare-reply": self = .compareReply(extensions: try container.decode([String].self, forKey: .extensions), path: try container.decode(String.self, forKey: .path))
+        case "copy-reply": self = .copyReply(message: try container.decode(String.self, forKey: .message), text: try container.decode(String.self, forKey: .text))
         case "check-library": self = .checkLibrary
         case "merge": self = .merge(extensions: try container.decode([String].self, forKey: .extensions))
         case "open-document": self = .openDocument(path: try container.decode(String.self, forKey: .path))
@@ -3234,6 +3240,14 @@ enum HomeTarget: Codable, Hashable, Sendable {
         case let .checkDocument(path):
             try container.encode("check-document", forKey: .command)
             try container.encode(path, forKey: .path)
+        case let .compareReply(extensions, path):
+            try container.encode("compare-reply", forKey: .command)
+            try container.encode(extensions, forKey: .extensions)
+            try container.encode(path, forKey: .path)
+        case let .copyReply(message, text):
+            try container.encode("copy-reply", forKey: .command)
+            try container.encode(message, forKey: .message)
+            try container.encode(text, forKey: .text)
         case .checkLibrary:
             try container.encode("check-library", forKey: .command)
         case let .merge(extensions):
@@ -3410,6 +3424,7 @@ enum HomeWork: Codable, Hashable, Sendable {
     case openDocument(path: String)
     case checkDocument(path: String)
     case checkDocumentLocal(path: String)
+    case compareReply(path: String, reply: String)
     case checkDocumentForShortcut(path: String)
     case exportDocument(destination: String, format: HomeExportFormat, path: String, replace: Bool, style: String?)
     case finishDocument(destination: String, path: String, replace: Bool, style: String?)
@@ -3431,6 +3446,7 @@ enum HomeWork: Codable, Hashable, Sendable {
     private enum CodingKeys: String, CodingKey {
         case action = "action"
         case path = "path"
+        case reply = "reply"
         case destination = "destination"
         case format = "format"
         case replace = "replace"
@@ -3457,6 +3473,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         case "open-document": self = .openDocument(path: try container.decode(String.self, forKey: .path))
         case "check-document": self = .checkDocument(path: try container.decode(String.self, forKey: .path))
         case "check-document-local": self = .checkDocumentLocal(path: try container.decode(String.self, forKey: .path))
+        case "compare-reply": self = .compareReply(path: try container.decode(String.self, forKey: .path), reply: try container.decode(String.self, forKey: .reply))
         case "check-document-for-shortcut": self = .checkDocumentForShortcut(path: try container.decode(String.self, forKey: .path))
         case "export-document": self = .exportDocument(destination: try container.decode(String.self, forKey: .destination), format: try container.decode(HomeExportFormat.self, forKey: .format), path: try container.decode(String.self, forKey: .path), replace: try container.decode(Bool.self, forKey: .replace), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "finish-document": self = .finishDocument(destination: try container.decode(String.self, forKey: .destination), path: try container.decode(String.self, forKey: .path), replace: try container.decode(Bool.self, forKey: .replace), style: try container.decodeIfPresent(String.self, forKey: .style))
@@ -3493,6 +3510,10 @@ enum HomeWork: Codable, Hashable, Sendable {
         case let .checkDocumentLocal(path):
             try container.encode("check-document-local", forKey: .action)
             try container.encode(path, forKey: .path)
+        case let .compareReply(path, reply):
+            try container.encode("compare-reply", forKey: .action)
+            try container.encode(path, forKey: .path)
+            try container.encode(reply, forKey: .reply)
         case let .checkDocumentForShortcut(path):
             try container.encode("check-document-for-shortcut", forKey: .action)
             try container.encode(path, forKey: .path)

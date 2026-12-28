@@ -34,7 +34,7 @@ impl Home {
             HomeTarget::CheckDocument { path } => self.run(HomeWork::CheckDocument { path }),
             HomeTarget::CompareReply { path, extensions } => {
                 self.pick_local_file(&action.label, &extensions, move |home, reply| {
-                    if home.document.borrow().as_ref().is_some_and(|doc| doc.path == path) {
+                    if !home.busy.get() && home.document.borrow().as_ref().is_some_and(|doc| doc.path == path) {
                         home.clear_document_report();
                         home.run_in(HomeWork::CompareReply { path, reply }, HomeSection::ThisDocument);
                     }

@@ -803,13 +803,7 @@ impl Work {
         if let Some(doc) = &opened
             && document::reply_only(Path::new(&doc.path))
         {
-            let mut result = document::report(self.words.get("reply-choose"), Vec::new(), None);
-            if let HomeResult::Report { report } = &mut result {
-                report
-                    .actions
-                    .push(self.action(Target::CompareReply { path: doc.path.clone() }));
-            }
-            return Ok(result);
+            return Ok(document::report(self.words.get("reply-choose"), Vec::new(), None));
         }
         let loaded = settings::load(&self.settings);
         let defaults = settings::Settings::default();

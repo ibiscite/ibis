@@ -41,6 +41,7 @@ impl Lines {
 #[serde(rename_all = "kebab-case")]
 enum Status {
     Current,
+    UnverifiedLines,
     Moved,
     Edited,
     Ambiguous,
@@ -98,6 +99,7 @@ impl Finding {
     pub(crate) fn display(&self, language: Language) -> String {
         let status = match self.status {
             Status::Current => "reply-unchanged",
+            Status::UnverifiedLines => "reply-lines-unverified",
             Status::Moved => "reply-moved",
             Status::Edited if self.stale_lines == Some(true) => "reply-edited-moved",
             Status::Edited => "reply-edited",
@@ -111,8 +113,7 @@ impl Finding {
         }
         if let Some(replacement) = &self.replacement {
             row.push_str(&format!("\n→ {replacement}"));
-        } else if self.status == Status::Current
-            && self.cited.is_none()
+        } else if self.status == Status::UnverifiedLines
             && let Some(lines) = self.current
         {
             row.push_str(&format!(" ({})", lines.label(language)));
@@ -245,18 +246,71 @@ fn locate(body: &str, quote: &str, cancel: &Cancellation) -> Result<Match, Engin
     Ok(found.map_or(Match::Missing, |span| Match::Unique { span, edited: true }))
 }
 
+fn adjacent_reference(reference: &Regex, before: &str, after: &str, has_next: bool) -> (Option<Lines>, usize) {
+    let adjacent =
+        |gap: &str| gap.matches('\n').count() <= 1 && gap.chars().all(|c| c.is_whitespace() || ":()[],-–—".contains(c));
+    let mut consumed = 0;
+    let prefix = reference
+        .captures_iter(before)
+        .last()
+        .filter(|m| m.get(0).is_some_and(|found| adjacent(&before[found.end()..])));
+    let found = prefix.or_else(|| {
+        let m = reference.captures(after)?;
+        let range = m.get(0)?;
+        let rest = after[range.end()..].trim_start();
+        if !adjacent(&after[..range.start()]) || (has_next && rest.starts_with(':')) {
+            return None;
+        }
+        consumed = range.end();
+        // Don't truncate a list of lines or an incomplete range to its first number.
+        if rest
+            .strip_prefix(',')
+            .is_some_and(|s| s.trim_start().starts_with(|c: char| c.is_ascii_digit()))
+            || rest.starts_with(['-', '–', '—'])
+        {
+            return None;
+        }
+        Some(m)
+    });
+    let lines = found.and_then(|m| {
+        let index = [1, 3, 5].into_iter().find(|&i| m.get(i).is_some())?;
+        let first = m[index].parse().ok()?;
+        let last = m.get(index + 1).map_or(Some(first), |n| n.as_str().parse().ok())?;
+        (first > 0 && first <= last).then_some(Lines { first, last })
+    });
+    (lines, consumed)
+}
+
+// Keep physical newlines intact so the cleaned text still points to the source.
+// Strip paired word emphasis only, leaving underscores inside identifiers alone.
+fn prose(text: &str) -> Result<String, EngineError> {
+    let emphasis =
+        Regex::new(r"(?m)(?:\*\*([^\s*](?:[^*\r\n]*[^\s*])?)\*\*|\*([^\s*](?:[^*\r\n]*[^\s*])?)\*|\b_([^_\r\n]+)_\b)")
+            .map_err(|_| ErrorCode::Internal)?;
+    let quotes = Regex::new(r"(?m)^[ \t]*>[ \t]?").map_err(|_| ErrorCode::Internal)?;
+    let text = quotes.replace_all(text, "");
+    Ok(emphasis.replace_all(&text, "$1$2$3").replace(['‘', '’'], "'"))
+}
+
 fn check(paper: &str, letter: &str, language: Language, cancel: &Cancellation) -> Result<Report, EngineError> {
-    let (body, starts) = manuscript(paper);
+    let (body, starts) = manuscript(&prose(paper)?);
+    let letter = prose(letter)?;
     let line_at = |at: usize| starts.partition_point(|start| *start <= at);
     // A sentence may wrap across physical lines of the reply, but not across paragraphs.
     let quotes = Regex::new(r#""([^"\r\n]+(?:\r?\n[^"\r\n]+)*)"|“([^“”\r\n]+(?:\r?\n[^“”\r\n]+)*)”"#)
         .map_err(|_| ErrorCode::Internal)?;
-    let reference =
-        Regex::new(r"(?i)\b(?:lines?|ll?\.?)\s*([0-9]+)(?:\s*[-–—]\s*([0-9]+))?\b").map_err(|_| ErrorCode::Internal)?;
+    // Recognize the line labels copied by every interface language. Do not
+    // take a year or measurement without a line label as a reference.
+    let reference = Regex::new(concat!(
+        r"(?i)(?:\b(?:(?:lines?|líneas?|السطر|الأسطر)[ \t]*|ll?(?:\.[ \t]*|[ \t]+))([0-9]+)(?:[ \t]*(?:[-–—]|to|and)[ \t]*([0-9]+))?\b",
+        r"|第\s*([0-9]+)(?:\s*[-–—]\s*([0-9]+))?\s*行",
+        r"|([0-9]+)(?:\s*[-–—]\s*([0-9]+))?\s*行目)"
+    ))
+    .map_err(|_| ErrorCode::Internal)?;
     let mut findings = Vec::new();
     let mut number = 1;
     let mut counted = 0;
-    let mut quoted = quotes.captures_iter(letter).peekable();
+    let mut quoted = quotes.captures_iter(&letter).peekable();
     let mut previous = 0;
     while let Some(capture) = quoted.next() {
         cancel.check()?;
@@ -275,30 +329,15 @@ fn check(paper: &str, letter: &str, language: Language, cancel: &Cancellation) -
         // Consume a trailing reference once, so two quotes on a line do not share it.
         number += letter[counted..words.start()].matches('\n').count();
         counted = words.start();
-        let before = letter[previous..words.start()].rsplit('\n').next().unwrap_or_default();
-        previous = words.end();
+        let Some(whole) = capture.get(0) else { continue };
         let next = quoted.peek().and_then(|next| next.get(0));
-        let after = letter[previous..next.map_or(letter.len(), |m| m.start())]
-            .lines()
-            .next()
-            .unwrap_or_default();
-        let cited = reference
-            .captures_iter(before)
-            .last()
-            .or_else(|| {
-                let m = reference.captures(after)?;
-                let range = m.get(0)?;
-                if next.is_some() && after[range.end()..].trim_start().starts_with(':') {
-                    return None;
-                }
-                previous += range.end();
-                Some(m)
-            })
-            .and_then(|m| {
-                let first = m[1].parse().ok()?;
-                let last = m.get(2).map_or(Some(first), |n| n.as_str().parse().ok())?;
-                Some(Lines { first, last })
-            });
+        let (cited, consumed) = adjacent_reference(
+            &reference,
+            &letter[previous..whole.start()],
+            &letter[whole.end()..next.map_or(letter.len(), |m| m.start())],
+            next.is_some(),
+        );
+        previous = whole.end() + consumed;
 
         let mut current = None;
         let mut replacement = None;
@@ -313,13 +352,19 @@ fn check(paper: &str, letter: &str, language: Language, cancel: &Cancellation) -
                 };
                 current = Some(lines);
                 stale_lines = cited.map(|old| old != lines);
-                if edited || stale_lines == Some(true) {
-                    replacement = Some(format!("“{}” ({})", &body[span], lines.label(language)));
+                if (edited || stale_lines == Some(true)) && !body[span.clone()].contains(['"', '“', '”']) {
+                    replacement = Some(format!(
+                        "“{}” ({})",
+                        &body[span],
+                        catalogue::unmarked(&lines.label(language))
+                    ));
                 }
                 if edited {
                     Status::Edited
                 } else if stale_lines == Some(true) {
                     Status::Moved
+                } else if cited.is_none() {
+                    Status::UnverifiedLines
                 } else {
                     Status::Current
                 }
@@ -366,6 +411,28 @@ mod tests {
     }
 
     #[test]
+    fn copied_line_ranges_work_across_languages() {
+        for language in Language::ALL {
+            for paper in [
+                "\nThe brass lanterns lit the quay.",
+                "\nThe brass lanterns\nlit the quay.",
+            ] {
+                let result = check(
+                    paper,
+                    "Line 1: “The brass lanterns lit the quay.”",
+                    language,
+                    &Cancellation::default(),
+                )
+                .unwrap();
+                let copy = result.findings[0].replacement.as_ref().unwrap();
+                assert!(!copy.chars().any(ibis_core::model::is_hidden), "{copy}");
+                let again = rows(paper, copy);
+                assert_eq!(again[0].stale_lines, Some(false), "{copy}");
+            }
+        }
+    }
+
+    #[test]
     fn edits_keep_the_actual_sentence_and_check_the_old_range_independently() {
         let paper = "We counted seven gulls. The birds did not\nreturn in June.";
         let reply = "\"We counted six gulls.\" (line 1) “The birds did return in June.” (lines 1-3)";
@@ -396,6 +463,37 @@ mod tests {
             assert_eq!(found[0].current, None);
             assert_eq!(found[0].replacement, None);
         }
+    }
+
+    #[test]
+    fn adjacent_references_can_wrap_but_never_borrow_another_sentences_line() {
+        for reply in ["Line 12:\n“A.”", "“A.”\n(line 12)", "Lines 12 to 14: “A.”"] {
+            assert_eq!(rows("A.", reply)[0].status, Status::Moved, "{reply}");
+        }
+        for reply in [
+            "An L2 penalty: “A.”",
+            "“A.” We also fixed a typo on line 90.",
+            "“A.” (lines 1, 9)",
+            "Line 999999999999999999999999: “A.”",
+            "“A.”\n\n(line 3)",
+        ] {
+            let row = &rows("A.", reply)[0];
+            assert_eq!(row.status, Status::UnverifiedLines, "{reply}");
+            assert!(row.replacement.is_none());
+        }
+        let pair = rows("A.\nB.", "“A.” On line 2, “B.”");
+        assert_eq!(pair[0].status, Status::UnverifiedLines);
+        assert_eq!(pair[1].status, Status::Current);
+    }
+
+    #[test]
+    fn simple_markdown_and_apostrophes_do_not_change_wording() {
+        let paper = "> We **don't** need\n> more lanterns.";
+        let reply = "Lines 1 and 2: “We don’t need\n> more lanterns.”";
+        assert_eq!(rows(paper, reply)[0].status, Status::Current);
+        let nested = rows("We called it \"the lantern\".", "Line 1: “We called it the light.”");
+        assert_eq!(nested[0].status, Status::Edited);
+        assert!(nested[0].replacement.is_none());
     }
 
     #[test]

@@ -100,7 +100,9 @@ fn dropped(language: Language, place: DropPlace, paths: Vec<String>) -> DroppedF
     if pdf(&path) {
         return DroppedFiles::LookUpPdf { path };
     }
-    if named(&path, crate::home::document::EXTENSIONS) {
+    if named(&path, crate::home::document::EXTENSIONS)
+        || (place == DropPlace::Window && named(&path, crate::home::document::REPLY_ONLY))
+    {
         return DroppedFiles::OpenDocument { path };
     }
     match place {
@@ -1226,6 +1228,9 @@ mod tests {
         let folder = folder.to_string_lossy().into_owned();
         let one = |path: &str| path.to_owned();
         let drop = |place, paths: &[&str]| dropped(Language::English, place, paths.iter().copied().map(one).collect());
+        for name in ["Draft.txt", "Study.markdown"] {
+            assert_eq!(drop(Window, &[name]), DroppedFiles::OpenDocument { path: one(name) });
+        }
         for place in [Picker, Window, Library] {
             for name in ["Notes.QMD", "model.py", "model.rs"] {
                 assert_eq!(drop(place, &[name]), DroppedFiles::OpenDocument { path: one(name) });
@@ -1262,7 +1267,12 @@ mod tests {
                     paths: files.iter().copied().map(one).collect()
                 }
             );
-            assert!(matches!(drop(Window, &files[..1]), DroppedFiles::Refused { .. }) || files[0] == "A.docx");
+            let window = drop(Window, &files[..1]);
+            if matches!(files[0], "A.docx" | "Notes.txt") {
+                assert_eq!(window, DroppedFiles::OpenDocument { path: one(files[0]) });
+            } else {
+                assert!(matches!(window, DroppedFiles::Refused { .. }));
+            }
         }
     }
 

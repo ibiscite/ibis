@@ -3071,6 +3071,8 @@ public sealed partial record HomeStartRequest(
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "command", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(HomeTargetCheckDocument), "check-document")]
+[JsonDerivedType(typeof(HomeTargetCompareReply), "compare-reply")]
+[JsonDerivedType(typeof(HomeTargetCopyReply), "copy-reply")]
 [JsonDerivedType(typeof(HomeTargetCheckLibrary), "check-library")]
 [JsonDerivedType(typeof(HomeTargetMerge), "merge")]
 [JsonDerivedType(typeof(HomeTargetOpenDocument), "open-document")]
@@ -3081,6 +3083,12 @@ public sealed partial record HomeStartRequest(
 public abstract partial record HomeTarget;
 public sealed partial record HomeTargetCheckDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
+public sealed partial record HomeTargetCompareReply(
+    [property: JsonPropertyName("extensions"), JsonRequired] string[] Extensions,
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeTarget;
+public sealed partial record HomeTargetCopyReply(
+    [property: JsonPropertyName("message"), JsonRequired] string Message,
+    [property: JsonPropertyName("text"), JsonRequired] string Text) : HomeTarget;
 public sealed partial record HomeTargetCheckLibrary : HomeTarget;
 public sealed partial record HomeTargetMerge(
     [property: JsonPropertyName("extensions"), JsonRequired] string[] Extensions) : HomeTarget;
@@ -3178,6 +3186,7 @@ public sealed partial record HomeWords(
 [JsonDerivedType(typeof(HomeWorkOpenDocument), "open-document")]
 [JsonDerivedType(typeof(HomeWorkCheckDocument), "check-document")]
 [JsonDerivedType(typeof(HomeWorkCheckDocumentLocal), "check-document-local")]
+[JsonDerivedType(typeof(HomeWorkCompareReply), "compare-reply")]
 [JsonDerivedType(typeof(HomeWorkCheckDocumentForShortcut), "check-document-for-shortcut")]
 [JsonDerivedType(typeof(HomeWorkExportDocument), "export-document")]
 [JsonDerivedType(typeof(HomeWorkFinishDocument), "finish-document")]
@@ -3204,6 +3213,9 @@ public sealed partial record HomeWorkCheckDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeWork;
 public sealed partial record HomeWorkCheckDocumentLocal(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeWork;
+public sealed partial record HomeWorkCompareReply(
+    [property: JsonPropertyName("path"), JsonRequired] string Path,
+    [property: JsonPropertyName("reply"), JsonRequired] string Reply) : HomeWork;
 public sealed partial record HomeWorkCheckDocumentForShortcut(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeWork;
 public sealed partial record HomeWorkExportDocument(

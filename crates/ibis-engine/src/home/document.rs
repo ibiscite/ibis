@@ -32,7 +32,7 @@ pub(crate) const EXTENSIONS: &[&str] = &[
 ];
 
 // Extra formats for the document window only. The citation picker keeps its existing file types.
-pub(super) const REPLY_ONLY: &[&str] = &["txt", "markdown"];
+pub(crate) const REPLY_ONLY: &[&str] = &["txt", "markdown"];
 
 pub(super) fn reply_only(path: &Path) -> bool {
     path.extension()
