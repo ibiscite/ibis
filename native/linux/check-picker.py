@@ -381,6 +381,50 @@ def single_result(frame, citation, _reopen, _app):
     print(f"Copy button and preview matched the engine: {expected}")
 
 
+def row_menu_copy(frame, _citation, _reopen, _app):
+    """A secondary click can change the highlight. Use that first menu, before reopening it."""
+    keys = {
+        "Lantern gardens and the rhythm of imaginary cities": "vale2024lanterns",
+        "Maps of islands that drift": "reed2025maps",
+    }
+    type_text("Vale")
+    wait(lambda: len(list(result_rows(frame, keys))) == 2, "both Vale references did not appear")
+    first = wait(lambda: next((name for name in keys if selected(frame, name)), None), "no Vale result selected")
+    other, = keys.keys() - {first}
+    search = named(frame, say("picker-search-label"))
+    window = output("xdotool", "getactivewindow")
+
+    def menu(title):
+        row = next(row for name, row in result_rows(frame, keys) if name == title)
+        box = row.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+        output("xdotool", "mousemove", "--window", window, str(box.x + box.width // 2), str(box.y + box.height // 2),
+               "click", "3")
+        wait(lambda: selected(frame, title) and named(frame, say("key-add-to-citation"), pyatspi.ROLE_MENU_ITEM),
+             f"the menu did not open on {title}")
+
+    def copy(title, command):
+        menu(title)
+        click(frame, say("picker-native-copy"))
+        click(frame, say(command), item=True)
+        wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED), "the menu did not return to Search")
+
+    copy(other, "picker-row-copy-ai-question")
+    question = wait(lambda: text if other in (text := clipboard().decode()) and '?' in text else None,
+                    "the first menu did not copy the question for the clicked reference")
+    assert keys[first] not in question
+    record, = (json.loads(line) for line in question.splitlines() if line.startswith("{"))
+    assert record["title"] == other and record["citekey"] == keys[other]
+    assert selected(frame, other)
+    copy(first, "picker-native-copy-key")
+    wait(lambda: clipboard() == keys[first].encode(), "the first menu copied the wrong citation key")
+    menu(other)
+    key("Escape")
+    wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED), "Escape did not cancel the menu")
+    assert clipboard() == keys[first].encode() and selected(frame, other)
+    copy(other, "picker-native-copy-key")
+    wait(lambda: clipboard() == keys[other].encode(), "copying from the selected row failed")
+
+
 MENU_TITLES = {f"Synthetic signals {n:02}": f"Example{n:02}" for n in range(12)}
 
 
@@ -2201,6 +2245,7 @@ def x11_check(build, paste):
             exercise(build, "formatted/citation-review.bib", single_result, "Alt+F4", restart=True)
             exercise(build, "website/sample.bib", move_then_copy, "ctrl+q")
             exercise(build, "website/sample.bib", verify_citations, "app.quit")
+            exercise(build, "website/sample.bib", row_menu_copy, "app.quit")
             exercise(build, "website/sample.bib", delayed_adds, "app.quit")
             exercise(build, "website/sample.bib", enter_keys, "app.quit")
             exercise(build, "website/sample.bib", details_and_headings, "app.quit")
