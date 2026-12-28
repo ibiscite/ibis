@@ -2275,6 +2275,17 @@ struct HomeCloudFolder: Codable, Hashable, Sendable {
     let service: CloudService
 }
 
+enum HomeCommand: String, Codable, Hashable, Sendable {
+    case findReferences = "find-references"
+    case newReference = "new-reference"
+    case showDetails = "show-details"
+    case refreshLibrary = "refresh-library"
+    case selectAll = "select-all"
+    case undoChange = "undo-change"
+    case pasteReferences = "paste-references"
+    case showPage = "show-page"
+}
+
 struct HomeCorrection: Codable, Hashable, Sendable {
     let id: String
     let line: HomeLineChange
@@ -3247,6 +3258,11 @@ struct HomeShareWords: Codable, Hashable, Sendable {
         case style = "style"
         case title = "title"
     }
+}
+
+struct HomeShortcut: Codable, Hashable, Sendable {
+    let command: HomeCommand
+    let keys: [PickerKeyChord]
 }
 
 struct HomeStartRequest: Codable, Hashable, Sendable {
@@ -7488,7 +7504,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case set(key: SettingsPreference, value: PreferenceValue)
     case setShortcut(binding: String?)
     case setEditorEndpoint(on: Bool)
-    case setKey(binding: String?, command: PickerActionId)
+    case setKey(binding: String?, row: SettingsRowId)
     case setAppDelivery(app: String, choice: AppPaste?)
     case chooseFile(file: String)
     case chooseZotero
@@ -7550,12 +7566,11 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case value = "value"
         case binding = "binding"
         case on = "on"
-        case command = "command"
+        case row = "row"
         case app = "app"
         case choice = "choice"
         case confirm = "confirm"
         case page = "page"
-        case row = "row"
         case paused = "paused"
         case enabled = "enabled"
         case library = "library"
@@ -7591,7 +7606,7 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "set": self = .set(key: try container.decode(SettingsPreference.self, forKey: .key), value: try container.decode(PreferenceValue.self, forKey: .value))
         case "set-shortcut": self = .setShortcut(binding: try container.decodeIfPresent(String.self, forKey: .binding))
         case "set-editor-endpoint": self = .setEditorEndpoint(on: try container.decode(Bool.self, forKey: .on))
-        case "set-key": self = .setKey(binding: try container.decodeIfPresent(String.self, forKey: .binding), command: try container.decode(PickerActionId.self, forKey: .command))
+        case "set-key": self = .setKey(binding: try container.decodeIfPresent(String.self, forKey: .binding), row: try container.decode(SettingsRowId.self, forKey: .row))
         case "set-app-delivery": self = .setAppDelivery(app: try container.decode(String.self, forKey: .app), choice: try container.decodeIfPresent(AppPaste.self, forKey: .choice))
         case "choose-file": self = .chooseFile(file: try container.decode(String.self, forKey: .file))
         case "choose-zotero": self = .chooseZotero
@@ -7674,10 +7689,10 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case let .setEditorEndpoint(on):
             try container.encode("set-editor-endpoint", forKey: .operation)
             try container.encode(on, forKey: .on)
-        case let .setKey(binding, command):
+        case let .setKey(binding, row):
             try container.encode("set-key", forKey: .operation)
             try container.encodeIfPresent(binding, forKey: .binding)
-            try container.encode(command, forKey: .command)
+            try container.encode(row, forKey: .row)
         case let .setAppDelivery(app, choice):
             try container.encode("set-app-delivery", forKey: .operation)
             try container.encode(app, forKey: .app)
@@ -8300,9 +8315,9 @@ struct SettingsHit: Codable, Hashable, Sendable {
 }
 
 struct SettingsKey: Codable, Hashable, Sendable {
-    let command: PickerActionId
     let custom: Bool
     let keys: [PickerKeyChord]
+    let row: SettingsRowId?
 }
 
 struct SettingsLibrary: Codable, Hashable, Sendable {
@@ -8569,6 +8584,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let file: SettingsFile
     let firstRun: Bool
     let foundLibraries: [FoundLibrary]?
+    let homeShortcuts: [HomeShortcut]
     let keptBib: String?
     let keyRefusal: String?
     let keys: [SettingsKey]
@@ -8619,6 +8635,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case file = "file"
         case firstRun = "first_run"
         case foundLibraries = "found_libraries"
+        case homeShortcuts = "home_shortcuts"
         case keptBib = "kept_bib"
         case keyRefusal = "key_refusal"
         case keys = "keys"
@@ -8735,6 +8752,21 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case wordPane = "word-pane"
     case obsidianVaults = "obsidian-vaults"
     case editorEndpoint = "editor-endpoint"
+    case keyReaderFind = "key-reader-find"
+    case keyReaderNextMatch = "key-reader-next-match"
+    case keyReaderPreviousMatch = "key-reader-previous-match"
+    case keyReaderGoToPage = "key-reader-go-to-page"
+    case keyReaderBack = "key-reader-back"
+    case keyReaderForward = "key-reader-forward"
+    case keyReaderSidebar = "key-reader-sidebar"
+    case keyReaderZoomIn = "key-reader-zoom-in"
+    case keyReaderZoomOut = "key-reader-zoom-out"
+    case keyReaderZoomReset = "key-reader-zoom-reset"
+    case keyReaderPrint = "key-reader-print"
+    case keyHomeFind = "key-home-find"
+    case keyHomeAdd = "key-home-add"
+    case keyHomeDetails = "key-home-details"
+    case keyHomeRefresh = "key-home-refresh"
     case keyPage = "key-page"
     case keyCitationDetails = "key-citation-details"
     case keyAddReference = "key-add-reference"

@@ -520,7 +520,7 @@ final class EngineClient: @unchecked Sendable {
         }
         guard case .started(let job, _) = reply, let pending else { return (reply, generation) }
         if let document, let act = params as? PreviewWireActRequest,
-           [.cite, .citePage, .citeThrough, .resume].contains(act.action) {
+           [.cite, .add, .citeSelection, .citeThrough, .resume].contains(act.action) {
             // Cancel the job, but still receive its answer if it already changed the picker.
             return try await withTaskCancellationHandler {
                 try await Task { try await self.previewResult(pending, job: job, generation: generation) }.value
@@ -648,8 +648,8 @@ final class EngineClient: @unchecked Sendable {
     }
 
     /// A refused key comes back with `keyRefusal` and changes nothing.
-    func setKey(_ command: PickerActionId, _ binding: String?) async throws -> SettingsResult {
-        try await changeSettings(.setKey(binding: binding, command: command))
+    func setKey(_ row: SettingsRowId, _ binding: String?) async throws -> SettingsResult {
+        try await changeSettings(.setKey(binding: binding, row: row))
     }
 
     func discoverZotero() async throws -> SettingsResult {

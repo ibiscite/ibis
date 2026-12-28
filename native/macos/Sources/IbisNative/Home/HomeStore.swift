@@ -7,8 +7,9 @@ import UniformTypeIdentifiers
 final class HomeStore: ObservableObject {
     @Published private(set) var readingSize: TextSize = .default
 
-    func followTextSize(of picker: PickerStore) {
+    func followSettings(of picker: PickerStore) {
         picker.$textSize.removeDuplicates().assign(to: &$readingSize)
+        picker.$homeShortcuts.assign(to: &$shortcuts)
     }
 
     var reviewSidebar: [PickerStore.Anchor: CGRect] = [:]
@@ -152,6 +153,8 @@ final class HomeStore: ObservableObject {
         let undo: Undo
     }
 
+    /// The keys of this window, as saved in Settings.
+    @Published var shortcuts: [HomeShortcut] = []
     weak var librarySearch: NSTextField?
     weak var window: NSWindow?
     @Published var quoteAction: QuoteOffers.Action?
@@ -280,6 +283,48 @@ final class HomeStore: ObservableObject {
         readLibrary()
     }
 
+    /// Runs the command a pressed key has here. While typing, Select All, Undo and Paste belong to the text.
+    func press(_ event: NSEvent, typing: Bool) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        let character = event.shortcutCharacter?.lowercased()
+        for shortcut in shortcuts {
+            guard let index = shortcut.keys.firstIndex(where: {
+                PickerActionKey($0)?.matches(character, modifiers: modifiers) == true
+            }) else { continue }
+            let library = section == .library && !busy
+            switch shortcut.command {
+            case .findReferences:
+                guard section == .library, let librarySearch else { return false }
+                librarySearch.focus()
+                return librarySearch.hasFocus
+            case .newReference:
+                openAddReference()
+                return true
+            case .showDetails:
+                guard library, librarySelection != nil || libraryPane != nil else { return false }
+                toggleReferencePane()
+                return true
+            case .refreshLibrary:
+                guard library else { return false }
+                refresh()
+                return true
+            case .selectAll:
+                guard library, !typing else { return false }
+                if self.library?.canSelectAll == true { selectAllLibraryItems() }
+                return true
+            case .undoChange:
+                guard library, !typing, self.library?.undo != nil else { return false }
+                libraryUndo()
+                return true
+            case .pasteReferences:
+                return !typing && pasteIntake()
+            case .showPage:
+                return select(index: index)
+            }
+        }
+        return false
+    }
+
     func select(index: Int) -> Bool {
         guard let sections = model?.sections, sections.indices.contains(index) else { return false }
         if sections[index].section == .thisDocument && document == nil { chooseDocument(); return true }
@@ -316,6 +361,7 @@ final class HomeStore: ObservableObject {
         aiAdditions = earlier.aiAdditions
         draft = earlier.draft
         styles = earlier.styles
+        shortcuts = earlier.shortcuts
         if earlier.section == .thisDocument, let document = earlier.document {
             open(URL(fileURLWithPath: document.path))
         } else {

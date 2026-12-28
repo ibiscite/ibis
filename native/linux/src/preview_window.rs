@@ -530,25 +530,9 @@ pub fn append_shortcuts(dialog: &adw::ShortcutsDialog) {
     });
 }
 
-pub fn append_preferences(page: &adw::PreferencesPage) {
-    let page = page.downgrade();
-    glib::spawn_future_local(async move {
-        let (shortcuts, _) = read_keys(&Client::standalone()).await;
-        let Some(page) = page.upgrade().filter(|_| !shortcuts.is_empty()) else {
-            return;
-        };
-        let group = adw::PreferencesGroup::builder().title(word("preview-window")).build();
-        for shortcut in shortcuts {
-            let row = adw::ActionRow::builder().title(shortcut.title).build();
-            let keys = gtk::Label::builder()
-                .label(crate::keys::shown(&shortcut.key))
-                .css_classes(["dim-label"])
-                .build();
-            row.add_suffix(&keys);
-            group.add(&row);
-        }
-        page.add(&group);
-    });
+/// The keys changed in Settings: the next PDF window asks for them again.
+pub fn forget_keys() {
+    PREVIEW_KEYS.with(|slot| slot.take());
 }
 
 pub fn choose_file(app: &adw::Application) {

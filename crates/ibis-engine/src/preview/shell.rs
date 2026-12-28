@@ -429,8 +429,9 @@ impl Shell {
                 return Ok(Reply::Empty {});
             }
             ShellMethod::PreviewKeys => {
+                let custom = crate::settings::load(cx.settings).settings.portable.keys_here();
                 return Ok(Reply::Keys {
-                    shortcuts: crate::keys::preview_shortcuts(),
+                    shortcuts: crate::keys::preview_shortcuts(&custom, crate::SYSTEM),
                     commands: commands(),
                 });
             }
