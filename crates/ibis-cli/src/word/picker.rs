@@ -94,13 +94,10 @@ impl Shell {
             // Only forward the pane's own view, never preferences.
             if frame["method"] == "ibis/changed" {
                 let change = &mut frame["params"];
-                match change["kind"].as_str() {
-                    Some("opened" | "picker" | "word-suggestion") => {
-                        if notify.as_ref().is_some_and(|tx| tx.try_send(change.take()).is_err()) {
-                            notify = None;
-                        }
-                    }
-                    _ => {}
+                if matches!(change["kind"].as_str(), Some("opened" | "picker" | "word-suggestion"))
+                    && notify.as_ref().is_some_and(|tx| tx.try_send(change.take()).is_err())
+                {
+                    notify = None;
                 }
             }
             None
