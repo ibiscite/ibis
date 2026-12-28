@@ -154,7 +154,7 @@ final class PickerTests: XCTestCase {
         for (front, answer, expected, writes) in cases {
             let fixture = try Fixture()
             let engine = EngineClient(binary: fixture.binary, configuration: fixture.configuration,
-                                      nativePaste: { _, _, _ in front == word ? IbisPasted : IbisTargetChanged }, frontApp: { front },
+                                      nativePaste: { _, _, _ in front == word ? .pasteSent : .copied(reason: .targetChanged) }, frontApp: { front },
                                       insertWord: { citation, _ in
                 XCTAssertEqual(front, word)
                 XCTAssertEqual(citation.references.count, 1)
@@ -164,7 +164,7 @@ final class PickerTests: XCTestCase {
             let store = PickerStore(engine: engine, file: fixture.library, writeCitation: { grant in
                 pasted.append(grant.text)
                 return 1
-            }, nativePasteDecision: { _, _ in IbisPasted })
+            }, nativePasteDecision: { _, _ in .pasteSent })
             var receipt: (String, DeliveryEffect)?
             store.didReceiveDelivery = { text, effect in
                 receipt = (text, effect)
@@ -238,18 +238,15 @@ final class PickerTests: XCTestCase {
         book,A good invented row,"Doe, Jane",2026
         book,One cell too many,"Doe, Jane",2026,extra
         """.utf8).write(to: partial)
-        let refusals: [(IbisDelivery, CopyReason)] = [
-            (IbisCopyOnly, .copyOnly), (IbisSecureField, .secureField), (IbisAccessibilityRequired, .accessibilityRequired),
-        ]
-        for (decision, reason) in refusals {
-            let library = decision == IbisCopyOnly ? partial : fixture.library
+        for reason in [CopyReason.copyOnly, .secureField, .accessibilityRequired] {
+            let library = reason == .copyOnly ? partial : fixture.library
             let store = PickerStore(engine: fixture.client(), file: library) { pid, _ in
                 XCTAssertEqual(pid, 42)
-                return decision
+                return .copied(reason: reason)
             }
             store.present(app: fixture.opening.app, name: "TextEdit", pid: 42)
             try await eventually { store.libraryReady && store.settled }
-            if decision == IbisCopyOnly {
+            if reason == .copyOnly {
                 XCTAssertEqual(store.engineNotice?.status?.cause, .libraryWarnings)
             }
             store.useFormatOnce("apa")
@@ -257,7 +254,7 @@ final class PickerTests: XCTestCase {
             try await eventually { store.canRun(.deliver) && store.settled }
             XCTAssertEqual(store.deliveryTitle, PickerWords.text(.copyCitation))
             XCTAssertEqual(store.screen?.deliveryPlan.reason, reason)
-            if decision == IbisCopyOnly {
+            if reason == .copyOnly {
                 XCTAssertFalse(store.hasNotice)
             } else {
                 XCTAssertEqual(store.engineNotice?.text, store.screen?.deliveryPlan.recovery)
@@ -265,7 +262,7 @@ final class PickerTests: XCTestCase {
             store.dismiss()
         }
 
-        let store = PickerStore(engine: fixture.client(), file: fixture.library) { _, _ in IbisPasted }
+        let store = PickerStore(engine: fixture.client(), file: fixture.library) { _, _ in .pasteSent }
         store.present(app: fixture.opening.app, name: "TextEdit", pid: 42)
         defer { store.dismiss() }
         try await eventually { store.libraryReady && store.settled }
@@ -299,7 +296,7 @@ final class PickerTests: XCTestCase {
                                                 withIntermediateDirectories: true)
         try Data(#"{"online_actions":false,"show_tips":false}"#.utf8).write(to: fixture.settings)
         try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: library, nativePasteDecision: { _, _ in IbisPasted })
+        let store = PickerStore(engine: fixture.client(), file: library, nativePasteDecision: { _, _ in .pasteSent })
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
         let home = HomeStore(engine: fixture.client(), libraryFile: library, openPicker: {},
                              useLibrary: { _ in }, dropPDF: { _ in })
@@ -338,14 +335,14 @@ final class PickerTests: XCTestCase {
         XCTAssertTrue(store.citationDetailsOpen)
         XCTAssertFalse(panel.returnFromLibraryCheck())
         XCTAssertTrue(store.isOriginalTarget(42))
-        XCTAssertEqual(store.pasteDecision, IbisPasted)
+        XCTAssertEqual(store.pasteDecision, .pasteSent)
 
         panel.stepAsideForLibraryCheck()
         store.pasteTargetActivated(43)
         panel.focusSearch()
         XCTAssertFalse(panel.returnFromLibraryCheck())
         XCTAssertFalse(store.isOriginalTarget(42))
-        XCTAssertEqual(store.pasteDecision, IbisTargetChanged)
+        XCTAssertEqual(store.pasteDecision, .copied(reason: .targetChanged))
     }
 
     @MainActor
@@ -354,7 +351,7 @@ final class PickerTests: XCTestCase {
         _ = NSApplication.shared
         let fixture = try Fixture()
         try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library, nativePasteDecision: { _, _ in IbisPasted })
+        let store = PickerStore(engine: fixture.client(), file: fixture.library, nativePasteDecision: { _, _ in .pasteSent })
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.shortcutPressed(overAnotherApp: true)
@@ -914,7 +911,7 @@ final class PickerTests: XCTestCase {
             checks += 1
             if checks == replaceAt { replace() }
             return board.changeCount == published
-        }, nativePasteDecision: { _, _ in IbisCopied })
+        }, nativePasteDecision: { _, _ in .copied(reason: nil) })
         store.didDeliver = { delivered += 1 }
         store.present(app: "com.apple.Terminal", name: "Terminal")
         defer { store.dismiss() }
@@ -961,14 +958,14 @@ final class PickerTests: XCTestCase {
                 picker?.windowDidResignKey(Notification(name: NSWindow.didResignKeyNotification))
                 pasted = true
             }
-            return IbisPasted
+            return .pasteSent
         }, beforeGrant: { grant.hold() })
         let store = PickerStore(engine: engine, file: fixture.library, writeCitation: { content in
             XCTAssertTrue(board.setString(content.text, forType: .string))
             picker?.store.panelKeyChanged(false)
             XCTAssertEqual(picker?.store.isDelivering, true)
             return 1
-        }, nativePasteDecision: { _, _ in IbisPasted })
+        }, nativePasteDecision: { _, _ in .pasteSent })
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
         picker = panel
         await panel.openOffscreen(on: try XCTUnwrap(NSScreen.main), app: "com.apple.TextEdit", name: "TextEdit")
@@ -997,10 +994,10 @@ final class PickerTests: XCTestCase {
             XCTAssertEqual(active?(peer), true)
             paste.hold()
             XCTAssertEqual(active?(peer), false)
-            return IbisCopied
+            return .copied(reason: .pasteUnavailable)
         })
         let store = PickerStore(engine: engine, file: fixture.library, writeCitation: { _ in 42 },
-                                nativePasteDecision: { _, _ in IbisPasted })
+                                nativePasteDecision: { _, _ in .pasteSent })
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
         await panel.openOffscreen(on: try XCTUnwrap(NSScreen.main), app: "com.apple.TextEdit", name: "TextEdit")
         defer { panel.dismiss() }
@@ -1090,7 +1087,7 @@ final class PickerTests: XCTestCase {
             board.clearContents()
             board.setString(content.text, forType: .string)
             return 1
-        }, nativePasteDecision: { _, _ in IbisCopied })
+        }, nativePasteDecision: { _, _ in .copied(reason: nil) })
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
         await panel.openOffscreen(on: try XCTUnwrap(NSScreen.main), app: "com.apple.TextEdit", name: "TextEdit")
         defer { panel.dismiss() }
@@ -1158,7 +1155,7 @@ final class PickerTests: XCTestCase {
         let store = PickerStore(engine: engine, file: fixture.library, writeCitation: { content in
             written.append(content.text)
             return 1
-        }, nativePasteDecision: { _, _ in IbisCopied })
+        }, nativePasteDecision: { _, _ in .copied(reason: nil) })
         store.present(app: fixture.opening.app)
         defer { store.dismiss() }
         try await eventually { store.libraryReady && store.settled }
@@ -1193,7 +1190,7 @@ final class PickerTests: XCTestCase {
         let store = PickerStore(engine: engine, file: fixture.library, writeCitation: { content in
             written.append(content.text)
             return 1
-        }, nativePasteDecision: { _, _ in IbisCopied })
+        }, nativePasteDecision: { _, _ in .copied(reason: nil) })
         store.present(app: fixture.opening.app)
         defer { store.dismiss() }
         try await eventually { store.libraryReady && store.settled }
@@ -1232,7 +1229,7 @@ final class PickerTests: XCTestCase {
             let store = PickerStore(engine: engine, file: fixture.library, writeCitation: { _ in
                 XCTFail("A Word grant never falls back to the clipboard.")
                 return 0
-            }, nativePasteDecision: { _, _ in IbisPasted })
+            }, nativePasteDecision: { _, _ in .pasteSent })
             let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
             picker = panel
             store.didReceiveDelivery = { _, effect in finished = effect }
@@ -1334,7 +1331,7 @@ final class PickerTests: XCTestCase {
         let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { _ in
             writes += 1
             return 1
-        }, nativePasteDecision: { _, _ in IbisCopied })
+        }, nativePasteDecision: { _, _ in .copied(reason: nil) })
         store.present(app: "com.apple.TextEdit", name: "TextEdit")
         defer { store.dismiss() }
         try await eventually { store.libraryReady && store.settled }
@@ -1357,7 +1354,7 @@ final class PickerTests: XCTestCase {
         let store = PickerStore(engine: fixture.client(), file: fixture.library, writeCitation: { grant in
             written.append(grant.text)
             return 1
-        }, nativePasteDecision: { _, _ in IbisCopied })
+        }, nativePasteDecision: { _, _ in .copied(reason: nil) })
         store.present(app: "com.apple.TextEdit", name: "TextEdit")
         defer { store.dismiss() }
         try await eventually { store.libraryReady && store.settled }
@@ -1458,7 +1455,7 @@ final class PickerTests: XCTestCase {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         let fixture = try Fixture()
         try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: fixture.library) { _, _ in IbisPasted }
+        let store = PickerStore(engine: fixture.client(), file: fixture.library) { _, _ in .pasteSent }
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
@@ -1627,7 +1624,7 @@ final class PickerTests: XCTestCase {
         _ = try await engine.setPreference(.density, .choice(Density.small))
         _ = try await engine.setPreference(.textSize, .choice(TextSize.larger))
         let store = PickerStore(engine: engine, file: fixture.library)
-        store.pinnedDestination = ("Invented Writer", IbisCopyOnly)
+        store.pinnedDestination = ("Invented Writer", .copied(reason: .copyOnly))
         let display = try XCTUnwrap(NSScreen.main)
         let visible = display.visibleFrame
         // Fit two complete rows with the Larger footer while still capping the picker below its normal height.
@@ -1764,7 +1761,7 @@ final class PickerTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        store.pinnedDestination = ("TextEdit", IbisPasted)
+        store.pinnedDestination = ("TextEdit", .pasteSent)
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
@@ -1928,7 +1925,7 @@ final class PickerTests: XCTestCase {
             XCTFail("A reload must not deliver.")
             return 0
         })
-        store.pinnedDestination = ("TextEdit", IbisPasted)
+        store.pinnedDestination = ("TextEdit", .pasteSent)
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
@@ -1983,7 +1980,7 @@ final class PickerTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        store.pinnedDestination = ("TextEdit", IbisPasted)
+        store.pinnedDestination = ("TextEdit", .pasteSent)
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
@@ -2030,7 +2027,7 @@ final class PickerTests: XCTestCase {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
         let store = PickerStore(engine: fixture.client(), file: fixture.library)
-        store.pinnedDestination = ("TextEdit", IbisPasted)
+        store.pinnedDestination = ("TextEdit", .pasteSent)
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
         panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
         panel.summon()
@@ -2074,7 +2071,7 @@ final class PickerTests: XCTestCase {
                 deliveries += 1
                 return 1
             })
-            store.pinnedDestination = ("TextEdit", IbisPasted)
+            store.pinnedDestination = ("TextEdit", .pasteSent)
             store.performNoticeOffer = { _ in }
             store.offerNotices([.restartToUpdate], completedDeliveries: 3)
             let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())

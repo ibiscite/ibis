@@ -31,7 +31,7 @@ final class LoginOfferTests: XCTestCase {
         let offer = LoginOffer(loginItem: item, defaults: defaults)
         var receipt: UInt32 = 1
         var writes = 0
-        var decision = IbisPasted
+        var decision = DeliveryEffect.pasteSent
         let store = PickerStore(engine: fixture.client(), loginOffer: offer, writeCitation: { _ in
             writes += 1
             return receipt
@@ -89,7 +89,7 @@ final class LoginOfferTests: XCTestCase {
         XCTAssertFalse(offerIsVisible)
 
         actual = .notRegistered
-        decision = IbisCopyOnly
+        decision = .copied(reason: .copyOnly)
         try await openRealPicker()
         store.type("lantern")
         try await eventually { store.settled && store.canRun(.deliver) }
@@ -97,7 +97,7 @@ final class LoginOfferTests: XCTestCase {
         XCTAssertEqual(store.screen?.deliveryPlan.reason, .copyOnly)
         XCTAssertNil(store.engineNotice?.status, "A remembered Copy Only choice needs no recovery notice.")
 
-        decision = IbisNoPermission
+        decision = .copied(reason: .noPermission)
         try await openRealPicker()
         store.type("lantern")
         try await eventually { store.settled && store.canRun(.deliver) }
@@ -108,7 +108,7 @@ final class LoginOfferTests: XCTestCase {
         store.type("")
         try await eventually { store.settled && store.query.isEmpty }
 
-        decision = IbisPasted
+        decision = .pasteSent
         try await openRealPicker()
         // Offers wait for the empty picker, before any typing.
         try await eventually { store.settled && offerIsVisible }
@@ -122,7 +122,7 @@ final class LoginOfferTests: XCTestCase {
 
         let relaunched = PickerStore(engine: fixture.client(), file: fixture.library,
                                      loginOffer: LoginOffer(loginItem: item, defaults: defaults),
-                                     nativePasteDecision: { _, _ in IbisPasted })
+                                     nativePasteDecision: { _, _ in .pasteSent })
         defer { relaunched.dismiss() }
         relaunched.present(app: fixture.opening.app)
         try await eventually { relaunched.libraryReady && relaunched.settled }

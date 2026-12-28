@@ -633,10 +633,10 @@ enum ReviewState: String, CaseIterable {
         // An invented app to paste into, never the one in front.
         let id = self == .copyReason ? "com.apple.Preview" : "com.apple.TextEdit"
         let name = self == .copyReason ? "Preview" : "TextEdit"
-        let decision = switch self {
-        case .copyReason: IbisCopyOnly
-        case .refusedPaste: IbisSecureField
-        default: IbisPasted
+        let decision: DeliveryEffect = switch self {
+        case .copyReason: .copied(reason: .copyOnly)
+        case .refusedPaste: .copied(reason: .secureField)
+        default: .pasteSent
         }
         store.pinnedDestination = (name, decision)
         panel.pinned = (id, name, screen)

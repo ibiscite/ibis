@@ -124,7 +124,7 @@ final class PickerStore: ObservableObject {
     @Published private(set) var isKey = false
     /// The search's selection is one Ibis made, so typing replaces it.
     var searchSelectionIsSeeded = false
-    @Published private(set) var pasteDecision: IbisDelivery?
+    @Published private(set) var pasteDecision: DeliveryEffect?
     /// Requests a scroll when keyboard navigation or a resumed draft needs to reveal a row.
     @Published private(set) var revealRequest: CGFloat?
     @Published var appearance: Appearance = .system
@@ -202,7 +202,7 @@ final class PickerStore: ObservableObject {
     /// Settings the picker saved itself, such as a text size from ⌘+.
     var didSaveSettings: ((SettingsResult) -> Void)?
     /// Review shots name an invented app instead of the one in front.
-    var pinnedDestination: (name: String, decision: IbisDelivery)?
+    var pinnedDestination: (name: String, decision: DeliveryEffect)?
 
     private enum HiddenDraft {
         case empty
@@ -247,7 +247,7 @@ final class PickerStore: ObservableObject {
     private var discoveredZotero: ZoteroPresence?
     private var hasPreviousZotero = false
     private var highlightHidden = false
-    private let nativePasteDecision: (Int32, Bool) -> IbisDelivery
+    private let nativePasteDecision: (Int32, Bool) -> DeliveryEffect
     private(set) var openingGeneration: UInt64 = 0
     private var opening: PickerOpenRequest?
     private var openedOnlyForPractice = false
@@ -317,7 +317,7 @@ final class PickerStore: ObservableObject {
          copyCurrent: (@MainActor @Sendable (UInt32) -> Bool)? = nil,
          acknowledgeNoticeShown: ((PickerIntent) async throws -> Void)? = nil,
          now: @escaping () -> Date = Date.init,
-         nativePasteDecision: @escaping (Int32, Bool) -> IbisDelivery = ibis_native_paste_decision) {
+         nativePasteDecision: @escaping (Int32, Bool) -> DeliveryEffect = NativeDelivery.decision) {
         self.engine = engine
         self.openPicker = openPicker ?? engine.open
         self.libraryChange = libraryChange ?? { try await engine.libraryChange(revision: $0) }
@@ -979,7 +979,7 @@ final class PickerStore: ObservableObject {
     private func presentation(foregroundDocument: String? = nil) -> PickerPresentation {
         let proof = pinnedDestination?.decision ?? pasteDecision
         return PickerPresentation(copy: proof?.copyReason, foregroundDocument: foregroundDocument, hasPreviousZotero: hasPreviousZotero,
-                                  pasteReady: proof == IbisPasted,
+                                  pasteReady: proof == .pasteSent,
                                   targetName: pinnedDestination?.name ?? targetName, wordPane: nil,
                                   zoteroPresence: discoveredZotero)
     }
@@ -1855,8 +1855,9 @@ final class PickerStore: ObservableObject {
     private func refreshPasteDecision(updateNotice: Bool = true, pasteEnabled: Bool? = nil) {
         guard let enabled = pasteEnabled ?? catalog?.pasteEnabled else { return }
         let previous = pasteDecision
-        let decision = pasteTargetChanged ? IbisTargetChanged : nativePasteDecision(targetPID ?? 0, enabled)
-        pasteDecision = selectionStayedHidden && decision == IbisPasted ? IbisSelectionNotShown : decision
+        let decision: DeliveryEffect = pasteTargetChanged ? .copied(reason: .targetChanged)
+            : nativePasteDecision(targetPID ?? 0, enabled)
+        pasteDecision = selectionStayedHidden && decision == .pasteSent ? .copied(reason: .selectionNotShown) : decision
         if updateNotice, pasteDecision != previous {
             send(.presentation(presentation: presentation()))
         }

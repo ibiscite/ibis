@@ -85,7 +85,7 @@ final class EngineClient: @unchecked Sendable {
     private let frontApp: @MainActor @Sendable () -> String?
     private let insertWord: (@Sendable (PickerWordCitation, String?) -> WordInsertion)?
 
-    init(binary: URL, configuration: URL? = nil, nativePaste: @escaping NativePaste = ibis_native_paste,
+    init(binary: URL, configuration: URL? = nil, nativePaste: @escaping NativePaste = NativeDelivery.paste,
          frontApp: @escaping @MainActor @Sendable () -> String? = { NSWorkspace.shared.frontmostApplication?.bundleIdentifier },
          insertWord: (@Sendable (PickerWordCitation, String?) -> WordInsertion)? = nil,
          beforeGrant: @escaping @Sendable () -> Void = {}, relay: EngineRelay? = nil) {
@@ -751,12 +751,14 @@ final class EngineClient: @unchecked Sendable {
                     let pasting = grant.plan.action == .paste
                     let held = receipt == WordPane.held
                     var word: WordInsertion?
-                    var result: IbisDelivery? = receipt == 0 || held ? nil
-                        : (pasting ? Self.paste(receipt, on: socket, native: self.nativePaste, current: pasteCurrent) : IbisCopied)
+                    let written = receipt != 0 && !held
+                    var effect: DeliveryEffect = !written ? .writeFailed
+                        : pasting ? Self.paste(receipt, on: socket, native: self.nativePaste, current: pasteCurrent)
+                        : .copied(reason: nil)
                     // A refused paste may have republished the citation as an ordinary copy.
-                    let replaced = result != nil && result != IbisPasted && grant.editor == nil
-                        && (result == IbisClipboardChanged || !DispatchQueue.main.sync { copyCurrent(receipt) })
-                    if replaced { result = IbisClipboardChanged }
+                    let replaced = written && effect != .pasteSent && grant.editor == nil
+                        && (effect.copyReason == .clipboardChanged || !DispatchQueue.main.sync { copyCurrent(receipt) })
+                    if replaced { effect = .copied(reason: .clipboardChanged) }
                     if !held { effectAt = Diagnostics.timingStart() }
                     do {
                         let ack: DeliveryAck = stopped ? .stopped : held ? .held : (receipt == 0 || replaced) ? .declined : .written
@@ -799,36 +801,26 @@ final class EngineClient: @unchecked Sendable {
                         if let insertion {
                             word = insertion
                             switch insertion {
-                            case .written, .writtenWithWarning: result = IbisPasted
-                            case .refused, .damaged, .unconfirmed, .trackingOff: break
+                            case .written, .writtenWithWarning: effect = .wordInserted
+                            case .unconfirmed, .trackingOff: effect = .unknown(uncertainty: .wordField)
+                            case .refused, .damaged: break
                             }
                         } else {
                             stopped = true
                         }
                     }
-                    if !stopped { self.deliveries.record(app: app, result: result) }
-                    let effect: DeliveryEffect
                     if let sent = grant.destinationSend {
                         effect = .destinationSent(copied: receipt != 0 && !replaced, send: sent)
-                    } else if replaced {
-                        effect = .copied(reason: .clipboardChanged)
                     } else if stopped {
                         effect = .stopped
-                    } else {
-                        switch result {
-                        case nil where word == .unconfirmed || word == .trackingOff: effect = .unknown(uncertainty: .wordField)
-                        case nil: effect = .writeFailed
-                        case IbisPasted: effect = held ? .wordInserted : .pasteSent
-                        case let result?:
-                            effect = .copied(reason: pasting ? result.copyReason ?? .pasteUnavailable : nil)
-                        }
                     }
+                    if !stopped { self.deliveries.record(app: app, effect: effect) }
                     return PickerDeliveryReceiptRequest(delivery: request.delivery, effect: effect,
                                                         word: word)
                 }()
                 guard let facts else {
                     guard heldUntil != nil else { return nil } // Editor completion.
-                    self.deliveries.record(app: app, result: nil)
+                    self.deliveries.record(app: app, effect: .writeFailed)
                     return DeliveryReceipt.disconnected(.writeFailed, held: true)
                 }
                 // Only this connection owns the fence. Never repeat a native
@@ -843,13 +835,13 @@ final class EngineClient: @unchecked Sendable {
                     return DeliveryReceipt.disconnected(facts.effect, held: heldUntil != nil)
                 }
             } catch let error as Rejected {
-                self.deliveries.record(app: app, result: nil)
+                self.deliveries.record(app: app, effect: .writeFailed)
                 if error.data.code == .timedOut, let receipt = self.recordedReceipt(lookup) { return receipt }
                 if error.data.code == .alreadyDelivered || error.data.code == .timedOut
                     || error.data.reason == .notTaken { throw error }
                 throw LinkError.changed
             } catch {
-                self.deliveries.record(app: app, result: nil)
+                self.deliveries.record(app: app, effect: .writeFailed)
                 self.socket = nil
                 // No grant came, but the engine may already have sent the citation into an app.
                 if let receipt = self.recordedReceipt(lookup) { return receipt }
@@ -877,7 +869,7 @@ final class EngineClient: @unchecked Sendable {
         return reply.receipt
     }
 
-    typealias NativePaste = (UInt32, UnsafeMutableRawPointer?, (@convention(c) (UnsafeMutableRawPointer?) -> Bool)?) -> IbisDelivery
+    typealias NativePaste = (UInt32, UnsafeMutableRawPointer?, (@convention(c) (UnsafeMutableRawPointer?) -> Bool)?) -> DeliveryEffect
 
     private final class PastePermission {
         let socket: any EngineLink
@@ -891,8 +883,8 @@ final class EngineClient: @unchecked Sendable {
 
     /// Every paste receipt reaches native, so a paste that becomes a copy
     /// leaves an ordinary copy that clipboard managers record.
-    static func paste(_ receipt: UInt32, on socket: any EngineLink, native: NativePaste = ibis_native_paste,
-                      current: @escaping @Sendable () -> Bool = { true }) -> IbisDelivery {
+    static func paste(_ receipt: UInt32, on socket: any EngineLink, native: NativePaste = NativeDelivery.paste,
+                      current: @escaping @Sendable () -> Bool = { true }) -> DeliveryEffect {
         // Without a live engine native only copies.
         guard socket.peerIsOpen else { return native(receipt, nil, nil) }
         let permission = PastePermission(socket, current)
