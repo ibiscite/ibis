@@ -1878,10 +1878,12 @@ fn press(state: &PickerState, clicked: Option<ItemRef>) -> PickerIntent {
 }
 
 fn delivery_request(state: &PickerState) -> Value {
-    let preview = state.screen.preview.as_ref().unwrap();
     let mut request = match &state.deliver {
         Some(order) => json!({"ticket":order.ticket,"content_hash":order.content_hash,"intent":order.intent}),
-        None => json!({"ticket":preview.ticket,"content_hash":preview.content_hash,"intent":{"action":"copy"}}),
+        None => {
+            let preview = state.screen.preview.as_ref().unwrap();
+            json!({"ticket":preview.ticket,"content_hash":preview.content_hash,"intent":{"action":"copy"}})
+        }
     };
     static DELIVERY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     request["delivery"] = json!(format!("{:032x}", DELIVERY.fetch_add(1, Ordering::Relaxed)));
@@ -1941,6 +1943,137 @@ fn coast(rig: &Switching, more: Value) {
     let mut saved = json!({"library":{"bibtex":file},"online_actions":false});
     saved.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
     std::fs::write(&rig.settings, saved.to_string()).unwrap();
+}
+
+#[test]
+fn a_late_word_sample_between_return_and_delivery_keeps_the_placeholder() {
+    let rig = Switching::new();
+    coast(&rig, json!({"paste":false}));
+    let mut picker = rig.picker();
+    picker.open(false);
+    type_in(&mut picker, "island zzqxv");
+    picker.act(PickerIntent::OpenPalette { target: None });
+    let mark = type_in(&mut picker, "placeholder");
+    assert_eq!(
+        mark.palette.as_ref().unwrap().action,
+        Some(PickerActionId::LeavePlaceholder)
+    );
+
+    // Only the search started by closing Commands should wake this listener.
+    let (wake, ready) = std::sync::mpsc::channel();
+    picker.picker.services.wake_changes = Arc::new(move || {
+        let _ = wake.send(());
+    });
+    picker.call(ShellMethod::ChangesSubscribe, json!({}));
+    let entered = picker.act(press(&mark, None));
+    assert!(entered.deliver.as_ref().unwrap().placeholder);
+    let request = delivery_request(&entered);
+    let connection = &mut picker.picker;
+    assert!(connection.session.sample_pending());
+    if let Some(due) = connection.session.passage_deadline() {
+        connection.session.start_passages(&connection.engine, due);
+    }
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        ready
+            .recv_timeout(until.saturating_duration_since(Instant::now()))
+            .unwrap();
+        if connection.drain_changes().into_iter().any(|change| {
+            matches!(change.event,
+                Event::Picker { state } if state.revision > entered.revision && state.deliver.is_none()
+                    && state.screen.sections.iter().any(|s| s.word.as_deref() == Some("island"))
+            )
+        }) {
+            break;
+        }
+    }
+    // A passive request from the shell can arrive before the grant too.
+    assert!(picker.act(PickerIntent::Preview).deliver.is_none());
+    let outcome = picker
+        .picker
+        .answer(
+            ShellMethod::Deliver,
+            &request,
+            Instant::now() + Duration::from_secs(5),
+            |grant| {
+                assert_eq!(grant.text, "[cite: island zzqxv]");
+                assert_eq!(grant.plan.action, DeliveryAction::Copy);
+                Ok(DeliveryAck::Written)
+            },
+        )
+        .unwrap();
+    assert!(matches!(outcome, Turned::Delivered));
+    let mut replay = request;
+    replay["delivery"] = json!("a".repeat(32));
+    assert!(picker.reply(ShellMethod::Deliver, replay).is_err());
+}
+
+#[test]
+fn a_placeholder_copies_the_source_search_once_and_never_becomes_a_recent_citation() {
+    let rig = Switching::new();
+    coast(&rig, json!({"paste":false}));
+    let mut picker = rig.picker();
+    picker.open(false);
+    let issue = |picker: &mut Switcher<'_>| {
+        type_in(picker, "Rivera, marsh maps, p. 42");
+        picker.act(PickerIntent::OpenPalette { target: None });
+        let mark = type_in(picker, "placeholder");
+        assert_eq!(
+            mark.palette.as_ref().unwrap().action,
+            Some(PickerActionId::LeavePlaceholder)
+        );
+        let entered = picker.act(press(&mark, None));
+        assert_eq!(entered.query, "Rivera, marsh maps, p. 42");
+        assert!(!entered.deliver.as_ref().unwrap().intent.promised_paste());
+        delivery_request(&entered)
+    };
+    let stale = issue(&mut picker);
+    type_in(&mut picker, "other words");
+    assert!(picker.reply(ShellMethod::Deliver, stale).is_err());
+
+    let mut changed = issue(&mut picker);
+    changed["intent"] = json!({"action":"return","shown":"paste","shown_reason":null});
+    assert!(picker.reply(ShellMethod::Deliver, changed).is_err());
+
+    let cancelled = issue(&mut picker);
+    let outcome = picker.picker.answer(
+        ShellMethod::Deliver,
+        &cancelled,
+        Instant::now() + Duration::from_secs(5),
+        |_| Ok(DeliveryAck::Stopped),
+    );
+    assert!(matches!(outcome, Ok(Turned::Delivered)));
+    assert_eq!(picker.act(PickerIntent::Preview).query, "Rivera, marsh maps, p. 42");
+
+    let request = issue(&mut picker);
+    let outcome = picker
+        .picker
+        .answer(
+            ShellMethod::Deliver,
+            &request,
+            Instant::now() + Duration::from_secs(5),
+            |grant| {
+                assert_eq!(grant.plan.action, DeliveryAction::Copy);
+                assert_eq!(grant.text, "[cite: Rivera, marsh maps, p. 42]");
+                assert!(grant.word.is_none() && grant.html.is_none() && grant.rtf.is_none());
+                Ok(DeliveryAck::Written)
+            },
+        )
+        .unwrap();
+    assert!(matches!(outcome, Turned::Delivered));
+    assert!(picker.picker.history().last(&rig.settings).is_none());
+    assert!(picker.picker.session.draft().is_empty());
+    let id = &request["delivery"];
+    picker.call(
+        ShellMethod::DeliveryReceipt,
+        json!({"delivery":id,"effect":{"outcome":"copied"}}),
+    );
+    picker.call(
+        ShellMethod::DeliveryReceipt,
+        json!({"delivery":id,"effect":delivery::CLIPBOARD_CHANGED}),
+    );
+    assert_eq!(picker.act(PickerIntent::Preview).query, "Rivera, marsh maps, p. 42");
+    assert!(picker.reply(ShellMethod::Deliver, request).is_err());
 }
 
 #[test]
