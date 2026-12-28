@@ -98,6 +98,14 @@ The rules are in [design.md](design.md) and [the patterns](patterns.md). Behind 
 - One tip at a time, only in the empty picker, and it stops after three without an answer.
 - A question about design is asked with pictures of the real app.
 
+## Plugins
+
+Files first, then a person's own commands, both after the maintainer has tried Ibis.
+
+- People share formats, searches and recipes as files. A file holds no code.
+- Later, a person's own program can answer in the picker and the command line.
+- For now there is no shop, and no code from strangers runs inside Ibis.
+
 ## Not wanted
 
 A browser connector, a hosted service, a merge queue on GitHub, services one has to pay for
@@ -107,8 +115,3 @@ the source of Zotero's own add-in as a model for ours.
 Looked at and dropped: the core inside each app, a database for small files, replacing the
 `.bib` parser, the installer on Windows or the protocol layer for AI apps with a package
 (each did worse in a trial), and rereading a whole document after each write.
-
-## Not decided
-
-Whether plugins may run other people's code. The maintainer wants an open ecosystem of
-plugins; until they choose how, nothing in Ibis loads outside code.
