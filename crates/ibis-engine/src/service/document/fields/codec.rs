@@ -67,6 +67,32 @@ impl Written {
     }
 }
 
+impl super::FieldsRequest {
+    /// A return to a previous style needs stronger evidence than a refresh.
+    /// A copied citation, a partial conversion or stale preferences after
+    /// Word's Undo must not decide which style to offer.
+    pub fn confirmed_word_style(&self) -> Option<String> {
+        if self.app != FieldsApp::Word {
+            return None;
+        }
+        let prefs = Prefs::read(self.prefs.as_deref()?, self.app, None)?;
+        let mut cited = false;
+        for field in &self.fields {
+            if let Read::Citation { json, .. } = Read::parse(&field.code)? {
+                let written = Written::deserialize(json.get(WRITTEN)?).ok()?;
+                if written.session.is_empty()
+                    || written != prefs.written
+                    || json.get("citationItems")?.as_array()?.is_empty()
+                {
+                    return None;
+                }
+                cited = true;
+            }
+        }
+        cited.then_some(prefs.written.style)
+    }
+}
+
 /// What a request changes in the stored preferences; an empty language
 /// leaves it to the style.
 #[derive(Clone, Copy, Default)]

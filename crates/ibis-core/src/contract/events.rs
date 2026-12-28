@@ -51,6 +51,11 @@ pub enum Event {
     Opened {
         opening: Arc<PickerOpenResult>,
     },
+    /// Live desktop only. Discard on disconnect and never keep in recents.
+    QuoteOffer {
+        offer: Option<String>,
+        label: String,
+    },
     Editor {
         request: Option<String>,
     },

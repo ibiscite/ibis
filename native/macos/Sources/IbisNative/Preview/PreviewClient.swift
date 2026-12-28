@@ -14,13 +14,17 @@ struct PreviewOpenRequest {
     var asksPage = false
 
     func withLibraryFallback(_ path: String?) -> Self {
+        if case .quote = target { return Self(target: target) }
         if case .file = target { return self }
         var request = self
         request.libraryFile = libraryFile ?? path
         return request
     }
 
-    var recent: Self { Self(target: target, libraryFile: libraryFile) }
+    var recent: Self? {
+        if case .quote = target { return nil }
+        return Self(target: target, libraryFile: libraryFile)
+    }
 }
 
 extension PreviewWireTargetRequest {

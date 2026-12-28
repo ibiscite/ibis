@@ -3,7 +3,8 @@ using Microsoft.UI.Xaml.Media.Imaging;
 
 namespace IbisPicker;
 
-internal sealed record WinPreviewTarget(string Kind, ItemRef? Item = null, string? Path = null, string? Key = null)
+internal sealed record WinPreviewTarget(string Kind, ItemRef? Item = null, string? Path = null, string? Key = null,
+    DesktopQuotes.Claim? Quote = null)
 {
     internal static WinPreviewTarget Reference(ItemRef item) => new("item", Item: item);
 
@@ -96,15 +97,23 @@ internal class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) : Previe
         CancellationToken token, ulong? peek = null, PreviewWireAnchor? handoff = null,
         string? words = null)
     {
-        PreviewWireTargetRequest source = target switch
+        PreviewWireOpenRequest request;
+        if (target.Quote is { } quote)
         {
-            { Item: { } item } => new PreviewWireTargetRequestItem(new ItemSelectorId(item)),
-            { Path: { } path } => new PreviewWireTargetRequestFile(path),
-            { Key: { } key } => new PreviewWireTargetRequestKey(key),
-            _ => throw InvalidReply(),
-        };
-        if (await PreviewOpenAsync(new(source, LibraryFile: libraryFile, Printed: printed,
-            Peek: peek, Handoff: handoff, Words: words), token) is not PreviewWireReplyOpen { Value: not null } opened)
+            request = quote.TakeRequest() ?? throw InvalidReply();
+        }
+        else
+        {
+            PreviewWireTargetRequest source = target switch
+            {
+                { Item: { } item } => new PreviewWireTargetRequestItem(new ItemSelectorId(item)),
+                { Path: { } path } => new PreviewWireTargetRequestFile(path),
+                { Key: { } key } => new PreviewWireTargetRequestKey(key),
+                _ => throw InvalidReply(),
+            };
+            request = new(source, LibraryFile: libraryFile, Printed: printed, Peek: peek, Handoff: handoff, Words: words);
+        }
+        if (await PreviewOpenAsync(request, token) is not PreviewWireReplyOpen { Value: not null } opened)
             throw InvalidReply();
         var doc = opened.Value;
         try

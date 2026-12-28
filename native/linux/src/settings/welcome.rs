@@ -160,10 +160,13 @@ impl Welcome {
         instruction.set_xalign(0.5);
         instruction.set_justify(gtk::Justification::Center);
         let bar = wrap();
+        // Name the group so Orca can give the question once on entry.
         let dock = gtk::Grid::builder()
+            .accessible_role(gtk::AccessibleRole::Group)
             .column_spacing(design::GAP_RELATED)
             .row_spacing(design::GAP_RELATED)
             .build();
+        dock.update_property(&[gtk::accessible::Property::Label(&words[spec.opening.question])]);
         bar.append(&dock);
         bar.append(&back);
         bar.append(&styles);
@@ -406,7 +409,10 @@ impl Welcome {
         }
         let moment = self.moment(state);
         let place = self.place(state);
-        self.title.set_text(self.text(moment.title));
+        let title = self.text(moment.title);
+        self.title.set_text(title);
+        self.next
+            .update_property(&[gtk::accessible::Property::Description(title)]);
         let mut line = moment.line.map(|id| self.text(id)).unwrap_or_default().to_owned();
         if state.moment == Moment::Ready {
             line.push('\n');
@@ -428,8 +434,7 @@ impl Welcome {
                     .position(|style| style.output == state.output)
                     .unwrap_or(0) as u32,
             );
-            self.styles
-                .update_property(&[gtk::accessible::Property::Label(self.text(moment.title))]);
+            self.styles.update_property(&[gtk::accessible::Property::Label(title)]);
         }
         if self.sheet.is_visible() {
             self.show_paper(state);
