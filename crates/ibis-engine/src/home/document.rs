@@ -15,10 +15,21 @@ use ibis_core::contract::{
     CitationResult, ErrorCode, Fingerprint, ItemOutcome, LibraryObject, OutputSpec, Place, Snapshot,
 };
 use ibis_core::identifier::public_doi;
+use ibis_core::syntax::manuscript::comments::Source;
 use ibis_sources::document::{Kind, Refusal};
 use std::path::{Path, PathBuf};
 
-pub(crate) const EXTENSIONS: &[&str] = &["docx", "odt", "md", "tex", "qmd", "typ", "rmd"];
+pub(crate) const EXTENSIONS: &[&str] = &[
+    "docx",
+    "odt",
+    "md",
+    "tex",
+    "qmd",
+    "typ",
+    "rmd",
+    Source::Python.extension(),
+    Source::Rust.extension(),
+];
 
 use HomeExportFormat::*;
 
@@ -159,14 +170,14 @@ impl Work {
             .into_string()
             .map_err(|_| self.words.get("home-unsupported-document"))?;
         let document = Path::new(&path);
+        let mut actions = vec![self.action(Target::CheckDocument { path: path.clone() })];
+        // Opening a script with the system's default app can run it.
+        if Source::of(document).is_none() {
+            actions.push(self.action(Target::OpenDocument { path: path.clone() }));
+        }
+        actions.push(self.action(Target::Reveal { path: path.clone() }));
         Ok(HomeDocument {
-            actions: [
-                Target::CheckDocument { path: path.clone() },
-                Target::OpenDocument { path: path.clone() },
-                Target::Reveal { path: path.clone() },
-            ]
-            .map(|target| self.action(target))
-            .into(),
+            actions,
             name: document.file_name().unwrap_or_default().to_string_lossy().into_owned(),
             path,
         })
@@ -226,6 +237,7 @@ impl Work {
             let _ = self.fingerprint.set((hash.clone(), links.unresolved));
         }
         let read = checked.read;
+        let comments = read.kind == crate::service::ManuscriptKind::Comments;
         // Only a complete Office scan whose markers resolve can be formatted.
         // Notes are left as they are, so nothing in them stands in the way.
         // Checking the source text, DOIs or links does not change whether the markers resolve.
@@ -293,9 +305,10 @@ impl Work {
         }
         // Trial registration numbers of the wrong length, as `ibis trials` finds them:
         // journals look each one up, so a missing digit is caught before submission.
-        if let Ok((lines, _)) =
-            self.engine
-                .plain_lines(Path::new(&document.path), crate::trials::MAX_TEXT, &self.cancel)
+        if !comments
+            && let Ok((lines, _)) =
+                self.engine
+                    .plain_lines(Path::new(&document.path), crate::trials::MAX_TEXT, &self.cancel)
         {
             for trial in crate::trials::read(lines.iter().map(String::as_str)) {
                 let Some(digits) = trial.expected_digits else {
@@ -365,6 +378,9 @@ impl Work {
             }
         }
         let mut notes = Vec::new();
+        if comments {
+            notes.push(self.words.get("check-comment-markers"));
+        }
         if !read.unread_bibliography.is_empty() {
             notes.push(self.words.with(
                 "check-unread-bibliography",
@@ -406,7 +422,7 @@ impl Work {
                 .map_or((true, usize::MAX, 0), |p| (p.aside, p.line, p.column))
         });
         let tools = HomeDocumentTools {
-            pack: (!items.is_empty()).then(|| HomePackSource::CheckedDocument {
+            pack: (!comments && !items.is_empty()).then(|| HomePackSource::CheckedDocument {
                 path: document.path.clone(),
             }),
             review: self
@@ -414,7 +430,7 @@ impl Work {
                 .review(&findings, read.complete && !read.cites_everything && !items.is_empty()),
             path: document.path.clone(),
             summary,
-            exports: if items.is_empty() {
+            exports: if comments || items.is_empty() {
                 Vec::new()
             } else {
                 exports(self.words, Some(path))
@@ -454,7 +470,12 @@ impl Work {
         let HomeResult::Report { mut report } = report(summary, findings, None) else {
             unreachable!()
         };
-        if read.complete && !read.cites_everything && read.citations > 0 && read.unread_bibliography.is_empty() {
+        if !comments
+            && read.complete
+            && !read.cites_everything
+            && read.citations > 0
+            && read.unread_bibliography.is_empty()
+        {
             use ibis_core::contract::diagnostics::ZoteroRead;
             let libraries = self.engine.libraries().map_err(|error| self.words.error(error))?;
             for info in libraries.libraries {
@@ -901,8 +922,14 @@ impl Work {
             text,
             location: place.as_ref().map(|place| self.place(paragraphs, place)),
             place,
-            action: Some(self.action(Target::OpenDocument {
-                path: document.path.clone(),
+            action: Some(self.action(if Source::of(Path::new(&document.path)).is_some() {
+                Target::Reveal {
+                    path: document.path.clone(),
+                }
+            } else {
+                Target::OpenDocument {
+                    path: document.path.clone(),
+                }
             })),
         }
     }
@@ -1226,6 +1253,7 @@ impl Words {
         use DocumentProblem::*;
         let id = match problem {
             Unclosed | WithoutKey | TwoKeys | Locator | InvalidScan => "home-check-marker",
+            PageOutOfRange => "home-check-page-range",
             DamagedField => "home-check-field",
             TooLong => "home-incomplete-check",
             Missing => "home-check-missing",

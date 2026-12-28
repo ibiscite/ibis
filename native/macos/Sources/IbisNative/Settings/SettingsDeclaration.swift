@@ -2309,6 +2309,19 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
+                            binding: .pickerKey(command: .checkCopiedCitation),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyCheckCopiedCitation,
+                            label: "verify-copied-citation",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.check-copied-citation.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
                             binding: .control,
                             capability: .always,
                             control: .detail(button: nil, target: .resetPickerKeys),
@@ -2611,7 +2624,8 @@ enum SettingsDeclaration {
     static let keyShareReferences = pages[5].groups[5].rows[22]
     static let keyVerifyCitations = pages[5].groups[5].rows[23]
     static let keyPractice = pages[5].groups[5].rows[24]
-    static let resetPickerKeys = pages[5].groups[5].rows[25]
+    static let keyCheckCopiedCitation = pages[5].groups[5].rows[25]
+    static let resetPickerKeys = pages[5].groups[5].rows[26]
     static let aiPage = pages[6]
     static let pauseAi = pages[6].groups[0].rows[0]
     static let aiApps = pages[6].groups[0].rows[1]
@@ -4080,6 +4094,7 @@ enum SettingsDeclaration {
         "shortcuts-description": .shortcutsDescription,
         "shortcuts-use-default": .shortcutsUseDefault,
         "verify-command": .verifyCommand,
+        "verify-copied-citation": .verifyCopiedCitation,
         "welcome-cite-next": .welcomeCiteNext,
         "welcome-cite-open": .welcomeCiteOpen,
         "welcome-cite-open-without": .welcomeCiteOpenWithout,

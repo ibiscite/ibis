@@ -25,7 +25,7 @@ use ibis_core::contract::{
 use ibis_core::contract::{
     Cite, Cited, LibraryObject, MAX_TEXT_BYTES, Manuscript, Place, ScanFinding, ScanProblem, SnapshotObject, TextKind,
 };
-use ibis_core::syntax::manuscript::bibliography_label;
+use ibis_core::syntax::manuscript::{bibliography_label, comments::Source};
 use ibis_sources::document::Refusal;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -49,7 +49,7 @@ fn csl_json_output() -> OutputSpec {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CheckRequest {
-    /// The manuscript: Markdown, Quarto, R Markdown, LaTeX, Typst, Word or OpenDocument.
+    /// A manuscript, or a Python or Rust source file whose comments cite papers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub document: Option<PathBuf>,
     /// Instead of `document`: the manuscript's whole text, as an editor holds
@@ -151,6 +151,8 @@ pub struct Checked {
 #[serde(rename_all = "kebab-case")]
 pub enum ManuscriptKind {
     Markdown,
+    /// Bracketed Pandoc citations in source comments.
+    Comments,
     Latex,
     Typst,
     /// A Word file with Pandoc markers such as `[@key, p. 4]` in its body.
@@ -361,6 +363,8 @@ pub enum Problem {
     TwoKeys,
     /// A braced locator that is not one.
     Locator,
+    /// A comment cites a page outside the reference's recorded range.
+    PageOutOfRange,
     InvalidScan,
     DamagedField,
     /// Reading stopped here: the text is too large or too tangled to read whole.
@@ -647,6 +651,27 @@ fn resolve(
                     index
                 }
             };
+            // The key is cached, but each mention can cite a different page.
+            if kind == ManuscriptKind::Comments
+                && let Ok(found) = &keys[index].1
+                && let Some(page) = &cite.locator
+                && page.term == LocatorTerm::Page
+                && let Some(record) = state
+                    .index
+                    .snapshot()
+                    .get(&found.item)
+                    .and_then(|r| r.object.as_record())
+                && let Some(pages) = record.csl.get("page")
+                // A lone page may be only the first page of an article.
+                && pages.as_str().is_some_and(|s| s.contains(['-', '–', '—', ',']))
+                && super::verification::outside(&page.value, pages)
+            {
+                findings.push(Finding::new(
+                    Some(cited.place),
+                    Some(cite.key.clone()),
+                    Problem::PageOutOfRange,
+                ));
+            }
             let (problem, current) = match &keys[index].1 {
                 Ok(found) if found.current == cite.key || cited.scan || cited.live.is_some() => continue,
                 Ok(found) => (Problem::Renamed, Some(found.current.clone())),
@@ -952,13 +977,23 @@ impl Engine {
             failed,
         } = self.bibliography_for_check(path, cancel)?;
         let checker = own.as_ref().unwrap_or(self);
-        let mut scanned = checker.scan_manuscript_with_links(path, true, cancel)?;
-        let saved_sets = checker.sets_beside(path, cancel)?;
+        let mut scanned = checker.scan_for_check(path, true, cancel)?;
+        // A source comment check stays within the chosen file and library.
+        let manuscript = scanned
+            .as_ref()
+            .ok()
+            .filter(|scan| scan.kind != ManuscriptKind::Comments);
+        let online = manuscript.map(Scanned::online);
+        let saved_sets = if manuscript.is_some() {
+            checker.sets_beside(path, cancel)?
+        } else {
+            Vec::new()
+        };
         let set = match set {
+            Some(_) if manuscript.is_none() => return Err(error(ErrorCode::BadInput)),
             Some(set) => Some(self.read_set(set, &mut scanned, cancel)?),
             None => None,
         };
-        let online = scanned.as_ref().ok().map(Scanned::online);
         let citations = scanned.as_ref().map(Scanned::citations).unwrap_or_default();
         let help_from = (own.is_some() && failed.is_empty()).then(|| self.state()).transpose()?;
         let mut result = checker
@@ -972,6 +1007,36 @@ impl Engine {
             additions_file,
             saved_sets,
         })
+    }
+
+    /// Only an explicit local check reads source code. Never discover a
+    /// bibliography, links, or inputs for a pack from a program.
+    fn scan_for_check(
+        &self,
+        document: &Path,
+        online_links: bool,
+        cancel: &Cancellation,
+    ) -> Result<Result<Scanned, Refusal>, EngineError> {
+        let Some(source) = Source::of(document).filter(|_| !self.for_ai_app) else {
+            return self.scan_manuscript_with_links(document, online_links, cancel);
+        };
+        let Some(reader) = &self.documents else {
+            return Ok(Err(Refusal::Unavailable));
+        };
+        let (path, _) = self.asked(document)?;
+        let scan = ibis_sources::document::read_text(&path, MAX_TEXT_BYTES as u64, stop(cancel))
+            .and_then(|text| reader.scan_comments(source, &text, &*stop(cancel)));
+        cancel.check()?;
+        match scan {
+            Ok(manuscript) => resolve(
+                self.state()?,
+                ManuscriptKind::Comments,
+                manuscript,
+                &HashMap::new(),
+                cancel,
+            ),
+            Err(reason) => Ok(Err(reason)),
+        }
     }
 
     /// Read `document` and look up every key it cites. Word and OpenDocument
@@ -1249,7 +1314,7 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<health::Checked<CheckResult>, EngineError> {
         let mut scanned = match (&request.document, &request.text, request.kind) {
-            (Some(document), None, None) => self.scan_manuscript(document, cancel)?,
+            (Some(document), None, None) => self.scan_for_check(document, false, cancel)?,
             (None, Some(text), Some(kind)) if !request.quotes => self.scan(kind, text, cancel)?,
             _ => return Err(error(ErrorCode::BadInput)),
         };

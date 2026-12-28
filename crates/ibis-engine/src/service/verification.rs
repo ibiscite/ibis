@@ -3,6 +3,7 @@
 mod cases;
 pub(crate) mod typed;
 use super::{Cancellation, DispatchResult, Engine, health};
+use crate::catalogue::Audience;
 use crate::online::lookup_input::Found;
 use crate::online::{self, RetractionStatus, UpdateKind, WorkUpdate};
 use ibis_core::contract::settings::OnlineService;
@@ -1215,6 +1216,62 @@ impl VerifiedCitation {
     }
 }
 
+impl VerifyRequest {
+    /// A selection can wrap across lines in a PDF, even in the middle of a name.
+    pub fn local_selection(text: String) -> Self {
+        Self {
+            text: joined_selection(&text).unwrap_or(text),
+            online: false,
+            search: false,
+            related: None,
+        }
+    }
+}
+
+fn joined_selection(text: &str) -> Option<String> {
+    // The manuscript reader needs the original lines to interpret @keys.
+    if text.len() > MAX_VERIFY_BYTES || !text.trim().contains('\n') || text.contains('@') {
+        return None;
+    }
+    let cancel = Cancellation::default();
+    let mut split = Vec::new();
+    parse_text(text, &mut split, &cancel).ok()?;
+    if split.len() > MAX_CITATIONS {
+        return None;
+    }
+    let joined = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut together = Vec::new();
+    if !parse_text(&joined, &mut together, &cancel).ok()? {
+        return None;
+    }
+    if together.len() > split.len() {
+        return Some(joined);
+    }
+    // Keep line numbers for separate citations. A bibliography entry can
+    // swallow a following in-text citation as if it were publication details.
+    let [entry] = together.as_slice() else { return None };
+    let (first, rest) = split.split_first()?;
+    if first.year.is_some() && first.year != entry.year {
+        return None;
+    }
+    if !rest.is_empty() {
+        // An identifier on a later line can belong to the same reference.
+        // Require every identifier to survive, with at most one of each kind.
+        let mut kinds = BTreeSet::new();
+        if entry.title.is_none()
+            || first.author.is_none()
+            || rest.iter().any(|row| row.author.is_some() || row.ids.is_empty())
+            || !split
+                .iter()
+                .flat_map(|row| &row.ids)
+                .all(|id| kinds.insert(&id.kind) && entry.ids.contains(id))
+        {
+            return None;
+        }
+    }
+    Some(joined)
+}
+
 /// The longest single reference looked up from pasted text.
 const MAX_REFERENCE: usize = 2048;
 
@@ -2003,7 +2060,7 @@ pub(crate) fn answer(
     cancel: &Cancellation,
 ) -> Result<DispatchResult<health::Checked<Verification>>, EngineError> {
     let data = engine.verify(&request, cancel)?;
-    let text = data.value.report(Language::default());
+    let text = data.value.report_for(Language::default(), Audience::Cli);
     let findings = !data.value.complete
         || data.value.citations.is_empty()
         || data.value.citations.iter().any(|row| {
@@ -2071,7 +2128,12 @@ impl Verification {
     }
 
     pub(crate) fn report(&self, language: Language) -> String {
-        let word = |id| crate::catalogue::say(language, id, &[]);
+        self.report_for(language, Audience::App)
+    }
+
+    fn report_for(&self, language: Language, audience: Audience) -> String {
+        let say = |id: &str, args: &[(&str, &str)]| crate::catalogue::render_in(language, id, audience, None, args);
+        let word = |id| say(id, &[]);
         let mut lines = Vec::new();
         for citation in &self.citations {
             if citation.year_only_mismatch() {
@@ -2119,7 +2181,7 @@ impl Verification {
                     .collect();
                 let asked = asked.join(", ");
                 problems.push_str(" · ");
-                problems.push_str(&crate::catalogue::say(language, "verify-asked", &[("sources", &asked)]));
+                problems.push_str(&say("verify-asked", &[("sources", &asked)]));
             }
             lines.push(format!(
                 "{} · {} · {status}{key}{problems}",

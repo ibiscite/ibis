@@ -831,13 +831,29 @@ def verify_citations(frame, _citation, _reopen, _app):
         subprocess.run(["xclip", "-selection", "clipboard", "-target", "UTF8_STRING", "-in"], input=text.encode(),
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
 
-    put(original)
-    action = say("verify-command")
-    key("ctrl+k")
-    type_text(action.lower())
-    wait(lambda: selected(frame, action), "Check Citations was not selected in Commands")
-    key("Return")
+    def run_check(action):
+        key("ctrl+k")
+        type_text(action.lower())
+        wait(lambda: selected(frame, action), f"{action} was not selected in Commands")
+        key("Return")
+
     desktop = pyatspi.Registry.getDesktop(0)
+    selection = "[@vale2024lanterns]"
+    put(selection)
+    run_check(say("verify-copied-citation"))
+    found = say("verify-in-library")
+
+    def local_finding():
+        return any(found in plain(node.name or "") or found in plain(node.description or "") for node in walk(desktop))
+
+    wait(local_finding, "the copied citation had no library finding")
+    assert not named(desktop, say("verify-copy-original")), "a read-only check offered to replace the clipboard"
+    key("Escape")
+    wait(lambda: not local_finding(), "the local citation check did not close")
+    assert clipboard("UTF8_STRING") == selection.encode(), "checking the selection changed the clipboard"
+
+    put(original)
+    run_check(say("verify-command"))
     wait(lambda: named(desktop, say("verify-copy-original")), "the clipboard review did not open")
     assert frame.getState().contains(pyatspi.STATE_SHOWING), "opening Check Citations hid the picker"
     put("Clipboard changed during review")

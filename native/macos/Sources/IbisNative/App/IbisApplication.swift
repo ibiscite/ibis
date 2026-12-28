@@ -98,7 +98,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             self?.showHome(section: .thisDocument)
             self?.homeWindow?.store.open(file, checkOnline: true)
         }
-        panel.checkClipboardCitations = { [weak self] in self?.checkClipboardCitations() }
+        panel.checkClipboardCitations = { [weak self] in self?.checkClipboardCitations($0) }
         store.needsPasteAccess = { PermissionHelper.shared.requestOnce() }
         store.didDeliver = { [weak self] in
             guard let self else { return }
@@ -1067,10 +1067,11 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         }
     }
 
-    private func checkClipboardCitations() {
+    private func checkClipboardCitations(_ command: PickerActionId = .verifyCitations) {
         guard !updates.restarting, !store.isDelivering, !panel.choosingLibrary else { return }
         let verification = CitationVerification(text: NSPasteboard.general.string(forType: .string) ?? "",
-                                                file: store.file?.path, actions: systemActions)
+                                                file: store.file?.path, actions: systemActions,
+                                                localSelection: command == .checkCopiedCitation)
         panel.showCitationVerification(verification)
     }
 

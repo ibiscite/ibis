@@ -516,7 +516,7 @@ fn render(
     render_in(language(), id, audience, context, args)
 }
 
-fn render_in(
+pub(crate) fn render_in(
     language: Language,
     id: &str,
     audience: Audience,
