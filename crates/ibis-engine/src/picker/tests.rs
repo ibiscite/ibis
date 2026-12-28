@@ -5629,16 +5629,59 @@ fn quick_look_follows_the_reference_from_results_to_shelf_and_commands() {
 #[test]
 fn open_reference_resolves_a_pasted_identifier_without_a_library_hit_or_online_lookup() {
     let (_dir, engine) = two_books();
-    let mut picker = session(&engine, "pandoc");
     for (query, uri) in [
         ("RFC 999999", Some("https://www.rfc-editor.org/rfc/rfc999999.html")),
         ("10.5555/a+b?#", Some("https://doi.org/10.5555/a%2Bb%3F%23")),
+        ("PMID:009876543", Some("https://pubmed.ncbi.nlm.nih.gov/9876543/")),
+        ("9876543", Some("https://pubmed.ncbi.nlm.nih.gov/9876543/")),
+        ("arXiv:2601.98765v3", Some("https://arxiv.org/abs/2601.98765v3")),
+        (
+            "ISBN 978-0-0000-0042-2",
+            Some("https://openlibrary.org/isbn/9780000000422"),
+        ),
+        (
+            "Northwind v. Tides, 123 F.3d 456 (9th Cir. 1999)",
+            Some("https://www.courtlistener.com/?type=o&q=%22123+F.3d+456%22"),
+        ),
+        (
+            "987 U.S. 654",
+            Some("https://www.courtlistener.com/?type=o&q=%22987+U.S.+654%22"),
+        ),
         ("https://atlas.example/a+b#map", Some("https://atlas.example/a+b#map")),
+        ("www.atlas.example/9876543", Some("https://www.atlas.example/9876543")),
+        ("www.atlas.local/9876543", None),
         ("http://localhost/private", None),
+        ("https://reader:pass@atlas.example/private", None),
+        ("https://192.168.1.2/private", None),
+        ("file:///invented/private.pdf", None),
+        ("ISBN 978-0-0000-0042-3", None),
+        ("Northwind v. Tides", None),
+        ("123 My Notes 456", None),
+        ("Northwind v. , 123 F.3d 456", None),
+        ("Northwind v. Tides, 123 F.3d 456\n(1999)", None),
+        ("123 F.3d 456 &private", None),
+        ("123 F.3d 0", None),
         ("invented unmatched title", None),
     ] {
-        act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        let mut picker = session(&engine, "pandoc");
+        let typed = act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        assert!(typed.effect.is_none() && typed.deliver.is_none(), "{query}");
+        let shortcut = typed
+            .screen
+            .actions
+            .into_iter()
+            .find(|action| action.id == PickerActionId::OpenReference)
+            .and_then(|action| action.intent);
+        assert_eq!(shortcut.is_some(), uri.is_some(), "{query}");
+        let expected = uri.map(|uri| PickerEffect::Open {
+            uri: uri.into(),
+            page: None,
+        });
+        if let Some(intent) = shortcut {
+            assert_eq!(picker.act(&engine, *intent).unwrap().effect, expected, "{query}");
+        }
         let state = commands(&mut picker, &engine, "open reference");
+        assert!(state.effect.is_none(), "{query}");
         assert_eq!(
             // The Mac's own Open "references.bib" also matches these words.
             state
@@ -5649,18 +5692,39 @@ fn open_reference_resolves_a_pasted_identifier_without_a_library_hit_or_online_l
             uri.map(|_| PickerActionId::OpenReference),
             "{query}"
         );
-        if let Some(uri) = uri {
+        if uri.is_some() {
             let state = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
             assert_eq!(state.query, query);
-            assert_eq!(
-                state.effect,
-                Some(PickerEffect::Open {
-                    uri: uri.into(),
-                    page: None
-                })
-            );
+            assert_eq!(state.effect, expected, "{query}");
         }
     }
+}
+
+#[test]
+fn open_reference_uses_the_saved_case_reporter_only_when_the_record_has_no_link() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"north","title":"Northwind v. Tides","type":"legal_case",
+            "volume":"123","container-title":"F. Supp. 3d","page":"456"}),
+        json!({"id":"east","title":"Eastwind v. Waves","type":"legal_case",
+            "volume":"234","container-title":"U.S.","page":"567","URL":"https://court.example/opinion"}),
+        json!({"id":"west","title":"Westwind v. Seas","type":"legal_case",
+            "volume":"345","container-title":"U.S. &notes","page":"678"}),
+    ]);
+    let mut picker = session(&engine, "pandoc");
+    let mut open = |query: &str| {
+        let typed = act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        assert!(typed.highlight.is_some() && typed.effect.is_none());
+        act(&mut picker, &engine, json!({"intent":"open-reference"})).effect
+    };
+    assert_eq!(
+        open("Northwind"),
+        Some(PickerEffect::Open {
+            uri: "https://www.courtlistener.com/?type=o&q=%22123+F.+Supp.+3d+456%22".into(),
+            page: None,
+        })
+    );
+    assert!(matches!(open("Eastwind"), Some(PickerEffect::Open { uri, .. }) if uri == "https://court.example/opinion"));
+    assert!(open("Westwind").is_none());
 }
 
 #[test]
