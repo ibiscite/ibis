@@ -35,6 +35,7 @@ class LibraryPage:
     """The Ibis window's hands for the Library steps every system shares: native_check.library."""
 
     held = False
+    reader = None
 
     def __init__(self, folder, driver, process, read, home, find):
         self.folder, self.driver, self.process, self.home, self.found = folder, driver, process, home, find
@@ -48,8 +49,9 @@ class LibraryPage:
 
     def picture(self, path):
         # Looking a reference up in the picker closes this window.
-        if self.home in self.driver.windows():
-            capture_window(self.home, self.process.pid, path)
+        window = self.reader or self.home
+        if window in self.driver.windows():
+            capture_window(window, self.process.pid, path)
 
     def field(self, name, nth=0, **options):
         return self.read("HomeReviewControl", name=name, field=nth, **options)
@@ -222,6 +224,7 @@ class LibraryPage:
         self.wait(lambda: self.page_words().get("text") is None, "Page Text to close")
         self.keys(self.reader, 0x12, 0x73)  # Alt+F4
         self.wait(lambda: self.reader not in self.driver.windows(), "the Reader to close")
+        self.reader = None
 
     @contextmanager
     def engine_held(self):
