@@ -1950,6 +1950,7 @@ enum Event: Codable, Hashable, Sendable {
     case projectAdditions(notice: ProjectNotice?, open: [ProjectOpenReference], undo: ProjectAppendUndo?)
     case wordSuggestion(opening: UInt64)
     case job(job: HomeJobState)
+    case document(path: String)
     case delivery(ack: DeliveryAck?, outcome: WriteOutcome)
     case preview(job: UInt64, reply: PreviewWireReply)
     case peek(includePdf: Bool, item: ItemRef, peek: PickerPeek)
@@ -1974,6 +1975,7 @@ enum Event: Codable, Hashable, Sendable {
         case open = "open"
         case undo = "undo"
         case job = "job"
+        case path = "path"
         case ack = "ack"
         case outcome = "outcome"
         case reply = "reply"
@@ -1996,6 +1998,7 @@ enum Event: Codable, Hashable, Sendable {
         case "project-additions": self = .projectAdditions(notice: try container.decodeIfPresent(ProjectNotice.self, forKey: .notice), open: try container.decode([ProjectOpenReference].self, forKey: .open), undo: try container.decodeIfPresent(ProjectAppendUndo.self, forKey: .undo))
         case "word-suggestion": self = .wordSuggestion(opening: try container.decode(UInt64.self, forKey: .opening))
         case "job": self = .job(job: try container.decode(HomeJobState.self, forKey: .job))
+        case "document": self = .document(path: try container.decode(String.self, forKey: .path))
         case "delivery": self = .delivery(ack: try container.decodeIfPresent(DeliveryAck.self, forKey: .ack), outcome: try container.decode(WriteOutcome.self, forKey: .outcome))
         case "preview": self = .preview(job: try container.decode(UInt64.self, forKey: .job), reply: try container.decode(PreviewWireReply.self, forKey: .reply))
         case "peek": self = .peek(includePdf: try container.decode(Bool.self, forKey: .includePdf), item: try container.decode(ItemRef.self, forKey: .item), peek: try container.decode(PickerPeek.self, forKey: .peek))
@@ -2045,6 +2048,9 @@ enum Event: Codable, Hashable, Sendable {
         case let .job(job):
             try container.encode("job", forKey: .kind)
             try container.encode(job, forKey: .job)
+        case let .document(path):
+            try container.encode("document", forKey: .kind)
+            try container.encode(path, forKey: .path)
         case let .delivery(ack, outcome):
             try container.encode("delivery", forKey: .kind)
             try container.encodeIfPresent(ack, forKey: .ack)

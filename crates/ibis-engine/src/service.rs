@@ -70,8 +70,8 @@ pub use document::{
     PagesRequest, PagesResult, PagesReview, PagesWritten, PlacementRequest, PlacementResult,
     Problem as DocumentProblem, QuotedFile, Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest,
     ReferenceSetResult, ReviewRequest, Revision, RevisionChange, RevisionReview, SetOffer, SpacedCitation,
-    UnresolvedPage, UnresolvedReason, Which, WordInsertion, WordParagraph, WordPlacement, WordSelection, WordStep,
-    bibliography_files, citation_spaces, missing_work, plan_placement, plan_word_placement,
+    UnresolvedPage, UnresolvedReason, Which, WithoutPdf, WordInsertion, WordParagraph, WordPlacement, WordSelection,
+    WordStep, bibliography_files, citation_spaces, missing_work, plan_placement, plan_word_placement,
 };
 pub(crate) use document::{CitedInField, bibliography_heading};
 pub(crate) use document::{DocumentCheck, OnlineDocument};
