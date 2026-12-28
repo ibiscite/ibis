@@ -685,18 +685,14 @@ impl Work {
         use crate::write::change;
         let store = self.engine.project_store().ok()?;
         let real = std::fs::canonicalize(document).ok()?;
-        let mut seen = change::Seen::new();
-        let (offer, key) = change::offers(&store, &mut seen).rev().find_map(|offer| match &offer.step {
-            change::Step::Repair { key } if offer.file == real => Some((offer, key)),
+        let (change, key) = change::offers(&store).into_iter().rev().find_map(|offer| match &offer.step {
+            change::Step::Repair { key } if offer.file == real => Some((offer.change, key.clone())),
             _ => None,
         })?;
-        change::can_undo(&store, document, &offer.change).then(|| {
+        change::can_undo(&store, document, &change).then(|| {
             let name = document.file_name().unwrap_or_default().to_string_lossy();
-            let label = self.words.with("home-fix-renamed", &[("document", &name), ("key", key)]);
-            Box::new(UndoOffer {
-                change: offer.change.clone(),
-                label,
-            })
+            let label = self.words.with("home-fix-renamed", &[("document", &name), ("key", &key)]);
+            Box::new(UndoOffer { change, label })
         })
     }
 

@@ -632,6 +632,7 @@ fn undo_steps_back_through_every_addition_the_newest_first() {
     }
     // The list is in the profile, not in the window.
     page.session = crate::home::Session::default();
+    page.overview();
     for left in (0..titles.len()).rev() {
         page.take_back();
         assert_eq!(page.all().total, left);

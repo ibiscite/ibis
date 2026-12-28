@@ -533,7 +533,7 @@ fn added(home: &Home) -> String {
     let work = home.0.path().join("beacon.json");
     std::fs::write(work, r#"{"type":"book","title":"Invented Beacon"}"#).unwrap();
     let said: Value = serde_json::from_slice(&add(home, alone(home)).stdout).unwrap();
-    said["data"]["undo"]["addition"]
+    said["data"]["undo"]
         .as_str()
         .unwrap_or_else(|| panic!("{said}"))
         .to_owned()

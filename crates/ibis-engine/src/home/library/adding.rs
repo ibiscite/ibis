@@ -7,23 +7,22 @@ use ibis_os::sync::MutexExt;
 /// What Undo takes back, and the words for it, as the open library shows it.
 pub(super) fn offered(
     settings: &Path,
-    seen: &mut change::Seen,
     engine: Option<&crate::Engine>,
     words: Words,
 ) -> Option<UndoOffer> {
     let store = write::Proposals::beside(settings);
     let open = engine.and_then(crate::Engine::add_library);
-    let belongs = |offer: &&change::Offer| match &offer.step {
+    let belongs = |offer: &change::Offer| match &offer.step {
         change::Step::Repair { .. } => true,
         // Its list may be what can't be opened.
         _ if offer.stuck && open.is_none() => true,
         change::Step::Zotero { library, .. } => Some(library) == open.as_ref(),
         _ => Some(ibis_sources::library_id(&offer.file)) == open,
     };
-    let offer = change::offers(&store, seen).rfind(belongs)?;
+    let offer = change::offers(&store).into_iter().rfind(belongs)?;
     Some(UndoOffer {
         change: offer.change.clone(),
-        label: label(words, engine, offer),
+        label: label(words, engine, &offer),
     })
 }
 
@@ -226,8 +225,7 @@ impl Work {
 
     fn take_back(&self, change: &Fingerprint) -> Result<HomeResult, String> {
         // Only the newest: an older one may stand on what a newer one wrote.
-        let mut seen = change::Seen::new();
-        let newest = offered(&self.settings, &mut seen, Some(&self.engine), self.words);
+        let newest = offered(&self.settings, Some(&self.engine), self.words);
         let offer = newest
             .filter(|newest| newest.change == *change)
             .and_then(|_| change::offer(&write::Proposals::beside(&self.settings), change))

@@ -3791,8 +3791,8 @@ mod merge {
         );
         assert_eq!(fs::read_to_string(&f.library).unwrap(), merged);
         assert_eq!(fs::read_to_string(&text).unwrap(), format!("{written}!"));
-        // It can't be taken back any more, so it doesn't stand in the way.
-        assert!(f.rows().undo.is_none());
+        // The text may come back, so the way to take it back stays.
+        assert!(f.rows().undo.is_some());
 
         fs::write(&text, &edited).unwrap();
         fs::write(&f.library, ours).unwrap();
