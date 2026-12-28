@@ -92,7 +92,7 @@ final class EngineClientTests: XCTestCase {
                 *'"job":7'*) touch cancelled ;;
                 *'"job":12'*) ;;
                 *'"job":13'*)
-                  send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":1,"session":"preview","revision":13,"event":{"kind":"preview","job":13,"reply":{"kind":"effect","relabeled":[],"value":{"kind":"added"}}}}}' ;;
+                  send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":1,"session":"preview","revision":13,"event":{"kind":"preview","job":13,"reply":{"kind":"effect","relabeled":[],"value":{"kind":"added","next":"deliver"}}}}}' ;;
                 *) exit 2 ;;
               esac
               result='{"kind":"empty"}' ;;
@@ -109,10 +109,10 @@ final class EngineClientTests: XCTestCase {
             *'"preview/place"'*|*'"preview/close"'*)
               result='{"kind":"empty"}' ;;
             *'"preview/page"'*'"page":8'*|*'"page":8'*'"preview/page"'*)
-              result='{"kind":"page","value":{"page":8,"width":612000,"height":792000,"rotation":0,"label":"xv","cite_label":"Add to Citation","short":"xv","indicator":"Page xv of 9","description":"Page xv"}}' ;;
+              result='{"kind":"page","value":{"page":8,"width":612000,"height":792000,"rotation":0,"label":"xv","adds":true,"cite_label":"Cite","short":"xv","indicator":"Page xv of 9","description":"Page xv"}}' ;;
             *'"preview/page"'*)
               [ -e remembered ] || exit 5
-              result='{"kind":"page","value":{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","cite_label":"Add to Citation","short":"xiv","indicator":"Page xiv of 9","description":"Page xiv"}}' ;;
+              result='{"kind":"page","value":{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","adds":true,"cite_label":"Cite","short":"xiv","indicator":"Page xiv of 9","description":"Page xiv"}}' ;;
             *'"preview/highlights"'*)
               result='{"kind":"highlights","value":{"highlights":[]}}' ;;
             *'"preview/words"'*|*'"preview/outline"'*)
@@ -154,11 +154,11 @@ final class EngineClientTests: XCTestCase {
             *'"preview/act"'*)
               case "$request" in *'"page":7'*) ;; *) exit 7 ;; esac
               case "$request" in
-                *'"action":"resume"'*) result='{"kind":"effect","relabeled":[],"value":{"kind":"added"}}' ;;
+                *'"action":"resume"'*) result='{"kind":"effect","relabeled":[],"value":{"kind":"added","next":"deliver"}}' ;;
                 *'"doc":2'*) result='{"kind":"link","value":{"cancel_label":"Cancel","confirm_enabled":true,"confirm_label":"Link","count_label":"","create_enabled":true,"create_label":"Create","create_selected":true,"doc":2,"empty":"","query":"","rows":[],"search_label":"Find","title":"Link","turn":1}}' ;;
                 *'"text":"xiv"'*)
                   touch remembered
-                  result='{"kind":"effect","relabeled":[{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","cite_label":"Add to Citation","short":"xiv","indicator":"Page xiv of 9","description":"Page xiv"}],"value":{"kind":"added"}}' ;;
+                  result='{"kind":"effect","relabeled":[{"page":7,"width":612000,"height":792000,"rotation":0,"label":"xiv","adds":true,"cite_label":"Cite","short":"xiv","indicator":"Page xiv of 9","description":"Page xiv"}],"value":{"kind":"added","next":"deliver"}}' ;;
                 *'"text":"chap."'*) result='{"kind":"effect","relabeled":[],"value":{"kind":"page","problem":"Not a page number"}}' ;;
                 *) exit 6 ;;
               esac ;;
@@ -451,10 +451,10 @@ final class EngineClientTests: XCTestCase {
         let fixture = try Fixture()
         let reader = try await passageReader(fixture)
         let window = NSWindow()
-        for action in [PreviewAction.copy, .copyWithCitation, .cite] {
+        for action in [PreviewAction.copy, .copyWithCitation, .citeSelection] {
             reader.setSelection(passage())
             let command = PreviewWireCommand(action: action, cites: action != .copy,
-                                             needs: action == .cite ? .selection : .text, title: action.rawValue)
+                                             needs: action == .citeSelection ? .selection : .text, title: action.rawValue)
             XCTAssertTrue(reader.allows(command))
             reader.run(command)
             try await eventually(observed: reader.status) { reader.status == "\(action.rawValue) 41" }
@@ -473,9 +473,9 @@ final class EngineClientTests: XCTestCase {
         reader.move(to: PreviewPlace(page: 8))
         try await eventually(observed: reader.status) { reader.status == "share 41" && reader.pages == "xv" }
         reader.cite()
-        try await eventually(observed: reader.status) { reader.status == "cite-page 41" }
-        reader.run(PreviewWireCommand(action: .cite, cites: true, needs: .selection, title: "Cite Selection"))
         try await eventually(observed: reader.status) { reader.status == "cite 41" }
+        reader.run(PreviewWireCommand(action: .citeSelection, cites: true, needs: .selection, title: "Cite Selection"))
+        try await eventually(observed: reader.status) { reader.status == "cite-selection 41" }
     }
 
     @MainActor
@@ -556,7 +556,7 @@ final class EngineClientTests: XCTestCase {
         reader.cite()
         try await eventually(observed: reader.status) { added == 1 && reader.pageInfo[7]?.label == "xiv" }
         XCTAssertNil(reader.status)
-        XCTAssertEqual(reader.citeLabel, "Add to Citation")
+        XCTAssertEqual(reader.citeLabel, "Cite")
         XCTAssertEqual(reader.pageInfo[7]?.short, "xiv")
         XCTAssertEqual(reader.pages, "xiv")
         // Typed text goes away with its page.
