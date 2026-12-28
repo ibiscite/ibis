@@ -1267,7 +1267,7 @@ mod tests {
             let result = perform(request, &settings, || Ok(engine.clone()), &mut Spotlight::default());
             engine.wait_for_web();
             assert!(fake.asked().is_empty());
-            assert!(engine.resources.web.recover_lock().pace.tried.is_none());
+            assert!(engine.resources.web.recover_lock().pace.tried.is_empty());
             result
         };
         // No copy yet. A local check must not start the first sync either.
