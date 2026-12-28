@@ -70,7 +70,8 @@ impl Bound {
                 int(&id)?.to_string()
             },
         };
-        if !title.is_empty() && s.shown(b"pnam", &w)? != title {
+        // Foundation can decompose accents in the title passed to the CLI.
+        if !title.is_empty() && !same_spelling(&s.shown(b"pnam", &w)?, title) {
             return Err(Problem::Changed);
         }
         if !path.is_empty()
@@ -400,7 +401,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn file_spelling_keeps_case_and_accents_but_accepts_both_unicode_forms() {
+    fn file_and_window_spelling_keep_case_and_accents_but_accept_both_unicode_forms() {
+        assert!(same_spelling("Café.docx – Word", "Cafe\u{301}.docx – Word"));
+        assert!(!same_spelling("Café.docx – Word", "Café.docx:2 – Word"));
         assert!(same_spelling("Disk:Café.docx", "Disk:Cafe\u{301}.docx"));
         assert!(!same_spelling("Disk:Café.docx", "Disk:Cafe.docx"));
         assert!(!same_spelling("Disk:Café.docx", "Disk:café.docx"));
