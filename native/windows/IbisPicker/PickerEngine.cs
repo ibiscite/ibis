@@ -400,7 +400,7 @@ internal sealed class PickerEngine : IDisposable
         CallAsync(EngineMethods.SystemAction, new SystemActionRequest(action, InterfaceLanguage, file), cancellation);
 
     public Task<ProjectUndoResult> UndoProjectAppendAsync(UndoOffer append, CancellationToken cancellation) =>
-        this.PickerProjectUndoAsync(new ProjectUndoRequest(append.Change, InterfaceLanguage), cancellation);
+        this.PickerProjectUndoAsync(new ProjectUndoRequest(InterfaceLanguage, append.Change), cancellation);
 
     public async Task<HomeJobState> RunHomeAsync(HomeWork work, CancellationToken closing, string? libraryFile = null,
         Action<HomeJobState>? draw = null, CancellationToken cancel = default)
