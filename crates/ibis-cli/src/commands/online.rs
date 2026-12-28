@@ -22,6 +22,36 @@ pub(super) fn lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     "pdf": chosen(args, "pdf")?, "style": args.get_one::<String>("style")})))
 }
 
+pub(super) fn declare_new_works(method: Method, subcommand: Command) -> Command {
+    let flag = flags(method);
+    subcommand
+        .after_help(
+            "Works that cite at least one of the draft's references, the most shared first. OpenAlex gets\n\
+             the DOIs of up to 100 references and the date, never the draft, its path or its label.\n\n\
+             Example:\n  ibis new-works chapter.docx --since 2026-01-31 --label \"Chapter 2\"",
+        )
+        .arg(
+            Arg::new("document")
+                .value_name("MANUSCRIPT")
+                .required(true)
+                .value_parser(clap::value_parser!(PathBuf))
+                .help("The draft in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed"),
+        )
+        .arg(flag("since", "DATE").required(true).value_parser(|text: &str| {
+            ibis_engine::online::baseline(text).ok_or("give a date that has passed, like 2026-01-31")
+        }))
+        .arg(flag("label", "NAME"))
+}
+
+pub(super) fn new_works<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
+    let Run { args, .. } = run;
+    Ok(Step::Ask(json!({
+        "document": chosen(args, "document")?,
+        "since": args.get_one::<String>("since"),
+        "label": args.get_one::<String>("label"),
+    })))
+}
+
 pub(super) fn declare_archive_link(method: Method, subcommand: Command) -> Command {
     let flag = flags(method);
     subcommand

@@ -14,6 +14,8 @@ impl Words {
             ZoteroCollection { confirm: None, .. } => ("collection-preview", "collection-preview-help"),
             ZoteroCollection { .. } => ("collection-create", "collection-create-help"),
             Archive { .. } => ("home-archive-snapshot", "picker-online-archive"),
+            NewWorks { shown: false, .. } => ("home-new-works", "home-new-works-help"),
+            NewWorks { .. } => ("home-new-works-search", "home-new-works-search-help"),
             Add { entries, .. } if entries.len() == 1 => ("home-fix-add", "home-review-help"),
             Add { .. } => ("home-review-changes", "home-fix-add"),
             Rename(_) => ("home-fix-rename", "home-fix-rename-help"),
