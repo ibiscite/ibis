@@ -206,10 +206,20 @@ pub(crate) fn perform(
     );
     let engine = engine()?;
     let file = if desktop { None } else { request.file };
-    open(&engine, saved, file, &cancel)?;
+    let local_selection = matches!(action, SystemAction::CheckCopiedCitation { .. });
+    if local_selection
+        && file.is_none()
+        && let Some(settings::LibrarySetting::ZoteroWeb(web)) = saved.chosen()
+    {
+        // Even a normal open of a complete Zotero copy can schedule a sync.
+        engine.open_kept_zotero_web(web.libraries(), &cancel)?;
+    } else {
+        open(&engine, saved, file, &cancel)?;
+    }
     let snapshot = engine.snapshot()?;
     match action {
         SystemAction::VerifyCitations { text } => verify_citations(&engine, request.language, text, settings, &cancel),
+        SystemAction::CheckCopiedCitation { text } => check_copied_citation(&engine, request.language, text, &cancel),
         SystemAction::DesktopSearch { query } => {
             let libraries = granted_libraries(&engine, &saved.device.spotlight_libraries)?;
             let mut rows = Vec::new();
@@ -278,6 +288,41 @@ pub(crate) fn perform(
     }
 }
 
+fn citation_message(language: Language, id: &str, text: String) -> SystemActionResult {
+    let message = crate::catalogue::say(language, id, &[]);
+    SystemActionResult::CitationReview {
+        review: CitationReview {
+            rows: Vec::new(),
+            copy: citation_copy(language, text, 0),
+            message: Some(message.clone()),
+            report: message,
+            library: None,
+        },
+    }
+}
+
+/// A copied selection stays local regardless of online lookup or Shortcuts settings.
+fn check_copied_citation(
+    engine: &Engine,
+    language: Language,
+    text: String,
+    cancel: &Cancellation,
+) -> Result<SystemActionResult, EngineError> {
+    if text.trim().is_empty() {
+        return Ok(citation_message(language, "verify-empty-clipboard", text));
+    }
+    let input = crate::VerifyRequest::local_selection(text);
+    let result = engine.verify(&input, cancel)?.value;
+    if result.citations.len() > 1 {
+        return Ok(citation_message(language, "verify-select-one", input.text));
+    }
+    let mut review = result.picker_review(language, None, input.text);
+    for row in &mut review.rows {
+        row.fix.clear();
+    }
+    Ok(SystemActionResult::CitationReview { review })
+}
+
 fn verify_citations(
     engine: &Engine,
     language: Language,
@@ -286,16 +331,7 @@ fn verify_citations(
     cancel: &Cancellation,
 ) -> Result<SystemActionResult, EngineError> {
     if text.trim().is_empty() {
-        let message = crate::catalogue::say(language, "verify-empty-clipboard", &[]);
-        return Ok(SystemActionResult::CitationReview {
-            review: CitationReview {
-                rows: Vec::new(),
-                copy: citation_copy(language, text, 0),
-                message: Some(message.clone()),
-                report: message,
-                library: None,
-            },
-        });
+        return Ok(citation_message(language, "verify-empty-clipboard", text));
     }
     let engine = engine.clone().with_online_settings(settings.to_path_buf());
     let input = crate::VerifyRequest {
@@ -1350,6 +1386,26 @@ mod tests {
             }
         }
 
+        fn check_copied(&self, text: &str) -> CitationReview {
+            let Ok(SystemActionResult::CitationReview { review }) =
+                self.call(SystemAction::CheckCopiedCitation { text: text.into() })
+            else {
+                panic!("expected a review")
+            };
+            review
+        }
+
+        fn assert_copied_match(&self, text: &str, shown: &str) {
+            let review = self.check_copied(text);
+            assert_eq!(review.rows.len(), 1, "{}", review.report);
+            assert_eq!(review.rows[0].citation, shown);
+            assert!(
+                matches!(review.rows[0].status, CitationReviewStatus::InLibrary),
+                "{}",
+                review.report
+            );
+        }
+
         fn call(&self, action: SystemAction) -> Result<SystemActionResult, EngineError> {
             self.call_with(None, action)
         }
@@ -1371,6 +1427,60 @@ mod tests {
 
     fn test_engine() -> Result<Engine, EngineError> {
         Ok(Engine::new()?.without_file_watches().with_documents_in_process())
+    }
+
+    #[test]
+    fn a_copied_reference_can_wrap_across_lines_but_a_list_stays_separate() {
+        let fixture = Library::new(REFERENCES);
+        for text in [
+            "Vale, A. (2026). Invented\nLanterns. doi:10.98765/invented",
+            "Vale, A. (2026). Invented\r\nLanterns.",
+        ] {
+            fixture.assert_copied_match(text, &text.lines().collect::<Vec<_>>().join(" "));
+        }
+        for text in [
+            "Vale, A. (2026). Invented Lanterns.\nFen, M. (2025). Invented Bridges.",
+            "Vale, A. (2026). Invented Lanterns.\n(Fen, 2025)",
+            "Vale, A. (2026). Invented Lanterns. doi:10.98765/invented\n10.98765/another",
+        ] {
+            let list = fixture.check_copied(text);
+            assert!(
+                list.rows.is_empty() && list.report.contains("Copy just one citation"),
+                "{}",
+                list.report
+            );
+        }
+    }
+
+    #[test]
+    fn a_copied_citation_keeps_wrapped_names_years_and_organisation_titles() {
+        let fixture = Library::new(
+            r#"
+@book{pair, title={Invented Bridges}, author={Vale, Ada and Fen, Mira}, year={2026}}
+@book{group, title={Invented Lanterns}, author={{OpenAI}}, year={2026}}
+"#,
+        );
+        for (text, shown) in [
+            ("(Vale,\n2026)", "Vale, 2026"),
+            ("Vale and\nFen (2026)", "Vale and Fen (2026)"),
+            (
+                "OpenAI (2026). Invented\nLanterns.",
+                "OpenAI (2026). Invented Lanterns.",
+            ),
+        ] {
+            fixture.assert_copied_match(text, shown);
+        }
+    }
+
+    #[test]
+    fn a_copied_reference_keeps_an_identifier_on_its_own_line() {
+        let fixture = Library::new(REFERENCES);
+        for text in [
+            "Vale, A. (2026). Invented Lanterns.\ndoi:10.98765/invented",
+            "Fen, M. (2025). Invented Bridges.\nISBN: 9780306406157",
+        ] {
+            fixture.assert_copied_match(text, &text.replace('\n', " "));
+        }
     }
 
     #[test]

@@ -79,6 +79,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("openLibrary", "picker-native-open-library"),
         ("openIbisWindow", "home-open"),
         ("verifyCitations", "verify-command"),
+        ("checkCopiedCitation", "verify-copied-citation"),
         ("verifyFix", "verify-fix"),
         ("verifyAdd", "verify-add"),
         ("verifyCopied", "verify-copied"),

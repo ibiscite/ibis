@@ -20,6 +20,10 @@ impl Page {
         std::fs::write(&file, text).unwrap();
         let settings = dir.path().join("settings.json");
         std::fs::write(&settings, json!({"library":{"bibtex":file}}).to_string()).unwrap();
+        Self::open(dir)
+    }
+    fn open(dir: tempfile::TempDir) -> Self {
+        let settings = dir.path().join("settings.json");
         let session = crate::home::Session::default();
         let mut work = Work::local(
             &settings,
@@ -1770,6 +1774,33 @@ fn a_pdf_is_named_in_its_entry_where_it_is_and_undo_only_takes_out_the_name() {
         );
         assert_eq!(page.text(), BIB);
         assert!(Path::new(&path).is_file(), "the PDF is the person's own");
+    }
+}
+
+#[test]
+fn a_pdf_dropped_on_a_reference_reopens_on_that_reference_after_relaunch() {
+    let moon = "@book{moon,title={Invented moon}}\n";
+    let reed = "@book{reed,title={Invented reed},file={original.pdf}}\n";
+    let mut page = Page::new(&format!("{moon}{reed}"));
+    let original = pdf(&page.path("original.pdf"));
+    let dropped = pdf(&page.path("papers/Moon.PDF"));
+    let target = page.all().rows.into_iter().find(|row| row.key == "moon").unwrap();
+    // The provider replies after a reorder and a change of selection.
+    std::fs::write(page.path("library.bib"), format!("{reed}{moon}")).unwrap();
+    page.overview();
+    let other = page.record("reed").id;
+    page.details(other.clone());
+    page.change(attach_pdf(&target, dropped.clone()));
+
+    let mut reopened = Page::open(page.dir);
+    let view = reopened.all();
+    assert_eq!(view.total, 2);
+    assert!(view.rows.iter().all(|row| row.has_pdf && row.can_open));
+    for (item, path) in [(target.item, dropped), (other, original)] {
+        let work = &reopened.work;
+        let uri = work.engine.reference_pdf(&item, &work.cancel).unwrap().unwrap();
+        let opened = url::Url::parse(&uri).unwrap().to_file_path().unwrap();
+        assert_eq!(opened.canonicalize().unwrap(), Path::new(&path).canonicalize().unwrap());
     }
 }
 

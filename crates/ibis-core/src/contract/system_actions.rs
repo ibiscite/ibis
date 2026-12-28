@@ -47,6 +47,10 @@ pub enum SystemAction {
     DoiQuery {
         selection: String,
     },
+    /// Inspect one clipboard selection against the open library, even when online actions are enabled.
+    CheckCopiedCitation {
+        text: String,
+    },
     VerifyCitations {
         text: String,
     },

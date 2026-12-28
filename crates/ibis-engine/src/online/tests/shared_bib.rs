@@ -65,6 +65,46 @@ fn a_chosen_address_is_fetched_once_then_searched_and_cited_from_its_copy() {
 }
 
 #[test]
+fn a_copied_citation_does_not_fetch_the_shared_bibliography() {
+    use crate::system_actions::{Spotlight, perform};
+    use ibis_core::contract::{Language, system_actions::*};
+
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let settings = folder.path().join("settings.json");
+    let check = || {
+        let engine = server.engine(folder.path(), true);
+        Owner::open(settings.clone())
+            .change(|saved| {
+                saved.portable.library = Some(LibrarySetting::SharedBib(bib(ADDRESS)));
+                Ok::<_, crate::settings::SettingsError>(())
+            })
+            .unwrap();
+        let request = SystemActionRequest {
+            language: Language::English,
+            file: None,
+            action: SystemAction::CheckCopiedCitation {
+                text: "[@vale2020]".into(),
+            },
+        };
+        let result = perform(request, &settings, || Ok(engine), &mut Spotlight::default());
+        assert!(lines(&server).is_empty());
+        result
+    };
+    assert_eq!(check().err().unwrap().reason, Some(ErrorReason::SharedBibUnread));
+    server
+        .engine(folder.path(), true)
+        .fetch_shared_bib(&bib(ADDRESS), &Cancellation::default())
+        .unwrap();
+    assert_eq!(std::mem::take(&mut *server.requests.lock().unwrap()).len(), 1);
+    let SystemActionResult::CitationReview { review } = check().unwrap() else {
+        panic!("expected a review")
+    };
+    assert_eq!(review.rows.len(), 1);
+    assert!(matches!(review.rows[0].status, CitationReviewStatus::InLibrary));
+}
+
+#[test]
 fn a_shared_bibliography_can_never_be_written_or_name_a_file() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();

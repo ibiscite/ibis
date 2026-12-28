@@ -378,6 +378,23 @@ fn unusable_settings_stop_with_their_reason_and_never_fall_back() {
 }
 
 #[test]
+fn local_verification_never_starts_a_zotero_web_sync_for_a_missing_copy() {
+    let home = Home::new();
+    home.settings(
+        PROFILE,
+        r#"{"schema_version":2,"library":{"zotero-web":[{"user":475}]}}"#,
+    );
+    for args in [
+        &["verify", "Vale (2024)", "--json"][..],
+        &["verify", "Vale (2024)", "--zotero-web", "user/475", "--json"],
+    ] {
+        let (status, stdout, stderr) = home.run(args);
+        assert_ne!(status, 0);
+        assert!(stdout.contains("zotero-web-unfinished"), "{stdout}{stderr}");
+    }
+}
+
+#[test]
 fn online_verification_needs_no_chosen_library() {
     let home = Home::new();
     let text = "Fen, R. (2025). The invented lantern trial.";

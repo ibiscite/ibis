@@ -123,10 +123,13 @@ such as `"the lanterns guide every ship" [@vale2024, p. 11]` or
 attachments. The comparison is exact and repeatable: case,
 line breaks, typographic quotes, apostrophes and dashes, and a word
 hyphenated at a line break do not count, and an ellipsis stands for words
-left out. Nothing is guessed or paraphrased.
+left out. If that comparison fails, Ibis can point to similar wording for
+review. The quotation still fails the check. To compare the original with
+a new edition, put it in double quotation marks in Reader’s Find.
 
 | Finding | When |
 | --- | --- |
+| `quote-similar` | Only approximate wording was found. Check the passage before changing the citation. |
 | `quote-not-found` | Ibis checked every attachment and found no match. |
 | `quote-on-other-page` | The words are there, but not on the cited page; the finding lists the pages they are on. |
 | `quote-page-differs` | Attached editions disagree about the cited page or the range to cite. The finding lists each file’s pages. |

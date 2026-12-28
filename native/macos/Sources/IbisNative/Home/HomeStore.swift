@@ -375,15 +375,22 @@ final class HomeStore: ObservableObject {
         return true
     }
 
-    func drop(_ urls: [URL]) {
-        // The page at drop time decides, even when the engine answers later.
+    func drop(_ urls: [URL], on row: HomeLibraryRow? = nil) {
+        // Keep the row under the pointer, even if the list or selection changes.
         let page = section
+        guard !retired else { return }
         dropTask = Task {
             do {
                 let dropped = try await engine.dropped(urls, on: page == .library ? .library : .window)
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, !retired else { return }
                 switch dropped {
-                case let .`import`(paths): queueFiles(.dropFiles(paths: paths))
+                case let .`import`(paths):
+                    if let row, row.canAttach, paths.count == 1, let path = paths.first,
+                       URL(fileURLWithPath: path).pathExtension.lowercased() == "pdf" {
+                        queueFiles(attachment(path, to: row))
+                    } else {
+                        queueFiles(.dropFiles(paths: paths))
+                    }
                 case let .openDocument(path): open(URL(fileURLWithPath: path))
                 case let .lookUpPdf(path): dropPDF(path)
                 case let .refused(text): messages[page] = text
@@ -525,14 +532,18 @@ final class HomeStore: ObservableObject {
     /// The app this list was cited into, so a copy takes the shape it takes there.
     var listApp: String? { library?.lists.first { $0.id == libraryFilters.list }?.app }
 
+    private func attachment(_ path: String, to row: HomeLibraryRow) -> HomeLibraryChange {
+        .attachPdf(author: row.author, item: row.item, path: path, title: row.title, year: row.year)
+    }
+
     func attachPdf(to row: HomeLibraryRow) {
         guard let window, let words = library?.words, !busy else { return }
         let panel = NSOpenPanel()
         panel.message = words.attachPdf
         panel.allowedContentTypes = [.pdf]
         panel.beginSheetModal(for: window.attachedSheet ?? window) { [weak self] result in
-            guard result == .OK, let url = panel.url else { return }
-            self?.changeLibrary(.attachPdf(author: row.author, item: row.item, path: url.path, title: row.title, year: row.year))
+            guard result == .OK, let url = panel.url, let self else { return }
+            changeLibrary(attachment(url.path, to: row))
         }
     }
 

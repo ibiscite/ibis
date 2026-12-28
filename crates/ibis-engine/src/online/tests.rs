@@ -2501,6 +2501,58 @@ fn a_failed_picker_lookup_offers_to_try_again_or_the_setting_that_is_off() {
 }
 
 #[test]
+fn checking_one_copied_citation_stays_local_with_online_actions_enabled() {
+    use crate::system_actions::{Spotlight, perform};
+    use ibis_core::contract::Language;
+    use ibis_core::contract::system_actions::*;
+
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let path = folder.path().join("invented.bib");
+    let library = "@book{lantern, title={Invented Lanterns}, author={Vale, Ada}, year={2026}, doi={10.98765/invented}}";
+    std::fs::write(&path, library).unwrap();
+    let check = |text: &str| {
+        let request = SystemActionRequest {
+            language: Language::English,
+            file: Some(path.to_string_lossy().into_owned()),
+            action: SystemAction::CheckCopiedCitation { text: text.into() },
+        };
+        let result = perform(
+            request,
+            &folder.path().join("settings.json"),
+            || Ok(engine.clone()),
+            &mut Spotlight::default(),
+        )
+        .unwrap();
+        let SystemActionResult::CitationReview { review } = result else {
+            panic!("expected a review")
+        };
+        assert!(review.library.is_none());
+        assert!(
+            review
+                .rows
+                .iter()
+                .all(|row| row.identifier.is_none() && row.fix.is_empty())
+        );
+        review
+    };
+    let found = check("[@lantern]");
+    assert_eq!(found.rows.len(), 1);
+    assert!(matches!(found.rows[0].status, CitationReviewStatus::InLibrary));
+    let wrong = check("Vale, A. (2020). Invented Lanterns. doi:10.98765/invented");
+    assert_eq!(wrong.rows[0].detail, "Year differs");
+    let missing = check("10.5555/beacon");
+    assert_eq!(missing.rows[0].label, "Not found");
+    assert!(missing.report.ends_with("Looked in: \u{2068}the library\u{2069}"));
+    let several = check("[@lantern; @missing]");
+    assert!(several.rows.is_empty() && several.report.contains("Copy just one citation"));
+    assert!(check(" ").rows.is_empty());
+    assert!(server.requests.lock().unwrap().is_empty());
+    assert_eq!(std::fs::read_to_string(path).unwrap(), library);
+}
+
+#[test]
 fn an_online_check_for_shortcuts_sends_nothing_of_a_library_that_is_off() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();

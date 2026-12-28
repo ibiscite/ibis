@@ -20,7 +20,7 @@ internal sealed record WinPreviewShortcuts(WinPreviewShortcut[] Shortcuts, Previ
 internal sealed record WinPreviewBookmark(string Title, uint Level, WinPreviewPlace Place);
 internal sealed record WinPreviewOutline(WinPreviewBookmark[] Entries, bool Inferred);
 internal sealed record WinPreviewHit(WinPreviewPlace Place, WinPreviewRect[] Rects, string Snippet);
-internal sealed record WinPreviewFind(WinPreviewHit[] Hits, uint SearchedPages, bool Done, string? Notice);
+internal sealed record WinPreviewFind(WinPreviewHit[] Hits, uint SearchedPages, bool Done, bool Review, string? Notice);
 internal sealed class PreviewFailure(PreviewWireReplyFailure failure) : IOException(failure.Message)
 {
     internal PreviewWireReplyFailure Failure { get; } = failure;
@@ -154,7 +154,8 @@ internal class PreviewEngine(Func<Func<PickerEngine, Task>, Task> turn) : Previe
 
     internal async Task<WinPreviewFind> Find(ulong doc, string query, uint from, CancellationToken token) =>
         await PreviewFindAsync(new(doc, query, from), token) is PreviewWireReplyHits { Value: not null } result
-            ? new(result.Value.Hits.Select(Hit).ToArray(), checked((uint)result.Value.SearchedPages), result.Value.Done, result.Value.Notice ?? result.Value.Incomplete)
+            ? new(result.Value.Hits.Select(Hit).ToArray(), checked((uint)result.Value.SearchedPages), result.Value.Done,
+                result.Value.Review, result.Value.Notice ?? result.Value.Incomplete)
             : throw InvalidReply();
 
     internal async Task<PreviewWireGoTo> GoTo(ulong doc, string printed, CancellationToken token) =>
