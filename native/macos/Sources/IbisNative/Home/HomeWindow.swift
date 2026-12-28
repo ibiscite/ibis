@@ -175,7 +175,7 @@ private struct HomeRoot: View {
 
     private var subtitle: String {
         if store.section == .library, let library = store.library {
-            let count = store.chosen.isEmpty ? library.matches :
+            let count = store.chosen.isEmpty ? (store.libraryRows.isEmpty ? "" : library.matches) :
                 library.selectionLabel.replacingOccurrences(of: "%n", with: String(store.chosen.count))
             return [count, library.scope, library.note ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
         }

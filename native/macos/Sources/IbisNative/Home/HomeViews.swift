@@ -49,13 +49,7 @@ struct HomeSidebar: View {
                         anchor: HomeSection.library.rawValue)
                         .tag(Item.section(.library))
                     ForEach(sidebarLists, id: \.id) { list in
-                        let symbol = switch list.id {
-                        case .cited: "quote.opening"
-                        case .citedSinceOpening: "clock"
-                        case .addedByAi: "sparkles"
-                        case .citedIn: "doc.text"
-                        }
-                        Label(list.title, systemImage: symbol)
+                        Label(list.title, systemImage: list.symbol)
                             .lineLimit(1)
                             .help(list.title)
                             .badge(Int(clamping: list.count))
@@ -467,5 +461,16 @@ struct CitationStyleSearch: View {
     private func select(_ style: SettingsCatalogueOption?) {
         selection = style
         choosing = false
+    }
+}
+
+extension HomeLibraryList {
+    var symbol: String {
+        switch id {
+        case .cited: "quote.opening"
+        case .citedSinceOpening: "clock"
+        case .addedByAi: "sparkles"
+        case .citedIn: "doc.text"
+        }
     }
 }

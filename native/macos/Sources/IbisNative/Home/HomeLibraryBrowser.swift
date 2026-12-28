@@ -89,15 +89,26 @@ struct HomeLibraryBrowser: View {
 
     @ViewBuilder private func browser(_ library: HomeLibraryView) -> some View {
         if store.libraryRows.isEmpty {
+            let list = library.lists.first { $0.id == library.query.list }
+            let searching = !library.query.query.isEmpty
             ContentUnavailableView {
-                Label(library.matches, systemImage: store.libraryFilters.query.isEmpty ? "books.vertical" : "magnifyingglass")
+                Label(list?.title ?? library.matches,
+                      systemImage: searching ? "magnifyingglass" : list?.symbol ?? "books.vertical")
+            } description: {
+                if list != nil { Text(library.matches) }
             } actions: {
-                if store.libraryFilters != HomeStore.LibraryFilters() {
-                    Button(library.words.clearFilters, action: store.clearFilters)
+                if let list, list.count == 0 {
+                    Button(homeWords.library, systemImage: "books.vertical") { store.visitLibrary(nil) }
+                } else if store.libraryFilters != HomeStore.LibraryFilters() {
+                    Button(library.words.clearFilters) {
+                        if let list { store.show(list.id) }
+                        else { store.clearFilters() }
+                    }
                 } else if library.canAdd {
                     Button(homeWords.addReference) { store.openAddReference() }
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollViewReader { proxy in
                 rows(library)
@@ -181,21 +192,24 @@ struct HomeLibraryBrowser: View {
                 .buttonStyle(.bordered)
                 .disabled(store.busy || store.libraryLoading || store.libraryReadError != nil)
                 Divider()
-                ForEach(Array(row.details.enumerated()), id: \.offset) { index, property in
-                    if index != 0 || property.label != library.words.title {
-                        VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
-                            Text(property.label).macTextStyle(.subheadline).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: DesignTokens.gapTight) {
+                    ForEach(Array(row.details.enumerated()), id: \.offset) { index, property in
+                        if index != 0 || property.label != library.words.title {
+                            if index == 0 || row.details[index - 1].label != property.label {
+                                Text(property.label).macTextStyle(.subheadline).foregroundStyle(.secondary)
+                                    .accessibilityAddTraits(.isHeader)
+                                    .padding(.top, index > 1 ? DesignTokens.gapRelated : 0)
+                            }
                             if let link = property.link, let url = URL(string: link) {
                                 Link(property.value, destination: url)
                             } else {
                                 Text(property.value).textSelection(.enabled)
                             }
                         }
-                        .macTextStyle(.body)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityElement(children: .combine)
                     }
                 }
+                .macTextStyle(.body)
+                .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(DesignTokens.gapSection)
