@@ -203,6 +203,8 @@ impl<'a> Connection<'a> {
             Access::Warm { editors, .. } => editors.get_or_init(create).clone(),
             Access::Private { .. } => create(),
         };
+        let mut session = PickerSession::default();
+        session.changes = services.histories.of(&settings).last.clone();
         Ok(Self {
             editors,
             engine: (services.engine)()?.with_online_settings(settings.clone()),
@@ -227,7 +229,7 @@ impl<'a> Connection<'a> {
             active_document: None,
             _history_files: None,
             site: None,
-            session: PickerSession::default(),
+            session,
             pending: None,
             rows_first: false,
             pushed: None,
@@ -1392,12 +1394,11 @@ impl<'a> Connection<'a> {
         self.active_document = active;
         let library = if let (Some(read), Some(selection)) = (prepared.flatten(), selection.as_ref()) {
             self.stop_check();
-            self.take_up(selection.clone(), Ok(read), true)
+            self.take_up(selection.clone(), Ok(read))
         } else if join {
             Library::Loading
         } else {
-            let whole = resume.as_ref().is_none_or(|resume| resume.citation.is_empty());
-            self.read_library(selection.as_ref(), request.reload, whole)?
+            self.read_library(selection.as_ref(), request.reload)?
         };
         let mut opening = Opening {
             foreground: foreground.filter(|_| !corrects && !self.memory_only_draft && !document_requested),

@@ -225,7 +225,7 @@ impl Home {
         let list = query
             .list
             .take()
-            .filter(|list| !matches!(list, HomeLibraryListId::CitedIn { .. }));
+            .filter(|list| !matches!(list, HomeLibraryListId::CitedIn { .. } | HomeLibraryListId::Collection { .. }));
         *query = HomeLibraryQuery {
             list,
             sort: query.sort,

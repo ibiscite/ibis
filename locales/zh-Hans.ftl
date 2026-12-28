@@ -385,6 +385,7 @@ picker-matched-in =
         [year] 在年份中匹配
        *[other] 在 { $field } 中匹配
     }
+picker-matched-collection = 在分类“{ $name }”中匹配
 picker-matched-highlight =
     { $found ->
         [no-page] 在高亮中匹配

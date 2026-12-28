@@ -548,6 +548,13 @@ pub fn cite_with_fields(
             .find(|entry| entry.syntax == caps.syntax && entry.command == Some(command))
             .ok_or(CitationError::UnsupportedOutput)?;
     }
+    // A record of a work leaves as a file, whichever format it has: the same
+    // private places stay behind in each.
+    let project_fields = if caps.exports_records && caps.syntax != "csv" {
+        CitableFields::for_shared_file
+    } else {
+        project_fields
+    };
     let checked = citation::check(snapshot, None, request, |item| {
         let form = item.form.unwrap_or(request.form);
         ItemSupport {
@@ -579,12 +586,7 @@ pub fn cite_with_fields(
         if caps.exports_records
             && let Ok(record) = checked[index]
         {
-            let project = if caps.syntax == "ris" {
-                CitableFields::for_shared_file
-            } else {
-                project_fields
-            };
-            losses.extend(project(record.csl.to_map()).losses(index));
+            losses.extend(project_fields(record.csl.to_map()).losses(index));
         }
         match checked[index].and_then(|record| resolve(record, item, request.form, caps, &owners, project_fields)) {
             Err(error) => outcomes.push(ItemOutcome::Refused { item: index, error }),

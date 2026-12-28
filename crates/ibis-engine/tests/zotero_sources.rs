@@ -1638,8 +1638,8 @@ fn a_stalled_or_refusing_zotero_never_delays_or_empties_the_opening() {
         picker.inner.finish_check();
         assert!(picker.deliver(&reopened));
 
-        // A check that would read everything again, because Zotero refuses or
-        // restarted, stops before it starts: what was read stays citable.
+        // Zotero refuses, so nothing is read again, or it restarted, so it is
+        // read whole: what was read stays citable.
         for change in ["refusing", "restarted"] {
             match change {
                 "refusing" => shared.server.sharing_off.store(true, Ordering::SeqCst),
@@ -1668,7 +1668,7 @@ fn a_stalled_or_refusing_zotero_never_delays_or_empties_the_opening() {
                 .iter()
                 .filter(|line| line.contains("itemKey="))
                 .count();
-            assert_eq!(payloads, 0, "{change}: nothing read again");
+            assert_eq!(payloads, usize::from(change == "restarted"), "{change}");
             assert!(picker.deliver(&reopened), "{change}: still citable");
             shared.server.sharing_off.store(false, Ordering::SeqCst);
         }
@@ -1812,7 +1812,7 @@ fn failed_checks_after_restart_keep_the_copy_with_a_warning_until_recovery() {
 }
 
 #[test]
-fn a_restarted_zotero_is_read_again_beside_the_picker_and_taken_up_without_a_citation() {
+fn a_restarted_zotero_is_read_again_beside_a_citation_that_was_started() {
     use ibis_core::contract::picker::PickerIntent;
     let shared = picker::Shared::new();
     shared.connect(|picker| {
@@ -1834,14 +1834,14 @@ fn a_restarted_zotero_is_read_again_beside_the_picker_and_taken_up_without_a_cit
         let (ready, reopened) = picker.open(true);
         assert!(ready);
         picker.inner.finish_check();
-        // The citation in progress keeps the copy it was made from.
-        let (_, resumed) = picker.open(true);
-        assert!(picker.search("harbour").is_empty());
-        assert!(picker.deliver(&reopened) || picker.deliver(&resumed));
-        // An opening with no pending citation permits the full read.
-        assert!(picker.open(false).0);
-        picker.inner.finish_check();
-        assert_eq!(picker.search("harbour"), ["Invented harbour charts"]);
+        assert!(reopened.screen.preview.is_some());
+        // The new reference can be added to it, and the citation still delivers.
+        assert!(picker.open(true).0);
+        let found = picker.act(PickerIntent::Type {
+            query: "harbour".into(),
+        });
+        assert_eq!(found.screen.sections[0].rows[0].title, "Invented harbour charts");
+        assert!(picker.deliver(&found));
     });
 }
 

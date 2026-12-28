@@ -1023,6 +1023,11 @@ impl PickerSession {
                 self.online.result = Some((crate::catalogue::say(self.language, id, &[]), false));
             }
         }
+        if let Some((undo, Some(item))) = &self.online.undo
+            && self.online.saved()
+        {
+            crate::home::picker_added(&self.changes, engine, self.language, &item.library, undo.addition());
+        }
         self.search(engine)
     }
 
@@ -1106,7 +1111,9 @@ impl PickerSession {
             }
             UndoLookup => {
                 let (undo, item) = self.online.undo.clone().ok_or_else(required)?;
+                let addition = undo.addition().to_owned();
                 let undone = engine.call::<methods::UndoLookup>(UndoRequest { undo }, cancel)?.data;
+                crate::home::picker_removed(&self.changes, &addition);
                 self.online.undo = None;
                 self.added.retain(|entry| Some(&entry.row.id) != item.as_ref());
                 if let Some(lookup) = &mut self.online.lookup

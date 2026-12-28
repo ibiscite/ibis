@@ -17,7 +17,7 @@ pub(crate) use shown::Shown;
 
 pub(crate) use checked_documents::CheckedDocuments;
 pub use library::record_form;
-pub(crate) use library::{Beside, Last};
+pub(crate) use library::{Beside, Last, picker_added, picker_removed};
 use offers::{Change, Memory, Offers};
 pub(crate) use offers::{Rename, Target};
 
@@ -426,7 +426,7 @@ impl Session {
             ..
         } = &reply
         {
-            library::changed_file(last, words, Path::new(path), token, false);
+            library::changed_file(last, words, Path::new(path), token, None);
         }
         reply
     }

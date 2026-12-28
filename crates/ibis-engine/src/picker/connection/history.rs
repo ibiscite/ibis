@@ -7,7 +7,7 @@ use super::*;
 pub struct Histories(Mutex<BTreeMap<PathBuf, Arc<History>>>);
 
 impl Histories {
-    fn of(&self, settings: &Path) -> Arc<History> {
+    pub(super) fn of(&self, settings: &Path) -> Arc<History> {
         let mut histories = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         histories
             .entry(settings.to_path_buf())

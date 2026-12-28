@@ -602,6 +602,7 @@ impl Work {
                 entries,
             })));
         }
+        report.undo = self.undo_offer(Path::new(&document.path));
         self.checked_path.set(Some(document.path));
         Ok(HomeResult::Report { report })
     }
@@ -668,23 +669,27 @@ impl Work {
                 )
             })
             .map_err(|error| self.words.error(error.into()))?;
-        super::library::changed_file(&self.last, self.words, Path::new(&document.path), &token, true);
         let text = self
             .words
             .with("home-fix-renamed", &[("document", &document.name), ("key", &rename.to)]);
+        super::library::changed_file(&self.last, self.words, Path::new(&document.path), &token, Some(text));
         // A failed or cancelled recheck must not lose the receipt for a completed write.
         let mut result = self.check(document.clone(), false).unwrap_or_else(|message| {
             self.targets.take();
             report(message, Vec::new(), None)
         });
         if let HomeResult::Report { report } = &mut result {
-            report.undo = Some(Box::new(HomeUndo {
-                path: document.path,
-                token,
-                text,
-            }));
+            report.undo = self.undo_offer(Path::new(&document.path));
         }
         Ok(result)
+    }
+
+    /// The repair of a key in this document that Undo can still take back,
+    /// whichever window made it.
+    fn undo_offer(&self, document: &Path) -> Option<Box<HomeUndo>> {
+        let undo = super::library::repaired(&self.last, document)?;
+        let store = self.engine.project_store().ok()?;
+        crate::write::manuscript::can_undo(&store, document, &undo.token).then(|| Box::new(undo))
     }
 
     pub(super) fn undo_rename(

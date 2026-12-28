@@ -341,7 +341,11 @@ impl Work {
         };
         if let Some(entry) = share.formats.iter().find(|e| Some(e.format) == share.choice.format) {
             let filename = format!("{}.{}", entry.file.basename, entry.file.extension);
-            share.detail = Some(format!("{filename} · {}", size(text.len() as u64)));
+            let mut detail = format!("{filename} · {}", size(text.len() as u64));
+            if let Some(what) = long_fields(entry.format, text) {
+                detail = format!("{detail} · {}", words.with("home-share-includes", &[("what", what)]));
+            }
+            share.detail = Some(detail);
             add(entry.label.clone(), filename, text)?;
         } else {
             let stem = words.get("home-references-filename");
@@ -390,6 +394,22 @@ impl Work {
             out.html = Some(html.join("<br>"));
         }
         Ok(())
+    }
+}
+
+/// Only the first entry is shown. What the others carry beyond a citation is said.
+fn long_fields(format: HomeExportFormat, text: &str) -> Option<&'static str> {
+    let has = |fields: [&str; 2]| fields.map(|field| text.contains(field));
+    let found = match format {
+        HomeExportFormat::Bibtex => has(["\n  abstract = ", "\n  keywords = "]),
+        HomeExportFormat::CslJson => has(["\"abstract\":", "\"keyword\":"]),
+        _ => [false; 2],
+    };
+    match found {
+        [true, true] => Some("both"),
+        [true, false] => Some("abstracts"),
+        [false, true] => Some("keywords"),
+        [false, false] => None,
     }
 }
 

@@ -1,13 +1,24 @@
 //! New references, saved where the library keeps its own: Zotero or the `.bib`.
 use super::*;
 use crate::write::{self, WriteProblem};
-use ibis_core::contract::Fingerprint;
+use ibis_core::contract::{Fingerprint, Language};
 use ibis_os::sync::MutexExt;
 use std::sync::Mutex;
 
-/// The last change made here, while it can be taken back. The profile keeps it
-/// (`picker/connection/history.rs`), so it outlives the window that made it.
-pub(crate) type Last = Arc<Mutex<Option<Added>>>;
+/// The changes made here that can be taken back, the newest last. The profile
+/// keeps them (`picker/connection/history.rs`), so they outlive the window that
+/// made them, and every window offers the same one.
+pub(crate) type Last = Arc<Mutex<Vec<Added>>>;
+
+/// Undo steps back through this many changes.
+const STEPS: usize = 20;
+
+fn keep(last: &Last, added: Added) {
+    let mut last = last.recover_lock();
+    last.push(added);
+    let excess = last.len().saturating_sub(STEPS);
+    last.drain(..excess);
+}
 
 pub(crate) struct Added {
     library: Option<LibraryId>,
@@ -19,8 +30,11 @@ pub(crate) struct Added {
 
 enum TakeBack {
     Works(write::BatchUndo),
-    /// A key corrected in a document.
-    Manuscript(PathBuf),
+    /// A key corrected in a document, and what to say of it there.
+    Manuscript {
+        path: PathBuf,
+        text: String,
+    },
     /// In the order the command returned, their text before our list.
     Merge {
         library: PathBuf,
@@ -44,31 +58,97 @@ fn changed_library(path: &Path) -> LibraryId {
     ibis_sources::library_id(path)
 }
 
-/// Keep the change `token` names to the file at `path`: a document's keys, or a
-/// bibliography.
-pub(in crate::home) fn changed_file(last: &Last, words: Words, path: &Path, token: &Fingerprint, document: bool) {
+/// Keep the change `token` names to the file at `path`: a bibliography, or a
+/// document's keys, with the `repair` that is said there.
+pub(in crate::home) fn changed_file(
+    last: &Last,
+    words: Words,
+    path: &Path,
+    token: &Fingerprint,
+    repair: Option<String>,
+) {
     let file = path.file_name().unwrap_or_default().to_string_lossy();
-    *last.recover_lock() = Some(Added {
-        library: (!document).then(|| changed_library(path)),
+    let added = Added {
+        library: repair.is_none().then(|| changed_library(path)),
         offer: HomeLibraryUndo {
             change: token.clone(),
             label: words.with("home-local-undo-file", &[("file", &file)]),
         },
-        undo: if document {
-            TakeBack::Manuscript(path.into())
-        } else {
-            TakeBack::Works(write::BatchUndo::File {
+        undo: match repair {
+            Some(text) => TakeBack::Manuscript {
+                path: path.into(),
+                text,
+            },
+            None => TakeBack::Works(write::BatchUndo::File {
                 path: path.into(),
                 token: token.clone(),
-            })
+            }),
         },
         kept: None,
-    });
+    };
+    keep(last, added);
+}
+
+/// Keep one reference the picker added to `library`, by its journal ID.
+pub(crate) fn picker_added(last: &Last, engine: &crate::Engine, language: Language, library: &LibraryId, id: &str) {
+    let words = Words(language);
+    let undo = write::BatchUndo::Each(vec![id.to_owned()]);
+    let added = Added {
+        library: Some(library.clone()),
+        offer: offer(words, engine, Some(library), &undo, "home-add-reference"),
+        undo: TakeBack::Works(undo),
+        kept: None,
+    };
+    keep(last, added);
+}
+
+/// The picker took back what it had added.
+pub(crate) fn picker_removed(last: &Last, id: &str) {
+    taken_back(last, &named(&write::BatchUndo::Each(vec![id.to_owned()])));
+}
+
+fn named(undo: &write::BatchUndo) -> Fingerprint {
+    Fingerprint::of_bytes(format!("{undo:?}").as_bytes())
+}
+
+/// The Undo of `undo`, named after `action` and the library it changed.
+fn offer(
+    words: Words,
+    engine: &crate::Engine,
+    library: Option<&LibraryId>,
+    undo: &write::BatchUndo,
+    action: &str,
+) -> HomeLibraryUndo {
+    let name = library
+        .and_then(|id| engine.picker_library_name(id))
+        .unwrap_or_default();
+    let action = words.get(action);
+    HomeLibraryUndo {
+        change: named(undo),
+        label: words.with(
+            "home-local-undo",
+            &[("action", &format!("{} · {name}", action.trim_end_matches('…')))],
+        ),
+    }
 }
 
 /// The change `token` names was taken back where it was made.
 pub(in crate::home) fn taken_back(last: &Last, token: &Fingerprint) {
-    last.recover_lock().take_if(|added| added.offer.change == *token);
+    last.recover_lock().retain(|added| added.offer.change != *token);
+}
+
+/// The newest repair of a key in `document`, unless a merge changed it since.
+pub(in crate::home) fn repaired(last: &Last, document: &Path) -> Option<HomeUndo> {
+    let last = last.recover_lock();
+    last.iter().rev().find_map(|added| match &added.undo {
+        TakeBack::Manuscript { path, text } if path == document => Some(Some(HomeUndo {
+            path: path.to_string_lossy().into_owned(),
+            token: added.offer.change.clone(),
+            text: text.clone(),
+        })),
+        TakeBack::Merge { files, .. } if files.iter().any(|file| file.file == document) => Some(None),
+        _ => None,
+    })?
 }
 
 impl Added {
@@ -89,8 +169,8 @@ impl Added {
 
 pub(super) fn offered(last: &Last, engine: Option<&crate::Engine>) -> Option<HomeLibraryUndo> {
     last.recover_lock()
-        .as_ref()
-        .filter(|added| added.belongs_to(engine))
+        .iter()
+        .rfind(|added| added.belongs_to(engine))
         .map(|added| added.offer.clone())
 }
 
@@ -261,30 +341,20 @@ impl Work {
         })
     }
 
-    /// Keep `undo` as the last change, named after `action`.
+    /// Keep `undo` as the newest change, named after `action`.
     fn undoable(&self, undo: write::BatchUndo, action: &str, kept: Option<(ItemRef, String)>) -> HomeLibraryUndo {
         let library = kept
             .as_ref()
             .map(|(item, _)| item.library.clone())
             .or_else(|| self.engine.add_library());
-        let name = library
-            .as_ref()
-            .and_then(|id| self.engine.picker_library_name(id))
-            .unwrap_or_default();
-        let action = self.words.get(action);
-        let offer = HomeLibraryUndo {
-            change: Fingerprint::of_bytes(format!("{undo:?}").as_bytes()),
-            label: self.words.with(
-                "home-local-undo",
-                &[("action", &format!("{} · {name}", action.trim_end_matches('…')))],
-            ),
-        };
-        *self.last.recover_lock() = Some(Added {
+        let offer = offer(self.words, &self.engine, library.as_ref(), &undo, action);
+        let added = Added {
             library,
             offer: offer.clone(),
             undo: TakeBack::Works(undo),
             kept,
-        });
+        };
+        keep(&self.last, added);
         offer
     }
 
@@ -296,7 +366,7 @@ impl Work {
                 &[("file", &library.file_name().unwrap_or_default().to_string_lossy())],
             ),
         };
-        *self.last.recover_lock() = Some(Added {
+        let added = Added {
             library: self.engine.add_library(),
             offer: offer.clone(),
             undo: TakeBack::Merge {
@@ -305,16 +375,21 @@ impl Work {
                 restored: None,
             },
             kept: None,
-        });
+        };
+        keep(&self.last, added);
         offer
     }
 
     fn take_back(&self, change: &Fingerprint) -> Result<HomeResult, String> {
-        let added = {
+        // Only the newest: an older one may stand on what a newer one wrote.
+        let (at, added) = {
             let mut last = self.last.recover_lock();
-            last.take_if(|added| added.offer.change == *change && added.belongs_to(Some(&self.engine)))
-        };
-        let added = added.ok_or_else(|| self.words.error(stale()))?;
+            last.iter()
+                .rposition(|added| added.belongs_to(Some(&self.engine)))
+                .filter(|&at| last[at].offer.change == *change)
+                .map(|at| (at, last.remove(at)))
+        }
+        .ok_or_else(|| self.words.error(stale()))?;
         let retrying_list = matches!(&added.undo, TakeBack::Merge { restored: Some(_), .. });
         let undone = match added.undo {
             TakeBack::Works(undo) => self
@@ -372,11 +447,11 @@ impl Work {
                 }
                 result
             }
-            TakeBack::Manuscript(path) => {
+            TakeBack::Manuscript { path, text } => {
                 let store = write::Proposals::beside(&self.settings);
                 write::manuscript::undo(&store, &path, change, &self.cancel)
                     .map(|()| Vec::new())
-                    .map_err(|error| (error, TakeBack::Manuscript(path)))
+                    .map_err(|error| (error, TakeBack::Manuscript { path, text }))
             }
         };
         match undone {
@@ -406,7 +481,9 @@ impl Work {
                     ),
                     _ => self.words.problem(error.into()),
                 };
-                self.last.recover_lock().get_or_insert(Added { undo, ..added });
+                let mut last = self.last.recover_lock();
+                let at = at.min(last.len());
+                last.insert(at, Added { undo, ..added });
                 Err(message)
             }
         }

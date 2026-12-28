@@ -356,7 +356,7 @@ final class HomeStore: ObservableObject {
     }
 
     func hideHistory() {
-        guard library?.lists.contains(where: { $0.id != .addedByAi && $0.count > 0 }) == true else { return }
+        guard library?.lists.contains(where: { $0.id == .cited && $0.count > 0 }) == true else { return }
         updateCited()
     }
 
