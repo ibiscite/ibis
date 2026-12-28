@@ -24,6 +24,9 @@ struct Fake {
     runtime: Option<Vec<i32>>,
     runtime_requested: Cell<bool>,
     before_last: Option<fn(&Fake)>,
+    held_back: Cell<bool>,
+    acted: Cell<bool>,
+    interrupted: Cell<bool>,
     restorable: Cell<bool>,
     sequence: Cell<Option<u32>>,
     restores: RefCell<Vec<(usize, i32)>>,
@@ -62,6 +65,9 @@ impl Fake {
             runtime: Some(vec![11, 22]),
             runtime_requested: Cell::new(false),
             before_last: None,
+            held_back: Cell::new(false),
+            acted: Cell::new(false),
+            interrupted: Cell::new(false),
             restorable: Cell::new(true),
             sequence: Cell::new(Some(if clipboard == "other text" { 18 } else { 17 })),
             restores: RefCell::default(),
@@ -131,6 +137,9 @@ impl TicketDesk for Fake {
     }
     fn frontmost(&self) -> Option<Front> {
         self.front_queries.set(self.front_queries.get() + 1);
+        if self.held_back.get() {
+            return None;
+        }
         let front = self.fronts.borrow().first().map(|&pid| Front {
             app_identity: None,
             id: Some(self.front_id.get().into()),
@@ -146,6 +155,12 @@ impl TicketDesk for Fake {
             change(self);
         }
         front
+    }
+    fn held_back(&self) -> bool {
+        self.held_back.get()
+    }
+    fn person_acted(&self) -> bool {
+        self.acted.get()
     }
     fn focused_field(&self, pid: i32, check_runtime: bool) -> Option<Field> {
         self.runtime_requested.set(check_runtime);
@@ -313,6 +328,51 @@ fn the_original_control_can_take_focus_after_its_window_returns() {
             deliver_ticket(&desk, &ticket(), consent(true)),
             Delivered::Pasted { .. }
         ));
+        assert_eq!(desk.input_requests.borrow().len(), 1);
+    }
+}
+
+#[test]
+fn a_click_or_key_after_the_picker_hid_keeps_the_citation_copied() {
+    let clicked: fn(&Fake) = |desk| desk.acted.set(true);
+    for step in 0..3 {
+        let mut desk = Fake::new("[@synthetic]");
+        match step {
+            0 => clicked(&desk),
+            1 => desk.after_password = Some(clicked),
+            _ => desk.before_last = Some(clicked),
+        }
+        assert_eq!(
+            deliver_ticket(&desk, &ticket(), consent(true)),
+            copied("target-changed")
+        );
+        assert!(desk.input_requests.borrow().is_empty());
+    }
+}
+
+#[test]
+fn a_clipboard_held_open_at_the_last_moment_is_waited_for() {
+    let held: fn(&Fake) = |desk| desk.held_back.set(!desk.interrupted.replace(true));
+    let unreadable: fn(&Fake) = |desk| {
+        if !desk.interrupted.replace(true) {
+            desk.sequence.set(None);
+        }
+    };
+    for (early, late) in [(Some(held), None), (None, Some(unreadable))] {
+        let mut desk = Fake::new("[@synthetic]");
+        desk.after_password = early;
+        desk.before_last = late;
+        desk.after_focus_wait = Some(|desk, time| {
+            if time == RETURN_STEP {
+                desk.held_back.set(false);
+                desk.sequence.set(Some(17));
+            }
+        });
+        assert!(matches!(
+            deliver_ticket(&desk, &ticket(), consent(true)),
+            Delivered::Pasted { .. }
+        ));
+        assert!(desk.interrupted.get());
         assert_eq!(desk.input_requests.borrow().len(), 1);
     }
 }

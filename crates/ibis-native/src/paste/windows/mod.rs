@@ -1,6 +1,7 @@
 //! The Windows calls behind a paste (#1133), through the safe winsafe and
 //! uiautomation bindings only.
 
+use std::cell::Cell;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
@@ -16,6 +17,7 @@ use super::{Captured, Delivered, DeliveryTicket, LastTarget, key_release_failed}
 use ibis_core::destination::{AppPaste, CopyReason};
 
 mod give_back;
+mod input;
 
 #[cfg(test)]
 use super::windows_clipboard::sequence;
@@ -40,6 +42,16 @@ const ASK_LIMIT: Duration = Duration::from_millis(250);
 pub struct Window {
     handle: Arc<Mutex<w::HWND>>,
     pub(super) focus: Focus,
+    /// When its process began: Windows can give both numbers to another one.
+    started: Option<(u32, u32)>,
+}
+
+/// When the process behind `window` began.
+fn started(window: &w::HWND) -> Option<(u32, u32)> {
+    let (_, pid) = window.GetWindowThreadProcessId();
+    let process = w::HPROCESS::OpenProcess(co::PROCESS::QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+    let (began, ..) = process.GetProcessTimes().ok()?;
+    Some((began.dwHighDateTime, began.dwLowDateTime))
 }
 
 /// Read the foreground queue in one snapshot, without messaging the app.
@@ -73,6 +85,7 @@ pub fn capture() -> (Option<Front>, Option<Window>) {
         (focus.runtime, front.search) = selection_and_focus(front.pid);
     }
     let target = Window {
+        started: started(&handle),
         handle: Arc::new(Mutex::new(handle)),
         focus,
     };
@@ -180,17 +193,10 @@ fn integrity(process: &w::HPROCESS) -> Option<u32> {
 
 /// Keys the person may still hold from the picker. `SendInput` would add them
 /// to Ctrl+V, and Ctrl+Alt+V types a character on some layouts.
-const HELD: [co::VK; 6] = [
-    co::VK::SHIFT,
-    co::VK::CONTROL,
-    co::VK::MENU,
-    co::VK::LWIN,
-    co::VK::RWIN,
-    co::VK::RETURN,
-];
+const HELD: [co::VK; 5] = [co::VK::SHIFT, co::VK::CONTROL, co::VK::MENU, co::VK::LWIN, co::VK::RWIN];
 
 fn keys_held() -> bool {
-    HELD.into_iter().any(w::GetAsyncKeyState)
+    input::return_held() || HELD.into_iter().any(w::GetAsyncKeyState)
 }
 
 /// The app behind `window` could open the clipboard now. A reader reacting to
@@ -281,6 +287,7 @@ pub trait Host {
 /// to the captured window. Done later, from the background, it could take the
 /// keyboard from an app the person turned to.
 pub fn return_focus(host: &impl Host) {
+    input::watch();
     let Some(picker) = host.picker_hwnd().and_then(picker_window) else {
         return;
     };
@@ -302,6 +309,7 @@ pub fn deliver_copy(host: &impl Host, setting: impl Fn() -> Option<bool>, ticket
     let desk = Win {
         host,
         picker: host.picker_hwnd().and_then(picker_window),
+        held_back: Cell::new(false),
     };
     // Missing/stale receipts must not strand keys from an earlier copy.
     if !desk.release_keys() {
@@ -340,6 +348,22 @@ fn record_refusal() {
 struct Win<'a, H> {
     host: &'a H,
     picker: Option<w::HWND>,
+    held_back: Cell<bool>,
+}
+
+impl<H> Win<'_, H> {
+    /// Keys and clipboard are free now, or the paste waits for them.
+    fn free(&self, window: &w::HWND) -> Result<(), &'static str> {
+        let free = if keys_held() {
+            Err("keys")
+        } else if !clipboard_free(window) {
+            Err("clipboard-busy")
+        } else {
+            Ok(())
+        };
+        self.held_back.set(free.is_err());
+        free
+    }
 }
 
 fn picker_window(known: usize) -> Option<w::HWND> {
@@ -379,10 +403,12 @@ impl<H: Host> TicketDesk for Win<'_, H> {
     }
 
     fn restore(&self, window: &Window, pid: i32) -> bool {
+        let captured = window.started;
         let Ok(window) = window.handle.lock() else {
             return false;
         };
-        if !window.IsWindow()
+        if started(&window) != captured
+            || !window.IsWindow()
             || !window.IsWindowVisible()
             || window.IsIconic()
             || i32::try_from(window.GetWindowThreadProcessId().1).ok() != Some(pid)
@@ -416,11 +442,11 @@ impl<H: Host> TicketDesk for Win<'_, H> {
         // Policy saves use this same lock: key-downs cannot follow a saved refusal.
         self.host.last_target().post_if_ready(|| {
             send_paste(|| {
-                !keys_held()
-                    && foreground_pid() == Some(pid)
+                foreground_pid() == Some(pid)
                     && ready()
-                    && w::HWND::GetForegroundWindow().is_some_and(|window| clipboard_free(&window))
                     && self.host.delivery_active()
+                    // A shortcut or clipboard manager can come in while the checks above wait.
+                    && w::HWND::GetForegroundWindow().is_some_and(|window| self.free(&window).is_ok())
                     && last()
             })
         })
@@ -446,14 +472,9 @@ impl<H: Host> TicketDesk for Win<'_, H> {
             diagnosis::guard("foreground");
             return None;
         };
-        if keys_held() {
+        if let Err(_guard) = self.free(&window) {
             #[cfg(debug_assertions)]
-            diagnosis::guard("keys");
-            return None;
-        }
-        if !clipboard_free(&window) {
-            #[cfg(debug_assertions)]
-            diagnosis::guard("clipboard-busy");
+            diagnosis::guard(_guard);
             return None;
         }
         let app = front(&window, false);
@@ -462,6 +483,14 @@ impl<H: Host> TicketDesk for Win<'_, H> {
             diagnosis::guard("process");
         }
         app
+    }
+
+    fn held_back(&self) -> bool {
+        self.held_back.get()
+    }
+
+    fn person_acted(&self) -> bool {
+        input::person_acted()
     }
 
     fn focused_field(&self, pid: i32, check_runtime: bool) -> Option<Field> {
