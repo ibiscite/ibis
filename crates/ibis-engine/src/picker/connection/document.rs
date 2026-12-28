@@ -1,42 +1,126 @@
-//! A manuscript chosen in a file dialog can suggest a library. A window
-//! title, history identity or editor request grants no such access.
+//! The file dialog establishes a choice. A foreground file URL can only
+//! suggest the same pair again, never establish a new one.
 use super::*;
 use crate::chosen::Chosen;
 use ibis_core::contract::TextKind;
 use ibis_core::contract::settings::WritingPlace;
+use ibis_os::file_io::{Pool, Scope};
+
+fn digest(path: &Path) -> Fingerprint {
+    Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes())
+}
+
+/// Check the spelling before URL parsing can normalize it. In particular,
+/// never resolve a path or follow a link in order to find a remembered file.
+pub(super) fn foreground_document(
+    request: &mut PickerOpenRequest,
+    saved: Option<&settings::Settings>,
+) -> Option<(Chosen, Fingerprint)> {
+    let presentation = request.presentation.as_mut()?;
+    let raw = presentation.foreground_document.take()?;
+    if presentation.word_pane
+        || request.summoned != Some(true)
+        || request.reload
+        || request.editor.is_some()
+        || request.writer_token.is_some()
+        || request.file.is_some()
+        || request.site.is_some()
+        || ibis_core::destination::is_browser(&crate::picker::open_destination(request)?)
+    {
+        return None;
+    }
+    let saved = saved.filter(|saved| saved.portable.recent_citations())?;
+    let recent = &saved.device.document_libraries;
+    let path = raw.strip_prefix("file:///")?;
+    if recent.is_empty() || path.len() > 16 * 1024 || path.contains(['?', '#', ' ']) || path.contains(char::is_control)
+    {
+        return None;
+    }
+    for segment in path.split('/') {
+        if segment.split('%').skip(1).any(|escape| {
+            !escape
+                .as_bytes()
+                .get(..2)
+                .is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit))
+        }) {
+            return None;
+        }
+        let name = percent_encoding::percent_decode_str(segment).decode_utf8().ok()?;
+        if matches!(&*name, "" | "." | "..") || name.contains(['/', '\\']) || name.contains(char::is_control) {
+            return None;
+        }
+    }
+    let path = url::Url::parse(&raw).ok()?.to_file_path().ok()?;
+    TextKind::of(&path)?;
+    let id = digest(&path);
+    let (_, approved) = recent.iter().find(|(known, _)| *known == id)?;
+    Some((Chosen::saved(&path), approved.clone()))
+}
 
 /// Keep the path and the exact document behind the row in the engine.
 #[derive(PartialEq, Eq)]
 pub(in crate::picker) struct DocumentLibrary {
     document: Chosen,
     fingerprint: Fingerprint,
+    pub(in crate::picker) foreground: bool,
     pub(super) file: PathBuf,
     pub(super) format: &'static str,
 }
 
 impl DocumentLibrary {
     fn identity(&self) -> (Fingerprint, Fingerprint) {
-        let digest = |path: &Path| Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes());
         (digest(&self.document), digest(&self.file))
     }
 
-    fn resolve(document: Chosen, cancel: &Cancellation) -> Option<Self> {
-        let format = match TextKind::of(&document)? {
-            TextKind::Latex => settings::declaration::key_format(WritingPlace::Latex)?,
-            TextKind::Markdown | TextKind::Quarto => settings::declaration::key_format(WritingPlace::Markdown)?,
-            TextKind::Typst => "typst",
-        };
+    fn format_for(document: &Path) -> Option<&'static str> {
+        match TextKind::of(document)? {
+            TextKind::Latex => settings::declaration::key_format(WritingPlace::Latex),
+            TextKind::Markdown | TextKind::Quarto => settings::declaration::key_format(WritingPlace::Markdown),
+            TextKind::Typst => Some("typst"),
+        }
+    }
+
+    fn resolve(document: Chosen, expected: Option<&Fingerprint>, cancel: &Cancellation) -> Option<Self> {
+        let format = Self::format_for(&document)?;
         let (file, fingerprint) = crate::service::document::sibling_bibliography(&document, cancel)?;
+        if expected.is_some_and(|approved| digest(&file) != *approved) {
+            return None;
+        }
+        // Check the approved sibling through a local, no-follow handle.
+        // No bibliography bytes are read until Use Library.
+        let stop = cancel.clone();
+        ibis_sources::zotero_local::closed::with_local_file(
+            &file,
+            Arc::new(move || stop.is_cancelled()),
+            Duration::from_secs(1),
+            |_| (),
+        )
+        .ok()??;
         Some(Self {
             document,
             fingerprint,
+            foreground: expected.is_some(),
             file,
             format,
         })
     }
 
+    fn permitted(&self, saved: &settings::Settings) -> bool {
+        !self.foreground || self.remembered(saved)
+    }
+
+    fn remembered(&self, saved: &settings::Settings) -> bool {
+        saved.portable.recent_citations() && saved.device.document_libraries.contains(&self.identity())
+    }
+
+    fn recheck(&self, cancel: &Cancellation) -> Option<Self> {
+        let mut current = Self::resolve(self.document.clone(), Some(&digest(&self.file)), cancel)?;
+        current.foreground = self.foreground;
+        Some(current)
+    }
+
     fn current(&self, cancel: &Cancellation) -> bool {
-        Self::resolve(self.document.clone(), cancel).as_ref() == Some(self)
+        self.recheck(cancel).as_ref() == Some(self)
     }
 
     pub(super) fn draft_notice(&self, language: Language) -> String {
@@ -50,13 +134,12 @@ impl DocumentLibrary {
         )
     }
 
-    fn card(&self, language: Language, saved: &settings::Settings) -> Option<PickerSuggestion> {
+    fn card(&self, language: Language, again: bool) -> Option<PickerSuggestion> {
         let library = crate::project_name(&self.file);
         let document = self.document.file_name()?.to_str()?;
         if document.contains(ibis_core::model::is_hidden) || document.contains(char::is_control) {
             return None;
         }
-        let again = saved.device.document_libraries.contains(&self.identity());
         let label = if again {
             "picker-manuscript-again"
         } else {
@@ -99,6 +182,62 @@ impl Connection<'_> {
         self.session.state(&self.engine)
     }
 
+    pub(super) fn offer_foreground(
+        &mut self,
+        (document, approved): (Chosen, Fingerprint),
+        saved: &settings::Settings,
+    ) -> bool {
+        if self.session.has_draft()
+            || !self.allows_document(saved)
+            || !saved.portable.recent_citations()
+            || !saved
+                .device
+                .document_libraries
+                .contains(&(digest(&document), approved.clone()))
+        {
+            return false;
+        }
+        // The two saved fingerprints already tell us when nothing would change.
+        if matches!(self.source(), Some(settings::LibrarySetting::Bibtex(path)) if digest(path) == approved)
+            && self.session.format().as_deref() == DocumentLibrary::format_for(&document)
+        {
+            return false;
+        }
+
+        let language = self.language;
+        let background = self.session.wake.is_some();
+        let read = move |cancel: &Cancellation| {
+            // Bound the whole operation, including parsing. A stalled read keeps
+            // its slot, and another opening never waits for one to be free.
+            static READS: OnceLock<Pool> = OnceLock::new();
+            let budget = if background {
+                Duration::from_secs(3)
+            } else {
+                Duration::from_millis(100)
+            };
+            let worker = cancel.within(budget);
+            let stopped = || cancel.is_cancelled();
+            let scope = Scope::new(&stopped, budget);
+            let offer = READS
+                .get_or_init(|| Pool::new(2, 0))
+                .run(&scope, Admission::Immediate, move || {
+                    DocumentLibrary::resolve(document, Some(&approved), &worker)
+                })
+                .ok()??;
+            let card = offer.card(language, true)?;
+            Some((offer, card))
+        };
+        if background {
+            return self.session.read_document(read);
+        }
+        // Without a change stream the opening is the only chance to show the row.
+        let Some((offer, card)) = read(&Cancellation::default()) else {
+            return false;
+        };
+        self.session.offer_document(offer, card);
+        true
+    }
+
     pub(super) fn offer_document(&mut self, path: &Path) -> PickerState {
         self.session.clear_suggestion();
         let loaded = settings::load_at_once(&self.settings);
@@ -107,8 +246,8 @@ impl Connection<'_> {
                 return None;
             }
             let document = crate::chosen::file(path).ok()?;
-            let offer = DocumentLibrary::resolve(document, &Cancellation::default())?;
-            let card = offer.card(self.language, saved)?;
+            let offer = DocumentLibrary::resolve(document, None, &Cancellation::default())?;
+            let card = offer.card(self.language, offer.remembered(saved))?;
             Some((offer, card))
         });
         let Some((offer, card)) = offer else {
@@ -127,7 +266,7 @@ impl Connection<'_> {
         let cancel = Cancellation::default();
         if !settings::load_at_once(&self.settings)
             .cites()
-            .is_ok_and(|saved| self.allows_document(saved))
+            .is_ok_and(|saved| self.allows_document(saved) && offer.permitted(saved))
             || !offer.current(&cancel)
         {
             return self.document_problem("picker-manuscript-changed");
@@ -177,11 +316,12 @@ impl Connection<'_> {
             if !self.session.can_reload_document() || !self.document_scope_is_current(saved?) {
                 return None;
             }
-            let current = DocumentLibrary::resolve(active.document.clone(), &Cancellation::default())?;
+            let current = active.recheck(&Cancellation::default())?;
             return (current.file == active.file && current.format == active.format).then_some((current, None));
         }
         let (offer, read) = pending?;
         if !self.allows_document(saved?)
+            || !offer.permitted(saved?)
             || !offer.current(&Cancellation::default())
             || !read.engine.reads_current_files()
         {
@@ -189,8 +329,11 @@ impl Connection<'_> {
         }
         self.owner()
             .change(|saved| {
-                if !self.allows_document(saved) {
+                if !self.allows_document(saved) || !offer.permitted(saved) {
                     return Err(settings::SettingsError::Changed);
+                }
+                if !saved.portable.recent_citations() {
+                    return Ok(());
                 }
                 let identity = offer.identity();
                 let recent = &mut saved.device.document_libraries;

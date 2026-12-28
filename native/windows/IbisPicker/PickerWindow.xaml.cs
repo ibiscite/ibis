@@ -264,7 +264,8 @@ public sealed partial class PickerWindow : Window
         await OpenLibrary(client, reload: false, summoned: true, reference: search);
     }
 
-    private async Task OpenLibrary(PickerEngine client, bool reload, bool summoned, string? reference = null, string? writerToken = null)
+    private async Task OpenLibrary(PickerEngine client, bool reload, bool summoned, string? reference = null,
+        string? writerToken = null, NativeCapture? shortcut = null)
     {
         PickerOpenResult? opened = null;
         PickerState? state = null;
@@ -293,11 +294,16 @@ public sealed partial class PickerWindow : Window
                 PasteReady: reason is null);
             bool HistoryEnabled() => !captureSuperseded && captured == capture && settingsReadProblem is null &&
                 savedSettings?.Preferences.RecentCitations is true;
-            var document = WordHistory.CanRead(captured, targetWindow, HistoryEnabled(), editor)
-                ? continuing ?? await WordHistory.ReadAsync(targetWindow) : null;
+            bool Shortcut() => HistoryEnabled() && savedSettings?.CanSuggestManuscript is true &&
+                summoned && reference is null && openedWriterToken is null &&
+                captured == capture && captured == shortcut && captured is { Selection: null, Clue: null } && input == inputRevision;
+            bool canRead = WordHistory.CanRead(captured, targetWindow, HistoryEnabled(), editor);
+            var saved = continuing is null && canRead ? await WordHistory.CaptureAsync(targetWindow) : null;
             if (closing.IsCancellationRequested || source != libraryRevision)
                 return;
-            openedDocument = HistoryEnabled() ? document : null;
+            openedDocument = canRead && HistoryEnabled() ? continuing ?? saved?.History : null;
+            if (Shortcut() && saved is not null)
+                presentation = presentation with { ForegroundDocument = saved.Url };
             opened = await client.OpenAsync(null, closing.Token, reload: reload, language: SettingsDeclaration.Language,
                 app: target?.App, identity: target?.Identity, site: target?.Site, resume: reference is null, summoned: summoned, editor: editor,
                 presentation: editor is null ? presentation : null, historyDocument: openedDocument, writerToken: openedWriterToken);
@@ -447,13 +453,13 @@ public sealed partial class PickerWindow : Window
     }
 
     /// <summary>Open for the app now in front and let the engine restore a recently dismissed draft.</summary>
-    private void OpenForTarget(bool summoned = true, string? writerToken = null)
+    private void OpenForTarget(bool summoned = true, string? writerToken = null, NativeCapture? shortcut = null)
     {
         reopenFor = capture;
         if (summoned)
             highlightCardHidden = false;
         BeginLibraryOpen(keepTyping: summoned);
-        Enqueue(client => OpenLibrary(client, reload: false, summoned: summoned, writerToken: writerToken));
+        Enqueue(client => OpenLibrary(client, reload: false, summoned: summoned, writerToken: writerToken, shortcut: shortcut));
     }
 
     private void ReloadLibrary()

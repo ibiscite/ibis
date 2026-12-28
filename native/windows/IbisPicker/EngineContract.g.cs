@@ -5346,6 +5346,7 @@ public sealed partial record PickerPracticeResult(
 
 public sealed partial record PickerPresentation(
     [property: JsonPropertyName("copy")] CopyReason? Copy = null,
+    [property: JsonPropertyName("foreground_document")] string? ForegroundDocument = null,
     [property: JsonPropertyName("has_previous_zotero")] bool? HasPreviousZotero = null,
     [property: JsonPropertyName("paste_ready")] bool? PasteReady = null,
     [property: JsonPropertyName("target_name")] string? TargetName = null,
@@ -7851,6 +7852,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("app_formats"), JsonRequired] SettingsAppFormat[] AppFormats,
     [property: JsonPropertyName("appearance_sample"), JsonRequired] PickerRow AppearanceSample,
     [property: JsonPropertyName("build_channel"), JsonRequired] string BuildChannel,
+    [property: JsonPropertyName("can_suggest_manuscript"), JsonRequired] bool CanSuggestManuscript,
     [property: JsonPropertyName("changed_rows"), JsonRequired] SettingsRowId[] ChangedRows,
     [property: JsonPropertyName("editor_endpoint"), JsonRequired] SettingsEditorEndpoint EditorEndpoint,
     [property: JsonPropertyName("file"), JsonRequired] SettingsFile File,

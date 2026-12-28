@@ -115,6 +115,7 @@ pub struct Stream {
 pub enum Turn {
     /// Open the picker, continuing any unfinished citation.
     Open {
+        foreground_document: Option<String>,
         writer_token: Option<String>,
         editor: Option<String>,
         file: Option<String>,
@@ -208,6 +209,7 @@ impl Stream {
     pub fn turn(&mut self, turn: Turn) -> io::Result<Reply> {
         match turn {
             Turn::Open {
+                foreground_document,
                 writer_token,
                 editor,
                 file,
@@ -218,7 +220,7 @@ impl Stream {
             } => {
                 self.app = app;
                 self.writer_token = writer_token;
-                self.open(editor, file, reload, summoned, paste_ready)
+                self.open(editor, file, reload, summoned, paste_ready, foreground_document)
                     .map(|opened| Reply::Opened(Box::new(opened), None))
             }
             Turn::CopyRecent(copy, file) => {
@@ -278,7 +280,7 @@ impl Stream {
                     _ => unreachable!(),
                 };
                 let saved = self.request_settings_change(&request)?;
-                self.open(self.editor.clone(), None, false, false, false)
+                self.open(self.editor.clone(), None, false, false, false, None)
                     .map(|opened| Reply::Opened(Box::new(opened), Some(Box::new(saved))))
             }
             Turn::Edit(intent) => self.act(&intent),
@@ -338,8 +340,10 @@ impl Stream {
         reload: bool,
         summoned: bool,
         paste_ready: bool,
+        foreground_document: Option<String>,
     ) -> io::Result<PickerOpenResult> {
         let presentation = editor.is_none().then_some(PickerPresentation {
+            foreground_document,
             copy: (!paste_ready).then_some(CopyReason::PasteUnavailable),
             paste_ready,
             target_name: self.app.as_ref().and_then(|app| app.name.clone()),

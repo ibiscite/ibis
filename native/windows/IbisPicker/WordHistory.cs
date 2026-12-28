@@ -14,7 +14,9 @@ internal static class WordHistory
         capture.Window == window &&
         target.App.Equals("winword.exe", StringComparison.OrdinalIgnoreCase);
 
-    // Like the Mac's historyDocument, pass just the leaf and a digest. Keep
+    internal sealed record Saved(PickerHistoryDocument History, string? Url);
+
+    // History gets just the leaf and a digest. Keep
     // case: different files can have names differing only in case on Windows.
     internal static PickerHistoryDocument? Identify(nint expected, int actual, string? fullName)
     {
@@ -30,10 +32,22 @@ internal static class WordHistory
         return new PickerHistoryDocument(identity, name);
     }
 
+    internal static Saved? SavedFile(nint expected, int actual, string path)
+    {
+        if (Identify(expected, actual, path) is not { } history)
+            return null;
+        var url = Uri.TryCreate(path, UriKind.Absolute, out var file) && file.IsFile && !file.IsUnc && file.LocalPath == path
+            ? file.AbsoluteUri : null;
+        return new Saved(history, url);
+    }
+
     // A modal or unresponsive Word must not block the picker or pile up COM calls.
     private static int reading;
 
-    internal static async Task<PickerHistoryDocument?> ReadAsync(nint expected)
+    internal static async Task<PickerHistoryDocument?> ReadAsync(nint expected) =>
+        (await CaptureAsync(expected))?.History;
+
+    internal static async Task<Saved?> CaptureAsync(nint expected)
     {
         if (Interlocked.Exchange(ref reading, 1) != 0)
             return null;
@@ -48,7 +62,7 @@ internal static class WordHistory
         catch (TimeoutException) { return null; }
     }
 
-    private static PickerHistoryDocument? Read(nint expected)
+    private static Saved? Read(nint expected)
     {
         object? app = null, window = null, document = null;
         try
@@ -62,7 +76,7 @@ internal static class WordHistory
             document = Property(window, "Document");
             if (document is null || Property(document, "FullName") is not string path)
                 return null;
-            return Identify(expected, hwnd, path);
+            return SavedFile(expected, hwnd, path);
         }
         catch (Exception error) when (error is COMException or TargetInvocationException or MissingMemberException
             or InvalidComObjectException or ArgumentException or NotSupportedException)
