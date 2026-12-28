@@ -1068,6 +1068,35 @@ mod tests {
     }
 
     #[test]
+    fn extract_keeps_names_that_rest_on_other_names_or_refuses() {
+        let text = "@string{a = {Zero}}\n@string{b = a # { B}}\n@string{a = {One}}\n@string{d = a # b}\n\
+            @book{fen, title = {T}, publisher = a, series = b}\n@book{both, title = {U}, publisher = d, series = b}\n\
+            @string{b = {Later}}\n@string{d = {Later}}\n";
+        for keys in [vec!["fen"], vec!["both"], vec!["fen", "both"]] {
+            let keys: Vec<_> = keys.into_iter().map(str::to_owned).collect();
+            let (extracted, _) = extract(&read(text), &keys).unwrap();
+            let described = |text: &str| {
+                crate::bibtex::load_str(&LibraryId::digest(b"names"), text)
+                    .records
+                    .into_iter()
+                    .map(|record| (record.citation_key().unwrap().map(str::to_owned), record.csl.to_map()))
+                    .collect::<Vec<_>>()
+            };
+            let (all, found) = (described(text), described(&extracted));
+            assert_eq!(found.len(), keys.len());
+            for one in found {
+                assert!(all.contains(&one), "{one:?}\n{extracted}");
+            }
+        }
+        // A name used above its first definition has no meaning there, but would get one.
+        let early = "@book{fen, title = {T}, publisher = late}\n@string{late = {Press}}\n";
+        assert_eq!(
+            extract(&read(early), &["fen".into()]),
+            Err(crate::bibtex_edit::EditProblem::Altered)
+        );
+    }
+
+    #[test]
     fn extract_takes_a_parent_named_by_a_string_and_no_key_that_fits_two() {
         let text = "@string{parent = {volume}}\n@book{volume, title = {Lamps}}\n\
             @inbook{chapter, title = {Wicks}, crossref = parent}\n@misc{Fen, title = {A}}\n@misc{fen, title = {B}}\n";

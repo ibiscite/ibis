@@ -2972,6 +2972,11 @@
           "const": "string-conflict"
         },
         {
+          "description": "Copied out of their `.bib` file, some entries would say something else.",
+          "type": "string",
+          "const": "would-change"
+        },
+        {
           "description": "Better BibTeX rewrites this `.bib` from Zotero, so an added entry would be lost.",
           "type": "string",
           "const": "kept-by-better-bibtex"

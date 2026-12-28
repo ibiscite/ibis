@@ -54,6 +54,8 @@ pub enum WriteProblem {
     ZoteroReadOnly,
     /// Two `.bib` files define one `@string` differently, so they cannot be merged.
     StringConflict,
+    /// Copied out of their `.bib` file, some entries would say something else.
+    WouldChange,
     /// Better BibTeX rewrites this `.bib` from Zotero, so an added entry would be lost.
     KeptByBetterBibtex,
     /// The file the person chose is now reached through a link, or leads elsewhere.
@@ -136,7 +138,8 @@ impl WriteProblem {
             | Self::SameUnread
             | Self::Repeated
             | Self::Unreadable
-            | Self::StringConflict => R::ReviewLibrary,
+            | Self::StringConflict
+            | Self::WouldChange => R::ReviewLibrary,
             Self::AddingDisabled | Self::ZoteroAuthorization => R::ReviewLibrary,
         };
         let code = super::wire_name(self);

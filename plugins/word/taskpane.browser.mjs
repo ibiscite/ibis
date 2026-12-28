@@ -237,6 +237,47 @@ test("a quotation without a printed page brings its paper into a citation the se
   assert.match((await texts(page)).join("\n"), /harbour was charted[^]*Fen, 2023; Vale, 2024/);
 });
 
+test("a quotation never lands beside another work that took its paper's key", { skip }, async () => {
+  const page = await pane();
+  await inventedPdf(page, "7");
+  await search(page, "vale lanterns");
+  let replaced = false;
+  await page.route("**/rpc", async (route) => {
+    if (route.request().postDataJSON().method === "quote") replaced = true;
+    if (!replaced || route.request().postDataJSON().method !== "picker") return route.fallback();
+    // As if Ibis had read a changed library meanwhile: the same key, another work.
+    const response = await route.fetch();
+    const body = (await response.text()).replace(/"cite":"([0-9a-f])/g, (_, first) => `"cite":"${first === "0" ? 1 : 0}`);
+    await route.fulfill({ response, body });
+  });
+  await page.locator("#find-pdf").click();
+  await page.locator("#pdf-query input").fill("harbour");
+  await page.locator(".passage-actions fluent-button").nth(1).click();
+  await page.waitForTimeout(300);
+  await idle(page);
+  assert.deepEqual(await texts(page), []);
+  assert.match(await status(page), /no longer the reference the words came from/);
+  assert.equal(await page.locator(".basket-item").count(), 0);
+  assert.equal(await page.locator("#locator .locator-value input").inputValue(), "");
+});
+
+test("a page that conflicts with the citation stays out of the next one", { skip }, async () => {
+  const page = await pane();
+  await inventedPdf(page, "7");
+  await search(page, "vale lanterns");
+  await page.locator("#locator .locator-value input").fill("3");
+  await page.locator("#add").click();
+  await idle(page);
+  await search(page, "vale lanterns");
+  await page.locator("#find-pdf").click();
+  await page.locator("#pdf-query input").fill("harbour");
+  await page.locator(".passage-actions fluent-button").nth(1).click();
+  await page.waitForTimeout(300);
+  await idle(page);
+  assert.match(await status(page), /already in the citation with other details/);
+  assert.equal(await page.locator("#locator .locator-value input").inputValue(), "");
+});
+
 test("passages found late stay out of another paper's panel", { skip }, async () => {
   const page = await pane();
   let answer;
