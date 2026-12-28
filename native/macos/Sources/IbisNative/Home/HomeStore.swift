@@ -25,6 +25,9 @@ final class HomeStore: ObservableObject {
     /// Beside the list, or over it in a narrow window: one reference, or what Check Library found.
     enum LibraryPane { case reference, check }
     @Published var libraryPane: LibraryPane?
+    @Published var showingReadingWeek = false
+    @Published private(set) var readingWeek: HomeReadingWeek?
+    private var readingWeekRunning = false
     private var libraryTask: Task<Void, Never>?
     private var selectingAll = false
     private var pendingLibraryFiles: [HomeLibraryChange] = []
@@ -547,6 +550,20 @@ final class HomeStore: ObservableObject {
         }
     }
 
+    func showReadingWeek() {
+        guard !busy, library?.words.readingWeek != nil else { return }
+        readingWeek = nil
+        messages[.library] = nil
+        showingReadingWeek = true
+        readingWeekRunning = true
+        run(.readingWeek, in: .library)
+    }
+
+    func closeReadingWeek() {
+        if readingWeekRunning { cancel() }
+        readingWeek = nil
+    }
+
     func selectAllLibraryItems() { readLibrary(all: true) }
 
     func moreLibraryItems() {
@@ -1037,6 +1054,8 @@ final class HomeStore: ObservableObject {
         case let .intake(review):
             intake = review
             addingReference = true
+        case let .readingWeek(week):
+            if showingReadingWeek { readingWeek = week }
         case let .read(item): openPreview?(item)
         case let .recordProblems(form):
             recordReply?(form)
@@ -1081,6 +1100,7 @@ final class HomeStore: ObservableObject {
     }
 
     private func end(section destination: HomeSection, reviewing report: HomeReport? = nil) {
+        readingWeekRunning = false
         recordReply = nil
         guard !retired else { return close() }
         busy = false

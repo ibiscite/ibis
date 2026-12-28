@@ -382,6 +382,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `index-status` | — |
 | `quote` | `quote` |
 | `highlights` | `highlights` |
+| `reading-week` | — |
 | `page-image` | `page_image` |
 | `pack` | — |
 | `export-bib` | — |
@@ -700,6 +701,8 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--id ID_JSON` | The reference's id, as the JSON that ibis search --json prints |
 | `--style STYLE` | The CSL style for each highlight's citation. Omitted uses APA. |
 | `--from N` | Where to start, as `next` in an earlier answer gave it. Omitted, the first. |
+
+**`ibis reading-week`**: Show up to 100 PDF highlights and underlines added in the last seven days across local Zotero libraries, with comments and links back to each mark
 
 **`ibis page-image`**: One page of a PDF attachment `attachments` listed, drawn as a PNG in base64
 
@@ -1943,12 +1946,26 @@ order, 100 at a time. Each line has the page Zotero shows, the marked words
 with a citation at that page ready to paste (APA unless `--style` names
 another), and your comment. Images and drawings are left out. While Zotero
 runs, Ibis asks Zotero; while it is closed, it reads its private copy of
-Zotero's database. Highlights are read only when asked, never during search.
+Zotero's database. This per-reference list loads only when asked.
 In `--json`, `zotero_uri` opens the attachment in Zotero at the highlight, and
 `next` gives `--from` for the rest. AI apps get the same list from the
 `highlights` tool, only once "Read your highlights and comments" is on for the
 app in Settings. It is off by default and needed as well as the library's
 Read files permission.
+
+### A week of reading
+
+`ibis reading-week --zotero` lists PDF highlights and underlines created in
+the past seven days across the selected local Zotero libraries. Leave out
+`--zotero` to use the app's library selection. Each line gives the UTC time,
+paper, printed page when known, marked words, comment and a link to that
+annotation in Zotero. Group libraries can include other readers' marks.
+
+The same list opens from the Library menu. It uses the local highlight
+inventory, skips missing or invalid creation times and ignores later edits
+when dating a mark. It shows the newest 100 entries that fit. In `--json`,
+`truncated` signals omitted marks and each `item` identifies its library and
+paper. There is no corresponding AI tool.
 
 ### A pack of references
 

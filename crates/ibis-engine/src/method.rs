@@ -14,8 +14,8 @@ use crate::service::{
     Cancellation, CheckRequest, CheckResult, CluesRequest, CluesResult, DispatchResult, Engine, EntryResult,
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
     HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, PlacementRequest, PlacementResult,
-    ProjectResult, QuoteResult, ReadResult, ReferenceSetRequest, ReferenceSetResult, Reply, SearchResult, ShareResult,
-    Shown, StylesResult, TypedRequest, TypedResult, ZoteroLinkResult, answers, parameters,
+    ProjectResult, QuoteResult, ReadResult, ReadingWeekResult, ReferenceSetRequest, ReferenceSetResult, Reply,
+    SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult, ZoteroLinkResult, answers, parameters,
 };
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::events::{ChangeSnapshot, Subscribe};
@@ -841,6 +841,17 @@ rows! {
             palette: [Reference],
             facts: [ReadsApp, Repeatable, WordPane],
         }
+        /// Show up to 100 PDF highlights and underlines added in the last seven days across local Zotero libraries, with comments and links back to each mark.
+        ReadingWeek "reading-week": OutputsRequest => Checked<ReadingWeekResult> {
+            action: ReadingWeek,
+            deadline: Inventory,
+            answer: answers::reading_week,
+            reply: Reply::ReadingWeek,
+            needs: AttachmentText,
+            network: Offline,
+            palette: [],
+            facts: [ReadsApp, Repeatable],
+        }
         /// One page of a PDF attachment `attachments` listed, drawn as a PNG in base64.
         PageImage "page-image": PageImageRequest => Checked<PageImageResult> {
             action: PageImage,
@@ -1127,6 +1138,7 @@ rows! {
 #[serde(rename_all = "kebab-case")]
 pub enum Deadline {
     Verification,
+    Inventory,
     Startup,
     Read,
     Change,
@@ -1149,6 +1161,8 @@ impl Deadline {
             Self::Startup => Self::Delivery.millis() + Self::Ack.millis() + Self::HeldWrite.millis() + 8_000,
             Self::Read => 10_000,
             Self::Verification => 60_000,
+            // The background read has separate budgets for attachments and annotations.
+            Self::Inventory => 90_000,
             Self::Change => 20_000,
             Self::Delivery => 10_000,
             Self::Ack => ibis_core::destination::PASTE_DEADLINE_MS + 500,

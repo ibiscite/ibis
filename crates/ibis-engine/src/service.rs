@@ -427,6 +427,7 @@ pub enum Reply {
     FindIn(health::Checked<FindInResult>),
     Quote(health::Checked<QuoteResult>),
     Highlights(health::Checked<HighlightsResult>),
+    ReadingWeek(health::Checked<ReadingWeekResult>),
     PageImage(health::Checked<PageImageResult>),
     Share(Box<health::Checked<ShareResult>>),
     ExportBib(health::Checked<ExportBibResult>),

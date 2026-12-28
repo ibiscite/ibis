@@ -289,6 +289,7 @@ fn writes(work: &HomeWork) -> bool {
         | AcknowledgeShare { .. }
         | AcknowledgePack { .. }
         | Answered { .. }
+        | ReadingWeek {}
         | CheckLibrary {} => false,
     }
 }
@@ -801,6 +802,10 @@ impl Work {
             return self.check(self.document(path)?, false);
         }
         let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
+        // A library switch must never turn a local highlights request into an online read.
+        if matches!(work, ReadingWeek {}) && !matches!(source, Some(settings::LibrarySetting::Zotero(_))) {
+            return Err(self.words.get("home-report-changed"));
+        }
         // Save must protect the library used for this preview even if Settings changes.
         if matches!(work, PrepareShare { .. } | Share { .. })
             && let Some(settings::LibrarySetting::Bibtex(file)) = &source
@@ -871,6 +876,7 @@ impl Work {
             *items = self.listed()?;
         }
         match work {
+            ReadingWeek {} => self.reading_week(),
             LibraryChange { change } => self.change_library(change),
             ChooseDocument { path } => Ok(HomeResult::Document {
                 document: self.document(path)?,

@@ -574,6 +574,42 @@ impl Engine {
         })
     }
 
+    /// Wait for the background read of Zotero's attachments and marks.
+    /// Subscribe before checking again so a quick publication cannot be missed.
+    pub(super) fn wait_for_inventory(
+        &self,
+        mut state: Arc<State>,
+        access: TextAccess<'_>,
+        libraries: Option<&[LibraryId]>,
+        cancel: &Cancellation,
+        deadline: Instant,
+    ) -> Result<Option<Arc<State>>, EngineError> {
+        if missing_inventory(&state, access, libraries) > 0 {
+            let (send, receive) = mpsc::sync_channel(1);
+            let wake = send.clone();
+            let _subscription = self.subscribe(move || {
+                let _ = send.try_send(());
+            })?;
+            let _registration = cancel.on_cancel(Arc::new(move || {
+                let _ = wake.try_send(());
+            }))?;
+            loop {
+                cancel.check()?;
+                state = self.state()?;
+                if missing_inventory(&state, access, libraries) == 0 {
+                    break;
+                }
+                if receive
+                    .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                    .is_err()
+                {
+                    return Ok(None);
+                }
+            }
+        }
+        Ok(Some(state))
+    }
+
     fn checked_answer(
         &self,
         request: &SearchRequest,
@@ -605,28 +641,12 @@ impl Engine {
                 return Ok(None);
             }
         }
-        if !metadata_only && missing_inventory(&state, access, request.libraries.as_deref()) > 0 {
-            let (send, receive) = mpsc::sync_channel(1);
-            let wake = send.clone();
-            let _subscription = self.subscribe(move || {
-                let _ = send.try_send(());
-            })?;
-            let _registration = cancel.on_cancel(Arc::new(move || {
-                let _ = wake.try_send(());
-            }))?;
-            loop {
-                cancel.check()?;
-                state = self.state()?;
-                if missing_inventory(&state, access, request.libraries.as_deref()) == 0 {
-                    break;
-                }
-                if receive
-                    .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                    .is_err()
-                {
-                    return Ok(None);
-                }
-            }
+        if !metadata_only {
+            let Some(ready) = self.wait_for_inventory(state, access, request.libraries.as_deref(), cancel, deadline)?
+            else {
+                return Ok(None);
+            };
+            state = ready;
         }
         // A retry republishes old and fresh attachments together. Only the
         // ones read before this search need another look on a complete miss.

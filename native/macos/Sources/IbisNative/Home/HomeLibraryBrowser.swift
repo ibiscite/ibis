@@ -45,6 +45,9 @@ struct HomeLibraryBrowser: View {
                     if narrow && store.libraryPane != nil { notices }
                 }
             }
+            .sheet(isPresented: $store.showingReadingWeek, onDismiss: store.closeReadingWeek) {
+                ReadingWeekSheet(store: store)
+            }
             .onChange(of: store.libraryPane) { _, pane in
                 if pane == nil, store.librarySearch?.hasFocus != true { listFocused = true }
             }
@@ -295,6 +298,9 @@ struct HomeLibraryActions: View {
         }
         HomeReferenceActions(store: store, library: library, items: store.selectedItems, toolbar: true)
         Button(words.selectAll, action: store.selectAllLibraryItems).disabled(!library.canSelectAll)
+        if let title = words.readingWeek {
+            Button(title, action: store.showReadingWeek).disabled(store.busy)
+        }
         if let undo = library.undo {
             Button(undo.label) { store.changeLibrary(.undo(change: undo.change)) }
         }
@@ -312,6 +318,53 @@ struct HomeLibraryActions: View {
         }
         Divider()
         if let model = store.model { Button(model.words.refresh, action: store.refresh) }
+    }
+}
+
+private struct ReadingWeekSheet: View {
+    @ObservedObject var store: HomeStore
+    @State private var commentsOnly = false
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
+            HStack {
+                Text(store.library?.words.readingWeek ?? "").font(.headline)
+                Spacer()
+                Button(PickerWords.text(.done)) { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            if let week = store.readingWeek {
+                let marks = week.marks.filter { !commentsOnly || $0.comment != nil }
+                Toggle(week.filter, isOn: $commentsOnly)
+                if let notice = week.notice { Text(notice).foregroundStyle(.secondary) }
+                if marks.isEmpty {
+                    Text(week.empty).frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    List(marks, id: \.uri) { mark in
+                        VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+                            if let url = URL(string: mark.uri) {
+                                Link(destination: url) { Text(mark.reference) }
+                            }
+                            if !mark.text.isEmpty { Text(mark.text).textSelection(.enabled) }
+                            if let comment = mark.comment {
+                                Text(comment).foregroundStyle(.secondary).textSelection(.enabled)
+                            }
+                        }
+                        .padding(.vertical, DesignTokens.gapRelated)
+                    }
+                }
+            } else if let failure = store.messages[.library] {
+                Text(failure)
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .padding()
+        .frame(minWidth: 420, idealWidth: 560, minHeight: 320, idealHeight: 520)
+        // Returning from Zotero can mean new marks on an otherwise unchanged paper.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            if store.showingReadingWeek { store.showReadingWeek() }
+        }
     }
 }
 

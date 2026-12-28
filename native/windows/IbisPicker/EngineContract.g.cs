@@ -18,7 +18,7 @@ internal sealed class EngineMethod<TParams, TReply>(string name, bool resend, in
 }
 
 [JsonConverter(typeof(ActionIdConverter))]
-public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, NewWorks, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, PageImage, Pack, ExportBib, Fields, Placement, Clues, TypedCitations, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerPracticePaper, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewGoTo, PreviewSelect, PreviewAct, PreviewPlace, PreviewHighlights, PreviewClose, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, PickerProjectDecide, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemShortcutsChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeRecord, HomeBrowse, HomeOverview, HomeSaveShare, HomeStart }
+public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, NewWorks, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, ReadingWeek, PageImage, Pack, ExportBib, Fields, Placement, Clues, TypedCitations, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerPracticePaper, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewGoTo, PreviewSelect, PreviewAct, PreviewPlace, PreviewHighlights, PreviewClose, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, PickerProjectDecide, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemShortcutsChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeRecord, HomeBrowse, HomeOverview, HomeSaveShare, HomeStart }
 
 internal sealed class ActionIdConverter : JsonConverter<ActionId>
 {
@@ -57,6 +57,7 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         "index-status" => ActionId.IndexStatus,
         "quote" => ActionId.Quote,
         "highlights" => ActionId.Highlights,
+        "reading-week" => ActionId.ReadingWeek,
         "page-image" => ActionId.PageImage,
         "pack" => ActionId.Pack,
         "export-bib" => ActionId.ExportBib,
@@ -157,6 +158,7 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         ActionId.IndexStatus => "index-status",
         ActionId.Quote => "quote",
         ActionId.Highlights => "highlights",
+        ActionId.ReadingWeek => "reading-week",
         ActionId.PageImage => "page-image",
         ActionId.Pack => "pack",
         ActionId.ExportBib => "export-bib",
@@ -483,6 +485,7 @@ internal static class PublicDeadlines
     internal const int Project = 20000;
     internal const int Quote = 10000;
     internal const int Read = 10000;
+    internal const int ReadingWeek = 90000;
     internal const int Records = 10000;
     internal const int ReferenceSet = 20000;
     internal const int RetractionCheck = 900000;
@@ -2705,7 +2708,8 @@ public sealed partial record HomeLibraryWords(
     [property: JsonPropertyName("title"), JsonRequired] string Title,
     [property: JsonPropertyName("with_pdf"), JsonRequired] string WithPdf,
     [property: JsonPropertyName("without_pdf"), JsonRequired] string WithoutPdf,
-    [property: JsonPropertyName("year"), JsonRequired] string Year);
+    [property: JsonPropertyName("year"), JsonRequired] string Year,
+    [property: JsonPropertyName("reading_week")] string? ReadingWeek = null);
 
 public sealed partial record HomeLineChange(
     [property: JsonPropertyName("after"), JsonRequired] string After,
@@ -2832,6 +2836,19 @@ public sealed partial record HomePackSourceSelection(
 public sealed partial record HomeReadRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language);
 
+public sealed partial record HomeReadingMark(
+    [property: JsonPropertyName("reference"), JsonRequired] string Reference,
+    [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("uri"), JsonRequired] string Uri,
+    [property: JsonPropertyName("comment")] string? Comment = null);
+
+public sealed partial record HomeReadingWeek(
+    [property: JsonPropertyName("empty"), JsonRequired] string Empty,
+    [property: JsonPropertyName("filter"), JsonRequired] string Filter,
+    [property: JsonPropertyName("marks"), JsonRequired] HomeReadingMark[] Marks,
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("notice")] string? Notice = null);
+
 public sealed partial record HomeRecordRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language,
     [property: JsonPropertyName("draft")] RecordDraft? Draft = null);
@@ -2852,6 +2869,7 @@ public sealed partial record HomeReport(
     [property: JsonPropertyName("undo")] HomeUndo? Undo = null);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "outcome", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(HomeResultReadingWeek), "reading-week")]
 [JsonDerivedType(typeof(HomeResultShare), "share")]
 [JsonDerivedType(typeof(HomeResultPack), "pack")]
 [JsonDerivedType(typeof(HomeResultDocument), "document")]
@@ -2865,6 +2883,8 @@ public sealed partial record HomeReport(
 [JsonDerivedType(typeof(HomeResultRecordProblems), "record-problems")]
 [JsonDerivedType(typeof(HomeResultLibraryChanged), "library-changed")]
 public abstract partial record HomeResult;
+public sealed partial record HomeResultReadingWeek(
+    [property: JsonPropertyName("week"), JsonRequired] HomeReadingWeek Week) : HomeResult;
 public sealed partial record HomeResultShare(
     [property: JsonPropertyName("share"), JsonRequired] HomeShare Share) : HomeResult;
 public sealed partial record HomeResultPack(
@@ -3193,6 +3213,7 @@ public sealed partial record HomeWords(
 [JsonDerivedType(typeof(HomeWorkOffered), "offered")]
 [JsonDerivedType(typeof(HomeWorkAnswered), "answered")]
 [JsonDerivedType(typeof(HomeWorkCheckLibrary), "check-library")]
+[JsonDerivedType(typeof(HomeWorkReadingWeek), "reading-week")]
 [JsonDerivedType(typeof(HomeWorkLibraryChange), "library-change")]
 [JsonDerivedType(typeof(HomeWorkUndoRename), "undo-rename")]
 public abstract partial record HomeWork;
@@ -3251,6 +3272,7 @@ public sealed partial record HomeWorkAnswered(
     [property: JsonPropertyName("offer"), JsonRequired] HomeOffer Offer,
     [property: JsonPropertyName("values"), JsonRequired] RecordValue[] Values) : HomeWork;
 public sealed partial record HomeWorkCheckLibrary : HomeWork;
+public sealed partial record HomeWorkReadingWeek : HomeWork;
 public sealed partial record HomeWorkLibraryChange(
     [property: JsonPropertyName("change"), JsonRequired] HomeLibraryChange Change) : HomeWork;
 public sealed partial record HomeWorkUndoRename(
