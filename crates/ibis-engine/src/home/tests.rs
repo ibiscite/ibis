@@ -68,7 +68,9 @@ impl Fixture {
     }
 
     fn wait_for(&self, id: u64, until: impl Fn(&HomeJobState) -> bool) -> HomeJobState {
-        let deadline = Instant::now() + Duration::from_secs(10);
+        // A debug build formats 310 references in 5 seconds on a quiet computer and in
+        // over 10 on a busy one. This limit only ends a job that never answers.
+        let deadline = Instant::now() + Duration::from_mins(1);
         loop {
             self.ready
                 .recv_timeout(deadline.saturating_duration_since(Instant::now()))
