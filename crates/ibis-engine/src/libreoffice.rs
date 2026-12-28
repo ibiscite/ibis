@@ -8,6 +8,7 @@
 //! running LibreOffice runs in place. The citation waits in a file only this
 //! person can read, which the add-on's `insert` takes once.
 use crate::service::now_ms as now;
+use crate::{Asked, Corrected};
 use ibis_core::contract::{
     ErrorCode,
     picker::{PickerHistoryDocument, PickerWordCitation},
@@ -675,29 +676,6 @@ fn opening_in(folder: &Path, token: &str, at: u64) -> Option<PickerHistoryDocume
     .then_some(waiting.opening.document)
 }
 
-/// A citation of the open document that the person asked to change.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Asked {
-    /// The open document it is in.
-    pub document: String,
-    /// Its place among the document's citations, for two that are alike.
-    pub id: String,
-    pub code: String,
-    /// The document's style.
-    pub style: Option<String>,
-}
-
-/// What a citation of the document becomes.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Corrected {
-    pub asked: Asked,
-    pub cites: Vec<crate::CorrectedCite>,
-    /// In this order, whatever the style sorts by.
-    pub unsorted: bool,
-}
-
 /// The citation waiting for the picker to open on it.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1121,6 +1099,7 @@ mod tests {
         PickerWordCitation {
             style: "apa".into(),
             references: Vec::new(),
+            change: None,
         }
     }
 

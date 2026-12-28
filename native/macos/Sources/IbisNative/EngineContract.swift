@@ -4900,6 +4900,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case removeFilter(query: String, start: UInt64)
     case sort(sort: PickerSort)
     case selected(text: String)
+    case citationHere(citation: String)
     case suggest(source: PickerSuggestionKind, text: String)
     case suggestReaderPage(reader: PickerReaderPage)
     case suggestDocument(path: String)
@@ -4964,6 +4965,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case start = "start"
         case sort = "sort"
         case text = "text"
+        case citation = "citation"
         case source = "source"
         case reader = "reader"
         case path = "path"
@@ -5015,6 +5017,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "remove-filter": self = .removeFilter(query: try container.decode(String.self, forKey: .query), start: try container.decode(UInt64.self, forKey: .start))
         case "sort": self = .sort(sort: try container.decode(PickerSort.self, forKey: .sort))
         case "selected": self = .selected(text: try container.decode(String.self, forKey: .text))
+        case "citation-here": self = .citationHere(citation: try container.decode(String.self, forKey: .citation))
         case "suggest": self = .suggest(source: try container.decode(PickerSuggestionKind.self, forKey: .source), text: try container.decode(String.self, forKey: .text))
         case "suggest-reader-page": self = .suggestReaderPage(reader: try container.decode(PickerReaderPage.self, forKey: .reader))
         case "suggest-document": self = .suggestDocument(path: try container.decode(String.self, forKey: .path))
@@ -5098,6 +5101,9 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case let .selected(text):
             try container.encode("selected", forKey: .intent)
             try container.encode(text, forKey: .text)
+        case let .citationHere(citation):
+            try container.encode("citation-here", forKey: .intent)
+            try container.encode(citation, forKey: .citation)
         case let .suggest(source, text):
             try container.encode("suggest", forKey: .intent)
             try container.encode(source, forKey: .source)
@@ -6212,6 +6218,7 @@ struct PickerWhyOption: Codable, Hashable, Sendable {
 }
 
 struct PickerWordCitation: Codable, Hashable, Sendable {
+    let change: String?
     let references: [PickerWordReference]
     let style: String
 }

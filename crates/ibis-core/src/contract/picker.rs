@@ -780,6 +780,10 @@ pub struct PickerWordCitation {
     /// The CSL style the picker formatted it in, for a document with no style yet.
     pub style: String,
     pub references: Vec<PickerWordReference>,
+    /// For the citation the picker was opened on: what it becomes, instead of a new
+    /// one. Only `ibis word insert` reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1724,6 +1728,11 @@ pub enum PickerIntent {
     /// leaves with the picker when nobody touched it.
     Selected {
         text: String,
+    },
+    /// The citation at the cursor, as `ibis word insert --offer-citation` gave it. It
+    /// opens in the picker unless a citation is already being made there.
+    CitationHere {
+        citation: String,
     },
     /// A single local clue, never an online lookup or a replacement search.
     Suggest {

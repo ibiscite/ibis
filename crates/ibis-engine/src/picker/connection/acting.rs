@@ -24,6 +24,18 @@ impl<'a> Connection<'a> {
         Ok(state)
     }
 
+    /// The citation at the cursor of Word. It is read while the picker opens, so it can
+    /// arrive before the library does.
+    fn citation_here(&mut self, citation: &str) -> Result<PickerState, EngineError> {
+        let asked = serde_json::from_str(citation).map_err(|_| ErrorCode::BadInput)?;
+        if self.loading.as_ref().is_some_and(|loading| loading.opening.is_some()) {
+            self.here = Some(asked);
+        } else {
+            self.session.citation_here(&self.engine, asked);
+        }
+        Ok(self.session.state(&self.engine))
+    }
+
     fn apply_intent(&mut self, intent: PickerIntent) -> Result<PickerState, EngineError> {
         // A search queued while the bibliography was being read can arrive
         // before the shell reopens. Dismissal and other edits still cancel it.
@@ -56,6 +68,7 @@ impl<'a> Connection<'a> {
         }
         let intent = match intent {
             PickerIntent::SuggestDocument { path } => return Ok(self.offer_document(Path::new(&path))),
+            PickerIntent::CitationHere { citation } => return self.citation_here(&citation),
             PickerIntent::UseDocumentLibrary { shown } => return Ok(self.use_document_library(shown)),
             PickerIntent::AssistantOutput { id, decision, file } => {
                 return self.decide_assistant_output(id, decision, file);

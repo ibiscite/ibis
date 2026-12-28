@@ -12,14 +12,14 @@ use ibis_core::contract::write::{WriteLookup, WriteResolution, WriteTarget};
 use ibis_core::contract::{ClipboardContent, EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, Language};
 use ibis_core::destination::{
     AppId, AppPaste, CitationHost, CopyReason, Decision, PASTE_DEADLINE_MS, PastePermission, System, Target,
-    citation_host, decide, finds_in_app, lookup, paste_hazard,
+    citation_host, decide, finds_in_app, lookup, paste_hazard, takes_word_fields,
 };
 use std::io;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// Makes the document's citation of the references as a new one would hold them.
-type Corrects<'a> = &'a dyn Fn(Vec<PickerWordReference>) -> Option<crate::libreoffice::Corrected>;
+type Corrects<'a> = &'a dyn Fn(Vec<PickerWordReference>) -> Option<crate::Corrected>;
 type Destination<'a> = Option<(&'a AppId, Option<&'a str>)>;
 
 /// The target and native proofs for this opening. Policy is checked again
@@ -274,7 +274,7 @@ fn citation_keys(engine: &Engine, items: &[ItemRef]) -> Option<Vec<String>> {
 
 /// The footer and the held grant offer the same field on every desktop.
 pub(super) fn word_paste(plan: &DeliveryPlan, app: Option<&AppId>, enabled: bool) -> bool {
-    enabled && plan.action == DeliveryAction::Paste && app.is_some_and(ibis_core::destination::takes_word_fields)
+    enabled && plan.action == DeliveryAction::Paste && app.is_some_and(takes_word_fields)
 }
 
 pub(super) fn editor_plan(language: Language) -> DeliveryPlan {
@@ -720,7 +720,8 @@ impl<'a> Context<'a> {
             return Write::Clipboard;
         }
         if self.corrected.is_some() {
-            return Write::Writer;
+            let word = self.destination.is_some_and(|(app, _)| takes_word_fields(app));
+            return if word { Write::Word } else { Write::Writer };
         }
         if self.editor.is_some() {
             return Write::Editor;
@@ -942,7 +943,13 @@ pub(super) fn deliver(
             Write::Clipboard
         };
         let word = (bibliography.is_none() && matches!(route, Write::Word | Write::Pane { fields: true }))
-            .then(|| citation?.word_citation())
+            .then(|| {
+                let mut word = citation?.word_citation()?;
+                if let Some(corrected) = context.corrected {
+                    word.change = Some(serde_json::to_string(&corrected(word.references.clone())?).ok()?);
+                }
+                Some(word)
+            })
             .flatten();
         // The button promised an editable citation. If a setting changed since, draw it again first.
         // A corrected one goes into its document or nowhere.

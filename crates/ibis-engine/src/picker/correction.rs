@@ -1,4 +1,4 @@
-//! A citation of the open Writer document, back in the picker to be changed.
+//! A citation of the open Word or Writer document, back in the picker to be changed.
 //!
 //! The document's own references stay the document's: the library only shows
 //! the ones it still has, and one it lacks, or has another work for, is shown
@@ -6,14 +6,37 @@
 //! person changed about it, never with what the library says of it now.
 
 use super::session::PickerSession;
-use crate::libreoffice::{Asked, Corrected};
 use crate::service::{CorrectedCite, Field};
 use crate::{Engine, outputs};
 use ibis_core::contract::picker::{PickerDetails, PickerEntry, PickerRow, PickerWordReference};
 use ibis_core::contract::{ItemRef, LibraryId, LibraryObject, Snapshot};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+
+/// A citation of the open document that the person asked to change.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Asked {
+    /// The open document it is in.
+    pub document: String,
+    /// Its place among the document's citations, for two that are alike.
+    pub id: String,
+    pub code: String,
+    /// The document's style.
+    pub style: Option<String>,
+}
+
+/// What a citation of the document becomes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Corrected {
+    pub asked: Asked,
+    pub cites: Vec<crate::CorrectedCite>,
+    /// In this order, whatever the style sorts by.
+    pub unsorted: bool,
+}
 
 /// What the picker holds of the citation while it is changed.
 pub(super) struct Correction {
@@ -73,6 +96,30 @@ impl PickerSession {
     /// Whether this opening changes a citation that is already in a document.
     pub(super) fn corrects(&self) -> bool {
         self.correction.is_some()
+    }
+
+    /// A paper chosen while the document's only one is untouched takes its place,
+    /// with the words before it and the form. Its page was the old paper's.
+    pub(super) fn stand_in(&self, entries: &mut Vec<PickerEntry>) {
+        let Some(correction) = &self.correction else { return };
+        let ([(_, was)], [first, chosen, ..]) = (&correction.references[..], &entries[..]) else {
+            return;
+        };
+        let untouched = first
+            .edit_target
+            .occurrence
+            .is_some_and(|id| correction.places.contains_key(&id))
+            && self.added().map(|(_, details)| details).eq([was]);
+        if !untouched || chosen.added {
+            return;
+        }
+        entries.remove(0);
+        let details = &mut entries[0].details;
+        details.prefix = details.prefix.take().or_else(|| was.prefix.clone());
+        details.form = details.form.or(was.form);
+        for (index, entry) in entries.iter_mut().enumerate() {
+            entry.edit_target.index = index;
+        }
     }
 
     pub(super) fn correct(&mut self, engine: &Engine, correcting: Correcting) {
@@ -168,19 +215,50 @@ impl PickerSession {
         outside.is_some_and(|outside| outside.get(item).is_some())
     }
 
+    /// Which of the document's references this is.
+    pub(super) fn place_in_document(&self, entry: &PickerEntry) -> Option<usize> {
+        let correction = self.correction.as_ref()?;
+        correction.places.get(&entry.edit_target.occurrence?).copied()
+    }
+
     /// A reload keeps the shelf. A replaced copy also keeps pending entries
     /// after it, which have no place in the original document.
-    pub(super) fn take_correction(&mut self, copied: Option<Vec<Shown>>) -> Option<Correcting> {
+    pub(super) fn take_correction(&mut self, copied: Option<Vec<(Shown, Option<usize>)>>) -> Option<Correcting> {
         let correction = self.correction.take()?;
-        let places = self.occurrences().map(|id| correction.places.get(&id).copied());
         let shown = copied.unwrap_or_else(|| {
             self.added()
                 .zip(self.kept_added())
-                .map(|((row, _), kept)| (row.clone(), kept.details, kept.page_proposed, kept.origin))
+                .zip(self.occurrences())
+                .map(|(((row, _), kept), id)| {
+                    let shown = (row.clone(), kept.details, kept.page_proposed, kept.origin);
+                    (shown, correction.places.get(&id).copied())
+                })
                 .collect()
         });
-        let shown = shown.into_iter().zip(places.chain(std::iter::repeat(None))).collect();
         Some(Correcting::Shown(Box::new(correction), shown, self.keeps_order()))
+    }
+
+    /// Take up the citation at the cursor of the app in front, if a new one could go
+    /// straight into that document and none is being made here.
+    pub(super) fn citation_here(&mut self, engine: &Engine, asked: Asked) {
+        let refused = self.delivery_refusal().is_some() || !self.paste_ready() || !self.choices().word_fields;
+        let target = self.opening.target_app.as_ref();
+        if refused
+            || !target.is_some_and(ibis_core::destination::takes_word_fields)
+            || self.word_pane()
+            || self.asked_from_outside()
+            || self.has_citation()
+            || self.practice
+        {
+            return;
+        }
+        if !readable(&asked.code) {
+            self.set_remark(crate::catalogue::say(self.language(), "picker-citation-not-read", &[]));
+            return;
+        }
+        self.correct(engine, Correcting::Asked(asked));
+        self.opening.corrects = true;
+        self.shelf_changed();
     }
 
     /// The whole citation for the document it came from. `new` holds each
@@ -191,7 +269,7 @@ impl PickerSession {
         if entries.len() != new.len() {
             return None;
         }
-        let place = |entry: &PickerEntry| correction.places.get(&entry.edit_target.occurrence?).copied();
+        let place = |entry: &PickerEntry| self.place_in_document(entry);
         let mut used: BTreeSet<_> = entries.iter().filter_map(place).collect();
         let cites = entries
             .iter()

@@ -641,7 +641,11 @@ impl<'a> Connection<'a> {
         let source = selection.source.clone();
         let whole = opening.resume.as_ref().is_none_or(|resume| resume.citation.is_empty());
         let library = self.take_up(selection, completion.read, whole);
-        let result = self.finish_open(Some(&source), library, &mut opening, Some(revision));
+        let mut result = self.finish_open(Some(&source), library, &mut opening, Some(revision));
+        if let Some(asked) = self.here.take() {
+            self.session.citation_here(&self.engine, asked);
+            result.state = self.session.state(&self.engine);
+        }
         if let Some(changes) = &self.changes {
             changes.opened(result);
             return None;

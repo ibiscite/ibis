@@ -7566,6 +7566,103 @@ fn pending_over(
     (picker, state)
 }
 
+fn cited_in_word(items: &serde_json::Value) -> crate::Asked {
+    let code = json!({"citationID":"invented1","properties":{"noteIndex":0},"citationItems":items,"ibisManaged":true});
+    crate::Asked {
+        document: "Invented.docx".into(),
+        id: "b1".into(),
+        code: format!(" ADDIN ZOTERO_ITEM CSL_CITATION {code} "),
+        style: Some("apa".into()),
+    }
+}
+
+#[test]
+fn the_citation_at_the_cursor_of_word_is_replaced_by_the_paper_chosen() {
+    let (dir, engine) = two_books();
+    let settings = dir.path().join("settings.json");
+    std::fs::write(&settings, r#"{"paste":true,"word_fields":true}"#).unwrap();
+    let lost =
+        json!({"type":"book","title":"Lost Lanterns","author":[{"family":"Fen"}],"issued":{"date-parts":[[1999]]}});
+    let items = json!([{"uris":["urn:ibis:gone"],"itemData":lost,"locator":"17","label":"page","prefix":"see "}]);
+    let asked = cited_in_word(&items);
+    let whole = |state: &PickerState| {
+        state
+            .citation
+            .iter()
+            .map(|entry| entry.row.title.clone())
+            .collect::<Vec<_>>()
+    };
+
+    // The search typed meanwhile stays, and its paper takes the place of the old one.
+    let (mut picker, typed) = pending_over(&engine, "winword.exe", "ieee", None, "lanterns p. 42");
+    let before = whole(&typed);
+    picker.citation_here(&engine, asked.clone());
+    let state = picker.state(&engine);
+    assert_eq!((state.query.as_str(), whole(&state)), ("lanterns p. 42", before));
+    assert_eq!(state.screen.preview.as_ref().unwrap().text, "(see Vale, 2024, p. 42)");
+    // A press on the screen before it shows this one first.
+    assert!(returns_on(&engine, &mut picker, &typed).deliver.is_none());
+    let state = picker.state(&engine);
+    let entered = returns_on(&engine, &mut picker, &state);
+    let order = entered.deliver.unwrap();
+    let app = AppId {
+        system: System::Windows,
+        id: "winword.exe".into(),
+    };
+    let mut word = None;
+    deliver(
+        &engine,
+        &settings,
+        PickerDeliverRequest {
+            ticket: order.ticket,
+            content_hash: order.content_hash,
+            intent: order.intent,
+            refusal: None,
+            delivery: "0123456789abcdef0123456789abcdef".to_owned().try_into().unwrap(),
+        },
+        Context {
+            system: System::Windows,
+            destination: Some((&app, None)),
+            promised_editable: true,
+            corrected: Some(&|new| picker.corrected(new)),
+            ..Context::default()
+        },
+        |_| true,
+        |grant| {
+            word = grant.word;
+            Ok(DeliveryAck::Written)
+        },
+    )
+    .unwrap();
+    let change: crate::Corrected = serde_json::from_str(&word.unwrap().change.unwrap()).unwrap();
+    assert_eq!(change.asked, asked);
+    assert!(matches!(&change.cites[..], [crate::CorrectedCite::New(new)] if new.prefix == "see "));
+
+    // One being made stays, another app has no such citation, and what can't be read is said.
+    let (mut picker, _) = pending_over(&engine, "winword.exe", "apa", None, "lanterns");
+    act(&mut picker, &engine, json!({"intent":"add"}));
+    picker.citation_here(&engine, asked.clone());
+    assert!(!picker.corrects());
+    let (mut picker, _) = pending_over(&engine, "notepad.exe", "apa", None, "lanterns");
+    picker.citation_here(&engine, asked.clone());
+    assert!(!picker.corrects());
+    let refused = Some(ibis_core::destination::CopyReason::PasteOff);
+    let (mut picker, _) = pending_over(&engine, "winword.exe", "apa", refused, "lanterns");
+    picker.citation_here(&engine, asked.clone());
+    assert!(!picker.corrects());
+    let (mut picker, _) = pending_over(&engine, "winword.exe", "apa", None, "lanterns");
+    picker.citation_here(
+        &engine,
+        crate::Asked {
+            code: " ADDIN ZOTERO_ITEM CSL_CITATION {} ".into(),
+            ..asked
+        },
+    );
+    assert!(!picker.corrects());
+    let said = picker.state(&engine).screen.notice.unwrap().text;
+    assert!(said.starts_with("Ibis can’t change the citation"), "{said}");
+}
+
 fn returns_on(engine: &Engine, picker: &mut PickerSession, state: &PickerState) -> PickerState {
     act(
         picker,

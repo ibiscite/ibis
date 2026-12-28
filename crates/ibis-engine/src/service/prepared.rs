@@ -130,7 +130,11 @@ impl PreparedCitation {
                 })
             })
             .collect::<Option<Vec<_>>>()?;
-        (!references.is_empty()).then_some(ibis_core::contract::picker::PickerWordCitation { style, references })
+        (!references.is_empty()).then_some(ibis_core::contract::picker::PickerWordCitation {
+            style,
+            references,
+            change: None,
+        })
     }
     pub fn request_output(&self) -> &OutputSpec {
         &self.request.output

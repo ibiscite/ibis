@@ -41,8 +41,10 @@ class WriterOpeningTest(unittest.TestCase):
         self.front = Front(MagicMock(), self.document)
         self.front.started = 1
         self.edit = Mock(return_value=True)
+        self.on_citation = Mock(return_value=False)
         self.menu["add_citation"].__globals__.update(
-            XSCRIPTCONTEXT=self.context, ibis_command=lambda: "ibis", watch_front=lambda *_: self.front, edit=self.edit)
+            XSCRIPTCONTEXT=self.context, ibis_command=lambda: "ibis", watch_front=lambda *_: self.front, edit=self.edit,
+            Writer=lambda *_, **__: SimpleNamespace(on_citation=self.on_citation))
         command = patch("subprocess.run", return_value=SimpleNamespace(returncode=0))
         self.launch = command.start()
         self.addCleanup(command.stop)
@@ -75,6 +77,16 @@ class WriterOpeningTest(unittest.TestCase):
         self.menu["add_citation"]()
         deliver()
         self.edit.assert_not_called()
+
+    def test_adding_in_a_citation_opens_that_one_and_an_unreadable_one_gets_another_after_it(self):
+        self.on_citation.return_value = True
+        self.menu["add_citation"]()
+        self.edit.assert_called_once_with("change")
+        self.assertEqual(self.launch.call_args.args[0], ["ibis", "toggle"])
+        self.assertIsNone(self.front.opening)
+        self.edit.return_value = False
+        self.menu["add_citation"]()
+        self.assertEqual(self.launch.call_args.args[0], ["ibis", "libreoffice", "open"])
 
     def test_return_after_visiting_another_document_still_checks_the_original(self):
         self.menu["add_citation"]()
@@ -141,6 +153,30 @@ class WriterAdapterTest(unittest.TestCase):
         self.writer.apply(None, [{"id": "b2", "expect": "new", "code": "changed"}])
         self.writer.fields.assert_called_once_with()
         self.writer.trim.assert_called_once_with({"id": "b2", "code": "new"}, new)
+
+    def test_only_a_cursor_in_a_citation_or_one_selected_whole_is_on_it(self):
+        code = "ZOTERO_ITEM CSL_CITATION {} RND1"
+        mark = SimpleNamespace(getAnchor=lambda: SimpleNamespace(start=10, end=20))
+        self.writer.fields = Mock(return_value=[({"id": "b1", "code": code}, mark)])
+        self.writer.look_over = Mock()
+        self.writer.still = MagicMock()
+        order = lambda left, right: (left < right) - (left > right)  # noqa: E731
+        self.story.compareRegionStarts.side_effect = lambda outer, inner: order(outer.start, inner.start)
+        self.story.compareRegionEnds.side_effect = lambda outer, inner: order(outer.end, inner.end)
+
+        def on(start, end, own=20):
+            self.writer.span = Mock(return_value=SimpleNamespace(start=10, end=own))
+            self.writer.cursor = Mock(return_value=SimpleNamespace(
+                start=start, end=end, getText=lambda: self.story, isCollapsed=lambda: start == end))
+            return self.writer.on_citation()
+
+        self.assertTrue(on(11, 11) and on(12, 15) and on(10, 20))
+        # At its edges, over an edge, in words typed at its end, and somewhere else.
+        for place in ((10, 10), (20, 20), (5, 15), (10, 15), (30, 30)):
+            self.assertFalse(on(*place), place)
+        self.assertFalse(on(18, 18, own=16))
+        self.writer.cursor = Mock(side_effect=WriterError("selection"))
+        self.assertFalse(self.writer.on_citation())
 
     def test_cursor_follows_the_attached_mark_even_when_names_repeat(self):
         old, new = Mock(), Mock()
