@@ -2237,11 +2237,11 @@ online-catalogue-choices = Choose a record from { $source }. Save the lookup wit
     { $works }
 online-lookup-choices = These works fit your words. Look up the one you mean by its identifier:
     { $works }
-online-grant-choices = These works list the award number in the first 100 Crossref results. Check the funder before using a work’s DOI.
+online-grant-choices = These works list the award number. Ibis checks up to 100 Crossref results. Check the funder before using a work’s DOI.
     { $works }
 online-grant-unknown = Funder unknown
 intake-grant-search = Search for this grant in the picker, then choose a work to add.
-picker-online-grants = First 100 Crossref results · Check the funder
+picker-online-grants = Up to 100 Crossref results · Check the funder
 online-doi-not-found = { $doi } — Crossref has no record of this DOI.
 online-doi-unavailable = { $doi } — Ibis couldn’t check this DOI with Crossref.
 online-doi-invalid = { $doi } — This isn’t a valid DOI.

@@ -205,16 +205,25 @@ fn update_kind(kind: &str) -> Option<UpdateKind> {
 /// deposited number and, when requested, the DOI on that same funder.
 /// <https://github.com/CrossRef/rest-api-doc#dot-filters>
 pub(super) fn by_grant(http: &Http, grant: &grant::Grant) -> Result<Vec<LookupChoice>, EngineError> {
-    let mut endpoint = http.endpoint("https://api.crossref.org/works")?;
-    endpoint
-        .query_pairs_mut()
-        .append_pair("filter", &grant.filter())
-        .append_pair("rows", "100")
-        .append_pair(
-            "select",
-            "DOI,type,title,author,issued,container-title,volume,issue,page,publisher,funder",
-        );
-    let reply = metadata(http, &endpoint, JSON)?;
+    // Long contributor lists can exceed the metadata body limit. Keep
+    // the limit and the same filter, reducing only the number of works.
+    let mut sizes = ["100", "20", "5"].into_iter().peekable();
+    let reply = loop {
+        let rows = sizes.next().ok_or_else(service)?;
+        let mut endpoint = http.endpoint("https://api.crossref.org/works")?;
+        endpoint
+            .query_pairs_mut()
+            .append_pair("filter", &grant.filter())
+            .append_pair("rows", rows)
+            .append_pair(
+                "select",
+                "DOI,type,title,author,editor,translator,ISBN,issued,container-title,volume,issue,page,publisher,funder",
+            );
+        match metadata(http, &endpoint, JSON) {
+            Err(error) if error.code == ErrorCode::ResourceLimit && sizes.peek().is_some() => continue,
+            result => break result?,
+        }
+    };
     let message = &reply["message"];
     let items = message["items"].as_array().ok_or_else(service)?;
     let mut seen = BTreeSet::new();
@@ -260,6 +269,9 @@ pub(super) fn by_grant(http: &Http, grant: &grant::Grant) -> Result<Vec<LookupCh
         let mut work = item.clone();
         work.as_object_mut().ok_or_else(service)?.remove("funder");
         work["DOI"] = json!(doi);
+        if let Some(isbn) = work["ISBN"].as_array().and_then(|ids| ids.iter().find_map(Value::as_str)) {
+            work["ISBN"] = json!(isbn);
+        }
         let Ok(record) = normalize_record(work, &doi) else {
             continue;
         };

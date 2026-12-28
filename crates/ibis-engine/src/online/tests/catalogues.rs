@@ -17,6 +17,7 @@ pub(super) fn reply(path: &str, target: &str) -> Option<&'static str> {
                  "funder":[{"name":"Mist Fund","DOI":"10.13039/999992","award":["AB-4"]},
                            {"name":"Vale Trust","DOI":"10.13039/999991","award":["AB-42"]}]},
                 {"DOI":"10.5555/mist","type":"book","title":["Mist study"],
+                 "editor":[{"family":"Quill"}],"translator":[{"family":"Reed"}],"ISBN":["9780306406157"],
                  "funder":[{"name":"Vale Trust","DOI":"10.13039/999991","award":["AB-420"]},
                            {"name":"Mist Fund","DOI":"10.13039/999992","award":["AB-42"]}]},
                 {"DOI":"10.5555/unnamed","type":"dataset","title":["Tide readings"],
@@ -318,8 +319,9 @@ fn explicit_catalogues_send_only_disclosed_words_and_offer_even_a_single_hit() {
 }
 
 #[test]
-fn canada_in_a_title_is_not_an_instruction_to_search_government_data() {
+fn titles_are_not_instructions_to_search_a_catalogue_or_grant() {
     for title in [
+        "Grant: A Biography",
         "Canada: A History of Imagined Islands",
         "Canada : une histoire des îles",
     ] {
@@ -477,7 +479,37 @@ fn grant_lookup_finds_the_work_left_out_of_a_report_without_crossing_funders() {
     let one = lookup("grant:AB-42 funder:10.13039/999992").unwrap().data;
     assert!(one.get("record").is_none());
     assert_eq!(one["choices"].as_array().unwrap().len(), 1);
-    assert_eq!(one["choices"][0]["record"]["DOI"], "10.5555/mist");
+    let book = &one["choices"][0]["record"];
+    assert_eq!(book["DOI"], "10.5555/mist");
+    assert_eq!(book["editor"][0]["family"], "Quill");
+    assert_eq!(book["translator"][0]["family"], "Reed");
+    assert_eq!(book["ISBN"], "9780306406157");
+}
+
+#[test]
+fn grant_lookup_reduces_the_page_size_only_for_oversized_metadata() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let result = engine
+        .dispatch(
+            Method::Lookup,
+            &json!({"identifier":"grant:AB-420"}),
+            &Cancellation::default(),
+        )
+        .unwrap();
+    let dois: Vec<_> = result.data["choices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|choice| choice["record"]["DOI"].as_str().unwrap())
+        .collect();
+    assert_eq!(dois, ["10.5555/quay", "10.5555/mist", "10.5555/near"]);
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+    assert!(requests[0].line.contains("rows=100&"));
+    assert_eq!(requests[0].line.replace("rows=100&", "rows=20&"), requests[1].line);
+    assert!(requests[1].line.contains("editor%2Ctranslator%2CISBN"));
 }
 
 #[test]
@@ -542,6 +574,9 @@ fn grant_lookup_never_sends_invalid_input_or_tries_another_service() {
     for invalid in [
         "grant:",
         "grant:in:Hidden",
+        "grant:AB-42 year:2024",
+        "grant:AB-42 author:Fen",
+        "grant:AB-42 title:Bridge",
         "in:Hidden grant:AB-42",
         "dnb: grant:AB-42",
         "grant:10.13039/999991",

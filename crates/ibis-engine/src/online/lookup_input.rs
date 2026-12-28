@@ -47,7 +47,12 @@ pub(crate) fn outgoing(text: &str) -> String {
         if text.len() > MAX_INPUT || number.contains(['\r', '\n']) {
             return "grant:".to_owned();
         }
-        format!("grant:{}", public_words(number).trim())
+        // A year or a title filter is not part of the award number. Drop
+        // library filters, but keep other field prefixes for Grant to reject.
+        let words = ibis_core::search::query::split(number, char::is_whitespace)
+            .filter(|token| !token.is_empty() && !public_words(token).is_empty())
+            .collect::<Vec<_>>();
+        format!("grant:{}", words.join(" "))
     } else if let Some((source, words)) = prefix(text) {
         if text.len() > MAX_INPUT
             || text.as_bytes().get(source.id().len()) != Some(&b':')
@@ -73,8 +78,8 @@ pub(crate) fn outgoing(text: &str) -> String {
 
 /// A grant search can return several works. Never import its query as a title.
 pub(crate) fn grant_query(text: &str) -> Option<&str> {
-    let (kind, value) = text.split_once(':')?;
-    kind.eq_ignore_ascii_case("grant").then_some(value)
+    // “Grant: A Biography” is a title, including when pasted into Add.
+    text.strip_prefix("grant:")
 }
 
 pub(super) fn prefix(text: &str) -> Option<(catalogue_search::Source, &str)> {

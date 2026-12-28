@@ -179,6 +179,10 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
         headers: headers.clone(),
         body,
     };
+    if path == "/works" && target.contains("filter=award.number%3AAB-420&rows=100&") {
+        send_reply(socket, "200 OK", "", &" ".repeat(http::MAX_BODY as usize + 1));
+        return request;
+    }
     if let Some(reply) = catalogues::reply(path, target) {
         send_reply(socket, "200 OK", "", reply);
         return request;

@@ -416,12 +416,7 @@ impl Http {
         }
         // Crossref's public pool permits one outstanding response, including its body.
         if host == "api.crossref.org" && response.status().is_success() {
-            let bytes = response
-                .body_mut()
-                .with_config()
-                .limit(MAX_BODY)
-                .read_to_vec()
-                .map_err(|_| service())?;
+            let bytes = read_body(response.body_mut())?;
             *response.body_mut() = Body::builder().data(bytes);
             self.cancel.check()?;
         }
@@ -604,9 +599,11 @@ pub(crate) fn updates_agent() -> Agent {
 }
 
 pub(super) fn body(mut response: Response<Body>) -> Result<Vec<u8>, EngineError> {
-    response
-        .body_mut()
-        .with_config()
+    read_body(response.body_mut())
+}
+
+fn read_body(body: &mut Body) -> Result<Vec<u8>, EngineError> {
+    body.with_config()
         .limit(MAX_BODY)
         .read_to_vec()
         .map_err(|error| match error {
