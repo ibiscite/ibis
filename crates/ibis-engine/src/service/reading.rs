@@ -193,7 +193,7 @@ pub struct ReadNext {
     pub offset: Option<usize>,
 }
 
-/// Passages that hold the words, in the order they appear.
+/// Passages in reading order. Quotation review puts exact occurrences first.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct FindInResult {
     pub attachment: String,
@@ -203,7 +203,7 @@ pub struct FindInResult {
     /// Which pages could not be searched, even when other pages matched.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notice: Option<String>,
-    /// False when more passages hold the words than one answer gives.
+    /// False if the reply is full or a quotation search could not check every page.
     pub complete: bool,
     pub pages_known: bool,
 }
@@ -216,8 +216,17 @@ pub struct Passage {
     pub pdf_page_index: Option<u32>,
     /// The printed page to cite, only from verified labels; null otherwise.
     pub cite_page: Option<String>,
+    /// End of a quotation crossing a page break, also one-based.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_pdf_page: Option<u32>,
+    /// The verified printed label of the second page, when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_cite_page: Option<String>,
     /// About 400 characters around the words, on one line.
     pub text: String,
+    /// When reviewing a quotation, whether this occurrence keeps the original wording and case.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exact: Option<bool>,
     /// The words that matched, normalized for quoting, without the surrounding text.
     pub quote: String,
 }
@@ -475,21 +484,37 @@ impl Engine {
         })
     }
 
-    /// At most ten short passages of an attachment that hold `query`.
+    /// At most ten passages from one current attachment.
     pub fn find_in(
         &self,
         request: &FindInRequest,
         cancel: &Cancellation,
     ) -> Result<health::Checked<FindInResult>, EngineError> {
-        let query = passage_query(&request.query)?;
+        let query = if request.quotation {
+            if request.query.chars().count() > 1024 || PageWords::query(&request.query).is_empty() {
+                return Err(error(ErrorCode::BadInput));
+            }
+            request.query.clone()
+        } else {
+            passage_query(&request.query)?
+        };
         let (state, parent, text) = self.attachment_text(&request.attachment, false, cancel)?;
-        let (passages, complete, coverage) = find_passages(&text, &query, cancel)?;
+        let (passages, complete, coverage) = find_passages(&text, &query, request.quotation, cancel)?;
+        cancel.check()?;
+        let partial = request.quotation && !coverage.complete();
+        let notice = coverage.notice().or_else(|| {
+            if request.quotation && passages.is_empty() {
+                crate::catalogue::text("quote-missing", None, &[])
+            } else {
+                None
+            }
+        });
         let result = FindInResult {
-            notice: coverage.notice(),
+            notice,
             attachment: request.attachment.clone(),
             citekey: passage_key(&state, &parent),
             passages,
-            complete,
+            complete: complete && !partial,
             pages_known: matches!(text.body, Body::Pages(_)),
         };
         ensure_budget(&result)?;
@@ -513,7 +538,7 @@ impl Engine {
         let files = self.listed(state, &owner, parent)?;
         let mut incomplete = files.is_empty();
         let mut unread = Vec::new();
-        let mut results = vec![(Vec::new(), Vec::new()); quotes.len()];
+        let mut results = vec![(Vec::new(), Vec::new(), Vec::new()); quotes.len()];
         for listed in files {
             cancel.check()?;
             let (text, _) = match self.text(&owner, parent, &listed, self.pdf.as_ref().map(PdfRead::Search), cancel) {
@@ -548,7 +573,7 @@ impl Engine {
                 // The index does not say whether it reached the end of the file.
                 incomplete = true;
             }
-            for (&quote, (matches, beginnings)) in quotes.iter().zip(&mut results) {
+            for (&quote, (matches, beginnings, similar)) in quotes.iter().zip(&mut results) {
                 cancel.check()?;
                 let spans = quote_matches(&book, quote, cancel)?;
                 if !spans.is_empty() {
@@ -556,24 +581,32 @@ impl Engine {
                         file: listed.title.clone(),
                         spans,
                     });
-                } else if matches.is_empty()
-                    && !incomplete
-                    && let Some(page) = beginning(&book, quote, cancel)?
-                {
-                    beginnings.push(text.cite_page(page));
+                } else if matches.is_empty() && !incomplete {
+                    if let Some(page) = beginning(&book, quote, cancel)? {
+                        beginnings.push(text.cite_page(page));
+                    } else if beginnings.is_empty()
+                        && let Some(pages) = book.similar_pages(quote, cancel)
+                    {
+                        similar.push(QuotedFile {
+                            title: listed.title.clone(),
+                            pages,
+                        });
+                    }
                 }
             }
         }
         cancel.check()?;
         Ok(results
             .into_iter()
-            .map(|(matches, beginnings)| {
+            .map(|(matches, beginnings, similar)| {
                 if !matches.is_empty() {
                     QuoteFound::Found(matches)
                 } else if incomplete {
                     QuoteFound::Unread(unread.clone())
                 } else if !beginnings.is_empty() {
                     QuoteFound::Beginning(beginnings.into_iter().flatten().collect())
+                } else if !similar.is_empty() {
+                    QuoteFound::Similar(similar)
                 } else {
                     QuoteFound::NotFound
                 }
@@ -1327,6 +1360,7 @@ pub(crate) struct SearchCoverage {
     pub(crate) pages: u32,
     pub(crate) matched: bool,
     skipped: u32,
+    uncertain: bool,
     blank: u32,
     missing: Vec<(u32, u32)>,
 }
@@ -1379,7 +1413,14 @@ impl SearchCoverage {
             .collect()
     }
 
+    fn complete(&self) -> bool {
+        self.skipped == 0 && !self.uncertain
+    }
+
     pub(crate) fn notice(&self) -> Option<String> {
+        if self.uncertain && self.skipped == 0 {
+            return crate::catalogue::text("preview-find-incomplete", None, &[]);
+        }
         if self.skipped == 0 {
             return None;
         }
@@ -1403,11 +1444,75 @@ impl SearchCoverage {
     }
 }
 
-/// The first passages of `text` that hold `query`, already folded, and
-/// whether they are all there are.
+/// A Reader search result points at the start of the quotation. Geometry
+/// belongs to that page alone, including when the words continue on the next.
+pub(crate) struct QuotationHit {
+    pub(crate) across: bool,
+    pub(crate) chars: std::ops::Range<usize>,
+    pub(crate) exact: bool,
+    pub(crate) quote: String,
+    pub(crate) context: String,
+}
+
+/// Search the current page and its seam with its immediate predecessor.
+/// Keep raw character offsets for the Reader, including after a printed
+/// number was removed. Never pass a missing or unread page as a neighbour.
+pub(crate) fn quotation_hits<E>(
+    query: &str,
+    previous: Option<(&str, Option<&str>)>,
+    current: (&str, Option<&str>),
+    limit: usize,
+    check: impl Fn() -> Result<(), E>,
+) -> Result<Vec<QuotationHit>, E> {
+    fn body<'a>((raw, label): (&'a str, Option<&str>)) -> (usize, &'a str) {
+        let (start, end) = printed_number(raw, label);
+        let byte = |i| raw.char_indices().nth(i).map_or(raw.len(), |(at, _)| at);
+        let part = &raw[byte(start)..byte(end.max(start))];
+        (
+            start + part.chars().take_while(|c| c.is_whitespace()).count(),
+            part.trim(),
+        )
+    }
+    let (offset, current) = body(current);
+    let (before, previous) = previous.map(body).unwrap_or_default();
+    let boundary = previous.chars().count();
+    let start = if boundary == 0 { 0 } else { boundary + 1 };
+    let joined;
+    let raw = if previous.is_empty() {
+        current
+    } else {
+        joined = format!("{previous}\n{current}");
+        &joined
+    };
+    let words = PageWords::try_new(raw, &check)?;
+    let candidates = words.quote_candidates_after(query, start, limit, &|| check().is_err());
+    check()?;
+    Ok(candidates
+        .into_iter()
+        .map(|candidate| {
+            let span = &candidate.chars;
+            let across = span.start < boundary;
+            let chars = if across {
+                before + span.start..before + boundary
+            } else {
+                offset + span.start.saturating_sub(start)..offset + span.end - start
+            };
+            QuotationHit {
+                across,
+                chars,
+                exact: candidate.exact,
+                context: candidate.context(&words),
+                quote: candidate.quote,
+            }
+        })
+        .collect())
+}
+
+/// An ordinary query is already folded. Quotation review needs the original wording.
 fn find_passages(
     text: &DocumentText,
     query: &str,
+    quotation: bool,
     cancel: &Cancellation,
 ) -> Result<(Vec<Passage>, bool, SearchCoverage), EngineError> {
     let mut passages = Vec::new();
@@ -1415,10 +1520,24 @@ fn find_passages(
     let mut coverage = SearchCoverage::default();
     let pages = bodies(text);
     let count = pages.len() as u32;
+    if quotation {
+        // An index with no known end cannot rule out other occurrences.
+        let read = if matches!(text.body, Body::Pages(_)) {
+            Some(count)
+        } else {
+            text.indexed_pages
+        };
+        coverage.uncertain = match text.total_pages {
+            Some(total) => read != Some(total),
+            None => text.indexed_pages.is_some(),
+        };
+    }
+    let mut previous = None;
     for (page, body) in pages {
         cancel.check()?;
         if let Some(page) = page {
             if !coverage.searchable(Some(body), page, count, text.cite_page(page).as_deref()) {
+                previous = None;
                 continue;
             }
         } else if let (Some(indexed), Some(total)) = (text.indexed_pages, text.total_pages) {
@@ -1426,10 +1545,43 @@ fn find_passages(
             coverage.skipped = total.saturating_sub(indexed);
         }
         // Even when the reply is full, count any unread pages left in the PDF.
-        if !complete {
+        if !complete && (!quotation || passages.iter().all(|hit: &Passage| hit.exact == Some(true))) {
             continue;
         }
-        let words = PageWords::new(body);
+        if quotation {
+            // Keep later exact hits ahead of early approximations, without
+            // losing separate occurrences that share the same surroundings.
+            let label = page.and_then(|n| text.cite_page(n));
+            let prior_label = page.filter(|&n| n > 1).and_then(|n| text.cite_page(n - 1));
+            let candidates = quotation_hits(
+                query,
+                previous.map(|body| (body, prior_label.as_deref())),
+                (body, label.as_deref()),
+                MAX_PASSAGES + 1,
+                || cancel.check(),
+            )?;
+            previous = Some(body);
+            for hit in candidates {
+                let first = page.map(|n| if hit.across { n - 1 } else { n });
+                passages.push(Passage {
+                    pdf_page: first,
+                    pdf_page_index: first.map(|n| n - 1),
+                    cite_page: first.and_then(|n| text.cite_page(n)),
+                    last_pdf_page: page.filter(|_| hit.across),
+                    last_cite_page: label.clone().filter(|_| hit.across),
+                    text: hit.context,
+                    exact: Some(hit.exact),
+                    quote: hit.quote,
+                });
+            }
+            passages.sort_by_key(|hit| hit.exact != Some(true));
+            if passages.len() > MAX_PASSAGES {
+                complete = false;
+                passages.truncate(MAX_PASSAGES);
+            }
+            continue;
+        }
+        let words = PageWords::try_new(body, || cancel.check())?;
         let mut covered = 0;
         for hit in words.matches(query) {
             let (start, end) = (hit.bytes.start, hit.bytes.end);
@@ -1447,6 +1599,9 @@ fn find_passages(
                 pdf_page_index: page.map(|page| page - 1),
                 cite_page: page.and_then(|page| text.cite_page(page)),
                 text: passage(&words.text, from, to).replace("\n\n", " ").replace('\n', " "),
+                last_pdf_page: None,
+                last_cite_page: None,
+                exact: None,
                 quote: hit.quote,
             });
         }
@@ -1463,6 +1618,8 @@ pub(super) enum QuoteFound {
     NotFound,
     /// Only the opening words could be checked near a page break.
     Beginning(Vec<String>),
+    /// Review only, even if a candidate is on the cited page.
+    Similar(Vec<QuotedFile>),
     /// The files that hold it. Their pages are never put together: two
     /// editions of one work number the same words differently.
     Found(Vec<QuotedIn>),
@@ -1542,6 +1699,36 @@ struct PreparedText {
 }
 
 impl PreparedText {
+    /// Only after the complete comparison failed. Never pass a suggestion
+    /// back as a verified span or print the attachment's words in a report.
+    fn similar_pages(&self, quote: &str, cancel: &Cancellation) -> Option<Vec<String>> {
+        if quote.contains(['[', '…']) || quote.contains("...") || quote.split_whitespace().count() < 4 {
+            return None;
+        }
+        let mut labels = Vec::new();
+        let mut found = false;
+        for hit in self
+            .words
+            .quote_candidates(quote, MAX_PASSAGES, &|| cancel.is_cancelled())
+        {
+            let first = self.starts.partition_point(|(start, _, _)| *start <= hit.chars.start);
+            let last = self.starts.partition_point(|(start, _, _)| *start < hit.chars.end);
+            // Reader compares at most two consecutive, readable pages.
+            if first == 0 || last > first + 1 || self.starts[first - 1].2 != self.starts[last - 1].2 {
+                continue;
+            }
+            found = true;
+            for (_, label, _) in &self.starts[first - 1..last] {
+                if let Some(label) = label
+                    && !labels.contains(label)
+                {
+                    labels.push(label.clone());
+                }
+            }
+        }
+        found.then_some(labels)
+    }
+
     fn new(text: &DocumentText, cancel: &Cancellation) -> Result<Self, EngineError> {
         let mut whole = String::new();
         let mut starts = Vec::new();

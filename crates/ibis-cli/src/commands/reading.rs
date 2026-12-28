@@ -173,10 +173,13 @@ pub(super) fn read<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
             "offset": args.get_one::<usize>("offset"),
         })
     } else {
-        json!({"attachment": attachment, "query": args.get_one::<String>("query")})
+        json!({"attachment": attachment, "query": args.get_one::<String>("query"), "quotation": args.get_flag("quotation")})
     };
     let mut result = explain(dispatch(engine, method, &params, cancel), |error| match error.code {
         ErrorCode::NotFound => cli("cli-attachment-not-found", &[]),
+        ErrorCode::BadInput if method == Method::FindIn && args.get_flag("quotation") => {
+            cli("cli-find-quotation-words", &[])
+        }
         ErrorCode::BadInput if method == Method::FindIn => cli("cli-find-in-words", &[]),
         code => human::code_sentence(code),
     })?;
@@ -212,6 +215,13 @@ pub(super) fn declare_find_in(subcommand: Command) -> Command {
                 .value_name("WORDS")
                 .required(true)
                 .help("The words to find, ignoring case; quote several words"),
+        )
+        .arg(
+            Arg::new("quotation")
+                .long("quotation")
+                .action(ArgAction::SetTrue)
+                .conflicts_with("keys")
+                .help("Compare a quotation with this edition and show exact and approximate passages for review"),
         )
         .arg(
             Arg::new("keys")

@@ -275,7 +275,13 @@ impl Finding {
         } else {
             self.files
                 .iter()
-                .map(|file| format!("{} ({})", listed(&file.pages), display(&file.title)))
+                .map(|file| {
+                    if file.pages.is_empty() {
+                        display(&file.title)
+                    } else {
+                        format!("{} ({})", listed(&file.pages), display(&file.title))
+                    }
+                })
                 .collect::<Vec<_>>()
                 .join(", ")
         }
@@ -301,6 +307,8 @@ impl Finding {
             QuoteBeginning => "check-quote-beginning-page",
             QuoteUnchecked if !self.pages.is_empty() => "check-quote-unread-pages",
             QuoteNotFound => "cli-check-quote-not-found",
+            QuoteSimilar if self.pages.is_empty() => "check-quote-similar",
+            QuoteSimilar => "check-quote-similar-pages",
             _ => return None,
         };
         let last = last.map(&display).unwrap_or_default();
@@ -380,6 +388,8 @@ pub enum Problem {
     CitesEverything,
     /// The quotation's words are not in the cited reference's attachments.
     QuoteNotFound,
+    /// Similar wording needs a comparison by the reader, even on the cited page.
+    QuoteSimilar,
     /// The quotation is in the reference, but not on the cited page.
     QuoteOnOtherPage,
     /// Attached editions disagree about the cited page or the range to cite.
@@ -1493,7 +1503,8 @@ impl Engine {
         }
 
         let rank = |problem: Problem, pages: &[String]| match problem {
-            Problem::QuoteNotFound => 0,
+            Problem::QuoteNotFound => -1,
+            Problem::QuoteSimilar => 0,
             Problem::QuoteBeginning => 1,
             Problem::QuoteUnchecked if pages.is_empty() => 2,
             Problem::QuoteUnchecked => 3,
@@ -1522,10 +1533,18 @@ impl Engine {
                     .as_ref()
                     .filter(|locator| locator.term == LocatorTerm::Page);
                 let mut files = Vec::new();
+                let mut report_pages = |by_file: Vec<QuotedFile>| {
+                    let pages = printed_pages(&by_file);
+                    if by_file.iter().any(|file| file.pages != pages) {
+                        files = by_file;
+                    }
+                    pages
+                };
                 let (problem, pages) = match found {
                     QuoteFound::Unread(pages) => (Problem::QuoteUnchecked, pages),
                     QuoteFound::NotFound => (Problem::QuoteNotFound, Vec::new()),
                     QuoteFound::Beginning(pages) => (Problem::QuoteBeginning, pages),
+                    QuoteFound::Similar(candidates) => (Problem::QuoteSimilar, report_pages(candidates)),
                     QuoteFound::Found(matches) => {
                         let Some((problem, by_file)) = page.and_then(|locator| quoted_page(&locator.value, matches))
                         else {
@@ -1533,16 +1552,7 @@ impl Engine {
                             closest[index] = None;
                             continue;
                         };
-                        let mut pages = Vec::new();
-                        for page in by_file.iter().flat_map(|file| &file.pages) {
-                            if !pages.contains(page) {
-                                pages.push(page.clone());
-                            }
-                        }
-                        if by_file.iter().any(|file| file.pages != pages) {
-                            files = by_file;
-                        }
-                        (problem, pages)
+                        (problem, report_pages(by_file))
                     }
                 };
                 if closest[index]
@@ -1757,6 +1767,16 @@ impl Engine {
         }
         Ok(Ok(findings))
     }
+}
+
+fn printed_pages(files: &[QuotedFile]) -> Vec<String> {
+    let mut pages = Vec::new();
+    for page in files.iter().flat_map(|file| &file.pages) {
+        if !pages.contains(page) {
+            pages.push(page.clone());
+        }
+    }
+    pages
 }
 
 /// Check each edition independently. An occurrence must cover both ends in
