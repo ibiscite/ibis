@@ -5648,6 +5648,10 @@ fn open_reference_resolves_a_pasted_identifier_without_a_library_hit_or_online_l
             Some("https://www.courtlistener.com/?type=o&q=%22987+U.S.+654%22"),
         ),
         ("https://atlas.example/a+b#map", Some("https://atlas.example/a+b#map")),
+        (
+            "www.arxiv.org/abs/2601.98765v3.",
+            Some("https://arxiv.org/abs/2601.98765v3"),
+        ),
         ("www.atlas.example/9876543", Some("https://www.atlas.example/9876543")),
         ("www.atlas.local/9876543", None),
         ("http://localhost/private", None),

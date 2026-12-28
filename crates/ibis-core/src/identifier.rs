@@ -235,7 +235,7 @@ pub fn open_link(query: &str) -> Option<String> {
     };
     if id.kind == "arxiv" {
         // A www host with a seven-digit path can resemble archive.subject/YYMMNNN.
-        if strip_prefix_ci(query, "www.").is_some() {
+        if strip_prefix_ci(query, "www.").is_some() && strip_link(query, ARXIV.hosts).is_none() {
             return public_url(query);
         }
         return Some(ARXIV.link.replace("{id}", &id.version_in(query)?));
