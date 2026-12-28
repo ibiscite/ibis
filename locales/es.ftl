@@ -2931,6 +2931,7 @@ libreoffice-addon-kept-edited = Cambiaste a mano una cita o la bibliografía, as
 libreoffice-addon-restore-edited = Cambiaste a mano una cita o la bibliografía, así que Ibis la dejó como está. ¿Quieres reemplazar tus cambios por lo que escribe Ibis?
 libreoffice-addon-kept-held = Ibis dejó una cita o la bibliografía como está, porque su texto contiene un cambio por aceptar o rechazar, una nota o una imagen. Resuélvelo primero y después elige Actualizar citas.
 libreoffice-addon-copied = Hay texto que parece una cita pero no es actualizable, así que Ibis lo dejó como está. LibreOffice pega una cita copiada como texto sin formato. Donde quieras una actualizable, vuelve a citar la referencia.
+libreoffice-addon-typed-protected = Esta cita está en una parte protegida del documento, así que se queda como texto.
 libreoffice-addon-file-kept = Ibis no pudo activar en Writer las citas de este archivo. Elige Actualizar citas antes de guardarlo en otro formato.
 libreoffice-addon-word-plain = Las citas del archivo de Word son texto sin formato, porque Ibis no pudo mantenerlas activas. Vuelve a guardar el documento antes de cerrarlo. Si no funciona, guárdalo como .odt, que las mantiene activas.
 libreoffice-addon-word-beside = El archivo anterior a este guardado aún tiene las citas actualizables. Ibis lo conservó junto a este:
