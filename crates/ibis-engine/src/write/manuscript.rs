@@ -9,7 +9,7 @@ use ibis_core::syntax::manuscript;
 use ibis_sources::document::without_bom;
 use std::collections::BTreeMap;
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The manuscript at `path`, which must be an absolute plain-text manuscript.
 pub(crate) fn target(path: &Path) -> Result<Target, WriteError> {
@@ -209,11 +209,32 @@ pub(crate) fn undo_and_stamp(
     let target = target(path)?;
     let _lock = store.lock()?;
     let current = bib::read(path)?;
-    let (backup, before, ()) = store.replaced_by(&target, |backup, before| {
-        (bib::token(backup, before, &current) == *token).then_some(())
-    })?;
+    let (backup, before) = replaced(store, &target, &current, token)?;
     bib::put_back(store, &target, &current, &backup, &before, cancel, &|| Ok(()))?;
     Ok(Fingerprint::of_bytes(before.as_bytes()))
+}
+
+/// The text the change `token` names put `current` in place of, with its backup.
+fn replaced(
+    store: &Proposals,
+    target: &Target,
+    current: &str,
+    token: &Fingerprint,
+) -> Result<(PathBuf, String), WriteError> {
+    let (backup, before, ()) = store.replaced_by(target, |backup, before| {
+        (bib::token(backup, before, current) == *token).then_some(())
+    })?;
+    Ok((backup, before))
+}
+
+/// Whether [`undo`] would still take that change back.
+pub(crate) fn can_undo(store: &Proposals, path: &Path, token: &Fingerprint) -> bool {
+    let found = || {
+        let target = target(path)?;
+        let _lock = store.lock()?;
+        replaced(store, &target, &bib::read(path)?, token)
+    };
+    found().is_ok()
 }
 
 #[cfg(test)]

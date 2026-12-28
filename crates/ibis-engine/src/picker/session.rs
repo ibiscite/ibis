@@ -219,6 +219,8 @@ struct Unconfirmed {
 #[derive(Default)]
 pub struct PickerSession {
     pub(crate) shown_works: crate::home::Shown,
+    /// The changes Undo takes back, shared with the Library window.
+    pub(super) changes: crate::home::Last,
     pub(super) announcements: super::announcements::Announcements,
     language: Language,
     pub(super) opening: PickerOpening,

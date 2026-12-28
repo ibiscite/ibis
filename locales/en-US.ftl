@@ -1663,6 +1663,8 @@ picker-matched-in =
         [year] Matched in the year
        *[other] Matched in { $field }
     }
+# The collection a word of the search names. $name may end in its place: Reports (My Library / Fieldwork).
+picker-matched-collection = Matched in the collection { $name }
 # Why a reference is in the list: words of a highlight in its PDF, and the pages. $found is no-page, one-page or pages.
 picker-matched-highlight =
     { $found ->
@@ -4927,6 +4929,12 @@ home-share-file = Reference File
 home-share-bundle = Pack
 home-share-limit = Choose up to { $count } references at a time.
 home-share-no-link = “{ $title }” has no web address.
+# After a reference file's name and size, for what the preview of its first entry can't show.
+home-share-includes = { $what ->
+    [abstracts] includes abstracts
+    [keywords] includes keywords
+   *[both] includes abstracts and keywords
+}
 home-share-more = and { $count } more
 home-share-selected = { $count ->
     [one] 1 selected reference

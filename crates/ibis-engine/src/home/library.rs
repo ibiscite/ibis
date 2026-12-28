@@ -890,10 +890,10 @@ impl Browse {
             positions,
             total: count,
             undo: adding::offered(last, engine.as_ref()),
-            keep_all: (list.is_some_and(|list| !list.is_cited()) && !verified.is_empty())
+            keep_all: (list.is_some_and(lists::List::is_added_by_ai) && !verified.is_empty())
                 .then_some(AiAdditionDecision::KeepAll { ids: verified }),
             note: list
-                .filter(|list| !list.is_cited() && elsewhere > 0)
+                .filter(|list| list.is_added_by_ai() && elsewhere > 0)
                 .map(|_| words.counted("home-ai-elsewhere", &[("count", elsewhere)])),
             sorts,
             lists: lists.into_iter().map(|list| list.row).collect(),
@@ -997,7 +997,8 @@ mod adding;
 mod lists;
 pub(super) mod merge;
 pub(crate) use adding::Last;
-pub(super) use adding::{changed_file, taken_back};
+pub(super) use adding::{changed_file, repaired, taken_back};
+pub(crate) use adding::{picker_added, picker_removed};
 pub(crate) use lists::Beside;
 mod fields;
 

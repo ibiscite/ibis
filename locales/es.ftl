@@ -1193,6 +1193,7 @@ picker-matched-in =
         [year] Coincidencia en el año
        *[other] Coincidencia en { $field }
     }
+picker-matched-collection = Coincidencia en la colección { $name }
 picker-matched-highlight =
     { $found ->
         [no-page] Coincidencia en un subrayado

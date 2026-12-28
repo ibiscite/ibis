@@ -605,6 +605,14 @@ pub enum HomeLibraryListId {
     },
     /// What an AI app added and nobody has looked at yet.
     AddedByAi {},
+    /// One collection of the library.
+    Collection {
+        item: ItemRef,
+    },
+    /// One CSL type, such as `book`.
+    Kind {
+        kind: String,
+    },
 }
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]

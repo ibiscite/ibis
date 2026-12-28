@@ -615,7 +615,7 @@ fn a_tidy_receipt_follows_the_chosen_file_only() {
     let mut other = Page::new("");
     let chosen = Chosen::file(&page.path("library.bib")).unwrap();
     let token = ibis_core::contract::Fingerprint::of_bytes(b"invented change");
-    adding::changed_file(&page.work.last, page.work.words, &chosen, &token, false);
+    adding::changed_file(&page.work.last, page.work.words, &chosen, &token, None);
     other.session.browse.last = page.work.last.clone();
     assert!(other.all().undo.is_none());
     assert_eq!(page.all().undo.unwrap().change, token);
@@ -639,6 +639,26 @@ fn undo_takes_back_the_change_it_names_and_no_newer_one() {
     assert_eq!(page.all().total, 2);
     page.take_back();
     assert_eq!(page.all().rows[0].title, "Invented tide");
+}
+
+#[test]
+fn undo_steps_back_through_every_addition_the_newest_first() {
+    let mut page = Page::new("");
+    let titles = ["Invented tide", "Invented shore", "Invented reef"];
+    for title in titles {
+        page.save(draft(&[("title", title)]));
+    }
+    // What the picker added is taken back here too, unless it did that itself.
+    let library = page.work.engine.add_library().unwrap();
+    let picked = |id| adding::picker_added(&page.work.last, &page.work.engine, Language::English, &library, id);
+    picked("invented-1");
+    adding::picker_removed(&page.work.last, "invented-1");
+    for left in (0..titles.len()).rev() {
+        page.take_back();
+        assert_eq!(page.all().total, left);
+    }
+    assert!(page.all().undo.is_none());
+    assert_eq!(page.text(), "");
 }
 
 #[test]
@@ -1818,6 +1838,37 @@ fn only_a_pdf_that_is_there_is_attached() {
 }
 
 #[test]
+fn the_list_shows_one_kind_of_reference_alone() {
+    let mut page = Page::new(
+        "@book{reeds, title={Invented Reeds}}\n@article{shore, title={Invented Shore}}\n@book{tide, title={Invented Tide}}\n",
+    );
+    let all = page.all();
+    let kinds: Vec<_> = all
+        .lists
+        .iter()
+        .filter(|list| matches!(list.id, HomeLibraryListId::Kind { .. }))
+        .collect();
+    let named: Vec<_> = kinds.iter().map(|list| (list.title.as_str(), list.count)).collect();
+    assert_eq!(named, [("Book", 2), ("Journal Article", 1)]);
+    let books = page.read(HomeLibraryQuery {
+        list: Some(kinds[0].id.clone()),
+        ..Default::default()
+    });
+    assert!(books.rows.iter().all(|row| row.key != "shore"));
+    // It is a filter like any other: it is not sorted by when it was cited.
+    assert_eq!((books.rows.len(), books.sort), (2, HomeLibrarySort::DateAdded));
+
+    // One kind alone filters nothing, so it isn't offered.
+    let plain = Page::new("@book{reeds, title={Invented Reeds}}\n").all();
+    assert!(
+        plain
+            .lists
+            .iter()
+            .all(|list| !matches!(list.id, HomeLibraryListId::Kind { .. }))
+    );
+}
+
+#[test]
 fn the_list_shows_what_was_cited_alone_by_document_with_the_latest_first() {
     let mut page = Page::new(
         "@book{reeds, title={Invented Reeds}}\n@book{shore, title={Invented Shore}}\n@book{tide, title={Invented Tide}}\n",
@@ -1842,7 +1893,7 @@ fn the_list_shows_what_was_cited_alone_by_document_with_the_latest_first() {
     let titles: Vec<_> = all.lists.iter().map(|list| (list.title.as_str(), list.count)).collect();
     assert_eq!(titles[..2], [("Cited", 2), ("Cited Since Opening", 2)]);
     assert!(titles[2].0.contains("Invented thesis") && titles[2].1 == 1);
-    assert_eq!((titles[3].1, titles[4], titles.len()), (2, ("AI Requests", 0), 5));
+    assert_eq!((titles[3].1, titles[4]), (2, ("AI Requests", 0)));
     assert_eq!(all.lists[2].app.as_deref(), Some("com.example.writer"));
 
     let show = |page: &mut Page, list: &HomeLibraryListId, sort| {

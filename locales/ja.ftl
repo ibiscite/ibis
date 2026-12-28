@@ -1164,6 +1164,7 @@ picker-matched-in =
         [year] 年で一致
        *[other] { $field }で一致
     }
+picker-matched-collection = コレクション「{ $name }」で一致
 picker-matched-highlight =
     { $found ->
         [no-page] ハイライトで一致

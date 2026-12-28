@@ -2507,10 +2507,14 @@ enum HomeLibraryListId: Codable, Hashable, Sendable {
     case citedSinceOpening
     case citedIn(place: Fingerprint)
     case addedByAi
+    case collection(item: ItemRef)
+    case kind(kind: String)
 
     private enum CodingKeys: String, CodingKey {
         case list = "list"
         case place = "place"
+        case item = "item"
+        case kind = "kind"
     }
 
     init(from decoder: Decoder) throws {
@@ -2520,6 +2524,8 @@ enum HomeLibraryListId: Codable, Hashable, Sendable {
         case "cited-since-opening": self = .citedSinceOpening
         case "cited-in": self = .citedIn(place: try container.decode(Fingerprint.self, forKey: .place))
         case "added-by-ai": self = .addedByAi
+        case "collection": self = .collection(item: try container.decode(ItemRef.self, forKey: .item))
+        case "kind": self = .kind(kind: try container.decode(String.self, forKey: .kind))
         default: throw DecodingError.dataCorruptedError(forKey: .list, in: container, debugDescription: "Unknown HomeLibraryListId")
         }
     }
@@ -2536,6 +2542,12 @@ enum HomeLibraryListId: Codable, Hashable, Sendable {
             try container.encode(place, forKey: .place)
         case .addedByAi:
             try container.encode("added-by-ai", forKey: .list)
+        case let .collection(item):
+            try container.encode("collection", forKey: .list)
+            try container.encode(item, forKey: .item)
+        case let .kind(kind):
+            try container.encode("kind", forKey: .list)
+            try container.encode(kind, forKey: .kind)
         }
     }
 }

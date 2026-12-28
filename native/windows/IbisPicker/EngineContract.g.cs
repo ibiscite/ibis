@@ -2575,12 +2575,18 @@ public sealed partial record HomeLibraryList(
 [JsonDerivedType(typeof(HomeLibraryListIdCitedSinceOpening), "cited-since-opening")]
 [JsonDerivedType(typeof(HomeLibraryListIdCitedIn), "cited-in")]
 [JsonDerivedType(typeof(HomeLibraryListIdAddedByAi), "added-by-ai")]
+[JsonDerivedType(typeof(HomeLibraryListIdCollection), "collection")]
+[JsonDerivedType(typeof(HomeLibraryListIdKind), "kind")]
 public abstract partial record HomeLibraryListId;
 public sealed partial record HomeLibraryListIdCited : HomeLibraryListId;
 public sealed partial record HomeLibraryListIdCitedSinceOpening : HomeLibraryListId;
 public sealed partial record HomeLibraryListIdCitedIn(
     [property: JsonPropertyName("place"), JsonRequired] string Place) : HomeLibraryListId;
 public sealed partial record HomeLibraryListIdAddedByAi : HomeLibraryListId;
+public sealed partial record HomeLibraryListIdCollection(
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : HomeLibraryListId;
+public sealed partial record HomeLibraryListIdKind(
+    [property: JsonPropertyName("kind"), JsonRequired] string Kind) : HomeLibraryListId;
 
 public sealed partial record HomeLibraryOverview(
     [property: JsonPropertyName("actions"), JsonRequired] HomeAction[] Actions,

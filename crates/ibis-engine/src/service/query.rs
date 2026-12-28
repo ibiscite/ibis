@@ -4,7 +4,7 @@ use ibis_core::{
     contract::{Collection, ErrorCode, ItemRef, LibraryId, LibraryObject},
     search::{
         MatchField, PastedList, RecordHit, SearchOptions, SearchScope, normalize,
-        query::{FieldKind, Filter, Holding, ParsedQuery},
+        query::{FieldKind, Filter, Holding, ParsedQuery, QueryExplanation},
     },
 };
 use ibis_os::sync::MutexExt;
@@ -190,6 +190,44 @@ impl Engine {
             return FilterName::Named(format!("{name} ({place})"));
         }
         FilterName::Named(name.to_owned())
+    }
+
+    /// The collection of `item` that a word of `query` names, with its place
+    /// where another has the same name.
+    pub(crate) fn collection_found(&self, item: &ItemRef, query: &QueryExplanation) -> Option<String> {
+        let state = self.state().ok()?;
+        let words: Vec<_> = query
+            .terms
+            .iter()
+            .filter(|term| !term.negated && matches!(term.field.as_deref(), None | Some("collection")))
+            .flat_map(|term| {
+                normalize(&term.value)
+                    .split_whitespace()
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let mut found = state
+            .index
+            .snapshot()
+            .objects()
+            .iter()
+            .filter_map(|row| match &row.object {
+                LibraryObject::Collection(collection) => {
+                    let name = normalize(&collection.name);
+                    (words.iter().any(|word| name.contains(word)) && collection.items.contains(item))
+                        .then_some(collection)
+                }
+                _ => None,
+            });
+        let collection = found.next()?;
+        let (name, id) = (collection.name.trim(), qualified_id(&collection.id));
+        if unambiguous_name(&state, name, &id).is_none()
+            && let Some(place) = self.scope_place(&state, "in:", &id, true)
+        {
+            return Some(format!("{name} ({place})"));
+        }
+        Some(name.to_owned())
     }
 
     pub(crate) fn library_filter_name(&self, value: &str) -> FilterName {

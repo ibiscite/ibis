@@ -2281,6 +2281,17 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
         "draft.md now cites lantern2026."
     );
 
+    // Opened again, the document still offers it, unless it changed since.
+    let again = |fixture: &mut Fixture| {
+        let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+        report.undo.map(|undo| undo.token)
+    };
+    assert_eq!(again(&mut fixture), Some(undo.token.clone()));
+    let repaired = fs::read(&path).unwrap();
+    fs::write(&path, "Another text [@lantern2026].\n").unwrap();
+    assert_eq!(again(&mut fixture), None);
+    fs::write(&path, repaired).unwrap();
+
     let undone = fixture.report(HomeWork::UndoRename {
         path: undo.path.clone(),
         token: undo.token.clone(),
@@ -3382,6 +3393,38 @@ fn share_uses_the_whole_filtered_list_in_its_shown_order() {
     assert!(text.ends_with("/309"));
     assert_eq!(share.preview, text.lines().take(3).collect::<Vec<_>>());
     assert!(share.more.unwrap().contains("307"));
+}
+
+#[test]
+fn a_shared_reference_file_says_when_it_holds_abstracts_or_keywords() {
+    for (more, said) in [
+        ("", None),
+        (",abstract={Invented.}", Some("includes abstracts")),
+        (
+            ",abstract={Invented.},keywords={salt}",
+            Some("includes abstracts and keywords"),
+        ),
+    ] {
+        for format in [HomeExportFormat::Bibtex, HomeExportFormat::CslJson] {
+            let mut f = Fixture::new();
+            fs::write(&f.library, format!("@book{{tides,title={{Tides}}{more}}}\n")).unwrap();
+            let items = vec![f.rows().rows[0].item.clone()];
+            let share = prepare(
+                &mut f,
+                HomePackSource::Selection { items },
+                HomeShareChoice {
+                    way: Some(HomeShareAs::ReferenceFile),
+                    format: Some(format),
+                    ..Default::default()
+                },
+            );
+            let detail = share.detail.unwrap();
+            match said {
+                Some(said) => assert!(detail.ends_with(said), "{format:?}: {detail}"),
+                None => assert!(!detail.contains("includes"), "{format:?}: {detail}"),
+            }
+        }
+    }
 }
 
 #[test]

@@ -457,6 +457,7 @@ picker-matched-in =
         [year] تطابق في السنة
        *[other] تطابق في { $field }
     }
+picker-matched-collection = تطابق في المجموعة { $name }
 picker-matched-highlight =
     { $found ->
         [no-page] تطابق في تمييز
