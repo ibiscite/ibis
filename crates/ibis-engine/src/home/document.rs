@@ -515,7 +515,23 @@ impl Work {
         }
         let citations = cited
             .into_iter()
-            .map(|cited| HomeCitation {
+            .enumerate()
+            .map(|(index, cited)| HomeCitation {
+                revisions: checked
+                    .cited
+                    .get(index)
+                    .filter(|group| !group.scan && group.live.is_none())
+                    .into_iter()
+                    .flat_map(|group| &group.cites)
+                    .filter_map(|cite| {
+                        let revision = checked.revisions.get(&cite.key)?;
+                        let detail = revision.message(str::to_owned, |id, args| self.words.with(id, args));
+                        Some(
+                            self.words
+                                .with("revision-entry", &[("key", &cite.key), ("detail", &detail)]),
+                        )
+                    })
+                    .collect(),
                 text: cited.text,
                 place: self.place(cited.paragraphs, &cited.place),
                 works: cited
@@ -1037,6 +1053,7 @@ impl Work {
             .into_iter()
             .map(|doi| HomeCitation {
                 text: doi.to_owned(),
+                revisions: Vec::new(),
                 place: String::new(),
                 items: Vec::new(),
                 works: Vec::new(),

@@ -1215,6 +1215,9 @@ pub struct HomeCitation {
     /// Such as “Paragraph 12” or “Line 40”.
     pub place: String,
     pub items: Vec<ItemRef>,
+    /// Saved revision details for this citation in the explicitly selected set.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub revisions: Vec<String>,
     /// The titles of the references it names that the library has.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub works: Vec<String>,
