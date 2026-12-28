@@ -662,6 +662,14 @@ settings-online-service-arxiv = arXiv
 settings-online-service-arxiv-line = Sends an arXiv ID to arXiv to look it up.
 settings-online-service-open-library = Open Library
 settings-online-service-open-library-line = Sends an ISBN to Open Library to look it up.
+settings-online-service-dnb = German National Library (DNB)
+settings-online-service-dnb-line = Sends only the search terms you enter after “dnb:”.
+settings-online-service-bnf = National Library of France (BnF)
+settings-online-service-bnf-line = Sends only the search terms you enter after “bnf:”.
+settings-online-service-swisscovery = swisscovery
+settings-online-service-swisscovery-line = Sends only the search terms you enter after “swisscovery:”.
+settings-online-service-canada = Open Government Canada
+settings-online-service-canada-line = Sends only the search terms you enter after “canada:”.
 settings-online-service-openalex = OpenAlex
 settings-online-service-openalex-line = Sends search terms to OpenAlex. Also sends the DOI for related works or when Ibis doesn’t support its registry.
 settings-online-service-wikidata = Wikidata
@@ -2225,6 +2233,8 @@ settings-monochrome-menu-bar-line = Shows the Ibis icon in one color, like the s
 settings-monochrome-menu-bar-words = menu bar tray icon colour color monochrome black white template
 # Lines of `ibis retraction-check`, after adding a reference and on flagged search results. $updates lists the updates.
 online-doi-no-updates = { $doi } — Crossref lists no retraction or correction.
+online-catalogue-choices = Choose a record from { $source }. Save the lookup with --json, then use its full ID with ibis add --choice ID --bib refs.bib < results.json.
+    { $works }
 online-lookup-choices = These works fit your words. Look up the one you mean by its identifier:
     { $works }
 online-grant-choices = These works list the award number in the first 100 Crossref results. Check the funder before using a work’s DOI.

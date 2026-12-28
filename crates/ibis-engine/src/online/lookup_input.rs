@@ -1,7 +1,8 @@
 //! Classify a single reference before deciding what, if anything, goes online.
 use super::{
-    LookupRequest, find, grant::Grant, http, input, legal, lookup_arxiv, lookup_crossref, lookup_open_library,
-    lookup_openalex, lookup_pubmed, lookup_websites, lookup_wikidata, normalize_record, path, place, software,
+    LookupRequest, catalogue_search, find, grant::Grant, http, input, legal, lookup_arxiv, lookup_crossref,
+    lookup_open_library, lookup_openalex, lookup_pubmed, lookup_websites, lookup_wikidata, normalize_record, path,
+    place, software,
 };
 use crate::service::reading::Said;
 use crate::{Cancellation, Engine, catalogue};
@@ -21,6 +22,9 @@ const MAX_SHOWN: usize = 300;
 
 pub(crate) fn accepts_text(text: &str) -> bool {
     let text = text.trim_start_matches('\u{feff}').trim();
+    if let Some(query) = requested_search(text) {
+        return query.is_ok();
+    }
     text.len() <= MAX_INPUT
         && (pasted_format(text).is_some()
             || !place::is(text)
@@ -35,11 +39,27 @@ pub(crate) fn accepts_text(text: &str) -> bool {
 /// What a lookup may read of a text. A search's own collections, tags and keys never leave;
 /// a pasted entry is read here, so it stays whole.
 pub(crate) fn outgoing(text: &str) -> String {
+    use ibis_core::search::query::public_words;
     let text = text.trim_start_matches('\u{feff}').trim();
     if pasted_format(text).is_some() {
         text.to_owned()
+    } else if let Some((source, words)) = prefix(text) {
+        if text.len() > MAX_INPUT
+            || text.as_bytes().get(source.id().len()) != Some(&b':')
+            || words.contains(['\r', '\n'])
+        {
+            return format!("{}:", source.id());
+        }
+        // Strip the prefix before filtering, including in "dnb:in:Private".
+        let words = public_words(words);
+        format!("{}: {}", source.id(), words.trim())
     } else {
-        ibis_core::search::query::public_words(text).trim().to_owned()
+        let words = public_words(text);
+        // Removing a filter must never manufacture a catalogue request.
+        if let Some((source, _)) = prefix(words.trim()) {
+            return format!("{}:", source.id());
+        }
+        words.trim().to_owned()
     }
 }
 
@@ -47,6 +67,41 @@ pub(crate) fn outgoing(text: &str) -> String {
 pub(crate) fn grant_query(text: &str) -> Option<&str> {
     let (kind, value) = text.split_once(':')?;
     kind.eq_ignore_ascii_case("grant").then_some(value)
+}
+
+pub(super) fn prefix(text: &str) -> Option<(catalogue_search::Source, &str)> {
+    let (name, words) = text.split_once(':')?;
+    // “Canada: A History” is also a perfectly ordinary title. Only the
+    // literal lowercase prefix selects the Canadian dataset portal.
+    if name.trim_end().eq_ignore_ascii_case("canada") && name != "canada" {
+        return None;
+    }
+    let source = catalogue_search::SOURCES
+        .into_iter()
+        .find(|source| name.trim_end().eq_ignore_ascii_case(source.id()))?;
+    Some((source, words))
+}
+
+/// Check for an explicit prefix before stripping any private filters.
+pub(super) fn requested_search(text: &str) -> Option<Result<catalogue_search::Search, EngineError>> {
+    prefix(text.trim_start_matches('\u{feff}').trim())?;
+    Some(explicit_search(&outgoing(text))?.map(|(search, _)| search))
+}
+
+/// Reserve the prefix even when its search is invalid. Only Method::Lookup
+/// may execute it, after the picker has disclosed these same words.
+fn explicit_search(text: &str) -> Option<Result<(catalogue_search::Search, &str), EngineError>> {
+    let (source, words) = prefix(text)?;
+    let words = words.trim();
+    if words.starts_with(':')
+        || words.contains("://")
+        || !words.chars().any(char::is_alphanumeric)
+        || prefix(words).is_some()
+        || grant_query(words).is_some()
+    {
+        return Some(Err(input()));
+    }
+    Some(source.search(words, find::OFFERED).map(|search| (search, words)))
 }
 
 /// Where one identifier, reference text or address leads, before anything is asked.
@@ -67,6 +122,11 @@ enum Route {
 impl Route {
     /// `None` when only a search could find it.
     fn of(text: &str) -> Option<Result<Self, EngineError>> {
+        // Never interpret a catalogue search as a single identifier or a
+        // reference to recover automatically during library intake.
+        if prefix(text).is_some() {
+            return Some(Err(input()));
+        }
         if let Some(format) = pasted_format(text) {
             return Some(pasted(format, text).map(Self::Here));
         }
@@ -177,6 +237,10 @@ pub(super) fn leaves(text: &str) -> Option<(String, Vec<To>)> {
     // A pasted entry can be long, and this is asked for every screen.
     if text.is_empty() || text.len() > MAX_INPUT || pasted_format(&text).is_some() {
         return None;
+    }
+    if let Some(search) = explicit_search(&text) {
+        let (search, words) = search.ok()?;
+        return Some((words.to_owned(), vec![To::Service(search.service().id())]));
     }
     if let Some(route) = Route::of(&text) {
         let route = route.ok()?;

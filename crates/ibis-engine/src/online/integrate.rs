@@ -395,6 +395,7 @@ pub(crate) fn zotero_item(fields: &CitableFields, arxiv: Option<&str>) -> Value 
         ),
         ("publisher-place", "place"),
         ("language", "language"),
+        ("source", "libraryCatalog"),
         ("abstract", "abstractNote"),
         ("title-short", "shortTitle"),
         ("edition", "edition"),

@@ -27,6 +27,13 @@ pub(super) fn reply(path: &str, target: &str) -> Option<&'static str> {
                  "funder":[{"name":"AB-42","DOI":"10.13039/999991"}]}
             ]}}"#
         }
+        "/sru/dnb" if target.contains("nohits") => {
+            r#"<searchRetrieveResponse xmlns="http://www.loc.gov/zing/srw/"><numberOfRecords>0</numberOfRecords></searchRetrieveResponse>"#
+        }
+        "/sru/dnb" => include_str!("../catalogue_search/dnb.xml"),
+        "/api/SRU" => include_str!("../catalogue_search/bnf.xml"),
+        "/view/sru/41SLSP_NETWORK" => include_str!("../catalogue_search/swisscovery.xml"),
+        "/data/en/api/3/action/package_search" => include_str!("../catalogue_search/canada.json"),
         "/api/v2/studies/NCT01234567" if target.contains("?fields=NCTId") => {
             r#"{"protocolSection":{"identificationModule":{"nctId":"NCT01234567","briefTitle":"Invented lantern study","organization":{"fullName":"Vale Institute"}},"statusModule":{"studyFirstPostDateStruct":{"date":"2025-01-06"}}}}"#
         }
@@ -253,6 +260,171 @@ fn a_review_caps_the_unique_reporters_and_reuses_duplicate_results() {
     let requests = server.requests.lock().unwrap();
     assert_eq!(requests.len(), 1);
     assert!(!String::from_utf8_lossy(&requests[0].body).contains("485"));
+}
+
+#[test]
+fn explicit_catalogues_send_only_disclosed_words_and_offer_even_a_single_hit() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let settings = folder.path().join("settings.json");
+    for (id, path, count) in [
+        ("dnb", "/sru/dnb", 1),
+        ("bnf", "/api/SRU", 2),
+        ("swisscovery", "/view/sru/41SLSP_NETWORK", 1),
+        ("canada", "/data/en/api/3/action/package_search", 2),
+    ] {
+        std::fs::write(
+            &settings,
+            json!({"online_actions":true, "online_services":[id]}).to_string(),
+        )
+        .unwrap();
+        let text = format!("{id}:in:Secret Wellen & Licht #Private k:Hidden");
+        assert!(shows_first(&text));
+        assert!(!lookup_input::by_word(&text));
+        let (sent, destinations) = lookup_input::leaves(&text).unwrap();
+        assert_eq!(sent, "Wellen & Licht");
+        assert!(matches!(destinations.as_slice(), [lookup_input::To::Service(name)] if *name == id));
+        let reply = engine
+            .dispatch(Method::Lookup, &json!({"identifier":text}), &Cancellation::default())
+            .unwrap();
+        assert!(reply.data["record"].is_null());
+        let choices = reply.data["choices"].as_array().unwrap();
+        assert_eq!(choices.len(), count);
+        for choice in choices {
+            let record = &choice["record"];
+            let key = record["id"].as_str().unwrap();
+            assert!(key.starts_with(&format!("{id}:")));
+            assert!(reply.text.as_ref().unwrap().contains(key));
+            assert!(record["accessed"]["date-parts"][0].is_array());
+            assert!(record["source"].is_string());
+            let (item, read) = through_zotero(record);
+            assert_eq!(item["libraryCatalog"], record["source"]);
+            assert_eq!(read["source"], record["source"]);
+            lookup_snapshot(record).unwrap();
+        }
+        let requests = std::mem::take(&mut *server.requests.lock().unwrap());
+        assert_eq!(requests.len(), 1);
+        let line = &requests[0].line;
+        assert!(line.starts_with(&format!("GET {path}?")), "{line}");
+        let query = line.split_whitespace().nth(1).unwrap().split_once('?').unwrap().1;
+        let pairs = url::form_urlencoded::parse(query.as_bytes()).collect::<std::collections::HashMap<_, _>>();
+        assert!(pairs[if id == "canada" { "q" } else { "query" }].ends_with("\"Wellen & Licht\""));
+        assert_eq!(pairs[if id == "canada" { "rows" } else { "maximumRecords" }], "5");
+        for private in ["Secret", "Private", "Hidden"] {
+            assert!(!line.contains(private), "{line}");
+        }
+    }
+}
+
+#[test]
+fn canada_in_a_title_is_not_an_instruction_to_search_government_data() {
+    for title in [
+        "Canada: A History of Imagined Islands",
+        "Canada : une histoire des îles",
+    ] {
+        assert!(lookup_input::requested_search(title).is_none());
+        assert!(lookup_input::by_word(title));
+        let (_, services) = lookup_input::leaves(title).unwrap();
+        assert!(matches!(services.as_slice(), [lookup_input::To::Service("openalex")]));
+    }
+    assert!(
+        lookup_input::requested_search("canada: imagined islands")
+            .unwrap()
+            .is_ok()
+    );
+}
+
+#[test]
+fn a_refused_catalogue_search_never_falls_back_to_a_general_lookup() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let cancel = Cancellation::default();
+    let lookup = |engine: &Engine, text: &str| engine.dispatch(Method::Lookup, &json!({"identifier": text}), &cancel);
+    for source in catalogue_search::SOURCES {
+        let id = source.id();
+        assert!(!OnlineService::LOOKUP.iter().any(|s| s.id() == id));
+        let text = format!("{id}: 10.1234/invented");
+        assert_eq!(
+            lookup(&engine, &text).unwrap_err().reason,
+            Some(ErrorReason::OnlineServiceOff)
+        );
+        assert!(!lookup_input::offers_row(&engine, &text));
+    }
+    let settings = folder.path().join("settings.json");
+    std::fs::write(
+        &settings,
+        r#"{"online_actions":true,"online_services":["openalex","crossref","dnb"]}"#,
+    )
+    .unwrap();
+    for text in [
+        "DNB:",
+        "dnb:in:Secret",
+        "dnb::light",
+        "dnb: /Users/example/test.pdf",
+        "dnb: https://example.org",
+        "dnb: bnf: light",
+        "dnb: light\n10.1234/test",
+        "in:hidden dnb: light",
+        "dnb : light",
+    ] {
+        assert!(lookup(&engine, text).is_err(), "{text}");
+        assert!(sent(text).is_none(), "{text}");
+    }
+    assert!(lookup(&engine.for_ai_app(), "dnb: Wellen").is_err());
+    assert!(server.requests.lock().unwrap().is_empty());
+    assert_eq!(
+        lookup(&engine, "DNB:nohits").unwrap_err().reason,
+        Some(ErrorReason::OnlineNotFound)
+    );
+    let http = engine.online_http(&cancel).unwrap();
+    let query = catalogue_search::DNB.search("Wellen", 5).unwrap();
+    std::fs::write(&settings, r#"{"online_actions":true,"online_services":["openalex"]}"#).unwrap();
+    assert_eq!(
+        http.search(&query).unwrap_err().reason,
+        Some(ErrorReason::OnlineServiceOff)
+    );
+    std::fs::write(&settings, r#"{"online_actions":false,"online_services":["dnb"]}"#).unwrap();
+    assert_eq!(
+        lookup(&engine, "dnb: Wellen").unwrap_err().reason,
+        Some(ErrorReason::OnlineActionsOff)
+    );
+    assert_eq!(server.requests.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn the_picker_discloses_a_catalogue_before_sending_and_waits_for_a_choice() {
+    use ibis_core::contract::picker::PickerIntent;
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    std::fs::write(
+        folder.path().join("settings.json"),
+        r#"{"online_actions":true,"online_services":["canada"]}"#,
+    )
+    .unwrap();
+    let path = folder.path().join("invented.bib");
+    let contents = "@book{mirrors, title={Invented mirrors}}\n";
+    std::fs::write(&path, contents).unwrap();
+    engine.open_file(&path, &Cancellation::default()).unwrap();
+    let mut picker = over_a_file(&path, |_| {}, &engine);
+    let shown = picker
+        .act(
+            &engine,
+            PickerIntent::LookupText {
+                text: "canada: Copper tides in:Secret".into(),
+            },
+        )
+        .unwrap();
+    let line = crate::catalogue::unmarked(shown.screen.lookup_line.as_ref().unwrap());
+    assert!(line.contains("Copper tides") && line.contains("Open Government Canada") && !line.contains("Secret"));
+    assert!(server.requests.lock().unwrap().is_empty());
+    let result = picker.act(&engine, press_lookup(&shown)).unwrap();
+    assert_eq!(server.requests.lock().unwrap().len(), 1);
+    assert!(result.deliver.is_none());
+    assert_eq!(result.screen.sections[0].rows.len(), 2);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), contents);
 }
 
 #[test]

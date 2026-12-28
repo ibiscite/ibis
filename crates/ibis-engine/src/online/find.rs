@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use unicode_normalization::char::is_combining_mark;
 
 /// The most works a search by words offers.
-const OFFERED: usize = 5;
+pub(super) const OFFERED: usize = 5;
 /// The most words a source is asked for.
 const ASKED: usize = 6;
 /// Words that say nothing about which work is meant.

@@ -577,7 +577,7 @@ pub struct Engine {
     search_client: Option<(Option<String>, bool)>,
     zotero_better_bibtex: Option<bool>,
     /// Every path in a request is one an AI app named; see [`Engine::asked`].
-    for_ai_app: bool,
+    pub(crate) for_ai_app: bool,
     #[cfg(test)]
     pub(crate) online_test_http: Option<Arc<crate::online::http::Http>>,
 }
