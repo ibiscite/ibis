@@ -288,7 +288,8 @@ fn single_file(_path: &Path, metadata: &fs::Metadata) -> io::Result<bool> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        Ok(metadata.nlink() == 1)
+        // None at all: the file was deleted while it was read.
+        Ok(metadata.nlink() <= 1)
     }
     #[cfg(windows)]
     {

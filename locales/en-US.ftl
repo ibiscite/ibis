@@ -1598,9 +1598,10 @@ picker-try-again = Try Again
 picker-choose-library-menu = Choose Library…
 picker-choose-manuscript = Choose Document for Citations…
 picker-manuscript-offer = Use { $library } for { $document } and remember this choice?
+picker-manuscript-own = Use the .bib file that { $document } names?
 picker-manuscript-again = Use { $library } again for { $document }?
 picker-manuscript-use = Use Library
-picker-manuscript-missing = Choose a LaTeX, Markdown or Typst document that names one .bib file in its folder.
+picker-manuscript-missing = Ibis can use a document’s own library when it names exactly one .bib file, and that file is in the same folder.
 picker-manuscript-draft = Your unfinished citation is in { $library }. Choose { $document } again to resume it.
 picker-manuscript-changed = The document or library changed. Choose the document again.
 picker-manuscript-unavailable = Ibis couldn’t open this bibliography. Your library hasn’t changed.
@@ -2134,6 +2135,12 @@ home-check-ambiguous = { $key } matches more than one reference
 home-check-damaged = The entry for { $key } can’t be read
 home-check-renamed = { $key } is now { $current }
 home-check-changed = { $key } changed since the references were saved
+home-check-title-changed = { $key } is now titled “{ $current }” in your library. Refresh the citations in the document
+home-check-without-pdf =
+    { $count ->
+        [one] No PDF for { $keys }
+       *[other] No PDF for { $count } references: { $keys }
+    }
 home-check-key-changed = { $key } may be a different reference now
 home-check-not-in-set = { $key } isn’t in the saved references
 home-check-keyless-not-in-set = A cited reference isn’t in the saved references
@@ -3183,6 +3190,8 @@ revision-no-doi = no DOI
 cli-check-twice-in-set = The reference set holds this key twice
 cli-check-uncompared = The record couldn’t be compared with the reference set
 cli-check-renamed = An old key: the library now calls this reference { $current }
+cli-check-title-changed = The document has an old title: the library now calls it “{ $current }”
+cli-check-without-pdf = No PDF: { $keys }
 cli-check-bib-case-duplicate = The bibliography has keys that differ only in letter case ({ $key } and { $current })
 cli-check-bib-not-closed = The bibliography has an entry on line { $line } that never closes
 cli-set-saved = Saved to the reference set: { $key }.
