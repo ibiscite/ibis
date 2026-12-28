@@ -46,15 +46,11 @@ is chosen by a person, an editor or the command line, never guessed from a windo
 title, address, document name or website. Switching project keeps the search and
 references and makes the citation again. A failed save keeps the old one.
 
-## Editable citations in Word (planned)
+## Editable citations
 
-Built: with Word's editable citations on, or the Writer add-on ready, the main
+With Word's editable citations on, or the Writer add-on ready, the main
 button puts in a citation that can be updated later. A
 format chosen for this citation takes precedence.
-
-Planned: the handoff between Word and Google Docs. Qualify it by changing a page
-in Google Docs, then checking the citations and bibliography back in Word
-([handoff trial](https://github.com/ibiscite/ibis/issues/2114#issuecomment-7247573715)).
 
 ## Why Ibis copied
 
