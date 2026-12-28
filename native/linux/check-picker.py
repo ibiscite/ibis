@@ -416,7 +416,7 @@ def row_menu_keys(frame, _citation, _reopen, process):
     def geometry(*command):
         return dict(line.split("=") for line in output("xdotool", *command).splitlines())
 
-    def first_item_position():
+    def first_item_area():
         # GTK reports no desktop coordinates for popovers. Find the mapped X11 menu.
         windows = output("xdotool", "search", "--onlyvisible", "--pid", str(process.pid)).split()
         menu = next((w for w in windows if output("xprop", "-id", w, "_NET_WM_WINDOW_TYPE").endswith("_MENU")), None)
@@ -424,7 +424,11 @@ def row_menu_keys(frame, _citation, _reopen, process):
         if menu and first:
             bounds = geometry("getwindowgeometry", "--shell", menu)
             box = first.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
-            return str(int(bounds["X"]) + box.width // 2), str(int(bounds["Y"]) + box.height // 2)
+            # The menu can map before GTK allocates its items. The item is
+            # centred horizontally and its AT-SPI origin is window-relative.
+            width, height = int(bounds["WIDTH"]), int(bounds["HEIGHT"])
+            if 0 < box.width <= width and 0 < box.height <= height:
+                return int(bounds["X"]) + (width - box.width) // 2, int(bounds["Y"]), box.width, box.height
 
     # Keep the pointer outside for the single-step checks.
     output("xdotool", "mousemove", "10", "10")
@@ -441,17 +445,30 @@ def row_menu_keys(frame, _citation, _reopen, process):
         key("Escape")
         wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED), "Escape did not return to Search")
 
-    def copy_key(over_menu=False):
+    def copy_key(stationary=None):
         # The first copy can already be on the clipboard when we try the second.
         subprocess.run(["xclip", "-selection", "clipboard", "-in"], input=b"before row copy", check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
         wait(lambda: clipboard() == b"before row copy", "the clipboard marker was not set")
         key("Menu")
         current = wait(focused_item, "Menu did not focus a named action")
-        position = wait(first_item_position, "the row menu did not map")
+        over_menu = stationary is not None
         if over_menu:
+            # Test a stationary pointer over the reopened menu. Rounding or
+            # scrolling can change the centre without moving the pointer.
+            def reopened():
+                area = first_item_area()
+                if area:
+                    x, y, width, height = area
+                    px, py = stationary
+                    return x <= px < x + width and y <= py < y + height
+
+            wait(reopened, f"the row menu did not reopen under {stationary}")
             pointer = geometry("getmouselocation", "--shell")
-            assert (pointer["X"], pointer["Y"]) == position, "the menu did not reopen under the stationary pointer"
+            assert (int(pointer["X"]), int(pointer["Y"])) == stationary, "the pointer moved during reopen"
+        else:
+            x, y, width, height = wait(first_item_area, "the row menu did not map")
+            stationary = x + width // 2, y + height // 2
         for destination in ("picker-native-copy", "picker-native-copy-key"):
             visited = set()
             for _ in range(10):
@@ -476,11 +493,11 @@ def row_menu_keys(frame, _citation, _reopen, process):
         key("Return")
         wait(lambda: clipboard() == expected_key, "Return did not copy the bottom row's citation key")
         wait(lambda: search.getState().contains(pyatspi.STATE_FOCUSED), "the row action did not return to Search")
-        return position
+        return stationary
 
     position = copy_key()
-    output("xdotool", "mousemove", *position)
-    copy_key(over_menu=True)
+    output("xdotool", "mousemove", *map(str, position))
+    copy_key(position)
     print("The row menu copied the key and returned focus to Search with the pointer outside and over the menu.")
     key("shift+Return")
     search = named(frame, say("picker-search-label"))
