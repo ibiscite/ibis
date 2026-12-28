@@ -237,7 +237,7 @@ pub(crate) fn read(
                 ],
             )
         }
-        Target::OnlineServices {} => online_services(&saved),
+        Target::OnlineServices {} => online_services(&saved, engine),
         Target::ClearHistory {} => Page::new(
             "settings-clear-history",
             vec![
@@ -301,13 +301,21 @@ fn secret_entry(purpose: SettingsEntryPurpose, saved: Result<bool, EngineError>)
 }
 
 /// One switch per online service, each with a line on what it sends.
-fn online_services(saved: &SettingsResult) -> Page {
+fn online_services(saved: &SettingsResult, engine: &crate::Engine) -> Page {
     // Each service waits on Online actions: while it is off, the switches are
     // dimmed, as every row that depends on another switch is.
     let master = saved.preferences.online_actions;
     let rows = crate::online::services()
         .map(|(service, name)| {
             let id = format!("settings-online-service-{name}");
+            use crate::online::catalogue_search::{BNF, LAB};
+            use ibis_core::contract::settings::OnlineService;
+            let config = match service {
+                OnlineService::Lab => LAB.destination(engine),
+                OnlineService::Bnf => BNF.destination(engine),
+                _ => Ok(None),
+            };
+            let ready = config.is_ok();
             let on = saved.online_services.contains(&service);
             let mut help = crate::catalogue::say(None, &format!("{id}-line"), &[]);
             if service == ibis_core::contract::settings::OnlineService::Crossref {
@@ -318,12 +326,21 @@ fn online_services(saved: &SettingsResult) -> Page {
                 .help(help)
                 .key("online_services")
                 .toggle(
-                    on,
-                    master.then(|| change(Change::SetOnlineService { service, on: !on })),
+                    ready && on,
+                    (master && ready).then(|| change(Change::SetOnlineService { service, on: !on })),
                 );
-            if service == ibis_core::contract::settings::OnlineService::Unpaywall && saved.unpaywall_email.is_none() {
-                row.value = Some(crate::catalogue::say(None, "settings-online-service-needs-email", &[]));
-            }
+            row.value = match config {
+                Ok(Some(config)) => Some(config.label()),
+                Err(_) => Some(crate::catalogue::say(
+                    None,
+                    "settings-online-service-needs-address",
+                    &[],
+                )),
+                Ok(None) if service == OnlineService::Unpaywall && saved.unpaywall_email.is_none() => {
+                    Some(crate::catalogue::say(None, "settings-online-service-needs-email", &[]))
+                }
+                Ok(None) => None,
+            };
             row
         })
         .collect();
@@ -2023,8 +2040,11 @@ mod online_services_tests {
             )
             .unwrap()
         };
+        let engine = crate::Engine::new()
+            .unwrap()
+            .with_online_settings(owner.path().to_owned());
         let usable = |on| {
-            let page = super::online_services(&set(on));
+            let page = super::online_services(&set(on), &engine);
             let purposes = page.groups[1]
                 .rows
                 .iter()
@@ -2037,9 +2057,18 @@ mod online_services_tests {
                     }
                 });
             assert!(purposes.eq(super::accounts::UPLOADS.map(|account| account.purpose)));
-            page.groups[0]
-                .rows
-                .iter()
+            let rows = &page.groups[0].rows;
+            let lab = rows.iter().find(|row| row.id == "lab").unwrap();
+            assert!(lab.value.is_some());
+            assert!(matches!(
+                lab.controls.as_slice(),
+                [Control::Toggle {
+                    on: false,
+                    action: None
+                }]
+            ));
+            rows.iter()
+                .filter(|row| row.id != "lab")
                 .flat_map(|row| &row.controls)
                 .all(|control| matches!(control, Control::Toggle { action: Some(_), .. }))
         };

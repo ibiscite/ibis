@@ -1869,7 +1869,7 @@ internal sealed class ErrorCodeConverter : JsonConverter<ErrorCode>
 }
 
 [JsonConverter(typeof(ErrorReasonConverter))]
-public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineDoiRegistry, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StoreLocked, StoreUnavailable, StoreDenied, StoreAmbiguous, StoreFailed, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, PdfChanged, ProjectName, FilePermission, LinkRefused, AppMissing, NotIbis, NoAnswer, NotTaken, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, OnlineOffline, OnlineLimited, OnlinePath, OnlineUnknownPrefix, ReferenceGone, UploadSignIn, NoLibraryChosen, ShortcutsPermission, ZoteroSharingOff, ZoteroUpdateNeeded, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, NoPdfReader, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationInUse, DestinationChanged, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed, ZoteroWebKeyNeeded, ZoteroWebKeyRefused, ZoteroWebUnfinished, SettingsInvalid, SettingsUnavailable, SharedBibUnread, SharedBibAddress, SharedBibNotFound }
+public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineDoiRegistry, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StoreLocked, StoreUnavailable, StoreDenied, StoreAmbiguous, StoreFailed, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, PdfChanged, ProjectName, FilePermission, LinkRefused, AppMissing, NotIbis, NoAnswer, NotTaken, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, LabCatalogueMissing, OnlineOffline, OnlineLimited, OnlinePath, OnlineUnknownPrefix, ReferenceGone, UploadSignIn, NoLibraryChosen, ShortcutsPermission, ZoteroSharingOff, ZoteroUpdateNeeded, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, NoPdfReader, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationInUse, DestinationChanged, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed, ZoteroWebKeyNeeded, ZoteroWebKeyRefused, ZoteroWebUnfinished, SettingsInvalid, SettingsUnavailable, SharedBibUnread, SharedBibAddress, SharedBibNotFound }
 
 internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 {
@@ -1917,6 +1917,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         "settings-read-timeout" => ErrorReason.SettingsReadTimeout,
         "online-service-off" => ErrorReason.OnlineServiceOff,
         "unpaywall-email-missing" => ErrorReason.UnpaywallEmailMissing,
+        "lab-catalogue-missing" => ErrorReason.LabCatalogueMissing,
         "online-offline" => ErrorReason.OnlineOffline,
         "online-limited" => ErrorReason.OnlineLimited,
         "online-path" => ErrorReason.OnlinePath,
@@ -2015,6 +2016,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         ErrorReason.SettingsReadTimeout => "settings-read-timeout",
         ErrorReason.OnlineServiceOff => "online-service-off",
         ErrorReason.UnpaywallEmailMissing => "unpaywall-email-missing",
+        ErrorReason.LabCatalogueMissing => "lab-catalogue-missing",
         ErrorReason.OnlineOffline => "online-offline",
         ErrorReason.OnlineLimited => "online-limited",
         ErrorReason.OnlinePath => "online-path",
@@ -3843,7 +3845,7 @@ internal sealed class OnboardingPlaceIdConverter : JsonConverter<OnboardingPlace
 }
 
 [JsonConverter(typeof(OnlineServiceConverter))]
-public enum OnlineService { ClinicalTrials, FederalRegister, CourtListener, Bnf, Swisscovery, Canada, Crossref, Pubmed, Arxiv, OpenLibrary, Openalex, Wikidata, Dnb, Wayback, Websites, Unpaywall, Orcid }
+public enum OnlineService { ClinicalTrials, FederalRegister, CourtListener, Bnf, Swisscovery, Canada, Lab, Crossref, Pubmed, Arxiv, OpenLibrary, Openalex, Wikidata, Dnb, Wayback, Websites, Unpaywall, Orcid }
 
 internal sealed class OnlineServiceConverter : JsonConverter<OnlineService>
 {
@@ -3855,6 +3857,7 @@ internal sealed class OnlineServiceConverter : JsonConverter<OnlineService>
         "bnf" => OnlineService.Bnf,
         "swisscovery" => OnlineService.Swisscovery,
         "canada" => OnlineService.Canada,
+        "lab" => OnlineService.Lab,
         "crossref" => OnlineService.Crossref,
         "pubmed" => OnlineService.Pubmed,
         "arxiv" => OnlineService.Arxiv,
@@ -3877,6 +3880,7 @@ internal sealed class OnlineServiceConverter : JsonConverter<OnlineService>
         OnlineService.Bnf => "bnf",
         OnlineService.Swisscovery => "swisscovery",
         OnlineService.Canada => "canada",
+        OnlineService.Lab => "lab",
         OnlineService.Crossref => "crossref",
         OnlineService.Pubmed => "pubmed",
         OnlineService.Arxiv => "arxiv",
@@ -4026,7 +4030,7 @@ public sealed partial record PickerAction(
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
 
 [JsonConverter(typeof(PickerActionIdConverter))]
-public enum PickerActionId { FocusFooter, Toggle, Page, CitationDetails, AddReference, Peek, QuickLookPdf, OpenReference, Format, WhyFormat, KeepOrder, Undo, Redo, StartOver, ReopenLast, DeliverBibliography, CopyEntry, ReferenceList, RowMenu, ClearSearch, SuggestClipboard, SearchFromScreen, RespondToNotice, DismissNotice, OpenSource, OpenIbisWindow, ShareReferences, VerifyCitations, LocateLibrary, ChooseLibrary, ChooseManuscript, Reload, SortRelevance, SortYear, SortDateAdded, CitedSinceOpening, LargerText, SmallerText, ResetTextSize, LargerPicker, KeepOpen, ResetPosition, Settings, Actions, KeyboardHelp, Copy, Deliver, Practice, LookupOnline, RetractionCheck, FindFreeCopy, DeadLinkCheck, ArchiveLink, SaveArchiveLink, CopyOnlineResult, WordBibliography, WordRefresh, WordRestyle, CheckLibrary, ReviewAiAdditions, AllowPaste, AllowFileAccess, Library, OpenAtPage, RevealInZotero, EnableOnlineLookup, AddLookupBibtex, AddLookupZotero, SaveCitationKeys, UndoLookup }
+public enum PickerActionId { FocusFooter, Toggle, Page, CitationDetails, AddReference, Peek, QuickLookPdf, OpenReference, Format, WhyFormat, KeepOrder, Undo, Redo, StartOver, ReopenLast, DeliverBibliography, CopyEntry, ReferenceList, RowMenu, ClearSearch, SuggestClipboard, SearchFromScreen, RespondToNotice, DismissNotice, OpenSource, OpenIbisWindow, ShareReferences, VerifyCitations, LocateLibrary, ChooseLibrary, ChooseManuscript, Reload, SortRelevance, SortYear, SortDateAdded, CitedSinceOpening, LargerText, SmallerText, ResetTextSize, LargerPicker, KeepOpen, ResetPosition, Settings, Actions, KeyboardHelp, Copy, Deliver, Practice, LookupOnline, RetractionCheck, FindFreeCopy, DeadLinkCheck, ArchiveLink, SaveArchiveLink, CopyOnlineResult, WordBibliography, WordRefresh, WordRestyle, LeavePlaceholder, CheckLibrary, ReviewAiAdditions, AllowPaste, AllowFileAccess, Library, OpenAtPage, RevealInZotero, EnableOnlineLookup, AddLookupBibtex, AddLookupZotero, SaveCitationKeys, UndoLookup }
 
 internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
 {
@@ -4090,6 +4094,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         "word-bibliography" => PickerActionId.WordBibliography,
         "word-refresh" => PickerActionId.WordRefresh,
         "word-restyle" => PickerActionId.WordRestyle,
+        "leave-placeholder" => PickerActionId.LeavePlaceholder,
         "check-library" => PickerActionId.CheckLibrary,
         "review-ai-additions" => PickerActionId.ReviewAiAdditions,
         "allow-paste" => PickerActionId.AllowPaste,
@@ -4165,6 +4170,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         PickerActionId.WordBibliography => "word-bibliography",
         PickerActionId.WordRefresh => "word-refresh",
         PickerActionId.WordRestyle => "word-restyle",
+        PickerActionId.LeavePlaceholder => "leave-placeholder",
         PickerActionId.CheckLibrary => "check-library",
         PickerActionId.ReviewAiAdditions => "review-ai-additions",
         PickerActionId.AllowPaste => "allow-paste",
@@ -4296,6 +4302,7 @@ public sealed partial record PickerDelivery(
     [property: JsonPropertyName("intent"), JsonRequired] DeliveryIntent Intent,
     [property: JsonPropertyName("press"), JsonRequired] ulong Press,
     [property: JsonPropertyName("ticket"), JsonRequired] string Ticket,
+    [property: JsonPropertyName("placeholder")] bool? Placeholder = null,
     [property: JsonPropertyName("waiting")] string? Waiting = null);
 
 public sealed partial record PickerDeliveryReceiptRequest(

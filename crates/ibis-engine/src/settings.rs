@@ -512,6 +512,11 @@ ibis_core::preference_table!(portable);
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
 pub struct Device {
+    /// Search destinations stay on the computer where the person enabled them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lab_catalogue: Option<crate::online::catalogue_search::LabCatalogue>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bnf_endpoint: Option<String>,
     /// Library titles explicitly made searchable by the operating system on this device.
     #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub spotlight_libraries: std::collections::BTreeSet<ibis_core::contract::LibraryId>,

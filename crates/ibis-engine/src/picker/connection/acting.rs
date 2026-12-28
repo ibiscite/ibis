@@ -38,7 +38,7 @@ impl<'a> Connection<'a> {
             command: PickerActionId::EnableOnlineLookup,
             sends,
         } = &intent
-            && self.session.consents(sends.as_deref())
+            && self.session.consents(&self.engine, sends.as_deref())
         {
             self.owner()
                 .change(|saved| {

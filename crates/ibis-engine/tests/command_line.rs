@@ -82,6 +82,10 @@ const ONLY_WINDOWS: &[(&str, &str)] = &[
         "Put a citation into the app in front; in Word, `word insert` does.",
         "deliver picker/deliver",
     ),
+    (
+        "Leave the current unmatched picker search in the writing app for Word to fill later.",
+        "leave-placeholder",
+    ),
     ("Cite again what was cited last.", "reopen-last"),
     ("Search for words on the screen.", "search-from-screen"),
     (
