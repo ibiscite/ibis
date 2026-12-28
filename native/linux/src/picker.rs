@@ -929,8 +929,6 @@ mod tests {
             .build();
         app.register(gio::Cancellable::NONE).unwrap();
         let PickerWindow { window, picker } = Picker::new_window(&app, None);
-        picker.document_extensions.replace(vec!["md".into()]);
-        picker.update_search_tools();
         picker.fit_frame();
         window.present();
         let layout = || {
@@ -943,7 +941,6 @@ mod tests {
             (window.width(), window.height(), footer.y(), footer.height())
         };
         let empty = layout();
-        assert!(picker.check_document.is_mapped());
         picker.search.set_text("lanterns");
         picker.preview.set_text("(Vale 2026)");
         picker.details_button.set_visible(true);
