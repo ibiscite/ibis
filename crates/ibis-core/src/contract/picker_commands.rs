@@ -72,7 +72,7 @@ macro_rules! picker_commands {
     SearchFromScreen [KeySearchFromScreen, Navigation, 1] => { "picker-native-search-from-screen", symbol("text.viewfinder", "\u{EE6F}", "edit-find-symbolic"), "palette-citation", 16,
         |c| c.ready && !c.input.practice, LibraryRequired,
         keys: desktop(&["Shift+Command+s"], &["Control+Shift+s"]), target: Target::Search, help: Some("picker-keys-search") }
-    ReadPagePhoto => { "picker-native-read-page-photo", symbol("photo", "\u{EB9F}", "image-x-generic-symbolic"), "palette-citation", 75,
+    ReadPagePhoto [KeyReadPagePhoto, Navigation, 5] => { "picker-native-read-page-photo", symbol("photo", "\u{EB9F}", "image-x-generic-symbolic"), "palette-citation", 75,
         |c| !c.input.practice, LibraryRequired,
         keywords: Keywords::Literal("ocr") }
     RespondToNotice [KeyRespondToNotice, Navigation, 2] => { "settings-key-notice-action", symbol("arrow.clockwise", "\u{E72C}", "view-refresh-symbolic"), "palette-citation", 17,

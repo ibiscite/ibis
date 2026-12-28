@@ -8548,6 +8548,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case keyClearSearch = "key-clear-search"
     case keySuggestClipboard = "key-suggest-clipboard"
     case keySearchFromScreen = "key-search-from-screen"
+    case keyReadPagePhoto = "key-read-page-photo"
     case keyRespondToNotice = "key-respond-to-notice"
     case keyDismissNotice = "key-dismiss-notice"
     case keyOpenSource = "key-open-source"

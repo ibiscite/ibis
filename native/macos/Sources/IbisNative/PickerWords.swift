@@ -448,6 +448,7 @@ enum PickerWord {
     case pickerNativeOpenSource
     case pickerNativePasteCopyMode
     case pickerNativePasteReferenceList
+    case pickerNativeReadPagePhoto
     case pickerNativeRedo
     case pickerNativeResetPosition
     case pickerNativeSearchFromScreen
@@ -1472,6 +1473,7 @@ enum PickerWords {
             .pickerNativeOpenSource: "افتح المصدر",
             .pickerNativePasteCopyMode: "ينسخ Ibis الاستشهادات. اضغط ⌘V للصق.",
             .pickerNativePasteReferenceList: "الصق قائمة المراجع",
+            .pickerNativeReadPagePhoto: "قراءة صفحة كتاب من صورة",
             .pickerNativeRedo: "إعادة",
             .pickerNativeResetPosition: "أعد ضبط موضع المنتقي",
             .pickerNativeSearchFromScreen: "ابحث من الشاشة",
@@ -2432,6 +2434,7 @@ enum PickerWords {
             .pickerNativeOpenSource: "Open Source",
             .pickerNativePasteCopyMode: "Ibis copies citations. Press ⌘V to paste.",
             .pickerNativePasteReferenceList: "Paste Reference List",
+            .pickerNativeReadPagePhoto: "Read a Book Page from a Photo",
             .pickerNativeRedo: "Redo",
             .pickerNativeResetPosition: "Reset Picker Position",
             .pickerNativeSearchFromScreen: "Search from Screen",
@@ -3392,6 +3395,7 @@ enum PickerWords {
             .pickerNativeOpenSource: "Abrir la fuente",
             .pickerNativePasteCopyMode: "Ibis copia las citas. Pulsa ⌘V para pegarlas.",
             .pickerNativePasteReferenceList: "Pegar lista de referencias",
+            .pickerNativeReadPagePhoto: "Leer una página de un libro desde una foto",
             .pickerNativeRedo: "Rehacer",
             .pickerNativeResetPosition: "Restablecer posición del selector",
             .pickerNativeSearchFromScreen: "Buscar texto de la pantalla",
@@ -4352,6 +4356,7 @@ enum PickerWords {
             .pickerNativeOpenSource: "出典を開く",
             .pickerNativePasteCopyMode: "Ibisが引用をコピーします。⌘Vでペーストしてください。",
             .pickerNativePasteReferenceList: "文献リストをペースト",
+            .pickerNativeReadPagePhoto: "写真から本のページを読み取る",
             .pickerNativeRedo: "やり直す",
             .pickerNativeResetPosition: "ピッカーの位置をリセット",
             .pickerNativeSearchFromScreen: "画面から検索",
@@ -5312,6 +5317,7 @@ enum PickerWords {
             .pickerNativeOpenSource: "打开来源",
             .pickerNativePasteCopyMode: "Ibis 会拷贝引用。按 ⌘V 粘贴。",
             .pickerNativePasteReferenceList: "粘贴参考文献列表",
+            .pickerNativeReadPagePhoto: "从照片读取书页",
             .pickerNativeRedo: "重做",
             .pickerNativeResetPosition: "重置选取器位置",
             .pickerNativeSearchFromScreen: "从屏幕搜索",
