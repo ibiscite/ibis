@@ -500,7 +500,6 @@ internal static class PublicDeadlines
     internal const int Trials = 10000;
     internal const int TypedCitations = 10000;
     internal const int Undo = 20000;
-    internal const int Upload = 900000;
     internal const int Verify = 60000;
     internal const int ZoteroLink = 10000;
 }

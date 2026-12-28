@@ -1097,7 +1097,7 @@ fn case_checks(
         .objects()
         .iter()
         .filter_map(|item| item.object.as_record())
-        .filter(|record| document.items.as_ref().is_none_or(|items| items.contains(&record.id)))
+        .filter(|record| document.items.contains(&record.id))
         .filter_map(|record| Some((record.id.clone(), cases::Case::of_record(&record.csl)?)))
         .collect();
     if cited.is_empty() {
@@ -1141,7 +1141,7 @@ fn manuscript_inputs(
             .filter_map(|value| public_link(value))
             .collect(),
     };
-    record_inputs(&document.snapshot, None, document.items.as_ref(), kind, values, cancel)
+    record_inputs(&document.snapshot, None, Some(&document.items), kind, values, cancel)
 }
 
 fn record_inputs(

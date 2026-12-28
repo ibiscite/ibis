@@ -333,7 +333,7 @@ impl Work {
             for object in links.snapshot.objects() {
                 self.cancel.check().map_err(|error| self.words.error(error))?;
                 if let LibraryObject::Record(record) = &object.object
-                    && links.items.as_ref().is_none_or(|items| items.contains(&record.id))
+                    && links.items.contains(&record.id)
                     && record
                         .csl
                         .get("DOI")
@@ -1579,7 +1579,7 @@ impl Words {
 
     /// What to look at in a cited case, and the page that shows it.
     fn case(self, check: &online::CaseCheck) -> Option<(String, Option<String>)> {
-        use online::cases::Holds::*;
+        use online::cases::{Holds::*, Parties};
         let citation = check.case.citation.as_str();
         let decided = |year: &i32| {
             self.with(
@@ -1588,14 +1588,25 @@ impl Words {
             )
         };
         Some(match &check.holds {
-            Case { decided: None } | Several { named: true, .. } => return None,
+            Case { decided: None }
+            | Several {
+                parties: Parties::Cited,
+                ..
+            } => return None,
             Case { decided: Some(year) } => (decided(year), None),
             Another { name, link, .. } => (
                 self.with("home-check-case-another", &[("citation", citation), ("name", name)]),
                 link.clone(),
             ),
-            Several { links, .. } => (
-                self.with("home-check-case-several", &[("citation", citation)]),
+            Several { links, parties } => (
+                self.with(
+                    if *parties == Parties::Unknown {
+                        "home-check-case-unclear"
+                    } else {
+                        "home-check-case-several"
+                    },
+                    &[("citation", citation)],
+                ),
                 links.first().cloned(),
             ),
             Nothing => (self.with("home-check-case-missing", &[("citation", citation)]), None),

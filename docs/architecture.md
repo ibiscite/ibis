@@ -2,7 +2,7 @@
 
 Ibis shares a Rust engine across the CLI and native desktop shells for macOS
 (AppKit and SwiftUI), Windows (WinUI 3) and Linux (GTK 4 and libadwaita).
-This page describes this checkout. Plans live in the roadmap.
+This page describes this checkout.
 
 ## Layers
 
@@ -426,9 +426,6 @@ One locator parser serves search, the Page field and the CLI (all 29 CSL terms, 
 
 A project (stored under `writings` in `settings.json`) is an optional name, format and `.bib` in `settings.json`; the engine remembers one per app, and CLI/editor clients select one explicitly. The engine reads a project's `.bib` in the background when a picker opens on it, and a delivery asks only for the keys known by then. `ibis_engine::additions` appends the cited references afterwards; see [the grant](#desktop-app). Editor requests carry their own context and never borrow the captured app's bibliography. Projects grant no paste authority and receipts never carry paths. Bibliography checks, `--strict` and stale-identity rules are in [project commands](cli.md#projects).
 
-<a id="task-contexts-planned"></a>
-Cross-client task-context plans are in the roadmap.
-
 ## Desktop app
 
 Native shells use their system controls and share each platform's own views
@@ -641,8 +638,7 @@ inputs → model → operations → outputs → thin front ends
 - **Inputs:** sources (Zotero, `.bib`, CSL-JSON, RIS, EndNote, adapters, a
   folder of PDFs) and documents (Markdown, Quarto, LaTeX, Typst, DOCX, ODT).
   Untrusted parsers run in a child process of `ibis`.
-- **Model:** five nouns
- . A
+- **Model:** five nouns. A
   **Source** is a snapshot with declared capabilities.
   A **Selection** is ordered references with optional anchors, prefixes,
   suffixes and forms. An **Anchor** is a place inside content; a locator is a
@@ -652,8 +648,7 @@ inputs → model → operations → outputs → thin front ends
   output, drag or open.
 - **Operations:** `find`, `locate`, `render`, `scan` and `propose`. Check,
   format, export and share are compositions of `scan` and `render`.
-- **Four declared tables:** methods
- , sources, outputs and
+- **Four declared tables:** methods, sources, outputs and
   targets. Rows say what they offer or `needs`, their `network` use and whether
   they are a `palette` verb. Consent screens, PRIVACY.md, MCP tools, the ⌘K list
   and the compatibility guide derive from them.

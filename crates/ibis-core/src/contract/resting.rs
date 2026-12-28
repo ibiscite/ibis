@@ -23,8 +23,8 @@ impl Resting {
     /// Whether people see it.
     pub const fn offered(self) -> bool {
         match self {
-            Self::DraftLanguages | Self::Presentation | Self::LiveGoogleDocs => false,
-            Self::LinkChecks | Self::CaseChecks | Self::Uploads => true,
+            Self::DraftLanguages | Self::Uploads | Self::Presentation | Self::LiveGoogleDocs => false,
+            Self::LinkChecks | Self::CaseChecks => true,
         }
     }
 

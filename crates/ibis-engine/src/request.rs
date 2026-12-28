@@ -522,30 +522,6 @@ pub struct ShareRequest {
     pub dialect: Option<ibis_core::syntax::BibDialect>,
 }
 
-/// Where a pack can be uploaded, each with the token saved for it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum UploadTo {
-    /// An unpublished Zenodo draft, which only the person can publish.
-    Zenodo,
-    /// The same on Zenodo's test site.
-    ZenodoSandbox,
-    /// A secret GitHub Gist of the pack's text files.
-    Gist,
-}
-
-/// Upload a pack. Without `confirm`, nothing leaves: the answer says who would receive which files.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct UploadRequest {
-    /// The pack, as `pack` takes it. Its `destination` stays empty.
-    pub pack: ShareRequest,
-    pub to: UploadTo,
-    /// The preview's `confirm`, to send exactly that pack with exactly that account.
-    #[serde(default)]
-    pub confirm: Option<Fingerprint>,
-}
-
 /// A page of the style list: the curated styles first, then the rest by id.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

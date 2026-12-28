@@ -73,9 +73,7 @@ citation. It uses the same login item as Settings.
 
 Practice runs over a few famous papers for one picker connection. Return sends
 the citation to a line inside Ibis. It never touches the clipboard, the saved
-library, recent citations or the saved draft. The citation looks like a real one. **Use Your Own Library…** stays available throughout. Practice with
-the person's own library is planned
-([#2363](https://github.com/ibiscite/ibis/issues/2363)).
+library, recent citations or the saved draft. The citation looks like a real one. **Use Your Own Library…** stays available throughout.
 
 ## Library states
 

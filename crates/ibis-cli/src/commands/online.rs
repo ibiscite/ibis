@@ -278,7 +278,7 @@ pub(super) fn declare_undo_lookup(subcommand: Command) -> Command {
 }
 
 /// Asks on the terminal, and takes only a clear yes.
-pub(super) fn agreed(input: &mut impl BufRead, question: &str) -> bool {
+fn agreed(input: &mut impl BufRead, question: &str) -> bool {
     eprint!("{question} ");
     let _ = std::io::Write::flush(&mut std::io::stderr());
     let mut answer = String::new();
