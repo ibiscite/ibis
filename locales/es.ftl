@@ -1080,6 +1080,10 @@ picker-bar-several =
 # Said to a screen reader when Enter is pressed on a refused citation. $reason: why, in the engine's words.
 picker-closest-matches = Coincidencias más cercanas
 picker-closest-match = Coincidencia más cercana
+picker-clue = “{ $clue }”
+picker-clue-list = { $before }, { $clue }
+picker-clues-matched = Coincide con { $clues }
+picker-clues-missing = Falta: { $clues }
 picker-spelling-match = coincidencia ortográfica
 picker-no-matches = No hay referencias coincidentes
 picker-no-matches-for = No hay coincidencias para “{ $query }”

@@ -84,7 +84,10 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
     /// <summary>Who, where, when, and why it matched. The place of a found sentence says that better.</summary>
     public string Byline => IsCommand ? "" : Row.Sentence is not null
         ? ReferenceByline(Row, Note, ShowItemType)
-        : string.Join(" · ", Row.MatchReasons.Prepend(ReferenceByline(Row, Note, ShowItemType)).Where(part => part.Length > 0));
+        : string.Join(" · ", Row.MatchReasons.Where(reason => reason != Missing).Prepend(ReferenceByline(Row, Note, ShowItemType))
+            .Prepend(Missing ?? "").Where(part => part.Length > 0));
+    /// <summary>The words a closest match lacks. They lead the line, so a narrow row never cuts them.</summary>
+    private string? Missing => Row.LineParts.FirstOrDefault(part => part.Priority == 3)?.Text;
     private string? Note { get; } = note;
 
     internal bool ShowItemType

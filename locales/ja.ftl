@@ -1059,6 +1059,10 @@ picker-bar-several = { $count ->
 # Said to a screen reader when Enter is pressed on a refused citation. $reason: why, in the engine's words.
 picker-closest-matches = 検索語に近い結果
 picker-closest-match = 検索語に近い結果
+picker-clue = 「{ $clue }」
+picker-clue-list = { $before }、{ $clue }
+picker-clues-matched = { $clues }に一致
+picker-clues-missing = { $clues }は一致なし
 picker-spelling-match = つづりの近い結果
 picker-no-matches = 一致する参考文献はありません
 picker-no-matches-for = 「{ $query }」に一致する結果はありません。
