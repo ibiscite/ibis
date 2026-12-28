@@ -25,12 +25,15 @@ the maintainer chose. In this order:
 
 1. Finish the features in the [open issues](https://github.com/ibiscite/ibis/issues/3373).
    The list is closed: a new idea is written down for later.
-2. Go over the design of each screen.
-3. Try everything by hand once, on one Nightly, by the
+2. Try everything by hand once, on one Nightly, by the
    [release checklist](https://github.com/ibiscite/ibis/issues/3367). The Mac and Linux come
    first. Windows waits for a real Windows computer; until then its app must build and
    follow the engine.
-4. The maintainer tries it, and nothing is released before their yes.
+3. The maintainer tries it.
+4. Go over the design of each screen with what they said.
+
+Nothing is released before their yes, and not before Ibis has passed on a real Windows
+computer.
 
 Features not offered yet are hidden in one place, `crates/ibis-core/src/contract/resting.rs`,
 and no app hides anything by itself. All of them join the first release: each leaves that
@@ -79,7 +82,7 @@ The integrations stay. Where sketches disagree, the latest
 - AI apps get citation data. Text of files, page images and whole files need a yes for each
   library; highlights and comments need one for each app. They never get a path. They can
   add, and ask for a title or year to be corrected; only the person changes or deletes. What
-  they add is marked and can be undone.
+  they add waits for the person's yes, is marked and can be undone.
 - An app without permission to read PDFs learns that some weren't searched, never how many.
 
 ## Design
@@ -97,10 +100,15 @@ The rules are in [design.md](design.md) and [the patterns](patterns.md). Behind 
 
 ## Not wanted
 
-A browser connector, a hosted service, a merge queue on GitHub, plugins that run other
-people's code, services one has to pay for as a requirement, code under the AGPL beyond what
-is in Ibis today without asking first, and the source of Zotero's own add-in as a model for ours.
+A browser connector, a hosted service, a merge queue on GitHub, services one has to pay for
+as a requirement, code under the AGPL beyond what is in Ibis today without asking first, and
+the source of Zotero's own add-in as a model for ours.
 
 Looked at and dropped: the core inside each app, a database for small files, replacing the
 `.bib` parser, the installer on Windows or the protocol layer for AI apps with a package
 (each did worse in a trial), and rereading a whole document after each write.
+
+## Not decided
+
+Whether plugins may run other people's code. The maintainer wants an open ecosystem of
+plugins; until they choose how, nothing in Ibis loads outside code.
