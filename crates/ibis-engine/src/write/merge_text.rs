@@ -1,20 +1,131 @@
 //! Publish the bibliography before any text that needs its keys. Each
-//! replacement stands on its own and has the usual backup and Undo.
+//! replacement has the usual backup and Undo, and together they are one
+//! change: all of them happen or none does.
 use super::{
-    Proposals, WriteError, WriteProblem, bib,
+    Proposals, Target, WriteError, WriteProblem, bib,
     bibtools::{BibChange, FileUndo},
     manuscript,
 };
 use crate::{Cancellation, chosen::Chosen};
-use ibis_core::contract::Fingerprint;
+use ibis_core::contract::{Fingerprint, Language};
 use ibis_sources::plain_path;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub(super) struct Edit {
     pub path: PathBuf,
     pub before: String,
     pub after: String,
+}
+
+/// How a note's file name starts, beside the proposals.
+pub(super) const UNFINISHED: &str = "merge-";
+
+/// A merge into more than one file, noted from before its first replacement
+/// until its last. Texts that cite the old keys beside a list with the new ones
+/// can cite another paper, so a merge that stops halfway is put back.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Unfinished {
+    /// The bibliography and then its texts, as they are written.
+    files: Vec<Half>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Half {
+    path: PathBuf,
+    before: Fingerprint,
+    after: Fingerprint,
+}
+
+enum Settled<'a> {
+    /// Every file is as the merge left it, or none is.
+    Whole,
+    PutBack,
+    /// Someone changed these since, so all stay as they are.
+    Changed(Vec<&'a Path>),
+}
+
+fn stamp(text: &str) -> Fingerprint {
+    Fingerprint::of_bytes(text.as_bytes())
+}
+
+impl Unfinished {
+    fn new(row: &[(Target, &Edit)]) -> Self {
+        let files = row.iter().map(|(target, edit)| Half {
+            path: target.path.clone(),
+            before: stamp(&edit.before),
+            after: stamp(&edit.after),
+        });
+        Self { files: files.collect() }
+    }
+
+    /// The caller holds the store's writer lock.
+    fn settle(&self, store: &Proposals) -> Result<Settled<'_>, WriteError> {
+        let (mut written, mut changed) = (Vec::new(), Vec::new());
+        for (i, file) in self.files.iter().enumerate() {
+            let target = if i == 0 {
+                bib::target(Chosen::saved(&file.path))?
+            } else {
+                manuscript::target(&file.path)?
+            };
+            let text = bib::read(&target.path)?;
+            let now = stamp(&text);
+            if now == file.after {
+                written.push((target, text, &file.before));
+            } else if now != file.before {
+                changed.push(&*file.path);
+            }
+        }
+        if written.is_empty() || written.len() == self.files.len() {
+            return Ok(Settled::Whole);
+        }
+        if !changed.is_empty() {
+            return Ok(Settled::Changed(changed));
+        }
+        // The texts first: the list keeps the keys they still need.
+        for (target, text, before) in written.into_iter().rev() {
+            let (backup, old, ()) = store.replaced_by(&target, |_, old| (stamp(old) == *before).then_some(()))?;
+            bib::put_back(store, &target, &text, &backup, &old, &Cancellation::default(), &|| {
+                Ok(())
+            })?;
+        }
+        Ok(Settled::PutBack)
+    }
+}
+
+/// Put a merge that a crash cut short back. The caller holds the writer lock.
+pub(super) fn settle(store: &Proposals, note: &Path, language: Option<Language>) -> Option<String> {
+    let merge: Unfinished = store.read_note(note)?;
+    let library = super::place(&merge.files.first()?.path);
+    let say =
+        |id, files: &str| crate::catalogue::text_in(language?, id, None, &[("library", &library), ("files", files)]);
+    match merge.settle(store) {
+        Ok(Settled::Whole) => {
+            let _ = std::fs::remove_file(note);
+            None
+        }
+        Ok(Settled::PutBack) => {
+            store
+                .report(super::store::Recovered::Merge, &merge.files.first()?.path)
+                .ok()?;
+            let _ = std::fs::remove_file(note);
+            None
+        }
+        Ok(Settled::Changed(files)) => {
+            let files: Vec<_> = files.into_iter().map(super::place).collect();
+            let message = say("merge-changed", &files.join(", "))?;
+            let _ = std::fs::remove_file(note);
+            Some(message)
+        }
+        // A drive that is away can come back.
+        Err(_) => {
+            let message = say("merge-interrupted", "")?;
+            super::store::first_warning(note).then_some(message)
+        }
+    }
 }
 
 pub(super) fn write(
@@ -71,7 +182,9 @@ pub(super) fn write(
             row.push((target, edit));
         }
     }
-    for (i, (target, edit)) in row.iter().enumerate() {
+    let merge = Unfinished::new(&row);
+    let note = (row.len() > 1).then(|| store.note(UNFINISHED, &merge)).transpose()?;
+    let written = row.iter().enumerate().try_for_each(|(i, (target, edit))| {
         let stands = || {
             if i == 0 {
                 check()?;
@@ -81,23 +194,28 @@ pub(super) fn write(
             }
             Ok(())
         };
-        match bib::replace_while(store, target, &edit.before, &edit.after, stands, cancel) {
-            Ok(token) if texts.is_empty() => change.undo = Some(token),
-            Ok(token) => change.undos.push(FileUndo {
+        let token = bib::replace_while(store, target, &edit.before, &edit.after, stands, cancel)?;
+        if texts.is_empty() {
+            change.undo = Some(token);
+        } else {
+            change.undos.push(FileUndo {
                 file: plain_path(&edit.path),
                 token,
-            }),
-            Err(error) if i == 0 => return Err(error),
-            Err(_) => {
-                change.not_written = row[i..].iter().map(|(_, edit)| plain_path(&edit.path)).collect();
-                let names = change.not_written.iter().map(|p| super::place(p)).collect::<Vec<_>>();
-                change.changes.summary =
-                    crate::catalogue::text("bib-merge-stopped", None, &[("files", &names.join(", "))])
-                        .unwrap_or_default();
-                break;
-            }
+            });
         }
+        Ok(())
+    });
+    // The note stays while a file could not be put back.
+    if written.is_err() && note.is_some() && !matches!(merge.settle(store), Ok(Settled::Whole | Settled::PutBack)) {
+        let changed: Vec<_> = change.undos.iter().map(|undo| super::place(&undo.file)).collect();
+        return Err(WriteError::naming(
+            WriteProblem::MergeHalfway,
+            changed.iter().map(String::as_str),
+        ));
+    }
+    if let Some(note) = note {
+        let _ = std::fs::remove_file(note);
     }
     change.undos.reverse();
-    Ok(())
+    written
 }

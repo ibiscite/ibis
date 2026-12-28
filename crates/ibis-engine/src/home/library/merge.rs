@@ -332,16 +332,7 @@ impl Work {
                 token,
             });
         }
-        let message = if !change.not_written.is_empty() {
-            let text = change
-                .not_written
-                .iter()
-                .map(|path| crate::write::place(path))
-                .collect::<Vec<_>>()
-                .join(", ");
-            self.words
-                .with("home-merge-partial", &[("list", &change.changes.file), ("text", &text)])
-        } else if selection.document.is_some() && !change.changes.diff.is_empty() {
+        let message = if selection.document.is_some() && !change.changes.diff.is_empty() {
             self.words
                 .with("home-merge-done-text", &[("summary", &change.changes.summary)])
         } else {
@@ -350,7 +341,7 @@ impl Work {
         HomeResult::LibraryChanged {
             message,
             items: vec![],
-            problem: !change.not_written.is_empty(),
+            problem: false,
             undo: (!change.undos.is_empty()).then(|| self.merged(selection.path, change.undos)),
         }
     }

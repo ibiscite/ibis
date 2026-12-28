@@ -1037,32 +1037,53 @@ fn leaving_out_one_paper_cannot_collapse_two_citations_into_one_key() {
 }
 
 #[test]
-fn after_a_stop_or_a_failed_backup_a_fresh_process_offers_only_the_rest() {
+fn a_merge_that_fails_or_stops_between_its_files_is_put_back() {
     let docs = ["first.md", "second.md"];
     let args = ["--document", docs[0], "--document", docs[1], "--change-text", "--yes"];
     let command = [&["merge", "ours.bib", "theirs.bib", "--json"], args.as_slice()].concat();
-    for done in 0..=usize::from(cfg!(debug_assertions)) {
-        let pair = Pair::new(CLOUDS, if done == 0 { "@book{fen,title={Mist}}" } else { MIST });
+    for stops in [false, cfg!(debug_assertions)] {
+        let pair = Pair::new(CLOUDS, MIST);
         for name in docs {
             pair.write(name, "[@fen]");
         }
-        if done == 1 {
-            // Stop after the first document, while the second replacement waits for disk.
-            let mut child = pair
-                .0
-                .command(env!("CARGO_BIN_EXE_ibis"))
-                .current_dir(pair.0.path())
-                .arg("bib")
-                .args(&command)
-                .env("IBIS_TEST_SLOW_DISK", docs[1])
-                .stdout(Stdio::null())
-                .spawn()
-                .unwrap();
-            while pair.read(docs[0]) == "[@fen]" && child.try_wait().unwrap().is_none() {
-                std::thread::sleep(std::time::Duration::from_millis(5));
+        let untouched = |edited: Option<&str>| {
+            assert_eq!(pair.read("ours.bib").contains("@book{fena,"), edited.is_some());
+            assert_eq!(pair.read(docs[0]), if edited.is_some() { "[@fena]" } else { "[@fen]" });
+            assert_eq!(pair.read(docs[1]), edited.unwrap_or("[@fen]"));
+        };
+        if stops {
+            for edited in [Some("[@fen] and more"), None] {
+                // Stop after the first document, while the second replacement waits for disk.
+                let mut child = pair
+                    .0
+                    .command(env!("CARGO_BIN_EXE_ibis"))
+                    .current_dir(pair.0.path())
+                    .arg("bib")
+                    .args(&command)
+                    .env("IBIS_TEST_SLOW_DISK", docs[1])
+                    .stdout(Stdio::null())
+                    .spawn()
+                    .unwrap();
+                while pair.read(docs[0]) == "[@fen]" && child.try_wait().unwrap().is_none() {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                child.kill().unwrap();
+                assert!(!child.wait().unwrap().success());
+                if let Some(edited) = edited {
+                    pair.write(docs[1], edited);
+                }
+                // Whatever Ibis does next with a bibliography puts the files
+                // back, unless someone has changed one of them since.
+                pair.run(&["check", "theirs.bib"]);
+                untouched(edited);
+                pair.write("ours.bib", CLOUDS);
+                for name in docs {
+                    pair.write(name, "[@fen]");
+                }
+                if edited.is_some() {
+                    pair.run(&["check", "theirs.bib"]);
+                }
             }
-            child.kill().unwrap();
-            assert!(!child.wait().unwrap().success());
         } else {
             // The first text's backup fails after all destinations passed preflight.
             let backups = pair
@@ -1075,20 +1096,12 @@ fn after_a_stop_or_a_failed_backup_a_fresh_process_offers_only_the_rest() {
             let id = ibis_core::contract::Fingerprint::of_bytes(path.as_os_str().as_encoded_bytes());
             let blocked = backups.join(id.as_str());
             fs::write(&blocked, "occupied").unwrap();
-            let output = pair.run(&command);
-            assert!(!output.status.success(), "{output:?}");
-            let data = serde_json::from_slice::<Value>(&output.stdout).unwrap()["data"].take();
-            assert_eq!(data["undos"].as_array().unwrap().len(), 1);
-            assert!(data["undos"][0]["file"].as_str().unwrap().ends_with("ours.bib"));
-            assert_eq!(data["not_written"].as_array().unwrap().len(), 2);
-            assert!(data["not_written"][0].as_str().unwrap().ends_with(docs[0]));
+            pair.refused(&args[..args.len() - 1]);
             fs::remove_file(blocked).unwrap();
+            untouched(None);
         }
-        assert!(pair.read("ours.bib").contains("@book{fena,"));
-        assert_eq!(pair.read(docs[done]), "[@fen]");
-        let retry = pair.json(&args);
-        assert_eq!(retry["changes"]["diff"], "");
-        assert_eq!(retry["undos"].as_array().unwrap().len(), 2 - done);
+        let again = pair.json(&args);
+        assert_eq!(again["undos"].as_array().unwrap().len(), 3);
         for path in docs {
             assert_eq!(pair.read(path), "[@fena]");
         }

@@ -297,11 +297,15 @@ pub(super) fn rename_and<T>(
 
 /// Put right every change a crash cut short.
 pub(super) fn settle_all(store: &Proposals) {
-    if !store.notes(UNFINISHED).is_empty()
+    let merges = super::merge_text::UNFINISHED;
+    if !(store.notes(UNFINISHED).is_empty() && store.notes(merges).is_empty())
         && let Ok(_lock) = store.lock()
     {
         for note in store.notes(UNFINISHED) {
             settle(store, &note, None);
+        }
+        for note in store.notes(merges) {
+            super::merge_text::settle(store, &note, None);
         }
     }
 }

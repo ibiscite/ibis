@@ -192,6 +192,63 @@ fn a_change_to_a_bib_file() {
     .holds();
 }
 
+/// The list and the text that cites it change together.
+#[test]
+fn a_merge_into_a_bib_file_and_its_text() {
+    Save {
+        arrange: |home| {
+            let write = |name: &str, text: &str| std::fs::write(home.0.path().join(name), text).unwrap();
+            write("refs.bib", "@book{fen,title={Invented Clouds}}\n");
+            write("theirs.bib", "@book{fen,title={Invented Mist}}\n");
+            write("draft.md", "See [@fen].\n");
+            String::new()
+        },
+        save: |home, _, mut command| {
+            let file = |name: &str| home.0.path().join(name);
+            command.args(["bib", "merge"]).arg(bib(home)).arg(file("theirs.bib"));
+            command.arg("--document").arg(file("draft.md"));
+            command.args(["--change-text", "--yes"]);
+            run(command)
+        },
+        look: |home| {
+            // The next look at any bibliography settles what stopped.
+            let _ = alone(home).args(["bib", "check"]).arg(bib(home)).output().unwrap();
+            let draft = std::fs::read_to_string(home.0.path().join("draft.md")).unwrap();
+            (text(home), draft)
+        },
+    }
+    .holds();
+}
+
+/// The file Ibis keeps of a library is replaced as a whole.
+#[test]
+fn an_export_over_a_kept_bib() {
+    Save {
+        arrange: |home| {
+            let source = home.0.path().join("library.bib");
+            let export = |entries: &str| {
+                std::fs::write(&source, entries).unwrap();
+                run(export_kept(home, alone(home)))
+            };
+            assert_eq!(export("@book{fen,title={Invented Clouds}}\n"), Answer::Saved);
+            std::fs::write(&source, "@book{vale,title={Invented Atlas}}\n").unwrap();
+            String::new()
+        },
+        save: |home, _, command| run(export_kept(home, command)),
+        look: text,
+    }
+    .holds();
+}
+
+fn export_kept(home: &Home, mut command: Command) -> Command {
+    command
+        .args(["bib", "export", "--all", "--file"])
+        .arg(home.0.path().join("library.bib"))
+        .arg("--to")
+        .arg(bib(home));
+    command
+}
+
 #[test]
 fn an_undo_in_a_bib_file() {
     Save {

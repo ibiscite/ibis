@@ -3706,7 +3706,7 @@ mod merge {
     }
 
     #[test]
-    fn when_the_text_backup_fails_the_receipt_and_undo_cover_only_the_list() {
+    fn when_the_text_backup_fails_the_list_stays_as_it_was() {
         let mut f = Fixture::new();
         let ours = "@book{fen,title={Clouds},author={Fen, May},year=2023}";
         fs::write(&f.library, ours).unwrap();
@@ -3731,28 +3731,9 @@ mod merge {
                 revision: proposal.revision,
             },
         });
-        let Some(HomeResult::LibraryChanged {
-            message,
-            undo: Some(undo),
-            ..
-        }) = job.result
-        else {
-            panic!("{}", job.status)
-        };
-        let message = crate::catalogue::unmarked(&message);
-        assert!(
-            message.contains("updated")
-                && message.contains("test.bib")
-                && message.contains("couldn’t change")
-                && message.contains("their.md"),
-            "{message}"
-        );
-        assert!(fs::read_to_string(&f.library).unwrap().contains("@book{fena,"));
-        assert_eq!(fs::read_to_string(&text).unwrap(), "[@fen]");
-        fs::write(&text, "An edit since").unwrap();
-        f.undo_list(undo);
+        assert!(job.result.is_none() && job.status.contains("backup"), "{}", job.status);
         assert_eq!(fs::read_to_string(&f.library).unwrap(), ours);
-        assert_eq!(fs::read_to_string(text).unwrap(), "An edit since");
+        assert_eq!(fs::read_to_string(&text).unwrap(), "[@fen]");
     }
 
     #[test]

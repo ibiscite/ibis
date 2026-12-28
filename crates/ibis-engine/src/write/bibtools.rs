@@ -121,8 +121,6 @@ pub struct BibChange {
     /// Ordinary writes in Undo order when changing their text.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub undos: Vec<FileUndo>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub not_written: Vec<PathBuf>,
     /// Each key renamed, and the named manuscripts that cite it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub renamed: Vec<RenamedKey>,
@@ -1173,7 +1171,6 @@ impl Engine {
             changes,
             undo: None,
             undos: Vec::new(),
-            not_written: Vec::new(),
             renamed: plan.renamed,
             kept: plan.kept,
             duplicates: plan.duplicates,
