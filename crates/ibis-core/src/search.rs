@@ -134,9 +134,21 @@ struct Hit<'a> {
     /// Some terms did not match at all: one of the closest matches, given
     /// only when nothing matches every term.
     pub partial: bool,
+    clues: Vec<Clue>,
     /// Pages of matching highlights, even when the title matched too.
     pub highlight: Option<HighlightPages>,
     attachments: Vec<Arc<str>>,
+}
+
+/// One word or quoted phrase of the search, beside a record that matches only some of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Clue {
+    /// As it was typed, without the punctuation around it.
+    pub text: String,
+    /// Whether the record has it anywhere this search may look, also in another form or misspelt.
+    pub matched: bool,
+    /// A word or a year. An initial, "of" or another number says little about a record.
+    pub telling: bool,
 }
 
 fn lower(c: char) -> impl Iterator<Item = char> {
@@ -444,6 +456,7 @@ fn by_identifier<'r, 'i>(
                 matched: vec![field],
                 typo: false,
                 partial: false,
+                clues: vec![],
                 highlight: None,
                 attachments: vec![],
             });
@@ -679,8 +692,10 @@ struct Candidate<'r> {
     exact: u8,
     pass: Pass,
     /// How many query terms matched; all of them except in [`Pass::Closest`],
-    /// which counts only words.
+    /// which counts only words and years.
     terms: usize,
+    /// In [`Pass::Closest`], a bit for each of the query's terms the record has.
+    held: u32,
     score: u32,
     matched: Fields,
     personal: u32,
@@ -923,6 +938,7 @@ fn rank<'r>(
             exact,
             pass,
             terms: query.terms.len(),
+            held: 0,
             score: score
                 .saturating_add([0, 10_000, 20_000, 30_000][usize::from(exact)])
                 .saturating_add(bonus),
@@ -1135,23 +1151,21 @@ fn rank<'r>(
     // A word longer than any a person types also marks pasted text.
     let typed = raw.len() <= 512 && query.terms.iter().all(|term| term.chars.len() <= MAX_TYPO_TERM);
     // A name with a year nothing has is still that name.
-    let dated = query
-        .terms
-        .iter()
-        .any(|term| term.text.len() == 4 && term.text.bytes().all(|byte| byte.is_ascii_digit()));
+    let dated = query.terms.iter().any(is_year);
     if candidates.is_empty()
         && short_query
         && typed
         && distinct + usize::from(distinct == 1 && dated) >= 2
         && identifier::parse_query(raw).is_none()
     {
-        // Each record's words matched, score and fields; `None` when the hints leave it out.
-        let mut partial: Vec<Option<(usize, u32, Fields)>> = vec![hinted.is_empty().then_some((0, 0, 0)); docs.len()];
+        // Each record's words matched, score, fields and terms held; `None` when the hints leave it out.
+        let mut partial: Vec<Option<(usize, u32, Fields, u32)>> =
+            vec![hinted.is_empty().then_some((0, 0, 0, 0)); docs.len()];
         if !hinted.is_empty() {
             for (n, score, matched) in
                 matching(&query, docs, texts, &hinted, false, allowed, &found, &mut packed, stop)?
             {
-                partial[n] = Some((0, score, matched));
+                partial[n] = Some((0, score, matched, 0));
             }
         }
         // Each word's match includes the year's score; count it once per record.
@@ -1169,6 +1183,7 @@ fn rank<'r>(
                         record.0.saturating_add(typed),
                         weighted_score(record.1, score, 1),
                         record.2 | matched,
+                        record.3 | 1 << t,
                     );
                 }
             }
@@ -1178,12 +1193,49 @@ fn rank<'r>(
             .iter()
             .fold(0_usize, |sum, &t| sum.saturating_add(query.terms[t].count as usize))
             .div_ceil(2);
-        for (n, record) in partial.iter().enumerate() {
-            if let &Some((terms, score, matched)) = record
-                && terms >= needed
-            {
+        for (n, record) in partial.into_iter().enumerate() {
+            if n % STOP_CHECK_INTERVAL == 0 && stop() {
+                return None;
+            }
+            // One word as typed makes a record a guess. Its other words then count
+            // in another form, misspelt or in the abstract, as they do in a whole match.
+            let Some((mut terms, mut score, mut matched, mut held)) = record.filter(|record| record.0 > 0) else {
+                continue;
+            };
+            let mut years = 0;
+            for (t, term) in query.terms.iter().enumerate() {
+                if held & 1 << t != 0 || hinted.contains(&t) {
+                    continue;
+                }
+                let best = best_in(term, texts, n, true, stop)?;
+                let (weight, bit) = if best != 0 {
+                    unpack(best)
+                } else if term.typo != Typo::Never
+                    && let Some((bit, weight, _)) = best_typo(term, texts, n, &mut word, stop)?
+                {
+                    (weight, bit)
+                } else if let Some(field) = best_form(term, texts, n) {
+                    (field.weight(), field as usize)
+                } else {
+                    continue;
+                };
+                held |= 1 << t;
+                let count = term.count as usize;
+                if words.contains(&t) {
+                    terms = terms.saturating_add(count);
+                } else if is_year(term) && matches!(MatchField::ALL[bit], MatchField::Year | MatchField::Title) {
+                    // A right year ranks a record higher but does not make it a guess.
+                    years += count;
+                } else {
+                    continue;
+                }
+                score = weighted_score(score, weight * packed.rarity(t, docs.len()) / 16, term.count);
+                matched |= 1 << bit;
+            }
+            if terms >= needed {
                 let mut closest = build_candidate(n, Pass::Closest, score, matched);
-                closest.terms = terms;
+                closest.terms = terms.saturating_add(years);
+                closest.held = held;
                 candidates.push(closest);
             }
         }
@@ -1211,12 +1263,14 @@ fn rank<'r>(
         };
         // A sort never promotes a spelling suggestion over a match as typed.
         let spelling = |hit: &Candidate<'_>| matches!(hit.pass, Pass::Typo | Pass::Typos);
+        // Nor does it promote a closest match over one with more of the words.
+        // Every other pass matches all of them.
         spelling(a)
             .cmp(&spelling(b))
+            .then(b.terms.cmp(&a.terms))
             .then(chosen)
             .then(b.exact.cmp(&a.exact))
             .then(a.pass.cmp(&b.pass))
-            .then(b.terms.cmp(&a.terms))
             .then(b.score.cmp(&a.score))
             .then(b.personal.cmp(&a.personal))
             .then(b.near.cmp(&a.near))
@@ -1259,6 +1313,14 @@ fn rank<'r>(
             }
         }
     }
+    if let Some(content) = ranking.options.content {
+        for closest in candidates.iter_mut().filter(|hit| hit.pass == Pass::Closest) {
+            if stop() {
+                return None;
+            }
+            hold_content(&query, content, ranking.options, closest);
+        }
+    }
     if stop() {
         return None;
     }
@@ -1286,12 +1348,129 @@ fn rank<'r>(
                 },
                 typo: matches!(candidate.pass, Pass::Typo | Pass::Typos),
                 partial: candidate.pass == Pass::Closest,
+                clues: if candidate.pass == Pass::Closest {
+                    clues(parsed, &query, candidate.held)
+                } else {
+                    Vec::new()
+                },
                 highlight: candidate.highlight,
                 attachments: candidate.attachments,
             })
             .collect(),
         total,
     ))
+}
+
+fn is_year(term: &Term) -> bool {
+    term.text.len() == 4 && term.text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// Adds the terms a closest match has only in its notes, highlights or files, so that none of
+/// them is called missing. It looks only where `options` lets this search look.
+fn hold_content(query: &Query, content: &SearchContent, options: SearchOptions<'_>, closest: &mut Candidate<'_>) {
+    let reference = closest.reference;
+    let id = reference.identity();
+    let access = options.access;
+    let tracked = options.excluded.is_some() || matches!(access, TextAccess::Agent(_));
+    let marks = content.marks_of(id).filter(|_| access.notes());
+    for (t, term) in query.terms.iter().enumerate() {
+        if closest.held & 1 << t != 0 || term.fields.count_ones() == 1 {
+            continue;
+        }
+        let marked = marks.is_some_and(|marks| {
+            let has = |mark: &Mark| mark_has(mark, term) || form_in(term, &mark.text).is_some();
+            marks.list.iter().any(has)
+        });
+        let written = || {
+            let document = content.document(id)?;
+            [MatchField::Note, MatchField::Attachment]
+                .into_iter()
+                .find_map(|field| {
+                    let text = document.text(field);
+                    if text.is_empty() || term.fields & field.bit() == 0 || !access.permits(field, &id.library) {
+                        return None;
+                    }
+                    let mut places = Vec::new();
+                    if !in_text_at(term, text, |at| places.push(at)) {
+                        places = vec![form_in(term, text)?];
+                    }
+                    // An agent's answer names every file it rests on.
+                    let files = field == MatchField::Attachment && tracked;
+                    Some(if files {
+                        places.into_iter().map(|at| document.source(at).clone()).collect()
+                    } else {
+                        Vec::new()
+                    })
+                })
+        };
+        if marked {
+            closest.held |= 1 << t;
+        } else if let Some(files) = written() {
+            closest.held |= 1 << t;
+            for file in files {
+                if !closest.attachments.contains(&file) {
+                    closest.attachments.push(file);
+                }
+            }
+        }
+    }
+}
+
+/// The free words of the search in typed order, and whether `held` has each. Filters, years said
+/// in words and excluded words are left out: every result already satisfies them.
+fn clues(parsed: &ParsedQuery<'_>, query: &Query, held: u32) -> Vec<Clue> {
+    let mut clues = Vec::new();
+    let mut seen = HashSet::new();
+    for typed in parsed
+        .words
+        .iter()
+        .filter(|typed| typed.field.is_none() && !typed.negated)
+    {
+        let text = normalize(&typed.text);
+        let parts: Vec<_> = if typed.phrase {
+            vec![text.as_str()]
+        } else {
+            text.split(' ').collect()
+        };
+        // "et al." is no term, so it is no clue either.
+        let found: Vec<_> = parts
+            .into_iter()
+            .filter_map(|part| {
+                // The last word is a term of its own when it repeats an earlier one.
+                let same: Vec<(usize, &Term)> = (query.terms.iter().enumerate())
+                    .filter(|(_, term)| term.fields.count_ones() > 1 && term.text == part)
+                    .collect();
+                let (_, term) = *same.first()?;
+                let telling = is_year(term) || !term.starts_only && term.text.chars().any(char::is_alphabetic);
+                Some((part, same.iter().any(|(t, _)| held & 1 << t != 0), telling))
+            })
+            .collect();
+        let Some(&(_, first, _)) = found.first() else { continue };
+        if found.iter().all(|(_, matched, _)| *matched == first) {
+            if seen.insert(text.clone()) {
+                let shown = typed
+                    .text
+                    .trim_matches(|c: char| !c.is_alphanumeric() && !is_combining_mark(c));
+                clues.push(Clue {
+                    text: shown.to_owned(),
+                    matched: first,
+                    telling: found.iter().any(|(.., telling)| *telling),
+                });
+            }
+            continue;
+        }
+        // Only a part of "covid-19" is there: name each part by itself.
+        for (part, matched, telling) in found {
+            if seen.insert(part.to_owned()) {
+                clues.push(Clue {
+                    text: part.to_owned(),
+                    matched,
+                    telling,
+                });
+            }
+        }
+    }
+    clues
 }
 
 fn missing_last<T: Ord>(a: Option<T>, b: Option<T>, reverse: bool) -> std::cmp::Ordering {
@@ -1876,6 +2055,57 @@ fn best_typo(
 fn plural(a: &str, b: &str) -> bool {
     let (one, many) = if a.len() < b.len() { (a, b) } else { (b, a) };
     one.len() > 3 && (many.strip_prefix(one)).is_some_and(|ending| matches!(ending, "s" | "es"))
+}
+
+/// What an English word may be a form of, itself included: "studies" of "study",
+/// "modelling" of "model".
+fn bases(word: &str) -> Vec<String> {
+    let mut bases = vec![word.to_owned()];
+    for ending in ["s", "es", "ing", "ed"] {
+        let Some(rest) = word.strip_suffix(ending) else {
+            continue;
+        };
+        bases.push(rest.to_owned());
+        if matches!(ending, "ing" | "ed") {
+            bases.push(format!("{rest}e"));
+            let letters = rest.as_bytes();
+            if let [.., a, b] = letters
+                && a == b
+            {
+                bases.push(rest[..rest.len() - 1].to_owned());
+            }
+        }
+    }
+    if let Some(rest) = word.strip_suffix("ies").or_else(|| word.strip_suffix("ied")) {
+        bases.push(format!("{rest}y"));
+    }
+    bases.retain(|base| base.len() >= 3);
+    bases
+}
+
+/// Where normalized `text` has another form of an English word. Only a closest match asks, so
+/// that "studies" is not called missing beside "study".
+fn form_in(term: &Term, text: &str) -> Option<usize> {
+    let start = term.text.as_bytes().get(..3)?;
+    if !term.text.bytes().all(|byte| byte.is_ascii_alphabetic()) {
+        return None;
+    }
+    let wanted = bases(&term.text);
+    let mut at = 0;
+    text.split(' ').find_map(|word| {
+        let here = at;
+        at += word.len() + 1;
+        (word.as_bytes().starts_with(start) && word.is_ascii() && bases(word).iter().any(|base| wanted.contains(base)))
+            .then_some(here)
+    })
+}
+
+/// The strongest field of record `n` that has another form of `term`.
+fn best_form(term: &Term, texts: &Texts, n: usize) -> Option<MatchField> {
+    use MatchField::{Abstract, Collection, Container, Keyword, Title};
+    [Title, Keyword, Collection, Container, Abstract]
+        .into_iter()
+        .find(|field| term.fields & field.bit() != 0 && form_in(term, texts.field(n, *field as usize)).is_some())
 }
 
 /// Compare words starting with the same letter. The first letter constraint

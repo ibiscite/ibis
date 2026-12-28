@@ -56,6 +56,7 @@ pub use ibis_sources::pdf::IndexProgress;
 pub use verification::typed::{TypedRequest, TypedResult};
 pub use verification::{MAX_VERIFY_BYTES, Verification, VerifyRequest};
 pub(crate) mod share;
+pub(crate) mod shared_bib;
 mod shorthand;
 pub use bibfile::*;
 pub use choices::Choices;
@@ -81,6 +82,7 @@ pub use project::{
 pub use reading::*;
 pub use search_content::{UnreadPdfs, UnreadReason, no_matches_unread, unread_summary};
 pub use share::*;
+pub use shared_bib::SharedBib;
 pub use zotero_web::{ZoteroWebAccount, ZoteroWebChoice};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -208,6 +210,10 @@ pub struct SearchHit {
     /// Some terms did not match: one of the closest matches, given only when
     /// nothing matches every term.
     pub partial: bool,
+    /// Which typed words a closest match has. Every front end reads them in the match reasons.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub clues: Vec<ibis_core::search::Clue>,
     /// Retractions, corrections and concerns Crossref listed for this DOI
     /// at the last online check, while that check is recent.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1000,6 +1006,7 @@ impl Engine {
                     display: None,
                     typo: false,
                     partial: false,
+                    clues: Vec::new(),
                     updates: Vec::new(),
                     dead_link: false,
                     highlight: hit.highlight,
@@ -1332,6 +1339,7 @@ impl Engine {
                         matched: hit.matched,
                         typo: hit.typo,
                         partial: hit.partial,
+                        clues: hit.clues,
                         highlight: hit.highlight,
                         said,
                         attachments: hit.attachments,
@@ -2042,6 +2050,7 @@ fn library_name(info: &LibraryInfo, path: Option<&std::path::Path>) -> String {
         LibraryKind::Adapter => "Reference manager",
         LibraryKind::Folder => "PDF folder",
         LibraryKind::ZoteroWeb => "zotero.org",
+        LibraryKind::SharedBib => "Shared bibliography",
     }
     .to_owned()
 }

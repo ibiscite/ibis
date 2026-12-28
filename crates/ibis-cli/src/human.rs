@@ -1703,6 +1703,7 @@ mod terminal_tests {
             display: None,
             matched: vec![],
             partial: false,
+            clues: vec![],
             updates: Vec::new(),
             dead_link: false,
             typo: false,

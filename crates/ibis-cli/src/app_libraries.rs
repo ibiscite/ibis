@@ -152,6 +152,8 @@ impl Watch {
         let update = crate::bounded(move || {
             let file = |source| match source {
                 Some(LibrarySetting::Bibtex(path)) => stamp(&path).flatten(),
+                // Its kept copy changes when the person fetches it again.
+                Some(LibrarySetting::SharedBib(bib)) => bib.kept_file().and_then(|path| stamp(&path).flatten()),
                 _ => None,
             };
             let now = stamp(&path).and_then(|primary| {

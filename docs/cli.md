@@ -386,6 +386,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--contract VERSION` | The JSON contract version your client expects; one this Ibis doesn’t speak is refused |
 | `--zotero` | Read the local Zotero 10 personal library, open or closed |
 | `--zotero-web LIBRARY` | Read a zotero.org library, user/ID or group/ID, with the key `ibis zotero-web key` saved; repeat for several |
+| `--shared-bib URL` | Read the copy of a shared .bib that `ibis shared-bib URL` fetched; never goes online |
 | `--app-libraries` | Use the libraries chosen in the Ibis app. Search, show, cite, libraries and doctor use them when no library is named. |
 
 **`ibis libraries`**: List the libraries and their warnings
@@ -886,6 +887,12 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `ACTION` | key: check the API key read from stdin with zotero.org and save it in this computer's password store; list: the libraries the key reads; sync: bring the kept copies of the libraries named up to date now; forget: remove the kept copies of the libraries named, and the key with --key |
 | `LIBRARY` | A zotero.org library, user/ID or group/ID, as list shows it |
 | `--key` | With forget: remove the saved API key too |
+
+**`ibis shared-bib`**: Fetch a group's .bib from its https address, to search and cite from it, read only
+
+| Option | Does |
+| --- | --- |
+| `URL` | The public https address of the .bib file |
 
 **`ibis word`**: Cite in desktop Word with the Ibis pane
 

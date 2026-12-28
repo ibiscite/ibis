@@ -665,9 +665,12 @@ impl Engine {
             },
             // Adapters hand Ibis records only.
             // A zotero.org copy holds records only; its files stay with Zotero.
-            LibraryKind::Snapshot | LibraryKind::Adapter | LibraryKind::Endnote | LibraryKind::ZoteroWeb => {
-                Owner::Snapshot
-            }
+            // A shared bibliography's paths are on someone else's computer.
+            LibraryKind::Snapshot
+            | LibraryKind::Adapter
+            | LibraryKind::Endnote
+            | LibraryKind::ZoteroWeb
+            | LibraryKind::SharedBib => Owner::Snapshot,
         })
     }
 

@@ -1019,4 +1019,7 @@ pub enum LibraryKind {
     /// A zotero.org library read online with the person's API key and kept
     /// on this computer, for people who use Zotero without its app.
     ZoteroWeb,
+    /// A `.bib` at a web address the person chose, such as their group's,
+    /// kept on this computer. Read-only.
+    SharedBib,
 }

@@ -24,6 +24,8 @@ pub struct RecordHit<'a> {
     /// Some terms did not match: one of the closest matches, given only when
     /// nothing matches every term.
     pub partial: bool,
+    /// For a closest match, the words typed and which of them it has.
+    pub clues: Vec<super::Clue>,
     /// Pages of matching highlights, even when the title matched too.
     pub highlight: Option<HighlightPages>,
     /// The files whose words support an agent hit.
@@ -577,6 +579,7 @@ impl SnapshotIndex {
                     matched: vec![field],
                     typo: false,
                     partial: false,
+                    clues: vec![],
                     highlight: None,
                     attachments: vec![],
                 });
@@ -726,6 +729,7 @@ impl SnapshotIndex {
                                 matched: vec![field],
                                 typo: false,
                                 partial: false,
+                                clues: vec![],
                                 highlight,
                                 attachments: vec![],
                             },
@@ -774,6 +778,7 @@ impl SnapshotIndex {
                         matched: vec![MatchField::Identifier],
                         typo: false,
                         partial: false,
+                        clues: vec![],
                         highlight: None,
                         attachments: vec![],
                     })
@@ -791,6 +796,7 @@ impl SnapshotIndex {
                     matched: vec![MatchField::Citekey],
                     typo: false,
                     partial: false,
+                    clues: vec![],
                     highlight: None,
                     attachments: vec![],
                 })
@@ -883,6 +889,7 @@ impl SnapshotIndex {
                     matched: hit.matched,
                     typo: hit.typo,
                     partial: hit.partial,
+                    clues: hit.clues,
                     highlight: hit.highlight,
                     attachments: hit.attachments,
                 })
