@@ -23,7 +23,7 @@ grouped by job: `App/` (launch, hot key, review states), `Engine/` (the daemon
 client), `Picker/` (`PickerStore` sends intents and keeps the latest state,
 `PickerCommands` the commands and native menus, `PickerPanel` the window and
 keys, `PeekPanel` the Quick Look-style preview, `PickerView` draws),
-`Settings/`, `Setup/` (the paste permission alert and its guide) and `Shared/` (what the
+`Settings/`, `Setup/` (the paste permission guide) and `Shared/` (what the
 windows share, such as panel placement, notices and the text field).
 
 Open `target/native-macos/shots/gallery.html` to review the picker, Settings
@@ -164,8 +164,10 @@ What the app does, and the keys, are specified in
 the features still to build are issues labelled `area:mac-app`, in the
 tracking issue's Backlog. With the Pasting switch off or paste unavailable,
 Ibis copies the citation. Automatic paste needs this copy of **Ibis**
-(`com.ibiscite.ibis.native`) allowed in System Settings › Privacy & Security ›
-Accessibility. The app keeps its own settings profile in Application
+(`com.ibiscite.ibis.native`) allowed in System Settings › Privacy & Security.
+On macOS 27.3 or later, review the apps it can control in System & App Protection
+Override. On earlier versions, turn it on in Accessibility. The guide stays open
+until Ibis has full access or you dismiss it. The app keeps its own settings profile in Application
 Support. Recent citation history holds reference identities.
 
 The bundled engine joins a daemon from the same build. If several builds
