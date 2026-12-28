@@ -17,7 +17,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         case shortcuts
         case library(TrayLibraryCommand, TrayLibrary)
         case copyRecent(RecentAction)
-        case undoProjectAppend(ProjectAppendUndo)
+        case undoProjectAppend(UndoOffer)
         case decideProject(ProjectDecideRequest)
         case allowPaste
         case pausePaste(Bool)
@@ -107,7 +107,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         additionLabel = count > 0 ? label : nil
         update()
     }
-    var projectAppend: ProjectAppendUndo? {
+    var projectAppend: UndoOffer? {
         didSet { update() }
     }
     /// Cited references that are not in their project's bibliography.
@@ -297,7 +297,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             summary(pending)
             add(word(.reviewAdditions), action: .reviewAiAdditions)
         case .undoProjectAppend:
-            if let projectAppend { add(projectAppend.title, action: .undoProjectAppend(projectAppend)) }
+            if let projectAppend { add(projectAppend.label, action: .undoProjectAppend(projectAppend)) }
         case .openProjectReferences:
             for open in projectReferences {
                 let choices = NSMenu()

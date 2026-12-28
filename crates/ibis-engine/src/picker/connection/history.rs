@@ -7,7 +7,7 @@ use super::*;
 pub struct Histories(Mutex<BTreeMap<PathBuf, Arc<History>>>);
 
 impl Histories {
-    pub(super) fn of(&self, settings: &Path) -> Arc<History> {
+    fn of(&self, settings: &Path) -> Arc<History> {
         let mut histories = self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         histories
             .entry(settings.to_path_buf())
@@ -27,7 +27,6 @@ pub(super) struct History {
     pub(super) formats: Mutex<Vec<String>>,
     pub(super) app_runs: Arc<crate::picker::reference_list::AppRuns>,
     pub(super) checked_documents: crate::home::CheckedDocuments,
-    pub(super) last: crate::home::Last,
 }
 
 struct CitationHistory {
@@ -61,7 +60,6 @@ impl History {
             formats: Mutex::default(),
             app_runs: Arc::default(),
             checked_documents: Default::default(),
-            last: Default::default(),
         };
         if let Ok(saved) = loaded.cites() {
             for entry in &saved.device.app_outputs {

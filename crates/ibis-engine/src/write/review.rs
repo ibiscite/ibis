@@ -568,6 +568,9 @@ impl Engine {
             }
             _ => return Err(WriteProblem::Invalid.into()),
         }
+        if let Some(named) = change::of_zotero(store, id) {
+            change::forget(store, &named);
+        }
         store.decide(id, Status::Undone)
     }
 }

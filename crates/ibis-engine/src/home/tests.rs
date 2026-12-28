@@ -2277,33 +2277,29 @@ fn a_likely_typo_is_fixed_in_the_manuscript_with_one_undo() {
     );
     let undo = fixed.undo.unwrap();
     assert_eq!(
-        crate::catalogue::unmarked(&undo.text),
+        crate::catalogue::unmarked(&undo.label),
         "draft.md now cites lantern2026."
     );
 
     // Opened again, the document still offers it, unless it changed since.
     let again = |fixture: &mut Fixture| {
         let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
-        report.undo.map(|undo| undo.token)
+        report.undo.map(|undo| undo.change)
     };
-    assert_eq!(again(&mut fixture), Some(undo.token.clone()));
+    assert_eq!(again(&mut fixture), Some(undo.change.clone()));
     let repaired = fs::read(&path).unwrap();
     fs::write(&path, "Another text [@lantern2026].\n").unwrap();
     assert_eq!(again(&mut fixture), None);
     fs::write(&path, repaired).unwrap();
 
     let undone = fixture.report(HomeWork::UndoRename {
-        path: undo.path.clone(),
-        token: undo.token.clone(),
+        change: undo.change.clone(),
     });
     assert_eq!(fs::read_to_string(&path).unwrap(), original);
     assert!(undone.undo.is_none());
     assert!(matches!(fixture.target(fix(&undone)), Target::Rename(_)));
     // The undo is spent once the file is back.
-    let job = fixture.run(HomeWork::UndoRename {
-        path: undo.path,
-        token: undo.token,
-    });
+    let job = fixture.run(HomeWork::UndoRename { change: undo.change });
     assert!(job.result.is_none(), "{}", job.status);
 }
 
@@ -3611,7 +3607,7 @@ mod merge {
             review
         }
 
-        fn apply_list(&mut self, revision: u64) -> HomeLibraryUndo {
+        fn apply_list(&mut self, revision: u64) -> UndoOffer {
             let job = self.run(HomeWork::LibraryChange {
                 change: ApplyMerge { revision },
             });
@@ -3622,7 +3618,7 @@ mod merge {
             undo
         }
 
-        fn undo_list(&mut self, undo: HomeLibraryUndo) {
+        fn undo_list(&mut self, undo: UndoOffer) {
             let job = self.run(HomeWork::LibraryChange {
                 change: Undo { change: undo.change },
             });
@@ -3844,10 +3840,8 @@ mod merge {
             .is_none()
         );
         assert_eq!(fs::read(&original).unwrap(), written);
-        // Another connection in the profile shares only the last receipt.
-        let mut second = Session::default();
-        second.browse.last = f.jobs.browse.last.clone();
-        f.jobs = second;
+        // The list is in the profile, not in the window.
+        f.jobs = Session::default();
         assert!(f.rows().undo.is_none());
         f.library = original;
         assert_eq!(f.rows().undo.unwrap().change, undo.change);

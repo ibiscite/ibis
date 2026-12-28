@@ -187,7 +187,7 @@ impl crate::Engine {
         is_it: &dyn Fn(&ibis_core::contract::Record) -> bool,
         pdf: &Path,
         cancel: &crate::Cancellation,
-    ) -> Result<Option<super::BatchUndo>, WriteError> {
+    ) -> Result<Option<Fingerprint>, WriteError> {
         let super::Destination::Bibtex { file, .. } = self.add_destination(settings, Some(&item.library))? else {
             return Err(WriteProblem::LibraryKind.into());
         };
@@ -275,12 +275,16 @@ impl crate::Engine {
             return Err(WriteProblem::Invalid.into());
         }
         super::bib::check_write(&file, &before, cancel)?;
-        let token = super::bib::replace(&store, &file, &before, &after, cancel)?;
+        let plan = Plan {
+            step: super::change::Step::Attach {
+                item: item.clone(),
+                pdf: pdf.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+            },
+            ..Plan::edit(&file, &before, &after)
+        };
+        let token = super::change::write(&store, plan, |_| Ok(()), || Ok(()), cancel)?;
         let _ = self.reload_libraries(Some(&file.library), &crate::Cancellation::default());
-        Ok(Some(super::BatchUndo::File {
-            path: file.path.clone(),
-            token,
-        }))
+        Ok(Some(token))
     }
 }
 

@@ -208,6 +208,11 @@ impl Proposals {
         Ok(None)
     }
 
+    /// Whether the note was warned about and waits.
+    pub(super) fn waits(&self, prefix: &str, id: &str) -> bool {
+        self.waiting_note(prefix, id).exists()
+    }
+
     /// Keep trying when the drive returns, without repeating the same warning.
     pub(super) fn first_warning(&self, prefix: &str, id: &str) -> bool {
         fs::rename(self.note(prefix, id), self.waiting_note(prefix, id)).is_ok()

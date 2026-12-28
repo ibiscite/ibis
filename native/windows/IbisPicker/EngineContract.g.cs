@@ -2142,7 +2142,7 @@ public sealed partial record EventUpdate(
 public sealed partial record EventProjectAdditions(
     [property: JsonPropertyName("open"), JsonRequired] ProjectOpenReference[] Open,
     [property: JsonPropertyName("notice")] ProjectNotice? Notice = null,
-    [property: JsonPropertyName("undo")] ProjectAppendUndo? Undo = null) : Event;
+    [property: JsonPropertyName("undo")] UndoOffer? Undo = null) : Event;
 public sealed partial record EventWordSuggestion(
     [property: JsonPropertyName("opening"), JsonRequired] ulong Opening) : Event;
 public sealed partial record EventJob(
@@ -2699,10 +2699,6 @@ public sealed partial record HomeLibrarySource(
     [property: JsonPropertyName("name"), JsonRequired] string Name,
     [property: JsonPropertyName("problem")] string? Problem = null);
 
-public sealed partial record HomeLibraryUndo(
-    [property: JsonPropertyName("change"), JsonRequired] string Change,
-    [property: JsonPropertyName("label"), JsonRequired] string Label);
-
 public sealed partial record HomeLibraryView(
     [property: JsonPropertyName("can_add"), JsonRequired] bool CanAdd,
     [property: JsonPropertyName("can_select_all"), JsonRequired] bool CanSelectAll,
@@ -2725,7 +2721,7 @@ public sealed partial record HomeLibraryView(
     [property: JsonPropertyName("limit")] string? Limit = null,
     [property: JsonPropertyName("note")] string? Note = null,
     [property: JsonPropertyName("selected")] HomeLibraryRow? Selected = null,
-    [property: JsonPropertyName("undo")] HomeLibraryUndo? Undo = null);
+    [property: JsonPropertyName("undo")] UndoOffer? Undo = null);
 
 public sealed partial record HomeLibraryWords(
     [property: JsonPropertyName("add_menu"), JsonRequired] string AddMenu,
@@ -2907,7 +2903,7 @@ public sealed partial record HomeReport(
     [property: JsonPropertyName("note")] string? Note = null,
     [property: JsonPropertyName("saved")] string? Saved = null,
     [property: JsonPropertyName("tools")] HomeDocumentTools? Tools = null,
-    [property: JsonPropertyName("undo")] HomeUndo? Undo = null);
+    [property: JsonPropertyName("undo")] UndoOffer? Undo = null);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "outcome", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
 [JsonDerivedType(typeof(HomeResultReadingWeek), "reading-week")]
@@ -2957,7 +2953,7 @@ public sealed partial record HomeResultLibraryChanged(
     [property: JsonPropertyName("items"), JsonRequired] ItemRef[] Items,
     [property: JsonPropertyName("message"), JsonRequired] string Message,
     [property: JsonPropertyName("problem"), JsonRequired] bool Problem,
-    [property: JsonPropertyName("undo")] HomeLibraryUndo? Undo = null) : HomeResult;
+    [property: JsonPropertyName("undo")] UndoOffer? Undo = null) : HomeResult;
 
 public sealed partial record HomeReview(
     [property: JsonPropertyName("evidence"), JsonRequired] ReviewEvidence[] Evidence,
@@ -3170,11 +3166,6 @@ public sealed partial record HomeTargetChange(
     [property: JsonPropertyName("offer"), JsonRequired] HomeOffer Offer,
     [property: JsonPropertyName("recheck")] string? Recheck = null) : HomeTarget;
 
-public sealed partial record HomeUndo(
-    [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("text"), JsonRequired] string Text,
-    [property: JsonPropertyName("token"), JsonRequired] string Token);
-
 public sealed partial record HomeUploadOffer(
     [property: JsonPropertyName("destination"), JsonRequired] string Destination,
     [property: JsonPropertyName("label"), JsonRequired] string Label,
@@ -3343,8 +3334,7 @@ public sealed partial record HomeWorkReadingWeek : HomeWork;
 public sealed partial record HomeWorkLibraryChange(
     [property: JsonPropertyName("change"), JsonRequired] HomeLibraryChange Change) : HomeWork;
 public sealed partial record HomeWorkUndoRename(
-    [property: JsonPropertyName("path"), JsonRequired] string Path,
-    [property: JsonPropertyName("token"), JsonRequired] string Token) : HomeWork;
+    [property: JsonPropertyName("change"), JsonRequired] string Change) : HomeWork;
 
 public sealed partial record IntakeReview(
     [property: JsonPropertyName("incoming"), JsonRequired] string Incoming,
@@ -6686,12 +6676,6 @@ public sealed partial record ProblemNote(
     [property: JsonPropertyName("code"), JsonRequired] string Code,
     [property: JsonPropertyName("method"), JsonRequired] string Method);
 
-public sealed partial record ProjectAppendUndo(
-    [property: JsonPropertyName("file"), JsonRequired] string File,
-    [property: JsonPropertyName("project"), JsonRequired] string Project,
-    [property: JsonPropertyName("title"), JsonRequired] string Title,
-    [property: JsonPropertyName("token"), JsonRequired] string Token);
-
 public sealed partial record ProjectDecideRequest(
     [property: JsonPropertyName("decision"), JsonRequired] ProjectReferenceDecision Decision,
     [property: JsonPropertyName("id"), JsonRequired] string Id);
@@ -6744,8 +6728,8 @@ internal sealed class ProjectReferenceDecisionConverter : JsonConverter<ProjectR
 }
 
 public sealed partial record ProjectUndoRequest(
-    [property: JsonPropertyName("append"), JsonRequired] ProjectAppendUndo Append,
-    [property: JsonPropertyName("language"), JsonRequired] Language Language);
+    [property: JsonPropertyName("language"), JsonRequired] Language Language,
+    [property: JsonPropertyName("undo"), JsonRequired] string Undo);
 
 public sealed partial record ProjectUndoResult(
     [property: JsonPropertyName("message"), JsonRequired] string Message,
@@ -8593,6 +8577,10 @@ public sealed partial record TrayPaste(
     [property: JsonPropertyName("enabled"), JsonRequired] bool Enabled,
     [property: JsonPropertyName("label"), JsonRequired] string Label,
     [property: JsonPropertyName("allow")] string? Allow = null);
+
+public sealed partial record UndoOffer(
+    [property: JsonPropertyName("change"), JsonRequired] string Change,
+    [property: JsonPropertyName("label"), JsonRequired] string Label);
 
 [JsonConverter(typeof(UpdateChannelConverter))]
 public enum UpdateChannel { Stable, Nightly }

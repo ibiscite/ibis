@@ -1,5 +1,5 @@
 //! Bounded reads and byte-preserving writes for bibliography files.
-use super::{Locked, Target, WriteError, WriteProblem, change};
+use super::{Target, WriteError, WriteProblem};
 use crate::Cancellation;
 use crate::chosen::Chosen;
 use ibis_core::citable::CitableFields;
@@ -153,27 +153,3 @@ pub(super) fn token(path: &Path, before: &str, after: &str) -> Fingerprint {
     )
 }
 
-/// Replace `before` with `after` in `target`, keeping a backup, while the
-/// file still holds `before`. The caller holds the store's writer lock. The
-/// token returned undoes exactly this replacement with [`super::change::undo`].
-pub(crate) fn replace(
-    store: &Locked,
-    target: &Target,
-    before: &str,
-    after: &str,
-    cancel: &Cancellation,
-) -> Result<Fingerprint, WriteError> {
-    replace_while(store, target, before, after, || Ok(()), cancel)
-}
-
-/// Run the last checks after flushing the new text and the backup.
-pub(super) fn replace_while(
-    store: &Locked,
-    target: &Target,
-    before: &str,
-    after: &str,
-    check: impl FnOnce() -> Result<(), WriteError>,
-    cancel: &Cancellation,
-) -> Result<Fingerprint, WriteError> {
-    change::write(store, change::Plan::edit(target, before, after), |_| Ok(()), check, cancel)
-}

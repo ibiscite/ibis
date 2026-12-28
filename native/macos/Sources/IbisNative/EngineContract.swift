@@ -1947,7 +1947,7 @@ enum Event: Codable, Hashable, Sendable {
     case editor(request: String?)
     case aiAdditions(state: AiAdditionState)
     case update(result: UpdatesResult)
-    case projectAdditions(notice: ProjectNotice?, open: [ProjectOpenReference], undo: ProjectAppendUndo?)
+    case projectAdditions(notice: ProjectNotice?, open: [ProjectOpenReference], undo: UndoOffer?)
     case wordSuggestion(opening: UInt64)
     case job(job: HomeJobState)
     case delivery(ack: DeliveryAck?, outcome: WriteOutcome)
@@ -1993,7 +1993,7 @@ enum Event: Codable, Hashable, Sendable {
         case "editor": self = .editor(request: try container.decodeIfPresent(String.self, forKey: .request))
         case "ai-additions": self = .aiAdditions(state: try container.decode(AiAdditionState.self, forKey: .state))
         case "update": self = .update(result: try container.decode(UpdatesResult.self, forKey: .result))
-        case "project-additions": self = .projectAdditions(notice: try container.decodeIfPresent(ProjectNotice.self, forKey: .notice), open: try container.decode([ProjectOpenReference].self, forKey: .open), undo: try container.decodeIfPresent(ProjectAppendUndo.self, forKey: .undo))
+        case "project-additions": self = .projectAdditions(notice: try container.decodeIfPresent(ProjectNotice.self, forKey: .notice), open: try container.decode([ProjectOpenReference].self, forKey: .open), undo: try container.decodeIfPresent(UndoOffer.self, forKey: .undo))
         case "word-suggestion": self = .wordSuggestion(opening: try container.decode(UInt64.self, forKey: .opening))
         case "job": self = .job(job: try container.decode(HomeJobState.self, forKey: .job))
         case "delivery": self = .delivery(ack: try container.decodeIfPresent(DeliveryAck.self, forKey: .ack), outcome: try container.decode(WriteOutcome.self, forKey: .outcome))
@@ -2652,11 +2652,6 @@ struct HomeLibrarySource: Codable, Hashable, Sendable {
     let problem: String?
 }
 
-struct HomeLibraryUndo: Codable, Hashable, Sendable {
-    let change: Fingerprint
-    let label: String
-}
-
 struct HomeLibraryView: Codable, Hashable, Sendable {
     let canAdd: Bool
     let canSelectAll: Bool
@@ -2677,7 +2672,7 @@ struct HomeLibraryView: Codable, Hashable, Sendable {
     let sorts: [HomeLibrarySortRow]
     let sources: [HomeLibrarySource]
     let total: UInt64
-    let undo: HomeLibraryUndo?
+    let undo: UndoOffer?
     let words: HomeLibraryWords
     let years: [String]
 
@@ -2980,7 +2975,7 @@ struct HomeReport: Codable, Hashable, Sendable {
     let note: String?
     let saved: String?
     let tools: HomeDocumentTools?
-    let undo: HomeUndo?
+    let undo: UndoOffer?
 }
 
 enum HomeResult: Codable, Hashable, Sendable {
@@ -2996,7 +2991,7 @@ enum HomeResult: Codable, Hashable, Sendable {
     case merge(review: HomeMergeView)
     case intake(review: IntakeReview)
     case recordProblems(form: RecordForm)
-    case libraryChanged(items: [ItemRef], message: String, problem: Bool, undo: HomeLibraryUndo?)
+    case libraryChanged(items: [ItemRef], message: String, problem: Bool, undo: UndoOffer?)
 
     private enum CodingKeys: String, CodingKey {
         case outcome = "outcome"
@@ -3033,7 +3028,7 @@ enum HomeResult: Codable, Hashable, Sendable {
         case "merge": self = .merge(review: try container.decode(HomeMergeView.self, forKey: .review))
         case "intake": self = .intake(review: try container.decode(IntakeReview.self, forKey: .review))
         case "record-problems": self = .recordProblems(form: try container.decode(RecordForm.self, forKey: .form))
-        case "library-changed": self = .libraryChanged(items: try container.decode([ItemRef].self, forKey: .items), message: try container.decode(String.self, forKey: .message), problem: try container.decode(Bool.self, forKey: .problem), undo: try container.decodeIfPresent(HomeLibraryUndo.self, forKey: .undo))
+        case "library-changed": self = .libraryChanged(items: try container.decode([ItemRef].self, forKey: .items), message: try container.decode(String.self, forKey: .message), problem: try container.decode(Bool.self, forKey: .problem), undo: try container.decodeIfPresent(UndoOffer.self, forKey: .undo))
         default: throw DecodingError.dataCorruptedError(forKey: .outcome, in: container, debugDescription: "Unknown HomeResult")
         }
     }
@@ -3361,12 +3356,6 @@ enum HomeTarget: Codable, Hashable, Sendable {
     }
 }
 
-struct HomeUndo: Codable, Hashable, Sendable {
-    let path: String
-    let text: String
-    let token: Fingerprint
-}
-
 struct HomeUploadOffer: Codable, Hashable, Sendable {
     let confirmation: String?
     let destination: String
@@ -3531,7 +3520,7 @@ enum HomeWork: Codable, Hashable, Sendable {
     case saveCorrections(chosen: [String], destination: String, offer: HomeOffer, replace: Bool)
     case readingWeek
     case libraryChange(change: HomeLibraryChange)
-    case undoRename(path: String, token: Fingerprint)
+    case undoRename(change: Fingerprint)
 
     private enum CodingKeys: String, CodingKey {
         case action = "action"
@@ -3554,7 +3543,6 @@ enum HomeWork: Codable, Hashable, Sendable {
         case values = "values"
         case chosen = "chosen"
         case change = "change"
-        case token = "token"
     }
 
     init(from decoder: Decoder) throws {
@@ -3584,7 +3572,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         case "save-corrections": self = .saveCorrections(chosen: try container.decode([String].self, forKey: .chosen), destination: try container.decode(String.self, forKey: .destination), offer: try container.decode(HomeOffer.self, forKey: .offer), replace: try container.decode(Bool.self, forKey: .replace))
         case "reading-week": self = .readingWeek
         case "library-change": self = .libraryChange(change: try container.decode(HomeLibraryChange.self, forKey: .change))
-        case "undo-rename": self = .undoRename(path: try container.decode(String.self, forKey: .path), token: try container.decode(Fingerprint.self, forKey: .token))
+        case "undo-rename": self = .undoRename(change: try container.decode(Fingerprint.self, forKey: .change))
         default: throw DecodingError.dataCorruptedError(forKey: .action, in: container, debugDescription: "Unknown HomeWork")
         }
     }
@@ -3685,10 +3673,9 @@ enum HomeWork: Codable, Hashable, Sendable {
         case let .libraryChange(change):
             try container.encode("library-change", forKey: .action)
             try container.encode(change, forKey: .change)
-        case let .undoRename(path, token):
+        case let .undoRename(change):
             try container.encode("undo-rename", forKey: .action)
-            try container.encode(path, forKey: .path)
-            try container.encode(token, forKey: .token)
+            try container.encode(change, forKey: .change)
         }
     }
 }
@@ -7042,13 +7029,6 @@ struct ProblemNote: Codable, Hashable, Sendable {
     let method: DiagnosticMethod
 }
 
-struct ProjectAppendUndo: Codable, Hashable, Sendable {
-    let file: String
-    let project: String
-    let title: String
-    let token: Fingerprint
-}
-
 struct ProjectDecideRequest: Codable, Hashable, Sendable {
     let decision: ProjectReferenceDecision
     let id: Fingerprint
@@ -7083,8 +7063,8 @@ enum ProjectReferenceDecision: String, Codable, Hashable, Sendable {
 }
 
 struct ProjectUndoRequest: Codable, Hashable, Sendable {
-    let append: ProjectAppendUndo
     let language: Language
+    let undo: Fingerprint
 }
 
 struct ProjectUndoResult: Codable, Hashable, Sendable {
@@ -9277,6 +9257,11 @@ enum TrayLibraryCommand: String, Codable, Hashable, Sendable {
 struct TrayPaste: Codable, Hashable, Sendable {
     let allow: String?
     let enabled: Bool
+    let label: String
+}
+
+struct UndoOffer: Codable, Hashable, Sendable {
+    let change: Fingerprint
     let label: String
 }
 

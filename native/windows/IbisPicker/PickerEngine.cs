@@ -16,7 +16,7 @@ public sealed partial record HomeLibraryQuery
 
     // Filtering replaces the query even when the last change is still the same.
     // Undo targets that change. Selection commands still need the original query.
-    internal bool AllowsCommand(HomeLibraryQuery current, HomeLibraryUndo? requested, HomeLibraryUndo? offered) =>
+    internal bool AllowsCommand(HomeLibraryQuery current, UndoOffer? requested, UndoOffer? offered) =>
         requested is null ? IsCurrent(current) : requested.Change == offered?.Change;
 }
 
@@ -399,8 +399,8 @@ internal sealed class PickerEngine : IDisposable
     public Task<SystemActionResult> SystemActionAsync(SystemAction action, CancellationToken cancellation, string? file = null) =>
         CallAsync(EngineMethods.SystemAction, new SystemActionRequest(action, InterfaceLanguage, file), cancellation);
 
-    public Task<ProjectUndoResult> UndoProjectAppendAsync(ProjectAppendUndo append, CancellationToken cancellation) =>
-        this.PickerProjectUndoAsync(new ProjectUndoRequest(append, InterfaceLanguage), cancellation);
+    public Task<ProjectUndoResult> UndoProjectAppendAsync(UndoOffer append, CancellationToken cancellation) =>
+        this.PickerProjectUndoAsync(new ProjectUndoRequest(append.Change, InterfaceLanguage), cancellation);
 
     public async Task<HomeJobState> RunHomeAsync(HomeWork work, CancellationToken closing, string? libraryFile = null,
         Action<HomeJobState>? draw = null, CancellationToken cancel = default)

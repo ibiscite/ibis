@@ -1,7 +1,7 @@
 //! One key renamed where a plain-text manuscript cites it, kept and undone
 //! like a `.bib` change: the earlier bytes go to the library backups first,
 //! and the one undo puts them back only while the file is as the change left it.
-use super::{Proposals, Target, WriteError, WriteProblem, bib};
+use super::{Proposals, Target, WriteError, WriteProblem, bib, change};
 use crate::Cancellation;
 use crate::chosen::Chosen;
 use ibis_core::contract::{Fingerprint, MAX_TEXT_BYTES, TextKind};
@@ -187,7 +187,11 @@ pub(crate) fn rename_key(
     if !keys.cited_as(&after, named, cancel) {
         return Err(WriteProblem::Changed.into());
     }
-    bib::replace(&store, &target, &before, &after, cancel)
+    let plan = change::Plan {
+        step: change::Step::Repair { key: to.into() },
+        ..change::Plan::edit(&target, &before, &after)
+    };
+    change::write(&store, plan, |_| Ok(()), || Ok(()), cancel)
 }
 
 #[cfg(test)]

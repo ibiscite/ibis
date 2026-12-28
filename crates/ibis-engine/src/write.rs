@@ -17,7 +17,7 @@ mod store;
 #[cfg(test)]
 mod tests;
 pub(crate) mod zotero;
-pub(crate) use batch::{Batch, BatchUndo, MAX_ZOTERO, NewWork};
+pub(crate) use batch::{Batch, MAX_ZOTERO, NewWork};
 pub(crate) use citation_keys::{SuggestedKey, offer as key_offer};
 pub(crate) use zotero::Pdf;
 pub use zotero::{CollectionReceipt, CollectionReport, Route};
@@ -1019,6 +1019,7 @@ impl Engine {
                 ) => {
                     let plan = change::Plan {
                         entry: Some(change::Entry::new(&key, &before, &after)),
+                        step: change::Step::Add,
                         ..pdfs.plan(file, &before, &after)?
                     };
                     let noted = |change: &Fingerprint| {
@@ -1079,6 +1080,10 @@ impl Engine {
         }
         proposal.status = status;
         let _ = store.save(proposal);
+        if matches!(proposal.receipt, Some(Receipt::Zotero { .. })) {
+            let ids = vec![proposal.id.clone()];
+            let _ = change::keep_zotero(store, proposal.target.library(), ids, &[]);
+        }
         Ok(attachment_saved)
     }
 

@@ -25,12 +25,11 @@ impl Page {
     fn open(dir: tempfile::TempDir) -> Self {
         let settings = dir.path().join("settings.json");
         let session = crate::home::Session::default();
-        let mut work = Work::local(
+        let work = Work::local(
             &settings,
             Words(Language::English),
             crate::Engine::new().unwrap().without_file_watches(),
         );
-        work.last = session.browse.last.clone();
         let mut page = Self {
             dir,
             session,
@@ -610,29 +609,12 @@ fn undo_leaves_what_was_edited_since() {
 }
 
 #[test]
-fn a_tidy_receipt_follows_the_chosen_file_only() {
-    let mut page = Page::new("");
-    let mut other = Page::new("");
-    let chosen = Chosen::file(&page.path("library.bib")).unwrap();
-    let token = ibis_core::contract::Fingerprint::of_bytes(b"invented change");
-    adding::changed_file(&page.work.last, page.work.words, &chosen, &token, None);
-    other.session.browse.last = page.work.last.clone();
-    assert!(other.all().undo.is_none());
-    assert_eq!(page.all().undo.unwrap().change, token);
-}
-
-#[test]
 fn undo_takes_back_the_change_it_names_and_no_newer_one() {
     let mut page = Page::new("");
     page.save(draft(&[("title", "Invented tide")]));
     let first = page.all().undo.unwrap();
     assert!(first.label.contains("library"));
-    let mut other = Page::named("other.bib", "");
-    other.work.last = page.work.last.clone();
-    other.session.browse.last = page.work.last.clone();
-    assert!(other.all().undo.is_none());
     let undo = Undo { change: first.change };
-    assert!(other.work.change_library(undo.clone()).is_err());
     assert_eq!(page.all().total, 1);
     page.save(draft(&[("title", "Invented shore")]));
     assert!(page.work.change_library(undo).is_err());
@@ -648,11 +630,8 @@ fn undo_steps_back_through_every_addition_the_newest_first() {
     for title in titles {
         page.save(draft(&[("title", title)]));
     }
-    // What the picker added is taken back here too, unless it did that itself.
-    let library = page.work.engine.add_library().unwrap();
-    let picked = |id| adding::picker_added(&page.work.last, &page.work.engine, Language::English, &library, id);
-    picked("invented-1");
-    adding::picker_removed(&page.work.last, "invented-1");
+    // The list is in the profile, not in the window.
+    page.session = crate::home::Session::default();
     for left in (0..titles.len()).rev() {
         page.take_back();
         assert_eq!(page.all().total, left);
@@ -661,19 +640,42 @@ fn undo_steps_back_through_every_addition_the_newest_first() {
     assert_eq!(page.text(), "");
 }
 
+/// One refusal may pass, as when the text comes back. After the second, the
+/// change before it can be taken back too.
 #[test]
-fn an_undo_that_can_never_work_leaves_the_way_to_the_one_before() {
+fn a_refused_undo_stays_until_it_was_refused_twice() {
     let mut page = Page::new("");
     page.save(draft(&[("title", "Invented tide")]));
     page.save(draft(&[("title", "Invented shore")]));
-    let edited = page.text().replace("Invented shore", "Invented coast");
-    std::fs::write(page.path("library.bib"), &edited).unwrap();
-    let undo = page.all().undo.unwrap();
-    assert!(page.work.change_library(Undo { change: undo.change }).is_err());
-    assert_eq!(page.text(), edited);
+    let saved = page.text();
+    let edited = saved.replace("Invented shore", "Invented coast");
+    let write = |page: &Page, text: &str| std::fs::write(page.path("library.bib"), text).unwrap();
+    let refused = |page: &mut Page| {
+        let change = page.all().undo.unwrap().change;
+        assert!(page.work.change_library(Undo { change: change.clone() }).is_err());
+        assert_eq!(page.text(), edited);
+        change
+    };
+    write(&page, &edited);
+    let newest = refused(&mut page);
+    assert_eq!(page.all().undo.unwrap().change, newest);
+    refused(&mut page);
     page.take_back();
     assert!(!page.text().contains("Invented tide") && page.text().contains("Invented coast"));
     assert!(page.all().undo.is_none());
+}
+
+#[test]
+fn a_refused_undo_works_once_the_text_is_back() {
+    let mut page = Page::new("");
+    page.save(draft(&[("title", "Invented tide")]));
+    let saved = page.text();
+    std::fs::write(page.path("library.bib"), saved.replace("tide", "coast")).unwrap();
+    let change = page.all().undo.unwrap().change;
+    assert!(page.work.change_library(Undo { change }).is_err());
+    std::fs::write(page.path("library.bib"), saved).unwrap();
+    page.take_back();
+    assert_eq!(page.text(), "");
 }
 
 #[test]

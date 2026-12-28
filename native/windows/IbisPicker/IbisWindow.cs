@@ -649,7 +649,7 @@ public sealed partial class IbisWindow : Window
     }
 
     private async Task WhenFreeAsync(Func<Task> action, HomeLibraryQuery? query = null, bool wholeList = false,
-        HomeLibraryUndo? receipt = null)
+        UndoOffer? receipt = null)
     {
         var source = libraryGeneration;
         while (busy && !closing.IsCancellationRequested) await Task.Delay(50);
@@ -838,8 +838,8 @@ public sealed partial class IbisWindow : Window
         }
         if (report.Undo is { } undo)
         {
-            receipt = new ManuscriptUndo(new HomeWorkUndoRename(undo.Path, undo.Token));
-            ShowReceipt(undo.Text);
+            receipt = new ManuscriptUndo(new HomeWorkUndoRename(undo.Change));
+            ShowReceipt(undo.Label);
         }
     }
 
@@ -878,7 +878,7 @@ public sealed partial class IbisWindow : Window
         bar.IsOpen = false;
     }
 
-    private void ShowLibraryStatus(string message, HomeLibraryUndo? undo = null, bool problem = false, string? file = null)
+    private void ShowLibraryStatus(string message, UndoOffer? undo = null, bool problem = false, string? file = null)
     {
         if (!problem && (Problem.IsOpen || WarningOpen)) return;
         LibraryStatus.Content = file is null ? null : FileActions(file);

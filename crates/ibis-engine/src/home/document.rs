@@ -654,8 +654,7 @@ impl Work {
         {
             return Err(changed());
         }
-        let token = self
-            .engine
+        self.engine
             .project_store()
             .and_then(|store| {
                 crate::write::manuscript::rename_key(
@@ -669,10 +668,6 @@ impl Work {
                 )
             })
             .map_err(|error| self.words.error(error.into()))?;
-        let text = self
-            .words
-            .with("home-fix-renamed", &[("document", &document.name), ("key", &rename.to)]);
-        super::library::changed_file(&self.last, self.words, Path::new(&document.path), &token, Some(text));
         // A failed or cancelled recheck must not lose the receipt for a completed write.
         let mut result = self.check(document.clone(), false).unwrap_or_else(|message| {
             self.targets.take();
@@ -686,23 +681,33 @@ impl Work {
 
     /// The repair of a key in this document that Undo can still take back,
     /// whichever window made it.
-    fn undo_offer(&self, document: &Path) -> Option<Box<HomeUndo>> {
-        let undo = super::library::repaired(&self.last, document)?;
+    fn undo_offer(&self, document: &Path) -> Option<Box<UndoOffer>> {
+        use crate::write::change;
         let store = self.engine.project_store().ok()?;
-        crate::write::change::can_undo(&store, document, &undo.token).then(|| Box::new(undo))
+        let real = std::fs::canonicalize(document).ok()?;
+        let mut seen = change::Seen::new();
+        let (offer, key) = change::offers(&store, &mut seen).rev().find_map(|offer| match &offer.step {
+            change::Step::Repair { key } if offer.file == real => Some((offer, key)),
+            _ => None,
+        })?;
+        change::can_undo(&store, document, &offer.change).then(|| {
+            let name = document.file_name().unwrap_or_default().to_string_lossy();
+            let label = self.words.with("home-fix-renamed", &[("document", &name), ("key", key)]);
+            Box::new(UndoOffer {
+                change: offer.change.clone(),
+                label,
+            })
+        })
     }
 
-    pub(super) fn undo_rename(
-        &self,
-        path: String,
-        token: &ibis_core::contract::Fingerprint,
-    ) -> Result<HomeResult, String> {
-        let document = self.known(Chosen::saved(Path::new(&path)))?;
-        self.engine
-            .project_store()
-            .and_then(|store| crate::write::change::undo(&store, Path::new(&document.path), token, &self.cancel))
-            .map_err(|error| self.words.error(error.into()))?;
-        super::library::taken_back(&self.last, token);
+    pub(super) fn undo_rename(&self, change: &ibis_core::contract::Fingerprint) -> Result<HomeResult, String> {
+        use crate::write::{WriteProblem, change};
+        let undo = |store: crate::write::Proposals| {
+            let offer = change::offer(&store, change).ok_or(WriteProblem::Changed)?;
+            change::undo(&store, &offer.file, change, &self.cancel).map(|_| offer.file)
+        };
+        let path = self.engine.project_store().and_then(undo).map_err(|error| self.words.error(error.into()))?;
+        let document = self.known(Chosen::saved(&ibis_sources::plain_path(&path)))?;
         // The undo is written, whatever stops the new check.
         Ok(self
             .check(document, false)
