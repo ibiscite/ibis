@@ -842,7 +842,7 @@ mod picker {
                 let shown = picker.act(PickerIntent::Type { query: query.into() });
                 check(&shown, page);
                 // Even a typed 42 is the person's own page.
-                let sent = picker.act(serde_json::from_value(json!({"intent":"enter","run_action":true})).unwrap());
+                let sent = press_return(picker, &shown);
                 assert!(sent.deliver.is_some(), "{query}");
                 check(&sent, page);
             }

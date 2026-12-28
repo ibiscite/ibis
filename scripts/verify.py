@@ -179,8 +179,8 @@ def app_needs(app, paths):
 # notices Swift that no longer fits it.
 SWIFT = ("native/macos/", "crates/ibis-native-ffi/", "crates/ibis-gen/", "scripts/gen", "crates/ibis-core/src/contract",
          "crates/ibis-core/src/destination", *(f"crates/ibis-engine/src/{name}" for name in (
-             "actions", "keys.rs", "method.rs", "picker/design.rs", "picker/layout.rs", "preview/contract", "request.rs",
-             "service/document/placement.rs", "settings")))
+             "actions", "keys.rs", "method.rs", "picker/design.rs", "picker/layout.rs", "picker/words.rs",
+             "preview/contract", "request.rs", "service/document/placement.rs", "settings")))
 
 
 def swift_needs(paths, base):

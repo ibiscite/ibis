@@ -509,15 +509,17 @@ impl Welcome {
         })
     }
 
-    pub fn practice_hint(self: &Rc<Self>, opened: bool, typed: bool) -> Option<String> {
+    pub fn practice_hint(self: &Rc<Self>, typed: bool) -> Option<String> {
         if !self.waiting_for_shortcut() {
             return None;
         }
-        if opened {
-            self.act(Action::Opened);
-        }
-        if typed && self.state.borrow().as_ref()?.instruction == Some(PracticeProgress::Typed) {
-            self.act(Action::Typed);
+        let (next, action) = if typed {
+            (PracticeProgress::Submitted, Action::Typed)
+        } else {
+            (PracticeProgress::Typed, Action::Opened)
+        };
+        if self.state.borrow().as_ref()?.instruction != Some(next) {
+            self.act(action);
         }
         self.prompt(self.state.borrow().as_ref()?)
     }

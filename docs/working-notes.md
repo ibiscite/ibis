@@ -101,7 +101,9 @@ commands are in the [guide](../GUIDE.md).
 ## GitHub
 
 - About 20 jobs run at once, 5 of them on Macs. A Mac job that finds no free Mac is dropped
-  after 15 minutes or more, and `Checks` passes with a warning.
+  after 15 minutes or more. `Checks` still passes, with a warning, unless the pull request
+  changes what the Swift app is written or made from (`SWIFT` in `scripts/verify.py`): Swift
+  that no longer compiled reached main that way.
 - After a push, wait a minute before marking a draft ready, or two runs meet on one commit.
 - A website preview only builds the website. Look for `Checks` for the app, or
   `Checks (stack)` when the base is another branch. A merge conflict prevents CI.
