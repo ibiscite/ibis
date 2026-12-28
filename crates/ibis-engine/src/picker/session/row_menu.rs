@@ -77,6 +77,7 @@ fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<I
     let has_link = link(record).is_some();
     [
         (OpenPreview, "preview-open", pdf),
+        (Highlights, "picker-row-highlights", zotero),
         (
             OpenAtPage,
             command(PickerActionId::OpenAtPage).label,
@@ -122,8 +123,8 @@ fn submenu(id: PickerRowAction) -> Option<&'static str> {
         Attachments | OpenPdf | OpenPdfInZotero | QuickLookPdf | SavePdfCopy | RevealPdf | CopyPdfPath => {
             Some("picker-row-files")
         }
-        OpenPreview | OpenAtPage | OpenLink | RevealInZotero | ShowInBibdesk | AddLookupBibtex | AddLookupZotero
-        | OpenFlagged => None,
+        OpenPreview | Highlights | OpenAtPage | OpenLink | RevealInZotero | ShowInBibdesk | AddLookupBibtex
+        | AddLookupZotero | OpenFlagged => None,
     }
 }
 
@@ -679,6 +680,9 @@ impl PickerSession {
                 }
                 PickerEffect::QuickLook { uris }
             }
+            Highlights => PickerEffect::Highlights {
+                value: engine.picker_highlights(row, self.language, &cancel),
+            },
             OpenPreview => PickerEffect::Preview {
                 item: item.clone(),
                 printed: page.map(|page| page.to_string()),
@@ -762,9 +766,9 @@ impl PickerSession {
                         });
                         return Ok(state);
                     }
-                    Attachments | CopyCitation | OpenPreview | OpenPdf | OpenPdfInZotero | OpenAtPage | OpenLink
-                    | QuickLookPdf | RevealPdf | CopyPdfPath | SavePdfCopy | RevealInZotero | ShowInBibdesk
-                    | AddLookupBibtex | AddLookupZotero | OpenFlagged => {
+                    Attachments | CopyCitation | OpenPreview | Highlights | OpenPdf | OpenPdfInZotero | OpenAtPage
+                    | OpenLink | QuickLookPdf | RevealPdf | CopyPdfPath | SavePdfCopy | RevealInZotero
+                    | ShowInBibdesk | AddLookupBibtex | AddLookupZotero | OpenFlagged => {
                         unreachable!()
                     }
                 }

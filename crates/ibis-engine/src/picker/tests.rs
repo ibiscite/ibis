@@ -5587,6 +5587,140 @@ fn references_with_the_same_commands_share_one_menu() {
 }
 
 #[test]
+fn picker_highlights_follow_the_menu_row_even_when_another_reference_is_selected() {
+    let server = crate::service::sources::zotero_fixture::Server::with_pdfs(2);
+    // The server deliberately returns both papers' marks for either attachment.
+    *server.highlight.lock().unwrap() = Some(json!([
+        {"key":"ANNO0001","itemType":"annotation","parentItem":"PDF00000","annotationType":"highlight",
+         "annotationText":"Brass lanterns.","annotationComment":"First claim","annotationPageLabel":"12"},
+        {"key":"ANNO0002","itemType":"annotation","parentItem":"PDF00001","annotationType":"underline",
+         "annotationText":"Azure glaciers."},
+        {"key":"ANNO0003","itemType":"annotation","parentItem":"PDF00001","annotationType":"note",
+         "annotationComment":"Separate note"}
+    ]));
+    let engine = Engine::with_zotero_port(server.port).unwrap();
+    engine
+        .dispatch(
+            crate::Method::Libraries,
+            &json!({"action":"open-zotero"}),
+            &Cancellation::default(),
+        )
+        .unwrap();
+    let mut opening = ready_library();
+    opening.library.as_mut().unwrap().kind = LibraryKind::Zotero;
+    let mut picker = PickerSession::default();
+    picker.open(&engine, opening, scope("apa"), vec![], Language::English, None);
+    let shown = typed(&mut picker, &engine, "Atlas");
+    let row = |title: &str| shown.screen.references().find(|r| r.title == title).unwrap();
+    let first = row("Atlas REF00000");
+    let second = row("Atlas REF00001");
+    assert!(shown.screen.row_menus.iter().any(|menu| {
+        menu.items.contains(&second.id)
+            && menu
+                .groups
+                .iter()
+                .flat_map(|group| &group.commands)
+                .any(|command| command.id == PickerRowAction::Highlights)
+    }));
+    assert!(
+        !server
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|request| request.contains("/children?itemType=annotation"))
+    );
+    let mut show = |row: &PickerRow| {
+        let reply = picker
+            .act(
+                &engine,
+                PickerIntent::RowAction {
+                    item: row.id.clone(),
+                    action: PickerRowAction::Highlights,
+                },
+            )
+            .unwrap();
+        assert_eq!(reply.highlight, shown.highlight);
+        assert_eq!(reply.query, shown.query);
+        assert_eq!(reply.citation.len(), shown.citation.len());
+        for (before, after) in shown.citation.iter().zip(&reply.citation) {
+            assert_eq!(before.row.id, after.row.id);
+            assert!(before.details == after.details && before.added == after.added);
+        }
+        let Some(PickerEffect::Highlights { value }) = reply.effect else {
+            panic!()
+        };
+        assert_eq!(value.reference, row.title);
+        value
+    };
+    let other = show(second);
+    assert_eq!(other.message, None);
+    assert_eq!(
+        other.marks,
+        [PickerHighlight {
+            page: None,
+            quote: "Azure glaciers.".into(),
+            comment: None
+        }]
+    );
+    assert!(
+        !server
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|request| request.contains("PDF00000/children?itemType=annotation"))
+    );
+    let own = show(first);
+    assert_eq!(own.marks.len(), 1);
+    assert_eq!(own.marks[0].quote, "Brass lanterns.");
+    assert_eq!(own.marks[0].comment.as_deref(), Some("First claim"));
+    assert!(own.marks[0].page.as_ref().unwrap().contains("12"));
+    let mut stale = first.clone();
+    stale.cite = Fingerprint::of_bytes(b"replaced");
+    let unavailable = engine.picker_highlights(&stale, Language::English, &Cancellation::default());
+    assert!(unavailable.marks.is_empty() && unavailable.message.is_some());
+    *server.highlight.lock().unwrap() = None;
+    let empty = show(second);
+    assert!(empty.marks.is_empty() && empty.message.is_some());
+    assert_ne!(empty.message, unavailable.message);
+    server
+        .malformed_response
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(show(first), unavailable);
+    drop(server);
+    assert_eq!(show(first), unavailable);
+    assert!(typed(&mut picker, &engine, "Atlas").effect.is_none());
+}
+
+#[test]
+fn picker_highlights_are_not_offered_or_accepted_for_file_rows() {
+    let (_dir, engine) = keepers();
+    let mut picker = session(&engine, "apa");
+    let shown = typed(&mut picker, &engine, "lanterns");
+    assert!(
+        !shown
+            .screen
+            .row_menus
+            .iter()
+            .flat_map(|menu| &menu.groups)
+            .flat_map(|group| &group.commands)
+            .any(|command| command.id == PickerRowAction::Highlights)
+    );
+    assert!(
+        picker
+            .act(
+                &engine,
+                PickerIntent::RowAction {
+                    item: shown.highlight.unwrap(),
+                    action: PickerRowAction::Highlights,
+                }
+            )
+            .is_err()
+    );
+}
+
+#[test]
 fn the_opening_key_opens_the_pdf_else_the_link_and_says_when_there_is_neither() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("invented.bib");
