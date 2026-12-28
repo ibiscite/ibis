@@ -196,15 +196,17 @@ class LibraryPage:
 
         def opened():
             window = self.driver.foreground()
-            ours = window != self.home and self.driver.owner(window) == self.process.pid
-            return window if ours and self.look(window, id="MoreButton").get("name") else None
+            if not window or window == self.home or self.driver.owner(window) != self.process.pid:
+                return None
+            # The Library's closing More popup can still be in front. Only the Reader
+            # itself owns the page, which takes focus once loading finishes.
+            page = self.look(window, id="Viewport", windowOnly=True)
+            return window if page.get("focused") and self.driver.foreground() == window else None
 
-        self.reader = self.wait(opened, "the Reader")
-        # The page takes the keyboard once it has loaded, which would close a menu opened before.
-        self.wait(lambda: self.look(self.reader, id="Viewport").get("focused"), "the keyboard on the page")
+        self.reader = self.wait(opened, "the Reader with keyboard focus on the page")
         self.wait(lambda: self.look(self.reader, id="PreviewShare").get("name") == say("preview-share"),
                   "Share visible beside the reader commands")
-        self.go(self.reader, id="MoreButton")
+        self.go(self.reader, id="MoreButton", windowOnly=True)
         self.go(self.reader, name=say("preview-page-text"))
         self.wait(lambda: words in (self.page_words().get("text") or ""), f"{words} in Page Text")
 
