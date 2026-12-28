@@ -54,6 +54,10 @@ pub enum SystemAction {
     VerifyCitations {
         text: String,
     },
+    /// The same check for the Mac's Shortcuts, with only the libraries granted to it.
+    ShortcutVerifyCitations {
+        text: String,
+    },
     /// Apply a finding to the original clipboard snapshot without another lookup.
     FixCitation {
         text: String,
@@ -219,7 +223,8 @@ pub struct AiAdditionState {
     pub next: Option<usize>,
     pub unreviewed: Vec<AiAddition>,
     pub keep_all: Option<AiAdditionDecision>,
-    pub confirmation: Option<AiAdditionConfirmation>,
+    /// All requests the person may decide, oldest first. The journal caps pending requests.
+    pub confirmations: Vec<AiAdditionConfirmation>,
     pub receipt: Option<AiAdditionReceipt>,
     pub authorize_zotero: bool,
     pub zotero_status: Option<String>,
@@ -310,7 +315,10 @@ pub struct SystemCitation {
 pub struct SpotlightLibrary {
     pub id: LibraryId,
     pub name: String,
+    /// Whether the system may search its titles.
     pub enabled: bool,
+    /// Whether the Mac's Shortcuts may use its references, a choice of its own.
+    pub shortcuts: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -336,6 +344,18 @@ pub struct SpotlightChangeRequest {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SpotlightChangeResult {
+    pub enabled: bool,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ShortcutsChangeRequest {
+    pub library: LibraryId,
+    pub enabled: bool,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct ShortcutsChangeResult {
     pub enabled: bool,
 }
 

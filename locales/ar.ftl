@@ -58,6 +58,7 @@ reason-addition-changed = تغيّر المرجع أو المكتبة قبل أ�
 reason-zotero-add-authorization = لا يملك Ibis إذنًا لإضافة مراجع إلى Zotero. افتح Zotero 10 وحاول مجددًا واختر «السماح دائمًا».
 reason-online-bib = تعذّر على Ibis تغيير ملف BibTeX ذلك. اختر ملف ‎.bib قابلًا للكتابة وتحقّق من أن المدخل لم يتغيّر.
 reason-settings-read-timeout = انتهت مهلة قراءة إعدادات مكتبة تطبيق Ibis.
+reason-shortcuts-permission = هذه المكتبة أو هذا المرجع غير متاح للاختصارات. في Ibis، انتقل إلى الإعدادات › { settings-libraries } وفعّل الاختصارات للمكتبة.
 reason-no-library-chosen = لم تُختر مكتبة في Ibis على هذا الحاسوب.
     .app = اختر مكتبة.
 reason-zotero-update-needed = حدّث Zotero إلى الإصدار 10 لاستخدام مكتبتك في Ibis.
@@ -708,6 +709,9 @@ picker-desktop-search-library = عرض المراجع من { $name } في بحث
 picker-spotlight-library = اعرض المراجع في Spotlight
 picker-spotlight-named-library = اعرض { $name } في Spotlight
 picker-spotlight-explanation = يمكن لـ Spotlight العثور على هذه العناوين خارج Ibis على هذا الـ Mac.
+picker-shortcuts-library = اسمح للاختصارات باستخدام هذه المراجع
+picker-shortcuts-named-library = اسمح للاختصارات باستخدام { $name }
+picker-shortcuts-explanation = يمكن للاختصارات على هذا الـ Mac البحث في هذه المراجع والاستشهاد بها والتحقق باستخدامها. عند إيقاف ذلك، لا يمكن لأي اختصار استخدامها.
 picker-larger-picker = منتقٍ أكبر
 picker-sort = رتّب النتائج
 picker-sort-relevance = الصلة
@@ -2385,7 +2389,9 @@ ai-add-keep-all = أبقِ كل الإضافات الموثّقة
 ai-add-review-previous = السابق
 ai-add-review-next = التالي
 ai-add-confirm-title = يريد { $app } إضافة مرجع
-ai-add-confirm-message = أتضيف «{ $reference }» إلى { $library }؟ { $reason }
+ai-add-confirm-message = لم يغيّر هذا الطلب { $library }.
+    باختيار «أضف» يُنشأ مدخل جديد للمرجع «{ $reference }».
+    { $reason }
 ai-add-confirm-yes = أضف
 ai-add-confirm-no = لا تضف
 ai-add-no-identifier = لم يقدّم التطبيق رقم DOI أو ISBN أو غيرهما، فلم يتمكن Ibis من التحقق من هذا المرجع.
@@ -3404,6 +3410,8 @@ cli-search-words-needed = اكتب كلمات للبحث مثل مؤلف أو ك
 cli-search-words-too-long = نص البحث طويل جدًا. استخدم كلمات أقل.
 cli-id-not-found = لا تحتوي أي مكتبة مفتوحة على المرجع المحدّد بـ ‎--id.
 cli-attachment-not-found = المرفق غير موجود في المكتبات المفتوحة أو تغيّر مرجعه. شغّل ibis attachments مجددًا لمعرّف جديد.
+cli-evidence-help = يتطلب ‎--evidence إدخالات الجدول بصيغة JSON، مع حقول attachment وpdf_page وquote في كل إدخال.
+cli-evidence-row = لم يُعثر على إدخال واحد مطابق. حدّد رقمه باستخدام ‎--row N. يجب أن يكون لكل إدخال رقم صف فريد.
 cli-find-in-words = اكتب نص البحث في 200 حرف كحد أقصى.
 cli-records-too-large = تتجاوز سجلات الإدخال القياسي 1 MiB. أرسل سجلات أقل كل مرة.
 cli-bibliography-needs-style = يتطلب ‎--bibliography نمطًا. حدّده باستخدام ‎--style أو ‎--format بقيمة نمط.
@@ -3842,6 +3850,7 @@ preview-error-damaged = ملف PDF هذا تالف
 preview-error-large = ملف PDF هذا أكبر من أن يُفتح في Ibis
 preview-error-slow = استغرق فتح ملف PDF هذا وقتًا طويلًا جدًا
 preview-error-unavailable = تعذّر على Ibis فتح ملف PDF هذا
+preview-error-evidence = لم يعد هذا الصف يطابق مقطعًا واحدًا. ربما تغيّرت المكتبة أو ملف PDF. تحقّق من المصدر مجددًا.
 preview-error-page = تعذّر رسم هذه الصفحة
 preview-error-image = جزء من هذه الصفحة أكبر من أن يُرسم
 preview-inferred = فهرس مستخرج من العناوين
@@ -4028,3 +4037,21 @@ home-export-short-dates = { $count ->
     [many] اختصر RIS تواريخ النشر أو حذفها في { $count } مرجعًا.
    *[other] اختصر RIS تواريخ النشر أو حذفها في { $count } مرجع.
 }
+
+home-check-changed = تغيّر { $key } منذ حفظ المراجع
+home-check-key-changed = قد يشير { $key } الآن إلى مرجع آخر
+home-check-not-in-set = لا يوجد { $key } في المراجع المحفوظة
+home-check-keyless-not-in-set = أحد المراجع المستشهد بها غير موجود في المراجع المحفوظة
+home-check-twice-in-set = يرد { $key } مرتين في المراجع المحفوظة
+home-check-uncompared = تعذّرت مقارنة { $key } بالمراجع المحفوظة
+revision-changed = عند الحفظ: { $saved }. في مكتبتك الآن: { $current }.
+revision-version = الإصدار { $value }
+revision-no-version = بلا إصدار
+revision-date = بتاريخ { $value }
+revision-no-date = بلا تاريخ
+revision-doi = DOI { $value }
+revision-no-doi = بلا DOI
+home-compare-set = قارن مع { $file }
+home-compare-set-help = اعرف أي المراجع المستشهد بها تغيّرت منذ حفظ { $file }. لن تتغيّر ملفاتك.
+home-compared-set = تمت المقارنة مع { $file }. لم تتغيّر ملفاتك.
+home-set-unreadable = تعذّر على Ibis قراءة المراجع المحفوظة. صدّرها مجددًا أو اختر «تحقّق من المستند».

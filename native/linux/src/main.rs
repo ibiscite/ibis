@@ -192,9 +192,10 @@ fn main() -> ExitCode {
     let walker = arguments.len() == 1 && arguments[0] == "--walker";
     let writer = matches!(arguments.as_slice(), [flag, token] if flag == "--writer" && token.len() == 32);
     let preview = arguments.first().is_some_and(|argument| argument == "--preview");
+    let evidence = matches!(arguments.as_slice(), [flag, _] if flag == "--evidence");
     let file = match arguments.as_slice() {
         [] => None,
-        _ if service || preview || walker || writer => None,
+        _ if service || preview || evidence || walker || writer => None,
         [url] if url.to_str().is_some_and(is_picker_scheme) => url.to_str().map(str::to_owned),
         [url] if url.as_encoded_bytes().starts_with(b"file:") => {
             let Some(path) = gio::File::for_uri(&url.to_string_lossy()).path() else {
@@ -284,6 +285,14 @@ fn main() -> ExitCode {
                     return glib::ExitCode::FAILURE;
                 };
                 picker.open_writer(app.upcast_ref(), token.to_owned());
+            } else if let [flag, ticket] = args
+                && flag == "--evidence"
+            {
+                let Some(offer) = ticket.to_str().map(str::to_owned) else {
+                    return glib::ExitCode::FAILURE;
+                };
+                let target = ibis_engine::preview::contract::PreviewTargetRequest::Quote { offer };
+                picker.open_preview_target(app.upcast_ref(), target, None, None, None);
             } else if args.len() == 1 && args[0] == "--walker" {
                 system_search::walker(app.upcast_ref());
             } else if args.first().is_some_and(|argument| argument == "--preview") {
@@ -332,7 +341,7 @@ fn main() -> ExitCode {
         app.set_inactivity_timeout(30_000);
     }
     let mut arguments = vec!["ibis-gtk".to_string()];
-    if preview || walker || writer {
+    if preview || evidence || walker || writer {
         // Stop GApplication's local option parser so the primary instance gets
         // the launcher arguments, including options used only by the reader.
         arguments.push("--".into());

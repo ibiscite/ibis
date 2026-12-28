@@ -201,20 +201,34 @@ impl Work {
     }
 
     pub(super) fn check(&self, document: HomeDocument, allow_online: bool) -> Result<HomeResult, String> {
+        self.check_against(document, allow_online, None)
+    }
+
+    /// The same check, also against the reference set saved at `set`.
+    pub(super) fn check_against(
+        &self,
+        document: HomeDocument,
+        allow_online: bool,
+        set: Option<&Path>,
+    ) -> Result<HomeResult, String> {
         self.phase("home-checking")?;
         let crate::service::DocumentCheck {
             result,
             online: links,
             citations: cited,
             additions_file,
+            saved_sets,
         } = self
             .engine
-            .check_with_links(Path::new(&document.path), &self.cancel)
+            .check_with_links_against(Path::new(&document.path), set, &self.cancel)
             .map_err(|error| self.words.error(error))?;
         let CheckResult::Checked(checked) = result else {
-            let CheckResult::Refused { reason, .. } = result else {
+            let CheckResult::Refused { reason, file } = result else {
                 unreachable!()
             };
+            if file == crate::Which::Set {
+                return Err(self.words.get("home-set-unreadable"));
+            }
             return Err(self.words.document_refusal(reason));
         };
         if let Some(links) = &links
@@ -234,7 +248,9 @@ impl Work {
             _ => None,
         }
         .filter(|_| {
-            read.live == 0
+            // A set can resolve keys that formatting would not find.
+            set.is_none()
+                && read.live == 0
                 && cited.iter().any(|citation| !citation.place.aside)
                 && read.findings.iter().all(|finding| {
                     finding.place.is_some_and(|place| place.aside)
@@ -391,6 +407,10 @@ impl Work {
                 .unwrap_or_else(|| "check-unread-files".to_owned()),
             );
         }
+        if let Some(set) = set {
+            let file = set.file_name().unwrap_or_default().to_string_lossy();
+            notes.push(self.words.with("home-compared-set", &[("file", &file)]));
+        }
         if let Some(caveat) = caveat {
             notes.push(caveat);
         }
@@ -480,6 +500,14 @@ impl Work {
                     }));
                 }
             }
+        }
+        if read.citations > 0 {
+            report.actions.extend(saved_sets.into_iter().map(|set| {
+                self.action(Target::CompareSet {
+                    path: document.path.clone(),
+                    set,
+                })
+            }));
         }
         report.actions.extend(new_works.map(|target| self.action(target)));
         report.tools = Some(Box::new(tools));
@@ -944,6 +972,12 @@ impl Work {
                 if let Some(help) = &finding.help {
                     text = self.words.missing_help(text, help);
                 }
+                if let Some(revision) = &finding.revision {
+                    let hint = revision.message(str::to_owned, |id, args| self.words.with(id, args));
+                    text = self
+                        .words
+                        .with("home-check-hint", &[("finding", &text), ("hint", &hint)]);
+                }
                 let fix = additions.and_then(|(file, entries)| {
                     let key = finding
                         .key
@@ -1226,6 +1260,12 @@ impl Words {
             Ambiguous | Duplicate => "home-check-ambiguous",
             Damaged | CutShort => "home-check-damaged",
             Renamed => "home-check-renamed",
+            Changed => "home-check-changed",
+            ProjectKeyChanged => "home-check-key-changed",
+            NotInSet if key.is_empty() => "home-check-keyless-not-in-set",
+            NotInSet => "home-check-not-in-set",
+            TwiceInSet => "home-check-twice-in-set",
+            Uncompared => "home-check-uncompared",
             CitesEverything => "home-check-everything",
             QuoteWithoutLocator => "home-check-quote-page",
             QuoteUnchecked => "home-check-quote-unchecked",

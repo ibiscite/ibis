@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace IbisPicker;
 
-internal enum LaunchKind { Preview, Reference, PickerLink, File, Writer }
+internal enum LaunchKind { Preview, Evidence, Reference, PickerLink, File, Writer }
 
 internal sealed record PickerLaunch(string Target, string? Page = null, string? Find = null,
     LaunchKind Kind = LaunchKind.Preview, string? LibraryFile = null)
@@ -28,6 +28,9 @@ internal sealed record PickerLaunch(string Target, string? Page = null, string? 
         if (arguments is [var path] && Path.IsPathFullyQualified(path))
             return new PickerLaunch(path, Kind: Path.GetExtension(path).Equals(".pdf", StringComparison.OrdinalIgnoreCase)
                 ? LaunchKind.Preview : LaunchKind.File);
+        // A single-use name. The row's words stay out of the command line.
+        if (arguments is ["--evidence", { Length: > 0 } ticket])
+            return new PickerLaunch(ticket, Kind: LaunchKind.Evidence);
         if (arguments is ["--reference", { Length: > 0 } id])
             return new PickerLaunch(id, Kind: LaunchKind.Reference);
         if (arguments.Length < 2 || arguments[0] != "--preview" || string.IsNullOrWhiteSpace(arguments[1]))

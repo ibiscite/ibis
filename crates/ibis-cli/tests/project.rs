@@ -307,6 +307,36 @@ fn reference_set_mints_pins_and_forgets_without_reusing_a_changed_key() -> Resul
         changed["data"]["set_offers"][0],
         serde_json::json!({"action":"forget", "key":key})
     );
+    assert!(changed["data"]["findings"][0]["revision"].is_null(), "{changed}");
+    // A new DOI and date change the pinned identity; the finding still names both revisions.
+    let mut next = record("Lantern atlas");
+    next[0]["version"] = "2".into();
+    next[0]["DOI"] = "10.5555/lantern.v2".into();
+    next[0]["issued"] = serde_json::json!({"date-parts":[[2027, 2, 3]]});
+    std::fs::write(&source, serde_json::to_vec(&next)?)?;
+    let (_, changed) = check()?;
+    assert_eq!(changed["data"]["findings"][0]["problem"], "project-key-changed");
+    assert_eq!(
+        changed["data"]["findings"][0]["revision"],
+        serde_json::json!({
+            "saved": {"issued": "2026"},
+            "current": {"version": "2", "issued": "2027-02-03", "doi": "10.5555/lantern.v2"}
+        }),
+        "{changed}"
+    );
+    assert_eq!(std::fs::read_to_string(root.join("references.json"))?, bytes);
+    // Another record now owns the pinned key. Do not attribute a revision to it.
+    next.as_array_mut().unwrap().push(serde_json::json!({
+        "id":"other-id", "type":"book", "title":"Another work", "citation-key":key
+    }));
+    std::fs::write(&source, serde_json::to_vec(&next)?)?;
+    let (_, collision) = check()?;
+    assert_eq!(
+        collision["data"]["findings"][0]["problem"], "project-key-changed",
+        "{collision}"
+    );
+    assert!(collision["data"]["findings"][0]["revision"].is_null(), "{collision}");
+    std::fs::write(&source, serde_json::to_vec(&record("Lantern atlas revised"))?)?;
     assert_eq!(run(&["reference-set", "references.json", "--forget", key])?.0, Some(0));
     let (code, minted) = run(&[
         "reference-set",

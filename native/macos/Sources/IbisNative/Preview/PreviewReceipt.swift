@@ -45,8 +45,10 @@ final class PreviewReceipt {
             Darwin.close(fd)
             return nil
         }
-        // Only a click on the live desktop action may claim a quote.
-        if case .quote = payload.target {
+        // Only a click on the live desktop action may claim a quote. The command
+        // may name a saved evidence row's ticket, with nothing else.
+        if case let .quote(offer) = payload.target,
+           !offer.hasPrefix("evidence-") || payload.printed != nil || payload.find != nil || payload.libraryFile != nil {
             Darwin.close(fd)
             return nil
         }

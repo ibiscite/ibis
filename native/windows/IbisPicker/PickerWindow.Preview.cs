@@ -25,7 +25,9 @@ public sealed partial class PickerWindow
 
     internal void OpenPreviewArgument(PickerLaunch request)
     {
-        void Open() => OpenPreviewWindow(WinPreviewTarget.Argument(request.Target), request.Page, request.Find, request.LibraryFile);
+        var target = request.Kind == LaunchKind.Evidence
+            ? WinPreviewTarget.Evidence(request.Target) : WinPreviewTarget.Argument(request.Target);
+        void Open() => OpenPreviewWindow(target, request.Page, request.Find, request.LibraryFile);
         if (savedSettings is not null || !EnsureEngine())
         {
             Open();

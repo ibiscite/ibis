@@ -809,12 +809,15 @@ fn prompts_offer_citation_and_evidence_checks_with_completed_arguments() {
     let input: Value = serde_json::from_str(text.lines().nth(1).unwrap()).unwrap();
     assert_eq!(input, json!({"question": question, "sources": "wick2024"}));
     for term in [
+        "conditions",
+        "value",
         "unit",
         "attachment",
         "pdf_page",
         "cite_page",
         "quote",
         "unverified",
+        "ibis preview --evidence",
         "quote_range",
         "original citation",
     ] {
@@ -1188,4 +1191,42 @@ fn check_names_unopened_bibliographies_without_following_them() {
                 .contains("Missing keys may be there")
         );
     }
+}
+
+#[test]
+fn check_shows_the_saved_and_current_revision_of_a_changed_record() {
+    let (_dir, engine) = library(
+        "tides.bib",
+        "@dataset{tides, title={Invented tides}, author={Lee, Ada}, date={2026-05-06}, version={2.0}, doi={10.5555/tides.v2}}\n",
+    );
+    let engine = engine.with_document_reader(env!("CARGO_BIN_EXE_ibis").into());
+    let check = |version: String| {
+        let set = json!([{
+            "id":"tides", "citation-key":"tides", "type":"dataset", "title":"Invented tides",
+            "author":[{"family":"Lee","given":"Ada"}], "version":version, "DOI":"10.5555/tides.v1", "issued":{"date-parts":[[2025,3,4]]}
+        }]);
+        let answer = tool(
+            &engine,
+            "check",
+            json!({"text":"See [@tides].","kind":"markdown","set":set}),
+        );
+        let finding = answer["structuredContent"]["findings"][0].clone();
+        assert_eq!(finding["problem"], "changed", "{answer}");
+        let text = answer["content"][0]["text"].as_str().unwrap();
+        assert_eq!(
+            text.contains("in the set: version 1.2, date 2025-03-04, DOI 10.5555/tides.v1"),
+            finding["revision"].is_object(),
+            "{text}"
+        );
+        finding
+    };
+    assert_eq!(
+        check("1.2".into())["revision"],
+        json!({
+            "saved":{"version":"1.2","issued":"2025-03-04","doi":"10.5555/tides.v1"},
+            "current":{"version":"2.0","issued":"2026-05-06","doi":"10.5555/tides.v2"}
+        })
+    );
+    // A set can come from anyone: text too long to be a version stays out.
+    assert!(check("9".repeat(500))["revision"].is_null());
 }

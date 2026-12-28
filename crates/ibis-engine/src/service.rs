@@ -68,8 +68,9 @@ pub use document::{
     FieldsResult, Finding, FormatIssue, FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult,
     KeptField, KeptReason, ManuscriptKind, MissingHelp, MoveStep, PlacementRequest, PlacementResult,
     Problem as DocumentProblem, QuotedFile, Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest,
-    ReferenceSetResult, ReviewRequest, SetOffer, SpacedCitation, Which, WordInsertion, WordParagraph, WordPlacement,
-    WordSelection, WordStep, bibliography_files, citation_spaces, missing_work, plan_placement, plan_word_placement,
+    ReferenceSetResult, ReviewRequest, Revision, RevisionChange, SetOffer, SpacedCitation, Which, WordInsertion,
+    WordParagraph, WordPlacement, WordSelection, WordStep, bibliography_files, citation_spaces, missing_work,
+    plan_placement, plan_word_placement,
 };
 pub(crate) use document::{CitedInField, bibliography_heading};
 pub(crate) use document::{DocumentCheck, OnlineDocument};
@@ -590,9 +591,32 @@ pub struct Engine {
     zotero_better_bibtex: Option<bool>,
     /// Every path in a request is one an AI app named; see [`Engine::asked`].
     pub(crate) for_ai_app: bool,
+    /// The only libraries this engine may have; see [`Engine::open_granted`].
+    granted: Option<Arc<BTreeSet<LibraryId>>>,
     #[cfg(test)]
     pub(crate) online_test_http: Option<Arc<crate::online::http::Http>>,
 }
+fn not_granted() -> EngineError {
+    EngineError::because(ErrorCode::NotFound, ErrorReason::ShortcutsPermission)
+}
+
+/// The id of the library file or folder at `path`, before it is read.
+fn file_library(path: &std::path::Path) -> Result<LibraryId, EngineError> {
+    let path = std::path::absolute(path).map_err(|_| error(ErrorCode::BadInput))?;
+    ibis_sources::inspect_io(move || ibis_sources::named_library_id(&path))
+        .ok_or_else(|| error(ErrorCode::SourceUnavailable))
+}
+
+/// The libraries whose id is in `granted`, in their order, and those ids.
+fn among<T: Copy>(
+    libraries: &[T],
+    ids: impl IntoIterator<Item = LibraryId>,
+    granted: &BTreeSet<LibraryId>,
+) -> (Vec<T>, BTreeSet<LibraryId>) {
+    let known = libraries.iter().copied().zip(ids);
+    known.filter(|(_, id)| granted.contains(id)).unzip()
+}
+
 fn snapshot_libraries(snapshot: &Snapshot) -> BTreeMap<LibraryId, LibraryInfo> {
     let mut libraries = BTreeMap::<LibraryId, LibraryInfo>::new();
     for item in snapshot.objects() {
@@ -663,6 +687,81 @@ impl Engine {
     /// person keeps out of their libraries.
     pub fn without_libraries(&self) -> Result<Self, EngineError> {
         self.isolated()
+    }
+
+    /// An engine of its own with only those libraries of `source` that are in
+    /// `granted`, for something outside Ibis the person let use no others. Their
+    /// ids are found before anything is read, so a library that is off is never
+    /// read, synced or searched, and trouble with it stops nothing. Nothing here
+    /// changes the libraries, syncs or index of the engine it came from. A Zotero
+    /// profile nothing tells from another opens none of its libraries. It never
+    /// opens another file later either, so nothing it answers, suggests or looks
+    /// up online can come from one.
+    pub(crate) fn open_granted(
+        &self,
+        source: &crate::settings::LibrarySetting,
+        granted: &BTreeSet<LibraryId>,
+        profile: Option<&str>,
+        cancel: &Cancellation,
+    ) -> Result<Self, EngineError> {
+        use crate::settings::{LibrarySetting, WebLibraries, ZoteroLibraries};
+        cancel.check()?;
+        if granted.is_empty() {
+            return Err(not_granted());
+        }
+        let engine = Self {
+            resources: Arc::new(self.resources.unopened()),
+            ..self.isolated()?
+        };
+        let whole = |id: LibraryId| (Some(source.clone()), BTreeSet::from([id]));
+        let (chosen, ids) = match source {
+            LibrarySetting::Bibtex(path) => whole(file_library(path)?),
+            LibrarySetting::SharedBib(bib) => whole(ibis_sources::shared_bib_id(&bib.to_string())),
+            LibrarySetting::Zotero(libraries) => {
+                let libraries = libraries.libraries();
+                let ids = engine.zotero_ids(libraries, profile, cancel)?;
+                let (on, ids) = among(libraries, ids, granted);
+                (ZoteroLibraries::new(on).map(LibrarySetting::Zotero), ids)
+            }
+            LibrarySetting::ZoteroWeb(libraries) => {
+                let libraries = libraries.libraries();
+                let ids = libraries
+                    .iter()
+                    .map(|library| ibis_sources::zotero_web::library_id(*library));
+                let (on, ids) = among(libraries, ids, granted);
+                (WebLibraries::new(on).map(LibrarySetting::ZoteroWeb), ids)
+            }
+        };
+        let chosen = chosen.filter(|_| ids.is_subset(granted)).ok_or_else(not_granted)?;
+        let ids = Arc::new(ids);
+        // Zotero may change to another profile once it was asked, so each read
+        // of it asks again before it asks for an item.
+        engine.resources.only(ids.clone());
+        let engine = Self {
+            granted: Some(ids),
+            ..engine
+        };
+        engine.open_chosen(Some(&chosen), profile, cancel)?;
+        for library in engine.state()?.libraries.keys() {
+            engine.check_granted(library)?;
+        }
+        Ok(engine)
+    }
+
+    /// Refused for a library this engine was not given.
+    fn check_granted(&self, library: &LibraryId) -> Result<(), EngineError> {
+        match &self.granted {
+            Some(granted) if !granted.contains(library) => Err(not_granted()),
+            _ => Ok(()),
+        }
+    }
+
+    /// The same for a file, before it is read.
+    fn check_granted_file(&self, path: &std::path::Path) -> Result<(), EngineError> {
+        if self.granted.is_none() {
+            return Ok(());
+        }
+        self.check_granted(&file_library(path)?)
     }
 
     /// Whether `other` shows the same libraries, whatever is read next.
@@ -825,6 +924,7 @@ impl Engine {
             search_client: None,
             zotero_better_bibtex: None,
             for_ai_app: false,
+            granted: None,
             #[cfg(test)]
             online_test_http: None,
         }

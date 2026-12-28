@@ -91,7 +91,9 @@ struct HomeLibraryBrowser: View {
     }
 
     @ViewBuilder private func browser(_ library: HomeLibraryView) -> some View {
-        if store.libraryRows.isEmpty {
+        let hasPending = store.libraryFilters.list == .addedByAi
+            && store.aiAdditions?.state?.confirmations.isEmpty == false
+        if store.libraryRows.isEmpty && !hasPending {
             let list = library.lists.first { $0.id == library.query.list }
             let searching = !library.query.query.isEmpty
             ContentUnavailableView {
@@ -130,6 +132,9 @@ struct HomeLibraryBrowser: View {
 
     private func rows(_ library: HomeLibraryView) -> some View {
         List(selection: Binding<Set<ItemRef>>(get: { store.chosen }, set: store.selectLibraryItems)) {
+            if store.libraryFilters.list == .addedByAi, let additions = store.aiAdditions {
+                PendingAdditions(additions: additions)
+            }
             ForEach(store.libraryRows, id: \.item) { row in
                 HStack(spacing: DesignTokens.gapGroup) {
                     Image(systemName: row.hasPdf ? "doc.richtext" : "text.document")
@@ -493,5 +498,27 @@ private struct LibraryNoticeView: View {
         Button(PickerWords.text(.dismissNotice), systemImage: "xmark", action: store.dismissLibraryNotice)
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
+    }
+}
+
+/// These references have no item or citation key until the person chooses Add.
+private struct PendingAdditions: View {
+    @ObservedObject var additions: AiAdditions
+
+    var body: some View {
+        ForEach(additions.state?.confirmations ?? [], id: \.id) { request in
+            VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+                Text(request.title).macTextStyle(.headline)
+                Text(request.explanation).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button(PickerWords.text(.aiDontAdd)) { additions.review(.dontAdd(id: request.id)) }
+                    Button(PickerWords.text(.aiConfirmAdd)) { additions.review(.add(id: request.id)) }
+                }
+                .buttonStyle(.bordered)
+                .disabled(additions.busy)
+            }
+            .accessibilityElement(children: .contain)
+            .padding(.vertical, DesignTokens.gapRelated)
+        }
     }
 }

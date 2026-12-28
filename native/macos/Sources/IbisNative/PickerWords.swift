@@ -190,6 +190,9 @@ enum PickerWord {
     case shortcutNotSaved
     case shortcutReserved
     case shortcuts
+    case shortcutsExplanation
+    case shortcutsLibrary
+    case shortcutsNamedLibrary
     case showAs
     case showPreview
     case snipUnavailable
@@ -862,6 +865,7 @@ enum PickerWord {
     case previewCopyWithCitation
     case previewErrorCloud
     case previewErrorDamaged
+    case previewErrorEvidence
     case previewErrorImage
     case previewErrorLarge
     case previewErrorMissing
@@ -1192,6 +1196,9 @@ enum PickerWords {
             .shortcutNotSaved: "تعذّر على Ibis التأكد من حفظ الاختصار.",
             .shortcutReserved: "يُستخدم هذا الاختصار لأوامر التطبيق. أضف مفتاح تعديل آخر.",
             .shortcuts: "الاختصارات",
+            .shortcutsExplanation: "يمكن للاختصارات على هذا الـ Mac البحث في هذه المراجع والاستشهاد بها والتحقق باستخدامها. عند إيقاف ذلك، لا يمكن لأي اختصار استخدامها.",
+            .shortcutsLibrary: "اسمح للاختصارات باستخدام هذه المراجع",
+            .shortcutsNamedLibrary: "اسمح للاختصارات باستخدام \u{2068}{IBIS_VALUE}\u{2069}",
             .showAs: "اعرض كـ",
             .showPreview: "اعرض المعاينة",
             .snipUnavailable: "تعذّر على Windows فتح أداة القصاصة. انسخ لقطة شاشة بزر Print Screen، ثم اختر «استخدم لقطة الشاشة المنسوخة».",
@@ -1864,6 +1871,7 @@ enum PickerWords {
             .previewCopyWithCitation: "نسخ الاقتباس",
             .previewErrorCloud: "ملف PDF هذا غير موجود على هذا الحاسوب",
             .previewErrorDamaged: "ملف PDF هذا تالف",
+            .previewErrorEvidence: "لم يعد هذا الصف يطابق مقطعًا واحدًا. ربما تغيّرت المكتبة أو ملف PDF. تحقّق من المصدر مجددًا.",
             .previewErrorImage: "جزء من هذه الصفحة أكبر من أن يُرسم",
             .previewErrorLarge: "ملف PDF هذا أكبر من أن يُفتح في Ibis",
             .previewErrorMissing: "تعذّر العثور على ملف PDF هذا",
@@ -2130,6 +2138,9 @@ enum PickerWords {
             .shortcutNotSaved: "Ibis couldn’t confirm that the shortcut was saved.",
             .shortcutReserved: "That shortcut is used for app commands. Add another modifier.",
             .shortcuts: "Shortcuts",
+            .shortcutsExplanation: "Shortcuts on this Mac can search, cite and check with these references. When off, no shortcut can use them.",
+            .shortcutsLibrary: "Let Shortcuts use these references",
+            .shortcutsNamedLibrary: "Let Shortcuts use \u{2068}{IBIS_VALUE}\u{2069}",
             .showAs: "Show as",
             .showPreview: "Show preview",
             .snipUnavailable: "Windows couldn’t open its snipping tool. Copy a screenshot with Print Screen, then choose Use Copied Screenshot.",
@@ -2802,6 +2813,7 @@ enum PickerWords {
             .previewCopyWithCitation: "Copy Quotation",
             .previewErrorCloud: "This PDF isn’t on this computer",
             .previewErrorDamaged: "This PDF is damaged",
+            .previewErrorEvidence: "This evidence row no longer matches one passage. The library or PDF may have changed. Check the source again.",
             .previewErrorImage: "Part of this page is too large to draw",
             .previewErrorLarge: "This PDF is too large to open in Ibis",
             .previewErrorMissing: "Can’t find this PDF",
@@ -3068,6 +3080,9 @@ enum PickerWords {
             .shortcutNotSaved: "Ibis no pudo confirmar que se guardó el atajo.",
             .shortcutReserved: "Ese atajo se usa para los comandos de la app. Añade otro modificador.",
             .shortcuts: "Atajos",
+            .shortcutsExplanation: "Atajos puede buscar, citar y comprobar con estas referencias en este Mac. Si se desactiva, ningún atajo puede usarlas.",
+            .shortcutsLibrary: "Permitir que Atajos use estas referencias",
+            .shortcutsNamedLibrary: "Permitir que Atajos use \u{2068}{IBIS_VALUE}\u{2069}",
             .showAs: "Mostrar como",
             .showPreview: "Mostrar vista previa",
             .snipUnavailable: "Windows no pudo abrir Recortes. Copia una captura con Impr Pant y elige «Usar captura de pantalla copiada».",
@@ -3740,6 +3755,7 @@ enum PickerWords {
             .previewCopyWithCitation: "Copiar cita textual",
             .previewErrorCloud: "Este PDF no está en este equipo",
             .previewErrorDamaged: "Este PDF está dañado",
+            .previewErrorEvidence: "Esta fila ya no coincide con un único pasaje. Es posible que la biblioteca o el PDF hayan cambiado. Vuelve a comprobar la fuente.",
             .previewErrorImage: "Una parte de esta página es demasiado grande para dibujarla",
             .previewErrorLarge: "Este PDF es demasiado grande para abrirlo en Ibis",
             .previewErrorMissing: "No se encuentra este PDF",
@@ -4006,6 +4022,9 @@ enum PickerWords {
             .shortcutNotSaved: "Ibisはショートカットが保存されているか確認できませんでした。",
             .shortcutReserved: "そのショートカットはアプリのコマンドで使われています。別の修飾キーを追加してください。",
             .shortcuts: "ショートカット",
+            .shortcutsExplanation: "このMacのショートカットで、これらの参考文献を検索、引用、確認に使用できます。オフにすると、どのショートカットからも使用できません。",
+            .shortcutsLibrary: "ショートカットにこれらの参考文献の使用を許可",
+            .shortcutsNamedLibrary: "ショートカットに \u{2068}{IBIS_VALUE}\u{2069} の使用を許可",
             .showAs: "表示",
             .showPreview: "プレビューを表示",
             .snipUnavailable: "Windowsの Snipping Toolを開けませんでした。Print Screenキーでスクリーンショットをコピーし、「コピーしたスクリーンショットを使用」を選んでください。",
@@ -4678,6 +4697,7 @@ enum PickerWords {
             .previewCopyWithCitation: "引用文をコピー",
             .previewErrorCloud: "このPDFはこのコンピュータにありません",
             .previewErrorDamaged: "このPDFは破損しています",
+            .previewErrorEvidence: "この行に該当する箇所を特定できません。ライブラリまたは PDF が変更された可能性があります。出典をもう一度確認してください。",
             .previewErrorImage: "このページの一部が大きすぎて描画できません",
             .previewErrorLarge: "このPDFは大きすぎるためIbisで開けません",
             .previewErrorMissing: "このPDFが見つかりません",
@@ -4944,6 +4964,9 @@ enum PickerWords {
             .shortcutNotSaved: "Ibis 无法确认快捷键已保存。",
             .shortcutReserved: "该快捷键用于应用命令。请再添加一个修饰键。",
             .shortcuts: "快捷键",
+            .shortcutsExplanation: "这台 Mac 上的快捷指令可以搜索、引用这些参考文献，并用它们进行检查。关闭后，任何快捷指令都无法使用它们。",
+            .shortcutsLibrary: "允许快捷指令使用这些参考文献",
+            .shortcutsNamedLibrary: "允许快捷指令使用 \u{2068}{IBIS_VALUE}\u{2069}",
             .showAs: "显示为",
             .showPreview: "显示预览",
             .snipUnavailable: "Windows 无法打开截图工具。请用 Print Screen 拷贝屏幕截图，然后选择“使用已拷贝的屏幕截图”。",
@@ -5616,6 +5639,7 @@ enum PickerWords {
             .previewCopyWithCitation: "拷贝引文",
             .previewErrorCloud: "此 PDF 不在本机上",
             .previewErrorDamaged: "此 PDF 已损坏",
+            .previewErrorEvidence: "此行内容无法再与唯一一处原文匹配。文献库或 PDF 可能已更改。请重新核对来源。",
             .previewErrorImage: "此页的部分内容过大，无法绘制",
             .previewErrorLarge: "此 PDF 过大，无法在 Ibis 中打开",
             .previewErrorMissing: "找不到此 PDF",

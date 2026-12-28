@@ -137,6 +137,7 @@ enum ActionId: String, Codable, Hashable, Sendable {
     case systemAction = "system/action"
     case systemReferenceChange = "system/reference-change"
     case systemSpotlightChange = "system/spotlight-change"
+    case systemShortcutsChange = "system/shortcuts-change"
     case systemIntegration = "system/integration"
     case systemMaintenance = "system/maintenance"
     case settingsSearch = "settings/search"
@@ -583,6 +584,15 @@ enum SystemSpotlightChangeMethod: PickerRPC {
     typealias Reply = SpotlightChangeResult
 }
 
+/// Let the Mac's Shortcuts use a saved library, or stop them.
+enum SystemShortcutsChangeMethod: PickerRPC {
+    static let action = ActionId.systemShortcutsChange
+    static let name = action.rawValue
+    static let deadlineMs = 20000
+    typealias Parameters = ShortcutsChangeRequest
+    typealias Reply = ShortcutsChangeResult
+}
+
 /// Read or change a writing integration and return its localized controls.
 enum SystemIntegrationMethod: PickerRPC {
     static let action = ActionId.systemIntegration
@@ -888,6 +898,9 @@ extension EngineClient {
     func requestSystemSpotlightChange(_ request: SpotlightChangeRequest) async throws -> SpotlightChangeResult {
         try await sendChange(SystemSpotlightChangeMethod.self, request)
     }
+    func requestSystemShortcutsChange(_ request: ShortcutsChangeRequest) async throws -> ShortcutsChangeResult {
+        try await sendChange(SystemShortcutsChangeMethod.self, request)
+    }
     func requestSystemIntegration(_ request: IntegrationRequest) async throws -> IntegrationResult {
         try await sendChange(SystemIntegrationMethod.self, request)
     }
@@ -1058,6 +1071,7 @@ let pickerMethods: [any PickerRPC.Type] = [
     SystemActionMethod.self,
     SystemReferenceChangeMethod.self,
     SystemSpotlightChangeMethod.self,
+    SystemShortcutsChangeMethod.self,
     SystemIntegrationMethod.self,
     SystemMaintenanceMethod.self,
     SettingsSearchMethod.self,
@@ -1162,7 +1176,7 @@ struct AiAdditionReceipt: Codable, Hashable, Sendable {
 
 struct AiAdditionState: Codable, Hashable, Sendable {
     let authorizeZotero: Bool
-    let confirmation: AiAdditionConfirmation?
+    let confirmations: [AiAdditionConfirmation]
     let count: UInt64
     let keepAll: AiAdditionDecision?
     let label: String
@@ -1174,7 +1188,7 @@ struct AiAdditionState: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case authorizeZotero = "authorize_zotero"
-        case confirmation = "confirmation"
+        case confirmations = "confirmations"
         case count = "count"
         case keepAll = "keep_all"
         case label = "label"
@@ -1854,6 +1868,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case referenceGone = "reference-gone"
     case uploadSignIn = "upload-sign-in"
     case noLibraryChosen = "no-library-chosen"
+    case shortcutsPermission = "shortcuts-permission"
     case zoteroSharingOff = "zotero-sharing-off"
     case zoteroUpdateNeeded = "zotero-update-needed"
     case zoteroProfileNeeded = "zotero-profile-needed"
@@ -3420,6 +3435,7 @@ enum HomeWork: Codable, Hashable, Sendable {
     case openDocument(path: String)
     case checkDocument(path: String)
     case checkDocumentLocal(path: String)
+    case checkDocumentForShortcut(path: String)
     case exportDocument(destination: String, format: HomeExportFormat, path: String, replace: Bool, style: String?)
     case finishDocument(destination: String, path: String, replace: Bool, style: String?)
     case copyCitation(app: String?, items: [ItemRef])
@@ -3467,6 +3483,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         case "open-document": self = .openDocument(path: try container.decode(String.self, forKey: .path))
         case "check-document": self = .checkDocument(path: try container.decode(String.self, forKey: .path))
         case "check-document-local": self = .checkDocumentLocal(path: try container.decode(String.self, forKey: .path))
+        case "check-document-for-shortcut": self = .checkDocumentForShortcut(path: try container.decode(String.self, forKey: .path))
         case "export-document": self = .exportDocument(destination: try container.decode(String.self, forKey: .destination), format: try container.decode(HomeExportFormat.self, forKey: .format), path: try container.decode(String.self, forKey: .path), replace: try container.decode(Bool.self, forKey: .replace), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "finish-document": self = .finishDocument(destination: try container.decode(String.self, forKey: .destination), path: try container.decode(String.self, forKey: .path), replace: try container.decode(Bool.self, forKey: .replace), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "copy-citation": self = .copyCitation(app: try container.decodeIfPresent(String.self, forKey: .app), items: try container.decode([ItemRef].self, forKey: .items))
@@ -3502,6 +3519,9 @@ enum HomeWork: Codable, Hashable, Sendable {
             try container.encode(path, forKey: .path)
         case let .checkDocumentLocal(path):
             try container.encode("check-document-local", forKey: .action)
+            try container.encode(path, forKey: .path)
+        case let .checkDocumentForShortcut(path):
+            try container.encode("check-document-for-shortcut", forKey: .action)
             try container.encode(path, forKey: .path)
         case let .exportDocument(destination, format, path, replace, style):
             try container.encode("export-document", forKey: .action)
@@ -8627,6 +8647,15 @@ enum ShellSystem: String, Codable, Hashable, Sendable {
     case linux = "linux"
 }
 
+struct ShortcutsChangeRequest: Codable, Hashable, Sendable {
+    let enabled: Bool
+    let library: LibraryId
+}
+
+struct ShortcutsChangeResult: Codable, Hashable, Sendable {
+    let enabled: Bool
+}
+
 struct SourceDiagnostic: Codable, Hashable, Sendable {
     let kind: LibraryKind
     let references: UInt64
@@ -8662,6 +8691,7 @@ struct SpotlightLibrary: Codable, Hashable, Sendable {
     let enabled: Bool
     let id: LibraryId
     let name: String
+    let shortcuts: Bool
 }
 
 struct SpotlightPage: Codable, Hashable, Sendable {
@@ -8691,6 +8721,7 @@ enum SystemAction: Codable, Hashable, Sendable {
     case doiQuery(selection: String)
     case checkCopiedCitation(text: String)
     case verifyCitations(text: String)
+    case shortcutVerifyCitations(text: String)
     case fixCitation(index: UInt64, review: CitationReview, text: String)
     case recent(copy: RecentAction)
     case aiStatus
@@ -8739,6 +8770,7 @@ enum SystemAction: Codable, Hashable, Sendable {
         case "doi-query": self = .doiQuery(selection: try container.decode(String.self, forKey: .selection))
         case "check-copied-citation": self = .checkCopiedCitation(text: try container.decode(String.self, forKey: .text))
         case "verify-citations": self = .verifyCitations(text: try container.decode(String.self, forKey: .text))
+        case "shortcut-verify-citations": self = .shortcutVerifyCitations(text: try container.decode(String.self, forKey: .text))
         case "fix-citation": self = .fixCitation(index: try container.decode(UInt64.self, forKey: .index), review: try container.decode(CitationReview.self, forKey: .review), text: try container.decode(String.self, forKey: .text))
         case "recent": self = .recent(copy: try container.decode(RecentAction.self, forKey: .copy))
         case "ai-status": self = .aiStatus
@@ -8790,6 +8822,9 @@ enum SystemAction: Codable, Hashable, Sendable {
             try container.encode(text, forKey: .text)
         case let .verifyCitations(text):
             try container.encode("verify-citations", forKey: .action)
+            try container.encode(text, forKey: .text)
+        case let .shortcutVerifyCitations(text):
+            try container.encode("shortcut-verify-citations", forKey: .action)
             try container.encode(text, forKey: .text)
         case let .fixCitation(index, review, text):
             try container.encode("fix-citation", forKey: .action)

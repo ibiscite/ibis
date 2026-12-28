@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 
 namespace IbisPicker;
@@ -23,7 +24,7 @@ public sealed partial class IbisWindow
         CloseButtonText = SettingsDeclaration.Text("cancel"),
     };
 
-    /// <summary>An addition that still waits for a yes is asked about first. The ones made since are a list of the Library.</summary>
+    /// <summary>Review pending requests together before showing additions already in the Library.</summary>
     internal void ReviewAiAdditions()
     {
         var list = new HomeLibraryListIdAddedByAi();
@@ -40,21 +41,37 @@ public sealed partial class IbisWindow
         string? problem = null;
         while (!closing.IsCancellationRequested &&
             await client.SystemActionAsync(new SystemActionAiAdditions(0), closing.Token) is
-                SystemActionResultAiAdditions { State: { Confirmation: { } request } state })
+                SystemActionResultAiAdditions { State: { Confirmations.Length: > 0 } state })
         {
             var body = new StackPanel { Spacing = DesignTokens.GapGroup };
-            body.Children.Add(ReviewText(request.Explanation));
             if ((problem ?? state.ZoteroStatus) is { } status) body.Children.Add(ReviewText(status));
-            var dialog = ReferenceDialog(request.Title, body);
-            dialog.PrimaryButtonText = SettingsDeclaration.Text("aiConfirmAdd");
-            dialog.SecondaryButtonText = SettingsDeclaration.Text("aiDontAdd");
-            AiAdditionDecision decision;
-            switch (await dialog.ShowAsync())
+            var dialog = ReferenceDialog(state.Label, body);
+            AiAdditionDecision? decision = null;
+            foreach (var request in state.Confirmations)
             {
-                case ContentDialogResult.Primary: decision = new AiAdditionDecisionAdd(request.Id); break;
-                case ContentDialogResult.Secondary: decision = new AiAdditionDecisionDontAdd(request.Id); break;
-                default: return;
+                var row = new StackPanel { Spacing = DesignTokens.GapRelated };
+                row.Children.Add(ReviewText(request.Title));
+                row.Children.Add(ReviewText(request.Explanation));
+                var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
+                void Choice(string key, AiAdditionDecision answer)
+                {
+                    var button = new Button { Content = SettingsDeclaration.Text(key) };
+                    AutomationProperties.SetHelpText(button, request.Explanation);
+                    button.Click += (_, _) =>
+                    {
+                        if (decision is not null) return;
+                        decision = answer;
+                        dialog.Hide();
+                    };
+                    actions.Children.Add(button);
+                }
+                Choice("aiDontAdd", new AiAdditionDecisionDontAdd(request.Id));
+                Choice("aiConfirmAdd", new AiAdditionDecisionAdd(request.Id));
+                row.Children.Add(actions);
+                body.Children.Add(row);
             }
+            await dialog.ShowAsync();
+            if (decision is null) return;
             problem = null;
             // What could not be written still waits, so it is asked about again with the reason.
             try { await client.SystemReferenceChangeAsync(new SystemReferenceChangeReviewAiAddition(decision), closing.Token); }

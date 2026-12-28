@@ -415,6 +415,15 @@ fn check(data: &Map<String, Value>, guidance: &mut Guidance) -> Vec<String> {
             };
             entry.push_str(&format!(" · {label} {}", text(&finding["current"])));
         }
+        for (side, label) in [("saved", "in the set"), ("current", "in the library")] {
+            let revision = &finding["revision"][side];
+            if revision.is_object() {
+                let parts = [("version", "version"), ("issued", "date"), ("doi", "DOI")].map(|(field, name)| {
+                    scalar(&revision[field]).map_or_else(|| format!("no {name}"), |value| format!("{name} {value}"))
+                });
+                entry.push_str(&format!(" · {label}: {}", parts.join(", ")));
+            }
+        }
         lines.push(entry);
     }
     if count("more") > 0 {

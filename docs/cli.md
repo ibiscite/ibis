@@ -97,6 +97,21 @@ ibis preview atlas-study
 The desktop app opens or focuses Preview. `--page` takes the printed label,
 such as `17` or `iv`. A citation key or DOI uses the app’s selected library.
 
+```sh
+ibis preview --evidence rows.json --row 2
+ibis preview --evidence rows.json --row 2 --file trials.bib
+```
+
+`--evidence` opens the passage behind a row of a saved
+[evidence table](#ai-agents-mcp). The AI app that made the table need not be
+running and gets nothing. Ibis reads the library and the PDF again and marks
+the words on the row's `pdf_page`, the file's own page. It never uses
+`cite_page`, the printed one, to find them. It refuses a row whose words occur
+more than once on that page, and one whose PDF or library entry changed, even
+if the words are still there. Give the `.bib` file with `--file` unless the
+app has that library selected. The CLI reports `opened` once the desktop app
+accepts the request. The Reader shows the match or explains why it refused the row.
+
 ## Install
 
 The Mac app includes the matching `ibis` command. Install a standalone copy
@@ -754,6 +769,8 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `TARGET` | PDF path, citation key, or DOI |
 | `--page LABEL` | Go to a printed page |
 | `--find QUERY` | Find text or a caption in the PDF |
+| `--evidence FILE` | Check a row of a saved evidence table again and open its passage; FILE holds its JSON, or - for stdin |
+| `--row N` | The row to open, by its number in the table |
 | `--app PATH` | Use a specific Ibis app |
 
 **`ibis toggle`**: Show or hide the desktop picker
@@ -1515,7 +1532,9 @@ okafor2019tidal?") and references the key's own words name, such as the
 author and year in `smith2020deep` (`help` in `--json`). When the key is not
 a typo, the report names the `ibis bib add` command that adds the suggested
 reference under the cited key. Nothing is changed. With `--set`, it also names keys the [reference set](reference-set.md)
-lacks or holds twice, and records that changed since the set was written. The
+lacks or holds twice, and records that changed since the set was written. If a
+record's version, date or DOI differs, the report can show the saved and current
+values (`revision` in `--json`). The
 report offers to save missing references or forget changed keys. With
 `--quotes`, it looks for each quotation just before a citation in the cited
 reference's PDF text, from the first word to the last. If you cite just one
@@ -1525,7 +1544,7 @@ out one end is wrong. If Ibis can’t find the whole quotation and couldn’t
 read a page or file, it reports the check as incomplete and names the unread
 PDF pages when known. These findings give exit 1. A manuscript read only in part never
 passes. `--json` gives each finding's `problem`, `place` and `key`. The report
-holds keys and page numbers, never the manuscript's or the source's text.
+holds keys, page numbers and record details, never the manuscript's or the source's text.
 
 ### Checking papers cited in code
 
@@ -2221,7 +2240,7 @@ across all libraries. AI apps cannot see this queue.
 | `search` | `query`, optional `limit` (1–25, default 10), `shorthand` for a signal and locator; short hits with checked `ref` values, `complete` and `source_health`; shorthand adds `cited_with` and `searched_for`. Read `closest_passages` as suggestions only. Never send `near_page` to `cite`. |
 | `show` | `ref`; bibliographic fields and `source_health`. |
 | `cite` | Items with `ref` and optional locator/affixes/author omission and `quotation` (which needs a locator), or caller [records](#records-you-send); a key or template `format` or any CSL `style`, locale, form, order, optional `for_app` and `strict`; citation text, notices, losses, warnings, `source_health` and the receipt. |
-| `check` | A manuscript's `text` and its `kind` (`markdown`, `quarto`, `latex` or `typst`), or the absolute `path` of a saved `.md`, `.qmd`, `.Rmd`, `.tex`, `.typ`, `.docx` or `.odt` file; optional `set` (a [reference set](reference-set.md)'s records); `settled`, citations and keys read, and each finding with its `place`, `key` and `problem`, at most 200. A path is read under the local-file rules and its text never comes back; words in a broken citation that no key could be are left out, leaving their place. Quotations cited without a locator are named; looking quotations up in PDFs is `ibis check --quotes`. |
+| `check` | A manuscript's `text` and its `kind` (`markdown`, `quarto`, `latex` or `typst`), or the absolute `path` of a saved `.md`, `.qmd`, `.Rmd`, `.tex`, `.typ`, `.docx` or `.odt` file; optional `set` (a [reference set](reference-set.md)'s records); `settled`, citations and keys read, and each finding with its `place`, `key` and `problem`, at most 200, and, when available for a changed record, the saved and current version, date and DOI in `revision`. A path is read under the local-file rules and its text never comes back; words in a broken citation that no key could be are left out, leaving their place. Quotations cited without a locator are named; looking quotations up in PDFs is `ibis check --quotes`. |
 | `bib_check` | The absolute `path` of a saved `.bib` file; at most 200 findings, each with its `code`, `line`, `key` and `field`, and `more`. The file is never changed. |
 | `styles` | Optional `query`, `limit` and `offset`; matching styles and total; without a `query` also the locales. |
 | `verify` | Citations or a reference list as `text`, optionally `online` to look up its DOI, arXiv number, PubMed ID or ISBN; each checked against the library, with a `message` and never an added reference. |
@@ -2271,7 +2290,18 @@ couldn't check. Choosing the prompt grants no access to files.
 Choose `evidence-table` with a `question` and optional `sources` to compare
 observations. For example, ask “How much water did each trial save, and over
 what period?” The app should keep the value, unit and conditions together.
-Keep the numbered source entries with the table. To revisit a row in the
+Save the numbered source entries as JSON beside the table. Each keeps the value,
+unit, conditions, exact words, `pdf_page` and printed `cite_page` of one row:
+
+```json
+[{"row": 1, "source": "Invented tides", "citekey": "lee2026", "conditions": "at dawn",
+  "value": "30", "unit": "litres", "attachment": "att:…", "pdf_page": 2,
+  "cite_page": "417", "quote": "The tank held 30 litres at dawn."}]
+```
+
+Later, `ibis preview --evidence rows.json --row 1` opens that passage in Ibis
+without the AI app. It needs no AI access, since nothing is sent; the setting
+for files outside library folders still applies. To revisit a row in the AI app, in the
 same library, pass its `attachment`, `pdf_page` and `quote` back to `quote`,
 then use `read` with that page as both `first_page` and `last_page`. A changed
 library or file can invalidate an attachment ID. Check the source again
@@ -2409,7 +2439,9 @@ Settings backup/restore instructions live in
 Apps can propose references by default. Turn this off per app in
 **Settings › AI Apps**. Every new reference and project append waits for
 you to choose **Add** in Ibis, even when Online actions finds a catalogue
-match. Choose **Don’t Add** to decline. MCP cannot approve a request,
+match. Open **Settings › AI Apps › Review** to compare waiting requests and
+their destinations. Decide in any order. **Don’t Add** declines just that
+request. Closing the list leaves unanswered requests pending. MCP cannot approve a request,
 edit an item or remove one. Ibis checks permission and duplicates again
 when you confirm. If the library can’t be written then, the request stays
 for you to try again.

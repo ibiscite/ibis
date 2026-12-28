@@ -80,6 +80,7 @@ reason-addition-changed = La referencia o la biblioteca ha cambiado antes de que
 reason-zotero-add-authorization = Ibis no tiene permiso para añadir referencias a Zotero. Abre Zotero 10, vuelve a intentarlo y elige “Permitir siempre”.
 reason-online-bib = Ibis no pudo modificar ese archivo BibTeX. Elige un archivo .bib en el que puedas escribir y comprueba que la entrada siga igual.
 reason-settings-read-timeout = Se agotó el tiempo de espera al leer los ajustes de la biblioteca en Ibis.
+reason-shortcuts-permission = Esta biblioteca o referencia no está disponible para Atajos. En Ibis, ve a Ajustes › { settings-libraries } y activa Atajos para la biblioteca.
 reason-no-library-chosen = Aún no has elegido una biblioteca en Ibis en este equipo.
     .app = Elige una biblioteca.
 reason-zotero-update-needed = Actualiza Zotero a la versión 10 para usar tu biblioteca en Ibis.
@@ -1982,6 +1983,9 @@ picker-desktop-search-library = Mostrar referencias de { $name } en la búsqueda
 picker-spotlight-library = Mostrar referencias en Spotlight
 picker-spotlight-named-library = Mostrar { $name } en Spotlight
 picker-spotlight-explanation = Spotlight puede encontrar estos títulos en este Mac fuera de Ibis.
+picker-shortcuts-library = Permitir que Atajos use estas referencias
+picker-shortcuts-named-library = Permitir que Atajos use { $name }
+picker-shortcuts-explanation = Atajos puede buscar, citar y comprobar con estas referencias en este Mac. Si se desactiva, ningún atajo puede usarlas.
 picker-larger-picker = Selector más grande
 picker-sort = Ordenar resultados
 picker-sort-relevance = Relevancia
@@ -2294,7 +2298,9 @@ ai-add-keep-all = Conservar todas las verificadas
 ai-add-review-previous = Anterior
 ai-add-review-next = Siguiente
 ai-add-confirm-title = { $app } quiere añadir una referencia
-ai-add-confirm-message = ¿Añadir “{ $reference }” a { $library }? { $reason }
+ai-add-confirm-message = Esta solicitud no ha modificado { $library }.
+    Si eliges Añadir, se creará una entrada para «{ $reference }».
+    { $reason }
 ai-add-confirm-yes = Añadir
 ai-add-confirm-no = No añadir
 ai-add-no-identifier = La app no dio ningún DOI, ISBN u otro número, así que Ibis no pudo comprobar esta referencia.
@@ -3336,6 +3342,8 @@ cli-search-words-needed = Indica qué buscar: autor, palabras del título, año 
 cli-search-words-too-long = La búsqueda es demasiado larga. Usa menos palabras.
 cli-id-not-found = Ninguna biblioteca abierta contiene la referencia indicada por --id.
 cli-attachment-not-found = No se encuentra el adjunto en las bibliotecas abiertas o cambió la referencia. Ejecuta ibis attachments para obtener otro id.
+cli-evidence-help = --evidence necesita las entradas JSON de una tabla, cada una con attachment, pdf_page y quote.
+cli-evidence-row = No hay una única entrada que coincida. Indica su número con --row N. Cada entrada debe tener un número de fila distinto.
 cli-find-in-words = Indica el texto que quieres buscar, hasta 200 caracteres.
 cli-records-too-large = Los registros de la entrada estándar superan 1 MiB. Envía menos por vez.
 cli-bibliography-needs-style = --bibliography requiere un estilo. Usa --style o indica un estilo con --format.
@@ -3756,6 +3764,7 @@ preview-error-damaged = Este PDF está dañado
 preview-error-large = Este PDF es demasiado grande para abrirlo en Ibis
 preview-error-slow = Este PDF tardó demasiado en abrirse
 preview-error-unavailable = Ibis no pudo abrir este PDF
+preview-error-evidence = Esta fila ya no coincide con un único pasaje. Es posible que la biblioteca o el PDF hayan cambiado. Vuelve a comprobar la fuente.
 preview-error-page = No se pudo dibujar esta página
 preview-error-image = Una parte de esta página es demasiado grande para dibujarla
 preview-inferred = Índice obtenido de los encabezados
@@ -3931,3 +3940,21 @@ home-export-short-dates = { $count ->
     [one] RIS abrevió u omitió una fecha de publicación.
    *[other] RIS abrevió u omitió { $count } fechas de publicación.
 }
+
+home-check-changed = La referencia { $key } cambió desde que se guardaron las referencias
+home-check-key-changed = Es posible que { $key } corresponda ahora a otra referencia
+home-check-not-in-set = { $key } no está en las referencias guardadas
+home-check-keyless-not-in-set = Una referencia citada no está entre las guardadas
+home-check-twice-in-set = { $key } aparece dos veces en las referencias guardadas
+home-check-uncompared = No se pudo comparar { $key } con las referencias guardadas
+revision-changed = Datos guardados: { $saved }. Ahora en tu biblioteca: { $current }.
+revision-version = versión { $value }
+revision-no-version = sin versión
+revision-date = fecha { $value }
+revision-no-date = sin fecha
+revision-doi = DOI { $value }
+revision-no-doi = sin DOI
+home-compare-set = Comparar con { $file }
+home-compare-set-help = Comprueba qué referencias citadas han cambiado desde que se guardó { $file }. Tus archivos no se modificarán.
+home-compared-set = Se comparó con { $file }. Tus archivos no se han modificado.
+home-set-unreadable = Ibis no pudo leer las referencias guardadas. Vuelve a exportarlas o elige Comprobar documento.
