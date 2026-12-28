@@ -474,6 +474,14 @@ settings-online-service-arxiv = arXiv
 settings-online-service-arxiv-line = Envía un identificador a arXiv para consultarlo.
 settings-online-service-open-library = Open Library
 settings-online-service-open-library-line = Envía un ISBN a Open Library para buscarlo.
+settings-online-service-dnb = Biblioteca Nacional de Alemania (DNB)
+settings-online-service-dnb-line = Envía solo los términos de búsqueda que escribas después de «dnb:».
+settings-online-service-bnf = Biblioteca Nacional de Francia (BnF)
+settings-online-service-bnf-line = Envía solo los términos de búsqueda que escribas después de «bnf:».
+settings-online-service-swisscovery = swisscovery
+settings-online-service-swisscovery-line = Envía solo los términos de búsqueda que escribas después de «swisscovery:».
+settings-online-service-canada = Gobierno Abierto de Canadá
+settings-online-service-canada-line = Envía solo los términos de búsqueda que escribas después de «canada:».
 settings-online-service-openalex = OpenAlex
 settings-online-service-openalex-line = Envía los términos de búsqueda a OpenAlex. También envía el DOI al buscar obras relacionadas o cuando Ibis no admite su registro.
 settings-online-service-wikidata = Wikidata
@@ -1556,6 +1564,8 @@ settings-monochrome-menu-bar-line = Muestra el icono de Ibis en un color, como l
 settings-monochrome-menu-bar-words = barra de menús bandeja icono color monocromo negro blanco plantilla
 # Lines of `ibis retraction-check`, after adding a reference and on flagged search results. $updates lists the updates.
 online-doi-no-updates = { $doi } — Crossref no registra ninguna retractación ni corrección.
+online-catalogue-choices = Elige un registro de { $source }. Guarda la consulta con --json y usa el identificador completo en ibis add --choice ID --bib refs.bib < results.json.
+    { $works }
 online-lookup-choices = Estas obras coinciden con tus palabras. Consulta la que buscas por su identificador:
     { $works }
 online-doi-not-found = { $doi } — Crossref no tiene registro de este DOI.

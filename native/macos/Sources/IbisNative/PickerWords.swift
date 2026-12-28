@@ -414,6 +414,7 @@ enum PickerWord {
     case pickerAddReference
     case pickerChangeFormat
     case pickerChooseLibraryMenu
+    case pickerChooseManuscript
     case pickerCitationDetails
     case pickerCitedSinceOpening
     case pickerClearSearch
@@ -1407,6 +1408,7 @@ enum PickerWords {
             .pickerAddReference: "أضف مرجعًا…",
             .pickerChangeFormat: "غيّر التنسيق…",
             .pickerChooseLibraryMenu: "اختر مكتبة…",
+            .pickerChooseManuscript: "Choose Document for Citations…",
             .pickerCitationDetails: "تفاصيل الاستشهاد",
             .pickerCitedSinceOpening: "ما استُشهد به منذ الفتح",
             .pickerClearSearch: "امسح البحث",
@@ -2336,6 +2338,7 @@ enum PickerWords {
             .pickerAddReference: "Add Reference…",
             .pickerChangeFormat: "Change Format…",
             .pickerChooseLibraryMenu: "Choose Library…",
+            .pickerChooseManuscript: "Choose Document for Citations…",
             .pickerCitationDetails: "Citation Details",
             .pickerCitedSinceOpening: "Cited Since Opening",
             .pickerClearSearch: "Clear Search",
@@ -3265,6 +3268,7 @@ enum PickerWords {
             .pickerAddReference: "Añadir referencia…",
             .pickerChangeFormat: "Cambiar formato…",
             .pickerChooseLibraryMenu: "Elegir biblioteca…",
+            .pickerChooseManuscript: "Choose Document for Citations…",
             .pickerCitationDetails: "Detalles de la cita",
             .pickerCitedSinceOpening: "Referencias citadas desde que se abrió Ibis",
             .pickerClearSearch: "Borrar búsqueda",
@@ -4194,6 +4198,7 @@ enum PickerWords {
             .pickerAddReference: "参考文献を追加…",
             .pickerChangeFormat: "形式を変更…",
             .pickerChooseLibraryMenu: "ライブラリを選択…",
+            .pickerChooseManuscript: "Choose Document for Citations…",
             .pickerCitationDetails: "引用の詳細",
             .pickerCitedSinceOpening: "起動後の引用",
             .pickerClearSearch: "検索内容を消去",
@@ -5123,6 +5128,7 @@ enum PickerWords {
             .pickerAddReference: "添加参考文献…",
             .pickerChangeFormat: "更改格式…",
             .pickerChooseLibraryMenu: "选择文献库…",
+            .pickerChooseManuscript: "Choose Document for Citations…",
             .pickerCitationDetails: "引用详细信息",
             .pickerCitedSinceOpening: "打开后引用的文献",
             .pickerClearSearch: "清除搜索",

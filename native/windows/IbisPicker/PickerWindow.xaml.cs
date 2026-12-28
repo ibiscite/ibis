@@ -29,6 +29,7 @@ public sealed partial class PickerWindow : Window
     // Return pastes only while they are the same.
     private NativeCapture? capture;
     private NativeCapture? openedFor;
+    private PickerHistoryDocument? openedDocument;
     // Counts the times the picker was shown: work begun in one showing never lands in the next.
     private long showing;
     private ulong? reportedSearchHint;
@@ -274,7 +275,11 @@ public sealed partial class PickerWindow : Window
         long source = libraryRevision;
         try
         {
+            // Keep this showing's identity on a library reload. A new
+            // summons must establish its own, even over the same window.
+            var continuing = !summoned && openedFor == captured ? openedDocument : null;
             openedFor = captured;
+            openedDocument = null;
             var target = captured?.Target;
             var choice = await CapturePolicy(client, target);
             openedChoice = choice;
@@ -284,9 +289,16 @@ public sealed partial class PickerWindow : Window
                 target.Refusal ?? (choice is null ? CopyReason.PasteUnavailable : null);
             var presentation = new PickerPresentation(Copy: reason, TargetName: target?.Name,
                 PasteReady: reason is null);
+            bool HistoryEnabled() => !captureSuperseded && captured == capture && settingsReadProblem is null &&
+                savedSettings?.Preferences.RecentCitations is true;
+            var document = WordHistory.CanRead(captured, targetWindow, HistoryEnabled(), editor)
+                ? continuing ?? await WordHistory.ReadAsync(targetWindow) : null;
+            if (closing.IsCancellationRequested || source != libraryRevision)
+                return;
+            openedDocument = HistoryEnabled() ? document : null;
             opened = await client.OpenAsync(null, closing.Token, reload: reload, language: SettingsDeclaration.Language,
                 app: target?.App, identity: target?.Identity, site: target?.Site, resume: reference is null, summoned: summoned, editor: editor,
-                presentation: editor is null ? presentation : null);
+                presentation: editor is null ? presentation : null, historyDocument: openedDocument);
             if (closing.IsCancellationRequested)
                 return;
             if (source != libraryRevision)
@@ -858,6 +870,22 @@ public sealed partial class PickerWindow : Window
         // reopens for the new app, Return only copies.
         bool sameCapture = !captureSuperseded && openedFor is not null && openedFor == capture;
         var openingCapture = sameCapture ? openedFor : null;
+        var document = openedDocument;
+        // Word can change documents without changing processes. A pinned
+        // showing must still belong to its original document at delivery.
+        async Task<bool> SameDocument(bool checkedByHelper = false)
+        {
+            if (document is null) return true;
+            if (openingCapture is not { } target || savedSettings?.Preferences.RecentCitations is not true)
+                return false;
+            var current = await WordHistory.ReadAsync(target.Window);
+            if (current is not null) return current == document;
+            // Only the Word helper independently verifies this exact digest
+            // before it edits. Plain paste needs a positive answer here.
+            if (checkedByHelper) return true;
+            await Task.Delay(40);
+            return await WordHistory.ReadAsync(target.Window) == document;
+        }
         var shownOver = capture;
         bool shownSuperseded = captureSuperseded;
         void HandBack()
@@ -894,6 +922,16 @@ public sealed partial class PickerWindow : Window
                         ? () => NativePaste.WriteAsync(request, grant.Text, grant.Html, grant.Rtf, false, false, CanWrite, token)
                         : null);
                 bool pasting = grant.Plan.Action == DeliveryAction.Paste;
+                if (pasting && !await SameDocument(checkedByHelper: grant.Word is not null))
+                {
+                    if (CanWrite())
+                    {
+                        HidePopup();
+                        notificationArea?.Notify(SettingsDeclaration.Text("picker-word-not-done"));
+                    }
+                    return null;
+                }
+                if (token.IsCancellationRequested || !CanWrite()) return null;
                 heldForWord = pasting && grant.Word is not null;
                 uint? receipt = heldForWord ? WordPane.Held : await NativePaste.WriteAsync(request,
                     grant.Text, grant.Html, grant.Rtf, pasting, grant.GiveBack, CanWrite, token);
@@ -906,8 +944,12 @@ public sealed partial class PickerWindow : Window
                 if (pasting || grant.DestinationSend is not null)
                     HandBack();
                 return receipt;
-            }, receipt => Task.Run(() => NativePaste.Paste(receipt,
-                PastePermission(attempt, () => hidden && engine.Running))), NativePaste.CopyCurrent, closing.Token,
+            }, async receipt =>
+            {
+                bool same = await SameDocument();
+                return await Task.Run(() => NativePaste.Paste(receipt,
+                    PastePermission(attempt, () => same && hidden && engine.Running)));
+            }, NativePaste.CopyCurrent, closing.Token,
             async (grant, token) =>
             {
                 if (!StillWanted()) return null;
@@ -921,7 +963,12 @@ public sealed partial class PickerWindow : Window
                     token.ThrowIfCancellationRequested();
                     nint foreground = GetForegroundWindow();
                     if (foreground == window)
-                        return StillWanted() ? await WordPane.InsertAsync(citation, window, token) : null;
+                    {
+                        if (!await SameDocument(checkedByHelper: true) || !WaitingForWord(attempt, openingCapture, source) ||
+                            !engine.Running || GetForegroundWindow() != window)
+                            return StillWanted() ? new WordInsertionRefused(WordRefusal.NotInFront) : null;
+                        return await WordPane.InsertAsync(citation, window, document?.Identity, token);
+                    }
                     if ((foreground != 0 && foreground != Handle) || Environment.TickCount64 >= deadline)
                         break;
                     await Task.Delay(20, token);

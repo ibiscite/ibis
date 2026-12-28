@@ -444,6 +444,18 @@ private struct CitationCommands: View {
     }
 }
 
+private extension PickerActionKey {
+    var menuShortcut: KeyboardShortcut? {
+        guard key.count == 1, let character = key.first else { return nil }
+        var flags: EventModifiers = []
+        if modifiers.contains(.command) { flags.insert(.command) }
+        if modifiers.contains(.control) { flags.insert(.control) }
+        if modifiers.contains(.option) { flags.insert(.option) }
+        if modifiers.contains(.shift) { flags.insert(.shift) }
+        return KeyboardShortcut(KeyEquivalent(character), modifiers: flags)
+    }
+}
+
 struct ReferenceMenu: View {
     @ObservedObject var store: PickerStore
     let item: ItemRef
@@ -453,10 +465,12 @@ struct ReferenceMenu: View {
         ForEach(groups.indices, id: \.self) { index in
             let group = groups[index]
             let entries = ForEach(group.actions.indices, id: \.self) { i in
-                Button(group.actions[i].label, action: group.actions[i].perform)
+                let entry = group.actions[i]
+                Button(entry.label, action: entry.perform)
+                    .keyboardShortcut(entry.binding?.menuShortcut)
             }
             if let label = group.label {
-                Menu(label) { entries }
+                Section(label) { entries }
             } else {
                 entries
             }
