@@ -504,6 +504,42 @@ fn typst_refuses_a_bibliography_when_no_file_opens() {
 }
 
 #[test]
+fn free_copy_quote_cli_previews_stdin_and_never_echoes_it() {
+    let project = Project::new();
+    let settings = project.home.config_dir().join(ibis_engine::settings::PROFILE);
+    std::fs::create_dir_all(&settings).unwrap();
+    std::fs::write(
+        settings.join("settings.json"),
+        r#"{"online_actions":true,"online_services":["unpaywall"],"unpaywall_email":"reader@example.org"}"#,
+    )
+    .unwrap();
+    let check = |quote: &str, extra: &[&str]| {
+        project.write("quotation.txt", quote);
+        let output = project
+            .home
+            .command(env!("CARGO_BIN_EXE_ibis"))
+            .args(["check", "--free-copy", "10.5555/lanterns", "--json"])
+            .args(extra)
+            .stdin(std::fs::File::open(project.home.path().join("quotation.txt")).unwrap())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let response: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(response["data"]["outcome"], "preview");
+        assert!(!response.to_string().contains("private"));
+        response["data"].clone()
+    };
+    let preview = check("private invented words", &[]);
+    assert_eq!(preview["doi"], "10.5555/lanterns");
+    assert!(preview["message"].as_str().unwrap().contains("reader@example.org"));
+    let changed = check(
+        "changed private words",
+        &["--confirm-free-copy", preview["confirm"].as_str().unwrap()],
+    );
+    assert_ne!(changed["confirm"], preview["confirm"]);
+}
+
+#[test]
 fn verify_checks_just_the_selection_from_stdin() {
     let project = Project::new();
     let draft = "See Lee (2015) and [@missing].";

@@ -1,8 +1,9 @@
-//! A free PDF the person asked Ibis to save beside their library.
+//! A free PDF the person asked Ibis to save or check once.
 use super::http::{Http, REDIRECTS};
 use super::{location, service};
 use crate::Cancellation;
 use ibis_core::contract::EngineError;
+use ibis_sources::pdf::{MARK_WITHIN, MAX_FILE_BYTES, has_mark};
 use std::io::Read;
 use std::path::Path;
 
@@ -18,6 +19,10 @@ pub(crate) fn pdf(
     dir: &Path,
     cancel: &Cancellation,
 ) -> Result<tempfile::NamedTempFile, EngineError> {
+    save(response(http, url, cancel)?, dir)
+}
+
+fn response(http: &Http, url: &str, cancel: &Cancellation) -> Result<ureq::http::Response<ureq::Body>, EngineError> {
     let mut url = http.link(url)?;
     for _ in 0..=REDIRECTS {
         cancel.check()?;
@@ -30,9 +35,28 @@ pub(crate) fn pdf(
         if !response.status().is_success() {
             return Err(service());
         }
-        return save(response, dir);
+        return Ok(response);
     }
     Err(service())
+}
+
+/// Keep the one-off check in memory, bounded by the PDF child's input limit.
+pub(super) fn snapshot(http: &Http, url: &str, cancel: &Cancellation) -> Result<Vec<u8>, EngineError> {
+    let mut response = response(http, url, cancel)?;
+    let mut body = response.body_mut().with_config().limit(MAX_FILE_BYTES).reader();
+    let mut bytes = Vec::new();
+    let mut chunk = [0; 32 * 1024];
+    loop {
+        cancel.check()?;
+        let n = body.read(&mut chunk).map_err(|_| service())?;
+        if n == 0 {
+            return has_mark(&bytes).then_some(bytes).ok_or_else(service);
+        }
+        bytes.extend_from_slice(&chunk[..n]);
+        if bytes.len() >= MARK_WITHIN && bytes.len() - n < MARK_WITHIN && !has_mark(&bytes) {
+            return Err(service());
+        }
+    }
 }
 
 fn save(mut response: ureq::http::Response<ureq::Body>, dir: &Path) -> Result<tempfile::NamedTempFile, EngineError> {
@@ -42,7 +66,7 @@ fn save(mut response: ureq::http::Response<ureq::Body>, dir: &Path) -> Result<te
         .tempfile_in(dir)
         .map_err(|_| service())?;
     let mut body = response.body_mut().with_config().limit(MAX_PDF).reader();
-    let mut head = [0u8; 1024];
+    let mut head = [0u8; MARK_WITHIN];
     let mut read = 0;
     while read < head.len() {
         match body.read(&mut head[read..]).map_err(|_| service())? {
@@ -50,8 +74,7 @@ fn save(mut response: ureq::http::Response<ureq::Body>, dir: &Path) -> Result<te
             more => read += more,
         }
     }
-    // A PDF starts with `%PDF-`, after at most some bytes of junk readers allow.
-    if !head[..read].windows(5).any(|window| window == b"%PDF-") {
+    if !has_mark(&head[..read]) {
         return Err(service());
     }
     std::io::Write::write_all(file.as_file_mut(), &head[..read]).map_err(|_| service())?;

@@ -770,6 +770,8 @@ pub(super) struct Scanned {
 
 /// One citation the window lists, in document order.
 pub(crate) struct DocumentCitation {
+    /// For an explicit local comparison. Never included in the window's citation rows.
+    pub(crate) quote: Option<String>,
     pub(crate) place: Place,
     /// Word and OpenDocument places count paragraphs, not lines.
     pub(crate) paragraphs: bool,
@@ -848,6 +850,10 @@ impl Scanned {
                     .collect::<Vec<_>>()
                     .join("; ");
                 DocumentCitation {
+                    quote: match cited.cites.as_slice() {
+                        [_] => cited.quote.clone(),
+                        _ => None,
+                    },
                     place: cited.place,
                     paragraphs,
                     text: cited.live.clone().filter(|text| !text.is_empty()).unwrap_or(marker),

@@ -3,6 +3,7 @@
 pub mod catalogue_search;
 mod download;
 pub(crate) mod find;
+mod free_copy;
 pub(crate) mod gist;
 mod grant;
 pub(crate) mod http;
@@ -41,6 +42,7 @@ use std::time::{Duration, Instant};
 use url::Url;
 
 pub(crate) use download::pdf as download_pdf;
+pub use free_copy::{FreeCopyCheck, FreeCopyOutcome, MAX_FREE_QUOTE_CHARS};
 pub use grant::GrantMatch;
 use http::{Http, location};
 pub use integrate::{AddRequest, AddUndo, Added, AdditionPreview, Destination, UndoRequest, Undone};
