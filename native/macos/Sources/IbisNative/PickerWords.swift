@@ -824,6 +824,7 @@ enum PickerWord {
     case welcomeStyleTitle
     case welcomeType
     case previewActualSize
+    case previewAddToComparison
     case previewBack
     case previewChooseFile
     case previewCite
@@ -913,6 +914,7 @@ enum PickerWord {
     case previewSidebar
     case previewSimilarPassage
     case previewSinceCited
+    case previewStartComparison
     case previewTranslation
     case previewTryAgain
     case previewTwoLanguages
@@ -1812,6 +1814,7 @@ enum PickerWords {
             .welcomeStyleTitle: "From two citations to a bibliography",
             .welcomeType: "Type \u{2068}{IBIS_VALUE}\u{2069}",
             .previewActualSize: "الحجم الفعلي",
+            .previewAddToComparison: "Add to Comparison Note",
             .previewBack: "رجوع",
             .previewChooseFile: "اختر ملف PDF…",
             .previewCite: "استشهد",
@@ -1901,6 +1904,7 @@ enum PickerWords {
             .previewSidebar: "إظهار الشريط الجانبي أو إخفاؤه",
             .previewSimilarPassage: "Select words in the PDF to cite their page.",
             .previewSinceCited: "من آخر استشهاد لك حتى هذه الصفحة",
+            .previewStartComparison: "Start Comparison Note",
             .previewTranslation: "الترجمة",
             .previewTryAgain: "حاول مجددًا",
             .previewTwoLanguages: "لغتان",
@@ -2736,6 +2740,7 @@ enum PickerWords {
             .welcomeStyleTitle: "From two citations to a bibliography",
             .welcomeType: "Type \u{2068}{IBIS_VALUE}\u{2069}",
             .previewActualSize: "Actual Size",
+            .previewAddToComparison: "Add to Comparison Note",
             .previewBack: "Back",
             .previewChooseFile: "Choose PDF…",
             .previewCite: "Cite",
@@ -2825,6 +2830,7 @@ enum PickerWords {
             .previewSidebar: "Toggle Sidebar",
             .previewSimilarPassage: "Select words in the PDF to cite their page.",
             .previewSinceCited: "From your last citation through this page",
+            .previewStartComparison: "Start Comparison Note",
             .previewTranslation: "Translation",
             .previewTryAgain: "Try Again",
             .previewTwoLanguages: "Two Languages",
@@ -3660,6 +3666,7 @@ enum PickerWords {
             .welcomeStyleTitle: "From two citations to a bibliography",
             .welcomeType: "Type \u{2068}{IBIS_VALUE}\u{2069}",
             .previewActualSize: "Tamaño real",
+            .previewAddToComparison: "Add to Comparison Note",
             .previewBack: "Atrás",
             .previewChooseFile: "Elegir PDF…",
             .previewCite: "Citar",
@@ -3749,6 +3756,7 @@ enum PickerWords {
             .previewSidebar: "Mostrar u ocultar la barra lateral",
             .previewSimilarPassage: "Select words in the PDF to cite their page.",
             .previewSinceCited: "Desde tu última cita hasta esta página",
+            .previewStartComparison: "Start Comparison Note",
             .previewTranslation: "Traducción",
             .previewTryAgain: "Volver a intentarlo",
             .previewTwoLanguages: "Dos idiomas",
@@ -4584,6 +4592,7 @@ enum PickerWords {
             .welcomeStyleTitle: "From two citations to a bibliography",
             .welcomeType: "Type \u{2068}{IBIS_VALUE}\u{2069}",
             .previewActualSize: "実際のサイズ",
+            .previewAddToComparison: "Add to Comparison Note",
             .previewBack: "戻る",
             .previewChooseFile: "PDFを選択…",
             .previewCite: "引用",
@@ -4673,6 +4682,7 @@ enum PickerWords {
             .previewSidebar: "サイドバーを表示／非表示",
             .previewSimilarPassage: "Select words in the PDF to cite their page.",
             .previewSinceCited: "前回の引用箇所からこのページまで",
+            .previewStartComparison: "Start Comparison Note",
             .previewTranslation: "訳文",
             .previewTryAgain: "再試行",
             .previewTwoLanguages: "2つの言語",
@@ -5508,6 +5518,7 @@ enum PickerWords {
             .welcomeStyleTitle: "From two citations to a bibliography",
             .welcomeType: "Type \u{2068}{IBIS_VALUE}\u{2069}",
             .previewActualSize: "实际大小",
+            .previewAddToComparison: "Add to Comparison Note",
             .previewBack: "后退",
             .previewChooseFile: "选择 PDF…",
             .previewCite: "引用",
@@ -5597,6 +5608,7 @@ enum PickerWords {
             .previewSidebar: "显示或隐藏边栏",
             .previewSimilarPassage: "Select words in the PDF to cite their page.",
             .previewSinceCited: "从上次引用处到此页",
+            .previewStartComparison: "Start Comparison Note",
             .previewTranslation: "译文",
             .previewTryAgain: "重试",
             .previewTwoLanguages: "双语对照",

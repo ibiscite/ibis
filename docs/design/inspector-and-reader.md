@@ -94,6 +94,11 @@ Mac it can open beside the writing with the sidebar closed.
   Search comes first. A page already cited is kept if it has the words.
   Several possible pages or an incomplete search get a notice. If the words
   cannot be located, check the page before citing.
+- **Comparison Note.** Select a passage and choose **Start Comparison Note**.
+  In another PDF, select a passage and choose **Add to Comparison Note**.
+  Each time, the whole list is copied as Markdown: the words of each passage
+  with its key and page. Paste it into the note. The Obsidian plugin opens
+  each citation at its page. Ibis keeps the list only while it is running.
 - **Two Languages.** Select a passage and choose **Use as Original**. Keep
   that selection open. In another PDF, select the corresponding words and
   choose **Compare Translation with Original**. Each passage shows its

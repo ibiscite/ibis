@@ -6093,7 +6093,7 @@ public sealed partial record PreviewWireActRequest(
     [property: JsonPropertyName("selection")] ulong? Selection = null);
 
 [JsonConverter(typeof(PreviewWireActionConverter))]
-public enum PreviewWireAction { RestoreLink, LinkReference, Copy, CopyWithCitation, UseOriginal, CompareTranslation, Share, Print, ReadPage, Open, Zotero, Cite, Add, CiteSelection, CiteThrough, Resume, ClearSelection }
+public enum PreviewWireAction { RestoreLink, LinkReference, Copy, CopyWithCitation, UseOriginal, CompareTranslation, Share, Print, ReadPage, Open, Zotero, Cite, Add, CiteSelection, CiteThrough, Resume, StartComparison, AddToComparison, ClearSelection }
 
 internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireAction>
 {
@@ -6115,6 +6115,8 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
         "cite-selection" => PreviewWireAction.CiteSelection,
         "cite-through" => PreviewWireAction.CiteThrough,
         "resume" => PreviewWireAction.Resume,
+        "start-comparison" => PreviewWireAction.StartComparison,
+        "add-to-comparison" => PreviewWireAction.AddToComparison,
         "clear-selection" => PreviewWireAction.ClearSelection,
         _ => null,
     };
@@ -6137,6 +6139,8 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
         PreviewWireAction.CiteSelection => "cite-selection",
         PreviewWireAction.CiteThrough => "cite-through",
         PreviewWireAction.Resume => "resume",
+        PreviewWireAction.StartComparison => "start-comparison",
+        PreviewWireAction.AddToComparison => "add-to-comparison",
         PreviewWireAction.ClearSelection => "clear-selection",
         _ => throw new JsonException($"Unknown PreviewWireAction {value}"),
     };

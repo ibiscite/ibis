@@ -4620,6 +4620,13 @@ preview-original-ready = Keep these words selected. In another PDF, select the t
 preview-original-needed = Select the original passage in another PDF and choose “{ preview-use-original }”.
 preview-different-pdf = Choose the translation in a different PDF.
 preview-copy-with-citation = Copy Quotation
+# What several sources say about one question, as a Markdown list to paste into a note.
+preview-start-comparison = Start Comparison Note
+preview-add-to-comparison = Add to Comparison Note
+preview-comparison-copied = { $count ->
+    [one] Copied 1 passage for your note. In another PDF, select a passage and choose “{ preview-add-to-comparison }”.
+   *[other] Copied { $count } passages as a Markdown list. Paste it into your note.
+}
 preview-review-scan = Review recognized text
 preview-recognized = Recognized text
 preview-error-print = Couldn’t print this PDF

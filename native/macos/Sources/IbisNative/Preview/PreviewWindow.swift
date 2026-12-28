@@ -4,6 +4,11 @@ import Combine
 import PDFKit
 import SwiftUI
 
+extension PreviewAction {
+    /// Whether it copies the selected words with their citation.
+    var quotes: Bool { self == .copyWithCitation || self == .startComparison || self == .addToComparison }
+}
+
 @MainActor
 final class PreviewReader: ObservableObject {
     enum Sidebar: String, CaseIterable { case contents, pages, matches }
@@ -825,7 +830,7 @@ final class PreviewReader: ObservableObject {
     /// `asShown` cites the pages on a button, whatever the field says.
     func act(_ action: PreviewAction, asShown: Bool = false) {
         guard let document, actTask == nil, linking == nil else { return }
-        let usesSelection = [PreviewAction.copy, .copyWithCitation, .cite, .add, .citeSelection, .share,
+        let usesSelection = action.quotes || [PreviewAction.copy, .cite, .add, .citeSelection, .share,
                              .useOriginal, .compareTranslation].contains(action)
         if usesSelection {
             if case .refused(let message) = passage { status = message; return }
@@ -862,7 +867,7 @@ final class PreviewReader: ObservableObject {
                 } else if action == .resume, case .selected(let value, _) = shown.passage {
                     selectionID = value.id
                 }
-                if action == .copy || action == .copyWithCitation, !shown.canCopy {
+                if action == .copy || action.quotes, !shown.canCopy {
                     shown.actTask = nil
                     return
                 }
@@ -891,7 +896,7 @@ final class PreviewReader: ObservableObject {
                     }
                     guard shown.revision != nil else { shown.actTask = nil; return }
                 }
-                if (action == .resume || action == .copyWithCitation) && asked != shown.pageTurn {
+                if (action == .resume || action.quotes) && asked != shown.pageTurn {
                     shown.actTask = nil
                     return
                 }
@@ -912,7 +917,7 @@ final class PreviewReader: ObservableObject {
                     self.refreshCitation()
                     return
                 }
-                if (action == .resume || action == .copyWithCitation) && asked != self.pageTurn { return }
+                if (action == .resume || action.quotes) && asked != self.pageTurn { return }
                 if self.handleLink(reply, in: document.doc) { return }
                 guard case .effect(let relabeled, let selected, let effect) = reply else { throw CocoaError(.fileReadCorruptFile) }
                 if let page = relabeled.first { self.citeLabel = page.citeLabel }
