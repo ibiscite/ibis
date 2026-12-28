@@ -118,7 +118,9 @@ impl ScreenInput<'_> {
             format_owner.as_deref(),
             remembered_format_owner.as_deref(),
         );
-        let editor = self.scope.is_some_and(|scope| scope.from == FormatFrom::Editor);
+        let editor = self
+            .scope
+            .is_some_and(|scope| matches!(scope.from, FormatFrom::Editor | FormatFrom::GoogleDocs));
         let copy = if self.delivery_plan.action == DeliveryAction::Paste {
             super::delivery::copy_title(lang, false)
         } else {
@@ -683,6 +685,7 @@ impl ScreenInput<'_> {
             FormatFrom::Yours => Some(w("picker-pick-heading-default", &[])),
             FormatFrom::Writing => None,
             FormatFrom::Editor => Some(w("picker-editor-waiting", &[("format", name)])),
+            FormatFrom::GoogleDocs => Some(w("picker-docs-waiting", &[("format", name)])),
         }
     }
 

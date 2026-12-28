@@ -1,170 +1,167 @@
 # Ibis for Google Docs
 
-## Connectivity spike
-
-**Chrome check pending.** Only a signed-in test deployment can show
-whether the surrounding Google frames allow Chrome to request local access.
-This probe has no library, pairing token or document operations.
-
-1. Quit Ibis to free port 37478. In current Chrome on the Mac, use a throwaway
-   test account and a new blank Google Doc. Open **Extensions → Apps Script**.
-   Replace Code.gs with the contents of `spike/Code.js`, add an HTML file
-   named `Ping` and paste `spike/Ping.html`. Save, run `onOpen`, authorize
-   the test script, reload the Doc and choose **Ibis → Ping**.
-2. Copy the entire HTTPS origin shown in the sidebar. From the repository
-   root run `node plugins/google-docs/spike/ping.mjs https://HOST.googleusercontent.com`
-   with that exact origin. Leave the process running. If Chrome reports an
-   opaque origin, record it and stop. Never allow `null` or a wildcard.
-3. Open Chrome DevTools Console and Network, click **/ping** in the sidebar
-   and allow Local Network Access if prompted. Record Chrome version, OS,
-   prompt or no prompt, status and body (success is `200 pong`), and any
-   permissions-policy, CSP, mixed-content or CORS diagnostic.
-4. If direct access fails, put the same exact sidebar origin in the
-   `sidebar` constant in a temporary copy of `spike/gdocs-ping.js`. Have the
-   site maintainer temporarily serve it and `spike/gdocs-ping.html` at the
-   root of `https://ibiscite.org` under their existing filenames. The
-   default site policy blocks the request. For this temporary deployment,
-   add this path rule to `website/_headers` and check the HTML response
-   in DevTools for a single Content-Security-Policy header.
-
-   ```text
-   /gdocs-ping.html
-     ! Content-Security-Policy
-     Content-Security-Policy: default-src 'none'; script-src 'self'; connect-src http://127.0.0.1:37478; frame-ancestors 'none'; base-uri 'none'
-   ```
-
-   Leave all other paths unchanged. Click **ibiscite.org ↗** in the sidebar,
-   allow the popup and click **/ping** in the popup. Allow local access if
-   prompted. Record whether the button enabled, the popup's result and
-   whether `200 pong` also appeared in the sidebar. Check both consoles. A disabled button or
-   missing reply means the opener handshake failed.
-5. Repeat on Windows and Ubuntu, pinning the origin shown on each machine.
-   Stop Node with Ctrl+C and remove the temporary files and path rule. If both routes
-   fail, report the results before considering OAuth.
+A sidebar in Google Docs that cites the papers you pick in Ibis, and keeps the
+citations and the bibliography up to date.
 
 ## Install
 
-This is a test deployment. The sidebar uses the direct route pending the
-Chrome check above. There is no Marketplace listing. Use a throwaway account,
-a blank test document and an invented library. Keep clasp's account files
-and deployment IDs outside the checkout.
+In Ibis, open **Settings › Connections › Google Docs**, choose **Turn On** and
+then **Add to Google Docs**. The page that opens has the three files of the
+sidebar and says where each goes: **Extensions › Apps Script** in your document.
+`ibis gdocs files FOLDER` writes the same files.
 
-1. From the repository root, build the CLI, then build and test the sidebar.
-   In PowerShell, with the dependencies already cached, run
+The script belongs to that one document. A copy of the document has it too, so
+keep an empty one as a template. **Everyone who can edit the document can also
+edit its script**. Your library stays closed to a changed script: see
+[What a changed script can do](#what-a-changed-script-can-do). But Google asks to
+let the script see and edit your Google Docs, because Google has no narrower
+permission for what it needs. The script uses only the document it is in, and a
+changed one need not. So use it only in documents whose editors you trust. A
+published add-on would not have this problem.
 
-   ```powershell
-   $env:CARGO_TARGET_DIR = Join-Path (Get-Location) 'target'
-   $env:IBIS_TEST_PROFILE = '1'
-   $env:IBIS_CONFIG_DIR = python scripts/native_check.py profile
-   cargo build --locked --offline -p ibis
-   $env:IBIS = Join-Path $env:CARGO_TARGET_DIR 'debug/ibis.exe'
-   node plugins/google-docs/build.mjs
-   node --test plugins/google-docs/gdocs.test.mjs plugins/google-docs/connection.test.mjs
-   ```
+Then choose **Ibis › Ibis** in the document's menu bar and **Connect to Ibis**.
+Ibis asks whether to allow it. Allow it if both show the same number.
 
-   The connection tests need port 37478 free. Quit the spike first. They
-   run the packaged sidebar with an in-memory document, simulated native
-   approval and a real local CLI.
-   Both suites use temporary Ibis profiles and invented references.
-   Other systems use `target/debug/ibis`. The build takes an optional
-   language tag (default `en-US`) and output directory. It writes just
-   `Code.js`, `sidebar.html` and `appsscript.json` to `target/google-docs/`.
-   The browser code includes the shared citation client, picker session
-   and engine catalogue. No external JavaScript host is needed.
+**Cite** opens the picker of Ibis itself, in the document's style. What you pick
+goes in at the cursor.
 
-2. Only for live testing, create a standalone Apps Script project with a
-   **Google Docs Editor add-on** test deployment. Copy those three built
-   files into the project (Code.gs, sidebar.html and the manifest), or use
-   `clasp push` from a separate test project containing just the built files.
-   Enable the Advanced Docs v1 service and the Docs API in the test project.
-   The manifest requests the documents scope for batch updates and the
-   container UI scope. Choose the invented Doc, authorize the two scopes, open the Doc and choose **Extensions → Ibis → Ibis**. Inspect
-   the sidebar frame's `self.origin` in DevTools. It may differ from the
-   bound spike script.
-3. Launch the test Ibis build with `IBIS_GOOGLE_DOCS_ORIGIN` set to that
-   exact HTTPS origin and a fresh `IBIS_CONFIG_DIR` from the command above. Choose the invented
-   library in that profile. The native app runs `ibis gdocs serve` with
-   a private input pipe. Without a pinned origin the app leaves the
-   listener off. Click **Connect to Ibis**, check the origin in Ibis and
-   click **Allow**. Cancel or a 60-second timeout grants nothing.
-4. In Chrome on Mac, Windows and Ubuntu, check **Connections → Add to
-   Google Docs** in Settings and confirm the pairing notice on each system.
-   Deny once, then allow. Quit Ibis, reload the document and start Ibis: the
-   sidebar should connect without asking. A second document should too.
-   Disconnect in Settings: both sidebars should show Connect. Pair again.
-   Accept an IME candidate with Enter and check that nothing was inserted.
-   Insert two references, edit a page, insert a bibliography at a paragraph
-   boundary, refresh, then change from APA to Chicago author-date. After
-   each change, undo once and refresh to check that both the visible text
-   and the stored citation agree. Redo or repeat the change before continuing.
-   Hand-edit a citation. Refresh, choose Keep, then Restore. Check the
-   other citation stays in place and the edit survives until Restore.
-   Close and reopen the Doc. Try **File → Make a copy** and copy-paste into
-   another Doc. Refresh both and capture the sidebar on each OS. These
-   checks are **not run**.
+Browsers may keep a page in Google Docs from reaching your own computer. The
+sidebar then offers **Connect in a Small Window**. Keep that window open while
+you cite.
+
+There is no Google Workspace Marketplace listing yet. See [Publish](#publish).
+
+## What happens to your text
+
+- Each citation is ordinary text with its data in named ranges on that text.
+  A file copy keeps it.
+- Google Docs drops named ranges from text that is cut and pasted. The sidebar
+  remembers what the last eight documents cited, in this browser only, and
+  lists text that matches a lost citation. It becomes a citation again only
+  when you choose **Repair**. **Disconnect** forgets the list.
+- A citation you edited by hand is kept and named. **Restore** takes the edit
+  back. One with a suggestion or a line break in it is left as it is and still
+  counted.
+- When a citation's data is damaged, Ibis says which one and changes nothing
+  that depends on it.
+- A note you wrote keeps your words when the style changes to one in the text.
+- **Unlink Citations** turns everything in the tab into plain text.
+
+## How it works
+
+`Code.js` runs at Google. It finds the caret with Apps Script and reads and
+writes the tab with the Docs API. Each change is one batch that Google applies
+whole or not at all, and only on the revision it was planned for. New footnotes
+need an earlier batch for their ids. If the second one fails, the empty notes go
+again. `sidebar.mjs` runs in the browser with the shared Word client, and asks
+Ibis what to write. The rules for citations are in the engine.
+
+`ibis gdocs serve` listens on `http://127.0.0.1:37478` while Google Docs is on.
+Turned on and never connected, it is off again once Ibis closes.
+
+- Each request needs that literal Host and the Origin of an Apps Script page,
+  `https://…-script.googleusercontent.com`. Each script has its own address,
+  so Ibis can't know the sidebar's in advance.
+- A page gets a key only when a person allows it in the app. The notice shows
+  the number the sidebar shows. Three refusals in a row stop the questions for
+  a minute.
+- The key works only for the address that got it. The browser keeps the key,
+  and Ibis only its hash. A new approval replaces the last one.
+- The key opens styles, field review, placement and formatting of the records
+  the document already carries. It gives no search, file, PDF, lookup, setting
+  or path.
+- For a new citation the sidebar can only ask Ibis to open its picker. It gets
+  the citation the person picks there. The request ends when the picker closes,
+  or ten seconds after the sidebar stops asking.
+- **Update from Current Library** needs a yes in Ibis each time, because the
+  answer tells what the library holds.
+- `/bridge` is the small window. It passes on what the sidebar that opened it
+  asks, and names that sidebar. It holds no key.
+- `/install` and `/files/` hold nothing of yours.
+- Headers are limited to 8 KiB, a document's JSON to 16 MiB and the rest to
+  1 MiB. Google's servers never reach your computer.
+
+## What a changed script can do
+
+Someone who edits a shared document can change its script, and the change runs
+in your browser when you open the sidebar. Ibis can't tell: it sees only what
+the page sends, and a changed script can send the same. So the script is never
+trusted. It can:
+
+- ask Ibis to open its picker, and see the citations you pick there;
+- see what you agree to update from your library;
+- change the document, and use the access to your Google Docs you gave Google.
+
+It can't search your library, list it, or learn that a paper is in it. Ibis
+can't limit what Google allows the script. **Disconnect** in Ibis's Settings ends
+the first two, and [your Google account](https://myaccount.google.com/permissions)
+ends the last.
+
+## Test
+
+```sh
+cargo build --locked -p ibis
+IBIS=$PWD/target/debug/ibis node --test plugins/google-docs/*.test.mjs
+```
+
+The tests run the real files against an in-memory document that behaves as a
+real one did, and need port 37478 free. They use invented references and
+profiles of their own.
+
+## Try it in a real document
+
+Use a test account, an invented library and a blank document.
+
+1. Turn it on in Settings and follow the page. Check each step's wording
+   against what Google shows.
+2. Connect. Say no once, then yes. Note whether the browser asks for access to
+   this computer, whether the direct connection works, and whether the small
+   window does.
+3. Cite in a paragraph, a list, a table cell and a footnote of your own, once with
+   two papers in one citation. Add a page. Insert the bibliography.
+4. Change APA to Chicago notes, to Nature and back. After each, use Undo in
+   Google Docs once, then **Update Citations**. Text and data must agree. Note
+   how many times Undo is needed when notes are made.
+5. Cut a citation and paste it elsewhere. Repair it. Copy another one, and
+   repair the copy.
+6. Edit one by hand: refresh, **Keep**, then **Restore**. Suggest a change
+   inside another and refresh.
+7. Type in a second window while a style changes. Nothing typed may be lost.
+8. Reload the document, close Ibis and open it again. It connects without
+   asking. Then make a copy of the document and refresh there.
+9. Disconnect in Settings. The sidebar must say so at the next click.
+10. After a pick, Google Docs must be in front again. Close the picker without
+    picking: nothing goes in. Cite with the cursor inside a citation, move it and
+    choose **Insert the Picked Citation**.
+11. **Update from Current Library**: say no, then yes.
+12. Use the keyboard alone, and look at the sidebar in dark mode and at 200%.
 
 ## Word handoff
 
-Use an invented manuscript and keep the original Word file open and unchanged.
-This exchanges citation fields and preferences. It does not merge prose edits.
+This exchanges citation fields and preferences. It does not merge prose.
 
-1. With the original active, run `node plugins/word/mac.mjs read > word.json`
-   in a shell that writes UTF-8. On Windows use `windows.mjs` in place of
-   `mac.mjs` in both commands, with redirection in cmd.exe. The file contains
-   embedded reference data. Keep it with the manuscript outside the checkout.
-2. Open a copy of the manuscript in Google Docs. In the sidebar choose
-   **Load citation data from Word** and select the JSON file. Each result
-   must have one exact match in order in the active tab, with the bibliography
-   on its own lines and each cited note in its own footnote. Ambiguous or
-   incomplete transfers stop before writing.
-3. Change a page, refresh, make a copy, reopen it and choose **Save citation
-   data for Word**. With the original active run
-   `node plugins/word/mac.mjs return-docs < ibis-word.json`. Check the page,
-   citation order, bibliography, native Undo and another refresh. A changed
-   original, reordered or added fields, or a move between text and notes
-   prevents return. Try changing the original before import to check refusal.
-
-## Document and connection
-
-Each field carries its own code, preferences and optional Word source digest
-in numbered, bounded pieces of its named range. A file copy can change the
-document, tab, footnote and range IDs. Missing or split pieces stop a write.
-Test **File → Make a copy** separately from pasting text, which can drop
-named ranges. A copy with no ranges needs an explicit handoff.
-
-The sidebar uses Apps Script to locate the caret and the Advanced Docs service
-to read the active tab and apply revision-checked batches. Text, formatting and
-range metadata change in one batch. Only the creation of new footnotes needs
-a preceding batch to obtain IDs. When the fill fails, the blank notes staged
-for it go again, and only those. Check Undo after insertion and conversion
-in both directions, including whether a second Undo is needed for those marks.
-Check an unrelated note, a stale caret, concurrent typing and manual edits.
-Tables and mixed-content notes are outside the editable surface.
-
-In the iframe check the native controls in light and dark modes and at 200%.
-Compose Japanese text, choose candidates with arrows and commit with Return.
-Escape during composition must leave the picker alone. Check focus after
-pairing, removing an item, saving a locator, disconnect and re-pairing.
-
-The server binds only `http://127.0.0.1:37478`. Every request needs the
-literal Host and pinned Origin. A JSON POST to `/pair` sends a unique
-notice to the native app. Only an affirmative reply matching that notice
-on the app pipe issues a bearer token. The browser keeps it in the sidebar's
-own storage, and Ibis keeps only its hash and origin in this computer's
-settings. The connection outlives both, until Disconnect in the sidebar or in
-Settings, or a new approval. A denial or timeout changes nothing. POST `/rpc`
-checks that token and exposes only Disconnect, styles, field review,
-shared placement, Google Docs fields and the sidebar's picker turns. The picker opens the app's chosen library without
-a native target. It always returns editable citations, even with editable
-Word citations off, and cannot append to a project file. The shared session
-acknowledges a grant, writes once and reports the outcome before reloading
-the sidebar. Headers are limited to 8 KiB, a document's JSON to 16 MiB and the rest to 1 MiB. The Apps Script
-server never fetches localhost.
-The popup is a ping probe only.
+1. With the original open in Word, run `node plugins/word/mac.mjs read > word.json`,
+   or `windows.mjs` on Windows. The file holds reference data.
+2. Open a copy of the manuscript in Google Docs and choose **Load citation data
+   from Word**. Each citation must have one exact match, in order. Otherwise
+   nothing is written.
+3. Choose **Save citation data for Word**, then, with the original open, run
+   `node plugins/word/mac.mjs return-docs < ibis-word.json`. A changed original,
+   or added or moved citations, prevents it.
 
 ## Publish
 
-After the live checks, pin the verified deployment origin, replace the
-Settings install-guide link with the reviewed Marketplace listing, and
-have the maintainer submit the Editor add-on for Google's review.
-No publishing or OAuth setup is part of this test.
+A listing would let people add the sidebar to every document in one press, with a
+script that co-authors can't change. It
+needs a decision and an account of the maintainer's:
+
+- A Google Cloud project with the consent screen, a published privacy policy and
+  a verified domain.
+- Google's check of the `documents` scope, which it calls sensitive, and its
+  review of the add-on. Unlisted add-ons are reviewed too.
+- The listing's name, icon, screenshots and support address, and accepting the
+  Marketplace's terms.
+
+`Code.js` then needs `createAddonMenu()` in place of `createMenu()`. The files
+from `ibis gdocs files` are what gets published, and the listing's address
+replaces the page that Settings opens.

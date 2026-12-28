@@ -444,7 +444,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         updates.status?.changed = { [weak self] in self?.updateChanged() }
         if ReviewState.requested == nil {
             updates.start(engine: engine)
-            IntegrationPane.start(engine: engine.separateConnection())
+            IntegrationPane.start(engine: engine.separateConnection(), binary: engineBinary)
             WordPane.shared.start(binary: engineBinary)
             GoogleDocs.start(binary: engineBinary)
             store.offerCrashReport(CrashReports.latest())

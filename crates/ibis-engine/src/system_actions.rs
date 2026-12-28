@@ -1008,12 +1008,7 @@ pub(crate) mod destinations {
     }
 
     pub(crate) fn rows() -> impl Iterator<Item = Row> {
-        use crate::resting::{Resting, offered};
-        DESTINATIONS
-            .iter()
-            .rev()
-            .map(|module| module.row())
-            .filter(|row| row.id != RowId::ConnectionGoogleDocs || offered(Resting::LiveGoogleDocs))
+        DESTINATIONS.iter().rev().map(|module| module.row())
     }
 
     pub(crate) fn integration(request: IntegrationRequest, settings: &Owner) -> Result<IntegrationResult, EngineError> {
@@ -1021,7 +1016,7 @@ pub(crate) mod destinations {
         let id = match request.action {
             WordStatus {} | SetUpWord {} | RemoveWord {} => "word",
             LibreOfficeStatus {} | AddToLibreOffice {} => "libreoffice",
-            GoogleDocsStatus {} | DisconnectGoogleDocs {} => "google-docs",
+            GoogleDocsStatus {} | TurnOnGoogleDocs {} | DisconnectGoogleDocs {} => "google-docs",
             ObsidianStatus {} | SetUpVault { .. } | RemoveVault { .. } | UpdateVault { .. } => "obsidian",
         };
         DESTINATIONS

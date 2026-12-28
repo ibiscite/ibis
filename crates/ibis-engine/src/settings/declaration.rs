@@ -1973,11 +1973,7 @@ pub(super) fn places(platform: Platform) -> Vec<OnboardingPlace> {
             GoogleDocs,
             "settings-welcome-writing-google-docs",
             "welcome-document-docs",
-            if offered(Resting::LiveGoogleDocs) {
-                "settings-welcome-writing-google-docs-line"
-            } else {
-                ANYWHERE
-            },
+            "settings-welcome-writing-google-docs-line",
             &[WritingApp::GoogleDocs],
         ),
         place(

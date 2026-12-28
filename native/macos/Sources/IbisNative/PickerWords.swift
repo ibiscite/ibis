@@ -555,6 +555,7 @@ enum PickerWord {
     case settingsFoundTitle
     case settingsGeneral
     case settingsGoogleDocs
+    case settingsGoogleDocsLine
     case settingsImport
     case settingsImportButton
     case settingsImportLine
@@ -742,6 +743,7 @@ enum PickerWord {
     case settingsWelcomeFinish
     case settingsWelcomeWritingAnywhereLine
     case settingsWelcomeWritingGoogleDocs
+    case settingsWelcomeWritingGoogleDocsLine
     case settingsWelcomeWritingLatexLine
     case settingsWelcomeWritingMarkdownLine
     case settingsWelcomeWritingTitle
@@ -1543,6 +1545,7 @@ enum PickerWords {
             .settingsFoundTitle: "الموجود على هذا الحاسوب",
             .settingsGeneral: "عام",
             .settingsGoogleDocs: "مستندات Google",
+            .settingsGoogleDocsLine: "أدرج الاستشهادات وحدّثها من شريط Ibis الجانبي في مستندات Google.",
             .settingsImport: "استورد الإعدادات",
             .settingsImportButton: "استورد…",
             .settingsImportLine: "طبّق الخيارات القابلة للنقل من نسخة احتياطية لإعدادات Ibis.",
@@ -1730,6 +1733,7 @@ enum PickerWords {
             .settingsWelcomeFinish: "تم",
             .settingsWelcomeWritingAnywhereLine: "نص جاهز بنمطك في أي تطبيق. ويبقى كما أدرجته.",
             .settingsWelcomeWritingGoogleDocs: "مستندات Google",
+            .settingsWelcomeWritingGoogleDocsLine: "مع شريط Ibis الجانبي يمكن تحديث الاستشهادات لاحقًا. وبدونه تكون نصًا عاديًا.",
             .settingsWelcomeWritingLatexLine: "يحتوي مستندك على مفتاح الورقة. وينشئ LaTeX الاستشهاد منه عند كل تجميع.",
             .settingsWelcomeWritingMarkdownLine: "يحتوي مستندك على مفتاح الورقة. وينشئ Pandoc الاستشهاد منه عند التصدير.",
             .settingsWelcomeWritingTitle: "أين تكتب؟",
@@ -2467,6 +2471,7 @@ enum PickerWords {
             .settingsFoundTitle: "Found on This Computer",
             .settingsGeneral: "General",
             .settingsGoogleDocs: "Google Docs",
+            .settingsGoogleDocsLine: "Insert and update citations from the Ibis sidebar in Google Docs.",
             .settingsImport: "Import settings",
             .settingsImportButton: "Import…",
             .settingsImportLine: "Apply portable choices from an Ibis settings backup.",
@@ -2654,6 +2659,7 @@ enum PickerWords {
             .settingsWelcomeFinish: "Done",
             .settingsWelcomeWritingAnywhereLine: "Finished text in your style, in any app. It stays as you put it in.",
             .settingsWelcomeWritingGoogleDocs: "Google Docs",
+            .settingsWelcomeWritingGoogleDocsLine: "With the Ibis sidebar, citations can be updated later. Without it, they are plain text.",
             .settingsWelcomeWritingLatexLine: "Your document holds the paper’s key. LaTeX builds the citation from it each time it compiles.",
             .settingsWelcomeWritingMarkdownLine: "Your document holds the paper’s key. Pandoc builds the citation from it when you export.",
             .settingsWelcomeWritingTitle: "Where do you write?",
@@ -3391,6 +3397,7 @@ enum PickerWords {
             .settingsFoundTitle: "Encontrado en este equipo",
             .settingsGeneral: "General",
             .settingsGoogleDocs: "Google Docs",
+            .settingsGoogleDocsLine: "Inserta y actualiza citas desde la barra lateral de Ibis en Google Docs.",
             .settingsImport: "Importar ajustes",
             .settingsImportButton: "Importar…",
             .settingsImportLine: "Aplica los ajustes transferibles de una copia de seguridad de Ibis.",
@@ -3578,6 +3585,7 @@ enum PickerWords {
             .settingsWelcomeFinish: "Listo",
             .settingsWelcomeWritingAnywhereLine: "Texto acabado en tu estilo, en cualquier aplicación. Se queda como lo insertas.",
             .settingsWelcomeWritingGoogleDocs: "Documentos de Google",
+            .settingsWelcomeWritingGoogleDocsLine: "Con la barra lateral de Ibis, las citas se pueden actualizar después. Sin ella, son texto sin formato.",
             .settingsWelcomeWritingLatexLine: "Tu documento guarda la clave del artículo. LaTeX crea la cita a partir de ella cada vez que compila.",
             .settingsWelcomeWritingMarkdownLine: "Tu documento guarda la clave del artículo. Pandoc crea la cita a partir de ella al exportar.",
             .settingsWelcomeWritingTitle: "¿Dónde escribes?",
@@ -4315,6 +4323,7 @@ enum PickerWords {
             .settingsFoundTitle: "このコンピュータで見つかった項目",
             .settingsGeneral: "一般",
             .settingsGoogleDocs: "Google Docs",
+            .settingsGoogleDocsLine: "Google DocsのIbisサイドバーから引用を挿入、更新できます。",
             .settingsImport: "設定を読み込む",
             .settingsImportButton: "読み込む…",
             .settingsImportLine: "Ibisの設定バックアップから、ほかのコンピュータでも使える設定を読み込みます。",
@@ -4502,6 +4511,7 @@ enum PickerWords {
             .settingsWelcomeFinish: "完了",
             .settingsWelcomeWritingAnywhereLine: "どのアプリにも、選んだスタイルの完成したテキストが入ります。あとから変わりません。",
             .settingsWelcomeWritingGoogleDocs: "Google Docs",
+            .settingsWelcomeWritingGoogleDocsLine: "Ibis サイドバーがあれば、引用をあとから更新できます。ない場合は通常のテキストです。",
             .settingsWelcomeWritingLatexLine: "書類には論文のキーが入ります。コンパイルのたびに、LaTeXがそこから引用を作ります。",
             .settingsWelcomeWritingMarkdownLine: "書類には論文のキーが入ります。書き出すときに、Pandocがそこから引用を作ります。",
             .settingsWelcomeWritingTitle: "どのアプリで書きますか？",
@@ -5239,6 +5249,7 @@ enum PickerWords {
             .settingsFoundTitle: "在本机上找到",
             .settingsGeneral: "通用",
             .settingsGoogleDocs: "Google 文档",
+            .settingsGoogleDocsLine: "在 Google 文档的 Ibis 边栏中插入和更新引用。",
             .settingsImport: "导入设置",
             .settingsImportButton: "导入…",
             .settingsImportLine: "从 Ibis 设置备份中应用可迁移的选项。",
@@ -5426,6 +5437,7 @@ enum PickerWords {
             .settingsWelcomeFinish: "完成",
             .settingsWelcomeWritingAnywhereLine: "在任何应用中以你的样式插入成品文本，插入后保持不变。",
             .settingsWelcomeWritingGoogleDocs: "Google 文档",
+            .settingsWelcomeWritingGoogleDocsLine: "使用 Ibis 侧边栏时，引用以后可以更新。没有时，引用为纯文本。",
             .settingsWelcomeWritingLatexLine: "文档保存论文的引用键。LaTeX 每次编译时据此生成引用。",
             .settingsWelcomeWritingMarkdownLine: "文档保存论文的引用键。导出时 Pandoc 据此生成引用。",
             .settingsWelcomeWritingTitle: "你在哪里写作？",

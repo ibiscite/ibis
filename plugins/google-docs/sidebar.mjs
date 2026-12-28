@@ -1,47 +1,100 @@
 // SPDX-License-Identifier: MIT
-import { bibliographyEditor, survey, documentOptions, documentStyle, engineCall, located, run, TimedOut } from "../word/client.mjs";
-import { NothingAdded, citationValues, pickerSession, addsReference, resultKey, reviewCitations, showPickerActions, watchQuery } from "../word/session.mjs";
-import { googleDocument } from "./gdocs.mjs";
+import { bibliographyEditor, survey, unlink, documentOptions, documentStyle, engineCall, WordActionError, located, run, TimedOut } from "../word/client.mjs";
+import { citationValues, reviewCitations } from "../word/session.mjs";
+import { citationsSeen, googleDocument, plainCitations, script, titles } from "./gdocs.mjs";
 
-// The build supplies catalogue. All document and library text stays text.
+// `ibis gdocs files` supplies catalogue. All document and library text stays text.
 const { language, direction, picker, words } = catalogue;
 const terms = Object.fromEntries(catalogue.terms);
 const get = id => document.getElementById(id);
-const query = get("query"), styles = get("style"), main = document.querySelector("main");
+const styles = get("style"), main = document.querySelector("main");
 document.documentElement.lang = language;
 document.documentElement.dir = direction;
 for (const el of document.querySelectorAll("[data-word]")) el.textContent = words[el.dataset.word];
-query.placeholder = words.searchLibrary;
-query.setAttribute("aria-label", words.searchLibrary);
-get("results").setAttribute("aria-label", words.references);
 const tell = message => { get("status").textContent = message; };
 const element = (tag, text) => {
   const el = document.createElement(tag);
   el.textContent = text;
   return el;
 };
-let token, session, state, busy = false, currentStyle;
+let token, picked, stopPicking, busy = false, currentStyle;
 
 // Ibis keeps this connection until someone disconnects it. The key stays in
 // this browser: Apps Script properties would send it to Google. A browser
 // that blocks storage asks again each time.
+const stored = {
+  get(name) { try { return localStorage.getItem(name); } catch { return null; } },
+  set(name, value) {
+    try { value ? localStorage.setItem(name, value) : localStorage.removeItem(name); return true; }
+    catch { return false; }
+  },
+};
 const remembered = {
-  get key() { try { return localStorage.getItem("ibis-connection"); } catch { return null; } },
-  set key(value) {
-    try { value ? localStorage.setItem("ibis-connection", value) : localStorage.removeItem("ibis-connection"); }
-    catch { /* asks again next time */ }
+  get key() { return stored.get("ibis-connection"); },
+  set key(value) { stored.set("ibis-connection", value); },
+};
+// What each of the last documents cited, for text that lost its data when it
+// was cut and pasted. It stays in this browser too, until Disconnect.
+const seen = {
+  all() { try { return JSON.parse(stored.get("ibis-cited")) ?? []; } catch { return []; } },
+  of(tab) { return { citations: [], left: [], ...this.all().find(one => one.tab === tab) }; },
+  keep(tab, entry) {
+    const others = this.all().filter(one => one.tab !== tab);
+    const own = entry?.citations.length ? [{ tab, ...entry }] : [];
+    // A browser that is out of room keeps this document at least.
+    if (!stored.set("ibis-cited", JSON.stringify([...own, ...others].slice(0, 8)))) stored.set("ibis-cited", JSON.stringify(own));
   },
 };
 
+// Some browsers won't let Google's page reach this computer. Ibis's own small
+// window can, and repeats what this sidebar asks.
+const ibis = "http://127.0.0.1:37478";
+let bridge;
+function openBridge() {
+  const opened = window.open(ibis + "/bridge", "ibis-bridge", "popup,width=440,height=200");
+  return new Promise((resolve, reject) => {
+    const end = settle => { removeEventListener("message", ready); clearTimeout(timer); settle(); };
+    const ready = ({ source, origin, data }) => {
+      if (source === opened && origin === ibis && data?.ibis === "bridge") end(() => { bridge = opened; resolve(); });
+    };
+    const timer = setTimeout(() => end(() => reject(Error("unreachable"))), opened ? 10_000 : 0);
+    addEventListener("message", ready);
+  });
+}
+function throughBridge(path, { headers, body, signal }) {
+  const id = crypto.randomUUID(), owner = bridge;
+  return new Promise((resolve, reject) => {
+    let answer;
+    const end = error => {
+      removeEventListener("message", heard);
+      signal?.removeEventListener("abort", stop);
+      clearInterval(watch);
+      if (error) { reject(error); answer?.error(error); }
+    };
+    const stop = () => { owner.postMessage({ id, stop: true }, ibis); end(new DOMException("", "AbortError")); };
+    const heard = ({ source, origin, data }) => {
+      if (source !== owner || origin !== ibis || data?.ibis !== id) return;
+      if (data.status) resolve(new Response(new ReadableStream({ start(controller) { answer = controller; }, cancel: stop }), { status: data.status }));
+      else if (data.bytes) answer.enqueue(data.bytes);
+      else if (data.done) { answer.close(); end(); }
+      else end(new TypeError("bridge"));
+    };
+    const watch = setInterval(() => {
+      if (!owner.closed) return;
+      if (bridge === owner) bridge = null;
+      end(new TypeError("bridge"));
+    }, 500);
+    addEventListener("message", heard);
+    if (signal?.aborted) return stop();
+    signal?.addEventListener("abort", stop);
+    owner.postMessage({ id, path, body, authorization: headers.Authorization }, ibis);
+  });
+}
+
 function disconnect() {
-  token = state = currentStyle = null;
-  session?.close();
-  session = null;
-  query.oncompositioncancel();
-  query.value = "";
-  query.setAttribute("aria-expanded", "false");
-  query.removeAttribute("aria-activedescendant");
-  for (const id of ["results", "basket", "preview", "empty", "citations", "entry-editor", "adopt", "style"]) get(id).replaceChildren();
+  token = currentStyle = null;
+  keepPicked(null);
+  for (const id of ["citations", "entry-editor", "adopt", "plain", "unlink-ask", "style"]) get(id).replaceChildren();
   get("delay-updates").checked = false;
   main.hidden = true;
   get("connect").hidden = false;
@@ -50,7 +103,7 @@ function disconnect() {
 
 function failed(error) {
   if (error.unconfirmed) return tell(picker.unconfirmed);
-  if (error instanceof NothingAdded) return tell(words.nothingAdded);
+  if (error.message === "unreachable") get("bridge").hidden = false;
   const key = error.message?.replace(/^.*Error: /, "");
   const reason = error.values?.reason?.replace(/(^|-)([a-z])/g, (_, dash, ch) => ch.toUpperCase());
   // The local service's word for a request past its limit.
@@ -76,16 +129,16 @@ async function post(path, body, signal) {
     headers.Authorization = "Bearer " + token;
   }
   try {
-    const response = await fetch("http://127.0.0.1:37478" + path, {
-      method: "POST", headers, body: JSON.stringify(body), signal, credentials: "omit", redirect: "error",
-    });
+    const options = { method: "POST", headers, body: JSON.stringify(body), signal };
+    const response = await (bridge ? throughBridge(path, options)
+      : fetch(ibis + path, { ...options, credentials: "omit", redirect: "error" }));
     // Only this answer means that Ibis no longer knows the key.
     if (response.status === 401 && remembered.key === grant) remembered.key = null;
     if (grant !== token || response.status === 401 || response.status === 403) throw Error("connect");
     return response;
   } catch (error) {
-    if (!signal?.aborted && grant === token && (error.message === "connect" || body.method !== "changes")) disconnect();
-    throw error;
+    if (!signal?.aborted && grant === token) disconnect();
+    throw error.name === "TypeError" && !signal?.aborted ? Error("unreachable") : error;
   }
 }
 async function rpc(method, params, budget) {
@@ -98,52 +151,50 @@ async function rpc(method, params, budget) {
   if (!answer.ok) throw Object.assign(Error(answer.error === "library" ? "noLibrary" : answer.error), { kind: answer.error });
   return answer.data;
 }
-const act = intent => session.act(intent).then(render);
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// The tab's citations that are plain text now, beside what Ibis reads in it.
+async function plainText(doc) {
+  const snapshot = await doc.held();
+  const tab = `${snapshot.id} ${snapshot.tab}`;
+  const { citations, left } = seen.of(tab);
+  const known = citationsSeen(snapshot, citations);
+  const spots = known.length ? await script("findPlain", snapshot, [...new Set(known.map(({ text }) => text))]) : [];
+  // Null: somebody typed in the meantime. The next look finds them.
+  const { plain, lost } = plainCitations(snapshot, known, (spots ?? []).filter(spot => !left.includes(place(spot))));
+  return { tab, known, left, plain, lost };
+}
+const place = ({ text, around }) => JSON.stringify([text, around]);
 
-function render(next) {
-  if (!token) return next;
-  state = next;
-  const screen = state.screen, list = get("results");
-  showPickerActions(screen, get("insert"), get("add"));
-  list.replaceChildren();
-  let active = null;
-  for (const section of screen.sections) {
-    if (!section.rows.length) continue;
-    const heading = element("h3", picker[section.kind] || "");
-    heading.setAttribute("role", "presentation");
-    list.append(heading);
-    for (const row of section.rows) {
-      const button = element("button", row.title || words.untitled);
-      button.className = "row";
-      button.id = "row-" + list.childElementCount;
-      button.tabIndex = -1;
-      button.setAttribute("role", "option");
-      button.setAttribute("aria-selected", String(same(row.id, state.highlight)));
-      if (same(row.id, state.highlight)) active = button;
-      button.append(element("small", [row.bylines[0] || row.full_byline, ...row.match_reasons].filter(Boolean).join(" · ")));
-      button.onmousedown = event => event.preventDefault();
-      button.onclick = event => perform(() => event.detail > 1 ? insert(row.id) : act({ intent: "highlight", item: row.id }));
-      list.append(button);
-    }
-  }
-  query.setAttribute("aria-expanded", String(list.childElementCount > 0));
-  if (active) query.setAttribute("aria-activedescendant", active.id);
-  else query.removeAttribute("aria-activedescendant");
-  active?.scrollIntoView({ block: "nearest" });
-  get("empty").textContent = [screen.empty?.title, screen.empty?.detail].filter(Boolean).join(" ");
-  get("basket").replaceChildren(...state.citation.filter(e => e.added).map(({ row, occurrence }) => {
-    const chip = element("button", words.remove.replace("{title}", () => row.title || words.untitled));
-    chip.onclick = () => perform(async () => {
-      await act({ intent: "remove", item: row.id, occurrence });
-      query.focus();
+/** Offer them. The words alone prove nothing, so each waits for a person. */
+async function listPlain(doc) {
+  const { tab, known, left, plain, lost } = await plainText(doc);
+  seen.keep(tab, { citations: known, left });
+  const list = get("plain");
+  list.replaceChildren(...plain.flatMap(spot => {
+    const [before, after] = spot.around;
+    const repair = element("button", words.repair), leave = element("button", words.leaveText);
+    repair.onclick = () => perform(() => repairPlain([spot]));
+    leave.onclick = () => perform(async () => {
+      const live = known.filter(({ id }) => id !== spot.id);
+      seen.keep(tab, { citations: live, left: [...left, place(spot)].slice(-200) });
+      await listDocument();
     });
-    return chip;
-  }));
-  get("preview").textContent = [screen.preview?.text || screen.shown_preview?.text,
-    ...state.status.map(s => s.text), ...(screen.preview?.warnings ?? []).map(w => w.text),
-    screen.notice?.text].filter(Boolean).join("\n");
-  return next;
+    const actions = element("div", "");
+    actions.className = "actions";
+    actions.append(repair, leave);
+    return [element("strong", spot.text), ...titles(spot).map(title => element("small", title)), element("small", `… ${before}${spot.text}${after} …`.replace(/\s+/g, " ")), actions];
+  }), ...(lost.length ? [element("small", words.lost.replace("{citations}", () => lost.map(({ text }) => text).join(" · ")))] : []));
+  get("repair-all").hidden = plain.length < 2;
+  get("repair-all").onclick = () => perform(() => repairPlain(plain));
+  get("plain-area").hidden = !plain.length && !lost.length;
+}
+async function repairPlain(chosen) {
+  const adopted = [], doc = googleDocument(undefined, rpc, adopted);
+  const exact = spot => JSON.stringify([place(spot), spot.segment, spot.from, spot.code]);
+  const wanted = new Set(chosen.map(exact));
+  // Only what the person saw, and only where it still stands.
+  adopted.push(...(await plainText(doc)).plain.filter(spot => wanted.has(exact(spot))));
+  if (adopted.length !== chosen.length) throw new WordActionError("actionDocumentChanged");
+  await listDocument(await run("refresh", { defaultStyle: true, style: styles.value }, doc, p => rpc("fields", p)));
 }
 
 async function listDocument(result) {
@@ -162,6 +213,8 @@ async function listDocument(result) {
   const edited = settings.list?.issues.length ? element("button", words.restore) : null;
   if (edited) edited.onclick = () => perform(() => command("restore", { field: bibliography, original: surveyed.list }));
   get("list-edited").replaceChildren(...(edited ? [element("small", words.listEdited), edited] : []));
+  get("unlink").hidden = !listed.length && !bibliography;
+  await listPlain(doc).catch(() => { get("plain-area").hidden = true; });
   const rows = get("citations");
   rows.replaceChildren();
   if (!listed.length) rows.append(element("small", words.nothingCited));
@@ -174,6 +227,8 @@ async function listDocument(result) {
       choice.onclick = () => perform(() => command(action, { field: original.id, original }));
       rows.append(choice);
     }
+    if (original.damaged) rows.append(element("small", words.broken));
+    if (original.damaged || original.held) continue;
     original.items.forEach((item, index) => {
       const pageInput = element("input", "");
       pageInput.placeholder = terms[item.label] || terms.page;
@@ -183,7 +238,6 @@ async function listDocument(result) {
       save.onclick = () => perform(async () => {
         await command("revise", { original, field: original.id, references: located(original, index,
           pageInput.value.trim() ? { term: item.label, value: pageInput.value.trim() } : null) });
-        query.focus();
       });
       const line = element("div", "");
       line.className = "page";
@@ -195,6 +249,7 @@ async function listDocument(result) {
   if (result.outdated) return tell(words.libraryKept);
   if (result.unresolved) return tell(result.unresolved);
   if (result.listKept) return tell(words.listEdited);
+  if (result.warning) return tell(result.warning);
   if (result.kept.length) {
     const kept = new Set(result.kept.map(f => f.id));
     const seen = await doc.read();
@@ -207,54 +262,54 @@ function write(name, options = {}, beginWrite) {
 }
 const command = (name, options) => write(name, options).then(listDocument);
 
-async function insert(clicked = null) {
-  const seen = clicked ?? (state.query === query.value ? state.highlight : null);
-  const next = await act({ intent: "enter", seen, shown: state.revision, clicked, page: null, run_action: false });
-  if (!next.deliver || !next.screen.preview) return;
-  const { preview, delivery_plan: plan } = next.screen;
-  let result;
-  await session.deliver({
-    ticket: preview.ticket, content_hash: preview.content_hash,
-    intent: { action: "return", shown: plan.action, shown_reason: plan.reason ?? null, refusal: null },
-    delivery: crypto.randomUUID().replaceAll("-", ""),
-  }, async ({ word }, beginWrite) => {
-    if (!word) throw Error("refusalCitation");
-    result = await write("insert", citationValues(word), beginWrite);
-  });
-  // The receipt covers the document write. Reading the sidebar back can fail independently.
-  query.value = "";
-  query.focus();
-  await act({ intent: "start-over" });
+// The person picks in Ibis's own window. This page never sees the library,
+// only what was picked: someone else may have changed the script it is in.
+async function pick() {
+  const session = crypto.randomUUID();
+  // Each turn is short. The first may have to start Ibis's engine.
+  const ask = ask => rpc("pick", { session, ask }, 30_000);
+  let stopped = false;
+  stopPicking = () => { stopped = true; };
+  get("cancel").hidden = false;
+  tell(words.picking);
+  try {
+    let answer = await ask({ ask: "begin", style: currentStyle || styles.value });
+    while (answer.state === "waiting") answer = await ask({ ask: stopped ? "cancel" : "wait" });
+    if (answer.state === "busy" || answer.state === "closed") throw Error(answer.state);
+    return answer.citation;
+  } finally { get("cancel").hidden = true; }
+}
+// A citation that didn't go in, for a cursor in the wrong place, needs no second search.
+function keepPicked(citation) {
+  picked = citation;
+  get("again").hidden = !citation;
+}
+async function cite() {
+  keepPicked(null);
+  const citation = await pick();
+  tell("");
+  if (citation) await insert(citation);
+}
+async function insert(citation) {
+  keepPicked(null);
+  let begun = false, result;
+  try {
+    result = await write("insert", { ...citationValues(citation), style: styles.value }, () => {
+      begun = true;
+      return () => { begun = false; };
+    });
+  } catch (error) {
+    // Once Google has the change, only its answer proves what happened.
+    if (begun) throw Object.assign(error, { unconfirmed: true });
+    if (token) keepPicked(citation);
+    throw error;
+  }
   // The citation is in, whatever happens here: saying it failed would have it cited twice.
   await listDocument(result).catch(() => {});
-  await act({ intent: "use-format", id: styles.value });
-  query.focus();
 }
-async function add() {
-  query.value = (await act({ intent: "add" })).query || "";
-  query.focus();
-}
-const composing = watchQuery(query, () => {
-  const owner = session;
-  return owner?.type(query.value).then(next => owner === session && render(next), failed);
-});
-query.onkeydown = event => {
-  // Command+Enter and Ctrl+Enter open the paper elsewhere in Ibis. They never add here.
-  if (["open", "nothing"].includes(resultKey(event))) return event.preventDefault();
-  if (busy || !session || composing() || event.isComposing || event.keyCode === 229 || (event.key === "Enter" && event.repeat)) return;
-  const key = resultKey(event, state?.revision);
-  let work;
-  if (addsReference(event, state?.screen)) {
-    event.preventDefault();
-    if (event.repeat || get("add").disabled) return;
-    work = add;
-  } else if (key === "choose") work = insert;
-  else if (key?.intent === "move") work = () => act(key);
-  else if (key === "clear" && query.value) work = () => { query.value = ""; return act({ intent: "clear-search" }); };
-  if (work) { event.preventDefault(); return perform(work); }
-};
-get("insert").onclick = () => perform(insert);
-get("add").onclick = () => perform(add);
+get("cite").onclick = () => perform(cite);
+get("again").onclick = () => perform(() => insert(picked));
+get("cancel").onclick = () => stopPicking();
 get("edit-bibliography").onclick = () => perform(async () => {
   const review = await write("review-bibliography");
   if (review.listKept) return tell(words.listEdited);
@@ -279,7 +334,6 @@ styles.onchange = () => perform(async () => {
       await listDocument(result);
       if (result.unprinted && !result.kept.length) tell(words.unprinted);
     }
-    await act({ intent: "use-format", id: styles.value });
   } finally {
     if (currentStyle) styles.value = currentStyle;
   }
@@ -294,17 +348,27 @@ get("import-word").onchange = event => perform(async () => {
   const load = async adopt => {
     await googleDocument(undefined, rpc).importWord(snapshot, adopt);
     await listDocument();
-    await act({ intent: "use-format", id: styles.value });
   };
   try { await load(false); }
   catch (error) {
     if (error.values?.reason !== "zotero-confirmation") throw error;
-    const yes = element("button", words.adoptConfirm), no = element("button", words.cancel);
-    yes.onclick = () => perform(async () => { get("adopt").replaceChildren(); await load(true); });
-    no.onclick = () => get("adopt").replaceChildren();
-    get("adopt").replaceChildren(element("small", words.adoptZotero), yes, no);
-    yes.focus();
+    confirm(get("adopt"), words.adoptZotero, words.adoptConfirm, () => load(true));
   }
+});
+function confirm(place, question, answer, work) {
+  const yes = element("button", answer), no = element("button", words.cancel);
+  yes.onclick = () => perform(async () => { place.replaceChildren(); await work(); });
+  no.onclick = () => place.replaceChildren();
+  place.replaceChildren(element("small", question), yes, no);
+  no.focus();
+}
+get("unlink").onclick = () => confirm(get("unlink-ask"), words.unlinkBody, words.unlinkConfirm, async () => {
+  const doc = googleDocument(), { id, tab } = await doc.held();
+  await unlink(doc);
+  // They are plain text because the person asked for it.
+  seen.keep(`${id} ${tab}`, null);
+  await listDocument();
+  tell(words.unlinked);
 });
 get("return-word").onclick = () => perform(async () => {
   const snapshot = await googleDocument().read();
@@ -325,31 +389,11 @@ async function openSidebar() {
   const damaged = await listDocument().then(() => null, error => error);
   if (!token) throw damaged;
 
-  session = pickerSession(() => ({
-    language, rows_first: true, summoned: true, resume: false, presentation: { word_pane: true },
-  }), rpc, words.unavailable, {
-    suggestions: false,
-    follow: async (session, signal) => {
-      const paired = token;
-      const response = await post("/rpc", { method: "changes", params: { session } }, signal);
-      if (response.status === 401 && !signal.aborted && paired === token) disconnect();
-      return response;
-    },
-  });
-  session.onLibraryChange(render, async error => {
-    // A broken stream can reopen on the next turn. A revoked grant cannot.
-    const owner = session;
-    try { await rpc("styles", { limit: 1 }); }
-    catch { if (owner === session) disconnect(); }
-    failed(error);
-  });
-  render(await session.open());
-  await act({ intent: "use-format", id: styles.value });
   main.hidden = false;
   get("connect").hidden = true;
   tell("");
   if (damaged) failed(damaged);
-  query.focus();
+  get("cite").focus();
 }
 // Use the connection Ibis remembers. Ask only when it knows none.
 async function connectToIbis() {
@@ -357,10 +401,13 @@ async function connectToIbis() {
     try { return await openSidebar(); }
     catch (error) { disconnect(); if (remembered.key) throw error; }
   }
-  tell(words.pairing);
+  // Ibis shows the same number, so nobody allows another page by mistake.
+  const code = String(crypto.getRandomValues(new Uint16Array(1))[0] % 10_000).padStart(4, "0");
+  tell(words.pairing.replace("{code}", () => code));
   try {
-    const reply = await (await post("/pair", {})).json();
-    if (!reply.ok) throw Error("connect");
+    const answer = await post("/pair", { code }).catch(error => { throw error.message === "connect" ? Error("denied") : error; });
+    const reply = await answer.json();
+    if (!reply.ok) throw Error("denied");
     remembered.key = token = reply.data.token;
     await openSidebar();
   } catch (error) {
@@ -369,8 +416,13 @@ async function connectToIbis() {
   }
 }
 get("connect").onclick = () => perform(connectToIbis);
+get("bridge").onclick = () => perform(async () => {
+  await openBridge();
+  await connectToIbis();
+  get("bridge").hidden = true;
+});
 get("disconnect").onclick = () => perform(async () => {
   try { await rpc("disconnect", {}); }
-  finally { remembered.key = null; disconnect(); }
+  finally { remembered.key = null; stored.set("ibis-cited", null); disconnect(); }
 });
 if (remembered.key) get("connect").onclick();

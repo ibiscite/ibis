@@ -1618,6 +1618,7 @@ on run argv
                 next: None,
                 outline: Vec::new(),
                 preceding: String::new(),
+                following: String::new(),
             };
             let mut enclosing = None;
             let mut coordinates = None;

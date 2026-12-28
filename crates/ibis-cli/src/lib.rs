@@ -436,7 +436,7 @@ pub fn command() -> Command {
         .subcommand(shared_bib::command())
         // The sidebar's build and tests use it while people are not offered it.
         .subcommand(
-            word::gdocs::command([&file, &group, &source, &profile]).hide(!Resting::LiveGoogleDocs.offered()),
+            word::gdocs::command([&file, &group, &source, &profile]),
         )
         .subcommand(word::command([&file, &group, &source, &profile]))
         .subcommand(obsidian::command())

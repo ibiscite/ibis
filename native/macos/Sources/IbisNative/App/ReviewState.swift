@@ -314,7 +314,7 @@ enum ReviewState: String, CaseIterable {
             let button = IntegrationButton(action: .setUpWord, before: nil, label: PickerWords.text(.settingsWordSetUp),
                                            open: nil, progress: nil)
             IntegrationPane.word.showForReview(IntegrationResult(
-                button: button, copies: nil, problem: nil, status: PickerWords.text(.settingsWordNeeded),
+                button: button, copies: nil, docsServer: nil, problem: nil, status: PickerWords.text(.settingsWordNeeded),
                 vaults: [], wordServer: nil))
             return
         }
@@ -335,7 +335,7 @@ enum ReviewState: String, CaseIterable {
                                    status: PickerWords.text(.settingsObsidianVaultOutdated),
                                    toggle: .removeVault(path: folder + "Lecture Notes"), update: update)
         IntegrationPane.obsidian.showForReview(IntegrationResult(
-            button: nil, copies: nil, problem: self == .settingsObsidian ? PickerWords.text(.settingsObsidianFailed) : nil,
+            button: nil, copies: nil, docsServer: nil, problem: self == .settingsObsidian ? PickerWords.text(.settingsObsidianFailed) : nil,
             status: "", vaults: self == .settingsObsidian ? [on, old, disabled, off] : [on, off, disabled], wordServer: nil))
     }
 

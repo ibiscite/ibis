@@ -985,6 +985,17 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | --- | --- |
 | `URL` | The public https address of the .bib file |
 
+**`ibis gdocs`**: Serve the Google Docs sidebar on this computer
+
+**`ibis gdocs files`**: Write the files of the Google Docs sidebar into a folder
+
+| Option | Does |
+| --- | --- |
+| `FOLDER` | Folder for Code.gs, sidebar.html and appsscript.json |
+| `--language LANGUAGE` | Interface language tag for the sidebar |
+
+**`ibis gdocs serve`**: Serve the Google Docs sidebar on this computer
+
 **`ibis word`**: Cite in desktop Word with the Ibis pane
 
 **`ibis word setup`**: Set up the Ibis pane in Word: a localhost certificate this account trusts, and the add-in
@@ -1249,14 +1260,17 @@ and `now` changes. `{"cite":{"item":{"by":"id","value":"id:…"}}}` cites a work
 from the library.
 
 The [Google Docs sidebar](../plugins/google-docs/README.md) uses the same
-`fields` method with `"app":"google-docs"`. Named ranges mark the text.
-Document properties hold the codes and preferences. This format uses
-`fieldType="NamedRange"` and supports in-text styles only. To test the
-local service, start `ibis gdocs serve --origin HTTPS_ORIGIN` with the
-exact origin printed by the test deployment. It listens only on
-`http://127.0.0.1:37478`. The app answers pairing notices on standard input.
-Closing the pipe ends the server. The connection stays until it is
-disconnected in the sidebar or in Settings.
+`fields` method with `"app":"google-docs"`. Named ranges mark the text and
+hold each citation's code and the preferences, in the text and in footnotes.
+This format uses `fieldType="NamedRange"`. A field with `"held": true` holds
+something the editor can't replace: it counts, and stays as it is.
+
+`ibis gdocs files FOLDER` writes the sidebar's three files, which Settings
+offers on a page of its own. `ibis gdocs serve` answers the sidebar on
+`http://127.0.0.1:37478` while Google Docs is on in Settings, and ends at once
+where it is off. The app answers pairing notices on its standard input, and
+closing the pipe ends it. The connection stays until it is disconnected in the
+sidebar or in Settings.
 
 ### Finding citations that are only text
 
