@@ -8,6 +8,25 @@ use ibis_core::search::{
 use std::sync::mpsc;
 use unicode_segmentation::UnicodeSegmentation;
 
+/// How many papers are offered when none matches the whole search.
+pub(super) const ROWS: usize = 4;
+
+/// Whether a closest match has two or more of the words typed, a year included.
+pub(super) fn together(hit: &crate::service::SearchHit) -> bool {
+    hit.partial && hit.clues.iter().filter(|clue| clue.matched && clue.telling).count() > 1
+}
+
+/// Keeps the first `count` rows, and the one the person chose among them.
+pub(super) fn limit(rows: &mut Vec<PickerRow>, count: usize, picked: Option<&session::Picked>) {
+    if let Some(picked) = picked
+        && let Some(index) = rows.iter().position(|row| row.id == picked.item)
+        && index >= count
+    {
+        rows.swap(count - 1, index);
+    }
+    rows.truncate(count);
+}
+
 pub(super) struct Request {
     filters: String,
     words: Vec<String>,
@@ -178,15 +197,6 @@ fn trim(groups: &mut Vec<PickerSection>, picked: Option<&session::Picked>) {
         }
     }
     groups.truncate(2);
-    let limit = |rows: &mut Vec<PickerRow>, count| {
-        if let Some(picked) = picked
-            && let Some(index) = rows.iter().position(|row| row.id == picked.item)
-            && index >= count
-        {
-            rows.swap(count - 1, index);
-        }
-        rows.truncate(count);
-    };
     // A paper can have two of three words. Each arrow stop needs its own paper.
     if let [first, second] = groups.as_mut_slice() {
         let reserved = &second.rows[0].id;
@@ -202,9 +212,9 @@ fn trim(groups: &mut Vec<PickerSection>, picked: Option<&session::Picked>) {
             }
             first.rows.retain(|row| row.id != *reserved);
         }
-        limit(&mut first.rows, 2);
+        limit(&mut first.rows, 2, picked);
         second.rows.retain(|row| !first.rows.iter().any(|one| one.id == row.id));
-        limit(&mut second.rows, 3 - first.rows.len());
+        limit(&mut second.rows, 3 - first.rows.len(), picked);
     }
 }
 

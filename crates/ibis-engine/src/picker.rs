@@ -931,17 +931,27 @@ fn search_row(
         &hit.matched,
         hit.highlight.as_ref(),
         hit.typo,
-        hit.partial,
+        hit.partial.then_some(hit.clues.as_slice()),
         hidden,
         language,
     );
     row.sentence = hit.said.as_ref().map(|said| sentence(said, language));
+    // What a closest match lacks leads its reasons, and keeps its place in a row of any size.
+    let missing = hit.partial && hit.clues.iter().any(|clue| !clue.matched);
     let tail = match &row.sentence {
         Some(sentence) => sentence.place.clone(),
-        None => row.match_reasons.join(" · "),
+        None => row.match_reasons[usize::from(missing)..].join(" · "),
     };
-    if !tail.is_empty() {
+    if missing || !tail.is_empty() {
         row.line_parts.retain(|part| part.priority != 0);
+    }
+    if missing {
+        row.line_parts.push(PickerLinePart {
+            text: row.match_reasons[0].clone(),
+            priority: 3,
+        });
+    }
+    if !tail.is_empty() {
         row.line_parts.push(PickerLinePart {
             text: tail,
             priority: 0,
@@ -1111,7 +1121,7 @@ pub(crate) fn search_display(
             &hit.matched,
             hit.highlight.as_ref(),
             hit.typo,
-            hit.partial,
+            hit.partial.then_some(hit.clues.as_slice()),
             false,
             language,
         ),
@@ -1136,19 +1146,41 @@ fn hidden_author_match(row: &PickerRow, query: &ibis_core::search::query::QueryE
         })
 }
 
+/// The words typed that a closest match has, or those it lacks, as one reason.
+fn clue_reason(clues: &[ibis_core::search::Clue], matched: bool, language: Language) -> Option<String> {
+    use crate::catalogue::say;
+    let words = clues
+        .iter()
+        .filter(|clue| clue.matched == matched)
+        .map(|clue| say(language, "picker-clue", &[("clue", &clue.text)]))
+        .reduce(|before, clue| say(language, "picker-clue-list", &[("before", &before), ("clue", &clue)]))?;
+    let id = if matched {
+        "picker-clues-matched"
+    } else {
+        "picker-clues-missing"
+    };
+    Some(say(language, id, &[("clues", &words)]))
+}
+
+/// `closest` holds the words typed when the record matches only some of them.
 fn match_reasons(
     matched: &[ibis_core::search::MatchField],
     highlight: Option<&ibis_core::search::HighlightPages>,
     typo: bool,
-    partial: bool,
+    closest: Option<&[ibis_core::search::Clue]>,
     hidden_author: bool,
     language: Language,
 ) -> Vec<String> {
     use ibis_core::search::MatchField::*;
 
     let mut reasons = Vec::new();
-    if partial {
-        reasons.push(crate::catalogue::say(language, "picker-closest-match", &[]));
+    if let Some(clues) = closest {
+        if let Some(missing) = clue_reason(clues, false, language) {
+            reasons.push(missing);
+            reasons.extend(clue_reason(clues, true, language));
+        } else {
+            reasons.push(crate::catalogue::say(language, "picker-closest-match", &[]));
+        }
     } else if typo {
         reasons.push(crate::catalogue::say(language, "picker-spelling-match", &[]));
     }
@@ -1584,12 +1616,17 @@ pub(crate) fn search(
                 .as_ref()
                 .is_none_or(|list| list.alone && result.hits.is_empty())
             && result.hits.iter().all(|hit| hit.partial || hit.typo);
-        if near && result.hits.first().is_none_or(|hit| hit.partial) {
-            let picked = chosen.last().and_then(|typed| typed.picked.as_ref());
+        // A paper with two of the words is likelier meant than one with either alone.
+        let together = near && result.hits.first().is_some_and(near::together);
+        let picked = chosen.last().and_then(|typed| typed.picked.as_ref());
+        if near && !together && result.hits.first().is_none_or(|hit| hit.partial) {
             sample = near::request(&words, &result, picked);
         }
         {
-            let rows = result.hits.iter().filter_map(|hit| draw(&result, hit)).collect();
+            let mut rows: Vec<_> = result.hits.iter().filter_map(|hit| draw(&result, hit)).collect();
+            if together {
+                near::limit(&mut rows, near::ROWS, picked);
+            }
             (
                 vec![PickerSection {
                     word: None,
@@ -1597,7 +1634,7 @@ pub(crate) fn search(
                     heading: false,
                     kind,
                     // A sorted list says how it is sorted, rather than "Best matches".
-                    title: (kind != PickerSectionKind::Pasted && sort != PickerSort::Relevance).then(|| {
+                    title: (kind == PickerSectionKind::Best && sort != PickerSort::Relevance).then(|| {
                         let order = catalogue::say(
                             language,
                             match sort {
@@ -1611,7 +1648,7 @@ pub(crate) fn search(
                     }),
                     rows,
                 }],
-                Some(total),
+                Some(total).filter(|_| !together),
                 result.source_health,
             )
         }

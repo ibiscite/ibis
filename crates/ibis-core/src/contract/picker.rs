@@ -511,7 +511,8 @@ impl PickerFix {
 #[derive(Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerLinePart {
     pub text: String,
-    /// Higher priorities keep their width first. The date has the highest.
+    /// Higher priorities keep their width first: 2 is the date. 3 warns that the row is only
+    /// near what was typed, and stands in rows of every size.
     pub priority: u32,
 }
 
