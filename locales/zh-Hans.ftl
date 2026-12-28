@@ -919,6 +919,14 @@ settings-online-service-arxiv = arXiv
 settings-online-service-arxiv-line = 将 arXiv ID 发送到 arXiv 进行查询。
 settings-online-service-open-library = Open Library
 settings-online-service-open-library-line = 将 ISBN 发送到 Open Library 进行查询。
+settings-online-service-dnb = 德国国家图书馆 (DNB)
+settings-online-service-dnb-line = 仅发送在“dnb:”后输入的搜索词。
+settings-online-service-bnf = 法国国家图书馆 (BnF)
+settings-online-service-bnf-line = 仅发送在“bnf:”后输入的搜索词。
+settings-online-service-swisscovery = swisscovery
+settings-online-service-swisscovery-line = 仅发送在“swisscovery:”后输入的搜索词。
+settings-online-service-canada = 加拿大开放政府门户
+settings-online-service-canada-line = 仅发送在“canada:”后输入的搜索词。
 settings-online-service-openalex = OpenAlex
 settings-online-service-openalex-line = 将搜索词发送到 OpenAlex。查找相关文献或 Ibis 不支持相应的 DOI 注册机构时，也会发送 DOI。
 settings-online-service-wikidata = 维基数据
@@ -2289,6 +2297,8 @@ import-preflight-duplicate = 此引用键或记录标识重复
 import-preflight-placeholder = 此引用键是占位符
 import-preflight-too-large = 此条目太大，无法读取
 online-doi-no-updates = { $doi } — Crossref 未列出撤稿或更正。
+online-catalogue-choices = 请从 { $source } 选择一条记录。用 --json 保存查询结果，然后将完整标识符填入 ibis add --choice ID --bib refs.bib < results.json 中的 ID 位置。
+    { $works }
 online-lookup-choices = 以下文献与你输入的词相符。请用标识符查询你要的那一条：
     { $works }
 online-doi-not-found = { $doi } — Crossref 中没有此 DOI 的记录。

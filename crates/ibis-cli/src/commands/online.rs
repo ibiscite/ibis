@@ -4,7 +4,7 @@ pub(super) fn declare_lookup(method: Method, subcommand: Command) -> Command {
     let flag = flags(method);
     subcommand
     .group(clap::ArgGroup::new("lookup-input").args(["identifier", "pdf"]).required(true))
-    .arg(Arg::new("identifier").value_name("REFERENCE").help("An identifier, software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, BibTeX, RIS or CSL JSON, a reference copied from a reference list, title or search phrase"))
+    .arg(Arg::new("identifier").value_name("REFERENCE").help("An identifier, software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, BibTeX, RIS or CSL JSON, a reference copied from a reference list, title, search phrase or catalogue search (dnb:, bnf:, swisscovery:, canada:)"))
     .arg(flag("pdf", "FILE").value_parser(clap::value_parser!(PathBuf)))
     .arg(flag("style", "STYLE"))
 }
@@ -44,13 +44,20 @@ pub(super) fn archive_link<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure>
 pub(super) fn declare_add_lookup(subcommand: Command) -> Command {
     subcommand
         .after_help(
-            "Without a REFERENCE, one CSL-JSON record comes from stdin.\n\n\
+            "Without a REFERENCE, send a CSL-JSON record on stdin. With --choice, send the full ibis lookup --json result instead.\n\n\
          Examples:\n  ibis add 10.1234/lanterns --bib refs.bib\n  ibis add 10.1234/lanterns --to-zotero --yes",
         )
         .arg(
             Arg::new("reference")
                 .value_name("REFERENCE")
                 .help("What to look up and add: a DOI or another reference `ibis lookup` takes"),
+        )
+        .arg(
+            Arg::new("choice")
+                .long("choice")
+                .value_name("ID")
+                .conflicts_with("reference")
+                .help("Choose a record by its exact ID from an ibis lookup --json result on stdin"),
         )
         .group(
             clap::ArgGroup::new("lookup-destination")
@@ -115,14 +122,32 @@ pub(super) fn add_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         None if input.fill_buf().is_ok_and(<[u8]>::is_empty) => {
             return Err(Failure::new(ErrorCode::Usage, cli("cli-add-what", &[])));
         }
-        None => stdin_json(input)?,
+        None => {
+            let value = stdin_json(input)?;
+            if let Some(id) = args.get_one::<String>("choice") {
+                #[derive(serde::Deserialize)]
+                struct SavedLookup {
+                    data: ibis_engine::online::LookupResult,
+                }
+                let saved: SavedLookup =
+                    serde_json::from_value(value).map_err(|_| EngineError::new(ErrorCode::BadInput))?;
+                ibis_engine::online::catalogue_search::select(&saved.data, id)?.clone()
+            } else {
+                value
+            }
+        }
         Some(reference) => {
-            let found = dispatch(engine, Method::Lookup, &json!({"identifier": reference}), cancel)?;
-            let Response::Engine(Reply::Lookup(found)) = found.data else {
+            let lookup = dispatch(engine, Method::Lookup, &json!({"identifier": reference}), cancel)?;
+            let Response::Engine(Reply::Lookup(found)) = lookup.data else {
                 return Err(EngineError::new(ErrorCode::Internal).into());
             };
             // Found by words, it is a guess, and nothing may save a guess.
             let Some(work) = found.found else {
+                // The lookup explains how to use these exact choices. Catalogue
+                // IDs cannot themselves be looked up as fresh identifiers.
+                if let Some(instructions) = lookup.text {
+                    return Err(Failure::new(ErrorCode::Usage, instructions));
+                }
                 let works = ibis_engine::online::offered(&found.choices);
                 return Err(Failure::new(
                     ErrorCode::Usage,

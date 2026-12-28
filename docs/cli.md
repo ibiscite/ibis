@@ -448,7 +448,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 
 | Option | Does |
 | --- | --- |
-| `REFERENCE` | An identifier, software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, BibTeX, RIS or CSL JSON, a reference copied from a reference list, title or search phrase |
+| `REFERENCE` | An identifier, software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, BibTeX, RIS or CSL JSON, a reference copied from a reference list, title, search phrase or catalogue search (dnb:, bnf:, swisscovery:, canada:) |
 | `--pdf FILE` | Read this local PDF before looking up an identifier. |
 | `--style STYLE` | CSL style ID. Defaults to APA. |
 
@@ -457,6 +457,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | Option | Does |
 | --- | --- |
 | `REFERENCE` | What to look up and add: a DOI or another reference `ibis lookup` takes |
+| `--choice ID` | Choose a record by its exact ID from an ibis lookup --json result on stdin |
 | `--bib FILE` | Add the record to this BibTeX file |
 | `--to-zotero` | Add the record to Zotero, My Library unless --library names another |
 | `--library ID` | The Zotero library to add to, by its id in `ibis libraries` |
@@ -1339,6 +1340,35 @@ ibis lookup DOI --json | jq '.data.record' > reference.json
 ibis add --bib references.bib < reference.json
 ibis add --bib references.bib --confirm TOKEN --json < reference.json > addition.json
 ibis undo --yes "$(jq -r '.data.undo.addition' addition.json)"
+```
+
+### Library catalogues and Canadian datasets
+
+In **Settings › Libraries**, turn on **Online actions** and enable the
+service you want under **Online services**. Use `dnb:` for the German
+National Library, `bnf:` for the French National Library, `swisscovery:`
+for Swiss libraries or `canada:` for Canada's Open Government Portal.
+The search goes only to the service you name. If that service is off,
+Ibis stops before sending your words.
+
+```sh
+ibis lookup 'dnb: Atlas der Nebelinseln'
+ibis lookup 'bnf: Les lanternes du marais'
+ibis lookup 'swisscovery: Nebel über dem See'
+ibis lookup 'canada: Lantern Bay tide gauges' --json > results.json
+jq '.data.choices[].record | {id, title, source, accessed}' results.json
+```
+
+Review up to five matches with their source and retrieval date. To preview
+an addition, replace `canada:example-id` with the exact `id` you chose.
+Use the same file and the token from the preview to save it. Neither step
+repeats the search. If Crossref is enabled, Ibis checks a new DOI for
+retractions after saving. Use lowercase `canada:` for data. A title like
+`Canada: The Lantern Coast` follows the ordinary title search.
+
+```sh
+ibis add --choice canada:example-id --bib references.bib --json < results.json
+ibis add --choice canada:example-id --bib references.bib --confirm TOKEN < results.json
 ```
 
 ### Software
