@@ -2,16 +2,15 @@
 
 With automatic paste on, Enter attempts to paste into the previous app
 from a native picker. If the target or permission cannot be verified, Ibis
-copies and says why. Linux 0.3.13 uses manual paste. Clipboard managers may
+copies and says why. On Linux, automatic paste starts off. Clipboard managers may
 retain copied text. On the
-Mac they skip a pasted citation, which stays on the clipboard unless
-Settings › Citing › More options restores what was copied before.
+Mac they skip a pasted citation. What was copied before comes back after the
+paste, unless that is off in Settings › Citing.
 
 ## Interface languages
 
-The Nightly and the next release speak English only until the interface
-wording is frozen for the first numbered release; German and Arabic, which
-0.3.13 still has, return then. Citations keep their
+The Nightly speaks English. Arabic, Chinese, Japanese and Spanish follow with the
+first release for all three systems. Citations keep their
 style’s language, and text in any script or direction displays as written.
 
 ## Platforms: tested and targeted
@@ -21,13 +20,13 @@ behaviour on another desktop.
 
 The native builds target macOS 27, Windows 10 22H2 and Windows 11,
 and GNOME 50 on Ubuntu 26.04 LTS. Other Linux distributions with GTK 4.22,
-libadwaita 1.9 and Ubuntu 26.04's glibc or newer may work. See 0074 for the support policy.
+libadwaita 1.9 and Ubuntu 26.04's glibc or newer may work.
 
 | Platform | Current native build | Evidence |
 | --- | --- | --- |
 | macOS | Apple silicon Nightly | Release verifies the signed package, runs bundled CLI search and citation, and starts the app. |
 | Windows | [WinUI development build](../native/windows/README.md) | CI builds WinUI. See [qualification](../native/windows/qualification/README.md) for desktop results. |
-| Linux | [GTK development build](../native/linux/README.md) | CI builds GTK. The runbook covers X11 checks and Wayland desktop qualification. |
+| Linux | [GTK development build](../native/linux/README.md) | CI builds GTK. The [release test](release-test.md) covers X11 and Wayland. |
 
 Windows and Linux users should install the newest [Nightly](https://github.com/ibiscite/ibis/releases?q=nightly-&expanded=true):
 `Ibis-Windows-x64.exe` or `Ibis-Linux-x64.run`. Ibis 0.3.13 is the last release of the earlier app.
@@ -58,7 +57,7 @@ commit and result with the release notes.
 
 December 2026 local Nightly qualification used the shipped sample.
 
-- Predator ran the unpacked x64 ZIP from `4871c39e0674fb228454be0d2518db86c4df0a28` on Windows 10 build 19045. Native Welcome selected the library. The picker delivered exactly `(Vale, 2024)` to Notepad through direct paste and manual paste, then found the same reference after relaunch. The archive SHA-256 was `a80b48e9acfd912d98717ce12dba7a0557d69ce439d9831fa6fe5d9227bf924e`. Native Windows 11 x64 installation and signed MSIX upgrade still need qualification.
+- A Windows computer ran the unpacked x64 ZIP from `4871c39e0674fb228454be0d2518db86c4df0a28` on Windows 10 build 19045. Native Welcome selected the library. The picker delivered exactly `(Vale, 2024)` to Notepad through direct paste and manual paste, then found the same reference after relaunch. The archive SHA-256 was `a80b48e9acfd912d98717ce12dba7a0557d69ce439d9831fa6fe5d9227bf924e`. Native Windows 11 x64 installation and signed MSIX upgrade still need qualification.
 - The amd64 Debian package from `05b93df4b7f334e456633cda216abe003f8b6dff` passed the Release check on Ubuntu 24.04.5 X11. On Ubuntu 26.04.1 Weston Wayland, the packaged launcher reached Welcome, the picker copied exactly `(Vale, 2024)`, and relaunch kept the selected library. The archive SHA-256 was `994bbbb705f52b7b501eec092f4968a09c390057181b7fbaac8d8eb4aa928ea8`. The package showed GNOME's permission prompt. The headless GNOME clipboard control and the candidate both delivered empty input, so the native GNOME package paste path still needs qualification.
 
 ## Installation blocks
