@@ -211,7 +211,7 @@ fn courtlistener_checks_only_reporter_citations_once_and_keeps_conflicts_visible
 fn a_document_check_asks_about_the_cases_it_cites() {
     use crate::online::cases::{Holds, Parties};
     let server = Server::new();
-    let folder = tempfile::tempdir().unwrap();
+    let folder = crate::test_support::scratch().unwrap();
     let engine = server.engine(folder.path(), true);
     let case = |id: &str, title: &str, page: &str, year: u16| {
         json!({"id":id,"citation-key":id,"type":"legal_case","title":title,"volume":"123","container-title":"F.3d",
