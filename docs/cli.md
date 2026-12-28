@@ -367,6 +367,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `index-status` | — |
 | `quote` | `quote` |
 | `highlights` | `highlights` |
+| `reading-week` | — |
 | `page-image` | `page_image` |
 | `pack` | — |
 | `export-bib` | — |
@@ -685,6 +686,8 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--id ID_JSON` | The reference's id, as the JSON that ibis search --json prints |
 | `--style STYLE` | The CSL style for each highlight's citation. Omitted uses APA. |
 | `--from N` | Where to start, as `next` in an earlier answer gave it. Omitted, the first. |
+
+**`ibis reading-week`**: Show up to 100 PDF highlights and underlines added in the last seven days across local Zotero libraries, with comments and links back to each mark
 
 **`ibis page-image`**: One page of a PDF attachment `attachments` listed, drawn as a PNG in base64
 
