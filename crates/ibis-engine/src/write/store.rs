@@ -19,6 +19,9 @@ const RECOVERED: &str = "recovered-";
 /// How the name of a note ends once the person was told that it waits.
 const WAITING: &str = ".waiting";
 
+/// A message of the catalogue with what it names, said once a desktop listens.
+type Line = (String, Vec<(String, String)>);
+
 /// The folder proposals are kept in.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Proposals {
@@ -181,8 +184,8 @@ impl Proposals {
         let bytes = fs::read(&path).ok()?;
         serde_json::from_slice(&bytes).ok().or_else(|| {
             let damaged = path.with_extension("invalid");
-            self.report("recovered-damaged", &[("file", &super::place(&damaged))])
-                .ok()?;
+            let file = ("file".to_owned(), super::place(&damaged));
+            self.report(&[("recovered-damaged".into(), vec![file])]).ok()?;
             fs::rename(path, damaged).ok()?;
             None
         })
@@ -223,8 +226,8 @@ impl Proposals {
 
     /// Tell the person at the next start: a review or a new write may settle a
     /// change before a desktop listens.
-    pub(super) fn report(&self, message: &str, args: &[(&str, &str)]) -> Result<(), WriteError> {
-        self.put_note(RECOVERED, &self.new_id(), &(message, args))
+    pub(super) fn report(&self, lines: &[Line]) -> Result<(), WriteError> {
+        self.put_note(RECOVERED, &self.new_id(), &lines)
     }
 
     pub(crate) fn interrupted(&self, language: Language) -> Option<String> {
@@ -238,9 +241,12 @@ impl Proposals {
         }
         let mut messages = Vec::new();
         for id in self.notes(RECOVERED) {
-            if let Some((message, args)) = self.read_note::<(String, Vec<(String, String)>)>(RECOVERED, &id) {
-                let args: Vec<_> = args.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect();
-                messages.push(crate::catalogue::say(language, &message, &args));
+            if let Some(lines) = self.read_note::<Vec<Line>>(RECOVERED, &id) {
+                let say = |(message, args): &Line| {
+                    let args: Vec<_> = args.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect();
+                    crate::catalogue::say(language, message, &args)
+                };
+                messages.push(lines.iter().map(say).collect::<Vec<_>>().join(" "));
                 self.drop_note(RECOVERED, &id);
             }
         }
