@@ -90,6 +90,13 @@ pub(super) fn command(libraries: [&Arg; 4]) -> Command {
                 .allow_negative_numbers(true)
                 .value_parser(clap::value_parser!(i32)),
         );
+    #[cfg(windows)]
+    let insert = insert.arg(
+        Arg::new("document-digest")
+            .long("document-digest")
+            .hide(true)
+            .requires("window-handle"),
+    );
     let refresh = Command::new("refresh")
         .about("Update every citation and the bibliography in the front Word document")
         .args(libraries.map(Arg::clone))
@@ -423,7 +430,10 @@ fn edit(
             .flatten();
         match handle {
             Some(0) | None if with_app => Err(document::Problem::NoDocument),
-            expected => desktop::Word::front(expected),
+            expected => {
+                let digest = with_app.then(|| action.get_one::<String>("document-digest")).flatten();
+                desktop::Word::front(expected, digest.cloned())
+            }
         }
     } else {
         Err(document::Problem::NoDocument)

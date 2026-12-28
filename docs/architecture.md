@@ -181,7 +181,11 @@ opening. On a new connection, the engine restores a saved citation younger
 than ten minutes, resolves its references afresh and reports it through
 `state.resumed`. For a reconnect during the same opening, shells send
 `resume: true, summoned: false`. The saved citation carries its references,
-details, order and one-time format. The typed search lives in the warm session.
+details, order and one-time format. A citation staged from a document's own
+history also carries its app and document identity: an opening elsewhere, or
+one that doesn't name the document, drops it and keeps the other references.
+So every request of an opening names the same `history_document`, also a reload.
+The typed search lives in the warm session.
 The Mac PDF preview reports the page it shows and any printed page typed there
 through `picker/pdf-place`; `ibis_engine::picker::pdf_places` keeps the page
 and a learned printed-page offset per attachment in `pdf-places.json`, and

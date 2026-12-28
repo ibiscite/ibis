@@ -58,6 +58,24 @@ public sealed partial class PickerWindow
             ChoosePeekSide(needed - 1, needed - 1, PeekWidth) != PeekSide.Inline)
             throw new InvalidOperationException("Peek needs the full paper width and gap beside the picker.");
 
+        var winword = new PasteTarget("WINWORD.EXE", new string('a', 64), null, null, null);
+        var captured = new NativeCapture(1, winword, 17);
+        if (!WordHistory.CanRead(captured, 17, true, null) ||
+            WordHistory.CanRead(captured, 17, false, null) || WordHistory.CanRead(captured, 18, true, null) ||
+            WordHistory.CanRead(captured, 17, true, "editor") ||
+            WordHistory.CanRead(captured with { Target = winword with { Refusal = CopyReason.SecureField } }, 17, true, null) ||
+            WordHistory.CanRead(captured with { Target = winword with { App = "other.exe" } }, 17, true, null))
+            throw new InvalidOperationException("Only the captured Word window with citation history on can name a document.");
+        const string northFile = @"C:\Invented\North\Draft.docx";
+        var north = WordHistory.Identify(17, 17, northFile);
+        if (north is not { Name: "Draft.docx", Identity.Length: 64 } || !north.Identity.All(char.IsAsciiHexDigit) ||
+            north != WordHistory.Identify(23, 23, northFile) || north == WordHistory.Identify(17, 17, @"C:\Invented\South\Draft.docx") ||
+            WordHistory.Identify(17, 18, northFile) is not null || WordHistory.Identify(0, 0, northFile) is not null ||
+            WordHistory.Identify(17, 17, "Draft.docx") is not null ||
+            WordHistory.Identify(17, 17, "https://example.invalid/Draft.docx") is not null ||
+            WordHistory.Identify(17, 17, @"\\example.invalid\papers\Draft.docx") is not null)
+            throw new InvalidOperationException("A saved document keeps its own identity across windows, never just its title.");
+
         WelcomeWindow.CheckIntroduction();
         var picker = new PickerWindow(connectServices: false);
         try
@@ -401,6 +419,15 @@ public sealed partial class PickerWindow
         var about = (TextBlock)row.FindName("RowAbout");
         var source = new PickerRow(1, ["Ada Vale"], ["Ada Vale"], "", "", new("lamp", "papers"),
             PickerRowKind.Book, "Book", [], [], new string('T', 140), About: "A summary");
+        var again = new PickerResult(source with
+        {
+            Title = "(Vale, 2026, p. 71)", FullByline = "Lanterns", Bylines = ["Lanterns"],
+            Citation = new DisplayTree([new DisplayNode([], [new DisplayRun("(Vale, 2026, p. 71)", Italic: true)])]),
+        });
+        ShowRowWords(row, again);
+        if (again.ReferenceVisibility != Visibility.Collapsed || !again.ToString().Contains(again.Row.FullByline) ||
+            title.Inlines.Count != 1 || title.Inlines[0] is not Run { Text: "(Vale, 2026, p. 71)", FontStyle: Windows.UI.Text.FontStyle.Italic })
+            throw new InvalidOperationException("A whole citation keeps its formatting, locator and spoken byline.");
         var match = new PickerSentence("In the PDF", [new(false, new string('x', 120)), new(true, "lantern")]);
         var hit = new PickerResult(source with { Sentence = match });
         ShowDensity(paper, hit);
