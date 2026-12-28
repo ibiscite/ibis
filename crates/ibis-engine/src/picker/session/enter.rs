@@ -604,13 +604,14 @@ impl PickerSession {
             Some((item.clone(), screen.row_cites.get(index)?.clone()))
         });
         // Backspace can leave the removed paper highlighted but out of the
-        // preview. Clicking it explicitly restores that exact visible work.
+        // preview, and so can a finished search the first row for the next.
+        // Clicking it explicitly brings in that exact visible work.
         // Return alone still leaves it out, and earlier papers must agree.
         if let Some((item, cite)) = &selected
             && clicked == Some(item)
-            && self.removed(item)
             && let Some(pending) = &mut pending
             && pending.items.len() == pending.fixed
+            && !pending.items.iter().any(|(shown, _)| shown == item)
         {
             pending.items.push((item.clone(), cite.clone()));
         }
@@ -808,6 +809,13 @@ impl PickerSession {
                 }
                 None => return Ok(state),
             }
+        }
+        // Never another paper's citation instead of the one that was clicked. A citation
+        // made before stands as one row for all its papers.
+        if clicked.is_some_and(|item| {
+            self.again_row(&item).is_none() && !state.citation.iter().any(|entry| entry.row.id == item)
+        }) {
+            return Ok(state);
         }
         self.delivery(&mut state, press, page);
         Ok(state)

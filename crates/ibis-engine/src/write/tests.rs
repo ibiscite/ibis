@@ -33,7 +33,7 @@ impl Fixture {
 
     fn add(&self, app: &str, title: &str) -> Result<Proposal, WriteError> {
         let fields = json!({
-            "type":"article-journal", "title":title, "author":[{"family":"Çelik","given":"Defne"}],
+            "type":"article-journal", "title":title, "author":[{"family":"Çelik","given":"Defne","suffix":"Jr."}],
             "issued":{"date-parts":[[2024,5]]},"keyword":"invented signals"
         })
         .as_object()
@@ -160,8 +160,10 @@ fn unverified_ai_addition_confirms_once_and_undo_preserves_crlf_and_later_entrie
         "Çelik 2024",
         "couldn’t check",
         "lanterns.bib",
-        "author: Defne Çelik",
-        "keyword: invented signals",
+        "type: article-journal",
+        "author: Defne Çelik Jr.",
+        "issued: 2024-05",
+        "keyword: invented signals, Added by AI",
     ] {
         assert!(confirmation.explanation.contains(text), "{}", confirmation.explanation);
     }

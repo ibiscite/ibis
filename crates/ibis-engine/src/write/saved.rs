@@ -12,7 +12,7 @@ use super::{WriteError, WriteProblem};
 use crate::online::OpenAccess;
 use ibis_core::contract::Fingerprint;
 use ibis_sources::attachments::{FileToken, file_tokens, written_path};
-use ibis_sources::bibtex_edit::{BibFile, Entry};
+use ibis_sources::bibtex_edit::BibFile;
 use ibis_sources::bibtex_tools as tools;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -39,13 +39,6 @@ pub struct FreePdf {
     pub license: Option<String>,
 }
 
-/// Whether a first `file` field in `entry` would hide the files it has already:
-/// BibDesk's numbered attachments, or those of a parent entry.
-fn hides_files(file: &BibFile<'_>, entry: &Entry<'_>) -> bool {
-    entry.fields().any(|(name, _)| name.starts_with("bdsk-file-"))
-        || tools::file_is_inherited(file, entry) != Some(false)
-}
-
 /// Each entry's key and DOI where the entry has no file on this computer and may be given one.
 pub(super) fn wanted(bib: &Path, text: &str) -> Vec<(String, String)> {
     let Some(base) = folder(bib) else { return Vec::new() };
@@ -65,14 +58,18 @@ pub(super) fn wanted(bib: &Path, text: &str) -> Vec<(String, String)> {
         })
         .map(|(key, _)| *key)
         .collect();
+    let Some(hides) = tools::first_file_hides(&file) else {
+        return Vec::new();
+    };
     let unwritable: BTreeSet<&str> = file
         .entries()
         .iter()
-        .filter(|entry| match entry.literal("file") {
+        .enumerate()
+        .filter(|(place, entry)| match entry.literal("file") {
             Some(literal) => literal.is_err(),
-            None => hides_files(&file, entry),
+            None => hides.contains(place),
         })
-        .map(|entry| entry.key.as_str())
+        .map(|(_, entry)| entry.key.as_str())
         .collect();
     records(bib, text)
         .into_iter()
@@ -236,8 +233,11 @@ impl crate::Engine {
         }
         let literal = entry.literal("file");
         let blocked = match literal {
-            None => hides_files(&bibliography, entry),
-            Some(Err(_)) => tools::file_is_inherited(&bibliography, entry) != Some(false),
+            None => tools::first_file_hides(&bibliography).is_none_or(|hides| {
+                let mut entries = bibliography.entries().iter().enumerate();
+                entries.any(|(place, other)| other.key == entry.key && hides.contains(&place))
+            }),
+            Some(Err(_)) => tools::file_is_shared(&bibliography, entry) != Some(false),
             Some(Ok(_)) => false,
         };
         if blocked {
@@ -658,6 +658,30 @@ mod tests {
             )
             .unwrap();
         assert_ne!(copies.first().unwrap(), format!("PDFs/{name}"));
+    }
+
+    #[test]
+    fn a_free_pdf_hides_no_file_that_opens_now() {
+        let bibdesk = "bdsk-file-1={YnBsaXN0MDDRAQJccmVsYXRpdmVQYXRoWWZpcnN0LnBkZggLGAAAAAAAAAEBAAAAAAAAAAMAAAAAAAAAAAAAAAAAAAAi}";
+        let dir = tempfile::tempdir().unwrap();
+        for (child, expected) in [
+            ("title={Wicks}", vec!["part", "whole"]),
+            // A field in the parent would win over the child's BibDesk file.
+            (bibdesk, vec![]),
+            ("file={own.pdf}", vec!["whole"]),
+        ] {
+            let text = format!(
+                "@book{{whole,title={{Lamps}},doi={{10.1234/whole}}}}\n@xdata{{between,crossref={{whole}}}}\n\
+                 @inbook{{part,doi={{10.1234/part}},xdata={{between}},{child}}}"
+            );
+            fs::write(dir.path().join("own.pdf"), b"%PDF").unwrap();
+            let found = wanted(&dir.path().join("atlas.bib"), &text);
+            assert_eq!(
+                found.iter().map(|(key, _)| key).collect::<Vec<_>>(),
+                expected,
+                "{child}"
+            );
+        }
     }
 
     #[test]

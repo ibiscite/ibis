@@ -1656,7 +1656,14 @@ impl PickerSession {
                     self.palette_highlight = None;
                     // A shell that empties its field again as it closes has not typed anything.
                     if previous != self.query {
-                        for entry in &mut self.added {
+                        // Typed anew, both count again, for a paper that Undo brings back too.
+                        let kept = [&mut self.undo, &mut self.redo].into_iter().flatten();
+                        let kept = kept.flat_map(|step| match step {
+                            PickerUndo::Selection { added, .. } => added.iter_mut(),
+                            PickerUndo::Removal { entry, .. } => std::slice::from_mut(&mut **entry).iter_mut(),
+                            PickerUndo::RemoveAgain(_) => [].iter_mut(),
+                        });
+                        for entry in self.added.iter_mut().chain(kept) {
                             entry.cleared_page = false;
                             entry.cleared_prefix = false;
                         }
@@ -2808,8 +2815,28 @@ impl PickerSession {
     }
 
     /// What brings back a citation that Start Over or Reopen Last is about to replace.
+    /// The search goes with it, so what the search gave its papers is kept with them.
     fn discarded(&self) -> Option<PickerUndo> {
-        (self.has_citation() || self.held.is_some()).then(|| self.selection_undo(Some(self.held.clone())))
+        if !self.has_citation() && self.held.is_none() {
+            return None;
+        }
+        let mut added = self.added.clone();
+        for (id, typed) in self.typed_for_added(&self.added) {
+            for entry in added.iter_mut().filter(|entry| &entry.row.id == id) {
+                if typed.locator.is_some() {
+                    entry.proposed = None;
+                }
+                entry.details.locator = typed.locator.clone().or(entry.details.locator.take());
+                entry.details.prefix = typed.prefix.clone().or(entry.details.prefix.take());
+                entry.origin.read |= self.read_query;
+            }
+        }
+        Some(PickerUndo::Selection {
+            added,
+            missing: self.missing.clone(),
+            keep_order: self.keep_order,
+            restore_format: Some(self.held.clone()),
+        })
     }
 
     fn apply_edit(&mut self, edit: PickerUndo) -> Option<PickerUndo> {
@@ -3097,7 +3124,9 @@ impl PickerSession {
             .is_some_and(|segment| !segment.complete && segment.list.is_none());
         let selection_start = entries.len();
         let mut decided = true;
-        let chose_from_empty_search = self.reference_query().trim().is_empty() && self.chosen == self.highlight;
+        // A row chosen while nothing is being typed counts, after finished searches too.
+        let chose_from_empty_search =
+            self.typed.last().is_none_or(|typing| typing.text.trim().is_empty()) && self.chosen == self.highlight;
         if let Some(again) = self.marked_again().filter(|_| !self.blocked() && !self.marks_command()) {
             // The highlighted history row disappears as soon as the PDF is added.
             if added.is_empty() {

@@ -919,7 +919,10 @@ impl Engine {
                 };
                 let document = std::path::absolute(document).map_err(|_| bad_input())?;
                 let keys = self.manuscript_keys(&document, cancel)?;
-                let (after, missing) = tools::extract(&file, &keys);
+                let (after, missing) = match tools::extract(&file, &keys) {
+                    Ok(extracted) => extracted,
+                    Err(problem) => return Ok(refused_in(&text, bib::problem(problem))),
+                };
                 let exists = to.exists();
                 let before = if exists {
                     match bib::read(&to) {

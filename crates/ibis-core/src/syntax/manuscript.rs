@@ -852,38 +852,61 @@ fn tex_argument<'a>(mut rest: &'a str, work: &mut Work<'_>) -> Option<&'a str> {
     }
 }
 
-/// Commands whose first argument is a web address or a path, where `%` is an ordinary character.
+/// Commands whose first argument is a web address or a path. Nothing in it is a command
+/// or a comment, `%` included.
 const TEX_ADDRESSES: [&str; 4] = ["url", "href", "nolinkurl", "path"];
 
 /// Where the address of the command that starts `rest`, after its backslash, ends.
 fn tex_address(rest: &str, work: &mut Work<'_>) -> Option<usize> {
     let name = rest.find(|c: char| !c.is_ascii_alphabetic())?;
-    if !TEX_ADDRESSES.contains(&&rest[..name]) {
+    let command = &rest[..name];
+    if !TEX_ADDRESSES.contains(&command) {
         return None;
     }
-    let mut after = work.trim_start(&rest[name..]);
-    if rest[..name] == *"href" && after.starts_with('[') {
-        let end = work.find(after, |c| c == ']')?;
-        after = work.trim_start(&after[end + 1..]);
+    let mut start = name;
+    let delimiter = rest[start..].chars().next()?;
+    // Except in `\href`, a pair of other signs works too, as in `\verb`. Signs that
+    // follow the bare name in a sentence or a drawing are left out.
+    if command != "href" && delimiter.is_ascii_punctuation() && !r"{}[]()\%#.,;:-".contains(delimiter) {
+        let body = start + delimiter.len_utf8();
+        let close = body + work.find(&rest[body..], |c| c == delimiter || c == '\n')?;
+        return rest[close..]
+            .starts_with(delimiter)
+            .then(|| close + delimiter.len_utf8());
     }
-    let start = rest.len() - after.len();
+    start = rest.len() - work.trim_start(&rest[start..]).len();
+    if command == "href" && rest[start..].starts_with('[') {
+        start += tex_group(&rest[start..], ']', work)?;
+        start = rest.len() - work.trim_start(&rest[start..]).len();
+    }
+    if !rest[start..].starts_with('{') {
+        return None;
+    }
+    Some(start + tex_group(&rest[start..], '}', work)?)
+}
+
+/// Where the group that starts `rest` ends, past its `close`. Escaped signs and
+/// signs in inner braces close nothing.
+fn tex_group(rest: &str, close: char, work: &mut Work<'_>) -> Option<usize> {
     let mut depth = 0;
-    let mut line = false;
-    for (at, c) in after.char_indices() {
+    let mut blank_line = false;
+    let mut chars = rest.char_indices().skip(1);
+    while let Some((at, c)) = chars.next() {
         if !work.spend(c.len_utf8()) {
             return None;
         }
         match c {
+            _ if c == close && depth == 0 => return Some(at + c.len_utf8()),
+            '\\' => {
+                chars.next();
+            }
             '{' => depth += 1,
             '}' => depth -= 1,
-            // A paragraph ends inside no address: the brace is missing.
-            '\n' if line => return None,
+            // A paragraph ends inside no address: the closing sign is missing.
+            '\n' if blank_line => return None,
             _ => {}
         }
-        line = c == '\n' || line && c.is_whitespace();
-        if depth <= 0 {
-            return (at > 0).then_some(start + at + c.len_utf8());
-        }
+        blank_line = c == '\n' || blank_line && c.is_whitespace();
     }
     None
 }
@@ -952,6 +975,7 @@ fn mask_latex(text: &str, work: &mut Work<'_>, mut joins: Option<&mut Vec<(usize
             blank(&mut bytes, i..len);
             break;
         } else if let Some(end) = tex_address(rest, work) {
+            blank(&mut bytes, i..i + 1 + end);
             at = i + 1 + end;
         } else {
             // An escaped character, `\%` included, is literal text.
@@ -1075,7 +1099,9 @@ fn latex(text: &str, work: &mut Work<'_>, places: &mut Places<'_>, out: &mut Man
         }
         let include = TEX_INCLUDE.contains(&name);
         if name_len == 0 || !(multi || volume || include || TEX_SINGLE.contains(&name)) {
-            at = start + 1 + name_len.max(1).min(text.len() - start - 1);
+            // An escaped character can be in any script.
+            let escaped = text[start + 1..].chars().next().map_or(0, char::len_utf8);
+            at = start + 1 + name_len.max(escaped);
             continue;
         }
         if include {
