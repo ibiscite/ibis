@@ -1,5 +1,6 @@
+use super::record_fields::{entry, issue};
 use super::*;
-use ibis_core::contract::home::ReviewKind;
+use ibis_core::contract::home::{HomeForm, RecordValue, ReviewKind};
 
 impl Home {
     pub(super) fn home_action(self: &Rc<Self>, action: &HomeAction, finding: Option<usize>) -> gtk::Button {
@@ -36,6 +37,67 @@ impl Home {
         }
     }
 
+    /// A report's form. What is typed is kept in the report, so drawing the page again keeps it.
+    fn report_form(self: &Rc<Self>, form: &HomeForm) -> adw::PreferencesGroup {
+        let group = adw::PreferencesGroup::new();
+        let submit = button(&form.submit, true);
+        submit.set_widget_name("home-form-submit");
+        submit.set_halign(gtk::Align::Start);
+        submit.set_margin_top(design::GAP_RELATED);
+        submit.set_tooltip_text(Some(&form.help));
+        submit.update_property(&[gtk::accessible::Property::Description(&form.help)]);
+        let mut focus = None;
+        for (index, field) in form.fields.iter().enumerate() {
+            let input = entry(&field.label, &field.value);
+            input.set_widget_name(&format!("home-form-{}", field.id));
+            input.set_visible(field.visible);
+            input.connect_changed(glib::clone!(
+                #[weak(rename_to = home)]
+                self,
+                move |input| {
+                    if let Some(report) = &mut home.reports.borrow_mut()[slot(HomeSection::ThisDocument)]
+                        && let Some(field) = report.form.as_mut().and_then(|form| form.fields.get_mut(index))
+                    {
+                        field.value = input.text().into();
+                    }
+                }
+            ));
+            input.connect_entry_activated(glib::clone!(
+                #[weak]
+                submit,
+                move |_| submit.emit_clicked()
+            ));
+            group.add(&input);
+            issue(&group, &input, &field.problem, &mut focus);
+        }
+        if let Some(invalid) = focus {
+            glib::idle_add_local_once(move || {
+                invalid.grab_focus();
+            });
+        }
+        self.on_click(&submit, |home| {
+            let answer = home.reports.borrow()[slot(HomeSection::ThisDocument)]
+                .as_ref()
+                .and_then(|report| report.form.as_ref())
+                .map(|form| HomeWork::Answered {
+                    offer: form.offer,
+                    values: form
+                        .fields
+                        .iter()
+                        .map(|field| RecordValue {
+                            id: field.id.clone(),
+                            value: field.value.clone(),
+                        })
+                        .collect(),
+                });
+            if let Some(answer) = answer {
+                home.run_in(answer, HomeSection::ThisDocument);
+            }
+        });
+        group.add(&submit);
+        group
+    }
+
     pub(super) fn report(
         self: &Rc<Self>,
         page: &gtk::Box,
@@ -65,6 +127,9 @@ impl Home {
         page.append(&line);
         if let Some(note) = &report.note {
             page.append(&label(note));
+        }
+        if let Some(form) = &report.form {
+            page.append(&self.report_form(form));
         }
         let mut active = None;
         let mut review_next = None;

@@ -2113,35 +2113,55 @@ fn a_document_report_shows_what_leaves_before_it_looks_for_new_works() {
     let on = r#"{"online_actions":true,"online_services":["openalex"]}"#;
     fs::write(&fixture.settings, on).unwrap();
     let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    let values = |label: &str, since: &str| {
+        [("label", label), ("since", since)]
+            .map(|(id, value)| RecordValue {
+                id: id.into(),
+                value: value.into(),
+            })
+            .to_vec()
+    };
+    // Nothing is searched for before the DOIs have been shown.
+    let early = fixture.run(HomeWork::Answered {
+        offer: offer(&offered(&report).unwrap()),
+        values: values("", "2026-01-01"),
+    });
+    assert!(early.result.is_none());
     let ask = fixture.report(HomeWork::Offered {
         offer: offer(&offered(&report).unwrap()),
     });
     let sent: Vec<_> = ask.citations.iter().map(|sent| sent.text.as_str()).collect();
     assert_eq!(sent, ["10.5555/nw-one"]);
-    let labels: Vec<_> = ask.actions.iter().map(|action| action.label_id.as_str()).collect();
-    assert_eq!(
-        labels,
-        [
-            "home-new-works-since",
-            "home-new-works-since",
-            "home-new-works-since",
-            "home-check-document"
-        ]
-    );
-    assert!(matches!(
-        fixture.target(&ask.actions[0]),
-        Target::NewWorks { since: Some(_), dois, .. } if dois == ["10.5555/nw-one"]
-    ));
+    let form = ask.form.unwrap();
+    assert_eq!(form.fields[0].value, "private-draft.md");
+    assert!(crate::online::baseline(&form.fields[1].value).is_some());
+
+    // A date still to come gives the form back as it was filled in.
+    let again = fixture.report(HomeWork::Answered {
+        offer: form.offer,
+        values: values("Private label", "9999-01-01"),
+    });
+    let form = again.form.unwrap();
+    let filled: Vec<_> = form.fields.iter().map(|field| field.value.as_str()).collect();
+    assert_eq!(filled, ["Private label", "9999-01-01"]);
+    assert!(form.fields[1].problem.is_some());
+    assert_eq!(again.citations.len(), 1);
 
     let server = crate::online::tests::Server::new();
     let mut engine = Fixture::engine().unwrap();
     engine.online_test_http = Some(Arc::new(server.http()));
     let work = Work::local(&fixture.settings, Words(Language::English), engine);
     let dois = vec!["10.5555/nw-one".to_owned(), "10.5555/nw-two".to_owned()];
-    let found = work.new_works(path, dois, 0, Some("2026-01-01".into())).unwrap();
-    let HomeResult::Report { report } = found else {
+    let found = work.new_works(path, dois, 0, &values(" Private label ", "2026-01-01"));
+    let HomeResult::Report { report } = found.unwrap() else {
         panic!("expected a report")
     };
+    assert!(report.message.contains("Private label"), "{}", report.message);
+    assert!(report.message.contains("2026-01-01"), "{}", report.message);
+    for request in server.requests.lock().unwrap().iter() {
+        let sent = format!("{}{}", request.line, request.headers).to_lowercase();
+        assert!(!sent.contains("private"), "{sent}");
+    }
     assert_eq!(report.findings.len(), 3);
     let first = &report.findings[0];
     assert!(matches!(first.kind, HomeFindingKind::NewWork));

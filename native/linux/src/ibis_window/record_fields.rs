@@ -19,11 +19,11 @@ fn choice(title: &str, labels: &[&str], index: usize) -> adw::ComboRow {
         .build()
 }
 
-fn entry(title: &str, value: &str) -> adw::EntryRow {
+pub(super) fn entry(title: &str, value: &str) -> adw::EntryRow {
     adw::EntryRow::builder().title(title).text(value).build()
 }
 
-fn issue(
+pub(super) fn issue(
     group: &adw::PreferencesGroup,
     row: &impl IsA<gtk::Widget>,
     message: &Option<String>,

@@ -193,20 +193,21 @@ impl Http {
     }
 }
 
-/// The works OpenAlex has under these DOIs, each as its digits, DOI and title.
+/// The works OpenAlex has under these DOIs, each as its digits, DOI and title,
+/// and whether it has more than one reply holds.
 /// The caller bounds the batch and leaves out DOIs with filter syntax in them.
-pub(super) fn by_dois(http: &Http, dois: &[&str]) -> Result<Vec<(String, SharedReference)>, EngineError> {
+pub(super) fn by_dois(http: &Http, dois: &[&str]) -> Result<(Vec<(String, SharedReference)>, bool), EngineError> {
     let links: Vec<_> = dois.iter().map(|doi| format!("https://doi.org/{doi}")).collect();
     let mut endpoint = http.endpoint("https://api.openalex.org/works")?;
     endpoint
         .query_pairs_mut()
         .append_pair("filter", &format!("doi:{}", links.join("|")))
-        .append_pair("per_page", "100")
+        .append_pair("per_page", &PAGE.to_string())
         .append_pair("select", "id,doi,title");
     let reply = metadata(http, &endpoint, JSON)?;
-    Ok(reply["results"]
-        .as_array()
-        .ok_or_else(service)?
+    let works = reply["results"].as_array().ok_or_else(service)?;
+    let more = more(&reply, works.len(), 1);
+    let found = works
         .iter()
         .filter_map(|work| {
             let doi = work["doi"].as_str().and_then(public_doi)?;
@@ -215,7 +216,18 @@ pub(super) fn by_dois(http: &Http, dois: &[&str]) -> Result<Vec<(String, SharedR
             dois.contains(&doi.as_str())
                 .then(|| (digits.to_owned(), SharedReference { doi, title }))
         })
-        .collect())
+        .collect();
+    Ok((found, more))
+}
+
+/// The most works OpenAlex puts in one reply.
+const PAGE: usize = 100;
+
+/// Whether OpenAlex has works after this page of `listed`.
+fn more(reply: &Value, listed: usize, page: usize) -> bool {
+    reply["meta"]["count"]
+        .as_u64()
+        .map_or(listed >= PAGE, |count| count > (page * PAGE) as u64)
 }
 
 /// A work that cites one of those asked about, with everything it cites.
@@ -237,7 +249,6 @@ pub(super) fn citing(
     (since, until): (Date, Date),
     page: usize,
 ) -> Result<(Vec<Citing>, bool), EngineError> {
-    const PAGE: usize = 100;
     let ids: Vec<_> = digits.iter().map(|digits| format!("W{digits}")).collect();
     let filter = format!(
         "cites:{},from_publication_date:{since},to_publication_date:{until}",
@@ -256,9 +267,7 @@ pub(super) fn citing(
         );
     let reply = metadata(http, &endpoint, JSON)?;
     let works = reply["results"].as_array().ok_or_else(service)?;
-    let more = reply["meta"]["count"]
-        .as_u64()
-        .map_or(works.len() >= PAGE, |count| count > (page * PAGE) as u64);
+    let more = more(&reply, works.len(), page);
     let read = |work: &Value| {
         Some(Citing {
             digits: work["id"].as_str().and_then(id)?.to_owned(),

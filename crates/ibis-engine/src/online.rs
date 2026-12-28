@@ -48,7 +48,7 @@ pub(crate) use lookup_input::{accepts_text, outgoing, say_sent, say_sent_identif
 pub(crate) use lookup_input::{local_pdf_reference, pdf_draft, pdf_identifier};
 pub(crate) use lookup_wayback::archive;
 pub use new_works::{NewWork, NewWorksRequest, NewWorksResult, SharedReference, baseline};
-pub(crate) use new_works::{asked, document_dois, months_ago, new_works, search as search_new_works};
+pub(crate) use new_works::{asked, document_dois, months_ago, new_works, new_works_label, search as search_new_works};
 pub(crate) use place::may_leave;
 pub(crate) use providers::person;
 pub(crate) use providers::search_works;

@@ -37,12 +37,12 @@ pub(crate) enum Target {
     Archive {
         url: String,
     },
-    /// Without `since`, only show the dates to choose from and the DOIs to send.
+    /// Until every DOI has been `shown`, only show them, with a form for the label and the date.
     NewWorks {
         path: String,
         dois: Vec<String>,
         unresolved: usize,
-        since: Option<String>,
+        shown: bool,
     },
     Rename(Rename),
     /// Add references to the manuscript's own `.bib` under the keys it cites.

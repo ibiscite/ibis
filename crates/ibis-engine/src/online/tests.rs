@@ -12,15 +12,15 @@ mod web_legal;
 mod wikidata;
 
 #[derive(Debug)]
-struct Request {
-    line: String,
-    headers: String,
+pub(crate) struct Request {
+    pub(crate) line: String,
+    pub(crate) headers: String,
     body: Vec<u8>,
 }
 
 pub(crate) struct Server {
     url: Url,
-    requests: Arc<Mutex<Vec<Request>>>,
+    pub(crate) requests: Arc<Mutex<Vec<Request>>>,
 }
 
 // Exercise ureq's HTTP framing, headers and response readers without TCP,

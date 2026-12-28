@@ -1291,7 +1291,9 @@ day of publication OpenAlex lists, so a work it added late can be missed. With
 `--json`, `complete` is false when OpenAlex had more works than Ibis read or
 stopped answering, `not_checked` counts the DOIs left out and `unknown` names
 those OpenAlex doesn't have. In the window, choose **Find New Related Works…**
-after checking a document.
+after checking a document. It lists the DOIs and asks for a label and a date
+before anything is sent. The date can’t be later than today, and works dated
+later than today are never listed.
 
 `verify --online` reads the text on this computer and sends only what it finds
 there of references your library lacks, each to a service you have on:

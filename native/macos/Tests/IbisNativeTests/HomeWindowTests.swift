@@ -522,6 +522,37 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertTrue(remembered.isEmpty)
     }
 
+    /// The row chosen in the last check must not hide the works a search then finds.
+    @MainActor
+    func testANewReportShowsEveryFindingAndAFormSendsWhatWasTyped() async throws {
+        let fixture = try Fixture()
+        let offer = HomeOffer(number: 0, revision: 7)
+        let answer = HomeWork.answered(offer: offer, values: [RecordValue(id: "label", value: "Invented chapter"),
+                                                              RecordValue(id: "since", value: "2026-01-31")])
+        let findings = ["Invented tides", "Invented lamps"].map {
+            HomeFinding(action: nil, kind: .newWork, location: nil, place: nil, text: $0)
+        }
+        let report = HomeReport(actions: nil, batch: nil, citations: nil, files: [], findings: findings, fixes: nil,
+                                form: nil, link: nil, message: "", note: nil, saved: nil, tools: nil, undo: nil)
+        var requests: [HomeWork] = []
+        let store = HomeStore(engine: fixture.client(), libraryFile: fixture.library, openPicker: {},
+                              useLibrary: { _ in }, dropPDF: { _ in }, startHome: { request in
+                                  requests.append(request.work)
+                                  let job = AsyncThrowingStream<HomeJobState, Error>.makeStream()
+                                  job.continuation.yield(HomeJobState(cancellable: false, id: 1, openedDocument: nil,
+                                                                      result: .report(report: report), running: false, status: ""))
+                                  job.continuation.finish()
+                                  return job.stream
+                              })
+        defer { store.close() }
+        store.showEvidence(1)
+        XCTAssertEqual(store.evidence, 1)
+        store.run(answer, in: .thisDocument)
+        try await eventually { !store.busy && store.reports[.thisDocument] == report }
+        XCTAssertNil(store.evidence)
+        XCTAssertEqual(requests.first, answer)
+    }
+
     func testHomeJobsThroughTheDaemon() async throws {
         let fixture = try Fixture()
         _ = try fixture.identifyDaemon()

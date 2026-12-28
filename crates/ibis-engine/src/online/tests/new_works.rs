@@ -1,7 +1,7 @@
 use super::*;
-use crate::online::new_works::find;
+use crate::online::new_works::{baseline, find, today};
 
-/// Two known references, and `nw-bulk-N`, which is work 8000 + N.
+/// Two known references, `nw-bulk-N`, which is work 8000 + N, and `nw-many`, which 101 works have.
 pub(super) fn reply(path: &str, target: &str) -> Option<(&'static str, String)> {
     if path != "/works" {
         return None;
@@ -23,7 +23,12 @@ pub(super) fn reply(path: &str, target: &str) -> Option<(&'static str, String)> 
             };
             Some(json!({"id":format!("https://openalex.org/W{id}"),"doi":link,"title":title}))
         };
-        let results: Vec<_> = dois.split('|').filter_map(known).collect();
+        let mut results: Vec<_> = dois.split('|').filter_map(known).collect();
+        let many = "https://doi.org/10.5555/nw-many";
+        if dois.split('|').any(|link| link == many) {
+            let copy = |id| json!({"id":format!("https://openalex.org/W{id}"),"doi":many,"title":"Invented copies"});
+            results.extend((7000..7101).map(copy));
+        }
         return Some(("200 OK", json!({ "results": results }).to_string()));
     }
     if !filter.starts_with("cites:") || !filter.contains(",from_publication_date:") {
@@ -42,6 +47,7 @@ pub(super) fn reply(path: &str, target: &str) -> Option<(&'static str, String)> 
             "referenced_works": cites.iter().map(|id| format!("https://openalex.org/W{id}")).collect::<Vec<_>>(),
         })
     };
+    let tomorrow = today().tomorrow().unwrap().to_string();
     let results = [
         work(911, None, "2026-05-01", &[901]),
         work(912, Some("10.5555/nw-both"), "2026-03-01", &[901, 902, 901]),
@@ -54,8 +60,13 @@ pub(super) fn reply(path: &str, target: &str) -> Option<(&'static str, String)> 
         work(902, Some("10.5555/nw-two"), "2026-04-01", &[901]),
         // Not published yet.
         work(916, None, "9999-01-01", &[901]),
+        work(917, None, &tomorrow, &[901]),
     ];
-    let count = if filter.contains("W8000") { 1000 } else { results.len() };
+    let count = if filter.contains("W8000") || filter.contains("W7") {
+        1000
+    } else {
+        results.len()
+    };
     Some(("200 OK", json!({"meta":{"count":count},"results":results}).to_string()))
 }
 
@@ -125,7 +136,9 @@ fn new_works_refuse_a_bad_date_and_need_no_request_without_a_doi() {
     engine.open_file(&library, &Cancellation::default()).unwrap();
     let document = folder.path().join("draft.md");
     std::fs::write(&document, "Read [@lamp].\n").unwrap();
-    for since in ["", "soon", "2026-02-30", "9999-01-01"] {
+    assert_eq!(baseline(&today().to_string()), Some(today().to_string()));
+    let tomorrow = today().tomorrow().unwrap().to_string();
+    for since in ["", "soon", "2026-02-30", "9999-01-01", tomorrow.as_str()] {
         let params = json!({"document":document,"since":since});
         let refused = engine.dispatch(Method::NewWorks, &params, &Cancellation::default());
         assert_eq!(refused.unwrap_err().code, ErrorCode::BadInput, "{since}");
@@ -164,4 +177,21 @@ fn new_works_keep_partial_results_within_a_bounded_number_of_requests() {
     let server = Server::new();
     let refused = find(&allowed(&server), &bulk(60)[55..56], since, &cancel);
     assert_eq!(refused.err().unwrap().reason, Some(ErrorReason::OnlineLimited));
+}
+
+#[test]
+fn new_works_stay_within_six_requests_when_openalex_has_one_doi_many_times() {
+    let server = Server::new();
+    let mut dois = vec!["10.5555/nw-many".to_owned(), "10.5555/nw-one".to_owned()];
+    dois.extend((0..49).map(|at| format!("10.5555/nw-none-{at}")));
+    let since = "2026-01-01".parse().unwrap();
+    let found = find(&allowed(&server), &dois, since, &Cancellation::default()).unwrap();
+    // The first reply was cut off, so the 48 DOIs it didn't have may still be known.
+    let said = json!({"compared":found.compared,"left":found.not_checked,"all":found.complete});
+    assert_eq!(said, json!({"compared":2,"left":48,"all":false}));
+    // The copies don't crowd out the other reference.
+    assert_eq!(found.works.len(), 3);
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.len(), 6);
+    assert!(requests.iter().any(|request| request.line.contains("W901")));
 }

@@ -10,10 +10,11 @@ use jiff::civil::Date;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-/// References compared in one search. With [`BATCH`] and [`PAGES`] this is at
-/// most six requests; OpenAlex allows about a hundred a day without a key.
+/// References compared in one search, and works of OpenAlex they may stand for.
+/// With [`BATCH`] and [`PAGES`] this is at most six requests; OpenAlex allows
+/// about a hundred a day without a key.
 const MAX_REFERENCES: usize = 100;
 const BATCH: usize = 50;
 const PAGES: usize = 2;
@@ -88,8 +89,11 @@ pub(crate) struct Found {
     pub(super) complete: bool,
 }
 
-fn today() -> Date {
-    jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::UTC).date()
+/// Today where the person is.
+pub(super) fn today() -> Date {
+    jiff::Timestamp::now()
+        .to_zoned_datetime(jiff::tz::TimeZone::system())
+        .date()
 }
 
 /// A day to look from, as YYYY-MM-DD. `None` for no date or one still to come.
@@ -99,15 +103,24 @@ pub fn baseline(text: &str) -> Option<String> {
 
 fn since(text: &str) -> Option<Date> {
     let date: Date = text.trim().parse().ok()?;
-    // It can already be tomorrow where the person is.
-    let last = today().checked_add(jiff::Span::new().days(1)).ok()?;
-    (date.year() > 0 && date <= last).then_some(date)
+    (date.year() > 0 && date <= today()).then_some(date)
 }
 
 /// The day this many months ago.
 pub(crate) fn months_ago(months: i32) -> Option<String> {
     let date = today().checked_sub(jiff::Span::new().months(months)).ok()?;
     Some(date.to_string())
+}
+
+/// The name for a draft in the result: the person's own, or else the file's.
+pub(crate) fn new_works_label(document: &Path, label: Option<&str>) -> String {
+    label.map(str::trim).filter(|label| !label.is_empty()).map_or_else(
+        || {
+            let name = document.file_name().unwrap_or_default();
+            name.to_string_lossy().into_owned()
+        },
+        |label| label.chars().take(MAX_LABEL).collect(),
+    )
 }
 
 /// The public DOIs a draft cites or names itself.
@@ -123,18 +136,7 @@ pub(crate) fn new_works(engine: &Engine, request: NewWorksRequest, cancel: &Canc
     if !request.document.is_absolute() || since(&request.since).is_none() {
         return Err(EngineError::new(ErrorCode::BadInput));
     }
-    let label = request
-        .label
-        .as_deref()
-        .map(str::trim)
-        .filter(|label| !label.is_empty())
-        .map_or_else(
-            || {
-                let name = request.document.file_name().unwrap_or_default();
-                name.to_string_lossy().into_owned()
-            },
-            |label| label.chars().take(MAX_LABEL).collect(),
-        );
+    let label = new_works_label(&request.document, request.label.as_deref());
     let document = engine.online_manuscript(&request.document, cancel)?;
     let dois = document_dois(&document, cancel)?;
     let result = search(engine, label, &dois, document.unresolved, &request.since, cancel)?;
@@ -207,11 +209,15 @@ pub(super) fn find(http: &Http, dois: &[String], since: Date, cancel: &Cancellat
     let mut failure = None;
     let mut known = BTreeMap::new();
     let mut answered = BTreeSet::new();
+    let mut whole = true;
     for batch in asked.chunks(BATCH) {
         cancel.check()?;
         match lookup_openalex::by_dois(http, batch) {
-            Ok(works) => {
-                answered.extend(batch.iter().copied());
+            Ok((works, more)) => {
+                // With works left out, a DOI without one here may still have one.
+                let seen: BTreeSet<_> = works.iter().map(|(_, shared)| shared.doi.as_str()).collect();
+                answered.extend(batch.iter().copied().filter(|doi| !more || seen.contains(doi)));
+                whole &= !more;
                 known.extend(works);
             }
             Err(error) if ends(&error) => return Err(error),
@@ -221,7 +227,6 @@ pub(super) fn find(http: &Http, dois: &[String], since: Date, cancel: &Cancellat
             }
         }
     }
-    // OpenAlex can hold one DOI twice.
     let compared: BTreeSet<_> = known.values().map(|shared| shared.doi.clone()).collect();
     let mut found = Found {
         works: Vec::new(),
@@ -232,17 +237,28 @@ pub(super) fn find(http: &Http, dois: &[String], since: Date, cancel: &Cancellat
             .map(|doi| (*doi).to_owned())
             .collect(),
         not_checked: dois.len() - answered.len(),
-        complete: failure.is_none(),
+        complete: whole && failure.is_none(),
     };
     if known.is_empty() {
         return failure.map_or(Ok(found), Err);
     }
 
+    // OpenAlex can hold one DOI many times. Each DOI has its first work asked about
+    // before any has a second, and the limit keeps the number of requests.
+    let mut first = BTreeSet::new();
+    let (mut digits, others): (Vec<_>, Vec<_>) = known.iter().partition(|(_, shared)| first.insert(&shared.doi));
+    digits.extend(others);
+    found.complete &= digits.len() <= MAX_REFERENCES;
+    let digits: Vec<_> = digits
+        .into_iter()
+        .take(MAX_REFERENCES)
+        .map(|(digits, _)| digits.as_str())
+        .collect();
+
     // A work dated ahead of today is not published yet.
-    let until = today().max(since);
+    let until = today();
     let mut works = BTreeMap::new();
     let mut read = false;
-    let digits: Vec<_> = known.keys().map(String::as_str).collect();
     'asking: for batch in digits.chunks(BATCH) {
         for page in 1..=PAGES {
             cancel.check()?;

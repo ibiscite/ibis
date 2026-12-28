@@ -2297,12 +2297,16 @@ new-works-unresolved = { $count ->
    *[other] { $count } citations aren’t in the library, so they weren’t compared.
 }
 home-new-works = Find New Related Works…
-home-new-works-help = Choose a date and see what goes to OpenAlex before anything is sent.
-home-new-works-since = Since { $since }
-home-new-works-since-help = Ask OpenAlex for works published since this date that cite your references.
+home-new-works-help = Choose a date and a label, and see what goes to OpenAlex before anything is sent.
+home-new-works-search = Send DOIs and Find Works
+home-new-works-search-help = Ask OpenAlex for works published since this date that cite your references.
+# The person's own name for the draft, shown with the results.
+home-new-works-label = Label (stays on this computer)
+home-new-works-date = Published since (YYYY-MM-DD)
+home-new-works-bad-date = Enter today or an earlier date, like 2026-01-31.
 home-new-works-ask = { $count ->
-    [one] Find newer works that cite the same reference as “{ $label }”? OpenAlex gets the DOI below and the date you choose, never the document or its name.
-   *[other] Find newer works that cite the same references as “{ $label }”? OpenAlex gets the { $count } DOIs below and the date you choose, never the document or its name.
+    [one] Find newer works that cite the same reference as “{ $label }”? OpenAlex gets the DOI below and the dates to search, never the document, its name or your label.
+   *[other] Find newer works that cite the same references as “{ $label }”? OpenAlex gets the { $count } DOIs below and the dates to search, never the document, its name or your label.
 }
 home-new-works-searching = Looking for new related works…
 # Lines of `ibis open-access`. $version is Unpaywall's word for the copy, such as acceptedVersion.
