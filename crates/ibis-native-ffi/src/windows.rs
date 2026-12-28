@@ -110,14 +110,8 @@ pub unsafe extern "C" fn ibis_native_capture(picker: usize, out: *mut u8, capaci
     }
     let mut selected = None;
     let mut retained_window = None;
-    let mut pdf = None;
     let (front, replaced) = site::read(own, || {
         let (mut front, window) = windows::capture();
-        if let (Some(front), Some(window)) = (&front, &window)
-            && !front.elevated
-        {
-            pdf = windows::pdf_name(front, window);
-        }
         selected = front
             .as_mut()
             .and_then(|front| front.search.take())
@@ -145,7 +139,6 @@ pub unsafe extern "C" fn ibis_native_capture(picker: usize, out: *mut u8, capaci
     let mut described = described;
     if replaced && described["refusal"].is_null() {
         described["browser"] = identifier.into();
-        described["pdf"] = pdf.into();
     }
     if let Some(CapturedWindow::Windows(window)) = retained_window {
         described["window"] = window.into();

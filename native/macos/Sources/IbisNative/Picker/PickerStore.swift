@@ -287,7 +287,9 @@ final class PickerStore: ObservableObject {
         let change = clipboard.changeCount
         let files = clipboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
             as? [URL] ?? []
-        let text = files.isEmpty ? clipboard.string(forType: .string) ?? "" : files.count == 1 ? files[0].path : ""
+        let text = files.isEmpty
+            ? clipboard.string(forType: .string) ?? clipboard.string(forType: .URL) ?? ""
+            : files.count == 1 ? files[0].path : ""
         guard clipboard.changeCount == change else { return }
         highlightHidden = false
         send(.suggest(source: .clipboard, text: text.utf8.count <= 2048 ? text : ""))

@@ -370,6 +370,8 @@ public sealed partial class PickerWindow
             }
             else if (content.Contains(StandardDataFormats.Text))
                 text = await content.GetTextAsync();
+            else if (content.Contains(StandardDataFormats.WebLink))
+                text = (await content.GetWebLinkAsync()).AbsoluteUri;
         }
         catch (Exception) { return; }
         if (input == inputRevision && source == libraryRevision && AppWindow.IsVisible && active &&
@@ -488,7 +490,7 @@ public sealed partial class PickerWindow
         if (card.Kind == PickerSuggestionKind.DocumentLibrary)
             SubmitAct(new PickerIntentUseDocumentLibrary(state.Revision));
         else if (Search.IsEnabled)
-            SubmitAct(new PickerIntentCiteSuggestion());
+            SubmitAct(new PickerIntentCiteSuggestion(card.Offer));
         Search.Focus(FocusState.Programmatic);
     }
 }

@@ -1020,8 +1020,10 @@ export function mountPane(page, office, word, host, platform) {
   // A passage just highlighted in Zotero's reader, ready to cite with its page.
   const suggestion = get("suggestion");
   const citeSuggestion = get("suggestion-cite");
+  let shownOffer;
   function showSuggestion(state, leading) {
     const card = state.query ? null : state.suggestion;
+    shownOffer = card?.offer;
     suggestion.hidden = !card;
     suggestion.classList.toggle("leading", leading);
     if (card) {
@@ -1036,7 +1038,7 @@ export function mountPane(page, office, word, host, platform) {
   const lead = cardLead();
   // Adds the card's reference, or nothing when Ibis holds another card by now.
   async function addCard(card) {
-    let state = await library.act({ intent: "cite-suggestion" });
+    let state = await library.act({ intent: "cite-suggestion", offer: card.offer });
     if (!citesCard(state, card)) return false;
     const details = chosenDetails();
     if (details) {
@@ -1046,10 +1048,14 @@ export function mountPane(page, office, word, host, platform) {
     }
     return true;
   }
-  citeSuggestion.addEventListener("click", () => void perform(citeSuggestion, () => {
-    lead.end();
-    return library.act({ intent: "cite-suggestion" });
-  }, () => query.control));
+  citeSuggestion.addEventListener("click", () => {
+    const offer = shownOffer;
+    if (offer == null) return;
+    void perform(citeSuggestion, () => {
+      lead.end();
+      return library.act({ intent: "cite-suggestion", offer });
+    }, () => query.control);
+  });
   const opening = () => ({
     app: officeApp(office, host, platform),
     file: null,

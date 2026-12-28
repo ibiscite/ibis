@@ -4792,6 +4792,7 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentSort), "sort")]
 [JsonDerivedType(typeof(PickerIntentSelected), "selected")]
 [JsonDerivedType(typeof(PickerIntentSuggest), "suggest")]
+[JsonDerivedType(typeof(PickerIntentSuggestReaderPage), "suggest-reader-page")]
 [JsonDerivedType(typeof(PickerIntentSuggestDocument), "suggest-document")]
 [JsonDerivedType(typeof(PickerIntentUseDocumentLibrary), "use-document-library")]
 [JsonDerivedType(typeof(PickerIntentDismissSuggestion), "dismiss-suggestion")]
@@ -4863,6 +4864,8 @@ public sealed partial record PickerIntentSelected(
 public sealed partial record PickerIntentSuggest(
     [property: JsonPropertyName("source"), JsonRequired] PickerSuggestionKind Source,
     [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerIntent;
+public sealed partial record PickerIntentSuggestReaderPage(
+    [property: JsonPropertyName("reader"), JsonRequired] PickerReaderPage Reader) : PickerIntent;
 public sealed partial record PickerIntentSuggestDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : PickerIntent;
 public sealed partial record PickerIntentUseDocumentLibrary(
@@ -4898,7 +4901,8 @@ public sealed partial record PickerIntentReopenLast : PickerIntent;
 public sealed partial record PickerIntentRowAction(
     [property: JsonPropertyName("action"), JsonRequired] PickerRowAction Action,
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
-public sealed partial record PickerIntentCiteSuggestion : PickerIntent;
+public sealed partial record PickerIntentCiteSuggestion(
+    [property: JsonPropertyName("offer"), JsonRequired] ulong Offer) : PickerIntent;
 public sealed partial record PickerIntentToggle(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
     [property: JsonPropertyName("target")] PickerEditTarget? Target = null) : PickerIntent;
@@ -5435,6 +5439,13 @@ public sealed partial record PickerRange(
     [property: JsonPropertyName("end"), JsonRequired] ulong End,
     [property: JsonPropertyName("start"), JsonRequired] ulong Start);
 
+public sealed partial record PickerReaderPage(
+    [property: JsonPropertyName("attachment"), JsonRequired] string Attachment,
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("page"), JsonRequired] ulong Page,
+    [property: JsonPropertyName("snapshot"), JsonRequired] string Snapshot,
+    [property: JsonPropertyName("printed")] string? Printed = null);
+
 public sealed partial record PickerReading(
     [property: JsonPropertyName("attachment"), JsonRequired] string Attachment,
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
@@ -5920,6 +5931,7 @@ public sealed partial record PickerSuggestion(
     [property: JsonPropertyName("action_label"), JsonRequired] string ActionLabel,
     [property: JsonPropertyName("excerpt"), JsonRequired] string Excerpt,
     [property: JsonPropertyName("kind"), JsonRequired] PickerSuggestionKind Kind,
+    [property: JsonPropertyName("offer"), JsonRequired] ulong Offer,
     [property: JsonPropertyName("title"), JsonRequired] string Title,
     [property: JsonPropertyName("citation")] string? Citation = null,
     [property: JsonPropertyName("item")] ItemRef? Item = null,
@@ -6348,6 +6360,7 @@ public sealed partial record PreviewWirePageReply(
     [property: JsonPropertyName("short"), JsonRequired] string Short,
     [property: JsonPropertyName("width"), JsonRequired] long Width,
     [property: JsonPropertyName("label")] string? Label = null,
+    [property: JsonPropertyName("reader")] PickerReaderPage? Reader = null,
     [property: JsonPropertyName("through")] string? Through = null);
 
 public sealed partial record PreviewWirePageRequest(

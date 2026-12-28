@@ -549,7 +549,7 @@ mod picker {
             assert!(shared.server.requests.lock().unwrap().iter().all(|request| {
                 !request.contains("/groups/7/items?itemType=annotation") && !request.contains("/users/0/groups?")
             }));
-            let added = picker.act(PickerIntent::CiteSuggestion);
+            let added = picker.act(PickerIntent::CiteSuggestion { offer: card.offer });
             assert_eq!(added.format.as_deref(), Some("apa"));
             assert!(added.format_held && added.can_undo);
             assert_eq!(added.citation.len(), 1);
@@ -594,7 +594,7 @@ mod picker {
                 assert!(await_highlight(picker, opened).suggestion.is_none());
                 assert!(
                     picker
-                        .act(PickerIntent::CiteSuggestion)
+                        .act(PickerIntent::CiteSuggestion { offer: 0 })
                         .citation
                         .iter()
                         .all(|entry| !entry.added)
@@ -988,7 +988,7 @@ mod picker {
             assert_eq!(card.title, "Invented atlas");
             assert_eq!(card.page, None);
             assert_eq!(card.action_label, "Cite Selection");
-            let cited = picker.act(PickerIntent::CiteSuggestion);
+            let cited = picker.act(PickerIntent::CiteSuggestion { offer: card.offer });
             assert_eq!(cited.citation.len(), 1);
             assert_eq!(cited.citation[0].row.id, card.item.unwrap());
             assert_eq!(cited.citation[0].details.locator, None);
@@ -1006,7 +1006,7 @@ mod picker {
             let card = state.suggestion.unwrap();
             assert_eq!(card.title, "2 references selected in Zotero");
             assert_eq!(card.excerpt, "Invented harbour charts · Invented atlas");
-            let cited = picker.act(PickerIntent::CiteSuggestion);
+            let cited = picker.act(PickerIntent::CiteSuggestion { offer: card.offer });
             // The style sorts the citation, and the rows follow it.
             let titles: Vec<_> = cited.citation.iter().map(|entry| entry.row.title.as_str()).collect();
             assert_eq!(titles, ["Invented atlas", "Invented harbour charts"]);
@@ -1085,7 +1085,7 @@ mod picker {
                 id: Some("pandoc".into()),
             });
             assert!(state.suggestion.is_some());
-            state = picker.act(PickerIntent::CiteSuggestion);
+            state = picker.act(PickerIntent::CiteSuggestion { offer: card.offer });
             assert_eq!(state.format.as_deref(), Some("pandoc"));
             assert_eq!(state.citation.len(), 1);
             assert_eq!(state.citation[0].details.locator.as_ref().unwrap().value, "7");

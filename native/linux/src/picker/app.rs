@@ -1028,7 +1028,7 @@ impl PickerApplication {
         if let Some(window) = &current {
             window.picker.cancel_delivery();
         }
-        let pdf = preview_window::active_title();
+        let pdf = preview_window::active_page();
         match current {
             Some(window)
                 if file
@@ -1072,11 +1072,8 @@ impl PickerApplication {
                 window.present(token);
                 window.picker.summoned();
                 if editor.is_none() && desktop_query.is_none() {
-                    if let Some(text) = pdf {
-                        window.picker.enqueue(Input::Edit(PickerIntent::Suggest {
-                            source: PickerSuggestionKind::Pdf,
-                            text,
-                        }));
+                    if let Some(page) = pdf {
+                        window.picker.enqueue(Input::Edit(page));
                     } else {
                         window.picker.seed_from_selection();
                     }
@@ -1213,12 +1210,9 @@ impl PickerApplication {
                 }
                 window.picker.start(true);
                 if editor.is_none()
-                    && let Some(text) = pdf
+                    && let Some(page) = pdf
                 {
-                    window.picker.enqueue(Input::Edit(PickerIntent::Suggest {
-                        source: PickerSuggestionKind::Pdf,
-                        text,
-                    }));
+                    window.picker.enqueue(Input::Edit(page));
                 }
             }
         }

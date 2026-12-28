@@ -277,6 +277,7 @@ final class PreviewReader: ObservableObject {
     func setDocument(_ document: PreviewDocumentInfo, compact: Bool) {
         resetSelection()
         compactOpening = compact
+        if self.document?.doc != document.doc, !pageInfo.isEmpty { pageInfo.removeAll() }
         self.document = document
         current = document.openAt
         citeLabel = document.first?.citeLabel

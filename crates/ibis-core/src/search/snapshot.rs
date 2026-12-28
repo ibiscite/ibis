@@ -66,6 +66,7 @@ struct PreparedRecord {
     id: ItemRef,
     year: Option<i32>,
     identifiers: Box<[identifier::Identifier]>,
+    addresses: Box<[Fingerprint]>,
     related: Option<Box<Related>>,
     author: String,
     added: Option<String>,
@@ -356,6 +357,7 @@ impl SnapshotIndex {
                     record: Arc::new(PreparedRecord {
                         id: record.id.clone(),
                         year,
+                        addresses: identifier::BrowserPage::addresses(&identifiers),
                         identifiers: identifiers.into_boxed_slice(),
                         related: related.map(Box::new),
                         author,
@@ -392,6 +394,17 @@ impl SnapshotIndex {
                 _ => None,
             })
     }
+    /// Check both identities together: a URL and a DOI pointing to different
+    /// records are ambiguous, even if each would have a unique hit on its own.
+    pub fn unique_page(&self, page: &identifier::BrowserPage) -> Option<&Arc<SnapshotObject>> {
+        let mut hits = self
+            .entries
+            .iter()
+            .filter(|entry| page.matches(&entry.record.addresses, &entry.record.identifiers));
+        let only = hits.next()?;
+        hits.next().is_none().then_some(&self.snapshot.objects()[only.position])
+    }
+
     pub fn snapshot(&self) -> &Arc<Snapshot> {
         &self.snapshot
     }

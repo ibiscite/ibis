@@ -6,8 +6,8 @@
 //! what Ibis can already read: on macOS the Accessibility grant, checked
 //! without asking; on Windows UI Automation, which needs none. It never asks
 //! for a permission, sends Apple Events or turns a browser setting on, and
-//! it uses no network. Only the site and a recognized public identifier leave
-//! [`read_with`]; no path, query or full address is kept, logged or returned.
+//! it uses no network. Only the site, a local equality check, a recognized work
+//! identifier and a physical page may leave [`read_with`]. Drop the address here.
 //! When anything is missing or slow, there is no site and the browser's own
 //! format applies, as for any app.
 
@@ -78,9 +78,8 @@ pub fn read_with<S: Source, T>(
     let site = address.as_deref().and_then(site);
     let identifier = address
         .as_deref()
-        .filter(|url| url.len() <= 2048)
-        .and_then(ibis_core::identifier::parse_lookup)
-        .and_then(|id| id.public_link());
+        .and_then(ibis_core::identifier::BrowserPage::read)
+        .and_then(|page| serde_json::to_string(&page).ok());
     (
         Some(Front::App {
             app,
@@ -246,19 +245,24 @@ mod tests {
     }
 
     #[test]
-    fn browser_clue_drops_private_query_and_requires_access() {
+    fn browser_clue_drops_the_address_and_requires_access() {
         let mut fake = Fake::new(
             System::Windows,
             "msedge.exe",
-            Some("https://doi.org/10.1234/lantern?token=invented"),
+            Some("https://example.org/invented.pdf#page=19"),
         );
         let Some(Front::App {
-            identifier: Some(link), ..
+            identifier: Some(clue), ..
         }) = read(&fake, 7)
         else {
             panic!()
         };
-        assert_eq!(link, "https://doi.org/10.1234/lantern");
+        assert!(!clue.contains("example.org") && !clue.contains("invented"));
+        let page: ibis_core::identifier::BrowserPage = serde_json::from_str(&clue).unwrap();
+        assert_eq!(page.physical.unwrap().get(), 19);
+        fake.address.set(Some("https://doi.org/10.1234/lantern?token=invented"));
+        assert!(matches!(read(&fake, 7), Some(Front::App { identifier: None, .. })));
+        fake.address.set(Some("https://doi.org/10.1234/lantern"));
         fake.allowed = false;
         assert!(matches!(read(&fake, 7), Some(Front::App { identifier: None, .. })));
     }
