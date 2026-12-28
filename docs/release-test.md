@@ -26,21 +26,25 @@ while the installed app is open. They share the picker, and cites fall back to
 3. With a fresh test profile, check that Welcome chooses no library by
    itself, and that practice works without one.
    Opening or closing the guide must not request access or start login.
-   Capture the four steps at large text and a narrow width in both themes.
-   Nothing scrolls at the usual text size. Keep Back, step count and Close
-   reachable while scrolling at larger ones.
-   - On step 1, cancel the file chooser. Close, then reopen from Help: it
-     returns to the step you left.
-   - On step 2, use Try It, search for Shannon, add a second
-     work, then press Enter. Check the actual citation in the sentence and
-     capture it. Check the clipboard, history, documents and library are
-     unchanged. Try again, then Back. Repeat using Skip Practice.
-   - On step 3, pick Markdown before LaTeX and check the resulting key format.
-     Try no writing choices.
-   - On step 4, turn Recommended on, then off, and check that every row is back
-     as it was. Compare shortcut and login with the OS. Close, reopen and check
-     the saved values in Settings. Try no shortcut and follow the launcher hint.
-     Done closes the guide.
+   Check both themes, larger text, a narrow window, reduced motion and
+   keyboard navigation. Keep the bottom controls reachable.
+   - Choose a writing app immediately. With a screen reader, practice
+     “Shannon” and “Turing 433”. Each citation should be announced once
+     in its sentence. Check the clipboard, history, library and draft
+     stay unchanged. Change the style and check the whole example page.
+   - Cancel the library chooser. Close and reopen Welcome from Help.
+     Check that it returns to the same place. Choose Not Now.
+   - On Ready, compare the shortcut and login choice with the OS.
+     On Mac, use a disposable account and a signed build outside test
+     mode for system prompts. Check full and limited access, denial
+     and copy only. On a fresh install, leave automatic paste on and
+     check for one request after Done. Repeat with paste off and expect
+     no request. On GNOME with paste off, check the Ctrl+V hint.
+   - Replay from Help. Skip the story and finish again. Check for no
+     new request or setting change. On another fresh profile, skip
+     practice and check that the first three picker openings show the
+     citation shortcuts until typing starts. After completed practice,
+     those reminders should stay hidden.
 4. Deny shortcut, login, screen and paste access when explicitly requested.
    Verify the effective state and a usable fallback. On Mac open Accessibility
    in System Settings, return without granting, then grant and return. Check

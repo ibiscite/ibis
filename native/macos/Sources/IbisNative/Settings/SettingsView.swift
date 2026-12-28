@@ -503,13 +503,21 @@ struct SettingsRowView: View {
     @ObservedObject var libraries: LibrarySources
     let reloadLibrary: () -> Void
     let focus: FocusState<SettingsRowId?>.Binding
-    /// Welcome sets things up, so it offers no way back to a default.
-    var offersReset = true
+    /// Only Welcome supplies this value. Replay shows the saved choices.
+    var welcomeFirstRun: Bool?
+    private var offersReset: Bool { welcomeFirstRun == nil }
     @State private var confirmingReset = false
 
     private var title: String { SettingsDeclaration.text(row.label) }
     private var helpLine: String {
-        guard offersReset else { return SettingsDeclaration.text(row.helpLine) }
+        if let firstRun = welcomeFirstRun {
+            if row.id == .paste {
+                return Self.pasteHelp(row, firstRun: firstRun, asked: PermissionHelper.shared.asked,
+                                      enabled: model.saved?.preferences.paste == true,
+                                      granted: model.pasteGranted, limited: model.pasteLimited)
+            }
+            return SettingsDeclaration.text(row.helpLine)
+        }
         return row.inlineHelp.map { SettingsDeclaration.text($0) } ?? ""
     }
     private var help: String {
@@ -735,14 +743,31 @@ struct SettingsRowView: View {
         FoundLibraryRows(model: model, libraries: libraries)
     }
 
+    private static func pasteState(enabled: Bool, granted: Bool, limited: Bool) -> String {
+        if !enabled { "copying" }
+        else if granted { "allowed" }
+        else if limited { "limited" }
+        else { "needed" }
+    }
+
+    /// Ready shares the Settings status except when Done can still request access.
+    static func pasteHelp(_ row: SettingsRow, firstRun: Bool, asked: Bool,
+                          enabled: Bool, granted: Bool, limited: Bool) -> String {
+        let id = pasteState(enabled: enabled, granted: granted, limited: limited)
+        let mayAsk = firstRun && enabled && !granted && !asked
+        if mayAsk && !limited { return SettingsDeclaration.text(row.helpLine) }
+        guard case let .status(states) = SettingsDeclaration.pasteAccess.control,
+              let state = states.first(where: { $0.id == id }) else { return "" }
+        let status = SettingsDeclaration.text(state.text)
+        return mayAsk ? status + " " + SettingsDeclaration.text(row.helpLine) : status
+    }
+
     /// The state macOS reports for a native status row.
     private func statusState(_ states: [SettingsStatusState]) -> SettingsStatusState? {
         let id: String? = switch row.binding {
         case .native(.pasteAccess):
-            if model.saved?.preferences.paste != true { "copying" }
-            else if model.pasteGranted { "allowed" }
-            else if model.pasteLimited { "limited" }
-            else { "needed" }
+            Self.pasteState(enabled: model.saved?.preferences.paste == true,
+                            granted: model.pasteGranted, limited: model.pasteLimited)
         case .native(.screenReading): model.screenGranted ? "allowed" : "needed"
         default: nil
         }
