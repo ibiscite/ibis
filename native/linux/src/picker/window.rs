@@ -512,6 +512,7 @@ impl Picker {
             details_selection: Cell::new(0),
             shelf_home,
             details_open: RefCell::default(),
+            details_popover: RefCell::default(),
             references_shown: Cell::new(false),
             shelf: RefCell::default(),
             peek_pane,

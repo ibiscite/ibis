@@ -45,6 +45,10 @@ impl Picker {
     /// replaces the query it adds.
     pub(super) fn add_found(self: &Rc<Self>) {
         let details = self.details_item.borrow().clone();
+        self.add_from(details);
+    }
+
+    pub(super) fn add_from(self: &Rc<Self>, details: Option<ItemRef>) {
         self.close_details();
         self.search.grab_focus_without_selecting();
         self.select_search();
@@ -70,8 +74,12 @@ impl Picker {
                 if picker.held_key.get() == Some(code) {
                     return glib::Propagation::Stop;
                 }
-                // The key that adds reaches `window_keys`, which marks it held itself.
-                if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) && !picker.adds(key, modifiers) {
+                // When the shelf is raised its popover is inside this page. Let its own
+                // controller mark Return, or it would see the first press as a repeat.
+                if picker.details_popover.borrow().is_none()
+                    && matches!(key, gdk::Key::Return | gdk::Key::KP_Enter)
+                    && !picker.adds(key, modifiers)
+                {
                     picker.held_key.set(Some(code));
                 } else if keys::matches(&picker.copy_keys.borrow(), key, modifiers)
                     && !picker.field().is_some_and(|field| field.selection_bounds().is_some())
@@ -89,6 +97,49 @@ impl Picker {
             }
         ));
         self.details_page.add_controller(first);
+    }
+
+    fn details_command(&self, key: gdk::Key, modifiers: gdk::ModifierType) -> Option<PickerActionId> {
+        self.action_keys
+            .borrow()
+            .iter()
+            .find(|(id, keys)| {
+                matches!(id, PickerActionId::Page | PickerActionId::OpenReference)
+                    && keys::matches(keys, key, modifiers)
+            })
+            .map(|(id, _)| *id)
+    }
+
+    pub(super) fn citation_popover_key(
+        self: &Rc<Self>,
+        key: gdk::Key,
+        code: u32,
+        modifiers: gdk::ModifierType,
+        item: &ItemRef,
+        apply: impl Fn() -> bool,
+    ) -> glib::Propagation {
+        if self.held_key.get() == Some(code) {
+            return glib::Propagation::Stop;
+        }
+        let key = keys::latin(key, code, modifiers);
+        let modifiers = modifiers & gtk::accelerator_get_default_mod_mask();
+        let command = self.details_command(key, modifiers);
+        let add = self.adds(key, modifiers);
+        if command.is_some() || add || matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) {
+            self.held_key.set(Some(code));
+        }
+        if command == Some(PickerActionId::OpenReference) {
+            self.enqueue(Input::Edit(PickerIntent::OpenReference {
+                item: Some(item.clone()),
+            }));
+        } else if add || command == Some(PickerActionId::Page) {
+            if apply() && add {
+                self.add_from(Some(item.clone()));
+            }
+        } else {
+            return glib::Propagation::Proceed;
+        }
+        glib::Propagation::Stop
     }
 
     fn undoes(&self, key: gdk::Key, modifiers: gdk::ModifierType) -> bool {
@@ -235,15 +286,7 @@ impl Picker {
                     }
                     return glib::Propagation::Stop;
                 }
-                let command = picker
-                    .action_keys
-                    .borrow()
-                    .iter()
-                    .find(|(id, keys)| {
-                        matches!(id, PickerActionId::Page | PickerActionId::OpenReference)
-                            && keys::matches(keys, key, modifiers)
-                    })
-                    .map(|(id, _)| *id);
+                let command = picker.details_command(key, modifiers);
                 if command.is_some() {
                     picker.held_key.set(Some(code));
                 }
@@ -278,7 +321,7 @@ impl Picker {
         }
         for step in steps {
             let handled = match step {
-                PickerEscapeStep::Popover => self.format.dismiss(),
+                PickerEscapeStep::Popover => self.dismiss_citation_popover() || self.format.dismiss(),
                 PickerEscapeStep::Details => self.close_details(),
                 PickerEscapeStep::Peek => self.close_peek(),
                 PickerEscapeStep::Palette if self.palette.borrow().is_some() => {

@@ -22,6 +22,10 @@ struct PickerCitationShelf: View {
                     }).first { addPage(page, at: place) }
                 }
             }
+            .popover(isPresented: Binding(get: { store.editingInPopover && !store.citationDetailsOpen },
+                                          set: { if !$0, store.editingInPopover, !store.citationDetailsOpen { store.closeEditing() } })) {
+                if let item = store.editingTarget { CitationPopover(store: store, item: item) }
+            }
             .pickerCard()
             .onHover { hovered = $0 }
             .anchor(.citation)
@@ -52,7 +56,8 @@ struct PickerCitationShelf: View {
     }
 
     private func toggleDetails() {
-        if store.citationDetailsOpen { store.closeCitationDetails() } else { store.openCitationDetails() }
+        if store.citationDetailsOpen || store.editingInPopover { store.closeCitationDetails() }
+        else { store.openCitationDetails() }
     }
 
     private var button: some View {
@@ -210,6 +215,35 @@ private struct PageField: View {
     }
 }
 
+private struct CitationPopover: View {
+    @ObservedObject var store: PickerStore
+    let item: CitationTarget
+
+    var body: some View {
+        let scale = PickerScale(store.textSize)
+        VStack(alignment: .leading, spacing: scale.columnGap) {
+            CitationFields(store: store, item: item, showsTitle: true)
+            HStack {
+                if store.citation.count == 1 {
+                    Menu {
+                        CitationReferenceActions(store: store, item: item)
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .fixedSize()
+                    .accessibilityLabel(store.title(.citationDetails))
+                }
+                Spacer()
+                Button(PickerWords.text(.cancel)) { store.closeEditing() }
+                Button(PickerWords.text(.done)) { store.applyCitationDraft() }
+            }
+        }
+        .frame(width: 24 * scale.bodyPoints)
+        .padding(scale.columnGap)
+        .onDisappear { store.returnFromPopover() }
+    }
+}
+
 private extension Text.Layout {
     var addPage: CGRect? {
         lazy.flatMap { $0 }.first { $0[AddPage.self] != nil }?.typographicBounds.rect
@@ -314,14 +348,18 @@ struct PickerCitationDetails: View {
                           added: entry.added, note: entry.note, number: nil, size: store.density,
                           showItemType: store.showItemType, marksColumns: index == 0,
                           actions: RowActions(toggle: entry.added ? { remove(item) } : nil,
-                                              page: { store.edit(entry.editTarget) }, removes: true))
+                                              page: { store.editInContext(entry.editTarget) }, removes: true))
                     .onTapGesture {
                         selectedReference = item
-                        store.edit(entry.editTarget)
+                        store.editInContext(entry.editTarget)
                     }
                     .contextMenu { CitationReferenceActions(store: store, item: item) }
+                    .popover(isPresented: Binding(get: { store.editingInPopover && store.editingTarget == item },
+                                                  set: { if !$0, store.editingInPopover, store.editingTarget == item { store.closeEditing() } })) {
+                        CitationPopover(store: store, item: item)
+                    }
                     .id(item)
-                if store.editingTarget == item {
+                if store.editingTarget == item, !store.editingInPopover {
                     CitationFields(store: store, item: item)
                         .padding(.leading, scale.titleInset)
                         .padding(.trailing, scale.inset)
@@ -378,7 +416,9 @@ struct PickerCitationDetails: View {
         case .return, .space:
             // Starting the editor replaces the focused reference list's responder.
             DispatchQueue.main.async {
-                if store.citationDetailsOpen, store.editing == nil { store.edit(item) }
+                if store.citationDetailsOpen, store.editing == nil, let entry = store.entry(item) {
+                    store.editInContext(entry.editTarget)
+                }
             }
         case Self.backspace, .deleteForward:
             guard store.entry(item)?.added == true else { return .ignored }
@@ -446,11 +486,17 @@ private struct CitationReferenceActions: View {
         if let occurrence = store.entry(item)?.occurrence,
            let index = store.added.firstIndex(where: { $0.occurrence == occurrence }) {
             if let label = store.screen?.repeatReference {
-                Button(label) { store.repeatReference(item) }
+                Button(label) {
+                    if store.editingInPopover { store.applyCitationDraft() }
+                    store.repeatReference(item)
+                }
             }
             if index > 0 { Button(PickerWords.text(.moveEarlier)) { store.reorder(item, by: -1) } }
             if index < store.added.count - 1 { Button(PickerWords.text(.moveLater)) { store.reorder(item, by: 1) } }
-            Button(PickerWords.text(.remove), role: .destructive) { store.remove(item) }
+            Button(PickerWords.text(.remove), role: .destructive) {
+                if store.editingInPopover { store.closeEditing() }
+                store.remove(item)
+            }
         }
     }
 }

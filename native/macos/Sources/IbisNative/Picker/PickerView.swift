@@ -1110,12 +1110,7 @@ struct CitationFields: View {
                         text: details.locator?.value ?? "", focusOnAttach: true, label: name, style: .inset,
                         register: { store.locatorField = $0 },
                         clicked: { store.reportInput(.page, mouse: true) },
-                        command: { command in
-                            guard command == #selector(NSResponder.insertNewline(_:))
-                                || command == #selector(NSResponder.cancelOperation(_:)) else { return false }
-                            finishEditing()
-                            return true
-                        },
+                        command: fieldCommand,
                         change: { value in store.changeLocator(item, value: value) }
                     )
                     .pickerFieldSurface(scale)
@@ -1156,23 +1151,37 @@ struct CitationFields: View {
         .fixedSize(horizontal: false, vertical: true)
         .environment(\.pickerScale, PickerScale(store.textSize))
         .environment(\.backgroundMaterial, .regular)
-        .onSubmit { finishEditing() }
-        .onExitCommand(perform: finishEditing)
+        .onSubmit { finishEditing(submit: true) }
+        .onExitCommand { finishEditing() }
     }
 
     /// The surface belongs to the field alone, so every field starts at the form's own column.
     private func wordsField(_ name: String, register: @escaping (NSTextField) -> Void, example: String, text: Binding<String>) -> some View {
         LabeledContent(name) {
             NativeTextField(text: text.wrappedValue, placeholder: example, label: name, style: .inset,
-                            register: register, change: { text.wrappedValue = $0 })
+                            register: register, command: store.editingInPopover ? fieldCommand : nil,
+                            change: { text.wrappedValue = $0 })
                 .pickerFieldSurface(scale)
         }
     }
 
-    private func finishEditing() {
+    private func fieldCommand(_ command: Selector) -> Bool {
+        if store.editingInPopover, store.panel?.routeCitationCommand(command) == true { return true }
+        let submit = command == #selector(NSResponder.insertNewline(_:))
+        guard submit || command == #selector(NSResponder.cancelOperation(_:)) else { return false }
+        finishEditing(submit: submit)
+        return true
+    }
+
+    private func finishEditing(submit: Bool = false) {
         // Let AppKit finish the field editor's key event before removing it.
         DispatchQueue.main.async {
-            if store.editingTarget == item { store.closeCitationDetails() }
+            guard store.editingTarget == item else { return }
+            if !store.editingInPopover { store.closeCitationDetails() }
+            else if submit {
+                store.applyCitationDraft()
+                store.panel?.submit()
+            } else { store.closeEditing() }
         }
     }
 
