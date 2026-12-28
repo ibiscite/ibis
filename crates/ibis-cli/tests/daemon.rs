@@ -962,6 +962,74 @@ fn a_verified_mcp_quote_opens_once_on_the_live_desktop() {
     desktop.close();
 }
 
+#[test]
+fn a_saved_evidence_row_opens_after_the_assistant_and_the_daemon_have_gone() {
+    if !ibis_engine::test_support::has_pdfium() {
+        return;
+    }
+    let home = Home::new();
+    let library = home.0.path().join("atlas.bib");
+    let pdf = home.0.path().join("atlas.pdf");
+    std::fs::write(&library, "@book{atlas,title={Invented atlas},file={atlas.pdf}}").unwrap();
+    let pages = ["Cover", "The tank held 30 litres.\nThe level fell 30 percent."];
+    std::fs::write(&pdf, ibis_sources::pdf::invented::invented_pdf(&pages, None)).unwrap();
+    let row = {
+        let _daemon = Process(spawn_copy(home.command().arg("daemon")));
+        let mut connection = home.connect(Path::new(IBIS));
+        rpc(
+            &mut connection,
+            Method::Libraries,
+            &json!({"action":"open-file","path":library}),
+        );
+        let item = json!({"item":{"by":"key","value":"atlas"}});
+        let listed = rpc(&mut connection, Method::Outline, &item);
+        let attachment = &listed["result"]["attachments"][0]["id"];
+        let quote = json!({"attachment":attachment,"quote":"The level fell 30 percent.","pdf_page":2});
+        let quoted = rpc(&mut connection, Method::Quote, &quote);
+        assert_eq!(quoted["result"]["pdf_page"], 2, "{quoted}");
+        quote.to_string()
+    };
+
+    let _daemon = Process(spawn_copy(home.command().arg("daemon")));
+    drop(home.connect(Path::new(IBIS)));
+    let mut reader = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    reader.call("changes/subscribe", json!({}));
+    // The desktop apps carry the row where a citation key goes.
+    let request = json!({"target":{"kind":"key","key":row},"library_file":library});
+    let mut open = || {
+        let started = reader.call("preview/open", request.clone());
+        let opened = desktop_event(&mut reader, "preview");
+        assert_eq!(opened["job"], started["job"]);
+        opened["reply"].clone()
+    };
+    let (first, second) = (open(), open());
+    for opened in [&first, &second] {
+        assert_eq!(opened["kind"], "open", "{opened}");
+        let anchor = &opened["value"]["anchor"];
+        assert_eq!(anchor["place"]["page"], 2);
+        assert_eq!(anchor["hit"]["snippet"], "The level fell 30 percent.");
+    }
+    // A window already showing this PDF must go to the row, not stay where it was.
+    assert_ne!(first["value"]["handle_key"], second["value"]["handle_key"]);
+
+    std::fs::write(
+        &pdf,
+        ibis_sources::pdf::invented::invented_pdf(&["New cover", pages[1]], None),
+    )
+    .unwrap();
+    let refused = open();
+    assert_eq!(refused["kind"], "failure", "{refused}");
+    assert_eq!(refused["retry"], false);
+    assert!(refused["message"].as_str().unwrap().contains("no longer matches"));
+
+    let mut printed = request.clone();
+    printed["printed"] = json!("2");
+    assert!(reader.reply("preview/open", printed).get("error").is_some());
+    let damaged = json!({"target":{"kind":"key","key":"{\"pdf_page\":2}"}});
+    assert!(reader.reply("preview/open", damaged).get("error").is_some());
+    reader.close();
+}
+
 fn mcp_stdio_replay(local: bool) {
     let home = Home::new();
     let library = home.library();

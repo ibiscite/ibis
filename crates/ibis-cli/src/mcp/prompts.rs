@@ -136,7 +136,8 @@ fn get(params: &Value) -> Result<Value, &'static str> {
                      Verify the whole relevant phrase with quote on that attachment and pdf_page. A repeated number alone is insufficient.\n\
                      Show one row per observation with source, conditions, value, unit, exact wording, PDF page, printed page and status. Keep conflicting observations separate. \
                      Mark inaccessible or ambiguous evidence unverified and say why. Keep notices, incomplete searches and source warnings visible. Never infer a printed page from a PDF page.\n\
-                     Give each checked row a number and a matching JSON entry with the source title, citekey when known, attachment, one-based pdf_page, cite_page (null if unknown) and quote. Never include file paths. \
+                     Give each checked row a number and a matching entry in one JSON array with row (that number), source title, citekey when known, conditions, value, unit, attachment, one-based pdf_page, cite_page (null if unknown) and quote. Copy attachment, pdf_page and quote exactly from the Ibis quote answer. Never include file paths. \
+                     Tell me I can save that array and later run ibis preview --evidence FILE --row N to have Ibis check a row again and open its passage, without you. \
                      To reopen a row, recheck attachment, pdf_page and quote with Ibis quote before reading that page. If the source changed or access ended, stop and flag the row for review."
                 ),
             )

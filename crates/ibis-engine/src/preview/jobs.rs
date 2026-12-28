@@ -146,6 +146,7 @@ impl PreviewSession {
             PreviewWork::Open(_)
                 | PreviewWork::OpenConfigured { .. }
                 | PreviewWork::OpenQuote { .. }
+                | PreviewWork::OpenEvidence { .. }
                 | PreviewWork::OpenLocation(_)
         );
         if opening {
@@ -237,6 +238,17 @@ impl PreviewSession {
                             return None;
                         }
                     },
+                    PreviewWork::OpenEvidence { row, library, profile } => {
+                        if let Err(error) = engine.open_chosen(library.as_ref(), profile.as_deref(), &cancel) {
+                            send(Err(error.into()));
+                            return None;
+                        }
+                        PreviewWork::OpenQuote {
+                            attachment: row.attachment,
+                            pdf_page: row.pdf_page,
+                            quote: row.quote,
+                        }
+                    }
                     work => work,
                 };
                 let inside = match work {

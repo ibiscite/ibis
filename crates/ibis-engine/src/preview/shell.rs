@@ -89,6 +89,8 @@ struct View {
     // A matched excerpt is only a navigation aid, even if the Reader
     // finds the exact words of that excerpt on a single page.
     similar: bool,
+    /// Opened from a saved evidence row.
+    evidence: bool,
     place_confirmed: bool,
     leases: BTreeMap<u64, TileLease>,
     selection: Option<Selection>,
@@ -358,6 +360,15 @@ fn words() -> Vec<PreviewCatalogueWord> {
 
 fn unavailable() -> EngineError {
     ErrorCode::SourceUnavailable.into()
+}
+
+/// The library, the PDF or the page no longer has the one passage a row names.
+fn unmatched(error: &PreviewError) -> bool {
+    match error {
+        PreviewError::Stale => true,
+        PreviewError::Source(error) => error.code == ErrorCode::NotFound && error.reason.is_none(),
+        _ => false,
+    }
 }
 
 fn failure(error: PreviewError) -> &'static str {
@@ -720,13 +731,43 @@ impl Shell {
                 });
             }
             Target::Item { item, attachment } => (PreviewTarget::Item { item, attachment }, String::new()),
-            Target::Key { key } => (
-                PreviewTarget::Item {
-                    item: ItemSelector::Key(key),
-                    attachment: None,
-                },
-                String::new(),
-            ),
+            Target::Key { key } => {
+                if let Some(row) = EvidenceRow::from_target(&key) {
+                    let row = row?;
+                    if open.peek.is_some() || open.handoff.is_some() || open.words.is_some() || open.printed.is_some() {
+                        return Err(ErrorCode::BadInput.into());
+                    }
+                    let view = View {
+                        explicit: open.library_file.as_ref().map(|_| cx.engine.isolated()).transpose()?,
+                        evidence: true,
+                        ..View::default()
+                    };
+                    let library = open
+                        .library_file
+                        .map(PathBuf::from)
+                        .map(crate::settings::LibrarySetting::Bibtex)
+                        .or(cx.library.take().filter(|_| !cx.loaded));
+                    let work = PreviewWork::OpenEvidence {
+                        row,
+                        library,
+                        profile: cx.profile.take(),
+                    };
+                    let reply = ReplyTo::Open {
+                        title: String::new(),
+                        requested: None,
+                        peek: None,
+                        handoff: None,
+                    };
+                    return self.begin_open(pool, cx.engine, view, work, reply);
+                }
+                (
+                    PreviewTarget::Item {
+                        item: ItemSelector::Key(key),
+                        attachment: None,
+                    },
+                    String::new(),
+                )
+            }
         };
         let item = match &target {
             PreviewTarget::Item { item, .. } => Some(item.clone()),
@@ -1056,6 +1097,7 @@ impl Shell {
         if let Err(error) = result {
             let word = match (&pending.reply, error) {
                 (ReplyTo::ReadPage(_), PreviewError::Renderer(RenderError::Timeout)) => "preview-reading-slow",
+                (ReplyTo::Open { .. }, error) if view.evidence && unmatched(&error) => "preview-error-evidence",
                 (_, error) => failure(error),
             };
             return match pending.reply {
@@ -1158,6 +1200,10 @@ impl Shell {
                         // An open window goes to the found words with this document, not its own.
                         handle_key: match sought {
                             Some(_) => Fingerprint::of_bytes(format!("sought {}", pending.doc).as_bytes()),
+                            // Each window counts its documents from 1, so a number would repeat.
+                            None if view.evidence => {
+                                Fingerprint::of_bytes(crate::library::identity::random_id()?.as_bytes())
+                            }
                             None => source.handle_key(&info.revision, view.links.key().as_ref()),
                         },
                         title: source.title.clone().unwrap_or_else(|| word("preview-window", &[])),

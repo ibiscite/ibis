@@ -808,7 +808,17 @@ fn prompts_offer_citation_and_evidence_checks_with_completed_arguments() {
     let text = got["result"]["messages"][0]["content"]["text"].as_str().unwrap();
     let input: Value = serde_json::from_str(text.lines().nth(1).unwrap()).unwrap();
     assert_eq!(input, json!({"question": question, "sources": "wick2024"}));
-    for term in ["unit", "attachment", "pdf_page", "cite_page", "quote", "unverified"] {
+    for term in [
+        "conditions",
+        "value",
+        "unit",
+        "attachment",
+        "pdf_page",
+        "cite_page",
+        "quote",
+        "unverified",
+        "ibis preview --evidence",
+    ] {
         assert!(text.contains(term), "{term} missing from {text}");
     }
     for (id, params) in [
