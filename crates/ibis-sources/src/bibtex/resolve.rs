@@ -176,6 +176,9 @@ pub(super) fn protect_backslashes(text: &str) -> Cow<'_, str> {
                     ("textasciicircum", '^'),
                     ("textasciigrave", '`'),
                     ("textquotesingle", '\''),
+                    // Characters on purpose, never part of an HTML tag.
+                    ("textless", '<'),
+                    ("textgreater", '>'),
                 ]
                 .into_iter()
                 .find(|(name, _)| {

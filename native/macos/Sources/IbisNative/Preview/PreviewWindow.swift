@@ -1709,7 +1709,7 @@ private struct PreviewHighlightRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: DesignTokens.gapRelated) {
-            RoundedRectangle(cornerRadius: 2)
+            Capsule()
                 .fill(Color(nsColor: PreviewCanvasMark.color(mark.color) ?? .systemYellow))
                 .frame(width: 4)
                 .accessibilityHidden(true)
