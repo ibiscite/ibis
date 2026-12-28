@@ -139,32 +139,35 @@ fn fields(
     call: &Value,
     pairing: &Pairing,
     show: impl FnOnce(&google_docs::PairingNotice) -> bool,
-    answer: impl FnOnce() -> Result<Value, Refusal>,
+    answer: impl Fn(&Value) -> Result<Value, Refusal>,
 ) -> Result<Value, Refusal> {
     let request: ibis_engine::FieldsRequest =
         serde_json::from_value(call["params"].clone()).map_err(|_| refuse(BAD, "engine-request"))?;
     if !request.needs_library() {
-        return answer();
+        return answer(call);
     }
     if !request.current_library || request.fields.iter().any(|field| field.set.is_some()) {
         return Err(refuse(FORBIDDEN, "library-method"));
     }
-    let answer = answer()?;
-    let refreshed = match serde_json::from_value(answer.clone()) {
-        Ok(ibis_engine::FieldsResult::Refreshed(refreshed)) => refreshed,
-        // It names a citation that can't be read, and nothing of the library.
-        Ok(ibis_engine::FieldsResult::Refused(_)) => return Ok(answer),
+    let sent = answer(call)?;
+    let works = match serde_json::from_value(sent.clone()) {
+        Ok(ibis_engine::FieldsResult::Refreshed(refreshed)) => refreshed.from_library,
+        Ok(ibis_engine::FieldsResult::Refused(_)) => {
+            // The document alone can be the reason. Then it says nothing of the library.
+            let mut alone = call.clone();
+            alone["params"]["current_library"] = json!(false);
+            if answer(&alone)? == sent {
+                return Ok(sent);
+            }
+            Vec::new()
+        }
         Err(_) => return Err(refuse("500 Internal Server Error", "reply")),
     };
-    let works = request.works_after(&refreshed);
-    if works.is_empty() {
-        return Ok(answer);
-    }
     pairing.update(&works, show).map_err(|error| match error {
         google_docs::ConsentError::Pending => refuse("409 Conflict", "pending"),
         _ => refuse("409 Conflict", "refused"),
     })?;
-    Ok(answer)
+    Ok(sent)
 }
 
 enum Reply {
@@ -340,7 +343,7 @@ fn handle(
                 }
                 Some("field-review" | "styles" | "placement") => {}
                 Some("fields") if call["params"]["app"] == "google-docs" => {
-                    return fields(&call, pairing, show, || pane_call(libraries, &call)).map(Reply::Data);
+                    return fields(&call, pairing, show, |call| pane_call(libraries, call)).map(Reply::Data);
                 }
                 _ => return Err(refuse(FORBIDDEN, "rpc-method")),
             }
@@ -630,16 +633,9 @@ mod tests {
     #[test]
     fn current_details_need_a_yes_in_ibis_each_time() {
         let (_folder, pairing) = fresh();
-        // One field can hold many works, and two fields the same one.
-        let item = |n: u32| json!({"uris":[format!("urn:invented:{n}")],"itemData":{"title":format!("Tides {n}")}});
-        let code = |works: &[u32]| {
-            let items: Vec<_> = works.iter().copied().map(item).collect();
-            format!("ZOTERO_ITEM CSL_CITATION {}", json!({ "citationItems": items }))
-        };
-        let call = json!({"params":{"app":"google-docs","style":"apa","current_library":true,
-            "fields":[{"id":"1","code":code(&[1, 2, 3, 4, 5, 6])},{"id":"2","code":code(&[2, 7])},{"id":"bibl"}]}});
+        let call = json!({"params":{"app":"google-docs","style":"apa","current_library":true,"fields":[{"id":"1"}]}});
         let answer = json!({"outcome":"refreshed","prefs":"","notes":false,"bibliography_heading":"",
-            "edits":[],"kept":[]});
+            "edits":[],"kept":[],"from_library":["Tides 1","Tides 2","Tides 3","Tides 4","Tides 5","Tides 6","Tides 7"]});
         for allow in [false, true, false] {
             let asked = |notice: &google_docs::PairingNotice| {
                 assert!(notice.detail.contains("7 works"), "{}", notice.detail);
@@ -651,10 +647,32 @@ mod tests {
                 });
                 true
             };
-            let sent = fields(&call, &pairing, asked, || Ok(answer.clone()));
+            let sent = fields(&call, &pairing, asked, |_| Ok(answer.clone()));
             assert_eq!(sent.ok(), allow.then(|| answer.clone()));
         }
         let plain = json!({"params":{"app":"google-docs","style":"apa","fields":[{"id":"1"}]}});
-        assert!(fields(&plain, &pairing, |_| panic!("asked"), || Ok(Value::Null)).is_ok());
+        assert!(fields(&plain, &pairing, |_| panic!("asked"), |_| Ok(Value::Null)).is_ok());
+        // Neither an answer without works nor a refusal the library caused
+        // tells the script anything before a yes.
+        let mut none = answer.clone();
+        none.as_object_mut().unwrap().remove("from_library");
+        let refused = |field: &str| json!({"outcome":"refused","reason":"unreadable-field","detail":field});
+        let no = |notice: &google_docs::PairingNotice| {
+            pairing.answer(google_docs::Answer {
+                id: notice.id.clone(),
+                allow: false,
+            });
+            true
+        };
+        assert!(fields(&call, &pairing, no, |_| Ok(none.clone())).is_err());
+        let differs = |call: &Value| {
+            Ok(if call["params"]["current_library"] == true {
+                refused("1")
+            } else {
+                none.clone()
+            })
+        };
+        assert!(fields(&call, &pairing, no, differs).is_err());
+        assert!(fields(&call, &pairing, |_| panic!("asked"), |_| Ok(refused("1"))).is_ok());
     }
 }

@@ -104,7 +104,8 @@ function disconnect() {
 function failed(error) {
   if (error.unconfirmed) return tell(picker.unconfirmed);
   if (error.message === "unreachable") get("bridge").hidden = false;
-  const key = error.message?.replace(/^.*Error: /, "");
+  const said = error.message?.replace(/^.*Error: /, "");
+  const key = said?.endsWith("(unwritten)") ? "unwritten" : said;
   const reason = error.values?.reason?.replace(/(^|-)([a-z])/g, (_, dash, ch) => ch.toUpperCase());
   // The local service's word for a request past its limit.
   if (key === "size") return tell(words.storage);
@@ -243,7 +244,9 @@ async function listDocument(result) {
       });
       const line = element("div", "");
       line.className = "page";
-      line.append(pageInput, save);
+      const choose = element("button", words.chooseAgain);
+      choose.onclick = () => perform(() => chooseAgain(original, index, shown));
+      line.append(pageInput, save, choose);
       rows.append(element("small", item.title || words.untitled), line);
     });
   }
@@ -255,6 +258,7 @@ async function listDocument(result) {
     edited: named, held: named, list: () => words.listEdited, library: () => words.libraryKept,
   });
   // Kept and held ones are named together, once.
+  if (result.unresolved) settle.push(words.notUpdated);
   if (settle.length) tell([...new Set(settle)].join("\n"));
   else if (!result.written) tell(words.noUpdates);
 }
@@ -301,6 +305,20 @@ async function cite() {
   tell("");
   if (citation) await insert(citation, doc);
 }
+// The person says anew which paper stands in this place. A page and words
+// around the same one stay.
+async function chooseAgain(original, index, shown) {
+  const citation = await pick();
+  tell("");
+  if (!citation) return;
+  const { uri, locator, label, prefix, suffix, suppressAuthor } = original.items[index];
+  const chosen = citation.references.map(reference => ({ new: reference.identity !== uri ? reference : { ...reference,
+    locator: reference.locator ?? (locator ? { term: label, value: String(locator) } : null),
+    prefix: reference.prefix || prefix, suffix: reference.suffix || suffix,
+    suppress_author: reference.suppress_author || suppressAuthor } }));
+  await command("revise", { original, field: original.id, references: original.items.flatMap((_, at) =>
+    at === index ? chosen : [{ kept: { index: at, was: {}, now: {} } }]) }, shown);
+}
 async function insert(citation, doc) {
   keepPicked(null);
   let begun = false, result;
@@ -311,8 +329,8 @@ async function insert(citation, doc) {
     });
   } catch (error) {
     // Once Google has the change, only its answer proves what happened.
-    // It says so where only an empty note came of it.
-    if (begun && !error.message?.endsWith("blankNotes")) throw Object.assign(error, { unconfirmed: true });
+    // Unless it says itself that the citation isn't in.
+    if (begun && !/(\(unwritten\)|blankNotes|stripped|nothingCited|actionDocumentChanged)$/.test(error.message)) throw Object.assign(error, { unconfirmed: true });
     if (token) keepPicked(citation);
     throw error;
   }
@@ -359,15 +377,19 @@ get("import-word").onchange = event => perform(async () => {
   if (file.size > 1024 * 1024) throw Error("storage");
   const snapshot = JSON.parse(await file.text());
   const doc = inTab();
-  const load = async adopt => {
-    await doc.importWord(snapshot, adopt);
+  const load = async (adopt, sure) => {
+    try { await doc.importWord(snapshot, adopt, sure); }
+    catch (error) {
+      if (error.values?.reason === "zotero-confirmation") {
+        return confirm(get("adopt"), words.adoptZotero, words.adoptConfirm, () => load(true, sure));
+      }
+      if (!error.unsure) throw error;
+      const places = error.unsure.map(said => `… ${said} …`.replace(/\s+/g, " "));
+      return confirm(get("adopt"), [words.importCheck, ...places].join("\n"), words.importConfirm, () => load(adopt, true));
+    }
     await listDocument();
   };
-  try { await load(false); }
-  catch (error) {
-    if (error.values?.reason !== "zotero-confirmation") throw error;
-    confirm(get("adopt"), words.adoptZotero, words.adoptConfirm, () => load(true));
-  }
+  await load(false, false);
 });
 function confirm(place, question, answer, work) {
   const yes = element("button", answer), no = element("button", words.cancel);

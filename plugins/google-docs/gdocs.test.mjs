@@ -559,6 +559,40 @@ test("the citation goes where the cursor was at Cite, and waits when that place 
   assert.equal(doc.line.value, text.replace("Second.", "Second (Vale, 2024)."), elements.status.textContent);
 });
 
+test("a pick stays when Google refuses the change, and goes when nobody knows", async () => {
+  const doc = new Doc("First.", 5);
+  const { elements, words } = await openedSidebar(doc, picks());
+  doc.reject = "createNamedRange";
+  await elements.cite.onclick();
+  assert.equal(elements.status.textContent, words.unwritten);
+  assert.equal(elements.again.hidden, false);
+  doc.reject = null;
+  await elements.again.onclick();
+  assert.equal(doc.line.value, "First (Vale, 2024).");
+});
+
+test("the paper of a citation can be chosen again, and the page stays with the same one", async () => {
+  const doc = new Doc("First.", 5);
+  await doc.insert("fen2023", "7");
+  const { elements } = await openedSidebar(doc, picks());
+  const choose = () => elements.citations.children.find(el => el.className === "page").children[2].onclick();
+  await choose();
+  assert.equal(doc.line.value, "First (Vale, 2024).", elements.status.textContent);
+  const [first] = await citations(doc.adapter());
+  await doc.command("revise", { original: first, field: first.id, references: located(first, 0, { term: "page", value: "3" }) });
+  await elements.refresh.onclick();
+  await choose();
+  assert.equal(doc.line.value, "First (Vale, 2024, p. 3).", elements.status.textContent);
+  assert.equal((await citations(doc.adapter())).length, 1);
+});
+
+test("a citation never goes into the next paragraph that begins alike", async () => {
+  const doc = new Doc("Study A.\nStudy B.", 5);
+  doc.beforeWrite = () => doc.edit(1, 10);
+  await assert.rejects(doc.insert(), /changed/);
+  assert.equal(doc.line.value, "Study B.");
+});
+
 test("Cancel holds a pick that comes back at the same moment", async () => {
   const doc = new Doc("First.", 5);
   const { elements } = await openedSidebar(doc, picks(({ ask }) => { if (ask === "wait") elements.cancel.onclick(); }));
@@ -752,6 +786,9 @@ test("symbols in a person's own bibliography entry do not take the text after th
   const review = await doc.command("review-bibliography");
   await doc.command("edit-bibliography", { ...review, uri: review.entries[0][0], text: "New\uf0b7\uf0b7\uf0b7" });
   assert.match(doc.data.text, /\nNew\nAppendix\n$/);
+  const again = await doc.command("review-bibliography"), before = structuredClone(doc.data);
+  await assert.rejects(doc.command("edit-bibliography", { ...again, uri: again.entries[0][0], text: "\uf0b7" }), /stripped/);
+  assert.deepEqual(doc.data, before);
   assert.equal((await doc.command("refresh")).written, 0);
 });
 
@@ -777,7 +814,7 @@ test("a number from Word is bound only to the note that is that citation", async
       doc.data.notes["n" + i] = " " + said + "\n";
     });
     const field = (text, note = 1) => ({ code: code.startsWith(" ADDIN ") ? code : " ADDIN " + code.trimStart(), text, note });
-    return { doc, load: (said, note) => doc.adapter().importWord({ prefs, name: "Invented.docx", fields: [field(said, note)] }) };
+    return { doc, load: (said, note, sure) => doc.adapter().importWord({ prefs, name: "Invented.docx", fields: [field(said, note)] }, false, sure) };
   };
   for (const [said, ...notes] of [["1", "In 1980 we found it.", "1"], ["1", "See 1 there.", "1"], ["1", "1", "1"],
     ["Vale 2024", "Also Vale 2024.", "Vale 2024"]]) {
@@ -789,11 +826,21 @@ test("a number from Word is bound only to the note that is that citation", async
   await bring("1", 2);
   assert.equal((await citations(doc.adapter())).length, 1);
   // In the text a bare number could be any number.
-  for (const [text, said, goes] of [["In 1980", "1", false], ["Table 1", "1", false], ["Tides [1].", "[1]", true]]) {
+  // One that is raised or in brackets goes in once the person has seen where.
+  for (const [text, said, raised, seen] of [["In 1980", "1"], ["Table 1", "1"], ["Tides [1].", "[1]", null, "Tides [1]."],
+    ["Tides1 rise in 1980.", "1", 6, "Tides1 rise in 1980."], ["Tides12 rise.", "1", [6, 7]]]) {
     const body = await load(text);
-    if (goes) await body.load(said, 0);
-    else await assert.rejects(body.load(said, 0), /missing/);
+    body.doc.raised = [raised].flat();
+    if (!seen) { await assert.rejects(body.load(said, 0), /missing/); continue; }
+    const error = await body.load(said, 0).catch(error => error);
+    assert.deepEqual(error.unsure, [seen]);
+    assert.equal(body.doc.batches.length, 0);
+    await body.load(said, 0, true);
+    assert.equal((await body.doc.adapter().held()).fields[0].text, said);
   }
+  const dotted = await load("Tides", "1.");
+  await dotted.load("1");
+  await assert.rejects(load("Tides", "1").then(({ doc }) => doc.adapter().importWord({ prefs, name: "a", fields: [{ id: "e1.1", code, text: "1", note: 1 }] })), /endnotes/);
 });
 
 for (const [name, kinds] of [["a list item", [4]], ["a paragraph after an equation", [2, 5]], ["a paragraph after an image or a date", [2, 6]]]) {
