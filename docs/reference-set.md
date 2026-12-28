@@ -117,6 +117,23 @@ changed, and the comparison needs no stored fingerprint.
 
 ### Datasets, protocols and other revised works
 
+With Citation history on, the picker remembers the version, publication date
+and DOI of a dataset, software, protocol or other versioned record when
+you cite it in a known app. This needs a library key, a version or date,
+a title and creators or a DOI. **Check Library** compares the most recent such citation
+on this computer with the same library item. The comparison covers recent
+citations across apps. It cannot tell which version a manuscript contains.
+
+If the revision differs, leave it alone or choose **Save library version
+as new set…**. Pick a new file. It contains just that one current reference.
+Your document, earlier sets and citation history stay unchanged. A changed
+key, title or creator list prevents the update. Clear Citation history to
+remove the local record. Keep a reference set for a lasting record.
+
+From the CLI, run `ibis reference-set revised.json --cited tides` with the
+same library open. Review both versions, then repeat with `--confirm TOKEN`
+using the token shown. The file must be new and the review still current.
+
 A set keeps the version, date and DOI each record had when you saved it.
 When the title and first author still match, Ibis can show those details
 side by side if any of them change. A reused key or a value that contains

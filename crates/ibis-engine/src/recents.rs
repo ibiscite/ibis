@@ -22,6 +22,9 @@ pub(crate) struct RecentGroup {
     pub app: String,
     pub document: Option<PickerHistoryDocument>,
     pub items: Vec<ItemRef>,
+    /// At most one recent description per item, even without a named document.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    revisions: Vec<CitedVersion>,
     /// The last citations made there, the newest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cited: Vec<Cited>,
@@ -52,6 +55,9 @@ pub(crate) struct Cited {
     pub items: Vec<CitedItem>,
     pub keep_order: bool,
     pub at_ms: u64,
+    /// Moved to the group on confirmation. Repeats keep only their work checks.
+    #[serde(skip)]
+    pub revisions: Vec<CitedVersion>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,6 +66,34 @@ pub(crate) struct CitedItem {
     pub item: ItemRef,
     pub work: Fingerprint,
     pub details: PickerDetails,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CitedVersion {
+    pub item: ItemRef,
+    pub identity: Fingerprint,
+    pub revision: crate::Revision,
+    pub at_ms: u64,
+}
+
+/// Consult the private file only on a local review or its confirmation.
+pub(crate) fn versions(settings: &Path) -> Vec<CitedVersion> {
+    if !crate::settings::load(settings)
+        .cites()
+        .is_ok_and(|s| s.portable.recent_citations())
+    {
+        return Vec::new();
+    }
+    let mut versions: Vec<_> = SavedHistory::open(&file(settings))
+        .groups
+        .into_iter()
+        .flat_map(|group| group.revisions)
+        .collect();
+    versions.sort_by_key(|entry| std::cmp::Reverse(entry.at_ms));
+    let mut seen = std::collections::HashSet::new();
+    versions.retain(|entry| seen.insert(entry.item.clone()));
+    versions
 }
 
 impl Cited {
@@ -106,6 +140,11 @@ impl SavedHistory {
                     .iter()
                     .enumerate()
                     .all(|(i, item)| valid(&item.key) && !group.items[..i].contains(item))
+                && group.revisions.len() <= group.items.len()
+                && group
+                    .revisions
+                    .iter()
+                    .all(|entry| group.items.contains(&entry.item) && entry.revision.readable())
                 && group.cited.len() <= MAX_CITED
                 && group.cited.iter().all(Cited::valid)
         });
@@ -115,6 +154,11 @@ impl SavedHistory {
     fn save(&mut self, path: &Path) -> io::Result<()> {
         let mut text = serde_json::to_string(self)?;
         while text.len() > MAX_BYTES {
+            if let Some(group) = self.groups.iter_mut().rev().find(|group| !group.revisions.is_empty()) {
+                group.revisions.clear();
+                text = serde_json::to_string(self)?;
+                continue;
+            }
             let cited = self.groups.iter_mut().rev().find(|group| !group.cited.is_empty());
             if let Some(group) = cited {
                 group.cited.pop();
@@ -195,6 +239,11 @@ fn merge_group(groups: &mut Vec<RecentGroup>, mut update: RecentGroup) {
             }
             if !update.items.contains(&item) {
                 update.items.push(item);
+            }
+        }
+        for old in before.revisions {
+            if update.items.contains(&old.item) && !update.revisions.iter().any(|entry| entry.item == old.item) {
+                update.revisions.push(old);
             }
         }
         for cited in before.cited {
@@ -361,7 +410,15 @@ impl List {
             return;
         }
         let document = document.filter(|document| valid_document(document));
+        let mut cited = cited;
+        let mut revisions = cited
+            .as_mut()
+            .map(|citation| std::mem::take(&mut citation.revisions))
+            .unwrap_or_default();
+        let mut seen = std::collections::HashSet::new();
+        revisions.retain(|entry| recent.contains(&entry.item) && seen.insert(entry.item.clone()));
         let update = RecentGroup {
+            revisions,
             app: app.into(),
             document: document.cloned(),
             cited: cited

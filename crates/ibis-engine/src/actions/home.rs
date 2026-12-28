@@ -27,6 +27,7 @@ impl Words {
             Add { entries, .. } if entries.len() == 1 => ("home-fix-add", "home-review-help"),
             Add { .. } => ("home-review-changes", "home-fix-add"),
             Rename(_) => ("home-fix-rename", "home-fix-rename-help"),
+            SaveRevision { .. } => ("revision-save", "revision-save-help"),
             CheckLibrary => ("home-check-library", "home-check-library-help"),
             Merge => ("home-merge", "home-merge-help"),
             TidyFile { .. } => ("home-tidy-file", "home-review-help"),

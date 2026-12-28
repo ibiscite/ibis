@@ -2,7 +2,8 @@
 //! beside the one the library holds now. Ibis shows both and claims nothing
 //! about which is newer.
 use super::reference_set::normalize;
-use ibis_core::contract::{Manuscript, Place};
+use crate::recents::CitedVersion;
+use ibis_core::contract::{Fingerprint, Language, Manuscript, Place, Record};
 use ibis_core::summary::full_date_text;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -101,19 +102,23 @@ impl CitedRevision {
 
 impl Revision {
     pub(super) fn of(record: &Value) -> Self {
-        let text = |name: &str| match record.get(name)? {
+        Self::fields(|key| record.get(key))
+    }
+
+    pub(super) fn fields<'a>(field: impl Fn(&str) -> Option<&'a Value>) -> Self {
+        let text = |name: &str| match field(name)? {
             Value::String(text) if !text.trim().is_empty() => Some(text.clone()),
             Value::Number(number) => Some(number.to_string()),
             _ => None,
         };
         Self {
             version: text("version"),
-            issued: full_date_text(record.get("issued")),
+            issued: full_date_text(field("issued")),
             doi: text("DOI"),
         }
     }
 
-    fn readable(&self) -> bool {
+    pub(crate) fn readable(&self) -> bool {
         self.texts().all(|text| {
             text.chars().count() <= 200 && !text.chars().any(|c| c.is_control() || ibis_core::model::is_hidden(c))
         })
@@ -161,6 +166,10 @@ impl RevisionChange {
             return None;
         }
         let (saved, current) = (Revision::of(saved), Revision::of(current));
+        Self::difference(saved, current)
+    }
+
+    pub(super) fn difference(saved: Revision, current: Revision) -> Option<Self> {
         // Omit the entire detail rather than describing a suppressed value as absent.
         if !saved.readable() || !current.readable() {
             return None;
@@ -181,6 +190,75 @@ impl RevisionChange {
             &[
                 ("saved", &self.saved.describe(&self.current, &display, &say)),
                 ("current", &self.current.describe(&self.saved, &display, &say)),
+            ],
+        )
+    }
+}
+
+/// Keep only bibliographic revision fields and a check on the work. A key or
+/// source item id on its own is not evidence that the same work still owns it.
+impl CitedVersion {
+    pub(crate) fn capture(record: &Record, at_ms: u64) -> Option<Self> {
+        let kind = record.csl.get("type")?.as_str()?;
+        if !matches!(kind, "dataset" | "software" | "protocol") && record.csl.get("version").is_none() {
+            return None;
+        }
+        let revision = Revision::fields(|field| record.csl.get(field));
+        if !revision.readable() || revision.version.is_none() && revision.issued.is_none() {
+            return None;
+        }
+        Some(Self {
+            item: record.id.clone(),
+            identity: Self::identity(record)?,
+            revision,
+            at_ms,
+        })
+    }
+
+    pub(super) fn identity(record: &Record) -> Option<Fingerprint> {
+        let key = record.citation_key().ok()??;
+        let kind = record.csl.get("type")?.as_str()?;
+        let title = normalize(record.csl.get("title")?.as_str()?);
+        let authors = record
+            .csl
+            .get("author")
+            .and_then(Value::as_array)
+            .filter(|names| !names.is_empty());
+        // A version may get a DOI of its own. Without creators require a stable DOI.
+        let doi = if authors.is_none() {
+            Some(ibis_core::identifier::record_doi(record)?)
+        } else {
+            None
+        };
+        if title.is_empty() || key.len() > 512 {
+            return None;
+        }
+        Some(Fingerprint::of_bytes(
+            &serde_json::to_vec(&(key, kind, title, authors, doi)).ok()?,
+        ))
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+pub struct RevisionReview {
+    pub key: String,
+    pub title: String,
+    pub cited: Revision,
+    pub current: Revision,
+    /// Only a difference can be accepted. The token also binds the rest of the record.
+    pub confirm: Option<Fingerprint>,
+}
+
+impl RevisionReview {
+    pub(crate) fn message(&self, language: Language) -> String {
+        let say = |id: &str, args: &[(&str, &str)]| crate::catalogue::say(language, id, args);
+        say(
+            "revision-recent",
+            &[
+                ("key", &self.key),
+                ("title", &self.title),
+                ("cited", &self.cited.describe(&self.current, str::to_owned, &say)),
+                ("current", &self.current.describe(&self.cited, str::to_owned, &say)),
             ],
         )
     }

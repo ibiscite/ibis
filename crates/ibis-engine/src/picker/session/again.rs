@@ -100,21 +100,28 @@ impl PickerSession {
     pub(in crate::picker) fn repeat(&self, engine: &Engine, entries: &[PickerEntry]) -> Option<Cited> {
         let snapshot = engine.snapshot().ok()?;
         let mut items = Vec::new();
+        let mut revisions = Vec::new();
+        let at_ms = crate::service::now_ms();
         for entry in entries {
             let object = snapshot.get(&entry.row.id)?;
             if object.fingerprints.cite != entry.row.cite {
                 return None;
             }
+            let record = object.object.as_record()?;
+            if let Some(revision) = crate::recents::CitedVersion::capture(record, at_ms) {
+                revisions.push(revision);
+            }
             items.push(CitedItem {
                 item: entry.row.id.clone(),
-                work: work(object.object.as_record()?)?,
+                work: work(record)?,
                 details: entry.details.clone(),
             });
         }
         Some(Cited {
             keep_order: self.pending_order() && items.len() > 1,
             items,
-            at_ms: crate::service::now_ms(),
+            at_ms,
+            revisions,
         })
     }
 
