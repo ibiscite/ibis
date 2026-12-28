@@ -203,7 +203,7 @@ class Step(unohelper.Base, XUndoManagerListener):
 
     def __init__(self, document, title):
         self.manager = document.getUndoManager()
-        self.changed = False
+        self.changed = self.alone = False
         self.manager.addUndoManagerListener(self)
         self.manager.enterUndoContext(title)
 
@@ -229,11 +229,15 @@ class Step(unohelper.Base, XUndoManagerListener):
         # An empty step is cancelled instead, and one inside another goes back with it.
         self.changed = event.UndoContextDepth == 0
 
+    def enteredContext(self, event):
+        # Inside another step, or with Undo locked, nothing here could go back on its own.
+        self.alone = self.alone or event.UndoContextDepth == 1
+
     def other(self, _):
         pass
 
     undoActionAdded = actionUndone = actionRedone = allActionsCleared = redoActionsCleared = resetAll = other
-    enteredContext = enteredHiddenContext = leftHiddenContext = cancelledContext = disposing = other
+    enteredHiddenContext = leftHiddenContext = cancelledContext = disposing = other
 
 
 def run(writer, command, token=None, *, title="", moved=None, **asked):
@@ -251,6 +255,8 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
         "write": writer.apply,
         **asked,
     }
+    if command == "typed":
+        actions.update(texts=writer.texts, locate=writer.locate, mark=writer.mark)
     ibis = ibis_command()
     if ibis is None:
         return None, "no-ibis"
@@ -305,9 +311,12 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
                 if moved is not None:
                     moved(*message["moved"])
             elif "action" in message:
-                if step is None and message["action"] in ("placeholder", "convert", "write"):
+                if step is None and message["action"] in ("placeholder", "convert", "mark", "write"):
                     # A late insert gets no actions and leaves Undo alone.
                     step = Step(writer.document, title)
+                    if command == "typed" and not step.alone:
+                        failed = "failed"
+                        break
                 name = message.pop("action")
                 try:
                     # The window stays free while the person answers a question.
@@ -328,7 +337,7 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
                     failed = "unfinished"
                 break
             elif "done" in message:
-                done = {**message["done"], "corrected": message.get("corrected")}
+                done = {**message["done"], "corrected": message.get("corrected"), "told": message.get("told")}
                 break
             watchdog = wait()
         else:

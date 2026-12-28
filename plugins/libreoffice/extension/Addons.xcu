@@ -9,6 +9,7 @@
         <prop oor:name="Target" oor:type="xs:string"><value>_self</value></prop>
         <prop oor:name="Context" oor:type="xs:string"><value>com.sun.star.text.TextDocument</value></prop>
         <node oor:name="Submenu">
+          <!-- LibreOffice sorts these by name, so m10 would come second. -->
           <node oor:name="m1" oor:op="replace">
             <prop oor:name="URL" oor:type="xs:string"><value>vnd.sun.star.script:ibis.oxt|python|ibis.py$add_citation?language=Python&amp;location=user:uno_packages</value></prop>
             <prop oor:name="Title" oor:type="xs:string"><value>@ADD_CITATION@</value></prop>
@@ -52,12 +53,18 @@
             <prop oor:name="Context" oor:type="xs:string"><value>com.sun.star.text.TextDocument</value></prop>
           </node>
           <node oor:name="m8" oor:op="replace">
+            <prop oor:name="URL" oor:type="xs:string"><value>vnd.sun.star.script:ibis.oxt|python|ibis.py$find_citations?language=Python&amp;location=user:uno_packages</value></prop>
+            <prop oor:name="Title" oor:type="xs:string"><value>@TYPED@</value></prop>
+            <prop oor:name="Target" oor:type="xs:string"><value>_self</value></prop>
+            <prop oor:name="Context" oor:type="xs:string"><value>com.sun.star.text.TextDocument</value></prop>
+          </node>
+          <node oor:name="m9" oor:op="replace">
             <prop oor:name="URL" oor:type="xs:string"><value>vnd.sun.star.script:ibis.oxt|python|ibis.py$unlink?language=Python&amp;location=user:uno_packages</value></prop>
             <prop oor:name="Title" oor:type="xs:string"><value>@UNLINK@</value></prop>
             <prop oor:name="Target" oor:type="xs:string"><value>_self</value></prop>
             <prop oor:name="Context" oor:type="xs:string"><value>com.sun.star.text.TextDocument</value></prop>
           </node>
-          <node oor:name="m9" oor:op="replace">
+          <node oor:name="n1" oor:op="replace">
             <prop oor:name="URL" oor:type="xs:string"><value>vnd.sun.star.script:ibis.oxt|python|ibis.py$save_for_word?language=Python&amp;location=user:uno_packages</value></prop>
             <prop oor:name="Title" oor:type="xs:string"><value>@SAVE_FOR_WORD@</value></prop>
             <prop oor:name="Target" oor:type="xs:string"><value>_self</value></prop>
