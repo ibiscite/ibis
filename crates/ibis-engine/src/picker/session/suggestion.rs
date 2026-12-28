@@ -2,6 +2,7 @@
 //! clipboard. Browser and PDF clues come from the captured foreground window.
 use super::*;
 use crate::picker::RowDetails;
+use crate::picker::connection::DocumentLibrary as ManuscriptOffer;
 use ibis_sources::zotero_local::{Highlight, LocalZotero};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
@@ -141,6 +142,7 @@ fn titled(
 
 pub(super) struct SuggestionCard {
     pub(super) shown: PickerSuggestion,
+    document: Option<ManuscriptOffer>,
     pub(super) expires: Option<Instant>,
     /// What citing the suggestion puts in the citation, in order.
     pub(super) entries: Vec<(PickerRow, PickerDetails)>,
@@ -190,15 +192,62 @@ impl PickerSession {
         self.offer_clue(engine, source, text, expires);
     }
 
+    fn local_picker(&self) -> bool {
+        !self.practice && !self.asked_from_outside() && !self.word_pane()
+    }
+
+    /// Choosing a manuscript is also available before the first library.
+    pub(super) fn can_choose_manuscript(&self) -> bool {
+        // The row explicitly offers a format for this opening. A remembered
+        // app format stays saved, but a project owns its bibliography too.
+        self.local_picker()
+            && !self.opening.explicit_library
+            && (self.opening.ready() || self.opening.library.is_none())
+            && !self.has_citation()
+            && self.held.is_none()
+            && self.scope().is_some_and(|scope| scope.project.is_none())
+    }
+
+    pub(in crate::picker) fn can_reload_document(&self) -> bool {
+        self.local_picker() && self.revision > self.closed_at
+    }
+
+    pub(in crate::picker) fn document_format(&self) -> Option<&'static str> {
+        self.opening.document_format
+    }
+
+    pub(in crate::picker) fn can_offer_document(&self) -> bool {
+        self.can_choose_manuscript()
+            && self.palette_input().is_none()
+            && self.suggestion_card.is_none()
+            && self.suggestion_read.is_none()
+            && self.revision > self.closed_at
+    }
+
+    pub(in crate::picker) fn offer_document(&mut self, document: ManuscriptOffer, shown: PickerSuggestion) {
+        self.suggestion_card = Some(SuggestionCard {
+            shown,
+            document: Some(document),
+            expires: None,
+            entries: Vec::new(),
+            format: None,
+        });
+    }
+
+    pub(in crate::picker) fn take_document(&mut self, shown: u64) -> Option<ManuscriptOffer> {
+        if !(self.passive_since.unwrap_or(self.revision)..=self.revision).contains(&shown) {
+            return None;
+        }
+        self.suggestion_card.take_if(|card| card.document.is_some())?.document
+    }
+
     pub(super) fn offer_clue(&mut self, engine: &Engine, source: PickerSuggestionKind, text: &str, expires: Instant) {
         use PickerSuggestionKind::*;
         if !self.opening.searchable()
-            || self.practice
-            || self.asked_from_outside()
-            || self.word_pane()
-            || !self.query.is_empty()
+            || !self.local_picker()
             || self.palette_input().is_some()
-            || matches!(source, ZoteroSelection | ZoteroHighlight)
+            || !self.query.is_empty()
+            || matches!(source, ZoteroSelection | ZoteroHighlight | DocumentLibrary)
         {
             return;
         }
@@ -220,9 +269,10 @@ impl PickerSession {
         let row = &entries[0].0;
         self.suggestion_card = Some(SuggestionCard {
             expires: Some(expires),
+            document: None,
             shown: PickerSuggestion {
                 kind: source,
-                item: row.id.clone(),
+                item: Some(row.id.clone()),
                 title: row.title.clone(),
                 excerpt: row.title.clone(),
                 citation: citation(engine, &entries, self.format().as_ref(), &Cancellation::default()),
@@ -333,9 +383,10 @@ impl SuggestionCard {
         )];
         Some(Self {
             expires: None,
+            document: None,
             shown: PickerSuggestion {
                 kind: PickerSuggestionKind::ZoteroHighlight,
-                item,
+                item: Some(item),
                 title: entries[0].0.title.clone(),
                 page: Some(page),
                 excerpt: highlight.excerpt,
@@ -377,9 +428,10 @@ impl SuggestionCard {
         };
         Some(Self {
             expires: None,
+            document: None,
             shown: PickerSuggestion {
                 kind: PickerSuggestionKind::ZoteroSelection,
-                item: first.id.clone(),
+                item: Some(first.id.clone()),
                 title,
                 page: None,
                 excerpt,

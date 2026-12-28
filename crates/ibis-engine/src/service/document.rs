@@ -1946,6 +1946,7 @@ pub use fields::{
 pub use format::{FormatIssue, FormatRefusal, FormatReport, FormatRequest, FormatResult, Issue as FormatIssueKind};
 pub use missing::{MissingHelp, missing_work};
 mod own_bibliography;
+pub(crate) use own_bibliography::sibling_bibliography;
 pub use own_bibliography::{BibliographyName, bibliography_files};
 mod reference_set;
 mod written;

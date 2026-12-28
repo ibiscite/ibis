@@ -554,7 +554,7 @@ mod picker {
             assert!(added.format_held && added.can_undo);
             assert_eq!(added.citation.len(), 1);
             assert!(added.citation[0].added);
-            assert_eq!(added.citation[0].row.id, card.item);
+            assert_eq!(added.citation[0].row.id, card.item.unwrap());
             assert_eq!(added.citation[0].details.locator.as_ref().unwrap().value, "42");
             assert_eq!(
                 added.screen.preview.as_ref().map(|preview| &preview.text),
@@ -990,7 +990,7 @@ mod picker {
             assert_eq!(card.action_label, "Cite Selection");
             let cited = picker.act(PickerIntent::CiteSuggestion);
             assert_eq!(cited.citation.len(), 1);
-            assert_eq!(cited.citation[0].row.id, card.item);
+            assert_eq!(cited.citation[0].row.id, card.item.unwrap());
             assert_eq!(cited.citation[0].details.locator, None);
             picker.act(PickerIntent::Dismiss);
 

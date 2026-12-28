@@ -4,6 +4,8 @@ use ibis_core::contract::preview::PreviewReply;
 use ibis_core::contract::settings::{Preference, PreferenceValue, SettingsChangeRequest};
 use serde_json::json;
 
+mod document_library;
+
 #[test]
 fn the_settings_window_asks_zotero_without_a_library_of_its_own() {
     let server = crate::service::sources::zotero_fixture::Server::new();

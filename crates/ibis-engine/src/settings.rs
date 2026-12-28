@@ -535,6 +535,10 @@ pub struct Device {
     pub share_format: Option<ibis_core::contract::home::HomeExportFormat>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delights: Option<Delights>,
+    /// Recent confirmed manuscript and bibliography path digests. Neither
+    /// grants access nor chooses a library on a later opening.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub document_libraries: Vec<(ibis_core::contract::Fingerprint, ibis_core::contract::Fingerprint)>,
     /// Explicit writing contexts; bibliography locations stay on this computer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub writings: Vec<writings::Writing>,
