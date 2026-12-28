@@ -134,9 +134,9 @@ struct PickerView: View {
                     .measured("readsAs")
                     .pickerTextColumn()
             }
-            if store.query.isEmpty, !store.inPalette, let document = store.openDocument,
-               store.catalog?.documentExtensions.contains(document.pathExtension.lowercased()) == true {
-                Button(PickerWords.text(.checkDocument, document.lastPathComponent)) { store.panel?.checkDocument?(document) }
+            if let label = store.documentCheckLabel {
+                let shown = store.openDocument
+                Button(label) { store.checkPickerDocument(shown: shown) }
                     .buttonStyle(.link)
                     .pickerTextColumn()
             }

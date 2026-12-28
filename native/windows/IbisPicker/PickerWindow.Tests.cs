@@ -157,7 +157,32 @@ public sealed partial class PickerWindow
                 first.HintVisibility != Visibility.Visible || first.SearchHint != "First hint" || later.HintVisibility != Visibility.Collapsed ||
                 ToolTipService.GetToolTip(picker.Search) is not "First hint")
                 throw new InvalidOperationException("Show the keys on the first group alone, even without a heading.");
+            var draft = new HomeDocument([], "Lanterns.TEX", @"C:\Invented\Lanterns.TEX");
+            picker.ShowDocumentCheck(["tex"], draft);
+            if (picker.CheckDocument.Visibility != Visibility.Visible || !ReferenceEquals(picker.CheckDocument.Tag, draft) ||
+                !AutomationProperties.GetName(picker.CheckDocument).Contains(draft.Name))
+                throw new InvalidOperationException("Check the document this picker opened over by name.");
+            picker.ShowDocumentCheck(["md"], draft);
+            if (picker.CheckDocument.Visibility != Visibility.Visible || picker.CheckDocument.Tag is not null ||
+                AutomationProperties.GetName(picker.CheckDocument) != SettingsDeclaration.Text("checkDocumentAction"))
+                throw new InvalidOperationException("A document outside the supported formats must use the chooser.");
+            picker.ShowDocumentCheck(["tex"], null);
+            if (picker.CheckDocument.Visibility != Visibility.Visible || picker.CheckDocument.Tag is not null)
+                throw new InvalidOperationException("Offer a chooser when the foreground app supplies no document.");
+            picker.editorRequest = "invented";
+            picker.ShowDocumentCheck(["tex"], draft);
+            if (picker.CheckDocument.Visibility != Visibility.Collapsed)
+                throw new InvalidOperationException("An editor request must stay in its own flow.");
+            picker.editorRequest = null;
+            picker.SetSearchText("invented");
+            picker.ShowDocumentCheck(["tex"], draft);
+            if (picker.CheckDocument.Visibility != Visibility.Collapsed)
+                throw new InvalidOperationException("A typed search must hide the document action.");
+            picker.SetSearchText("");
             picker.SetMode(PickerMode.Formats);
+            picker.ShowDocumentCheck(["tex"], draft);
+            if (picker.CheckDocument.Visibility != Visibility.Collapsed)
+                throw new InvalidOperationException("Formats must hide the document action.");
             if (ToolTipService.GetToolTip(picker.Search) is not null)
                 throw new InvalidOperationException("Change Format inherited the library reminder.");
             picker.SetMode(PickerMode.Results);
@@ -165,6 +190,9 @@ public sealed partial class PickerWindow
                 throw new InvalidOperationException("Returning to an empty search must restore the reminder.");
             picker.palette = new([]);
             picker.ShowEmptySearchHint(picker.screen.EmptySearchHint);
+            picker.ShowDocumentCheck(["tex"], draft);
+            if (picker.CheckDocument.Visibility != Visibility.Collapsed)
+                throw new InvalidOperationException("Commands must hide the document action.");
             if (ToolTipService.GetToolTip(picker.Search) is not null || first.SearchHint != "\u00a0")
                 throw new InvalidOperationException("Commands inherited the library reminder.");
             picker.palette = null;

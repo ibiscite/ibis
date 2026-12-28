@@ -1076,6 +1076,42 @@ final class PickerStore: ObservableObject {
         }
     }
 
+    var documentCheckLabel: String? {
+        guard query.isEmpty, searchVisible, !inPalette, !practicing, !isOpening, editorRequest == nil,
+              !formatMenuOpen, !citationDetailsOpen, screen?.addition == nil,
+              let formats = catalog?.documentExtensions, !formats.isEmpty else { return nil }
+        if let file = openDocument, formats.contains(file.pathExtension.lowercased()) {
+            return PickerWords.text(.checkDocument, file.lastPathComponent)
+        }
+        return PickerWords.text(.checkDocumentAction)
+    }
+
+    func checkPickerDocument(shown: URL?) {
+        guard documentCheckLabel != nil, shown == openDocument, canBeginLookup, let panel,
+              let formats = catalog?.documentExtensions else { return }
+        if let file = shown, formats.contains(file.pathExtension.lowercased()) {
+            panel.checkDocument?(file)
+            return
+        }
+
+        let chooser = NSOpenPanel()
+        chooser.prompt = PickerWords.text(.checkDocumentAction)
+        chooser.allowedContentTypes = formats.compactMap { UTType(filenameExtension: $0, conformingTo: .data) }
+        let generation = openingGeneration
+        choosingLibrary = true
+        chooser.beginSheetModal(for: panel) { [weak self] response in
+            guard let self else { return }
+            choosingLibrary = false
+            guard openingGeneration == generation, panel.isVisible else { return }
+            guard response == .OK, let url = chooser.url, documentCheckLabel != nil,
+                  formats.contains(url.pathExtension.lowercased()) else {
+                restoreSearchFocus()
+                return
+            }
+            panel.checkDocument?(url)
+        }
+    }
+
     func choosePickerLibrary(locate: Bool = false) {
         guard !choosingLibrary else { return }
         guard practicing else {

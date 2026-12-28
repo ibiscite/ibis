@@ -1215,6 +1215,7 @@ public sealed partial class PickerWindow : Window
 
     private void ShowEmptySearchHint(PickerSearchHint? hint)
     {
+        ShowDocumentCheck(catalog?.DocumentExtensions, DocumentAtOpening);
         if (mode != PickerMode.Results || palette is not null || LibraryScreen ||
             inputQuery.Length != 0 || ReadsAs.Text.Length != 0 || NoticeBar.IsOpen)
             hint = null;
