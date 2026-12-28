@@ -262,6 +262,11 @@ impl PdfReader {
         self.ocr.is_some()
     }
 
+    /// Whether the words of a scanned page can be read. Linux needs Tesseract for it.
+    pub fn recognizes_pages(&self) -> bool {
+        self.renders_pages() && (!cfg!(target_os = "linux") || ibis_os::tools::find("tesseract").is_some())
+    }
+
     /// The same reader running another child under a lower ceiling, for tests.
     #[cfg(test)]
     fn with_child(mut self, arguments: &[&str], memory: u64) -> Self {

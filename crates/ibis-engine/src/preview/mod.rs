@@ -197,6 +197,15 @@ impl From<EngineError> for PreviewError {
     }
 }
 
+/// The pages without text to recognize. Recognition has no geometry.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Scans {
+    Leave,
+    /// Only whole pages inside a text selection.
+    Inside,
+    All,
+}
+
 pub enum PreviewWork {
     Open(PreviewTarget),
     OpenLocation(crate::QuoteLocation),
@@ -235,8 +244,7 @@ pub enum PreviewWork {
         start: u32,
         end: u32,
         text: bool,
-        /// Only for whole pages inside a text selection. Recognition has no geometry.
-        recognize_inside: bool,
+        scans: Scans,
     },
     Page(u32),
     Outline,

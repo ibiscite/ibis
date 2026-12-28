@@ -9,6 +9,7 @@ use crate::citations::SessionId;
 use crate::settings::LibraryUndo;
 use crate::{Cancellation, Engine, outputs};
 use ibis_core::contract::picker::*;
+use ibis_core::contract::preview::PreviewNext;
 use ibis_core::contract::*;
 use ibis_core::destination::CopyReason;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -468,6 +469,7 @@ impl PickerSession {
         engine: &Engine,
         item: &ItemRef,
         locator: Option<Locator>,
+        next: PreviewNext,
     ) -> Result<(), EngineError> {
         let added = self.with_preview(engine, item, locator)?;
         self.save_undo();
@@ -477,7 +479,10 @@ impl PickerSession {
         self.added = added;
         self.rendered = None;
         self.entries.clear();
-        Ok(())
+        match next {
+            PreviewNext::Deliver => Ok(()),
+            PreviewNext::Search => self.search_for_next(engine),
+        }
     }
 
     pub(super) fn stage_output_insert(&mut self, rows: Vec<PickerRow>) {
@@ -2783,15 +2788,20 @@ impl PickerSession {
         if keep_search {
             Ok(())
         } else {
-            self.read_query = false;
-            self.query.clear();
-            self.chosen = self
-                .highlight
-                .take()
-                .filter(|item| self.added_index(item, None).is_some())
-                .or_else(|| self.added.last().map(|entry| entry.row.id.clone()));
-            self.search(engine)
+            self.search_for_next(engine)
         }
+    }
+
+    /// An empty search after a reference was added, with that one marked.
+    fn search_for_next(&mut self, engine: &Engine) -> Result<(), EngineError> {
+        self.read_query = false;
+        self.query.clear();
+        self.chosen = self
+            .highlight
+            .take()
+            .filter(|item| self.added_index(item, None).is_some())
+            .or_else(|| self.added.last().map(|entry| entry.row.id.clone()));
+        self.search(engine)
     }
 
     fn save_undo(&mut self) {

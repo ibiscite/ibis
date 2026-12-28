@@ -346,6 +346,10 @@ mod tests {
         context
             .with_thread_default(|| {
                 context.block_on(async {
+                    let added = || PreviewEffect::Added {
+                        next: ibis_core::contract::preview::PreviewNext::Deliver,
+                        notice: None,
+                    };
                     for buffered in [false, true] {
                         let copy = PreviewEffect::Copy {
                             text: "Old passage".into(),
@@ -354,11 +358,11 @@ mod tests {
                             notice: None,
                         };
                         for (action, value, stale, expected) in [
-                            (PreviewAction::Cite, PreviewEffect::Added { notice: None }, false, 1),
-                            (PreviewAction::Resume, PreviewEffect::Added { notice: None }, true, 1),
+                            (PreviewAction::Cite, added(), false, 1),
+                            (PreviewAction::Resume, added(), true, 1),
                             (PreviewAction::CopyWithCitation, copy, true, 0),
                             (
-                                PreviewAction::CitePage,
+                                PreviewAction::Cite,
                                 PreviewEffect::Page {
                                     problem: "Old page".into(),
                                 },
