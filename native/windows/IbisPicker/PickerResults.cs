@@ -155,6 +155,7 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
         string? bylineKind = Row.ItemType is "dataset" or "software" ? Row.KindLabel : null;
         string?[] parts = IsCommand
             ? [Row.Title, Refusal, Shortcut]
+            : Row.Citation is not null ? [Row.Title, Row.FullByline]
             : [Row.Sentence is { } sentence ? string.Concat(sentence.Words.Select(word => word.Text)) : null,
                 Row.Title, FlagTitle, .. Row.Authors, Row.Journal, bylineKind, Row.DateText, Note, .. Row.MatchReasons,
                 AddedVisibility == Visibility.Visible ? AddedLabel : null, bylineKind is null ? Row.KindLabel : null, Row.CitationKey];
@@ -166,6 +167,9 @@ public sealed class PickerResult(PickerRow row, PickerAction[]? commands = null,
             (commands?.FirstOrDefault(action => action.Id == id) is { } current &&
              Shortcut == (PickerKeys.Shown(current) ?? "") && Refusal == current.Refusal?.Text)) &&
         Row.Id == next.Id && Row.Title == next.Title && Row.Flag == next.Flag &&
+        (Row.Citation is null ? next.Citation is null : next.Citation is not null &&
+            Row.Citation.Nodes.SelectMany(node => node.Content)
+                .SequenceEqual(next.Citation.Nodes.SelectMany(node => node.Content))) &&
         (Row.Marks ?? []).SelectMany(mark => mark.Ranges.Select(range => (mark.Line, range)))
             .SequenceEqual((next.Marks ?? []).SelectMany(mark => mark.Ranges.Select(range => (mark.Line, range)))) &&
         Row.Bylines.SequenceEqual(next.Bylines) && Row.MatchReasons.SequenceEqual(next.MatchReasons) && Row.About == next.About &&

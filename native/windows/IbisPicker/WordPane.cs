@@ -129,12 +129,16 @@ internal static class WordPane
     internal const uint Held = PickerEngine.WordHeld;
 
     /// <summary>What the helper answered. Without an answer Word may or may not have written it.</summary>
-    internal static async Task<WordInsertion> InsertAsync(PickerWordCitation citation, nint window, CancellationToken cancellation)
+    internal static async Task<WordInsertion> InsertAsync(PickerWordCitation citation, nint window,
+        string? documentDigest, CancellationToken cancellation)
     {
         string input = JsonSerializer.Serialize(citation, EngineContractJson.Default.PickerWordCitation);
         // Word's COM property exposes the HWND as a signed 32-bit integer.
         string hwnd = unchecked((int)window).ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var (_, output, _) = await RunAsync(input, cancellation, "word", "insert", "--with-app", "--window-handle", hwnd);
+        var arguments = new List<string> { "word", "insert", "--with-app", "--window-handle", hwnd };
+        if (documentDigest is not null)
+            arguments.AddRange(["--document-digest", documentDigest]);
+        var (_, output, _) = await RunAsync(input, cancellation, [.. arguments]);
         try
         {
             return JsonSerializer.Deserialize(output, EngineContractJson.Default.WordInsertion) ?? new WordInsertionUnconfirmed();

@@ -320,6 +320,7 @@ try
         || await LibraryJob(new HomeLibraryChangeUndo(mergeUndo.Change)) is not HomeResultLibraryChanged
         || File.ReadAllText(incomingText) != "[@fen]" || File.ReadAllText(mergeList) != originalList)
         throw new Exception("The Library receipt must undo the chosen changes.");
+    await CheckSameDocument(engine, home.FullName, token);
     engine.Dispose();
     if (File.ReadAllBytes(pack.Path).Length == 0)
         throw new Exception("The delayed recipient lost its staged pack.");
@@ -335,6 +336,63 @@ finally
         try { home.Delete(recursive: true); break; }
         catch (IOException) when (attempt < 1400) { await Task.Delay(50); }
     }
+}
+
+// The engine owns the list and the locators. A synthetic Word receipt exercises
+// the real picker protocol without Word, a document or a clipboard write.
+static async Task CheckSameDocument(PickerEngine engine, string root, CancellationToken token)
+{
+    string file = Path.Combine(root, "coast.bib");
+    File.WriteAllText(file, "@book{tide,title={Tide Tables},author={Moss, Cy},year={2020}}\n" +
+        "@book{atlas,title={Island Atlas},author={Vale, Ann},year={2022}}\n");
+    var north = new PickerHistoryDocument(new string('a', 64), "Draft.docx");
+    var south = north with { Identity = new string('b', 64) };
+    async Task<PickerState> Open(PickerHistoryDocument? document)
+    {
+        var result = await engine.OpenAsync(file, token, app: "winword.exe", summoned: true,
+            presentation: new PickerPresentation(PasteReady: true), historyDocument: document);
+        if (result.Libraries.Any(library => library.Condition == PickerLibraryCondition.Loading))
+            await (engine.LibraryChange ?? throw new Exception("Missing library change.")).WaitAsync(token);
+        return await engine.PickerActAsync(new PickerIntentPreview(), token);
+    }
+    async Task Insert(PickerState state)
+    {
+        var entered = await engine.PickerActAsync(new PickerIntentEnter(RunAction: true, Shown: state.Revision), token);
+        var delivery = entered.Deliver ?? throw new Exception("Missing Return on a whole citation.");
+        var receipt = await engine.DeliverAsync(delivery, null, _ => true,
+            (_, _) => Task.FromResult<uint?>(PickerEngine.WordHeld),
+            _ => throw new Exception("Unexpected paste"), _ => throw new Exception("Unexpected copy"), token,
+            (grant, _) =>
+            {
+                if (grant.Word?.References is not { Length: 2 } entries ||
+                    !entries.Any(entry => entry.Locator is { Term: LocatorTerm.Page, Value: "71" }))
+                    throw new Exception("Word lost a reference or its page.");
+                return Task.FromResult<WordInsertion?>(new WordInsertionWritten(0));
+            });
+        if (receipt?.Effect is not DeliveryEffectWordInserted)
+            throw new Exception("No receipt for the whole citation.");
+    }
+
+    await Open(north);
+    await engine.PickerActAsync(new PickerIntentUseFormat("apa"), token);
+    await engine.PickerActAsync(new PickerIntentType("moss 71"), token);
+    await engine.PickerActAsync(new PickerIntentAdd(), token);
+    await engine.PickerActAsync(new PickerIntentType("vale"), token);
+    await engine.PickerActAsync(new PickerIntentAdd(), token);
+    await Insert(await engine.PickerActAsync(new PickerIntentPreview(), token));
+    foreach (var other in new PickerHistoryDocument?[] { south, null })
+        if ((await Open(other)).Rows.Any(row => row.Citation is not null))
+            throw new Exception("The last citation escaped its document.");
+    var again = await Open(north);
+    if (again.Rows is not [{ Citation: not null } row] || again.Highlight != row.Id || !row.Title.Contains("71"))
+        throw new Exception("The matching document did not offer its whole citation first.");
+    await Insert(again);
+    await Open(north);
+    if ((await engine.PickerActAsync(new PickerIntentType("vale"), token)).Rows.Any(item => item.Citation is not null))
+        throw new Exception("Search kept a document citation in the results.");
+    await engine.SettingsChangeAsync(new SettingsChangeRequestClearHistory(), token);
+    if ((await Open(north)).Rows.Any(item => item.Citation is not null))
+        throw new Exception("Clearing history kept a document citation.");
 }
 
 static async Task CheckDeliveryPresses()
