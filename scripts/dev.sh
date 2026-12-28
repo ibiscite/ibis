@@ -7,7 +7,7 @@
 #   scripts/dev.sh try      build, open the picker, search, cite and use the Library, on every system
 #   scripts/dev.sh try --built    run the same checks on the app already built (Windows only)
 #   scripts/dev.sh verify [BASE] [--quick] [--dry-run]   check only what changed; --quick leaves out the apps
-#   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|main [COMMIT]|real [--record]|release [zotero|quick-copy|lookups]]
+#   scripts/dev.sh check [rust|tests [NEXTEST_ARGS...]|scripts|native|main [COMMIT]|pull NUMBER|real [--record]|release [zotero|quick-copy|lookups]]
 #     Default: Rust format, Clippy and tests. Real asks the real Zotero and the real
 #     lookup services what the tests take from stand-ins; --record writes down what Zotero answers.
 #     CI splits rust into replies and after-replies to upload the Mac replies early.
@@ -161,6 +161,7 @@ if [[ $command == check ]]; then
       cat "$node_log"
       exit "$status" ;;
     main) exec bash scripts/check-main.sh "$@" ;;
+    pull) exec bash scripts/check-main.sh pull "$@" ;;
     real|release)
       part=all
       if [[ ${1:-} == --record ]]; then export IBIS_RECORD=1
@@ -183,7 +184,7 @@ if [[ $command == check ]]; then
       fi
       exit 0 ;;
     native) ;;
-    *) echo 'Expected rust, replies, after-replies, tests, scripts, native, main, real or release.' >&2; exit 2 ;;
+    *) echo 'Expected rust, replies, after-replies, tests, scripts, native, main, pull, real or release.' >&2; exit 2 ;;
   esac
 fi
 

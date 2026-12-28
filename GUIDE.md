@@ -106,15 +106,19 @@ beside the code. Read that, not the log: `gh api repos/ibiscite/ibis/check-runs/
 Quick check, Test CLI and Test daemon share the Rust tests on Linux. A pull
 request also builds Windows and GNOME, and the Mac app when it changes that or
 the core. Main runs the Rust tests on a Mac too; a pull request does only when it
-changes `ibis-os`, `ibis-native` or `ibis-native-ffi`. A draft runs the full Rust suite in Quick check alone.
-Its `Checks` stays red until it is marked ready and all has run.
-GitHub may have no free Mac: `Checks` then passes with a warning, unless the pull
-request changes `native/macos` (the generated contract too) or `ibis-native-ffi`. That
-one must build there, so Retry Mac asks again,
-twice; after that, re-run the failed jobs. A cancelled Mac fails `Checks`. The "Mac" status on main's last commit stays yellow until one has
-passed it; every merge asks GitHub for one again, or run `scripts/dev.sh check main`
-on a Mac. Main checks one merge at a time and then the newest, so a merge in between
-is cancelled: not tested, not passed. Fix a red main before anything else.
+changes `ibis-os`, `ibis-native` or `ibis-native-ffi`. A draft runs the full Rust
+suite in Quick check alone. Its `Checks` stays red until it is marked ready and all
+has run.
+
+GitHub is often out of Macs. On our own Mac, `scripts/dev.sh check pull NUMBER` builds
+and tests a pull request from this repository, joined with main, and marks its commit;
+`Checks` then needs no Mac from GitHub. Without that mark a dropped Mac job passes with
+a warning, unless the change can stop the Mac app from compiling
+(`scripts/verify.py --needs-swift`): then Retry Mac asks twice more, and `Checks` stays
+red. A cancelled Mac always fails it. The "Mac" status on main's last commit stays
+yellow until one has passed it; every merge asks again, or run `scripts/dev.sh check
+main` on a Mac. Main checks one merge at a time and then the newest, so a merge in
+between is cancelled: not tested, not passed. Fix a red main before anything else.
 
 ## Sharing one machine
 
