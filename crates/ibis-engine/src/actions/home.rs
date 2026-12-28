@@ -8,6 +8,9 @@ impl Words {
         use Target::*;
         let (id, help) = match target {
             CheckDocument { .. } => ("home-check-document", "home-check-document-help"),
+            CompareReply { .. } => ("reply-compare", "reply-compare-help"),
+            RevealReply { .. } => ("reply-reveal", "home-reveal-file-help"),
+            CopyReply { .. } => ("reply-copy", "reply-copy-help"),
             OpenDocument { .. } => ("home-open-document", "setup-open-file-help"),
             Reveal { .. } => ("home-reveal-file", "home-reveal-file-help"),
             OpenLink { .. } => ("app-open-link-title", "home-open-link-help"),

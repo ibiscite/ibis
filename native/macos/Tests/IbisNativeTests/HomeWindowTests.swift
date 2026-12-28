@@ -607,6 +607,28 @@ final class HomeWindowTests: XCTestCase {
         XCTAssertEqual(requests.first, answer)
     }
 
+    func testReviewerReplyReturnsOnlyTheUniqueReplacementThroughTheDaemon() async throws {
+        let fixture = try Fixture()
+        _ = try fixture.identifyDaemon()
+        let home = fixture.client()
+        let paper = fixture.root.appendingPathComponent("Study.txt")
+        let letter = fixture.root.appendingPathComponent("Response.md")
+        let draft = "Results\n\nWe counted six lanterns.\nThe river froze.\nThe river froze."
+        let reply = "Line 1:\n“We counted four lanterns.”\n“The river froze.” (Line 4)"
+        try Data(draft.utf8).write(to: paper)
+        try Data(reply.utf8).write(to: letter)
+        let job = try await completed(.compareReply(path: paper.path, reply: letter.path), on: home, fixture: fixture)
+        await home.closeHome()
+        guard case let .report(report)? = job.result else { return XCTFail(job.status) }
+        XCTAssertEqual(report.findings.count, 2)
+        let first = try XCTUnwrap(report.findings.first?.action)
+        guard case let .copyReply(_, text) = first.target else { return XCTFail(first.label) }
+        XCTAssertEqual(text, "“We counted six lanterns.” (Line 3)")
+        XCTAssertNil(report.findings.last?.action)
+        XCTAssertEqual(try Data(contentsOf: paper), Data(draft.utf8))
+        XCTAssertEqual(try Data(contentsOf: letter), Data(reply.utf8))
+    }
+
     func testHomeJobsThroughTheDaemon() async throws {
         let fixture = try Fixture()
         _ = try fixture.identifyDaemon()

@@ -384,6 +384,36 @@ fn source_comments_open_locally_with_no_script_launch_or_edit() {
 }
 
 #[test]
+fn reviewer_reply_offers_only_a_local_copy_of_a_unique_revision() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("draft.txt");
+    let reply = fixture.path("response.md");
+    let draft = "We found six lanterns by the river.\n";
+    let response = "Line 1: “We found four lanterns by the river.”\n“Unrelated words.”";
+    fs::write(&path, draft).unwrap();
+    fs::write(&reply, response).unwrap();
+    fs::remove_file(&fixture.library).unwrap();
+    let opened = fixture.run(HomeWork::OpenDocument { path: path.clone() });
+    let document = opened.opened_document.unwrap();
+    assert!(document.actions.iter().any(|action| matches!(
+        &action.target, HomeTarget::CompareReply { path: selected, extensions }
+            if selected == &path && extensions.iter().any(|ext| ext == "md")
+    )));
+    let report = fixture.report(HomeWork::CompareReply {
+        path: path.clone(),
+        reply: reply.clone(),
+    });
+    assert!(report.tools.is_none() && report.saved.is_none());
+    assert!(matches!(
+        &report.findings[0].action.as_ref().unwrap().target,
+        HomeTarget::CopyReply { text, .. } if text == "“We found six lanterns by the river.” (Line 1)"
+    ));
+    assert!(report.findings[1].action.is_none());
+    assert_eq!(fs::read_to_string(path).unwrap(), draft);
+    assert_eq!(fs::read_to_string(reply).unwrap(), response);
+}
+
+#[test]
 fn opening_checks_offline_even_when_online_actions_are_enabled() {
     let mut fixture = Fixture::new();
     fs::write(&fixture.settings, r#"{"online_actions":true}"#).unwrap();
@@ -399,7 +429,12 @@ fn opening_checks_offline_even_when_online_actions_are_enabled() {
             .iter()
             .map(|action| action.label_id.as_str())
             .collect::<Vec<_>>(),
-        ["home-check-document", "home-open-document", "home-reveal-file"]
+        [
+            "home-check-document",
+            "home-open-document",
+            "home-reveal-file",
+            "reply-compare"
+        ]
     );
     assert!(matches!(&document.actions[1].target, HomeTarget::OpenDocument {path:p} if p == &path));
     assert!(matches!(&document.actions[2].target, HomeTarget::Reveal {path:p} if p == &path));
