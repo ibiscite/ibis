@@ -6091,7 +6091,7 @@ public sealed partial record PreviewWireActRequest(
     [property: JsonPropertyName("selection")] ulong? Selection = null);
 
 [JsonConverter(typeof(PreviewWireActionConverter))]
-public enum PreviewWireAction { RestoreLink, LinkReference, Copy, CopyWithCitation, UseOriginal, CompareTranslation, Share, Print, ReadPage, Open, Zotero, Cite, CiteThrough, Resume, ClearSelection, CitePage }
+public enum PreviewWireAction { RestoreLink, LinkReference, Copy, CopyWithCitation, UseOriginal, CompareTranslation, Share, Print, ReadPage, Open, Zotero, Cite, Add, CiteSelection, CiteThrough, Resume, ClearSelection }
 
 internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireAction>
 {
@@ -6109,10 +6109,11 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
         "open" => PreviewWireAction.Open,
         "zotero" => PreviewWireAction.Zotero,
         "cite" => PreviewWireAction.Cite,
+        "add" => PreviewWireAction.Add,
+        "cite-selection" => PreviewWireAction.CiteSelection,
         "cite-through" => PreviewWireAction.CiteThrough,
         "resume" => PreviewWireAction.Resume,
         "clear-selection" => PreviewWireAction.ClearSelection,
-        "cite-page" => PreviewWireAction.CitePage,
         _ => null,
     };
 
@@ -6130,10 +6131,11 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
         PreviewWireAction.Open => "open",
         PreviewWireAction.Zotero => "zotero",
         PreviewWireAction.Cite => "cite",
+        PreviewWireAction.Add => "add",
+        PreviewWireAction.CiteSelection => "cite-selection",
         PreviewWireAction.CiteThrough => "cite-through",
         PreviewWireAction.Resume => "resume",
         PreviewWireAction.ClearSelection => "clear-selection",
-        PreviewWireAction.CitePage => "cite-page",
         _ => throw new JsonException($"Unknown PreviewWireAction {value}"),
     };
 
@@ -6163,7 +6165,7 @@ public sealed partial record PreviewWireCommand(
     [property: JsonPropertyName("title"), JsonRequired] string Title);
 
 [JsonConverter(typeof(PreviewWireCommandNeedsConverter))]
-public enum PreviewWireCommandNeeds { Page, Selection, Text, Zotero }
+public enum PreviewWireCommandNeeds { Page, Selection, Text, Zotero, Picker }
 
 internal sealed class PreviewWireCommandNeedsConverter : JsonConverter<PreviewWireCommandNeeds>
 {
@@ -6173,6 +6175,7 @@ internal sealed class PreviewWireCommandNeedsConverter : JsonConverter<PreviewWi
         "selection" => PreviewWireCommandNeeds.Selection,
         "text" => PreviewWireCommandNeeds.Text,
         "zotero" => PreviewWireCommandNeeds.Zotero,
+        "picker" => PreviewWireCommandNeeds.Picker,
         _ => null,
     };
 
@@ -6182,6 +6185,7 @@ internal sealed class PreviewWireCommandNeedsConverter : JsonConverter<PreviewWi
         PreviewWireCommandNeeds.Selection => "selection",
         PreviewWireCommandNeeds.Text => "text",
         PreviewWireCommandNeeds.Zotero => "zotero",
+        PreviewWireCommandNeeds.Picker => "picker",
         _ => throw new JsonException($"Unknown PreviewWireCommandNeeds {value}"),
     };
 
@@ -6229,6 +6233,7 @@ public sealed partial record PreviewWireEffectCopy(
     [property: JsonPropertyName("notice")] string? Notice = null,
     [property: JsonPropertyName("rtf")] string? Rtf = null) : PreviewWireEffect;
 public sealed partial record PreviewWireEffectAdded(
+    [property: JsonPropertyName("next"), JsonRequired] PreviewWireNext Next,
     [property: JsonPropertyName("notice")] string? Notice = null) : PreviewWireEffect;
 public sealed partial record PreviewWireEffectPrint(
     [property: JsonPropertyName("lease"), JsonRequired] ulong Lease,
@@ -6342,6 +6347,32 @@ public sealed partial record PreviewWireLinkRow(
     [property: JsonPropertyName("title"), JsonRequired] string Title,
     [property: JsonPropertyName("reason")] string? Reason = null);
 
+[JsonConverter(typeof(PreviewWireNextConverter))]
+public enum PreviewWireNext { Deliver, Search }
+
+internal sealed class PreviewWireNextConverter : JsonConverter<PreviewWireNext>
+{
+    internal static PreviewWireNext? Parse(string? wire) => wire switch
+    {
+        "deliver" => PreviewWireNext.Deliver,
+        "search" => PreviewWireNext.Search,
+        _ => null,
+    };
+
+    internal static string Wire(PreviewWireNext value) => value switch
+    {
+        PreviewWireNext.Deliver => "deliver",
+        PreviewWireNext.Search => "search",
+        _ => throw new JsonException($"Unknown PreviewWireNext {value}"),
+    };
+
+    public override PreviewWireNext Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        (reader.TokenType == JsonTokenType.String ? Parse(reader.GetString()) : null) ?? throw new JsonException("Unknown PreviewWireNext");
+
+    public override void Write(Utf8JsonWriter writer, PreviewWireNext value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(Wire(value));
+}
+
 public sealed partial record PreviewWireOpenRequest(
     [property: JsonPropertyName("target"), JsonRequired] PreviewWireTargetRequest Target,
     [property: JsonPropertyName("handoff")] PreviewWireAnchor? Handoff = null,
@@ -6367,6 +6398,7 @@ public sealed partial record PreviewWirePageField(
     [property: JsonPropertyName("filled")] string? Filled = null);
 
 public sealed partial record PreviewWirePageReply(
+    [property: JsonPropertyName("adds"), JsonRequired] bool Adds,
     [property: JsonPropertyName("cite_label"), JsonRequired] string CiteLabel,
     [property: JsonPropertyName("description"), JsonRequired] string Description,
     [property: JsonPropertyName("height"), JsonRequired] long Height,
@@ -7160,7 +7192,6 @@ public sealed partial record SettingsCatalogueResult(
 [JsonDerivedType(typeof(SettingsChangeRequestSetDefaultFormat), "set-default-format")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetDefaultKeyFormat), "set-default-key-format")]
 [JsonDerivedType(typeof(SettingsChangeRequestFinishWelcome), "finish-welcome")]
-[JsonDerivedType(typeof(SettingsChangeRequestUseRecommended), "use-recommended")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetCitationLocale), "set-citation-locale")]
 [JsonDerivedType(typeof(SettingsChangeRequestSetAppFormat), "set-app-format")]
 [JsonDerivedType(typeof(SettingsChangeRequestForgetApp), "forget-app")]
@@ -7272,9 +7303,6 @@ public sealed partial record SettingsChangeRequestSetDefaultKeyFormat(
 public sealed partial record SettingsChangeRequestFinishWelcome(
     [property: JsonPropertyName("place"), JsonRequired] WritingPlace Place,
     [property: JsonPropertyName("practiced"), JsonRequired] bool Practiced) : SettingsChangeRequest;
-public sealed partial record SettingsChangeRequestUseRecommended(
-    [property: JsonPropertyName("login"), JsonRequired] bool Login,
-    [property: JsonPropertyName("on"), JsonRequired] bool On) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetCitationLocale(
     [property: JsonPropertyName("locale")] string? Locale = null) : SettingsChangeRequest;
 public sealed partial record SettingsChangeRequestSetAppFormat(
@@ -7915,7 +7943,6 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("previous_nightly_zotero")] PreviousNightlyZotero? PreviousNightlyZotero = null,
     [property: JsonPropertyName("projects")] SettingsProject[]? Projects = null,
     [property: JsonPropertyName("recent_copies")] RecentCopy[]? RecentCopies = null,
-    [property: JsonPropertyName("recommended_login")] bool? RecommendedLogin = null,
     [property: JsonPropertyName("reset_undo")] SettingsUndo? ResetUndo = null,
     [property: JsonPropertyName("row_states")] SettingsRowState[]? RowStates = null,
     [property: JsonPropertyName("shortcut")] string? Shortcut = null,

@@ -653,9 +653,10 @@ final class PreviewReader: ObservableObject {
 
     /// The core's command list for this PDF, in two groups: the selection, then the document.
     var commands: [[PreviewWireCommand]] {
-        let shown = catalogue.filter { $0.needs != .zotero || document?.zotero == true }
+        let shown = catalogue.filter { ($0.needs != .zotero || document?.zotero == true)
+            && ($0.needs != .picker || pageInfo[current.page]?.adds == true) }
         return [shown.filter { $0.needs == .selection || $0.needs == .text },
-                shown.filter { $0.needs == .page || $0.needs == .zotero }]
+                shown.filter { $0.needs != .selection && $0.needs != .text }]
     }
 
     private var selecting: Bool {
@@ -678,7 +679,7 @@ final class PreviewReader: ObservableObject {
     func allows(_ command: PreviewWireCommand) -> Bool {
         guard isReady, !command.cites || canCite else { return false }
         return switch command.needs {
-        case .page, .zotero: true
+        case .page, .zotero, .picker: true
         case .selection: selecting || selection != nil
         case .text: canCopy
         }
@@ -737,7 +738,7 @@ final class PreviewReader: ObservableObject {
               filledPages != nil || !pages.isEmpty else { return }
         let page = current.page
         let selected = selection?.id
-        let action = citationAction
+        let action = PreviewAction.cite
         let input = field
         citationTask = Task { [weak self, client] in
             let progress = Task { [weak self] in
@@ -800,9 +801,7 @@ final class PreviewReader: ObservableObject {
         return pageInfo[current.page]?.through
     }
 
-    private var citationAction: PreviewAction { passageElsewhere ? .citePage : .cite }
-
-    func cite() { act(citationAction) }
+    func cite() { act(.cite) }
 
     func dismissPages() {
         let restore = pagePrompt == pageTurn && asksForPassage
@@ -826,7 +825,7 @@ final class PreviewReader: ObservableObject {
     /// `asShown` cites the pages on a button, whatever the field says.
     func act(_ action: PreviewAction, asShown: Bool = false) {
         guard let document, actTask == nil, linking == nil else { return }
-        let usesSelection = [PreviewAction.copy, .copyWithCitation, .cite, .citePage, .share,
+        let usesSelection = [PreviewAction.copy, .copyWithCitation, .cite, .add, .citeSelection, .share,
                              .useOriginal, .compareTranslation].contains(action)
         if usesSelection {
             if case .refused(let message) = passage { status = message; return }
@@ -841,7 +840,7 @@ final class PreviewReader: ObservableObject {
         let asked = pageTurn
         let page = current.page
         let reading = usesSelection ? selectTask : nil
-        let primary = action == citationAction && document.reference != nil
+        let primary = action == .cite && document.reference != nil
         let reviewed = revision
         if action == .readPage {
             stopReading()
@@ -878,7 +877,7 @@ final class PreviewReader: ObservableObject {
                     let input = shown.field
                     await shown.citationTask?.value
                     guard !Task.isCancelled else { return }
-                    guard page == shown.current.page, action == shown.citationAction,
+                    guard page == shown.current.page,
                           reviewed == nil || reviewed == shown.revision,
                           input == shown.field, shown.document?.doc == document.doc else {
                         shown.actTask = nil
@@ -897,7 +896,7 @@ final class PreviewReader: ObservableObject {
                     return
                 }
                 let input = action == .resume ? answer
-                    : asShown || (shown.passageElsewhere && action != .citePage) ? nil : shown.field
+                    : asShown || (shown.passageElsewhere && action != .cite && action != .add) ? nil : shown.field
                 let reply = try await client.act(action, page: page, field: input, selection: selectionID,
                                                  revision: primary ? shown.revision : nil, in: document.doc)
                 // A committed citation belongs to the picker even after this window closes.
@@ -1064,7 +1063,7 @@ final class PreviewReader: ObservableObject {
                 }
                 announce(notice ?? word("copied"))
             }
-        case .added(let notice):
+        case .added(_, let notice):
             status = notice
         case .uri(let uri):
             if let url = URL(string: uri) { NSWorkspace.shared.open(url) }

@@ -65,24 +65,6 @@ General › Updates shows each phase with its one button. A waiting update shows
 paste permission during an update, the permission alert opens after the relaunch,
 but only when it had been on before.
 
-## Planned
-
-Chosen by the maintainer. The engine owns the citation and what it remembers; the
-app owns windows, placement and focus.
-
-- **Edit the citation at the caret:** inside `\cite{…}` or on a Word citation the picker opens with that citation and ↩ replaces it; inside `\cite{a,|}` it inserts only the new key.
-- **Typed prefix:** text just before the caret that starts a citation ("(Okafor", "@oka", "\cite{oka") becomes the search and is replaced.
-- **Per document:** each document remembers its library and format, falling back to the app's. "In this document" is the first section of an empty search, in an order that never moves while typing.
-- **Checking a document is a line in the picker:** with an empty search, the first row reports the document in front ("2 citations aren't in thesis.bib · Fix"). Nothing in the document changes until a fix is accepted.
-- **"This page" row:** with a browser in front and an empty search, the page can be added and cited. Today Ibis suggests it only when it is already in the library. Nothing is fetched. Writing to a manager's local port or using the network waits for the maintainer's yes.
-- **Link format:** beside APA and LaTeX. With words selected ↩ links them to the DOI or URL; with nothing selected it pastes the title as a link.
-- **Passages in the same search:** Closest passages shows a sentence and a nearby PDF page to inspect. Move to a suggestion to cite the reference. Select words in the PDF to cite their page.
-- **Peek shows more:** the passage that matched, the person's own notes and highlights, and a reference's story: where it was first cited, read, added and found, all from local data.
-- **Citation to PDF:** with the caret on a citation, ⌘O opens the PDF at the cited page, with a quoted passage highlighted.
-- **Quote cards:** a passage selected in Preview shares as an image card (quote, citation, DOI) or text, from the Share menu only.
-- **A short glow at the caret** after a paste.
-- **Small surprises,** behind their switch: "Your year in references" each December, and the bird looks up when "ibis" is typed. All local; no sounds, seasonal icons or confetti.
-
 ## Platform building blocks
 
 | Block | Rule |
