@@ -20,9 +20,11 @@ final class PermissionAlertTests: XCTestCase {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
         var full = false, limited = false, opened = 0
+        var announcements: [String] = []
         let helper = PermissionHelper(defaults: MemoryPreferences(), granted: { full },
                                       requestAccess: { XCTFail("Already asked") },
-                                      anyAccess: { limited }, openSettings: { opened += 1 })
+                                      anyAccess: { limited }, openSettings: { opened += 1 },
+                                      announce: { announcements.append($0) })
         helper.recordAsked()
         helper.show(ifEnabled: false)
         XCTAssertFalse(helper.isShowing)
@@ -33,6 +35,10 @@ final class PermissionAlertTests: XCTestCase {
         XCTAssertTrue(panel.isVisible)
         XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
         XCTAssertFalse(panel.hidesOnDeactivate)
+        XCTAssertFalse(panel.instructions.isSelectable)
+        XCTAssertFalse(panel.access.isSelectable)
+        XCTAssertEqual(announcements, [[panel.title, panel.instructions.stringValue,
+                                        panel.access.stringValue].joined(separator: "\n")])
         XCTAssertTrue(NSApp.keyWindow === previousKey)
         XCTAssertEqual(panel.access.stringValue, PickerWords.text(.pickerNativeSettingsPasteAccessNeeded))
         XCTAssertEqual(opened, 0)
@@ -47,11 +53,40 @@ final class PermissionAlertTests: XCTestCase {
         try await eventually { panel.access.stringValue == PickerWords.text(.pickerNativeSettingsPasteLimited) }
         XCTAssertTrue(panel.isVisible && helper.isShowing)
         XCTAssertTrue(NSApp.keyWindow === previousKey)
+        helper.show()
+        XCTAssertEqual(announcements.count, 2)
+        XCTAssertEqual(announcements.last, PickerWords.text(.pickerNativeSettingsPasteLimited))
         full = true
         try await eventually { !helper.isShowing }
         XCTAssertFalse(panel.isVisible)
         helper.show()
         XCTAssertFalse(helper.isShowing)
+    }
+
+    @MainActor
+    func testPlacementWaitsForSettingsAndRespectsManualMoves() throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let area = try XCTUnwrap(NSScreen.main?.visibleFrame)
+        let anchor = CGRect(x: area.minX, y: area.midY, width: 100, height: 100)
+        let panel = PermissionGuide()
+        defer { panel.close() }
+        panel.placeAtEdge()
+        panel.beginPlacement()
+        panel.tryPlacement { nil }
+        panel.tryPlacement { anchor }
+        let expected = PanelPlacement.beside(size: panel.frame.size, anchor: anchor, within: area)
+        XCTAssertEqual(panel.frame.minX, expected.minX, accuracy: 1)
+        XCTAssertEqual(panel.frame.minY, expected.minY, accuracy: 1)
+        panel.tryPlacement { XCTFail("Already placed"); return nil }
+
+        panel.beginPlacement()
+        panel.placeAtEdge()
+        panel.tryPlacement { XCTFail("Respect manual placement"); return nil }
+
+        panel.beginPlacement()
+        for _ in 0 ..< 5 { panel.tryPlacement { nil } }
+        panel.tryPlacement { XCTFail("Stop searching for Settings"); return nil }
     }
 
     @MainActor
@@ -65,7 +100,7 @@ final class PermissionAlertTests: XCTestCase {
         }
         let helper = PermissionHelper(defaults: MemoryPreferences(), granted: granted,
                                       requestAccess: { XCTFail("Already asked") }, anyAccess: { false },
-                                      openSettings: { XCTFail("Never clicked") }, pollCount: 1)
+                                      openSettings: { XCTFail("Never clicked") }, announce: { _ in }, pollCount: 1)
         helper.recordAsked()
         helper.show()
         let panel = try XCTUnwrap(helper.guide)
@@ -100,7 +135,8 @@ final class PermissionAlertTests: XCTestCase {
         }
         let helper = PermissionHelper(defaults: MemoryPreferences(), granted: unexpectedCheck,
                                       requestAccess: { XCTFail("Review cannot ask") }, anyAccess: unexpectedCheck,
-                                      openSettings: { XCTFail("Review cannot open Settings") })
+                                      openSettings: { XCTFail("Review cannot open Settings") },
+                                      announce: { _ in XCTFail("Review must be silent") })
         let window = helper.showForReview()
         defer { window.close() }
         let panel = try XCTUnwrap(window as? PermissionGuide)

@@ -13,6 +13,7 @@ final class PermissionHelper: NSObject, NSWindowDelegate {
     private let requestAccess: () -> Void
     private let anyAccess: () -> Bool
     private let openSettings: @MainActor () -> Void
+    private let announce: @MainActor (String) -> Void
     private let pollCount: Int
     private(set) var guide: PermissionGuide?
     private(set) var watch: Task<Void, Never>?
@@ -23,12 +24,14 @@ final class PermissionHelper: NSObject, NSWindowDelegate {
          requestAccess: @escaping () -> Void = { ibis_native_request_paste_access() },
          anyAccess: @escaping () -> Bool = { ibis_native_paste_granted() },
          openSettings: @escaping @MainActor () -> Void = { PermissionHelper.openSystemSettings() },
+         announce: @escaping @MainActor (String) -> Void = { NoticeHUD.announce($0) },
          pollCount: Int = 120) {
         self.defaults = defaults
         self.grantCheck = granted
         self.requestAccess = requestAccess
         self.anyAccess = anyAccess
         self.openSettings = openSettings
+        self.announce = announce
         self.pollCount = pollCount
     }
 
@@ -58,6 +61,7 @@ final class PermissionHelper: NSObject, NSWindowDelegate {
         panel.showAccess(limited: anyAccess())
         panel.placeAtEdge()
         panel.orderFrontRegardless()
+        announce([panel.title, panel.instructions.stringValue, panel.access.stringValue].joined(separator: "\n"))
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(switchedApp),
             name: NSWorkspace.didActivateApplicationNotification, object: nil)
         watchGrant()
@@ -73,8 +77,9 @@ final class PermissionHelper: NSObject, NSWindowDelegate {
 
     @objc private func openPane() {
         refresh()
-        guard isShowing else { return }
-        watchGrant(placingGuide: true)
+        guard let guide else { return }
+        guide.beginPlacement()
+        watchGrant()
         openSettings()
     }
 
@@ -85,19 +90,17 @@ final class PermissionHelper: NSObject, NSWindowDelegate {
     private func refresh() {
         guard let guide else { return }
         if isGranted { guide.close() }
-        else { guide.showAccess(limited: anyAccess()) }
+        else if guide.showAccess(limited: anyAccess()) { announce(guide.access.stringValue) }
     }
 
-    private func watchGrant(placingGuide: Bool = false) {
+    private func watchGrant() {
         watch?.cancel()
         watch = Task { [weak self, pollCount] in
-            for tick in 0 ..< pollCount {
+            for _ in 0 ..< pollCount {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
                 guard let self, !Task.isCancelled else { return }
                 refresh()
-                // Give Settings a moment to put its window on screen, then leave
-                // the guide wherever the person moves it.
-                if placingGuide && tick == 0 { guide?.placeBesideSettings() }
+                guide?.tryPlacement()
             }
             if !Task.isCancelled { self?.watch = nil }
         }
@@ -152,6 +155,9 @@ final class PermissionHelper: NSObject, NSWindowDelegate {
 
 @MainActor
 final class PermissionGuide: NSPanel {
+    private var placementOrigin: NSPoint?
+    private var attemptsLeft = 0
+    let instructions = NSTextField(wrappingLabelWithString: PermissionHelper.instructions())
     let open = NSButton(title: PickerWords.text(.openSystemSettings), target: nil, action: nil)
     let access = NSTextField(wrappingLabelWithString: PickerWords.text(.pickerNativeSettingsPasteAccessNeeded))
     let done = NSButton(title: PickerWords.text(.done), target: nil, action: #selector(performClose(_:)))
@@ -166,7 +172,8 @@ final class PermissionGuide: NSPanel {
         isMovableByWindowBackground = true
         level = .floating
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        let instructions = NSTextField(wrappingLabelWithString: PermissionHelper.instructions())
+        instructions.isSelectable = false
+        access.isSelectable = false
         instructions.preferredMaxLayoutWidth = MacLayout.popoverWidth
         access.preferredMaxLayoutWidth = MacLayout.popoverWidth
         access.textColor = .secondaryLabelColor
@@ -184,22 +191,41 @@ final class PermissionGuide: NSPanel {
         setContentSize(stack.fittingSize)
     }
 
-    func showAccess(limited: Bool) {
+    @discardableResult
+    func showAccess(limited: Bool) -> Bool {
         let label = PickerWords.text(limited ? .pickerNativeSettingsPasteLimited : .pickerNativeSettingsPasteAccessNeeded)
-        guard access.stringValue != label, let contentView else { return }
+        guard access.stringValue != label, let contentView else { return false }
         access.stringValue = label
         setContentSize(contentView.fittingSize)
+        return true
     }
 
-    func placeBesideSettings() {
-        guard let app = NSWorkspace.shared.frontmostApplication,
-              app.bundleIdentifier == PermissionHelper.settingsBundle,
-              let bounds = PickerPlacement.visibleWindow(of: app) else { return }
-        let anchor = PickerPlacement.flipped(bounds)
+    func beginPlacement() {
+        placementOrigin = frame.origin
+        attemptsLeft = 5
+    }
+
+    // Settings can take a few seconds to appear. Never undo a manual move.
+    func tryPlacement(bounds: @MainActor () -> CGRect? = { PermissionGuide.settingsBounds() }) {
+        guard attemptsLeft > 0 else { return }
+        guard placementOrigin == frame.origin else {
+            attemptsLeft = 0
+            return
+        }
+        attemptsLeft -= 1
+        guard let anchor = bounds() else { return }
         let screens = NSScreen.screens
         guard let index = PanelPlacement.displayIndex(for: anchor, in: screens.map(\.frame)) else { return }
         let placement = PanelPlacement.beside(size: frame.size, anchor: anchor, within: screens[index].visibleFrame)
+        attemptsLeft = 0
         setFrameOrigin(placement.origin)
+    }
+
+    private static func settingsBounds() -> CGRect? {
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              app.bundleIdentifier == PermissionHelper.settingsBundle,
+              let bounds = PickerPlacement.visibleWindow(of: app) else { return nil }
+        return PickerPlacement.flipped(bounds)
     }
 
     func placeAtEdge() {
