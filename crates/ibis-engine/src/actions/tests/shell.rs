@@ -215,9 +215,7 @@ fn system_actions(s: &mut Session<'_>, item: &Value, file: &str) {
     let language = Language::English;
     let key = Fingerprint::of_bytes(b"unknown project");
     let undo = s
-        .request::<ProjectUndo>(
-            json!({"language":language,"undo":key}),
-        )
+        .request::<ProjectUndo>(json!({"language":language,"undo":key}))
         .unwrap();
     assert_eq!(undo["undone"], false);
     let decided = s
