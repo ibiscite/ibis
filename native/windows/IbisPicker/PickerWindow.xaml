@@ -213,7 +213,7 @@
                                     <TextBlock Text="{x:Bind Shortcut}" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
                                                Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 </StackPanel>
-                                <Grid Grid.Column="1" ColumnSpacing="{StaticResource GapRelated}" Visibility="{x:Bind ReferenceVisibility}">
+                                <Grid x:Name="ReferenceTools" Grid.Column="1" ColumnSpacing="{StaticResource GapRelated}" Visibility="{x:Bind ReferenceVisibility}">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
                                         <ColumnDefinition Width="36" />

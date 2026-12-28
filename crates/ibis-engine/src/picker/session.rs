@@ -16,7 +16,7 @@ use std::sync::{Arc, mpsc};
 use std::time::{Instant, SystemTime};
 
 use super::actions::ScreenInput;
-use super::draft::{Missing, Origin};
+use super::draft::{Missing, Origin, RepeatOf};
 use super::{Bibliography, PickerChoices, PickerOpening, RenderedPreview};
 
 pub(super) mod again;
@@ -610,6 +610,17 @@ impl PickerSession {
             self.correct(engine, correcting);
             return;
         }
+        // First, so that nothing below speaks of a citation that stays in its document.
+        let had_citation = !resume.citation.is_empty();
+        resume.citation.retain(|kept| self.takes_back(kept));
+        if had_citation && resume.citation.is_empty() {
+            // Its order and one-time format were for that citation alone.
+            resume.citation.keep_order = false;
+            resume.citation.held = None;
+            if self.query.is_empty() {
+                resume.dismissed_for = None;
+            }
+        }
         self.resumed = resume.dismissed_for.and_then(|age| match age.as_secs() / 60 {
             0 => Some(crate::catalogue::say(self.language, "picker-native-resumed-now", &[])),
             minutes => catalogue::count_in(self.language, "picker-native-resumed-minutes", minutes as usize),
@@ -626,10 +637,8 @@ impl PickerSession {
             );
         }
         let mut undo = None;
-        let mut waiting = resume.citation.waiting.take();
-        if let Some(waiting) = &mut waiting {
-            let generation = *self.opening.history_epoch;
-            waiting.retain(|item| item.origin.repeat.is_none_or(|old| old == generation));
+        let waiting = resume.citation.waiting.take();
+        if let Some(waiting) = &waiting {
             self.restore_citation(engine, (**waiting).clone());
             undo = self
                 .has_citation()
@@ -1070,6 +1079,7 @@ impl PickerSession {
                 kept.origin.work = Some(again::last_work(record, &kept.work).ok_or(ErrorCode::NotFound)?);
             }
             kept.origin.repeat = Some(*self.opening.history_epoch);
+            kept.origin.of = Some(RepeatOf::Last);
         }
         self.delivered();
         self.restore_citation(engine, draft);
@@ -1349,6 +1359,9 @@ impl PickerSession {
 
     fn replace_scope(&mut self, scope: PickerFormatScope) {
         self.held_return = None;
+        // Making the saved format the default again still replaces the
+        // format offered by the manuscript, even if the settings are identical.
+        self.opening.document_format = None;
         self.scope = Some(scope);
         self.held = None;
         self.rendered = None;
@@ -1552,7 +1565,7 @@ impl PickerSession {
                 destination,
                 replace,
             } => return self.save_pdf_copy(engine, &item, &destination, replace),
-            ReopenLast => return Err(ErrorCode::Usage.into()),
+            ReopenLast | SuggestDocument { .. } | UseDocumentLibrary { .. } => return Err(ErrorCode::Usage.into()),
             DismissOnlineResult => self.online.dismiss(),
             ScreenText { lines } => {
                 if let Some(typed) = self.screen_text(&lines)? {
@@ -1740,12 +1753,14 @@ impl PickerSession {
             }
             CiteSuggestion => {
                 self.expire_suggestion();
-                if let Some(card) = self.suggestion_card.take() {
+                if let Some(card) = self.suggestion_card.take()
+                    && let Some(item) = &card.shown.item
+                {
                     if matches!(
                         card.shown.kind,
                         PickerSuggestionKind::Pdf | PickerSuggestionKind::Clipboard | PickerSuggestionKind::Browser
                     ) {
-                        if self.added_index(&card.shown.item, None).is_none() {
+                        if self.added_index(item, None).is_none() {
                             self.save_undo();
                             for (row, details) in card.entries {
                                 self.stage_proposed(row, details);
@@ -1777,6 +1792,10 @@ impl PickerSession {
                     && let Some(entry) = self.added.iter().find(|entry| entry.occurrence == occurrence)
                 {
                     let row = entry.row.clone();
+                    // A second mention of a document's citation stays in that document too.
+                    let origin = Some(&entry.origin)
+                        .filter(|origin| matches!(origin.of, Some(RepeatOf::Document(_))))
+                        .cloned();
                     if self.only_in_document(&row.id) {
                         self.set_remark(crate::catalogue::say(self.language, "picker-only-in-document", &[]));
                         return Ok(self.state(engine));
@@ -1784,6 +1803,12 @@ impl PickerSession {
                     let details = self.typed_details(&row.id);
                     self.save_undo();
                     self.stage(row, details);
+                    if let Some((entry, origin)) = self.added.last_mut().zip(origin) {
+                        entry.origin = Origin {
+                            read: entry.origin.read,
+                            ..origin
+                        };
+                    }
                     self.focused_occurrence = Some(self.next_occurrence);
                 }
             }
@@ -1873,7 +1898,8 @@ impl PickerSession {
                 if !known {
                     return Err(ErrorCode::BadInput.into());
                 }
-                if self.held != id {
+                let use_saved = id.is_none() && self.opening.document_format.take().is_some();
+                if self.held != id || use_saved {
                     self.held = id;
                     self.redo = None;
                     self.retain_supported_forms();
@@ -3082,6 +3108,7 @@ impl PickerSession {
     fn chosen_format(&self) -> Option<String> {
         self.held
             .clone()
+            .or_else(|| self.opening.document_format.map(str::to_owned))
             .or_else(|| self.scope.as_ref().and_then(|scope| scope.format.clone()))
             .filter(|format| !format.is_empty())
     }
@@ -3914,6 +3941,8 @@ impl PickerSession {
             scope: self.scope.as_ref(),
             format: format.as_deref(),
             held: self.held.is_some(),
+            can_choose_manuscript: self.can_choose_manuscript(),
+            document_format: self.opening.document_format.is_some(),
             can_deliver: offers_delivery,
             can_copy_entry: can_deliver
                 && self

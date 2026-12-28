@@ -372,6 +372,7 @@ pub(crate) struct Picker {
     editor: RefCell<Option<String>>,
     editor_delivering: Cell<bool>,
     library_extensions: RefCell<Vec<String>>,
+    manuscript_extensions: RefCell<Vec<String>>,
     /// Choose Library waits for a discovery read before offering its sheet.
     offering_sources: Cell<bool>,
     process: RefCell<Option<Process>>,
@@ -1016,6 +1017,28 @@ mod tests {
         );
         assert!(!picker.scope_key(gdk::Key::Tab));
         assert!(!picker.search.text().is_empty());
+
+        // A delayed confirmation reopens before the new search. Its reply
+        // cannot replace what was typed, or echo a synthetic edit back.
+        picker.perform_effect(PickerEffect::ReopenLibrary {}, None);
+        picker.apply_reply_query("older query", false);
+        assert_eq!(picker.search.text(), "lantern gardens");
+        assert!(matches!(
+            picker.pending.borrow_mut().pop_front(),
+            Some(Input::ReopenLibrary)
+        ));
+        assert!(
+            matches!(picker.pending.borrow_mut().pop_front(), Some(Input::Edit(PickerIntent::Type { query })) if query == "lantern gardens")
+        );
+        // If the same library reopens, its previous search can resume.
+        picker.perform_effect(PickerEffect::ReopenLibrary {}, None);
+        assert!(matches!(
+            picker.pending.borrow_mut().pop_front(),
+            Some(Input::ReopenLibrary)
+        ));
+        picker.apply_reply_query("older query", false);
+        assert_eq!(picker.search.text(), "older query");
+        assert!(picker.pending.borrow().is_empty());
 
         picker.run_command(PickerActionId::ClearSearch);
         assert!(picker.search.text().is_empty());

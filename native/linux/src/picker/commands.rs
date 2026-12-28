@@ -199,10 +199,8 @@ impl Picker {
                 true
             }
             PickerEffect::ReopenLibrary {} => {
-                // What was typed since Undo is a search in the library that comes back.
-                if !self.search_queued() {
-                    self.search.set_text("");
-                }
+                // The opening decides whether the library and its query changed.
+                // Replay any later typing only after that answer arrives.
                 self.pending.borrow_mut().push_front(Input::ReopenLibrary);
                 true
             }
@@ -379,6 +377,7 @@ impl Picker {
             Practice => self.enqueue(Input::StartPractice),
             ClearSearch => self.clear_search(),
             Library | ChooseLibrary => self.open_chooser(false),
+            ChooseManuscript => self.choose_manuscript(),
             // Choosing the file again grants access through the document portal.
             AllowFileAccess => self.open_file_chooser(self.library_file.borrow().as_deref()),
             LocateLibrary => self.open_chooser(true),

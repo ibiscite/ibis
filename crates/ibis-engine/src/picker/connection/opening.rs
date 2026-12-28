@@ -6,6 +6,7 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Opening {
     pub(super) language: Language,
+    pub(super) document_notice: Option<String>,
     pub(super) presentation: Option<PickerPresentation>,
     pub(super) reload: bool,
     pub(super) fresh: bool,
@@ -87,7 +88,8 @@ impl<'a> Connection<'a> {
         let app = self.target.as_ref().map(AppId::normalized);
         let list = history.refs.lock();
         let recent = list.ids(app.as_deref());
-        let cited = list.cited(app.as_deref(), self.history_document.as_ref());
+        let cited_in = DocumentScope::of(app.as_deref(), self.history_document.as_ref());
+        let cited = list.cited(cited_in.as_ref());
         let epoch = list.epoch();
         drop(list);
         let editor = self.editor.clone();
@@ -123,6 +125,16 @@ impl<'a> Connection<'a> {
         let language = opening.language;
         let presentation = opening.presentation.clone().unwrap_or_default();
         let history_document = self.history_document.clone();
+        let explicit = self.selection.as_ref().is_some_and(|selection| selection.explicit);
+        // Only confirmation applies the suggested format. A reload keeps
+        // the current choice, including a return to the saved default.
+        let document_format = self.active_document.as_ref().and_then(|document| {
+            if opening.reload {
+                self.session.document_format()
+            } else {
+                Some(document.format)
+            }
+        });
         let (session, engine) = (&mut self.session, &self.engine);
         let mut result = crate::picker::open_result(
             &self.settings,
@@ -141,7 +153,10 @@ impl<'a> Connection<'a> {
                 pending.writer_ready = writer_ready;
                 pending.corrects = corrects;
                 pending.history_document = history_document;
+                pending.document_format = document_format;
+                pending.explicit_library = explicit;
                 pending.cited = cited;
+                pending.cited_in = cited_in;
                 pending.history_epoch = epoch;
                 pending.presentation = presentation;
                 if let Some(failure) = degraded {
@@ -205,6 +220,9 @@ impl<'a> Connection<'a> {
                 self.milestone();
             }
             self.keep();
+        }
+        if let Some(message) = &opening.document_notice {
+            self.session.set_document_remark(message.clone());
         }
         self.session.assistant_notice = self.assistant_notice();
         self.show_project_reference();

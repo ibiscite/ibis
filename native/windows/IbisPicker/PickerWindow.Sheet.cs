@@ -169,6 +169,8 @@ public sealed partial class PickerWindow
 
         commands.Visibility = result.IsCommand ? Visibility.Visible : Visibility.Collapsed;
         title.MaxLines = !result.IsCommand ? 1 : 0;
+        if (result.Row.Citation is { } citation)
+            ShowDisplay(title, citation, result.Row.Title, singleLine: true);
         ToolTipService.SetToolTip(title, !result.IsCommand ? result.Row.Title : result.Refusal);
         var found = !result.IsCommand ? result.Row.Sentence : null;
         sentence.Visibility = found is null ? Visibility.Collapsed : Visibility.Visible;

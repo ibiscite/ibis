@@ -580,6 +580,7 @@ impl Picker {
             editor: RefCell::new(None),
             editor_delivering: Cell::new(false),
             library_extensions: RefCell::new(Vec::new()),
+            manuscript_extensions: RefCell::new(Vec::new()),
             offering_sources: Cell::new(false),
             process: RefCell::new(None),
             stream: Cell::new(None),
@@ -890,7 +891,16 @@ impl Picker {
         self.suggestion.cite.connect_clicked(glib::clone!(
             #[weak(rename_to = picker)]
             self,
-            move |_| picker.enqueue(Input::Edit(PickerIntent::CiteSuggestion))
+            move |_| {
+                let intent = if picker.suggestion.document.get() {
+                    PickerIntent::UseDocumentLibrary {
+                        shown: picker.revision.get(),
+                    }
+                } else {
+                    PickerIntent::CiteSuggestion
+                };
+                picker.enqueue(Input::Edit(intent));
+            }
         ));
         self.choose_library.connect_clicked(glib::clone!(
             #[weak(rename_to = picker)]
