@@ -1277,4 +1277,6 @@ pub enum HomeFindingKind {
     Name,
     FreeCopy,
     Duplicate,
+    /// A newer work that shares references with the document. Nothing is wrong with it.
+    NewWork,
 }

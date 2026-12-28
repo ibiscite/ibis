@@ -681,7 +681,7 @@ settings-online-service-swisscovery-line = Sends only the search terms you enter
 settings-online-service-canada = Open Government Canada
 settings-online-service-canada-line = Sends only the search terms you enter after “canada:”.
 settings-online-service-openalex = OpenAlex
-settings-online-service-openalex-line = Sends search terms to OpenAlex. Also sends the DOI for related works or when Ibis doesn’t support its registry.
+settings-online-service-openalex-line = Sends search terms to OpenAlex. Also sends the DOI for related works or when Ibis doesn’t support its registry, and a document’s DOIs when you look for new related works.
 settings-online-service-wikidata = Wikidata
 settings-online-service-wikidata-line = Sends a QID to Wikidata to look up that item and any linked author or publication names.
 settings-online-service-clinical-trials = ClinicalTrials.gov
@@ -2267,6 +2267,44 @@ online-doi-invalid = { $doi } — This isn’t a valid DOI.
 online-doi-updates = { $doi } — Crossref lists: { $updates }. Check the publisher’s notice before citing it.
 online-update-notice = notice of { $update }
 online-update-related = { $update } ({ $doi })
+# Lines of `ibis new-works` and its report in the window. $label is the person's name for the draft, $since a date
+# such as 2026-01-31, and $works titles separated by semicolons.
+new-works-found = { $count ->
+    [one] One work published since { $since } shares references with “{ $label }”.
+   *[other] { $count } works published since { $since } share references with “{ $label }”.
+}
+new-works-none = OpenAlex listed no work published since { $since } that shares a reference with “{ $label }”.
+new-works-nothing-compared = No reference of “{ $label }” could be compared. Ibis compares references that have a DOI OpenAlex knows.
+new-works-shares = { $count ->
+    [one] Shares one reference: { $works }
+   *[other] Shares { $count } references: { $works }
+}
+new-works-shown = { $count ->
+    [one] Only the work with the most shared references is listed.
+   *[other] Only the { $count } works with the most shared references are listed.
+}
+new-works-incomplete = Some newer works may be missing: OpenAlex stopped answering or had more than Ibis reads.
+new-works-not-checked = { $count ->
+    [one] One DOI wasn’t compared.
+   *[other] { $count } DOIs weren’t compared.
+}
+new-works-unknown = { $count ->
+    [one] OpenAlex doesn’t know one DOI.
+   *[other] OpenAlex doesn’t know { $count } DOIs.
+}
+new-works-unresolved = { $count ->
+    [one] One citation isn’t in the library, so it wasn’t compared.
+   *[other] { $count } citations aren’t in the library, so they weren’t compared.
+}
+home-new-works = Find New Related Works…
+home-new-works-help = Choose a date and see what goes to OpenAlex before anything is sent.
+home-new-works-since = Since { $since }
+home-new-works-since-help = Ask OpenAlex for works published since this date that cite your references.
+home-new-works-ask = { $count ->
+    [one] Find newer works that cite the same reference as “{ $label }”? OpenAlex gets the DOI below and the date you choose, never the document or its name.
+   *[other] Find newer works that cite the same references as “{ $label }”? OpenAlex gets the { $count } DOIs below and the date you choose, never the document or its name.
+}
+home-new-works-searching = Looking for new related works…
 # Lines of `ibis open-access`. $version is Unpaywall's word for the copy, such as acceptedVersion.
 online-oa-free = { $doi } — A free copy ({ $version }): { $url } Check that the full text is the version you cite.
 online-oa-closed = { $doi } — Unpaywall knows this work but found no free copy.

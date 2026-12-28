@@ -807,7 +807,9 @@ impl Work {
         {
             return Ok(answer);
         }
-        if !matches!(work, ChooseDocument { .. }) && !matches!(target, Some(Target::Archive { .. })) {
+        if !matches!(work, ChooseDocument { .. })
+            && !matches!(target, Some(Target::Archive { .. } | Target::NewWorks { .. }))
+        {
             self.phase("home-loading-library")?;
             let profile = saved.device.zotero_profile.as_deref();
             let optional = match &work {
@@ -863,6 +865,12 @@ impl Work {
                 }) => self.collection(path, library, confirm),
                 Some(Target::Rename(rename)) => self.rename_key(rename),
                 Some(Target::Archive { url }) => self.archive(url),
+                Some(Target::NewWorks {
+                    path,
+                    dois,
+                    unresolved,
+                    since,
+                }) => self.new_works(path, dois, unresolved, since),
                 _ => Err(self.words.get("home-report-changed")),
             },
             CheckDocument { path } => self.check(self.document(path)?, true),

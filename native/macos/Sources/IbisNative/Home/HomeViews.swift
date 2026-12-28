@@ -265,7 +265,8 @@ private struct HomeDocumentView: View {
                             }
                         } header: {
                             HStack {
-                                Text(words.needsAttention)
+                                // New works are results, not problems.
+                                if report.findings.contains(where: { $0.kind != .newWork }) { Text(words.needsAttention) }
                                 Spacer()
                                 if let tools = report.tools { reviewControls(tools) }
                             }

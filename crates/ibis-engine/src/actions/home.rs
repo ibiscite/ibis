@@ -14,6 +14,8 @@ impl Words {
             ZoteroCollection { confirm: None, .. } => ("collection-preview", "collection-preview-help"),
             ZoteroCollection { .. } => ("collection-create", "collection-create-help"),
             Archive { .. } => ("home-archive-snapshot", "picker-online-archive"),
+            NewWorks { since: None, .. } => ("home-new-works", "home-new-works-help"),
+            NewWorks { .. } => ("home-new-works-since", "home-new-works-since-help"),
             Add { entries, .. } if entries.len() == 1 => ("home-fix-add", "home-review-help"),
             Add { .. } => ("home-review-changes", "home-fix-add"),
             Rename(_) => ("home-fix-rename", "home-fix-rename-help"),
@@ -27,6 +29,7 @@ impl Words {
         let filename = |file: &Path| file.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let text = |key| match target {
             ZoteroCollection { name, .. } => self.with(key, &[("library", name)]),
+            NewWorks { since: Some(since), .. } => self.with(key, &[("since", since)]),
             Add { file, .. } if key == "home-fix-add" => self.with(key, &[("file", &filename(file))]),
             Rename(rename) => self.with(key, &[("from", &rename.from), ("to", &rename.to), ("key", &rename.to)]),
             _ => self.get(key),

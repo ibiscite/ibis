@@ -10,6 +10,7 @@ use crate::{
 };
 use ibis_core::contract::change::ChangePresentation;
 use ibis_core::contract::home::*;
+use ibis_core::contract::settings::OnlineService;
 use ibis_core::contract::{
     CitationResult, ErrorCode, Fingerprint, ItemOutcome, LibraryObject, OutputSpec, Place, Snapshot,
 };
@@ -293,6 +294,18 @@ impl Work {
             }
         }
         let checked_snapshot = links.as_ref().map(|links| links.snapshot.clone());
+        let new_works = match &links {
+            Some(links) if read.complete && self.finds_new_works() => {
+                let dois = online::document_dois(links, &self.cancel).map_err(|error| self.words.error(error))?;
+                (!online::asked(&dois).is_empty()).then(|| Target::NewWorks {
+                    path: document.path.clone(),
+                    dois,
+                    unresolved: links.unresolved,
+                    since: None,
+                })
+            }
+            _ => None,
+        };
         let mut caveat = (!read.complete).then(|| self.words.get("home-incomplete-check"));
         if read.complete
             && let Some(links) = links
@@ -443,6 +456,7 @@ impl Work {
                 }
             }
         }
+        report.actions.extend(new_works.map(|target| self.action(target)));
         report.tools = Some(Box::new(tools));
         report.citations = citations;
         report.note = (!notes.is_empty()).then(|| notes.join(" "));
@@ -732,6 +746,82 @@ impl Work {
             .filter(|url| crate::actions::home::web_link(url))
             .map(|uri| HomeResult::Open { uri })
             .ok_or_else(|| self.words.get("home-no-snapshot"))
+    }
+
+    fn finds_new_works(&self) -> bool {
+        self.engine
+            .check_online_service(OnlineService::Openalex, &self.cancel)
+            .is_ok()
+    }
+
+    /// First the dates to choose from and every DOI that would leave, then what one date found.
+    pub(super) fn new_works(
+        &self,
+        path: String,
+        dois: Vec<String>,
+        unresolved: usize,
+        since: Option<String>,
+    ) -> Result<HomeResult, String> {
+        let _language = crate::catalogue::speak(self.words.0);
+        let label = Path::new(&path)
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
+        let mut report = if let Some(since) = &since {
+            self.phase("home-new-works-searching")?;
+            let found = online::search_new_works(&self.engine, label, &dois, unresolved, since, &self.cancel)
+                .map_err(|error| self.words.error(error))?;
+            let findings = found
+                .works
+                .iter()
+                .map(|work| HomeFinding {
+                    kind: HomeFindingKind::NewWork,
+                    text: work.line(),
+                    place: None,
+                    location: None,
+                    action: Some(self.action(Target::OpenLink { url: work.link() })),
+                })
+                .collect();
+            // With the message, so every window shows what was left out.
+            let message: Vec<_> = std::iter::once(found.summary()).chain(found.notes()).collect();
+            let HomeResult::Report { report } = report(message.join(" "), findings, None) else {
+                unreachable!()
+            };
+            report
+        } else {
+            let sent = online::asked(&dois);
+            let message = crate::catalogue::counted_in(
+                self.words.0,
+                "home-new-works-ask",
+                &[("label", &label)],
+                &[("count", sent.len())],
+            )
+            .unwrap_or_else(|| "home-new-works-ask".to_owned());
+            let HomeResult::Report { mut report } = report(message, Vec::new(), None) else {
+                unreachable!()
+            };
+            report.citations = sent
+                .into_iter()
+                .map(|doi| HomeCitation {
+                    text: doi.to_owned(),
+                    place: String::new(),
+                    items: Vec::new(),
+                    works: Vec::new(),
+                })
+                .collect();
+            for since in [1, 3, 12].into_iter().filter_map(online::months_ago) {
+                report.actions.push(self.action(Target::NewWorks {
+                    path: path.clone(),
+                    dois: dois.clone(),
+                    unresolved,
+                    since: Some(since),
+                }));
+            }
+            report
+        };
+        report.actions.push(self.action(Target::CheckDocument { path }));
+        Ok(HomeResult::Report { report })
     }
 
     fn finding(
