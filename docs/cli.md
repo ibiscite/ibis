@@ -1301,9 +1301,9 @@ nothing more. It names a paper only when all of this is known:
   include works you have but the manuscript doesn't cite, first run
   `ibis check --online retractions --library --file references.bib`. An AI app
   gets only what its own request finds, never what you checked earlier.
-- The paper's earliest date is certainly later. If it says only 2020 and the
-  work was withdrawn during 2020, or one of its dates can't be read, Ibis says
-  nothing.
+- The cited work came out before its withdrawal and the citing paper came
+  out afterward. If either date says only 2020 and the withdrawal was in
+  2020, or a date is unreadable, Ibis leaves out the finding.
 - Neither record at Crossref says the paper is a notice about that work.
 
 The date is when the paper came out, not when it was written. Ibis looks one

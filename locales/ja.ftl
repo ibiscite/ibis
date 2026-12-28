@@ -1536,6 +1536,9 @@ online-doi-invalid = { $doi } — 有効なDOIではありません。
 online-doi-updates = { $doi } — Crossrefに次の記録があります：{ $updates }。引用する前に出版社の告知を確認してください。
 online-update-notice = { $update }の告知
 online-update-related = { $update } ({ $doi })
+later-citation = { $published } に公開された論文 { $doi } は { $cited } を引用しています。Retraction Watch によると、引用元の撤回日は { $withdrawn } です。論文での引用の文脈を確認してください。
+later-citation-direct = { $finding } この文書でも { $cited } を直接引用しています。
+later-citation-indirect = { $finding } この文書には { $cited } の直接の引用が見つかりませんでした。
 # Lines of `ibis open-access`. $version is Unpaywall's word for the copy, such as acceptedVersion.
 online-oa-free = { $doi } — 無料で読める版（{ $version }）：{ $url }。全文が引用する版と一致するか確認してください。
 online-oa-closed = { $doi } — Unpaywallに記録はありますが、無料で読める版は見つかりませんでした。

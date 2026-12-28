@@ -61,9 +61,13 @@ impl Facts {
         .map(date)
         .collect::<Option<Vec<_>>>()
         .and_then(|dates| dates.into_iter().min_by_key(|text| span(text).map(|(first, _)| first)));
+        // Establish the original's chronology before saving the date. Later
+        // checks may have only this cached evidence, not the original record.
+        let withdrawn =
+            withdrawn(message).filter(|day| published.as_deref().is_some_and(|start| certainly_after(day, start)));
         Self {
             published,
-            withdrawn: withdrawn(message),
+            withdrawn,
             // Crossref adds DOIs of its own by comparing text, which can name
             // another work. Only a DOI the publisher gave is a certain link.
             references: array(&message["reference"])
@@ -130,11 +134,10 @@ fn span(text: &str) -> Option<(Date, Date)> {
     Some((first, last))
 }
 
-/// Whether `published` is certainly a later day than `withdrawn`. Dates that
-/// overlap, such as a day in 2020 and all of 2020, leave the order unknown.
-fn certainly_after(published: &str, withdrawn: &str) -> bool {
-    span(published)
-        .zip(span(withdrawn))
+/// Overlapping ranges, such as one day in 2020 and all of 2020, leave the order unknown.
+fn certainly_after(later: &str, earlier: &str) -> bool {
+    span(later)
+        .zip(span(earlier))
         .is_some_and(|((first, _), (_, last))| first > last)
 }
 
@@ -317,6 +320,20 @@ mod tests {
     }
 
     #[test]
+    fn a_withdrawal_without_an_earlier_original_is_neither_used_nor_kept_as_evidence() {
+        for published in [
+            Value::Null,
+            json!({"date-parts": [[2020]]}),
+            json!({"date-parts": [[2021]]}),
+        ] {
+            let mut original = retracted(json!([2020, 3, 4]));
+            original["published"] = published;
+            assert!(found(citing(json!([2022])), original.clone()).is_empty());
+            assert!(check(CITED, original).facts.withdrawn.is_none());
+        }
+    }
+
+    #[test]
     fn dates_that_do_not_settle_the_order_say_nothing() {
         let day = || retracted(json!([2020, 3, 4]));
         for published in [
@@ -411,7 +428,7 @@ mod tests {
         };
         kept.dois.insert(CITED.into(), entry);
         let paper = check(CITING, citing(json!([2020])));
-        assert!(find(&[paper.clone()], &kept, Some(true)).is_empty());
+        assert!(find(std::slice::from_ref(&paper), &kept, Some(true)).is_empty());
         assert!(find(&[paper, check(CITED, day())], &kept, Some(true)).is_empty());
         // A withdrawn work that lists itself does not cite a different paper.
         let mut own = day();

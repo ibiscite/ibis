@@ -1583,6 +1583,9 @@ online-doi-invalid = { $doi } — Este no es un DOI válido.
 online-doi-updates = { $doi } — Crossref registra los siguientes avisos: { $updates }. Consulta el aviso de la editorial antes de citar la obra.
 online-update-notice = aviso de { $update }
 online-update-related = { $update } ({ $doi })
+later-citation = El artículo { $doi }, publicado el { $published }, cita { $cited }. Según Retraction Watch, esta obra se retiró el { $withdrawn }. Revisa cómo la usa el artículo.
+later-citation-direct = { $finding } Tu documento también cita directamente { $cited }.
+later-citation-indirect = { $finding } Ibis no encontró ninguna cita de { $cited } en tu documento.
 # Lines of `ibis open-access`. $version is Unpaywall's word for the copy, such as acceptedVersion.
 online-oa-free = { $doi } — Copia de acceso gratuito ({ $version }): { $url } Comprueba que el texto completo corresponda a la versión que citas.
 online-oa-closed = { $doi } — Unpaywall tiene un registro de esta obra, pero no ha encontrado una copia gratuita.

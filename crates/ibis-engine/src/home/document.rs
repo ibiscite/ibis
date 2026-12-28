@@ -346,7 +346,7 @@ impl Work {
             if allow_online && self.engine.online_actions_enabled() {
                 self.phase("home-checking-online")?;
                 match online::check_document_links(&self.engine, &links, &self.cancel) {
-                    Ok((urls, dois, later)) => {
+                    Ok(online::DocumentChecks { urls, dois, later }) => {
                         findings.extend(urls.into_iter().filter_map(|check| {
                             let text = self.words.link(&check)?;
                             let mut finding = self.finding(&document, text, None, HomeFindingKind::Link);

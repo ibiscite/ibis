@@ -1023,11 +1023,17 @@ fn inputs(
     }
 }
 
+pub(crate) struct DocumentChecks {
+    pub urls: Vec<LinkCheck>,
+    pub dois: Vec<RetractionCheck>,
+    pub later: Vec<LaterCitation>,
+}
+
 pub(crate) fn check_document_links(
     engine: &Engine,
     document: &crate::OnlineDocument,
     cancel: &Cancellation,
-) -> Result<(Vec<LinkCheck>, Vec<RetractionCheck>, Vec<LaterCitation>), EngineError> {
+) -> Result<DocumentChecks, EngineError> {
     // Each check runs only while its service is switched on.
     let settings = engine.online_permission(cancel)?;
     let http = &engine.online_http(cancel)?;
@@ -1048,7 +1054,11 @@ pub(crate) fn check_document_links(
         &later_citations::kept(engine, settings),
         Some(later_citations::knows_every_doi(document)),
     );
-    Ok((links, dois, later))
+    Ok(DocumentChecks {
+        urls: links,
+        dois,
+        later,
+    })
 }
 
 fn manuscript_inputs(
