@@ -221,7 +221,6 @@ struct Plan {
     /// THEIRS followed by each checked manuscript, in request order.
     inputs: Vec<(PathBuf, Fingerprint)>,
     after: String,
-    added: Vec<String>,
     renamed: Vec<RenamedKey>,
     kept: Vec<String>,
     duplicates: Vec<Duplicate>,
@@ -1102,7 +1101,6 @@ impl Engine {
                         Ok(text) => text,
                         Err(error) => return refuse(error),
                     });
-                    plan.added.push(key.to_owned());
                 }
                 plan.after = file.append(&texts.join("\n\n"));
             }
@@ -1191,9 +1189,7 @@ impl Engine {
             }));
         }
         let mut after = plan.after;
-        let alongside = if !plan.added.is_empty() {
-            Alongside::Added(&plan.added)
-        } else if !change.free_pdfs.is_empty() {
+        let alongside = if !change.free_pdfs.is_empty() {
             let downloaded = self.download_free_pdfs(path, &change.free_pdfs, cancel)?;
             change.not_saved = change
                 .free_pdfs
@@ -1257,7 +1253,6 @@ impl Engine {
 
 /// Keys a change adds or files it moves or saves with the library.
 enum Alongside<'a> {
-    Added(&'a [String]),
     Renamed(&'a [RenamedFile]),
     Saved(Vec<(FreePdf, tempfile::NamedTempFile)>),
 }
@@ -1297,9 +1292,7 @@ fn write(
         plan.edits[0].before = None;
     }
     // Before the lock: reading many PDFs must not hold up another save.
-    let mut added: &[String] = &[];
     match alongside {
-        Alongside::Added(keys) => added = keys,
         Alongside::Renamed(renamed) => plan.renamed = files::noted(path, renamed.to_vec(), cancel)?,
         Alongside::Saved(downloaded) => {
             for (pdf, file) in downloaded {
@@ -1308,13 +1301,9 @@ fn write(
             }
         }
     }
-    let _lock = store.lock()?;
-    let undo = if added.is_empty() {
-        change::write(store, plan, |_| Ok(()), || Ok(()), cancel)?
-    } else {
-        bib::append_while(store, &target, before, after, added, || Ok(()), cancel)?
-    };
-    Ok((!create || change::can_undo(store, path, &undo)).then_some(undo))
+    let store = store.lock()?;
+    let undo = change::write(&store, plan, |_| Ok(()), || Ok(()), cancel)?;
+    Ok((!create || change::still_undoes(&store, path, &undo)).then_some(undo))
 }
 
 #[cfg(test)]
@@ -1507,7 +1496,7 @@ mod tests {
                 renamed: files::noted(&path, vec![renamed], &Cancellation::default()).unwrap(),
                 ..change::Plan::edit(&bib::target(Chosen::saved(&path)).unwrap(), &entry("scan.pdf"), &entry("Lee.pdf"))
             };
-            change::tests::stopped(&store, plan);
+            change::tests::stopped(&store.lock().unwrap(), plan);
             std::fs::rename(&old, &new).unwrap();
             if written {
                 std::fs::write(&path, entry("Lee.pdf")).unwrap();

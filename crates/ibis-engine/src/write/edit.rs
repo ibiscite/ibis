@@ -116,7 +116,7 @@ impl Engine {
             name: crate::agent_apps::label(app).ok_or(WriteProblem::EditsDisabled)?.into(),
         };
         let store = Proposals::beside(settings);
-        let _lock = store.lock()?;
+        let store = store.lock()?;
         let entries = store.list()?;
         settings::with_delivery_settings(settings, |saved| {
             permitted(saved, app, &file)?;
@@ -141,7 +141,7 @@ impl Engine {
     /// The caller holds the journal lock from the decision through publication.
     pub(super) fn decide_edit(
         &self,
-        store: &Proposals,
+        store: &Locked,
         settings: &Path,
         id: &str,
         confirm: Option<Fingerprint>,

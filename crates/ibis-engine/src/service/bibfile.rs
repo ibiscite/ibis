@@ -9,7 +9,7 @@ use super::share::written;
 use super::*;
 use crate::request::ItemSelector;
 use ibis_core::syntax::BibDialect;
-use ibis_os::atomic_file::{AtomicFile, FileLock};
+use ibis_os::atomic_file::AtomicFile;
 use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
@@ -586,7 +586,10 @@ impl Destination {
         let staged = AtomicFile::export(&self.path, bytes)
             .and_then(AtomicFile::stored)
             .map_err(failed)?;
-        let _lock = settings.map(lock).transpose()?;
+        let lock = settings.map(lock).transpose()?.flatten();
+        if let Some(lock) = &lock {
+            crate::write::change::may_write(lock, &self.path)?;
+        }
         if !stands() {
             return Err(ErrorCode::Cancelled.into());
         }
@@ -610,7 +613,7 @@ impl Destination {
 
 /// The one lock for every change to a `.bib`, so a save elsewhere in Ibis never
 /// comes between the last look at a kept file and its replacement.
-fn lock(settings: &Path) -> Result<Option<FileLock>, EngineError> {
+fn lock(settings: &Path) -> Result<Option<crate::write::Locked>, EngineError> {
     // No data folder yet, so no other Ibis writes a file.
     if !settings.parent().is_some_and(Path::is_dir) {
         return Ok(None);

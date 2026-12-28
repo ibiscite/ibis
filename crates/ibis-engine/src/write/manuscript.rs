@@ -168,7 +168,7 @@ pub(crate) fn rename_key(
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
     let target = target(path)?;
-    let _lock = store.lock()?;
+    let store = store.lock()?;
     let before = bib::read(path)?;
     if Fingerprint::of_bytes(before.as_bytes()) != *original {
         return Err(WriteProblem::Changed.into());
@@ -187,7 +187,7 @@ pub(crate) fn rename_key(
     if !keys.cited_as(&after, named, cancel) {
         return Err(WriteProblem::Changed.into());
     }
-    bib::replace(store, &target, &before, &after, cancel)
+    bib::replace(&store, &target, &before, &after, cancel)
 }
 
 #[cfg(test)]

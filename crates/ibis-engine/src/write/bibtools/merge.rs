@@ -1067,7 +1067,7 @@ pub(super) fn write(
     merged: Merged,
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
-    let _lock = store.lock()?;
+    let store = store.lock()?;
     let mut merge = change::Plan::edit(&bib::target(Chosen::saved(list))?, before, &merged.after);
     for text in merged.texts {
         merge.edits.push(change::Edit {
@@ -1097,5 +1097,5 @@ pub(super) fn write(
         }
         Ok(())
     };
-    change::write(store, merge, |_| Ok(()), check, cancel)
+    change::write(&store, merge, |_| Ok(()), check, cancel)
 }

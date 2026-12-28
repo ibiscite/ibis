@@ -4,6 +4,7 @@
 //! that record, so they can't disagree: all of the change stands, or none.
 use super::folder::FileIdentity;
 use super::files::{self, Left, RenamedFile, Traits};
+use super::store::Locked;
 use super::{Proposals, Target, WriteError, WriteProblem, bib, saved};
 use crate::Cancellation;
 use ibis_core::contract::{Fingerprint, Language};
@@ -19,6 +20,8 @@ use tempfile::NamedTempFile;
 pub(super) const OPEN: &str = "changing-";
 /// And once all are written, for its Undo.
 const DONE: &str = "changed-";
+/// Another number means another Ibis wrote the record.
+const VERSION: u32 = 1;
 /// Changes that keep their record: more than the journal keeps additions.
 const MAX_CHANGES: usize = 300;
 
@@ -40,8 +43,6 @@ pub(super) struct Plan {
     /// Files the list, the first edit, attaches.
     pub renamed: Vec<(RenamedFile, Traits)>,
     pub pdfs: Vec<NewPdf>,
-    /// Keys the list gets.
-    pub keys: Vec<String>,
     /// The one entry it gets, which Undo takes out also after other edits.
     pub entry: Option<Entry>,
 }
@@ -114,9 +115,13 @@ impl Plan {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Change {
+    version: u32,
     /// The library it belongs to, also when that stays as it is.
     list: PathBuf,
     texts: Vec<Text>,
+    /// Files it leaves as they are but counts on, such as a list that has the
+    /// keys already.
+    relies: Vec<(PathBuf, Fingerprint)>,
     renamed: Vec<(RenamedFile, Traits)>,
     /// New PDFs, from the list's folder. Undo leaves them.
     pdfs: BTreeMap<String, Fingerprint>,
@@ -142,12 +147,28 @@ struct Text {
     file: Option<Fingerprint>,
 }
 
-/// How far a change got.
-enum Got {
-    /// This many texts are written, and the others are as before.
-    Written(usize),
-    /// Someone changed or removed these since.
-    Changed(Vec<PathBuf>),
+/// What of the record needs no knowledge of the rest: which files it holds.
+#[derive(Deserialize)]
+struct Head {
+    version: u32,
+    list: PathBuf,
+    texts: Vec<Place>,
+}
+
+#[derive(Deserialize)]
+struct Place {
+    path: PathBuf,
+}
+
+/// How a text stands, each looked at by itself: the disk can lose one rename
+/// and keep a later one, and a sync service can bring any file back.
+enum Now {
+    Before,
+    After,
+    /// Someone changed or removed it since.
+    Changed,
+    /// Nobody can tell now.
+    Away(WriteError),
 }
 
 /// How an open change ended.
@@ -157,8 +178,9 @@ enum End {
     PutBack(usize),
     /// Someone changed these texts since, so all stay as they are.
     Changed(Vec<PathBuf>),
-    /// These files don't have the names the list gives them.
-    Misnamed(Vec<String>),
+    /// These files don't have the names the list gives them. Some `wait` for a
+    /// drive or a program, and the change with them.
+    Misnamed { names: Vec<String>, wait: bool },
 }
 
 fn identity(path: &Path) -> Option<Fingerprint> {
@@ -229,39 +251,23 @@ impl Text {
 }
 
 impl Change {
-    /// Texts are written in order, so behind one that is as before none is.
-    fn got(&self) -> Result<Got, WriteError> {
-        let (mut written, mut changed) = (0, Vec::new());
-        for text in &self.texts {
-            let now = match bib::read(&text.path) {
-                Ok(now) => print(&now),
-                Err(_) if gone(&text.path) && text.before.is_none() => break,
-                // One alone waits: a sync service can take it away for a moment.
-                Err(_) if gone(&text.path) && self.texts.len() > 1 => {
-                    changed.push(text.path.clone());
-                    continue;
+    fn now(&self, text: &Text) -> Now {
+        match bib::read(&text.path) {
+            Ok(now) => {
+                let now = print(&now);
+                if text.before.as_ref().is_some_and(|(_, before)| *before == now) {
+                    Now::Before
+                } else if now == text.after {
+                    Now::After
+                } else {
+                    Now::Changed
                 }
-                Err(error) => return Err(error),
-            };
-            if text.before.as_ref().is_some_and(|(_, before)| *before == now) {
-                break;
-            } else if now == text.after {
-                written += 1;
-            } else {
-                changed.push(text.path.clone());
             }
+            Err(_) if gone(&text.path) && text.before.is_none() => Now::Before,
+            // One alone waits: a sync service can take it away for a moment.
+            Err(_) if gone(&text.path) && self.texts.len() > 1 => Now::Changed,
+            Err(error) => Now::Away(error),
         }
-        Ok(if changed.is_empty() {
-            Got::Written(written)
-        } else {
-            Got::Changed(changed)
-        })
-    }
-
-    /// Put the first `written` texts back.
-    fn put_back(&self, written: usize) -> Result<(), WriteError> {
-        let texts = self.texts[..written].iter().rev();
-        texts.map(|text| text.put_back(text.earlier()?.as_deref())).collect()
     }
 
     /// Whether a text was saved by someone since the change was about to write it.
@@ -272,38 +278,56 @@ impl Change {
 
     /// End what a stop, a failed write or a failed Undo left open: whole or put
     /// back, unless someone changed a text since. Files get the names the list
-    /// has for them. An error leaves it open for the next look.
-    fn settle(&self, store: &Proposals, id: &str) -> Result<End, WriteError> {
-        let all = self.texts.len();
-        let end = match self.got()? {
-            Got::Written(written) if written == all => End::Stands,
-            Got::Written(written) => {
-                self.put_back(written)?;
-                End::PutBack(written)
+    /// has for them. After an error it waits for the next look.
+    fn settle(&self) -> Result<End, WriteError> {
+        let (mut written, mut changed) = (Vec::new(), Vec::new());
+        for text in &self.texts {
+            match self.now(text) {
+                Now::Before => {}
+                Now::After => written.push(text),
+                Now::Changed => changed.push(text.path.clone()),
+                Now::Away(error) => return Err(error),
             }
-            Got::Changed(paths) => End::Changed(paths),
+        }
+        let end = if !changed.is_empty() {
+            End::Changed(changed)
+        } else if written.len() == self.texts.len() {
+            End::Stands
+        } else {
+            for text in written.iter().rev() {
+                text.put_back(text.earlier()?.as_deref())?;
+            }
+            End::PutBack(written.len())
         };
         let left = files::follow(&self.list, &self.renamed);
-        if left.iter().any(|left| !left.taken) {
-            return Ok(End::Misnamed(names(&left)));
+        if left.is_empty() {
+            return Ok(end);
         }
+        Ok(End::Misnamed {
+            names: names(&left),
+            wait: left.iter().any(|left| !left.taken),
+        })
+    }
+
+    /// The record follows its end, once that was told.
+    fn close(&self, store: &Locked, id: &str, end: &End) -> Result<(), WriteError> {
         // An Undo that never began can be tried again; one whose text came back
         // in another file is over. So is a change that nobody can tell from none.
-        let kept = match &end {
+        let kept = match end {
             End::Stands => !self.undoing || !self.replaced(),
-            End::Changed(_) => all == 1 && self.undoing != self.replaced(),
-            End::PutBack(_) | End::Misnamed(_) => false,
+            End::Changed(_) => self.texts.len() == 1 && self.undoing != self.replaced(),
+            End::Misnamed { wait: true, .. } => return Ok(()),
+            End::PutBack(_) | End::Misnamed { .. } => false,
         };
-        if kept && left.is_empty() {
-            self.keep(store, id)?;
-        } else {
-            self.forget(store, id, matches!(end, End::PutBack(_)));
+        if kept {
+            return self.keep(store, id);
         }
-        if left.is_empty() { Ok(end) } else { Ok(End::Misnamed(names(&left))) }
+        self.forget(store, id, matches!(end, End::PutBack(_)));
+        Ok(())
     }
 
     /// Whole: from now on its Undo is offered.
-    fn keep(&self, store: &Proposals, id: &str) -> Result<(), WriteError> {
+    fn keep(&self, store: &Locked, id: &str) -> Result<(), WriteError> {
         // The record from before the Undo still says all of it.
         if !self.undoing {
             let mut done = self.clone();
@@ -315,15 +339,16 @@ impl Change {
                 store.drop_note(DONE, other);
             }
             store.keep_newest(DONE, MAX_CHANGES);
-            for (backup, _) in self.texts.iter().filter_map(|text| text.before.as_ref()) {
-                super::store::prune_backups(backup);
+            let kept = self.texts.iter().filter_map(|text| text.before.as_ref());
+            if kept.map(|(backup, _)| super::store::prune_backups(backup)).sum::<usize>() > 0 {
+                forget_without_backups(store);
             }
         }
         store.drop_note(OPEN, id);
         Ok(())
     }
 
-    fn forget(&self, store: &Proposals, id: &str, backups: bool) {
+    fn forget(&self, store: &Locked, id: &str, backups: bool) {
         store.drop_note(DONE, id);
         store.drop_note(OPEN, id);
         for (backup, _) in self.texts.iter().filter_map(|text| text.before.as_ref()) {
@@ -333,47 +358,49 @@ impl Change {
         }
     }
 
-    fn halfway(&self, changed: &[PathBuf]) -> WriteError {
-        let places: Vec<_> = if changed.is_empty() {
-            self.texts.iter().map(|text| super::place(&text.path)).collect()
-        } else {
-            changed.iter().map(|path| super::place(path)).collect()
-        };
-        WriteError::naming(WriteProblem::MergeHalfway, places.iter().map(String::as_str))
+    /// The texts that keep it from ending now.
+    fn stuck(&self) -> Vec<PathBuf> {
+        let stuck = self.texts.iter().filter(|text| matches!(self.now(text), Now::Away(_)));
+        stuck.map(|text| text.path.clone()).collect()
+    }
+
+    fn halfway(&self, files: &[PathBuf]) -> WriteError {
+        let all: Vec<_> = self.texts.iter().map(|text| text.path.clone()).collect();
+        halfway(if files.is_empty() { &all } else { files })
     }
 
     /// Say what became of a change that a stop cut short, before a desktop listens.
-    fn report(&self, store: &Proposals, end: &End) {
+    fn report(&self, store: &Locked, end: &End) -> Result<(), WriteError> {
         let file = super::place(&self.list);
         let say = |id: &str, more: &[(&str, &str)]| {
             let mut args = vec![("file", file.as_str())];
             args.extend(more);
-            let _ = store.report(id, &args);
+            store.report(id, &args)
         };
         match end {
-            End::Misnamed(names) => return say("rename-interrupted", &[("files", &names.join(", "))]),
+            End::Misnamed { names, .. } => return say("rename-interrupted", &[("files", &names.join(", "))]),
             End::Changed(paths) if self.texts.len() > 1 => {
                 let changed: Vec<_> = paths.iter().map(|path| super::place(path)).collect();
                 return say("merge-changed", &[("changed", &changed.join(", "))]);
             }
-            End::PutBack(_) if self.undoing => say("recovered-undo-done", &[]),
-            End::PutBack(1..) if self.texts.len() > 1 => say("recovered-merge", &[]),
-            _ if self.undoing && self.replaced() => say("recovered-undo-changed", &[]),
-            _ if self.undoing => say("recovered-undo-ready", &[]),
+            End::PutBack(_) if self.undoing => say("recovered-undo-done", &[])?,
+            End::PutBack(1..) if self.texts.len() > 1 => say("recovered-merge", &[])?,
+            _ if self.undoing && self.replaced() => say("recovered-undo-changed", &[])?,
+            _ if self.undoing => say("recovered-undo-ready", &[])?,
             _ => {}
         }
         if !self.renamed.is_empty() {
-            say("recovered-rename", &[]);
+            say("recovered-rename", &[])?;
         }
         if self.pdfs.is_empty() || self.undoing {
-            return;
+            return Ok(());
         }
         let id = match end {
             End::Stands => "attachments-written",
             End::PutBack(_) => "attachments-unwritten",
             _ => "attachments-interrupted",
         };
-        say(id, &[]);
+        say(id, &[])?;
         // Even a matching copy may belong to another entry now.
         let base = self.list.parent().unwrap_or(Path::new(""));
         let (present, missing): (Vec<_>, Vec<_>) =
@@ -381,9 +408,10 @@ impl Change {
         for (id, files) in [("attachments-present", present), ("attachments-missing", missing)] {
             if !files.is_empty() {
                 let names: Vec<_> = files.into_iter().map(|(name, _)| super::visible(name)).collect();
-                say(id, &[("files", &names.join(", "))]);
+                say(id, &[("files", &names.join(", "))])?;
             }
         }
+        Ok(())
     }
 }
 
@@ -393,11 +421,14 @@ fn names(left: &[Left]) -> Vec<String> {
 }
 
 /// A folder that is there without the file: it was moved or deleted. Without
-/// the folder, its drive can come back.
+/// the folder, or with an empty one, its drive can come back.
 fn gone(path: &Path) -> bool {
     let path = path.to_owned();
-    ibis_sources::inspect_io(move || matches!(path.try_exists(), Ok(false)) && path.parent().is_some_and(Path::is_dir))
-        .unwrap_or(false)
+    let look = move || {
+        let others = path.parent().and_then(|folder| std::fs::read_dir(folder).ok());
+        matches!(path.try_exists(), Ok(false)) && others.is_some_and(|mut others| others.next().is_some())
+    };
+    ibis_sources::inspect_io(look).unwrap_or(false)
 }
 
 /// What Undo asks for.
@@ -405,23 +436,42 @@ fn token(id: &str) -> Fingerprint {
     Fingerprint::of_bytes(format!("change {id}").as_bytes())
 }
 
-/// End a change that a crash cut short. The caller holds the writer lock.
-pub(super) fn settle(store: &Proposals, id: &str) {
-    let Some(change) = store.read_note::<Change>(OPEN, id) else {
+/// A record this Ibis can follow. One of another version stays as it is.
+fn read(store: &Proposals, prefix: &str, id: &str) -> Option<Change> {
+    let head: Head = store.read_note(prefix, id)?;
+    (head.version == VERSION).then(|| store.read_note(prefix, id))?
+}
+
+/// End a change that a crash cut short, and say so before its record goes.
+pub(super) fn settle(store: &Locked, id: &str) {
+    let Some(change) = read(store, OPEN, id) else {
         return;
     };
     // A drive can come back, or a program let go of a file.
-    if let Ok(end) = change.settle(store, id)
-        && store.notes(OPEN).iter().all(|open| open != id)
+    if let Ok(end) = change.settle()
+        && !matches!(end, End::Misnamed { wait: true, .. })
+        && change.report(store, &end).is_ok()
     {
-        change.report(store, &end);
+        let _ = change.close(store, id, &end);
+    }
+}
+
+/// Whole-file Undo needs the earlier text; an entry is taken out without it.
+fn forget_without_backups(store: &Locked) {
+    for id in store.notes(DONE) {
+        if let Some(change) = read(store, DONE, &id)
+            && change.entry.is_none()
+            && (change.texts.iter()).any(|text| text.before.as_ref().is_some_and(|(backup, _)| !backup.exists()))
+        {
+            store.drop_note(DONE, &id);
+        }
     }
 }
 
 /// What still waits for a drive or a program, by its list. Said once.
 pub(super) fn waiting(store: &Proposals, language: Language) -> Vec<String> {
     let new = store.notes(OPEN).into_iter().filter_map(|id| {
-        let change = store.read_note::<Change>(OPEN, &id)?;
+        let change = read(store, OPEN, &id)?;
         let left = names(&files::follow(&change.list, &change.renamed));
         let message = if !left.is_empty() {
             "rename-interrupted"
@@ -441,24 +491,60 @@ pub(super) fn waiting(store: &Proposals, language: Language) -> Vec<String> {
     new.collect()
 }
 
-/// Nothing is saved over a text that is still to be put back with others.
-fn check_settled(store: &Proposals, target: &Target) -> Result<(), WriteError> {
+/// An open change that holds the file at `path` with others, and all it holds.
+/// Nothing is saved over it until that change ended or the person let it go.
+fn holding(store: &Locked, path: &Path) -> Result<Option<(String, Vec<PathBuf>)>, WriteError> {
     for id in store.notes(OPEN) {
-        if let Some(change) = store.read_note::<Change>(OPEN, &id)
-            && change.texts.len() > 1
-            && change.texts.iter().any(|text| text.path == target.resolved)
-        {
-            return Err(change.halfway(&[]));
+        let Some(head) = store.look_at::<Head>(OPEN, &id)? else {
+            continue;
+        };
+        let files: Vec<_> = head.texts.into_iter().map(|text| text.path).collect();
+        let holds = files.len() > 1 || head.version != VERSION;
+        if holds && (head.list == path || files.iter().any(|file| file == path)) {
+            return Ok(Some((id, files)));
         }
     }
-    Ok(())
+    Ok(None)
+}
+
+/// Leave to write to the file at `path`, which only the lock gives.
+pub(crate) fn may_write(store: &Locked, path: &Path) -> Result<(), WriteError> {
+    let Some((id, files)) = holding(store, path)? else {
+        return Ok(());
+    };
+    let change = read(store, OPEN, &id);
+    let stuck = change.iter().flat_map(|change| change.stuck()).collect::<Vec<_>>();
+    Err(halfway(if stuck.is_empty() { &files } else { &stuck }))
+}
+
+/// Let go of what holds the file at `path`, all files as they are now. Returns
+/// those files.
+pub(crate) fn let_go(store: &Proposals, path: &Path) -> Result<Vec<PathBuf>, WriteError> {
+    let store = store.lock()?;
+    let path = std::fs::canonicalize(path).map_err(|_| WriteProblem::Unreadable)?;
+    let mut left = Vec::new();
+    while let Some((id, files)) = holding(&store, &path)? {
+        for prefix in [DONE, OPEN] {
+            store.drop_note(prefix, &id);
+        }
+        if store.notes(OPEN).contains(&id) {
+            return Err(WriteProblem::NotSaved.into());
+        }
+        left.extend(files);
+    }
+    Ok(left)
+}
+
+fn halfway(files: &[PathBuf]) -> WriteError {
+    let places: Vec<_> = files.iter().map(|path| super::place(path)).collect();
+    WriteError::naming(WriteProblem::MergeHalfway, places.iter().map(String::as_str))
 }
 
 /// Make the change `plan` says, all or nothing, and return what its Undo asks
 /// for. `noted` gets that before the first file changes; `check` is the last
-/// look before it. The caller holds the writer lock.
+/// look before it.
 pub(super) fn write(
-    store: &Proposals,
+    store: &Locked,
     plan: Plan,
     noted: impl FnOnce(&Fingerprint) -> Result<(), WriteError>,
     check: impl FnOnce() -> Result<(), WriteError>,
@@ -468,19 +554,19 @@ pub(super) fn write(
         edits,
         renamed,
         pdfs,
-        keys,
         entry,
     } = plan;
     let mut change = Change {
+        version: VERSION,
         list: edits.first().ok_or(WriteProblem::Invalid)?.target.resolved.clone(),
         texts: Vec::new(),
+        relies: Vec::new(),
         renamed,
         pdfs: (pdfs.iter()).map(|(to, pdf, _)| (to.clone(), pdf.clone())).collect(),
         entry,
-        replaces: Vec::new(),
+        replaces: earlier_additions(store, &edits[0]),
         undoing: false,
     };
-    change.replaces = earlier_additions(store, &change.list, &keys);
     let id = store.new_id();
     let token = token(&id);
     let ready = || -> Result<Vec<Ready>, WriteError> {
@@ -506,7 +592,12 @@ pub(super) fn write(
     let mut placed = Vec::new();
     let written = named
         .and_then(|()| change.place(pdfs, &mut placed))
-        .and_then(|()| ready.into_iter().try_for_each(|one| publish(one, cancel)));
+        .and_then(|()| {
+            ready.into_iter().enumerate().try_for_each(|(at, one)| {
+                change.stands_so_far(at)?;
+                publish(one, cancel)
+            })
+        });
     let Err(error) = written else {
         // Where this can't be noted now, the next look finds it whole.
         let _ = change.keep(store, &id);
@@ -514,10 +605,14 @@ pub(super) fn write(
     };
     // Files not moved yet have the names they had.
     change.renamed.truncate(moved);
-    match change.settle(store, &id) {
+    let end = change.settle();
+    if let Ok(end) = &end {
+        let _ = change.close(store, &id, end);
+    }
+    match end {
         Ok(End::Stands) => return Ok(token),
         Ok(End::PutBack(_)) => Err(error),
-        Ok(End::Misnamed(names)) => Err(WriteError::naming(
+        Ok(End::Misnamed { names, .. }) => Err(WriteError::naming(
             WriteProblem::NotPutBack,
             names.iter().map(|name| files::split(name).1),
         )),
@@ -532,16 +627,21 @@ pub(super) fn write(
     .map_err(|error| if placed.is_empty() { error } else { error.staying(&placed) })
 }
 
-fn earlier_additions(store: &Proposals, list: &Path, keys: &[String]) -> Vec<String> {
-    if keys.is_empty() {
-        return Vec::new();
-    }
-    let mut done = store.notes(DONE);
-    done.retain(|id| {
-        let change = store.read_note::<Change>(DONE, id);
-        change.is_some_and(|change| change.list == list && change.entry.is_some_and(|entry| keys.contains(&entry.key)))
+/// The additions whose key `edit` brings back to the list.
+fn earlier_additions(store: &Proposals, edit: &Edit) -> Vec<String> {
+    let mut done = store.notes(DONE).into_iter().filter_map(|id| {
+        let change = read(store, DONE, &id).filter(|change| change.list == edit.target.resolved)?;
+        Some((id, change.entry?.key))
     });
-    done
+    let Some(first) = done.next() else {
+        return Vec::new();
+    };
+    let lists = [edit.before.as_deref().unwrap_or_default(), &edit.after].map(BibFile::for_adding);
+    let [Ok(before), Ok(after)] = lists else {
+        return Vec::new();
+    };
+    let back = std::iter::once(first).chain(done).filter(|(_, key)| after.key_taken(key) && !before.key_taken(key));
+    back.map(|(id, _)| id).collect()
 }
 
 /// A text on the disk, to take its place with one rename.
@@ -550,7 +650,7 @@ type Ready = (Target, Option<String>, StoredFile);
 /// Everything `edits` write, on the disk already, with what they replace kept
 /// first. Shows too that every folder can be written to.
 fn stage(
-    store: &Proposals,
+    store: &Locked,
     edits: Vec<Edit>,
     change: &mut Change,
     cancel: &Cancellation,
@@ -564,9 +664,10 @@ fn stage(
         if after.len() as u64 > ibis_sources::MAX_LIBRARY_BYTES {
             return Err(WriteProblem::TooLarge.into());
         }
-        check_settled(store, &target)?;
+        may_write(store, &target.resolved)?;
         super::cancelled(cancel)?;
         if before.as_ref() == Some(&after) {
+            change.relies.push((target.resolved, print(&after)));
             continue;
         }
         let staged = AtomicFile::new(&target.path, after.as_bytes())
@@ -599,6 +700,18 @@ fn publish((target, before, staged): Ready, cancel: &Cancellation) -> Result<(),
 }
 
 impl Change {
+    /// The first `written` texts, and what they count on, are still as the
+    /// change has them: a text never cites a key that its list lost meanwhile.
+    fn stands_so_far(&self, written: usize) -> Result<(), WriteError> {
+        let texts = self.texts[..written].iter().map(|text| (&text.path, &text.after));
+        for (path, text) in texts.chain(self.relies.iter().map(|(path, text)| (path, text))) {
+            if print(&bib::read(path)?) != *text {
+                return Err(WriteProblem::Changed.into());
+            }
+        }
+        Ok(())
+    }
+
     /// Put the new PDFs beside the list, never over a file, and look once more
     /// at all it will name.
     fn place(&self, pdfs: Vec<NewPdf>, placed: &mut Vec<String>) -> Result<(), WriteError> {
@@ -625,7 +738,7 @@ impl Change {
 fn done(store: &Proposals, path: &Path, named: &Fingerprint) -> Result<(String, Change), WriteError> {
     let id = store.notes(DONE).into_iter().find(|id| token(id) == *named);
     let id = id.ok_or(WriteProblem::Changed)?;
-    let change: Change = store.read_note(DONE, &id).ok_or(WriteProblem::Changed)?;
+    let change = read(store, DONE, &id).ok_or(WriteProblem::Changed)?;
     let path = std::fs::canonicalize(path).map_err(|_| WriteProblem::Unreadable)?;
     if path != change.list && change.texts.iter().all(|text| text.path != path) {
         return Err(WriteProblem::Changed.into());
@@ -678,18 +791,23 @@ pub(crate) fn undo(
     named: &Fingerprint,
     cancel: &Cancellation,
 ) -> Result<Vec<String>, WriteError> {
-    let _lock = store.lock()?;
-    undo_locked(store, path, named, cancel)
+    undo_locked(&store.lock()?, path, named, cancel)
 }
 
 /// [`undo`], for a caller that holds the writer lock.
 pub(super) fn undo_locked(
-    store: &Proposals,
+    store: &Locked,
     path: &Path,
     named: &Fingerprint,
     cancel: &Cancellation,
 ) -> Result<Vec<String>, WriteError> {
     let (id, change) = done(store, path, named)?;
+    for text in &change.texts {
+        may_write(store, &text.path)?;
+    }
+    if relied_on(store, &id, &change) {
+        return Err(WriteProblem::Changed.into());
+    }
     let (change, earlier) = change.reversed()?;
     files::check_named(&change.list, &change.renamed, cancel)?;
     super::cancelled(cancel)?;
@@ -711,10 +829,14 @@ pub(super) fn undo_locked(
         change.forget(store, &id, true);
         return Ok(left);
     };
-    match change.settle(store, &id) {
+    let end = change.settle();
+    if let Ok(end) = &end {
+        let _ = change.close(store, &id, end);
+    }
+    match end {
         Ok(End::PutBack(_)) => Ok(left),
         Ok(End::Stands) => Err(error),
-        Ok(End::Misnamed(names)) => Err(WriteError::naming(
+        Ok(End::Misnamed { names, .. }) => Err(WriteError::naming(
             WriteProblem::NotPutBack,
             names.iter().map(|name| files::split(name).1),
         )),
@@ -724,9 +846,21 @@ pub(super) fn undo_locked(
     }
 }
 
+/// Whether a change made since counts on what this one wrote. That one is undone
+/// first, while it can be.
+fn relied_on(store: &Proposals, id: &str, change: &Change) -> bool {
+    store.notes(DONE).iter().filter(|other| *other != id).any(|other| {
+        let other = read(store, DONE, other);
+        other.is_some_and(|other| {
+            let shared = (other.relies.iter()).any(|(path, _)| change.texts.iter().any(|text| text.path == *path));
+            shared && other.reversed().is_ok()
+        })
+    })
+}
+
 /// Whether [`undo`] would still take that change back.
 pub(crate) fn can_undo(store: &Proposals, path: &Path, named: &Fingerprint) -> bool {
-    store.lock().is_ok_and(|_lock| still_undoes(store, path, named))
+    store.lock().is_ok_and(|store| still_undoes(&store, path, named))
 }
 
 /// [`can_undo`], for a caller that holds the writer lock.
@@ -742,7 +876,7 @@ pub(super) mod tests {
     use crate::chosen::Chosen;
 
     /// Leave `plan` as a stop does just before the first file changes.
-    pub(in crate::write) fn stopped(store: &Proposals, plan: Plan) {
+    pub(in crate::write) fn stopped(store: &Locked, plan: Plan) {
         let stop = std::panic::AssertUnwindSafe(|| {
             let check = || panic!("Ibis stops here");
             write(store, plan, |_| Ok(()), check, &Cancellation::default())
@@ -760,7 +894,7 @@ pub(super) mod tests {
 
     impl Begun {
         pub(in crate::write) fn leave(&self, store: &Proposals) {
-            let _lock = store.lock().unwrap();
+            let store = store.lock().unwrap();
             store.put_note(DONE, &self.id, &self.done).unwrap();
             store.put_note(OPEN, &self.id, &self.undo).unwrap();
         }
@@ -783,8 +917,10 @@ pub(super) mod tests {
         pdfs: [(String, Fingerprint); N],
     ) {
         let change = Change {
+            version: VERSION,
             list: list.into(),
             texts: Vec::new(),
+            relies: Vec::new(),
             renamed: renamed.to_vec(),
             pdfs: pdfs.into(),
             entry: None,
@@ -815,7 +951,7 @@ pub(super) mod tests {
                 this.write(text, "[@fen]");
             }
             let lock = this.store.lock().unwrap();
-            stopped(&this.store, this.plan(&TEXTS));
+            stopped(&lock, this.plan(&TEXTS));
             for (name, text) in [("ours.bib", MERGED), (TEXTS[0], "[@fena]"), (TEXTS[1], "[@fena]")].iter().take(written) {
                 this.write(name, text);
             }
@@ -837,7 +973,10 @@ pub(super) mod tests {
 
         fn plan(&self, texts: &[&str]) -> Plan {
             let edit = |(name, after): (&str, &str)| Edit {
-                target: bib::target(Chosen::saved(&self.path(name))).unwrap(),
+                target: match name {
+                    "ours.bib" => bib::target(Chosen::saved(&self.path(name))).unwrap(),
+                    _ => crate::write::manuscript::target(&self.path(name)).unwrap(),
+                },
                 before: std::fs::read_to_string(self.path(name)).ok(),
                 after: after.into(),
             };
@@ -850,8 +989,8 @@ pub(super) mod tests {
 
         fn merge(&self, texts: &[&str]) -> Result<Fingerprint, WriteError> {
             let plan = self.plan(texts);
-            let _lock = self.store.lock().unwrap();
-            write(&self.store, plan, |_| Ok(()), || Ok(()), &Cancellation::default())
+            let store = self.store.lock().unwrap();
+            write(&store, plan, |_| Ok(()), || Ok(()), &Cancellation::default())
         }
 
         fn undo(&self, token: &Fingerprint) -> Result<Vec<String>, WriteError> {
@@ -945,6 +1084,101 @@ pub(super) mod tests {
         assert_eq!(merge.read(), [LIST, "", "[@fen]"]);
         assert_eq!(std::fs::read_to_string(folder.join(TEXTS[0])).unwrap(), "[@fen]");
         assert!(merge.said().is_some());
+    }
+
+    #[test]
+    fn each_file_is_judged_by_itself_whatever_the_disk_kept() {
+        for kept in 0..8_usize {
+            let merge = Stopped::after(0);
+            let files = [("ours.bib", MERGED), (TEXTS[0], "[@fena]"), (TEXTS[1], "[@fena]")];
+            for (at, (name, text)) in files.into_iter().enumerate() {
+                if kept & 1 << at != 0 {
+                    merge.write(name, text);
+                }
+            }
+            merge.store.settle();
+            let (list, text) = if kept == 7 { (MERGED, "[@fena]") } else { (LIST, "[@fen]") };
+            assert_eq!(merge.read(), [list, text, text], "{kept:03b}");
+            assert_eq!(merge.said().is_some(), !matches!(kept, 0 | 7), "{kept:03b}");
+        }
+    }
+
+    #[test]
+    fn a_change_that_can_never_end_is_let_go_by_the_person() {
+        let merge = Stopped::after(2);
+        std::fs::write(merge.path(TEXTS[1]), b"\xff[@fen]").unwrap();
+        let refused = merge.merge(&[]).unwrap_err();
+        assert_eq!(refused.kind(), WriteProblem::MergeHalfway);
+        assert_eq!(refused.files(), [crate::write::place(&merge.path(TEXTS[1]))]);
+        let left = let_go(&merge.store, &merge.path("ours.bib")).unwrap();
+        assert_eq!(left.len(), 3);
+        assert_eq!(merge.read()[..2], [MERGED, "[@fena]"]);
+        assert!(let_go(&merge.store, &merge.path("ours.bib")).unwrap().is_empty());
+        merge.write("ours.bib", LIST);
+        merge.merge(&[]).unwrap();
+    }
+
+    #[test]
+    fn nothing_writes_to_a_file_that_an_open_change_holds() {
+        let merge = Stopped::after(0);
+        let first = merge.merge(&[TEXTS[1]]).unwrap();
+        // A second change to the same text stops, and can't end now.
+        merge.write("other.md", "[@fen]");
+        let mut plan = merge.plan(&["other.md"]);
+        plan.edits[0] = Edit {
+            target: crate::write::manuscript::target(&merge.path(TEXTS[1])).unwrap(),
+            before: Some("[@fena]".into()),
+            after: "[@fenb]".into(),
+        };
+        stopped(&merge.store.lock().unwrap(), plan);
+        std::fs::write(merge.path("other.md"), b"\xff").unwrap();
+        let before = merge.read();
+        assert_eq!(merge.undo(&first).unwrap_err().kind(), WriteProblem::MergeHalfway);
+        let store = merge.store.lock().unwrap();
+        assert!(may_write(&store, &merge.path(TEXTS[1])).is_err());
+        may_write(&store, &merge.path("ours.bib")).unwrap();
+        assert_eq!(merge.read(), before);
+    }
+
+    #[test]
+    fn a_text_never_loses_the_list_it_counts_on() {
+        let merge = Stopped::after(0);
+        let first = merge.merge(&TEXTS[..1]).unwrap();
+        let second = merge.merge(&TEXTS[1..]).unwrap();
+        assert_eq!(merge.undo(&first).unwrap_err().kind(), WriteProblem::Changed);
+        assert_eq!(merge.read(), [MERGED, "[@fena]", "[@fena]"]);
+        merge.undo(&second).unwrap();
+        merge.undo(&first).unwrap();
+        assert_eq!(merge.read(), [LIST, "[@fen]", "[@fen]"]);
+    }
+
+    #[test]
+    fn a_record_of_another_version_holds_its_files() {
+        let merge = Stopped::after(1);
+        let id = merge.store.notes(OPEN).remove(0);
+        let mut note: serde_json::Value = merge.store.read_note(OPEN, &id).unwrap();
+        note["version"] = 2.into();
+        note["invented"] = true.into();
+        merge.store.put_note(OPEN, &id, &note).unwrap();
+        assert_eq!(merge.merge(&[]).unwrap_err().kind(), WriteProblem::MergeHalfway);
+        assert_eq!(merge.read(), [MERGED, "[@fen]", "[@fen]"]);
+        assert_eq!(let_go(&merge.store, &merge.path("ours.bib")).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn an_empty_folder_can_be_a_drive_that_left() {
+        let merge = Stopped::after(2);
+        let folder = merge.path("drive");
+        std::fs::create_dir(&folder).unwrap();
+        let id = merge.store.notes(OPEN).remove(0);
+        let mut change: Change = merge.store.read_note(OPEN, &id).unwrap();
+        change.texts[1].path = folder.join(TEXTS[0]);
+        merge.store.put_note(OPEN, &id, &change).unwrap();
+        merge.store.settle();
+        assert_eq!(merge.store.notes(OPEN), [id]);
+        std::fs::write(folder.join(TEXTS[0]), "[@fena]").unwrap();
+        merge.store.settle();
+        assert_eq!(std::fs::read_to_string(folder.join(TEXTS[0])).unwrap(), "[@fen]");
     }
 
     #[test]

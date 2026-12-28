@@ -26,7 +26,12 @@ impl Proposals {
         };
         let whole = proposal.change().and_then(|named| known.get(named));
         match proposal.status {
-            Status::Writing if whole == Some(&true) => proposal.status = proposal.written(),
+            Status::Writing if whole == Some(&true) => {
+                // An edit of what someone changed since is the person's by now.
+                let theirs = proposal.edit.is_some()
+                    && !(proposal.change()).is_some_and(|named| change::still_undoes(self, &file.path, named));
+                proposal.status = if theirs { Status::Kept } else { proposal.written() };
+            }
             Status::Writing if whole.is_none() => proposal.unwritten(),
             Status::Applied | Status::Kept if proposal.change().is_some() && whole.is_none() => {
                 // Its Undo is over: done, or something else came in between.
@@ -224,7 +229,7 @@ fn review_page(
             || proposal.change().is_some_and(|named| !known.contains_key(named))
             || proposal.status == Status::Pending && proposal.source.is_none()
     }) {
-        let _lock = store.lock()?;
+        let store = store.lock()?;
         store.recover(
             store.list()?,
             settings_path,
@@ -413,7 +418,7 @@ impl Engine {
             store.reject(id, cancel)?;
             return Ok(());
         }
-        let _lock = store.lock()?;
+        let store = store.lock()?;
         match decision {
             ApplyEdit { id, confirm } => self.decide_edit(&store, settings, &id, Some(confirm), cancel),
             UndoEdit { id } => self.decide_edit(&store, settings, &id, None, cancel),
@@ -501,7 +506,7 @@ impl Engine {
     ) -> Result<Proposal, WriteError> {
         let store = Proposals::beside(settings);
         cancelled(cancel)?;
-        let _lock = store.lock()?;
+        let store = store.lock()?;
         self.remove_addition(settings, &store, id, cancel)
     }
 
@@ -510,7 +515,7 @@ impl Engine {
     fn remove_addition(
         &self,
         settings: &Path,
-        store: &Proposals,
+        store: &Locked,
         id: &str,
         cancel: &Cancellation,
     ) -> Result<Proposal, WriteError> {
@@ -523,7 +528,7 @@ impl Engine {
     pub(super) fn take_out(
         &self,
         settings: &Path,
-        store: &Proposals,
+        store: &Locked,
         id: &str,
         cancel: &Cancellation,
     ) -> Result<Proposal, WriteError> {

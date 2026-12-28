@@ -134,7 +134,7 @@ fn a_folder_swapped_after_the_last_look_gets_no_write() {
     let store = Proposals::beside(&work.settings);
     // The new text waits in the first folder, so it can't reach the second.
     let swapped = change::write(
-        &store,
+        &store.lock().unwrap(),
         change::Plan::edit(&target, BIB, "@book{b,title={Invented}}"),
         |_| Ok(()),
         || {
@@ -656,12 +656,7 @@ fn stopped_batch(store: &Proposals, proposal: &Proposal, with: &str) {
     let Destination::Bibtex { file, .. } = &proposal.target else {
         panic!("a library")
     };
-    let _lock = store.lock().unwrap();
-    let plan = change::Plan {
-        keys: vec![proposal.receipt.as_ref().unwrap().bibtex_key().unwrap().into()],
-        ..change::Plan::edit(file, BIB, with)
-    };
-    change::tests::stopped(store, plan);
+    change::tests::stopped(&store.lock().unwrap(), change::Plan::edit(file, BIB, with));
 }
 
 #[test]
@@ -745,7 +740,8 @@ fn a_batch_retires_only_the_reused_key_in_the_same_library() {
         )
         .unwrap();
     let store = Proposals::beside(&fixture.settings);
-    assert_eq!(store.get(&old.id).unwrap().status, Status::Undone);
+    fixture.state();
+    assert!(store.get(&old.id).unwrap().change().is_none());
     assert_eq!(store.get(&kept.id).unwrap(), *kept);
     assert_eq!(store.get(&elsewhere.id).unwrap(), *elsewhere);
 }
@@ -1131,7 +1127,7 @@ fn a_swapped_pdf_stops_the_addition_that_would_reuse_it() {
     let reuse = plan(&proposal);
     fs::write(&path, b"%PDF-1.7 switched").unwrap();
     let refused = engine
-        .commit_add(settings, &store, &mut proposal, reuse, cancel)
+        .commit_add(settings, &store.lock().unwrap(), &mut proposal, reuse, cancel)
         .unwrap_err();
     assert_eq!(refused.files(), &[name.as_str()]);
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
@@ -1139,7 +1135,7 @@ fn a_swapped_pdf_stops_the_addition_that_would_reuse_it() {
     fs::write(&path, original).unwrap();
     let reuse = plan(&proposal);
     engine
-        .commit_add(settings, &store, &mut proposal, reuse, cancel)
+        .commit_add(settings, &store.lock().unwrap(), &mut proposal, reuse, cancel)
         .unwrap();
     assert!(fs::read_to_string(&fixture.bib).unwrap().contains(&name));
     assert_eq!(fs::read_dir(folder).unwrap().count(), 1);
@@ -1226,9 +1222,10 @@ fn a_batch_refused_a_write_keeps_the_library_and_reuses_its_copies() {
     let Err(refusal) = add() else { panic!("read-only file") };
     fs::set_permissions(&fixture.bib, original).unwrap();
     assert_eq!(refusal.kind(), WriteProblem::NotWritten);
-    assert_eq!(refusal.pdfs().len(), 1);
+    // Known before the first PDF was put beside the list.
+    assert!(refusal.pdfs().is_empty());
     let folder = fixture.bib.parent().unwrap().join("PDFs");
-    assert_eq!(fs::read_dir(&folder).unwrap().count(), 1);
+    assert_eq!(fs::read_dir(&folder).map_or(0, Iterator::count), 0);
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
     let store = Proposals::beside(&fixture.settings);
     assert!(store.interrupted(Language::English).is_none());
@@ -1238,7 +1235,7 @@ fn a_batch_refused_a_write_keeps_the_library_and_reuses_its_copies() {
 
 #[test]
 #[cfg(debug_assertions)]
-fn a_second_process_finds_the_batch_only_after_the_writer_stops() {
+fn a_second_process_waits_for_the_writer_and_finds_nothing_half_done() {
     const CHILD: &str = "IBIS_TEST_BATCH_FOLDER";
     if let Some(root) = std::env::var_os(CHILD) {
         let root = PathBuf::from(root);
@@ -1267,7 +1264,7 @@ fn a_second_process_finds_the_batch_only_after_the_writer_stops() {
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "write::tests::a_second_process_finds_the_batch_only_after_the_writer_stops",
+            "write::tests::a_second_process_waits_for_the_writer_and_finds_nothing_half_done",
         ])
         .env(CHILD, root)
         .env("IBIS_TEST_SLOW_DISK", "lanterns.bib")
@@ -1283,27 +1280,9 @@ fn a_second_process_finds_the_batch_only_after_the_writer_stops() {
     child.wait().unwrap();
     assert!(matches!(busy, Err(fs::TryLockError::WouldBlock)));
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
-    let desktop = std::sync::Arc::new(crate::events::Feed::default().subscribe(None, || {}).unwrap());
-    let additions = crate::additions::Additions::new(fixture.settings.clone());
-    additions.listen(&desktop, Language::English);
-    let message = desktop
-        .snapshot()
-        .changes
-        .into_iter()
-        .find_map(|change| match change.event {
-            ibis_core::contract::events::Event::ProjectAdditions {
-                notice: Some(notice), ..
-            } => Some(notice.text),
-            _ => None,
-        })
-        .unwrap();
-    for name in ["Fjord", "Shore"] {
-        assert!(message.contains(&format!("{name}.pdf")), "{message}");
-        assert_eq!(
-            fs::read_to_string(root.join(format!("PDFs/{name}.pdf"))).unwrap(),
-            format!("%PDF {name}")
-        );
-    }
+    // Everything waits on the disk before the first file changes.
+    assert_eq!(fs::read_dir(root.join("PDFs")).map_or(0, Iterator::count), 0);
+    assert!(store.interrupted(Language::English).is_none());
 }
 
 #[test]
@@ -1638,7 +1617,7 @@ fn cancelled_edit_and_undo_leave_the_review_ready_without_a_refresh() {
     let cancel = Cancellation::default();
     cancel.cancel();
     let refuse = |confirm| {
-        let _lock = store.lock().unwrap();
+        let store = store.lock().unwrap();
         let previous = store.get(&id).unwrap();
         let failure = work
             .engine

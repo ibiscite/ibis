@@ -8,7 +8,7 @@
 
 use super::change::{Edit, Plan};
 use super::bib;
-use super::{Proposals, Target, WriteError, WriteProblem};
+use super::{Locked, Proposals, Target, WriteError, WriteProblem};
 use crate::{Cancellation, Engine};
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::Fingerprint;
@@ -76,7 +76,7 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<Kept, WriteError> {
         let reader: &PdfReader = self.pdf_reader().ok_or(WriteProblem::Unreadable)?;
-        let _lock = store.lock()?;
+        let store = store.lock()?;
         // PDFs are opened through the resolved folder in the plain form the
         // reader's local-file checks take; the write goes to the resolved
         // folder, which must still be the same folder when it is replaced. A
@@ -160,7 +160,7 @@ impl Engine {
                 _ => Err(WriteProblem::FolderChanged),
             }
         };
-        publish_library(store, &path, before.as_deref(), &after, check)?;
+        publish_library(&store, &path, before.as_deref(), &after, check)?;
         // The file watch would see it too; reading now shows the entries at once.
         let _ = self.reload_libraries(None, &Cancellation::default());
         Ok(report)
@@ -168,7 +168,7 @@ impl Engine {
 }
 
 fn publish_library(
-    store: &Proposals,
+    store: &Locked,
     path: &Path,
     before: Option<&str>,
     after: &str,
