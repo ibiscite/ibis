@@ -203,6 +203,17 @@ intent-phrase-search = 搜索 { $applicationName } 参考文献
 
 ## The picker
 
+picker-attachment-read = 阅读
+picker-reading-title = 阅读视图
+picker-reading-text-only = 仅显示文本。打开原文件可查看版式、图片和省略的内容。
+picker-reading-position = 第 { $part } 部分，共 { $count } 部分
+picker-reading-previous = 上一部分
+picker-reading-next = 下一部分
+picker-reading-open = 打开原文件
+picker-reading-changed = 此文件已移动或更改。请从“附件”中重新选择。
+picker-reading-empty = Ibis 在此文件中未找到文本。
+picker-reading-too-large = 此文件过大，无法在此处阅读。
+picker-reading-unavailable = Ibis 无法读取此文件中的文本。
 picker-search-label = 搜索参考文献
 picker-first-return = 按 Return 引用，按 Shift+Return 再添加一条
 picker-first-enter = 按 Enter 引用，按 Shift+Enter 再添加一条
