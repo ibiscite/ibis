@@ -2114,6 +2114,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 [JsonDerivedType(typeof(EventProjectAdditions), "project-additions")]
 [JsonDerivedType(typeof(EventWordSuggestion), "word-suggestion")]
 [JsonDerivedType(typeof(EventJob), "job")]
+[JsonDerivedType(typeof(EventDocument), "document")]
 [JsonDerivedType(typeof(EventDelivery), "delivery")]
 [JsonDerivedType(typeof(EventPreview), "preview")]
 [JsonDerivedType(typeof(EventPeek), "peek")]
@@ -2147,6 +2148,8 @@ public sealed partial record EventWordSuggestion(
     [property: JsonPropertyName("opening"), JsonRequired] ulong Opening) : Event;
 public sealed partial record EventJob(
     [property: JsonPropertyName("job"), JsonRequired] HomeJobState Job) : Event;
+public sealed partial record EventDocument(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : Event;
 public sealed partial record EventDelivery(
     [property: JsonPropertyName("outcome"), JsonRequired] WriteOutcome Outcome,
     [property: JsonPropertyName("ack")] DeliveryAck? Ack = null) : Event;

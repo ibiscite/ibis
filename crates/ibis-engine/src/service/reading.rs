@@ -315,6 +315,30 @@ impl Engine {
         self.zotero_link_choosing(request, false, cancel)
     }
 
+    /// A link that selects all of `items` in Zotero. They come from one library.
+    pub(crate) fn zotero_links<'a>(
+        &self,
+        items: impl Iterator<Item = &'a ItemRef>,
+        cancel: &Cancellation,
+    ) -> Option<String> {
+        let mut link = String::new();
+        for item in items {
+            let request = ZoteroLinkRequest {
+                item: ItemSelector::Id(item.clone()),
+                target: ZoteroLinkTarget::Reveal {},
+            };
+            let one = self.zotero_link(&request, cancel).ok()?.value.uri;
+            let (folder, key) = one.rsplit_once('/')?;
+            if link.is_empty() {
+                link = format!("{folder}?itemKey={key}");
+            } else {
+                link.push(',');
+                link.push_str(key);
+            }
+        }
+        (!link.is_empty()).then_some(link)
+    }
+
     /// [`Self::zotero_link`]; with `first`, a reference with several PDFs
     /// opens its first, as a double-click in Zotero opens one of them.
     pub(crate) fn zotero_link_choosing(
@@ -640,6 +664,48 @@ impl Engine {
         let state = self.state()?;
         let (parent, _) = parse_id(&state, attachment)?;
         Ok(parent.object.id().library.clone())
+    }
+
+    /// Which of the cited `items` have no PDF. Empty when none has one, for
+    /// then the person keeps no PDFs here, and when a library can't tell
+    /// within a few seconds. An AI app only learns that some PDFs weren't
+    /// searched, so it is never told.
+    pub(super) fn without_pdf(
+        &self,
+        state: &State,
+        items: &[&ItemRef],
+        cancel: &Cancellation,
+    ) -> Result<BTreeSet<ItemRef>, EngineError> {
+        const WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+        let mut missing = BTreeSet::new();
+        if self.for_ai_app || self.limited_to_granted() {
+            return Ok(missing);
+        }
+        let end = std::time::Instant::now() + WAIT;
+        let snapshot = state.index.snapshot();
+        for item in items {
+            cancel.check()?;
+            let Some(parent) = snapshot.get(item) else { continue };
+            let Ok(owner) = self.owner(state, parent) else {
+                return Ok(BTreeSet::new());
+            };
+            // Only a file's folder and Zotero itself know every PDF.
+            if matches!(owner, Owner::Snapshot) {
+                continue;
+            }
+            let files = match self.listed_until(state, &owner, parent, Some(end)) {
+                Ok(files) if std::time::Instant::now() < end => files,
+                _ => return Ok(BTreeSet::new()),
+            };
+            let pdf = |file: &SourceAttachment| file.media_type == "application/pdf" && !file.link_only;
+            if !files.iter().any(pdf) {
+                missing.insert((*item).clone());
+            }
+        }
+        if missing.len() == items.len() {
+            missing.clear();
+        }
+        Ok(missing)
     }
 
     /// How many files are attached to `item`, without opening any.
