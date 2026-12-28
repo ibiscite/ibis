@@ -2861,15 +2861,23 @@ home-library-kind-zotero = Zoteroライブラリ
 home-library = ライブラリ
 home-library-kind-file = ライブラリファイル
 home-library-checked-never = 未チェック
-home-library-checked-today = 今日チェック済み
+home-library-checked-today = { $part ->
+    [0] 今日チェック済み
+   *[other] 今日一部をチェック済み
+}
 home-library-references = { $count ->
    *[other] 参考文献 { $count } 件
 }
 home-library-unread = { $count ->
    *[other] { $count } 件の項目を読み取れません
 }
-home-library-checked-days = { $count ->
-   *[other] { $count } 日前にチェック済み
+home-library-checked-days = { $part ->
+    [0] { $count ->
+       *[other] { $count } 日前にチェック済み
+    }
+   *[other] { $count ->
+       *[other] { $count } 日前に一部をチェック済み
+    }
 }
 maintenance-repair-title = Ibisを修復しますか？
 maintenance-repair-line = Ibisが次の操作を行います。
@@ -2963,7 +2971,10 @@ home-library-checked = { $changes ->
     [0] 変更の提案はありません
    *[other] 確認する変更は { $changes } 件です
 }。{ $findings ->
-    [0] ほかに問題はありません。
+    [0] { $part ->
+        [0] ほかに問題はありません。
+       *[other] チェックした範囲では、ほかに問題はありません。
+    }
    *[other] ほかに { $findings } 件見つかりました。
 }
 
