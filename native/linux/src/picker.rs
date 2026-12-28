@@ -609,6 +609,14 @@ impl Picker {
     }
 
     fn hide(&self) {
+        if let Some(dialog) = self
+            .search
+            .root()
+            .and_downcast::<adw::ApplicationWindow>()
+            .and_then(|window| window.visible_dialog())
+        {
+            dialog.force_close();
+        }
         self.offering_sources.set(false);
         self.cancel_notice_timer();
         self.cancel_speech();
@@ -914,6 +922,52 @@ mod tests {
             glib::MainContext::default().iteration(false);
         }
         assert!(fits(), "viewport {}", view.height());
+        window.destroy();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn picker_highlights_show_only_the_current_reply_as_read_only_text() {
+        use ibis_core::contract::picker::{PickerHighlight, PickerHighlights};
+        adw::init().unwrap();
+        let app = adw::Application::builder()
+            .application_id("org.ibiscite.Test.PickerHighlights")
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(gio::Cancellable::NONE).unwrap();
+        let PickerWindow { window, picker } = Picker::new_window(&app, None);
+        window.present();
+        let show = |value| {
+            picker.perform_effect(PickerEffect::Highlights { value }, None);
+            let dialog = window.visible_dialog().unwrap();
+            assert_eq!(dialog.title(), "Highlights");
+            let view = dialog.child().unwrap().downcast::<adw::ToolbarView>().unwrap();
+            let scroll = view.content().unwrap().downcast::<gtk::ScrolledWindow>().unwrap();
+            let text = scroll.child().unwrap().downcast::<gtk::TextView>().unwrap();
+            assert!(!text.is_editable());
+            text.buffer()
+                .text(&text.buffer().start_iter(), &text.buffer().end_iter(), false)
+        };
+        let first = show(PickerHighlights {
+            title: "Highlights".into(),
+            reference: "Alder".into(),
+            message: None,
+            marks: vec![PickerHighlight {
+                page: Some("p. 4".into()),
+                quote: "<b>Gulls</b>".into(),
+                comment: Some("My note".into()),
+            }],
+        });
+        assert_eq!(first, "Alder\n\np. 4\n<b>Gulls</b>\nMy note");
+        picker.hide();
+        assert!(window.visible_dialog().is_none());
+        let second = show(PickerHighlights {
+            title: "Highlights".into(),
+            reference: "Birch".into(),
+            message: Some("No highlights".into()),
+            marks: vec![],
+        });
+        assert_eq!(second, "Birch\n\nNo highlights");
         window.destroy();
     }
 

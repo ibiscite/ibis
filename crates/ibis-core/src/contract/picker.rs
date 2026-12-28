@@ -1331,6 +1331,7 @@ pub enum PickerRowAction {
     /// The local PDF in the system's PDF app.
     OpenPdf,
     OpenPreview,
+    Highlights,
     /// The PDF in Zotero's reader.
     OpenPdfInZotero,
     OpenAtPage,
@@ -1359,6 +1360,23 @@ pub struct PickerAttachment {
     pub can_open: bool,
     /// Suggested name for the save dialog.
     pub name: String,
+}
+
+/// A read-only view of just the requested row, sent once and never kept in the picker state.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerHighlights {
+    pub title: String,
+    pub reference: String,
+    pub marks: Vec<PickerHighlight>,
+    /// When there are no marks, distinguishes an empty list from an unavailable source.
+    pub message: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerHighlight {
+    pub page: Option<String>,
+    pub quote: String,
+    pub comment: Option<String>,
 }
 
 /// One act the shell performs once, after applying the reply that carries
@@ -1391,6 +1409,9 @@ pub enum PickerEffect {
         printed: Option<String>,
         /// The search that shows this row, for the preview to open at its words.
         words: Option<String>,
+    },
+    Highlights {
+        value: PickerHighlights,
     },
     QuickLook {
         uris: Vec<String>,

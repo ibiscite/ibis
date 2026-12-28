@@ -101,6 +101,7 @@ Built in `ibis-core`, so every client shares them.
 - Search answers with commands too: up to three whose name or common word is typed stand below the references. A command is highlighted only when the person moves to it or no reference fits, so Return on a word from a title cites the paper. What acts on one reference is left to the list above. A setting turns this off.
 - **Format** turns Search into the format search. The highlighted format shows the current citation, or the highlighted reference when the draft is empty. Filtering keeps the selected format while it still matches. Escape restores the search as it was.
 - A right click or Shift+F10 opens a reference's own actions: copy it in several forms, open its link or PDF, or show it in its library.
+- **Highlights** in a local Zotero reference’s menu shows its saved highlights and underlines across attachments, with page labels and comments when present. If Zotero can’t be read, the sheet says so. Closing it leaves the search and citation alone.
 - **Open source** names its target: "Open thesis.bib", "Open Zotero". Ibis never reveals Zotero's data folder.
 
 ## Keys
