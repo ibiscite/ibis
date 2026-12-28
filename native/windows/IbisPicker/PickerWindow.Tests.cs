@@ -360,18 +360,22 @@ public sealed partial class PickerWindow
         var hint = (TextBlock)caption.FindName("GroupHint");
         var row = (Grid)Results.ItemTemplate.LoadContent();
         var toggle = (Button)row.FindName("RowToggle");
-        ShowRowTools(row, false, PointerDeviceType.Mouse);
-        if (toggle.Visibility != Visibility.Visible)
-            throw new InvalidOperationException("The row under the pointer must offer Add.");
-        ShowRowTools(row, false, null);
-        if (toggle.Visibility != Visibility.Collapsed)
-            throw new InvalidOperationException("Leaving an unselected row must hide Add.");
-        ShowRowTools(row, false, PointerDeviceType.Touch);
-        if (toggle.Visibility != Visibility.Collapsed)
-            throw new InvalidOperationException("Touch must not reveal Add before selection.");
-        ShowRowTools(row, true, PointerDeviceType.Touch);
-        if (toggle.Visibility != Visibility.Visible)
-            throw new InvalidOperationException("A selected row must keep Add for touch.");
+        var peekButton = (Button)row.FindName("RowPeek");
+        void CheckTools(bool selected, PointerDeviceType? pointer, Visibility expected)
+        {
+            ShowRowTools(row, selected, pointer);
+            if (toggle.Visibility != expected || peekButton.Visibility != expected)
+                throw new InvalidOperationException($"Expected Add and Peek {expected} for {pointer}, selected={selected}.");
+        }
+        CheckTools(false, PointerDeviceType.Mouse, Visibility.Visible);
+        CheckTools(false, null, Visibility.Collapsed);
+        CheckTools(false, PointerDeviceType.Pen, Visibility.Visible);
+        CheckTools(false, PointerDeviceType.Touch, Visibility.Collapsed);
+        CheckTools(true, PointerDeviceType.Touch, Visibility.Visible);
+        CheckTools(true, null, Visibility.Visible);
+        if (peekButton.IsTabStop || Grid.GetColumn(peekButton) + 1 != Grid.GetColumn(toggle) ||
+            peekButton.Parent is not Grid tools || tools.ColumnDefinitions[Grid.GetColumn(peekButton)].Width is not { GridUnitType: GridUnitType.Pixel, Value: 36 })
+            throw new InvalidOperationException("Reserve Peek before Add and leave the keyboard in Search.");
         const double fieldInset = 4; // WinUI's ListViewItemPresenter
         if (edge != Results.Padding.Left + header.Margin.Left + caption.Margin.Left ||
             edge != Results.Padding.Left + paper.Padding.Left || edge - Results.Padding.Left - fieldInset != 16 ||
@@ -403,6 +407,8 @@ public sealed partial class PickerWindow
             PickerRowKind.Book, "Book", [], [], new string('T', 140), About: "A summary");
         var match = new PickerSentence("In the PDF", [new(false, new string('x', 120)), new(true, "lantern")]);
         var hit = new PickerResult(source with { Sentence = match });
+        if (!hit.PeekLabel.Contains(source.Title))
+            throw new InvalidOperationException("Name the paper in its Peek action.");
         ShowDensity(paper, hit);
         ShowRowWords(row, hit);
         if (paper.Height != ReferenceHeight || line.Visibility != Visibility.Visible || about.Visibility != Visibility.Collapsed ||
