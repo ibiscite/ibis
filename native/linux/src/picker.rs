@@ -336,6 +336,7 @@ pub(crate) struct Picker {
     status: gtk::Label,
     /// The notice's one fix and its Dismiss, as on the Mac.
     notice_icon: gtk::Image,
+    copy_links: gtk::Box,
     notice_fix: gtk::Button,
     /// Where a reference found online can be saved, while no review is up.
     places: adw::WrapBox,

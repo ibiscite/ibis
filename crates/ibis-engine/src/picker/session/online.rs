@@ -29,6 +29,7 @@ pub(super) struct Online {
     review: Option<Review>,
     undo: Option<(AddUndo, Option<ItemRef>)>,
     result: Option<(String, bool)>,
+    copies: Option<ibis_core::contract::picker::PickerCopies>,
     /// What the failed result offers: the setting that is off, or trying again.
     follow_up: Option<PickerActionId>,
     cited: Cited,
@@ -153,6 +154,7 @@ impl Online {
         self.waiting = None;
         self.result = None;
         self.follow_up = None;
+        self.copies = None;
         self.cited = Cited::No;
         self.cancel_preview();
     }
@@ -283,6 +285,11 @@ impl Online {
             dismissible: true,
             prompt: None,
             opening: 0,
+            copies: if self.confirmation.is_none() && self.waiting.is_none() {
+                self.copies.clone()
+            } else {
+                None
+            },
             assistant_output: None,
         })
     }
@@ -702,6 +709,7 @@ impl PickerSession {
         self.online.confirmation = None;
         self.online.waiting = None;
         self.online.follow_up = None;
+        self.online.copies = None;
         // The message is about this command from here on, not about the last addition.
         self.online.cited = Cited::No;
         let cancel = Cancellation::default();
@@ -955,6 +963,7 @@ impl PickerSession {
         cancel: &Cancellation,
     ) -> Result<(), EngineError> {
         self.online.follow_up = None;
+        self.online.copies = None;
         let lookup = self
             .online
             .lookup
@@ -1067,8 +1076,11 @@ impl PickerSession {
                 (result.text, true)
             }
             FindFreeCopy => {
-                let result = engine.call::<methods::OpenAccess>(check(inputs.doi.ok_or_else(required)?), cancel)?;
-                (result.text, true)
+                let (message, copies, settings) =
+                    crate::online::picker_copies(engine, inputs.doi.ok_or_else(required)?, self.language, cancel)?;
+                self.online.copies = Some(copies);
+                self.online.follow_up = settings.then_some(Settings);
+                (Some(message), true)
             }
             DeadLinkCheck => {
                 let result = engine.call::<methods::DeadLinkCheck>(check(inputs.url.ok_or_else(required)?), cancel)?;

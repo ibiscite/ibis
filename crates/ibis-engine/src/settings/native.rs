@@ -324,6 +324,32 @@ pub fn change_settings(
                 }
             });
         }
+        SettingsChangeRequest::SetUniversityDomain { domain } => {
+            let domain = domain
+                .map(|value| crate::online::university::domain(&value).ok_or(ErrorCode::BadInput))
+                .transpose()?;
+            let saved = save(owner, |settings| {
+                if settings.device.university_domain != domain {
+                    settings.device.university_domain = domain;
+                    settings.device.university_library = None;
+                }
+            })?;
+            return result(&saved, owner.path(), opened);
+        }
+        SettingsChangeRequest::SetUniversityLibrary { decision } => {
+            let (saved, ()) = owner.change(|settings| {
+                if let Some(token) = &decision
+                    && token != "off"
+                    && !crate::online::university::Library::offered(&settings.device)
+                        .is_some_and(|library| library.token == *token)
+                {
+                    return Err(EngineError::new(ErrorCode::BadInput));
+                }
+                settings.device.university_library = decision;
+                Ok(())
+            })?;
+            return result(&saved, owner.path(), opened);
+        }
         SettingsChangeRequest::SetUnpaywallEmail { email } => {
             let email = match email.as_deref().map(str::trim) {
                 None | Some("") => None,
@@ -1503,6 +1529,16 @@ pub fn get_key(owner: &Owner, key: &str) -> Result<serde_json::Value, EngineErro
         return Err(ErrorCode::BadInput.into());
     }
     match key {
+        "university_library" => {
+            let library = crate::online::university::Library::offered(&saved.device);
+            let off = saved.device.university_library.as_deref() == Some("off");
+            return Ok(serde_json::json!({
+                "off": off,
+                "suggestion": library.as_ref().map(|library| library.label()),
+                "confirmed": library.as_ref().is_some_and(|library| library.confirmed(&saved.device)),
+                "confirm": library.map(|library| library.token),
+            }));
+        }
         "editor_endpoint" => return Ok(serde_json::Value::Bool(saved.device.editor_endpoint.is_some())),
         "pause_ai" => return Ok(serde_json::Value::Bool(saved.device.pause_ai)),
         "zotero_better_bibtex" => {
@@ -1557,6 +1593,8 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
             "pause_ai" => SettingsChangeRequest::PauseAi { paused: boolean()? },
             "ai_log_queries" => SettingsChangeRequest::SetAiQueryLog { enabled: boolean()? },
             "editor_endpoint" => SettingsChangeRequest::SetEditorEndpoint { on: boolean()? },
+            "university_domain" => SettingsChangeRequest::SetUniversityDomain { domain: choice()? },
+            "university_library" => SettingsChangeRequest::SetUniversityLibrary { decision: choice()? },
             "unpaywall_email" => SettingsChangeRequest::SetUnpaywallEmail { email: choice()? },
             "backup_folder" => SettingsChangeRequest::SetBackupFolder { folder: choice()? },
             "lab_catalogue" => {
@@ -1728,6 +1766,8 @@ fn structured_key(key: &str) -> bool {
             | "lab_catalogue"
             | "bnf_endpoint"
             | "online_services"
+            | "university_library"
+            | "university_domain"
             | "unpaywall_email"
     ) || attachment_key(key).is_some()
 }
@@ -2662,6 +2702,8 @@ mod tests {
                 | SettingsChangeRequest::SetProjectAppend { .. }
                 | SettingsChangeRequest::SetAiQueryLog { .. }
                 | SettingsChangeRequest::SetOnlineService { .. }
+                | SettingsChangeRequest::SetUniversityDomain { .. }
+                | SettingsChangeRequest::SetUniversityLibrary { .. }
                 | SettingsChangeRequest::SetUnpaywallEmail { .. }
                 | SettingsChangeRequest::SetPinnedStyle { .. }
                 | SettingsChangeRequest::ImportStyle { .. }

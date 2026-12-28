@@ -12,10 +12,19 @@ struct PickerNoticeLine: View {
     var body: some View {
         HStack(spacing: scale.spacing) {
             PickerIconLine(symbol: symbol, name: "notice") {
-                Text(message)
-                    // Room for the whole text a lookup asks to send.
-                    .lineLimit(8)
-                    .help(notice.text)
+                VStack(alignment: .leading, spacing: scale.tightSpacing) {
+                    Text(message)
+                        // Room for the whole text a lookup asks to send.
+                        .lineLimit(8)
+                        .help(notice.text)
+                    ForEach(notice.copies?.links ?? [], id: \.self) { link in
+                        if let url = URL(string: link.url) {
+                            Link(destination: url) { Text(verbatim: link.label) }
+                                .multilineTextAlignment(.leading)
+                                .help(link.url)
+                        }
+                    }
+                }
             }
             .foregroundStyle(.secondary)
             ForEach(store.shownNoticeCommands, id: \.self) { command in
@@ -50,7 +59,7 @@ struct PickerNoticeLine: View {
 
     private var message: AttributedString {
         var message = AttributedString(notice.text)
-        guard notice.kind == .onlineResult, let detector = Self.linkDetector else { return message }
+        guard notice.copies == nil, notice.kind == .onlineResult, let detector = Self.linkDetector else { return message }
         let range = NSRange(notice.text.startIndex..., in: notice.text)
         for match in detector.matches(in: notice.text, range: range) {
             guard let url = match.url, ["https", "http"].contains(url.scheme?.lowercased()),

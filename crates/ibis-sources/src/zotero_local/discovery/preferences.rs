@@ -32,6 +32,22 @@ pub(super) fn base_folder(text: &str) -> Option<String> {
     folder.filter(|folder| !folder.is_empty())
 }
 
+/// Only the two locally configured OpenURL preferences. Never evaluate JavaScript.
+pub(super) fn open_url(text: &str) -> Option<(String, Option<String>)> {
+    let (mut resolver, mut name) = (None, None);
+    each(text, |key, value| {
+        match (key, value) {
+            ("extensions.zotero.openURL.resolver", Value::String(value)) => resolver = Some(value),
+            ("extensions.zotero.openURL.name", Value::String(value)) => name = Some(value),
+            ("extensions.zotero.openURL.resolver" | "extensions.zotero.openURL.name", _) => return Err(()),
+            _ => {}
+        }
+        Ok(())
+    })
+    .ok()?;
+    Some((resolver?, name))
+}
+
 /// Better BibTeX keeps each automatic export as one preference under this
 /// prefix, holding the job as JSON with the file's `path`.
 const AUTO_EXPORT: &str = "extensions.zotero.translators.better-bibtex.autoExport.";

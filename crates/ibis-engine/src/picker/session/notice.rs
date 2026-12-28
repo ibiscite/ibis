@@ -207,6 +207,7 @@ impl Notices {
                     .find(|old| {
                         old.kind == notice.kind
                             && old.text == notice.text
+                            && old.copies == notice.copies
                             && old.prompt == notice.prompt
                             && old.assistant_output.as_ref().map(|output| &output.id)
                                 == notice.assistant_output.as_ref().map(|output| &output.id)
@@ -371,6 +372,7 @@ pub(super) fn problem(status: PickerStatus) -> PickerNotice {
         dismissible: false,
         prompt: None,
         opening: 0,
+        copies: None,
         assistant_output: None,
     }
 }
@@ -389,6 +391,7 @@ pub(super) fn undoable(text: String) -> PickerNotice {
         dismissible: false,
         prompt: None,
         opening: 0,
+        copies: None,
         assistant_output: None,
     }
 }
@@ -411,6 +414,7 @@ pub(super) fn prompt(text: String, prompt: NoticePrompt) -> PickerNotice {
         dismissible: true,
         prompt: Some(prompt),
         opening: 0,
+        copies: None,
         assistant_output: None,
     }
 }
@@ -486,6 +490,7 @@ pub(super) fn remark(text: String) -> PickerNotice {
         dismissible: false,
         prompt: None,
         opening: 0,
+        copies: None,
         assistant_output: None,
     }
 }
@@ -503,6 +508,7 @@ pub(super) fn resumed(text: String) -> PickerNotice {
         dismissible: false,
         prompt: None,
         opening: 0,
+        copies: None,
         assistant_output: None,
     }
 }
@@ -529,6 +535,7 @@ pub(super) fn copy_notice(text: String, fix: Option<PickerFix>) -> PickerNotice 
         dismissible: false,
         prompt: None,
         opening: 0,
+        copies: None,
         assistant_output: None,
     }
 }

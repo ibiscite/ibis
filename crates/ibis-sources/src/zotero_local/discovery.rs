@@ -107,6 +107,7 @@ pub struct DataDirectory {
     path: PathBuf,
     name: String,
     base_folder: Option<PathBuf>,
+    pub(crate) open_url: Option<(String, Option<String>)>,
 }
 
 impl DataDirectory {
@@ -173,13 +174,24 @@ pub struct Discovery {
 }
 
 impl Discovery {
-    fn add(&mut self, path: PathBuf, name: Option<&str>, base_folder: Option<PathBuf>, platform: Platform) {
+    fn add(
+        &mut self,
+        path: PathBuf,
+        name: Option<&str>,
+        base_folder: Option<PathBuf>,
+        open_url: Option<(String, Option<String>)>,
+        platform: Platform,
+    ) {
         let identity = path_identity(&path, platform);
-        if self
+        if let Some(existing) = self
             .directories
-            .iter()
-            .any(|candidate| path_identity(&candidate.path, platform) == identity)
+            .iter_mut()
+            .find(|candidate| path_identity(&candidate.path, platform) == identity)
         {
+            // Two profiles can use one data directory but different resolvers.
+            if existing.open_url != open_url {
+                existing.open_url = None;
+            }
             return;
         }
         let name = self.unique_name(name.map(clean_name).filter(|name| !name.is_empty()));
@@ -187,6 +199,7 @@ impl Discovery {
             path,
             name,
             base_folder,
+            open_url,
         });
     }
 
@@ -226,6 +239,10 @@ pub fn discover(roots: &DiscoveryRoots) -> Discovery {
     };
     for (profile, name) in profiles {
         let text = read_text(&profile.join("prefs.js"), MAX_PREFERENCES_BYTES);
+        let open_url = text
+            .as_ref()
+            .ok()
+            .and_then(|text| preferences::open_url(text.as_deref()?));
         let base_folder = text
             .as_ref()
             .ok()
@@ -236,11 +253,21 @@ pub fn discover(roots: &DiscoveryRoots) -> Discovery {
             preferences::data_directory(text.as_deref().ok_or(Warning::UnreadableConfiguration)?)
                 .map_err(|()| Warning::UnsupportedPreferences)
         }) {
-            Ok(Some(path)) if absolute(Path::new(&path), roots.platform) => {
-                result.add(PathBuf::from(path), name.as_deref(), base_folder, roots.platform)
-            }
+            Ok(Some(path)) if absolute(Path::new(&path), roots.platform) => result.add(
+                PathBuf::from(path),
+                name.as_deref(),
+                base_folder,
+                open_url,
+                roots.platform,
+            ),
             Ok(Some(_)) => result.warn(Warning::InvalidPath),
-            Ok(None) => result.add(roots.home.join("Zotero"), name.as_deref(), base_folder, roots.platform),
+            Ok(None) => result.add(
+                roots.home.join("Zotero"),
+                name.as_deref(),
+                base_folder,
+                open_url,
+                roots.platform,
+            ),
             Err(warning) => result.warn(warning),
         }
     }
