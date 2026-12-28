@@ -402,3 +402,255 @@ fn reload_respects_both_a_one_time_choice_and_a_return_to_the_saved_format() {
     assert_eq!(titles(&reopened.state), ["Island Atlas"]);
     assert_eq!(deliver(&mut picker, &reopened.state), "[@atlas]");
 }
+
+fn shortcut(url: &str) -> Value {
+    json!({
+        "language":"en-US", "app":"org.example.Ink", "summoned":true, "resume":true,
+        "presentation":{"foreground_document":url}
+    })
+}
+
+fn confirmed(rig: &Switching) -> String {
+    let path = rig.file("First draft.tex", r"\bibliography{refs}");
+    rig.file("refs.bib", HARBOUR);
+    let mut picker = rig.picker();
+    let url = url::Url::from_file_path(&path).unwrap().to_string();
+    let before = picker.call(ShellMethod::Open, shortcut(&url));
+    assert!(before["state"]["suggestion"].is_null());
+    let shown = offer(&mut picker, &path);
+    assert_eq!(accept(&mut picker, &shown).effect, Some(PickerEffect::ReopenLibrary {}));
+    let opened = picker
+        .open_with(json!({
+            "language":"en-US", "app":"org.example.Ink", "resume":true, "summoned":false
+        }))
+        .1;
+    assert_eq!(opened.libraries[0].name, "refs.bib");
+    assert!(
+        !std::fs::read_to_string(&rig.settings)
+            .unwrap()
+            .contains("First draft.tex")
+    );
+    url
+}
+
+#[test]
+fn foreground_offers_the_confirmed_pair_again_without_switching() {
+    let rig = Switching::new();
+    let url = confirmed(&rig);
+    rig.file("First draft.tex", "More text.\n\\bibliography{refs}");
+    let mut picker = rig.picker();
+    let (wake, ready) = std::sync::mpsc::channel();
+    picker.picker.services.wake_changes = Arc::new(move || {
+        let _ = wake.send(());
+    });
+    picker.call(ShellMethod::ChangesSubscribe, json!({}));
+    let opened: PickerOpenResult = serde_json::from_value(picker.call(ShellMethod::Open, shortcut(&url))).unwrap();
+    assert!(opened.libraries.is_empty());
+    assert!(opened.state.suggestion.is_none() && opened.state.suggestion_pending);
+    let until = Instant::now() + Duration::from_secs(5);
+    let row = loop {
+        ready
+            .recv_timeout(until.saturating_duration_since(Instant::now()))
+            .unwrap();
+        if let Some(row) = picker.picker.drain_changes().into_iter().find_map(|change| {
+            if let Event::Suggestion { suggestion } = change.event {
+                assert_eq!(change.revision, opened.state.revision);
+                Some(suggestion.unwrap())
+            } else {
+                None
+            }
+        }) {
+            break row;
+        }
+    };
+    assert_eq!(row.kind, PickerSuggestionKind::DocumentLibrary);
+    assert!(row.excerpt.contains("again"));
+    assert_eq!(row.title, "refs.bib");
+    assert_eq!(
+        accept(&mut picker, &opened.state).effect,
+        Some(PickerEffect::ReopenLibrary {})
+    );
+    let opened = picker
+        .open_with(json!({
+            "language":"en-US", "app":"org.example.Ink", "resume":true, "summoned":false
+        }))
+        .1;
+    assert_eq!(opened.libraries[0].name, "refs.bib");
+    assert!(settings::load(&rig.settings).settings.portable.library.is_none());
+}
+
+#[test]
+fn foreground_rejects_wrong_sources_paths_and_changed_declarations() {
+    let rig = Switching::new();
+    let url = confirmed(&rig);
+    let mut picker = rig.picker();
+    for bad in [
+        url.replace("file:///", "file://server/"),
+        url.replace("file:///", "https://example.invalid/"),
+        url.replace("file:///", "file:////"),
+        url.replace("First", "other/../First"),
+        format!("{url}#fragment"),
+        format!("{url}?query"),
+        rig.file("First draft.tex", r"\bibliography{refs}"),
+        url::Url::from_file_path(rig.file("Other.tex", r"\bibliography{refs}"))
+            .unwrap()
+            .to_string(),
+    ] {
+        assert!(picker.call(ShellMethod::Open, shortcut(&bad))["state"]["suggestion"].is_null());
+    }
+    for (field, value) in [
+        ("summoned", json!(false)),
+        ("reload", json!(true)),
+        ("app", Value::Null),
+        ("writer_token", json!("not-a-launch")),
+        ("site", json!("example.invalid")),
+        ("presentation", Value::Null),
+    ] {
+        let mut open = shortcut(&url);
+        open[field] = value;
+        open["history_document"] = json!({"name":"First draft.tex","identity":"a".repeat(64)});
+        assert!(
+            picker.call(ShellMethod::Open, open)["state"]["suggestion"].is_null(),
+            "{field}"
+        );
+    }
+    let mut request: PickerOpenRequest = serde_json::from_value(shortcut(&url)).unwrap();
+    request.editor = Some("editor".into());
+    assert!(document::foreground_document(&mut request, Some(&settings::load(&rig.settings).settings)).is_none());
+    let mut pane = shortcut(&url);
+    pane["presentation"]["word_pane"] = json!(true);
+    let mut request: PickerOpenRequest = serde_json::from_value(pane).unwrap();
+    assert!(document::foreground_document(&mut request, Some(&settings::load(&rig.settings).settings)).is_none());
+    rig.file("new.bib", HARBOUR);
+    rig.file("First draft.tex", r"\bibliography{new}");
+    assert!(picker.call(ShellMethod::Open, shortcut(&url))["state"]["suggestion"].is_null());
+    let manual = offer(&mut picker, &rig.file("First draft.tex", r"\bibliography{new}"));
+    assert_eq!(manual.suggestion.unwrap().title, "new.bib");
+}
+
+#[test]
+fn foreground_yields_to_typing_a_draft_and_withdrawn_approval() {
+    let rig = Switching::new();
+    let url = confirmed(&rig);
+    let mut picker = rig.picker();
+    let opened: PickerOpenResult = serde_json::from_value(picker.call(ShellMethod::Open, shortcut(&url))).unwrap();
+    assert!(opened.state.suggestion.is_some());
+    picker.call(
+        ShellMethod::SettingsChange,
+        json!(SettingsChangeRequest::ClearHistory {}),
+    );
+    assert!(
+        settings::load(&rig.settings)
+            .settings
+            .device
+            .document_libraries
+            .is_empty()
+    );
+    let withdrawn = accept(&mut picker, &opened.state);
+    assert!(withdrawn.suggestion.is_none() && withdrawn.effect.is_none());
+    assert!(picker.call(ShellMethod::Open, shortcut(&url))["state"]["suggestion"].is_null());
+
+    let rig = Switching::new();
+    let url = confirmed(&rig);
+    let mut picker = rig.picker();
+    picker.choose(&rig.file("open.bib", "@book{fen,title={River maps}}"));
+    let opening: PickerOpenResult = serde_json::from_value(picker.call(ShellMethod::Open, shortcut(&url))).unwrap();
+    assert!(opening.libraries[0].condition == PickerLibraryCondition::Loading);
+    type_in(&mut picker, "River");
+    type_in(&mut picker, "");
+    let read = picker.loaded.recv_timeout(Duration::from_secs(5)).unwrap();
+    let ready = picker.picker.complete_library(read).unwrap();
+    assert!(ready.state.query.is_empty() && ready.state.suggestion.is_none());
+    let offered = picker.open_with(shortcut(&url)).1;
+    assert!(offered.state.suggestion.is_some());
+    assert_eq!(offered.libraries[0].name, "open.bib");
+    let typed = type_in(&mut picker, "River");
+    assert!(typed.suggestion.is_none());
+    assert!(accept(&mut picker, &offered.state).effect.is_none());
+    picker.act(add());
+    picker.act(PickerIntent::Dismiss);
+    let resumed = picker.open_with(shortcut(&url)).1;
+    assert_eq!(titles(&resumed.state), ["River maps"]);
+    assert!(resumed.state.suggestion.is_none());
+}
+
+#[test]
+fn no_foreground_offer_when_the_library_and_effective_format_both_match() {
+    let rig = Switching::new();
+    let url = confirmed(&rig);
+    let mut picker = rig.picker();
+    let request: PickerOpenRequest = serde_json::from_value(shortcut(&url)).unwrap();
+    let app = crate::picker::open_destination(&request).unwrap();
+    for (file, format, expected) in [
+        ("refs.bib", "cite", false),
+        ("refs.bib", "pandoc", true),
+        ("other.bib", "cite", true),
+    ] {
+        picker.choose(&rig.file(file, HARBOUR));
+        picker
+            .picker
+            .owner()
+            .change(|saved| {
+                saved.remember_app_output(&app, format.into());
+                Ok::<_, settings::SettingsError>(())
+            })
+            .unwrap();
+        let opened = picker.open_with(shortcut(&url)).1;
+        assert_eq!(opened.libraries[0].name, file);
+        assert_eq!(opened.state.format.as_deref(), Some(format));
+        assert_eq!(opened.state.suggestion.is_some(), expected);
+    }
+}
+
+#[test]
+fn disabled_history_still_allows_a_manual_choice_without_remembering_it() {
+    let rig = Switching::new();
+    let url = confirmed(&rig);
+    let mut picker = rig.picker();
+    picker.call(ShellMethod::SettingsChange, json!(history_off()));
+    let opened: PickerOpenResult = serde_json::from_value(picker.call(ShellMethod::Open, shortcut(&url))).unwrap();
+    assert!(opened.state.suggestion.is_none() && !opened.state.suggestion_pending);
+    let shown = offer(&mut picker, &rig.file("First draft.tex", r"\bibliography{refs}"));
+    assert!(!shown.suggestion.as_ref().unwrap().excerpt.contains("again"));
+    assert_eq!(accept(&mut picker, &shown).effect, Some(PickerEffect::ReopenLibrary {}));
+    let opened = picker
+        .open_with(json!({
+            "language":"en-US", "app":"org.example.Ink", "resume":true, "summoned":false
+        }))
+        .1;
+    assert_eq!(opened.libraries[0].name, "refs.bib");
+    let saved = settings::load(&rig.settings).settings;
+    assert!(!saved.portable.recent_citations());
+    assert!(saved.device.document_libraries.is_empty());
+}
+
+#[test]
+fn a_slow_foreground_read_is_cancelled_on_typing_dismissal_or_a_new_opening() {
+    let rig = Switching::new();
+    let mut picker = rig.picker();
+    picker.choose(&rig.file("open.bib", HARBOUR));
+    for intent in [
+        Some(PickerIntent::Type { query: "Atlas".into() }),
+        Some(PickerIntent::DismissSuggestion),
+        Some(PickerIntent::Dismiss),
+        None,
+    ] {
+        picker.open(false);
+        let (started, waiting) = std::sync::mpsc::channel();
+        let (release, held) = std::sync::mpsc::channel();
+        assert!(picker.picker.session.read_document(move |cancel| {
+            started.send(cancel.clone()).unwrap();
+            let _ = held.recv_timeout(Duration::from_secs(5));
+            None
+        }));
+        let cancel = waiting.recv_timeout(Duration::from_secs(5)).unwrap();
+        if let Some(intent) = intent {
+            picker.act(intent);
+        } else {
+            picker.open(false);
+        }
+        assert!(cancel.is_cancelled());
+        release.send(()).unwrap();
+        assert!(picker.picker.session.take_suggestion().is_none());
+    }
+}

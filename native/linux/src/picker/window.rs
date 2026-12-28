@@ -639,6 +639,7 @@ impl Picker {
             new_connection: Cell::new(false),
             presentation: Cell::new(0),
             show_item_type: Cell::new(true),
+            can_suggest_manuscript: Cell::new(false),
             shown_item_type: Cell::new(true),
             shown_practice: Cell::new(false),
         });

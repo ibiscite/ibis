@@ -12,6 +12,7 @@ pub(crate) struct PickerApplication {
     live_shortcut: RefCell<Option<String>>,
     additions_label: RefCell<Option<String>>,
     tray_available: Cell<bool>,
+    can_suggest_manuscript: Cell<bool>,
     tray_session: RefCell<Option<Process>>,
     ibis_window: RefCell<Option<ibis_window::IbisWindow>>,
     quote: OnceCell<ibis_window::QuoteBar>,
@@ -591,6 +592,7 @@ impl PickerApplication {
                     return;
                 }
                 if let Reply::Settings(saved) = reply {
+                    state.can_suggest_manuscript.set(saved.can_suggest_manuscript);
                     tray::settings(&saved);
                 }
                 drop(state);
@@ -1058,7 +1060,10 @@ impl PickerApplication {
                 if editor.is_none() {
                     let focus = &window.picker.delivery.focus;
                     focus.watch(self.kwin.get().and_then(Option::as_ref));
-                    focus.capture(&window.window);
+                    focus.capture(
+                        &window.window,
+                        from_shortcut && window.picker.can_suggest_manuscript.get(),
+                    );
                 } else {
                     window.picker.applying_query.set(true);
                     window.picker.search.set_text("");
@@ -1147,7 +1152,15 @@ impl PickerApplication {
                 window.picker.set_document(document);
                 window.picker.writer_token.replace(writer_token);
                 if editor.is_none() {
-                    window.picker.delivery.focus.capture(&window.window);
+                    window
+                        .picker
+                        .can_suggest_manuscript
+                        .set(self.can_suggest_manuscript.get());
+                    window
+                        .picker
+                        .delivery
+                        .focus
+                        .capture(&window.window, from_shortcut && self.can_suggest_manuscript.get());
                 }
                 // Welcome asks for the shortcut where it is first tried; without
                 // Welcome, or if that closed early, the picker asks as it appears.

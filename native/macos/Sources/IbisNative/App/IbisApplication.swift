@@ -311,7 +311,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         guard let self else { return }
         if shortcuts.recording { shortcuts.cancelRecording() }
         else {
-            toggle()
+            togglePicker(writerToken: nil, shortcut: true)
         }
     }, updateMenu: { [weak self] _ in self?.statusMenu.update() })
     private var layoutObserver: NSObjectProtocol?
@@ -1101,7 +1101,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
 
     @objc private func toggle() { togglePicker(writerToken: nil) }
 
-    private func togglePicker(writerToken: String?) {
+    private func togglePicker(writerToken: String?, shortcut: Bool = false) {
         guard !updates.restarting else { return }
         toggleCount += 1
         // While Welcome asks for a citation, the shortcut opens the isolated sample picker.
@@ -1115,7 +1115,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             demoWindow.togglePicker()
             return
         }
-        panel.shortcutPressed(writerToken: writerToken)
+        panel.shortcutPressed(writerToken: writerToken, shortcut: shortcut)
     }
 
     private func chooseLibrary(missing: URL?, in window: NSWindow? = nil, fromPicker: Bool = false) {

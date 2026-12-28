@@ -243,6 +243,20 @@ text means; it is not certification of every writing app.
 | Google Docs, Pages, Notion, email | Formatted text | Paste into the document or message. |
 | Zotero RTF/ODF Scan add-on | `scannable-cite` markers | References read from Zotero; the separate RTF/ODF Scan add-on, not Zotero's built-in RTF Scan, reads these five-field markers. Not yet qualified end to end. |
 
+Use **Choose Document for Citations** in the picker to select a saved LaTeX,
+Markdown, Quarto or Typst manuscript that names one `.bib` in the same folder.
+Press **Use Library** to cite from it for this opening. With Citation history on, Ibis
+remembers a fingerprint of each path on this computer. Clear citation history
+to forget these choices. When you use the shortcut over
+that file again, the empty picker can offer the same bibliography if the
+manuscript still names it. You decide each time.
+
+The Mac uses the focused window’s document URL with existing Accessibility
+access. On Windows, Word can report a saved file in the captured window.
+On GNOME Wayland, the active AT-SPI window itself must supply a document
+URL. If the app gives only a title, you use X11, or the file or bibliography
+has moved, use **Choose Document for Citations** again.
+
 The Before and After fields preserve literal `<` and `>` in LaTeX citation notes.
 
 Ibis also writes org-cite, MyST, ConTeXt, `[[@key]]` wiki links and other key syntaxes. Supported

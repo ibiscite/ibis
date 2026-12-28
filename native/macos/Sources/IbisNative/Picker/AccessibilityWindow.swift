@@ -118,20 +118,25 @@ enum AccessibilityWindow {
     }
 
     static func documentURL(_ app: NSRunningApplication) -> URL? {
-        focusedWindow(of: app).flatMap { documentURL($0) }
+        reportedDocument(app)?.standardizedFileURL
     }
 
-    private static func documentURL(_ window: AXUIElement, patience: Float = patience) -> URL? {
+    /// Preserve the URL as reported for the engine's exact local path check.
+    static func reportedDocument(_ app: NSRunningApplication) -> URL? {
+        focusedWindow(of: app).flatMap { documentURL($0, standardize: false) }
+    }
+
+    private static func documentURL(_ window: AXUIElement, patience: Float = patience, standardize: Bool = true) -> URL? {
         AXUIElementSetMessagingTimeout(window, patience)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(window, kAXDocumentAttribute as CFString, &value) == .success else { return nil }
-        return fileURL(value)
+        return fileURL(value, standardize: standardize)
     }
 
-    private static func fileURL(_ value: CFTypeRef?) -> URL? {
+    private static func fileURL(_ value: CFTypeRef?, standardize: Bool = true) -> URL? {
         guard let path = value as? String, let url = URL(string: path),
               url.isFileURL, !url.lastPathComponent.isEmpty else { return nil }
-        return url.standardizedFileURL
+        return standardize ? url.standardizedFileURL : url
     }
 
     /// The focused window's title, for apps that do not report a document.

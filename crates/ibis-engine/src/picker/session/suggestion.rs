@@ -10,7 +10,15 @@ use std::time::Duration;
 
 pub(in crate::picker) type Completion = (std::sync::Weak<crate::events::Subscription>, u64);
 
+#[derive(PartialEq, Eq)]
+enum Source {
+    Zotero,
+    Manuscript,
+    Reader,
+}
+
 pub(super) struct SuggestionRead {
+    source: Source,
     received: mpsc::Receiver<Option<SuggestionCard>>,
     cancel: Cancellation,
 }
@@ -27,7 +35,7 @@ impl SuggestionRead {
         let details = session.choices.details;
         let selection_titles = (!session.word_pane()).then_some(titles);
         let engine = engine.clone();
-        Self::spawn(session, change, move |worker| {
+        Self::spawn(session, Source::Zotero, change, move |worker| {
             let deadline = Instant::now() + Duration::from_secs(3);
             let (reading, port) = engine.zotero_reading().ok()?;
             let stopped = worker.clone();
@@ -58,6 +66,7 @@ impl SuggestionRead {
 
     fn spawn(
         session: &PickerSession,
+        source: Source,
         change: Option<Completion>,
         read: impl FnOnce(&Cancellation) -> Option<SuggestionCard> + Send + 'static,
     ) -> Option<Self> {
@@ -81,7 +90,11 @@ impl SuggestionRead {
                 }
             }))
             .ok()?;
-        Some(Self { received, cancel })
+        Some(Self {
+            source,
+            received,
+            cancel,
+        })
     }
 
     pub(super) fn take(&self) -> Option<Option<SuggestionCard>> {
@@ -351,15 +364,38 @@ impl PickerSession {
             && self.revision > self.closed_at
     }
 
-    pub(in crate::picker) fn offer_document(&mut self, document: ManuscriptOffer, shown: PickerSuggestion) {
-        self.suggestion_card = Some(SuggestionCard {
-            shown,
-            document: Some(document),
-            reader: None,
-            expires: None,
-            entries: Vec::new(),
-            format: None,
+    pub(in crate::picker) fn read_document(
+        &mut self,
+        read: impl FnOnce(&Cancellation) -> Option<(ManuscriptOffer, PickerSuggestion)> + Send + 'static,
+    ) -> bool {
+        self.suggestion_read = SuggestionRead::spawn(self, Source::Manuscript, None, move |cancel| {
+            let (offer, shown) = read(cancel)?;
+            Some(SuggestionCard::document(offer, shown))
         });
+        self.suggestion_read.is_some()
+    }
+
+    pub(in crate::picker) fn offer_document(&mut self, document: ManuscriptOffer, shown: PickerSuggestion) {
+        self.suggestion_card = Some(SuggestionCard::document(document, shown));
+    }
+
+    /// History can be cleared while the disk is answering, even in an opening
+    /// without a library. Leave unrelated reader and Zotero checks alone.
+    pub(super) fn forget_foreground(&mut self) -> bool {
+        let pending = self
+            .suggestion_read
+            .as_ref()
+            .is_some_and(|read| read.source == Source::Manuscript);
+        let shown = self.suggestion_card.as_ref().and_then(|card| card.document.as_ref());
+        if pending || shown.is_some_and(|offer| offer.foreground) {
+            self.clear_suggestion();
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn still_wanted(&self, card: &SuggestionCard) -> bool {
+        card.document.is_none() || (!self.has_draft() && self.can_offer_document())
     }
 
     pub(in crate::picker) fn take_document(&mut self, shown: u64) -> Option<ManuscriptOffer> {
@@ -404,7 +440,7 @@ impl PickerSession {
                     return;
                 }
                 let engine = engine.clone();
-                self.suggestion_read = SuggestionRead::spawn(self, None, move |cancel| {
+                self.suggestion_read = SuggestionRead::spawn(self, Source::Reader, None, move |cancel| {
                     if !engine.matches_reader_page(&reader, cancel) {
                         return None;
                     }
@@ -545,6 +581,17 @@ impl LocalOffer {
 }
 
 impl SuggestionCard {
+    fn document(document: ManuscriptOffer, shown: PickerSuggestion) -> Self {
+        Self {
+            shown,
+            document: Some(document),
+            reader: None,
+            expires: None,
+            entries: Vec::new(),
+            format: None,
+        }
+    }
+
     fn highlight(
         engine: &Engine,
         (library, highlight): (LibraryId, Highlight),

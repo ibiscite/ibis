@@ -6,6 +6,7 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Opening {
     pub(super) language: Language,
+    pub(super) foreground: Option<(crate::chosen::Chosen, Fingerprint)>,
     pub(super) document_notice: Option<String>,
     pub(super) presentation: Option<PickerPresentation>,
     pub(super) reload: bool,
@@ -227,7 +228,16 @@ impl<'a> Connection<'a> {
         }
         self.session.assistant_notice = self.assistant_notice();
         self.show_project_reference();
-        if self.session.has_remark()
+        let offered = !loading
+            && !opening.reload
+            && result.state.deliver.is_none()
+            && opening
+                .foreground
+                .take()
+                .zip(saved.cites().ok())
+                .is_some_and(|(document, saved)| self.offer_foreground(document, saved));
+        if offered
+            || self.session.has_remark()
             || self.session.undoes_library()
             || self.session.assistant_notice.is_some()
             || self.session.project_reference.is_some()
@@ -242,6 +252,7 @@ impl<'a> Connection<'a> {
         // own style, so its card holds no format and no citation text.
         let word_pane = self.session.word_pane();
         if ready
+            && !offered
             && matches!(self.source(), Some(settings::LibrarySetting::Zotero(_)))
             && let Some(target) = self
                 .target
