@@ -4893,6 +4893,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case sort(sort: PickerSort)
     case selected(text: String)
     case suggest(source: PickerSuggestionKind, text: String)
+    case suggestReaderPage(reader: PickerReaderPage)
     case suggestDocument(path: String)
     case useDocumentLibrary(shown: UInt64)
     case dismissSuggestion
@@ -4907,7 +4908,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case openReference(item: ItemRef?)
     case reopenLast
     case rowAction(action: PickerRowAction, item: ItemRef)
-    case citeSuggestion
+    case citeSuggestion(offer: UInt64)
     case toggle(item: ItemRef, target: PickerEditTarget?)
     case `repeat`(occurrence: UInt64)
     case remove(item: ItemRef, occurrence: UInt64?)
@@ -4956,6 +4957,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case sort = "sort"
         case text = "text"
         case source = "source"
+        case reader = "reader"
         case path = "path"
         case lines = "lines"
         case titles = "titles"
@@ -4970,13 +4972,13 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case variant = "variant"
         case details = "details"
         case action = "action"
+        case offer = "offer"
         case occurrence = "occurrence"
         case keepSearch = "keep_search"
         case on = "on"
         case id = "id"
         case command = "command"
         case sends = "sends"
-        case offer = "offer"
         case confirm = "confirm"
         case paused = "paused"
         case completedDeliveries = "completed_deliveries"
@@ -5006,6 +5008,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "sort": self = .sort(sort: try container.decode(PickerSort.self, forKey: .sort))
         case "selected": self = .selected(text: try container.decode(String.self, forKey: .text))
         case "suggest": self = .suggest(source: try container.decode(PickerSuggestionKind.self, forKey: .source), text: try container.decode(String.self, forKey: .text))
+        case "suggest-reader-page": self = .suggestReaderPage(reader: try container.decode(PickerReaderPage.self, forKey: .reader))
         case "suggest-document": self = .suggestDocument(path: try container.decode(String.self, forKey: .path))
         case "use-document-library": self = .useDocumentLibrary(shown: try container.decode(UInt64.self, forKey: .shown))
         case "dismiss-suggestion": self = .dismissSuggestion
@@ -5020,7 +5023,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "open-reference": self = .openReference(item: try container.decodeIfPresent(ItemRef.self, forKey: .item))
         case "reopen-last": self = .reopenLast
         case "row-action": self = .rowAction(action: try container.decode(PickerRowAction.self, forKey: .action), item: try container.decode(ItemRef.self, forKey: .item))
-        case "cite-suggestion": self = .citeSuggestion
+        case "cite-suggestion": self = .citeSuggestion(offer: try container.decode(UInt64.self, forKey: .offer))
         case "toggle": self = .toggle(item: try container.decode(ItemRef.self, forKey: .item), target: try container.decodeIfPresent(PickerEditTarget.self, forKey: .target))
         case "repeat": self = .`repeat`(occurrence: try container.decode(UInt64.self, forKey: .occurrence))
         case "remove": self = .remove(item: try container.decode(ItemRef.self, forKey: .item), occurrence: try container.decodeIfPresent(UInt64.self, forKey: .occurrence))
@@ -5091,6 +5094,9 @@ enum PickerIntent: Codable, Hashable, Sendable {
             try container.encode("suggest", forKey: .intent)
             try container.encode(source, forKey: .source)
             try container.encode(text, forKey: .text)
+        case let .suggestReaderPage(reader):
+            try container.encode("suggest-reader-page", forKey: .intent)
+            try container.encode(reader, forKey: .reader)
         case let .suggestDocument(path):
             try container.encode("suggest-document", forKey: .intent)
             try container.encode(path, forKey: .path)
@@ -5140,8 +5146,9 @@ enum PickerIntent: Codable, Hashable, Sendable {
             try container.encode("row-action", forKey: .intent)
             try container.encode(action, forKey: .action)
             try container.encode(item, forKey: .item)
-        case .citeSuggestion:
+        case let .citeSuggestion(offer):
             try container.encode("cite-suggestion", forKey: .intent)
+            try container.encode(offer, forKey: .offer)
         case let .toggle(item, target):
             try container.encode("toggle", forKey: .intent)
             try container.encode(item, forKey: .item)
@@ -5689,6 +5696,14 @@ struct PickerRange: Codable, Hashable, Sendable {
     let start: UInt64
 }
 
+struct PickerReaderPage: Codable, Hashable, Sendable {
+    let attachment: Fingerprint
+    let item: ItemRef
+    let page: UInt64
+    let printed: String?
+    let snapshot: Fingerprint
+}
+
 struct PickerReading: Codable, Hashable, Sendable {
     let attachment: String
     let file: String?
@@ -6116,6 +6131,7 @@ struct PickerSuggestion: Codable, Hashable, Sendable {
     let excerpt: String
     let item: ItemRef?
     let kind: PickerSuggestionKind
+    let offer: UInt64
     let page: String?
     let title: String
 
@@ -6125,6 +6141,7 @@ struct PickerSuggestion: Codable, Hashable, Sendable {
         case excerpt = "excerpt"
         case item = "item"
         case kind = "kind"
+        case offer = "offer"
         case page = "page"
         case title = "title"
     }
@@ -6662,6 +6679,7 @@ struct PreviewWirePageReply: Codable, Hashable, Sendable {
     let indicator: String
     let label: String?
     let page: UInt64
+    let reader: PickerReaderPage?
     let rotation: UInt64
     let short: String
     let through: String?
@@ -6674,6 +6692,7 @@ struct PreviewWirePageReply: Codable, Hashable, Sendable {
         case indicator = "indicator"
         case label = "label"
         case page = "page"
+        case reader = "reader"
         case rotation = "rotation"
         case short = "short"
         case through = "through"

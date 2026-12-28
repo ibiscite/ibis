@@ -148,6 +148,7 @@ impl DocumentLibrary {
         let excerpt = crate::catalogue::say(language, label, &[("library", &library), ("document", document)]);
         let output = crate::outputs::find(self.format)?;
         Some(PickerSuggestion {
+            offer: crate::picker::next_offer(),
             kind: PickerSuggestionKind::DocumentLibrary,
             item: None,
             title: library,

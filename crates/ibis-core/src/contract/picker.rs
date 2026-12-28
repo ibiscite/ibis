@@ -1723,6 +1723,11 @@ pub enum PickerIntent {
         source: PickerSuggestionKind,
         text: String,
     },
+    /// The linked work in the active Ibis reader. Only the label returned
+    /// for this particular physical page is eligible for citation.
+    SuggestReaderPage {
+        reader: PickerReaderPage,
+    },
     /// A manuscript chosen in the native file dialog.
     SuggestDocument {
         path: String,
@@ -1808,7 +1813,9 @@ pub enum PickerIntent {
         action: PickerRowAction,
     },
     /// Cite what the suggestion row offers, using the row's format.
-    CiteSuggestion,
+    CiteSuggestion {
+        offer: u64,
+    },
     /// Add a listed reference, or remove it if it is already in the citation.
     Toggle {
         item: ItemRef,
@@ -2025,6 +2032,18 @@ pub struct PickerEnterPage {
     pub locator: Locator,
 }
 
+/// A page issued by Preview. The picker can resolve the same attachment
+/// in its own library without accepting a file path from the window.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerReaderPage {
+    pub item: ItemRef,
+    pub attachment: Fingerprint,
+    pub page: u32,
+    pub printed: Option<String>,
+    pub snapshot: Fingerprint,
+}
+
 /// Where the picker's one suggestion row came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "kebab-case")]
@@ -2043,6 +2062,8 @@ pub enum PickerSuggestionKind {
 /// in front gives a clue. Typing hides it.
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct PickerSuggestion {
+    /// Identifies this particular offer, even when its replacement names the same paper.
+    pub offer: u64,
     pub kind: PickerSuggestionKind,
     /// Absent for a document library, which cites no reference.
     pub item: Option<ItemRef>,

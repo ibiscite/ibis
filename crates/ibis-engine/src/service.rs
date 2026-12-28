@@ -959,6 +959,18 @@ impl Engine {
             _ => Err(error(ErrorCode::NotFound)),
         }
     }
+    pub(crate) fn page_reference(&self, page: &ibis_core::identifier::BrowserPage) -> Option<Arc<SnapshotObject>> {
+        let state = self.state().ok()?;
+        if state
+            .libraries
+            .values()
+            .any(|library| library.cut_short || library.refresh_error.is_some())
+        {
+            return None;
+        }
+        state.index.unique_page(page).cloned()
+    }
+
     pub fn snapshot(&self) -> Result<Arc<Snapshot>, EngineError> {
         Ok(self.state()?.index.snapshot().clone())
     }

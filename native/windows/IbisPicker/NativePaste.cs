@@ -8,7 +8,7 @@ namespace IbisPicker;
 internal sealed record PasteTarget(string App, string? Identity, string? Name, string? Site, CopyReason? Refusal);
 
 /// <summary>One showing's capture: its generation, and the app to paste into when there was one.</summary>
-internal sealed record NativeCapture(ulong Generation, PasteTarget? Target, nint Window, string? Selection = null, PickerIntentSuggest? Clue = null);
+internal sealed record NativeCapture(ulong Generation, PasteTarget? Target, nint Window, string? Selection = null, PickerIntent? Clue = null);
 
 /// <summary>What became of a delivery; matches <c>IbisDelivery</c> in ibis-native-ffi.</summary>
 internal enum Delivery
@@ -58,8 +58,7 @@ internal static class NativePaste
                     CopyReasonConverter.Parse(Read("refusal"))) : null;
             nint window = root.TryGetProperty("window", out var handle) && handle.TryGetUInt64(out ulong raw)
                 ? unchecked((nint)raw) : 0;
-            var clue = Read("pdf") is { } pdf ? new PickerIntentSuggest(PickerSuggestionKind.Pdf, pdf)
-                : Read("browser") is { } link ? new PickerIntentSuggest(PickerSuggestionKind.Browser, link) : null;
+            var clue = Read("browser") is { } link ? new PickerIntentSuggest(PickerSuggestionKind.Browser, link) : null;
             return new NativeCapture(value, target, window, Read("selection"), clue);
         }
         catch (JsonException)
