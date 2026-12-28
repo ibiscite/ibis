@@ -1709,7 +1709,7 @@ home-pages-saved =
     }
 home-pages-changed = El documento, la biblioteca o algún archivo adjunto ha cambiado desde la revisión. No se guardó nada. Vuelve a revisar las páginas.
 home-pages-apply = Para guardar una copia, vuelve a ejecutar el comando con --apply y el ID de cada página que revisaste. Indica un archivo nuevo con --to.
-home-pages-limits = Solo se pueden cotejar las citas textuales que estén junto a su referencia en el texto y solo con archivos adjuntos que tengan numeración de página impresa. Deja adjunta a la referencia solo la nueva versión. Aquí puedes revisar los archivos de Word y OpenDocument, pero no corregirlos. La revisión no abarca los archivos que se incluyen mediante instrucciones del documento. Guarda la copia en la misma carpeta que el original para que funcionen los enlaces a otros archivos.
+home-pages-limits = Solo se pueden cotejar las citas textuales que estén junto a su referencia en el texto y solo con archivos adjuntos que tengan numeración de página impresa. Deja adjunta a la referencia solo la nueva versión. No se corrigen los cuadros de texto, las citas que hayas cambiado a mano ni los archivos que se incluyen mediante instrucciones del documento. Guarda la copia en la misma carpeta que el original para que funcionen los enlaces a otros archivos.
 home-pages-unresolved = { $key }, página { $page }: { $why }
 home-pages-unresolved-found = { $key }, página { $page }: { $why } Páginas donde se encontró el fragmento: { $pages }.
 home-pages-no-quotation = Junto a esta referencia no hay ninguna cita textual que se pueda cotejar.
@@ -1722,7 +1722,6 @@ home-pages-unknown = El archivo adjunto no indica el número de página impreso 
 home-pages-several-places = La cita textual o su número de página aparece en más de un lugar.
 home-pages-shortened = La cita textual está abreviada, se ha modificado o es demasiado corta para identificarla con certeza.
 home-pages-unwritable = Ibis no puede cambiar con seguridad el número de página tal como está escrito.
-home-pages-document-kind = Corrige esta página a mano en el documento.
 home-no-citations = Cuando cites una referencia, aparecerá aquí.
 home-history-off = El historial de citas recientes está desactivado.
 home-cited-group = { $document } · { $app }

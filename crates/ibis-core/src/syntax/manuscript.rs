@@ -124,6 +124,31 @@ pub struct NewPages<'a> {
     pub last: Option<&'a str>,
 }
 
+const DASHES: [char; 3] = ['-', '\u{2013}', '\u{2014}'];
+
+/// The page, or the first and last of the range, a locator names, when `pages`
+/// can take its place: a range only for one as long.
+pub fn cited_pages<'a>(value: &'a str, pages: &NewPages<'_>) -> Option<(&'a str, Option<&'a str>)> {
+    // `12f` and `12ff` are open ranges, not a page's name.
+    let word = |value: &str| {
+        !value.is_empty()
+            && value.chars().all(|c| c.is_ascii_alphanumeric())
+            && !value
+                .trim_end_matches('f')
+                .ends_with(|c: char| value.ends_with('f') && c.is_ascii_digit())
+    };
+    // `A-3` is one page; its hyphen is not a range's.
+    if word(value) || locator::prefixed_page(value) {
+        return Some((value, None));
+    }
+    let (first, last) = locator::prefixed_range(value).or_else(|| {
+        let (first, last) = value.split_once(DASHES)?;
+        Some((first.trim(), last.trim_start_matches(DASHES).trim()))
+    })?;
+    // A quotation may cover only part of the range the author cited.
+    (page_span(first, last)? == page_span(pages.first, pages.last?)?).then_some((first, Some(last)))
+}
+
 /// What to replace in `text`, one whole citation, to change the pages of its
 /// only reference, and the locator it then reads as. Each place that could be
 /// the page is tried and read again: only a change of the locator and nothing
@@ -140,29 +165,7 @@ pub fn page_replacement(
     }
     let [cite] = cited.cites.as_slice() else { return None };
     let old = cite.locator.as_ref().filter(|old| old.term == LocatorTerm::Page)?;
-    let dash = ['-', '\u{2013}', '\u{2014}'];
-    // `12f` and `12ff` are open ranges, not a page's name.
-    let word = |value: &str| {
-        !value.is_empty()
-            && value.chars().all(|c| c.is_ascii_alphanumeric())
-            && !value
-                .trim_end_matches('f')
-                .ends_with(|c: char| value.ends_with('f') && c.is_ascii_digit())
-    };
-    // `A-3` is one page; its hyphen is not a range's.
-    let (first, last) = if word(&old.value) || locator::prefixed_page(&old.value) {
-        (old.value.as_str(), None)
-    } else {
-        let (first, last) = locator::prefixed_range(&old.value).or_else(|| {
-            let (first, last) = old.value.split_once(dash)?;
-            Some((first.trim(), last.trim_start_matches(dash).trim()))
-        })?;
-        // A quotation may cover only part of the range the author cited.
-        if page_span(first, last)? != page_span(pages.first, pages.last?)? {
-            return None;
-        }
-        (first, Some(last))
-    };
+    let (first, last) = cited_pages(&old.value, pages)?;
     let mut found = None;
     for (tried, (at, _)) in text.match_indices(first).enumerate() {
         if tried == MAX_PAGE_PLACES {
@@ -184,9 +187,9 @@ pub fn page_replacement(
                 let rest = &text[end..];
                 let between = rest.len()
                     - rest
-                        .trim_start_matches(|c: char| c.is_whitespace() || dash.contains(&c))
+                        .trim_start_matches(|c: char| c.is_whitespace() || DASHES.contains(&c))
                         .len();
-                if !rest[..between].contains(dash) || !rest[between..].starts_with(last) {
+                if !rest[..between].contains(DASHES) || !rest[between..].starts_with(last) {
                     continue;
                 }
                 end += between + last.len();

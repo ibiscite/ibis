@@ -2467,7 +2467,7 @@ home-pages-saved =
     }
 home-pages-changed = The document, library or an attached file changed since this review, so nothing was saved. Review the pages again.
 home-pages-apply = To write a copy, run the command again with --apply and an ID for each page you checked, and --to with a new file.
-home-pages-limits = Only a quotation beside its citation can be matched, and only with an attached file that has printed page numbers. Attach the replacement as the reference’s only version. Word and OpenDocument files can be reviewed but not corrected here, and included files aren’t reviewed. Keep the copy beside the original so its links to other files work.
+home-pages-limits = Only a quotation beside its citation can be matched, and only with an attached file that has printed page numbers. Attach the replacement as the reference’s only version. Text boxes, citations you changed by hand and included files aren’t corrected. Keep the copy beside the original so its links to other files work.
 # $key is a citation key, $page the page cited and $why one of the reasons below.
 home-pages-unresolved = { $key }, page { $page }: { $why }
 # $pages lists the printed pages found.
@@ -2482,7 +2482,6 @@ home-pages-unknown = The attached file has no printed page number for the quotat
 home-pages-several-places = The quotation or its page number appears in more than one place.
 home-pages-shortened = The quotation is shortened, edited or too short to match for certain.
 home-pages-unwritable = The page is written in a way Ibis can’t change safely.
-home-pages-document-kind = Correct this page in the document yourself.
 home-no-citations = Recent citations will appear here after you cite.
 home-history-off = Recent citation history is off.
 home-cited-group = { $document } · { $app }
