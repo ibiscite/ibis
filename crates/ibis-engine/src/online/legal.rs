@@ -225,7 +225,13 @@ pub(crate) fn reported_case(text: &str) -> Option<(String, Option<&str>, Option<
         None => (None, body),
     };
     let (volume, series, page) = reporter(citation)?;
-    if volume.len() > 4
+    Some((reporter_id(volume, series, page)?, name, year))
+}
+
+fn reporter_id(volume: &str, series: &str, page: &str) -> Option<String> {
+    if !digits(volume)
+        || !digits(page)
+        || volume.len() > 4
         || page.len() > 6
         || !matches!(
             series,
@@ -244,16 +250,56 @@ pub(crate) fn reported_case(text: &str) -> Option<(String, Option<&str>, Option<
     {
         return None;
     }
-    Some((format!("{volume} {series} {page}"), name, year))
+    Some(format!("{volume} {series} {page}"))
+}
+
+/// Build a browser destination locally. Only the printed reporter citation
+/// belongs in the search, never the parties, court or surrounding text.
+pub(crate) fn case_link(text: &str) -> Option<String> {
+    let (citation, name, _) = reported_case(text)?;
+    if text.contains("://") || super::may_leave(text).is_err() {
+        return None;
+    }
+    if let Some(name) = name {
+        let (left, right) = name.split_once(" v. ")?;
+        if left.trim().is_empty() || right.trim().is_empty() || right.contains(" v. ") {
+            return None;
+        }
+    }
+    opinion_search(&citation)
+}
+
+pub(crate) fn record_case_link(csl: &Csl) -> Option<String> {
+    if csl["type"] != "legal_case" {
+        return None;
+    }
+    let citation = reporter_id(
+        &number(&csl["volume"])?,
+        csl["container-title"].as_str()?,
+        &number(&csl["page"])?,
+    )?;
+    opinion_search(&citation)
+}
+
+fn opinion_search(citation: &str) -> Option<String> {
+    if citation.starts_with('0') || citation.rsplit_once(' ')?.1.starts_with('0') {
+        return None;
+    }
+    let mut url = url::Url::parse("https://www.courtlistener.com/").ok()?;
+    url.query_pairs_mut()
+        .append_pair("type", "o")
+        .append_pair("q", &format!("\"{citation}\""));
+    Some(url.into())
+}
+
+fn number(v: &Value) -> Option<String> {
+    v.as_str()
+        .map(str::to_owned)
+        .or_else(|| v.as_u64().map(|n| n.to_string()))
 }
 
 pub(crate) fn matches_reporter(id: Option<&str>, volume: &Value, series: &Value, page: &Value) -> bool {
     let Some(series) = series.as_str() else { return false };
-    let number = |v: &Value| {
-        v.as_str()
-            .map(str::to_owned)
-            .or_else(|| v.as_u64().map(|n| n.to_string()))
-    };
     let (Some(volume), Some(page)) = (number(volume), number(page)) else {
         return false;
     };
