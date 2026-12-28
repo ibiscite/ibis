@@ -40,6 +40,9 @@ connection, quitting Ibis or revoking access cancels a pending offer.
 A newer verified quote in the same connection clears the earlier offer,
 even if the new words appear more than once. Try a longer quotation to
 identify one passage.
+To return to a row of an evidence table after that, save the table's JSON
+entries and run `ibis preview --evidence rows.json --row 2`. Ibis
+[checks the row again](cli.md#preview-a-pdf) before showing it.
 **Show text of PDF page** in the assistant asks for another read and
 requires permission of its own.
 

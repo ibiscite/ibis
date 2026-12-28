@@ -809,12 +809,15 @@ fn prompts_offer_citation_and_evidence_checks_with_completed_arguments() {
     let input: Value = serde_json::from_str(text.lines().nth(1).unwrap()).unwrap();
     assert_eq!(input, json!({"question": question, "sources": "wick2024"}));
     for term in [
+        "conditions",
+        "value",
         "unit",
         "attachment",
         "pdf_page",
         "cite_page",
         "quote",
         "unverified",
+        "ibis preview --evidence",
         "quote_range",
         "original citation",
     ] {

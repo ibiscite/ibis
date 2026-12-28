@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// One native observer feeds the menu bar, Settings and the confirmation queue.
+/// One native observer feeds the menu bar, Settings and the review list.
 @MainActor
 final class AiAdditions: ObservableObject {
     @Published private(set) var state: AiAdditionState?
@@ -11,10 +11,8 @@ final class AiAdditions: ObservableObject {
     private let openReview: () -> Void
     private var pageRead: Task<Void, Never>?
     private var receiptTask: Task<Void, Never>?
-    private var confirmationTask: Task<Void, Never>?
     private var firstPage: AiAdditionState?
     private var offset: UInt64 = 0
-    private var answered: String?
     private var received: String?
     private var nextReceipt = ContinuousClock.now
 
@@ -23,13 +21,12 @@ final class AiAdditions: ObservableObject {
         self.openReview = openReview
     }
 
-    func changed(_ next: AiAdditionState?, confirm: @escaping (AiAdditionConfirmation) async -> Bool?) {
+    func changed(_ next: AiAdditionState?) {
         firstPage = next
         // A final page can disappear while Settings is open, including on disconnect.
         if next?.next == nil { offset = 0 }
         refreshPage()
         showNextReceipt()
-        showNextConfirmation(confirm)
     }
 
     func showReview() {
@@ -40,7 +37,6 @@ final class AiAdditions: ObservableObject {
     func stop() {
         pageRead?.cancel()
         receiptTask?.cancel()
-        confirmationTask?.cancel()
     }
 
     private func readPage(_ offset: UInt64) async -> AiAdditionState? {
@@ -90,39 +86,6 @@ final class AiAdditions: ObservableObject {
         }
     }
 
-    private func showNextConfirmation(_ confirm: @escaping (AiAdditionConfirmation) async -> Bool?) {
-        guard confirmationTask == nil, let request = firstPage?.confirmation, request.id != answered else { return }
-        confirmationTask = Task { [weak self] in
-            guard let self else { return }
-            defer {
-                confirmationTask = nil
-                if !Task.isCancelled { showNextConfirmation(confirm) }
-            }
-            // Retry native presentation when a sheet, delivery or other UI operation defers it.
-            while !Task.isCancelled, firstPage?.confirmation?.id == request.id {
-                if !busy, await confirmAddition(request, confirm: confirm) { return }
-                try? await Task.sleep(for: .seconds(1))
-            }
-        }
-    }
-
-    private func confirmAddition(_ request: AiAdditionConfirmation,
-                                 confirm: (AiAdditionConfirmation) async -> Bool?) async -> Bool {
-        busy = true
-        defer { busy = false }
-        guard let add = await confirm(request) else { return false }
-        guard !Task.isCancelled, firstPage?.confirmation?.id == request.id else { return true }
-        answered = request.id
-        let decision: AiAdditionDecision = add ? .add(id: request.id) : .dontAdd(id: request.id)
-        let change = SystemReferenceChange.reviewAiAddition(decision: decision)
-        // An addition that could not be written still waits, so ask about it again.
-        if await !apply(change), let page = await readPage(0) {
-            firstPage = page
-            answered = nil
-        }
-        return true
-    }
-
     func page(_ offset: UInt64) {
         self.offset = offset
         refreshPage()
@@ -141,20 +104,12 @@ final class AiAdditions: ObservableObject {
         busy = true
         problem = nil
         defer { busy = false }
-        await apply(request)
-    }
-
-    @discardableResult
-    private func apply(_ request: SystemReferenceChange) async -> Bool {
         do {
             try await engine.changeReference(request)
-            problem = nil
-            return true
         } catch {
             let text = pickerError(error)
-            if problem != text { NoticeHUD.shared.show(text) }
+            NoticeHUD.shared.show(text)
             problem = text
-            return false
         }
     }
 }

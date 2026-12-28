@@ -2742,6 +2742,8 @@ cli-undo-say-yes = this would remove “{ $title }” from { $name }. Add --yes 
 cli-undo-kept = Nothing was removed.
 cli-no-attachment = '{ $key }' has no attachments.
 cli-several-attachments = '{ $key }' has several attachments. List them and use the id of one: ibis attachments { $key }{ $libraries }
+cli-evidence-help = --evidence needs a table’s JSON entries, each with its attachment, pdf_page and quote.
+cli-evidence-row = no single entry matches. Give its number with --row N; each entry needs its own row number.
 cli-find-quotation-words = give a quotation of up to 1024 characters.
 cli-find-in-words = give the words to find, up to 200 characters.
 cli-records-too-large = the records on stdin are more than 1 MiB; send fewer at a time.
@@ -3746,7 +3748,9 @@ ai-add-keep-all = Keep All Verified
 ai-add-review-previous = Previous
 ai-add-review-next = Next
 ai-add-confirm-title = { $app } wants to add a reference
-ai-add-confirm-message = Add “{ $reference }” to { $library }? { $reason }
+ai-add-confirm-message = This request hasn’t changed { $library }.
+    Choosing Add creates a new entry for “{ $reference }”.
+    { $reason }
 ai-add-confirm-yes = Add
 ai-add-confirm-no = Don’t Add
 ai-add-no-identifier = The app gave no DOI, ISBN or other number, so Ibis couldn’t check this reference.
@@ -4503,6 +4507,7 @@ preview-error-damaged = This PDF is damaged
 preview-error-large = This PDF is too large to open in Ibis
 preview-error-slow = This PDF took too long to open
 preview-error-unavailable = Ibis couldn’t open this PDF
+preview-error-evidence = This evidence row no longer matches one passage. The library or PDF may have changed. Check the source again.
 preview-error-page = Couldn’t draw this page
 preview-error-image = Part of this page is too large to draw
 preview-error-share-space = There isn’t enough disk space to share this file. Free some space and try again.

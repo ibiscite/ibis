@@ -202,15 +202,19 @@ With the test Zotero profile:
   it adds is tagged "Added by AI" with Undo.
 - On each desktop, open Settings > AI Apps with an invented BibTeX library.
   Have an app propose two different books by title only. Check that the count
-  reaches two. Decline one and check that the count drops to one. With Settings
+  reaches two. Open Review and check that both requests appear together, each
+  naming its book, destination and what Add will do. Reopen Review and check
+  that the file is unchanged. Decline the second request and check that the
+  first still waits and the count drops to one. With Settings
   still open, decline the other with `ibis proposals reject ID` using its ID
   from `ibis proposals list`. Review must disappear. A stale prompt must never
   add the rejected book. Restart the engine and check the count stays clear.
-- Propose another book. On Mac, if the automatic sheet appears first, choose
-  Add and leave the new entry unreviewed. Reopen Settings > AI Apps. Tab to
+- Propose two more books, decline one and add the other. Check that only the
+  chosen book was appended and leave it unreviewed. Reopen Settings > AI Apps. Tab to
   Review and check that the screen reader identifies the action and count.
   It must open the same review as the tray or menu bar and leave the file
-  unchanged until you make a decision.
+  unchanged until you make a decision. Choose Remove and confirm. Check that
+  the file matches its original bytes and the app reports the addition as undone.
 
 ## 8. Update
 

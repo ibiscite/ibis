@@ -4153,6 +4153,7 @@ enum SettingsDeclaration {
         "preview-copy-with-citation": .previewCopyWithCitation,
         "preview-error-cloud": .previewErrorCloud,
         "preview-error-damaged": .previewErrorDamaged,
+        "preview-error-evidence": .previewErrorEvidence,
         "preview-error-image": .previewErrorImage,
         "preview-error-large": .previewErrorLarge,
         "preview-error-missing": .previewErrorMissing,

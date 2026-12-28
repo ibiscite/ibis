@@ -97,6 +97,8 @@ struct View {
     // A matched excerpt is only a navigation aid, even if the Reader
     // finds the exact words of that excerpt on a single page.
     similar: bool,
+    /// Opened from a saved evidence row.
+    evidence: bool,
     place_confirmed: bool,
     leases: BTreeMap<u64, TileLease>,
     selection: Option<Selection>,
@@ -367,6 +369,15 @@ fn words() -> Vec<PreviewCatalogueWord> {
 
 fn unavailable() -> EngineError {
     ErrorCode::SourceUnavailable.into()
+}
+
+/// The library, the PDF or the page no longer has the one passage a row names.
+fn unmatched(error: &PreviewError) -> bool {
+    match error {
+        PreviewError::Stale => true,
+        PreviewError::Source(error) => error.code == ErrorCode::NotFound && error.reason.is_none(),
+        _ => false,
+    }
 }
 
 fn failure(error: PreviewError) -> &'static str {
@@ -690,6 +701,7 @@ impl Shell {
 
     fn open(&mut self, mut open: Open, cx: &mut Context<'_>) -> Result<Reply, EngineError> {
         static POOL: OnceLock<Option<PreviewPool>> = OnceLock::new();
+        evidence::sweep(cx.settings);
         let Some(pool) = POOL.get_or_init(|| PreviewPool::new(std::env::current_exe().ok()?).ok()) else {
             return Err(unavailable());
         };
@@ -709,6 +721,32 @@ impl Shell {
                     || open.printed.is_some()
                 {
                     return Err(ErrorCode::BadInput.into());
+                }
+                if evidence::is_ticket(&offer) {
+                    let (row, library_file) = evidence::claim(cx.settings, &offer)?;
+                    let view = View {
+                        // A visible picker may still be showing an earlier library
+                        // revision. Reopen the chosen source without changing that picker.
+                        explicit: Some(cx.engine.isolated()?),
+                        evidence: true,
+                        ..View::default()
+                    };
+                    let library = library_file
+                        .map(PathBuf::from)
+                        .map(crate::settings::LibrarySetting::Bibtex)
+                        .or_else(|| cx.library.take());
+                    let work = PreviewWork::OpenEvidence {
+                        row,
+                        library,
+                        profile: cx.profile.take(),
+                    };
+                    let reply = ReplyTo::Open {
+                        title: String::new(),
+                        requested: None,
+                        peek: None,
+                        handoff: None,
+                    };
+                    return self.begin_open(pool, cx.engine, view, work, reply);
                 }
                 let owner = self.quote_owner.clone().ok_or(ErrorCode::NotFound)?;
                 return owner.quotes.recover_lock().claim(&owner, &offer, |engine, location| {
@@ -1067,6 +1105,7 @@ impl Shell {
         if let Err(error) = result {
             let word = match (&pending.reply, error) {
                 (ReplyTo::ReadPage(_), PreviewError::Renderer(RenderError::Timeout)) => "preview-reading-slow",
+                (ReplyTo::Open { .. }, error) if view.evidence && unmatched(&error) => "preview-error-evidence",
                 (_, error) => failure(error),
             };
             return match pending.reply {

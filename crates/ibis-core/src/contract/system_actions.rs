@@ -219,7 +219,8 @@ pub struct AiAdditionState {
     pub next: Option<usize>,
     pub unreviewed: Vec<AiAddition>,
     pub keep_all: Option<AiAdditionDecision>,
-    pub confirmation: Option<AiAdditionConfirmation>,
+    /// All requests the person may decide, oldest first. The journal caps pending requests.
+    pub confirmations: Vec<AiAdditionConfirmation>,
     pub receipt: Option<AiAdditionReceipt>,
     pub authorize_zotero: bool,
     pub zotero_status: Option<String>,

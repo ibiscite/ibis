@@ -10,6 +10,24 @@ final class PreviewReceiptTests: XCTestCase {
         XCTAssertNil(PreviewReceipt(file: file))
     }
 
+    func testAnEvidenceTicketOpensByItselfAndStaysOutOfRecents() throws {
+        let file = "/private/tmp/ibis-preview-\(getpid())-\(DispatchTime.now().uptimeNanoseconds).ibis-preview-request"
+        defer { try? FileManager.default.removeItem(atPath: file) }
+        func receipt(_ json: String) -> PreviewReceipt? {
+            try? FileManager.default.removeItem(atPath: file)
+            _ = FileManager.default.createFile(atPath: file, contents: Data(json.utf8), attributes: [.posixPermissions: 0o600])
+            return PreviewReceipt(file: file)
+        }
+        let target = #""target":{"kind":"quote","offer":"evidence-invented"}"#
+        for extra in [#""printed":"2""#, #""find":"30""#, #""library_file":"/invented/refs.bib""#] {
+            XCTAssertNil(receipt("{\(target),\(extra)}"))
+        }
+        var opened: PreviewOpenRequest?
+        XCTAssertTrue(try XCTUnwrap(receipt("{\(target)}")).answer { request, _ in opened = request })
+        XCTAssertEqual(opened?.target, .quote(offer: "evidence-invented"))
+        XCTAssertNil(try XCTUnwrap(opened).recent)
+    }
+
     /// `ibis preview` leaves its request in /private/tmp and waits for the answer in the same file.
     func testTheCommandsRequestOpensAndIsAnswered() throws {
         let name = "ibis-preview-\(getpid())-\(DispatchTime.now().uptimeNanoseconds).ibis-preview-request"

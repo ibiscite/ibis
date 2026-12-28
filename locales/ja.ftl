@@ -2226,7 +2226,9 @@ ai-add-keep-all = 確認済みをすべて残す
 ai-add-review-previous = 前へ
 ai-add-review-next = 次へ
 ai-add-confirm-title = { $app }から参考文献の追加リクエスト
-ai-add-confirm-message = 「{ $reference }」を「{ $library }」に追加しますか？ { $reason }
+ai-add-confirm-message = このリクエストによって { $library } はまだ変更されていません。
+    「追加」を選ぶと「{ $reference }」の項目が新たに作成されます。
+    { $reason }
 ai-add-confirm-yes = 追加
 ai-add-confirm-no = 追加しない
 ai-add-no-identifier = アプリから DOI や ISBN などの番号が渡されなかったため、この文献を確認できませんでした。
@@ -3228,6 +3230,8 @@ cli-search-words-needed = 著者、タイトルの語、年、キーなどの検
 cli-search-words-too-long = 検索語が長すぎます。語数を減らしてください。
 cli-id-not-found = 開いているライブラリに--idで指定した文献がありません。
 cli-attachment-not-found = 添付ファイルが開いているライブラリにないか、文献が変更されました。ibis attachments で新しいIDを取得してください。
+cli-evidence-help = --evidence には表の各行を JSON で指定してください。各行に attachment、pdf_page、quote が必要です。
+cli-evidence-row = 該当する行を特定できません。--row N で行番号を指定してください。各行には異なる番号が必要です。
 cli-find-in-words = 検索する語を200文字以内で指定してください。
 cli-records-too-large = 標準入力のレコードが1 MiBを超えています。分けて送信してください。
 cli-bibliography-needs-style = --bibliographyにはスタイルが必要です。--styleまたは--formatでスタイルを指定してください。
@@ -3636,6 +3640,7 @@ preview-error-damaged = このPDFは破損しています
 preview-error-large = このPDFは大きすぎるためIbisで開けません
 preview-error-slow = このPDFを開くのに時間がかかりすぎました
 preview-error-unavailable = IbisでこのPDFを開けませんでした
+preview-error-evidence = この行に該当する箇所を特定できません。ライブラリまたは PDF が変更された可能性があります。出典をもう一度確認してください。
 preview-error-page = このページを描画できませんでした
 preview-error-image = このページの一部が大きすぎて描画できません
 preview-inferred = 見出しから作成した目次

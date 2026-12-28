@@ -2294,7 +2294,9 @@ ai-add-keep-all = Conservar todas las verificadas
 ai-add-review-previous = Anterior
 ai-add-review-next = Siguiente
 ai-add-confirm-title = { $app } quiere añadir una referencia
-ai-add-confirm-message = ¿Añadir “{ $reference }” a { $library }? { $reason }
+ai-add-confirm-message = Esta solicitud no ha modificado { $library }.
+    Si eliges Añadir, se creará una entrada para «{ $reference }».
+    { $reason }
 ai-add-confirm-yes = Añadir
 ai-add-confirm-no = No añadir
 ai-add-no-identifier = La app no dio ningún DOI, ISBN u otro número, así que Ibis no pudo comprobar esta referencia.
@@ -3336,6 +3338,8 @@ cli-search-words-needed = Indica qué buscar: autor, palabras del título, año 
 cli-search-words-too-long = La búsqueda es demasiado larga. Usa menos palabras.
 cli-id-not-found = Ninguna biblioteca abierta contiene la referencia indicada por --id.
 cli-attachment-not-found = No se encuentra el adjunto en las bibliotecas abiertas o cambió la referencia. Ejecuta ibis attachments para obtener otro id.
+cli-evidence-help = --evidence necesita las entradas JSON de una tabla, cada una con attachment, pdf_page y quote.
+cli-evidence-row = No hay una única entrada que coincida. Indica su número con --row N. Cada entrada debe tener un número de fila distinto.
 cli-find-in-words = Indica el texto que quieres buscar, hasta 200 caracteres.
 cli-records-too-large = Los registros de la entrada estándar superan 1 MiB. Envía menos por vez.
 cli-bibliography-needs-style = --bibliography requiere un estilo. Usa --style o indica un estilo con --format.
@@ -3756,6 +3760,7 @@ preview-error-damaged = Este PDF está dañado
 preview-error-large = Este PDF es demasiado grande para abrirlo en Ibis
 preview-error-slow = Este PDF tardó demasiado en abrirse
 preview-error-unavailable = Ibis no pudo abrir este PDF
+preview-error-evidence = Esta fila ya no coincide con un único pasaje. Es posible que la biblioteca o el PDF hayan cambiado. Vuelve a comprobar la fuente.
 preview-error-page = No se pudo dibujar esta página
 preview-error-image = Una parte de esta página es demasiado grande para dibujarla
 preview-inferred = Índice obtenido de los encabezados

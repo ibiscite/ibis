@@ -2132,7 +2132,9 @@ ai-add-keep-all = 保留所有已验证的条目
 ai-add-review-previous = 上一个
 ai-add-review-next = 下一个
 ai-add-confirm-title = { $app } 想要添加一条参考文献
-ai-add-confirm-message = 要将“{ $reference }”添加到 { $library } 吗？{ $reason }
+ai-add-confirm-message = 此请求尚未更改 { $library }。
+    选择“添加”会为“{ $reference }”新建一条记录。
+    { $reason }
 ai-add-confirm-yes = 添加
 ai-add-confirm-no = 不添加
 ai-add-no-identifier = 该应用没有提供 DOI、ISBN 或其他编号，因此 Ibis 无法核对这条文献。
@@ -3051,6 +3053,8 @@ cli-search-words-needed = 请输入搜索词，如作者、标题词、年份或
 cli-search-words-too-long = 搜索词过长，请减少词数。
 cli-id-not-found = 已打开的文献库中没有 --id 指定的文献。
 cli-attachment-not-found = 已打开的文献库中没有该附件，或其文献已更改。请重新运行 ibis attachments 获取新 ID。
+cli-evidence-help = --evidence 需要表格的 JSON 条目，每项都必须包含 attachment、pdf_page 和 quote。
+cli-evidence-row = 无法确定唯一匹配的条目。请用 --row N 指定行号。每个条目的行号必须唯一。
 cli-find-in-words = 请输入要查找的文字，最多 200 个字符。
 cli-records-too-large = 标准输入中的记录超过 1 MiB。请分批发送。
 cli-bibliography-needs-style = --bibliography 需要样式。请用 --style 或可指定样式的 --format。
@@ -3459,6 +3463,7 @@ preview-error-damaged = 此 PDF 已损坏
 preview-error-large = 此 PDF 过大，无法在 Ibis 中打开
 preview-error-slow = 打开此 PDF 超时
 preview-error-unavailable = Ibis 无法打开此 PDF
+preview-error-evidence = 此行内容无法再与唯一一处原文匹配。文献库或 PDF 可能已更改。请重新核对来源。
 preview-error-page = 无法绘制此页
 preview-error-image = 此页的部分内容过大，无法绘制
 preview-inferred = 根据标题生成的目录

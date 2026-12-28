@@ -10,13 +10,16 @@ final class HomeWindowTests: XCTestCase {
         var opened = 0
         let additions = AiAdditions(engine: fixture.client()) { opened += 1 }
         defer { additions.stop() }
-        let request = AiAdditionConfirmation(explanation: "Invented book", id: "waiting", title: "Invented app")
         func show(_ count: UInt64) {
-            let state = AiAdditionState(authorizeZotero: false, confirmation: count == 0 ? nil : request,
+            let requests = (0..<count).map {
+                AiAdditionConfirmation(explanation: "Invented book \($0)", id: "waiting-\($0)", title: "Invented app")
+            }
+            let state = AiAdditionState(authorizeZotero: false, confirmations: requests,
                                         count: count, keepAll: nil, label: "Invented count \(count)", next: nil,
                                         previous: nil, receipt: nil, unreviewed: [], zoteroStatus: nil)
-            additions.changed(state) { _ in nil }
+            additions.changed(state)
             XCTAssertEqual(additions.state?.label, state.label)
+            XCTAssertEqual(additions.state?.confirmations, requests)
         }
         show(2)
         show(1)
@@ -25,7 +28,7 @@ final class HomeWindowTests: XCTestCase {
         show(0)
         additions.showReview()
         show(1)
-        additions.changed(nil) { _ in nil }
+        additions.changed(nil)
         XCTAssertNil(additions.state)
         additions.showReview()
         XCTAssertEqual(opened, 1)
