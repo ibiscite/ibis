@@ -2664,10 +2664,10 @@ mod tests {
             })
             .collect();
         let all = [
-            WritingApp::Obsidian,
-            WritingApp::Word,
-            WritingApp::LibreOffice,
             WritingApp::GoogleDocs,
+            WritingApp::Word,
+            WritingApp::Obsidian,
+            WritingApp::LibreOffice,
         ];
         let expected: Vec<_> = all
             .into_iter()
