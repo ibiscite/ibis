@@ -101,6 +101,7 @@ pub(super) fn declare_check(method: Method, subcommand: Command) -> Command {
         .value_parser(clap::value_parser!(PathBuf)).conflicts_with_all(["online", "set", "quotes", "free-copy", "item", "library"])
         .help("Compare double-quoted sentences and line references in a reviewer reply with the manuscript. Both must be local UTF-8 text or Markdown files. Skips citation checks."))
     .arg(flag("set", "SET_FILE").conflicts_with("online").value_parser(clap::value_parser!(PathBuf)))
+    .arg(flag("citation", "KEY").requires("set"))
     .arg(flag("quotes", "").conflicts_with("online"))
     .arg(Arg::new("free-copy").long("free-copy").value_name("DOI")
         .conflicts_with_all(["document", "online", "quotes", "set", "item", "library"])
@@ -173,6 +174,9 @@ pub(super) fn check<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     let mut params = json!({"document": chosen(args, "document")?.unwrap_or_default()});
     if let Some(set) = chosen(args, "set")? {
         params["set"] = json!(set);
+        if let Some(key) = args.get_one::<String>("citation") {
+            params["citation"] = json!(key);
+        }
     }
     if args.get_flag("quotes") {
         params["quotes"] = json!(true);

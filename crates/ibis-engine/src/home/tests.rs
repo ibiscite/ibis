@@ -1892,6 +1892,48 @@ fn a_check_offers_to_compare_each_distinct_set_even_with_identical_bytes() {
 }
 
 #[test]
+fn lab_note_citations_show_only_the_chosen_sets_revision_at_every_mention() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("lab.md");
+    fs::write(&path, "[@lantern2026; @wash]. Again [@wash].").unwrap();
+    for (file, version) in [("lab.json", "1"), ("references.json", "3")] {
+        let saved = serde_json::json!([
+            {"id":"wash","citation-key":"wash","type":"report","title":"Invented rinse protocol",
+             "version":version, "DOI":format!("10.5555/rinse.v{version}")},
+            {"id":"lantern2026","citation-key":"lantern2026","type":"book",
+             "title":"An Invented Lantern","author":[{"family":"Vale","given":"Ada"}],
+             "version":"2","issued":{"date-parts":[[2025,3,4]]}}
+        ]);
+        fs::write(fixture.path(file), saved.to_string()).unwrap();
+    }
+    let mut report = fixture.report(HomeWork::CheckDocumentLocal { path });
+    assert!(report.citations.iter().all(|row| row.revisions.is_empty()));
+    for (file, version) in [("references.json", "3"), ("lab.json", "1")] {
+        let compare = report
+            .actions
+            .iter()
+            .find(|action| {
+                action.label_id == "home-compare-set" && crate::catalogue::unmarked(&action.label).ends_with(file)
+            })
+            .unwrap();
+        report = fixture.report(HomeWork::Offered { offer: offer(compare) });
+        let [first, second] = report.citations.as_slice() else {
+            panic!()
+        };
+        assert_eq!(first.revisions.len(), 2);
+        assert!(
+            crate::catalogue::unmarked(&first.revisions[0]).contains("In your library now: no version, dated 2026")
+        );
+        assert_eq!(second.revisions, first.revisions[1..]);
+        assert_eq!(
+            crate::catalogue::unmarked(&second.revisions[0]),
+            format!("wash · Saved: version {version}, DOI 10.5555/rinse.v{version}.")
+        );
+        assert!(second.items.is_empty());
+    }
+}
+
+#[test]
 fn a_check_offers_to_compare_with_the_references_saved_beside_the_document() {
     let mut fixture = Fixture::new();
     let path = fixture.path("draft.md");

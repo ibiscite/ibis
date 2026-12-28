@@ -2259,6 +2259,7 @@ enum HomeChangeResult: Codable, Hashable, Sendable {
 struct HomeCitation: Codable, Hashable, Sendable {
     let items: [ItemRef]
     let place: String
+    let revisions: [String]?
     let text: String
     let works: [String]?
 }

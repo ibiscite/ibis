@@ -3177,6 +3177,11 @@ cli-check-not-in-set = The reference set has no record for this key
 cli-check-changed = The record changed since the reference set was written
 # What a reference set saved and what the library has now, each such as
 # “version 2, dated 2026-03-04, DOI 10.5555/tides”. Don’t say which is newer.
+revision-entry = { $key } · { $detail }
+revision-saved = Saved: { $saved }.
+revision-empty = No version, date or DOI was saved.
+revision-unavailable = No unique, readable saved revision for this key.
+revision-not-cited = This key isn’t cited in the document.
 revision-changed = Saved: { $saved }. In your library now: { $current }.
 revision-version = version { $value }
 revision-no-version = no version

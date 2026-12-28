@@ -62,6 +62,9 @@ pub struct CheckRequest {
     /// must still match: a lock file for co-authors and builds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub set: Option<PathBuf>,
+    /// With --set, show the saved revision for this exact key as written in the manuscript.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub citation: Option<String>,
     /// Check each quotation just before a citation against the text of the
     /// cited reference's attachments, and on the cited page.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -141,6 +144,9 @@ pub struct Checked {
     /// Every citation read, in document order, when the request asked.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub cited: Vec<Cited>,
+    /// Saved revisions by literal manuscript key, for a requested key or the citation list.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub revisions: BTreeMap<String, CitedRevision>,
     /// `cited` and the reference list in the requested style.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub written: Option<Written>,
@@ -234,7 +240,8 @@ impl CheckResult {
     }
 
     pub fn settled(&self) -> bool {
-        matches!(self, Self::Checked(checked) if checked.read.settled())
+        matches!(self, Self::Checked(checked) if checked.read.settled()
+            && checked.revisions.values().all(|entry| entry.saved.is_some()))
     }
 }
 
@@ -1009,8 +1016,13 @@ impl Engine {
         };
         let citations = scanned.as_ref().map(Scanned::citations).unwrap_or_default();
         let help_from = (own.is_some() && failed.is_empty()).then(|| self.state()).transpose()?;
+        let request = CheckRequest {
+            quotes: true,
+            cited: set.is_some(),
+            ..Default::default()
+        };
         let mut result = checker
-            .checked_with_help(scanned, set, true, false, None, help_from.as_deref(), cancel)?
+            .checked(scanned, set, &request, help_from.as_deref(), cancel)?
             .value;
         result.note_unread_bibliography(&failed);
         Ok(DocumentCheck {
@@ -1331,18 +1343,17 @@ impl Engine {
             (None, Some(text), Some(kind)) if !request.quotes => self.scan(kind, text, cancel)?,
             _ => return Err(error(ErrorCode::BadInput)),
         };
-        if (request.style.is_some() && !request.cited) || (request.output_locale.is_some() && request.style.is_none()) {
+        if (request.style.is_some() && !request.cited)
+            || (request.output_locale.is_some() && request.style.is_none())
+            || (request.citation.is_some() && request.set.is_none())
+        {
             return Err(error(ErrorCode::BadInput));
         }
         let set = match &request.set {
             None => None,
             Some(set) => Some(self.read_set(set, &mut scanned, cancel)?),
         };
-        let style = request
-            .style
-            .as_deref()
-            .map(|style| (style, request.output_locale.as_deref()));
-        self.checked(scanned, set, request.quotes, request.cited, style, cancel)
+        self.checked(scanned, set, request, None, cancel)
     }
 
     /// Resolve the named citations for a pack, retaining the library snapshot
@@ -1409,7 +1420,7 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<health::Checked<CheckResult>, EngineError> {
         let scanned = self.scan_manuscript(document, cancel)?;
-        self.checked(scanned, set.map(Ok), false, false, None, cancel)
+        self.checked(scanned, set.map(Ok), &CheckRequest::default(), None, cancel)
     }
 
     /// Check a manuscript's text, sent rather than read from a file, and
@@ -1422,29 +1433,14 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<health::Checked<CheckResult>, EngineError> {
         let scanned = self.scan(kind, text, cancel)?;
-        self.checked(scanned, set.map(Ok), false, false, None, cancel)
+        self.checked(scanned, set.map(Ok), &CheckRequest::default(), None, cancel)
     }
 
     fn checked(
         &self,
         scanned: Result<Scanned, Refusal>,
         set: Option<Result<Vec<Value>, Refusal>>,
-        quotes: bool,
-        cited: bool,
-        style: Option<(&str, Option<&str>)>,
-        cancel: &Cancellation,
-    ) -> Result<health::Checked<CheckResult>, EngineError> {
-        self.checked_with_help(scanned, set, quotes, cited, style, None, cancel)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn checked_with_help(
-        &self,
-        scanned: Result<Scanned, Refusal>,
-        set: Option<Result<Vec<Value>, Refusal>>,
-        quotes: bool,
-        cited: bool,
-        style: Option<(&str, Option<&str>)>,
+        request: &CheckRequest,
         help_from: Option<&State>,
         cancel: &Cancellation,
     ) -> Result<health::Checked<CheckResult>, EngineError> {
@@ -1465,6 +1461,7 @@ impl Engine {
         };
         let open = self.state()?;
         let mut set_offers = Vec::new();
+        let mut revisions = BTreeMap::new();
         if let Some(set) = set {
             let found = match set {
                 Ok(records) => {
@@ -1479,7 +1476,10 @@ impl Engine {
                             set_offers.push(SetOffer::Forget { key: key.clone() });
                         }
                     }
-                    self.against_set(records, &scanned, cancel)?
+                    if request.cited || request.citation.is_some() {
+                        revisions = revision::cited(&scanned.manuscript, request.citation.as_deref(), &records);
+                    }
+                    self.against_set(records, &scanned, &mut revisions, cancel)?
                 }
                 Err(reason) => Err(reason),
             };
@@ -1506,6 +1506,20 @@ impl Engine {
                         (cited.get(key.as_str()) == Some(&ordinary)).then(|| SetOffer::Mint { key: key.clone() })
                     }));
                     scanned.findings.append(&mut findings);
+                    // Only a same-work comparison (including a changed pin)
+                    // can supply the current side. Never substitute a rename
+                    // or show details for a conflicting saved id.
+                    for finding in &mut scanned.findings {
+                        if let (Some(key), Some(change)) = (&finding.key, &finding.revision)
+                            && let Some(entry) = revisions.get_mut(key)
+                        {
+                            if entry.saved.as_ref() == Some(&change.saved) {
+                                entry.current = Some(change.current.clone());
+                            } else {
+                                finding.revision = None;
+                            }
+                        }
+                    }
                 }
                 Err(reason) => {
                     return checked(CheckResult::Refused {
@@ -1515,15 +1529,15 @@ impl Engine {
                 }
             }
         }
-        if quotes {
+        if request.quotes {
             let mut findings = self.quotes(&scanned, cancel)?;
             scanned.findings.append(&mut findings);
             scanned
                 .findings
                 .sort_by_key(|finding| (finding.place.is_none(), finding.place, finding.line));
         }
-        let written = match style {
-            Some((style, locale)) => Some(self.written(&scanned, style, locale, cancel)?),
+        let written = match &request.style {
+            Some(style) => Some(self.written(&scanned, style, request.output_locale.as_deref(), cancel)?),
             None => None,
         };
         let mut read = scanned.read();
@@ -1548,7 +1562,8 @@ impl Engine {
             read,
             set_offers,
             written,
-            cited: if cited {
+            revisions,
+            cited: if request.cited {
                 scanned.manuscript.citations
             } else {
                 Vec::new()
@@ -1812,6 +1827,7 @@ impl Engine {
         &self,
         records: Vec<Value>,
         scanned: &Scanned,
+        revisions: &mut BTreeMap<String, CitedRevision>,
         cancel: &Cancellation,
     ) -> Result<Result<Vec<Finding>, Refusal>, EngineError> {
         let mut keys = HashSet::new();
@@ -1847,6 +1863,12 @@ impl Engine {
                 Err(_) => return Ok(Err(Refusal::Damaged)),
             }
         };
+        // Do not expose a value the share-safe writer dropped or changed.
+        for (key, entry) in revisions.iter_mut() {
+            if entry.saved != in_set.get(key).map(Revision::of) {
+                entry.saved = None;
+            }
+        }
         let records = scanned
             .found()
             .into_iter()
@@ -2115,7 +2137,7 @@ mod reference_set;
 mod revision;
 mod written;
 pub use reference_set::{ReferenceSetEdit, ReferenceSetRequest, ReferenceSetResult, SetOffer};
-pub use revision::{Revision, RevisionChange};
+pub use revision::{CitedRevision, Revision, RevisionChange};
 pub use written::Written;
 
 #[cfg(test)]
