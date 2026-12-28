@@ -1099,7 +1099,7 @@ fn a_swapped_pdf_stops_the_addition_that_would_reuse_it() {
     let engine = &fixture.engine;
     let settings = &fixture.settings;
     let store = Proposals::beside(settings);
-    let _lock = store.lock().unwrap();
+    let store = store.lock().unwrap();
     let cancel = &Cancellation::default();
     let target = engine.add_destination(settings, None).unwrap();
     let fields = json!({"type":"book", "title":"Invented Crossing"});
@@ -1127,7 +1127,7 @@ fn a_swapped_pdf_stops_the_addition_that_would_reuse_it() {
     let reuse = plan(&proposal);
     fs::write(&path, b"%PDF-1.7 switched").unwrap();
     let refused = engine
-        .commit_add(settings, &store.lock().unwrap(), &mut proposal, reuse, cancel)
+        .commit_add(settings, &store, &mut proposal, reuse, cancel)
         .unwrap_err();
     assert_eq!(refused.files(), &[name.as_str()]);
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
@@ -1135,7 +1135,7 @@ fn a_swapped_pdf_stops_the_addition_that_would_reuse_it() {
     fs::write(&path, original).unwrap();
     let reuse = plan(&proposal);
     engine
-        .commit_add(settings, &store.lock().unwrap(), &mut proposal, reuse, cancel)
+        .commit_add(settings, &store, &mut proposal, reuse, cancel)
         .unwrap();
     assert!(fs::read_to_string(&fixture.bib).unwrap().contains(&name));
     assert_eq!(fs::read_dir(folder).unwrap().count(), 1);

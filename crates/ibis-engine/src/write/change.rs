@@ -165,8 +165,10 @@ struct Place {
 enum Now {
     Before,
     After,
-    /// Someone changed or removed it since.
+    /// Someone changed it since.
     Changed,
+    /// Or moved or deleted it.
+    Gone,
     /// Nobody can tell now.
     Away(WriteError),
 }
@@ -265,7 +267,7 @@ impl Change {
             }
             Err(_) if gone(&text.path) && text.before.is_none() => Now::Before,
             // One alone waits: a sync service can take it away for a moment.
-            Err(_) if gone(&text.path) && self.texts.len() > 1 => Now::Changed,
+            Err(_) if gone(&text.path) && self.texts.len() > 1 => Now::Gone,
             Err(error) => Now::Away(error),
         }
     }
@@ -280,14 +282,19 @@ impl Change {
     /// back, unless someone changed a text since. Files get the names the list
     /// has for them. After an error it waits for the next look.
     fn settle(&self) -> Result<End, WriteError> {
-        let (mut written, mut changed) = (Vec::new(), Vec::new());
+        let (mut written, mut changed, mut lost) = (Vec::new(), Vec::new(), Vec::new());
         for text in &self.texts {
             match self.now(text) {
                 Now::Before => {}
                 Now::After => written.push(text),
                 Now::Changed => changed.push(text.path.clone()),
+                Now::Gone => lost.push(text.path.clone()),
                 Now::Away(error) => return Err(error),
             }
+        }
+        // A missing text cites nothing, so beside files as before it says nothing.
+        if !(changed.is_empty() && written.is_empty()) {
+            changed.append(&mut lost);
         }
         let end = if !changed.is_empty() {
             End::Changed(changed)
@@ -372,46 +379,56 @@ impl Change {
     /// Say what became of a change that a stop cut short, before a desktop listens.
     fn report(&self, store: &Locked, end: &End) -> Result<(), WriteError> {
         let file = super::place(&self.list);
-        let say = |id: &str, more: &[(&str, &str)]| {
-            let mut args = vec![("file", file.as_str())];
-            args.extend(more);
-            store.report(id, &args)
+        let mut lines = Vec::new();
+        let mut say = |id: &str, more: &[(&str, &str)]| {
+            let args = [("file", file.as_str())].into_iter().chain(more.iter().copied());
+            lines.push((id.to_owned(), args.map(|(name, value)| (name.to_owned(), value.to_owned())).collect()));
         };
-        match end {
-            End::Misnamed { names, .. } => return say("rename-interrupted", &[("files", &names.join(", "))]),
+        let pdfs = match end {
+            End::Misnamed { names, .. } => {
+                say("rename-interrupted", &[("files", &names.join(", "))]);
+                false
+            }
             End::Changed(paths) if self.texts.len() > 1 => {
                 let changed: Vec<_> = paths.iter().map(|path| super::place(path)).collect();
-                return say("merge-changed", &[("changed", &changed.join(", "))]);
+                say("merge-changed", &[("changed", &changed.join(", "))]);
+                false
             }
-            End::PutBack(_) if self.undoing => say("recovered-undo-done", &[])?,
-            End::PutBack(1..) if self.texts.len() > 1 => say("recovered-merge", &[])?,
-            _ if self.undoing && self.replaced() => say("recovered-undo-changed", &[])?,
-            _ if self.undoing => say("recovered-undo-ready", &[])?,
-            _ => {}
-        }
-        if !self.renamed.is_empty() {
-            say("recovered-rename", &[])?;
-        }
-        if self.pdfs.is_empty() || self.undoing {
-            return Ok(());
-        }
-        let id = match end {
-            End::Stands => "attachments-written",
-            End::PutBack(_) => "attachments-unwritten",
-            _ => "attachments-interrupted",
+            _ => {
+                match end {
+                    End::PutBack(_) if self.undoing => say("recovered-undo-done", &[]),
+                    End::PutBack(1..) if self.texts.len() > 1 => say("recovered-merge", &[]),
+                    _ if self.undoing && self.replaced() => say("recovered-undo-changed", &[]),
+                    _ if self.undoing => say("recovered-undo-ready", &[]),
+                    _ => {}
+                }
+                if !self.renamed.is_empty() {
+                    say("recovered-rename", &[]);
+                }
+                !self.pdfs.is_empty() && !self.undoing
+            }
         };
-        say(id, &[])?;
-        // Even a matching copy may belong to another entry now.
-        let base = self.list.parent().unwrap_or(Path::new(""));
-        let (present, missing): (Vec<_>, Vec<_>) =
-            (self.pdfs.iter()).partition(|(name, pdf)| saved::holds(base, name, pdf));
-        for (id, files) in [("attachments-present", present), ("attachments-missing", missing)] {
-            if !files.is_empty() {
-                let names: Vec<_> = files.into_iter().map(|(name, _)| super::visible(name)).collect();
-                say(id, &[("files", &names.join(", "))])?;
+        if pdfs {
+            say(
+                match end {
+                    End::Stands => "attachments-written",
+                    End::PutBack(_) => "attachments-unwritten",
+                    _ => "attachments-interrupted",
+                },
+                &[],
+            );
+            // Even a matching copy may belong to another entry now.
+            let base = self.list.parent().unwrap_or(Path::new(""));
+            let (present, missing): (Vec<_>, Vec<_>) =
+                (self.pdfs.iter()).partition(|(name, pdf)| saved::holds(base, name, pdf));
+            for (id, files) in [("attachments-present", present), ("attachments-missing", missing)] {
+                if !files.is_empty() {
+                    let names: Vec<_> = files.into_iter().map(|(name, _)| super::visible(name)).collect();
+                    say(id, &[("files", &names.join(", "))]);
+                }
             }
         }
-        Ok(())
+        if lines.is_empty() { Ok(()) } else { store.report(&lines) }
     }
 }
 
@@ -574,6 +591,7 @@ pub(super) fn write(
         store.put_note(OPEN, &id, &change)?;
         noted(&token)?;
         check()?;
+        change.stands_so_far(0)?;
         for (target, before, _) in &ready {
             if let Some(before) = before {
                 bib::check_write(target, before, cancel)?;

@@ -570,7 +570,8 @@ mod tests {
         let base = dir.path().canonicalize().unwrap();
         let bib = base.join("islands.bib");
         let store = Proposals::beside(&base.join("settings.json"));
-        let restart = || store.interrupted(Language::English);
+        let plain = |text: String| text.replace(['\u{2068}', '\u{2069}'], "");
+        let restart = || store.interrupted(Language::English).map(plain);
         let after = "@book{a,file={reef.pdf}}\n@book{b,file={bay.pdf}}\n";
         let begin = || {
             let store = store.lock().unwrap();
