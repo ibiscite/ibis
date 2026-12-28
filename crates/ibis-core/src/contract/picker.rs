@@ -708,19 +708,10 @@ pub struct PickerDeliverResult {
     pub word: Option<PickerWordCitation>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct ProjectAppendUndo {
-    /// The file it was added to, whatever the project is called or uses since.
-    pub file: std::path::PathBuf,
-    pub project: String,
-    pub token: Fingerprint,
-    pub title: String,
-}
-
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectUndoRequest {
-    pub append: ProjectAppendUndo,
+    pub undo: Fingerprint,
     pub language: Language,
 }
 

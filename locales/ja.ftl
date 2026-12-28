@@ -1167,6 +1167,7 @@ picker-matched-in =
         [year] 年で一致
        *[other] { $field }で一致
     }
+picker-matched-collection = コレクション「{ $name }」で一致
 picker-matched-highlight =
     { $found ->
         [no-page] ハイライトで一致
@@ -3880,7 +3881,7 @@ intake-skipped = このデバイスで読み込めないファイルやフォル
 search-unread-still-reading = PDF { $count } 件（読み込み中）
 search-unread-too-large = PDF { $count } 件（サイズ超過）
 search-unread-could-not-open = PDF { $count } 件（開けませんでした）
-search-unread-outside-library = PDF { $count } 件（ライブラリフォルダの外）
+search-unread-outside-library = PDF { $count } 件（ライブラリフォルダの外。「設定」›「ライブラリ」で許可できます）
 search-unread-switched-off = PDF { $count } 件（読み込みがオフ）
 search-unread-line = 検索対象外のファイルは { $reasons } です。
 search-no-matches-reading = まだ一致する結果はありません。 { $coverage }

@@ -6,6 +6,7 @@
 //! A PDF goes in the folder the library's attachments already use, or a
 //! `PDFs` folder beside the `.bib`, under its reference's name.
 
+use super::change::Plan;
 use super::files::{folder, found, free_name, inside, joined, name_key, records, split};
 use super::folder::FileIdentity;
 use super::{WriteError, WriteProblem};
@@ -192,7 +193,7 @@ impl crate::Engine {
         is_it: &dyn Fn(&ibis_core::contract::Record) -> bool,
         pdf: &Path,
         cancel: &crate::Cancellation,
-    ) -> Result<Option<super::BatchUndo>, WriteError> {
+    ) -> Result<Option<Fingerprint>, WriteError> {
         let super::Destination::Bibtex { file, .. } = self.add_destination(settings, Some(&item.library))? else {
             return Err(WriteProblem::LibraryKind.into());
         };
@@ -200,7 +201,7 @@ impl crate::Engine {
         let pdf = std::fs::canonicalize(pdf).ok().filter(|pdf| is_pdf && pdf.is_file());
         let pdf = pdf.ok_or(WriteProblem::Unreadable)?;
         let store = super::Proposals::beside(settings);
-        let _lock = store.lock()?;
+        let store = store.lock()?;
         let before = super::bib::read(&file.path)?;
         let bibliography = BibFile::read(&before).map_err(super::bib::problem)?;
         let current = super::bib::sound(&file, &before)?;
@@ -283,12 +284,16 @@ impl crate::Engine {
             return Err(WriteProblem::Invalid.into());
         }
         super::bib::check_write(&file, &before, cancel)?;
-        let token = super::bib::replace(&store, &file, &before, &after, cancel)?;
+        let plan = Plan {
+            step: super::change::Step::Attach {
+                item: item.clone(),
+                pdf: pdf.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+            },
+            ..Plan::edit(&file, &before, &after)
+        };
+        let token = super::change::write(&store, plan, |_| Ok(()), || Ok(()), cancel)?;
         let _ = self.reload_libraries(Some(&file.library), &crate::Cancellation::default());
-        Ok(Some(super::BatchUndo::File {
-            path: file.path.clone(),
-            token,
-        }))
+        Ok(Some(token))
     }
 }
 
@@ -415,141 +420,32 @@ impl Copies {
         Fingerprint::of_bytes(&serde_json::to_vec(&(change, files)).unwrap_or_default())
     }
 
-    pub(super) fn save(
-        self,
-        store: &super::Proposals,
-        file: &super::Target,
-        before: &str,
-        after: &str,
-        adding: super::bib::Adding<'_>,
-        cancel: &crate::Cancellation,
-    ) -> Result<Fingerprint, WriteError> {
-        let mut staged = Vec::new();
-        let mut expected = BTreeMap::new();
-        for (to, bytes, pdf) in self.files.into_values().flatten() {
-            super::cancelled(cancel)?;
-            if let Some(pdf) = pdf {
-                staged.push((to.clone(), super::batch::staged(&self.base, &pdf.bytes)?));
-            }
-            expected.insert(to, bytes);
-        }
-
-        // A single addition already holds the lock and has a proposal on disk.
-        let batch = matches!(adding, super::bib::Adding::Batch(_));
-        let _lock = batch.then(|| store.lock()).transpose()?;
-        super::bib::check_write(file, before, cancel)?;
-        let note = if batch && !expected.is_empty() {
-            let plan = Attachments {
-                bib: file.resolved.clone(),
-                before: Fingerprint::of_bytes(before.as_bytes()),
-                after: Fingerprint::of_bytes(after.as_bytes()),
-                files: expected.clone(),
-            };
-            Some(store.note(ATTACHMENTS, &plan)?)
-        } else {
-            None
+    /// What is written: the entries, and the PDFs they name.
+    pub(super) fn plan(self, file: &super::Target, before: &str, after: &str) -> Result<Plan, WriteError> {
+        let staged = |(to, bytes, pdf): (String, Fingerprint, Option<super::Pdf>)| {
+            let pdf = pdf
+                .map(|pdf| super::batch::staged(&self.base, &pdf.bytes))
+                .transpose()?;
+            Ok::<_, WriteError>((to, bytes, pdf))
         };
-        let check = || {
-            let changed = expected.iter().filter_map(|(to, bytes)| {
-                let now = inside(&self.base, to).and_then(|path| fingerprint(&path));
-                (now.as_ref() != Some(bytes)).then_some(to.as_str())
-            });
-            let mut changed = changed.peekable();
-            if changed.peek().is_some() {
-                return Err(WriteError::naming(WriteProblem::FilesReplaced, changed));
-            }
-            Ok(())
-        };
-        let result = adding.publish(store, file, before, after, || {
-            save(&file.path, staged, || {
-                super::bib::replace_while(store, file, before, after, check, cancel)
-            })
-        });
-        if let Some(note) = note {
-            let _ = std::fs::remove_file(note);
-        }
-        result
+        Ok(Plan {
+            pdfs: self
+                .files
+                .into_values()
+                .flatten()
+                .map(staged)
+                .collect::<Result<_, _>>()?,
+            ..Plan::edit(file, before, after)
+        })
     }
 }
 
-pub(super) const ATTACHMENTS: &str = "attachments-";
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Attachments {
-    bib: PathBuf,
-    before: Fingerprint,
-    after: Fingerprint,
-    files: BTreeMap<String, Fingerprint>,
+/// Whether the PDF at `name`, from the folder `base`, is the one `expected`.
+pub(super) fn holds(base: &Path, name: &str, expected: &Fingerprint) -> bool {
+    inside(base, name).and_then(|path| fingerprint(&path)).as_ref() == Some(expected)
 }
 
-/// Report what reached disk. Even a matching copy may belong to another entry now.
-pub(super) fn settle(store: &super::Proposals, note: &Path, language: ibis_core::contract::Language) -> Option<String> {
-    let plan: Attachments = store.read_note(note)?;
-    let base = plan.bib.parent()?;
-    let text = super::bib::read(&plan.bib);
-    if text.is_err() && !super::store::first_warning(note) {
-        return None;
-    }
-    let mut present = Vec::new();
-    let mut missing = Vec::new();
-    for (name, expected) in plan.files {
-        let now = inside(base, &name).and_then(|path| fingerprint(&path));
-        if now == Some(expected) {
-            present.push(super::visible(&name));
-        } else {
-            missing.push(super::visible(&name));
-        }
-    }
-    let revision = text.as_ref().map(|text| Fingerprint::of_bytes(text.as_bytes()));
-    let id = match revision {
-        Ok(now) if now == plan.after => "attachments-written",
-        Ok(now) if now == plan.before => "attachments-unwritten",
-        _ => "attachments-interrupted",
-    };
-    let mut message = crate::catalogue::text_in(language, id, None, &[("library", &super::place(&plan.bib))])?;
-    for (id, names) in [("attachments-present", present), ("attachments-missing", missing)] {
-        if !names.is_empty() {
-            message.push(' ');
-            message.push_str(&crate::catalogue::text_in(
-                language,
-                id,
-                None,
-                &[("files", &names.join(", "))],
-            )?);
-        }
-    }
-    if text.is_ok() {
-        let _ = std::fs::remove_file(note);
-    }
-    Some(message)
-}
-
-/// Put each new PDF at its path from the library's folder, never over a file,
-/// then `write` the `.bib` that names them. When that fails, the PDFs in place
-/// stay and the error says where, beside why: another save may name them by now.
-pub(super) fn save<T>(
-    bib: &Path,
-    staged: impl IntoIterator<Item = (String, tempfile::NamedTempFile)>,
-    write: impl FnOnce() -> Result<T, WriteError>,
-) -> Result<T, WriteError> {
-    let base = folder(bib).ok_or(WriteProblem::Changed)?;
-    let mut placed = Vec::new();
-    let all = staged.into_iter().try_for_each(|(to, file)| {
-        place(&base, &to, file)?;
-        placed.push(to);
-        Ok(())
-    });
-    all.and_then(|()| write()).map_err(|error| {
-        if placed.is_empty() {
-            error
-        } else {
-            error.staying(&placed)
-        }
-    })
-}
-
-fn place(base: &Path, relative: &str, file: tempfile::NamedTempFile) -> Result<(), WriteError> {
+pub(super) fn place(base: &Path, relative: &str, file: tempfile::NamedTempFile) -> Result<(), WriteError> {
     let to = joined(base, relative).ok_or(WriteProblem::Invalid)?;
     let parent = to.parent().ok_or(WriteProblem::Invalid)?;
     std::fs::create_dir_all(parent).map_err(|_| WriteProblem::NotWritten)?;
@@ -718,19 +614,18 @@ mod tests {
         let base = dir.path().canonicalize().unwrap();
         let bib = base.join("islands.bib");
         let store = Proposals::beside(&base.join("settings.json"));
-        let restart = || store.interrupted(Language::English);
+        let plain = |text: String| text.replace(['\u{2068}', '\u{2069}'], "");
+        let restart = || store.interrupted(Language::English).map(plain);
         let after = "@book{a,file={reef.pdf}}\n@book{b,file={bay.pdf}}\n";
-        let plan = Attachments {
-            bib: bib.clone(),
-            before: Fingerprint::of_bytes(b""),
-            after: Fingerprint::of_bytes(after.as_bytes()),
-            files: ["reef.pdf", "bay.pdf"]
-                .map(|name| (name.into(), named_bytes(Sha256::digest(name))))
-                .into(),
-        };
         let begin = || {
-            let _lock = store.lock().unwrap();
-            store.note(ATTACHMENTS, &plan).unwrap();
+            let store = store.lock().unwrap();
+            let pdfs = ["reef.pdf", "bay.pdf"].map(|name| (name.into(), named_bytes(Sha256::digest(name)), None));
+            let target = crate::write::bib::target(crate::chosen::Chosen::saved(&bib)).unwrap();
+            let plan = Plan {
+                pdfs: pdfs.into(),
+                ..Plan::edit(&target, "", after)
+            };
+            crate::write::change::tests::stopped(&store, plan);
         };
         fs::write(&bib, "").unwrap();
         begin();
@@ -773,10 +668,10 @@ mod tests {
         begin();
         fs::remove_file(&bib).unwrap();
         assert!(restart().is_some());
-        assert_eq!(store.notes(ATTACHMENTS).len(), 1);
+        assert_eq!(store.notes(crate::write::change::OPEN).len(), 1);
         assert!(restart().is_none());
         fs::write(&bib, after).unwrap();
         assert!(restart().unwrap().contains("islands.bib"));
-        assert!(store.notes(ATTACHMENTS).is_empty());
+        assert!(store.notes(crate::write::change::OPEN).is_empty());
     }
 }

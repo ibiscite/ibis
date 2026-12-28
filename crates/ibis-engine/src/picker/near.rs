@@ -149,7 +149,15 @@ impl Request {
             let rows = hits
                 .iter()
                 .filter_map(|hit| {
-                    let mut row = search_row(&query, hit, flags.as_deref(), zotero.as_ref(), language, details)?;
+                    let mut row = search_row(
+                        engine,
+                        &query,
+                        hit,
+                        flags.as_deref(),
+                        zotero.as_ref(),
+                        language,
+                        details,
+                    )?;
                     mark(&mut row, &term);
                     Some(row)
                 })

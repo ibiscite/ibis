@@ -457,6 +457,7 @@ picker-matched-in =
         [year] تطابق في السنة
        *[other] تطابق في { $field }
     }
+picker-matched-collection = تطابق في المجموعة { $name }
 picker-matched-highlight =
     { $found ->
         [no-page] تطابق في تمييز
@@ -4116,7 +4117,7 @@ intake-skipped = تخطّى إيبيس الملفات أو المجلدات ال
 search-unread-still-reading = { $count } من ملفات PDF (القراءة جارية)
 search-unread-too-large = { $count } من ملفات PDF (الحجم كبير جدًا)
 search-unread-could-not-open = { $count } من ملفات PDF (تعذّر فتحها)
-search-unread-outside-library = { $count } من ملفات PDF (خارج مجلد المكتبة)
+search-unread-outside-library = { $count } من ملفات PDF (خارج مجلد المكتبة، اسمح به في الإعدادات › المكتبات)
 search-unread-switched-off = { $count } من ملفات PDF (القراءة متوقفة)
 search-unread-line = لم يبحث Ibis في { $reasons }.
 search-no-matches-reading = لا نتائج حتى الآن. { $coverage }

@@ -385,6 +385,7 @@ picker-matched-in =
         [year] 在年份中匹配
        *[other] 在 { $field } 中匹配
     }
+picker-matched-collection = 在分类“{ $name }”中匹配
 picker-matched-highlight =
     { $found ->
         [no-page] 在高亮中匹配
@@ -3701,7 +3702,7 @@ intake-skipped = Ibis 已跳过无法在本地读取的文件或文件夹。
 search-unread-still-reading = { $count } 个 PDF（正在读取）
 search-unread-too-large = { $count } 个 PDF（文件过大）
 search-unread-could-not-open = { $count } 个 PDF（无法打开）
-search-unread-outside-library = { $count } 个 PDF（位于文献库文件夹之外）
+search-unread-outside-library = { $count } 个 PDF（位于文献库文件夹之外，可在“设置”›“文献库”中允许读取）
 search-unread-switched-off = { $count } 个 PDF（已关闭读取功能）
 search-unread-line = Ibis 尚未搜索以下文件：{ $reasons }。
 search-no-matches-reading = 暂时没有匹配项。 { $coverage }

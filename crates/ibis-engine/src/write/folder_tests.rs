@@ -24,7 +24,7 @@ fn first_keep_preserves_a_bibliography_created_after_its_final_check() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join(LIBRARY_FILE);
     let store = Proposals::new(root.path().join("proposals"));
-    let _lock = store.lock().unwrap();
+    let store = store.lock().unwrap();
     let competing = "@book{mine, title={An Invented Existing Book}}";
     let ours = "@book{kept, title={An Invented Kept Book}}";
     let result = publish_library(&store, &path, None, ours, || {
