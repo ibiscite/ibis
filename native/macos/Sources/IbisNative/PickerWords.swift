@@ -860,6 +860,7 @@ enum PickerWord {
     case previewCopyWithCitation
     case previewErrorCloud
     case previewErrorDamaged
+    case previewErrorEvidence
     case previewErrorImage
     case previewErrorLarge
     case previewErrorMissing
@@ -1858,6 +1859,7 @@ enum PickerWords {
             .previewCopyWithCitation: "نسخ الاقتباس",
             .previewErrorCloud: "ملف PDF هذا غير موجود على هذا الحاسوب",
             .previewErrorDamaged: "ملف PDF هذا تالف",
+            .previewErrorEvidence: "لم يعد هذا الصف يطابق مقطعًا واحدًا. ربما تغيّرت المكتبة أو ملف PDF. تحقّق من المصدر مجددًا.",
             .previewErrorImage: "جزء من هذه الصفحة أكبر من أن يُرسم",
             .previewErrorLarge: "ملف PDF هذا أكبر من أن يُفتح في Ibis",
             .previewErrorMissing: "تعذّر العثور على ملف PDF هذا",
@@ -2792,6 +2794,7 @@ enum PickerWords {
             .previewCopyWithCitation: "Copy Quotation",
             .previewErrorCloud: "This PDF isn’t on this computer",
             .previewErrorDamaged: "This PDF is damaged",
+            .previewErrorEvidence: "This evidence row no longer matches one passage. The library or PDF may have changed. Check the source again.",
             .previewErrorImage: "Part of this page is too large to draw",
             .previewErrorLarge: "This PDF is too large to open in Ibis",
             .previewErrorMissing: "Can’t find this PDF",
@@ -3726,6 +3729,7 @@ enum PickerWords {
             .previewCopyWithCitation: "Copiar cita textual",
             .previewErrorCloud: "Este PDF no está en este equipo",
             .previewErrorDamaged: "Este PDF está dañado",
+            .previewErrorEvidence: "Esta fila ya no coincide con un único pasaje. Es posible que la biblioteca o el PDF hayan cambiado. Vuelve a comprobar la fuente.",
             .previewErrorImage: "Una parte de esta página es demasiado grande para dibujarla",
             .previewErrorLarge: "Este PDF es demasiado grande para abrirlo en Ibis",
             .previewErrorMissing: "No se encuentra este PDF",
@@ -4660,6 +4664,7 @@ enum PickerWords {
             .previewCopyWithCitation: "引用文をコピー",
             .previewErrorCloud: "このPDFはこのコンピュータにありません",
             .previewErrorDamaged: "このPDFは破損しています",
+            .previewErrorEvidence: "この行に該当する箇所を特定できません。ライブラリまたは PDF が変更された可能性があります。出典をもう一度確認してください。",
             .previewErrorImage: "このページの一部が大きすぎて描画できません",
             .previewErrorLarge: "このPDFは大きすぎるためIbisで開けません",
             .previewErrorMissing: "このPDFが見つかりません",
@@ -5594,6 +5599,7 @@ enum PickerWords {
             .previewCopyWithCitation: "拷贝引文",
             .previewErrorCloud: "此 PDF 不在本机上",
             .previewErrorDamaged: "此 PDF 已损坏",
+            .previewErrorEvidence: "此行内容无法再与唯一一处原文匹配。文献库或 PDF 可能已更改。请重新核对来源。",
             .previewErrorImage: "此页的部分内容过大，无法绘制",
             .previewErrorLarge: "此 PDF 过大，无法在 Ibis 中打开",
             .previewErrorMissing: "找不到此 PDF",

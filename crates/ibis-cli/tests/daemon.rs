@@ -993,6 +993,8 @@ fn a_saved_evidence_row_opens_after_the_assistant_and_the_daemon_have_gone() {
     let _daemon = Process(spawn_copy(home.command().arg("daemon")));
     drop(home.connect(Path::new(IBIS)));
     let mut reader = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    reader.call("settings/change", json!({"operation":"choose-file","file":library}));
+    reader.call("library/open", json!({"language":"en-US"}));
     reader.call("changes/subscribe", json!({}));
     let settings = home.config().join(PICKER_PROFILE).join("settings.json");
     let saved: Value = serde_json::from_str(&row).unwrap();
@@ -1015,6 +1017,22 @@ fn a_saved_evidence_row_opens_after_the_assistant_and_the_daemon_have_gone() {
     assert_eq!(anchor["place"]["page"], 2);
     assert_eq!(anchor["hit"]["snippet"], "The level fell 30 percent.");
     assert!(used.claimed_within(Duration::ZERO));
+
+    // The picker already has this library loaded. Without --file the
+    // Reader must still read the current selection again, even before the
+    // picker's file watcher has published an edit.
+    let selected = || {
+        let row = ibis_engine::preview::EvidenceRow::choose(&saved, None).unwrap();
+        ibis_engine::preview::EvidenceTicket::issue(&settings, row, None).unwrap()
+    };
+    let current = open(target(&selected()));
+    assert_eq!(current["kind"], "open", "{current}");
+    let original = std::fs::read(&library).unwrap();
+    std::fs::write(&library, "@book{other,title={Another book}}").unwrap();
+    let missing = open(target(&selected()));
+    assert_eq!(missing["kind"], "failure", "{missing}");
+    assert_eq!(missing["retry"], false);
+    std::fs::write(&library, original).unwrap();
 
     // The same words in place of a citation key are only an unknown key.
     let unknown = open(json!({"kind":"key","key":row}));

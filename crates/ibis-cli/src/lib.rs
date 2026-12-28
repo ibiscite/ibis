@@ -386,7 +386,7 @@ pub fn command() -> Command {
                 .arg(Arg::new("evidence").long("evidence").value_name("FILE")
                     .value_parser(clap::value_parser!(PathBuf)).conflicts_with_all(["target", "page", "find"])
                     .help("Check a row of a saved evidence table again and open its passage; FILE holds its JSON, or - for stdin"))
-                .arg(Arg::new("row").long("row").value_name("N").requires("evidence")
+                .arg(Arg::new("row").long("row").value_name("N").requires("evidence").conflicts_with("target")
                     .value_parser(clap::value_parser!(u32)).help("The row to open, by its number in the table"))
                 .arg(Arg::new("app").long("app").value_name("PATH")
                     .value_parser(clap::value_parser!(PathBuf)).help("Use a specific Ibis app")),

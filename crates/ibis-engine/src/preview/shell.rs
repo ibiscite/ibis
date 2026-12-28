@@ -714,14 +714,16 @@ impl Shell {
                 if evidence::is_ticket(&offer) {
                     let (row, library_file) = evidence::claim(cx.settings, &offer)?;
                     let view = View {
-                        explicit: library_file.as_ref().map(|_| cx.engine.isolated()).transpose()?,
+                        // A visible picker may still be showing an earlier library
+                        // revision. Reopen the chosen source without changing that picker.
+                        explicit: Some(cx.engine.isolated()?),
                         evidence: true,
                         ..View::default()
                     };
                     let library = library_file
                         .map(PathBuf::from)
                         .map(crate::settings::LibrarySetting::Bibtex)
-                        .or(cx.library.take().filter(|_| !cx.loaded));
+                        .or_else(|| cx.library.take());
                     let work = PreviewWork::OpenEvidence {
                         row,
                         library,

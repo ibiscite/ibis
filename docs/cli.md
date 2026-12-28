@@ -109,7 +109,8 @@ the words on the row's `pdf_page`, the file's own page. It never uses
 `cite_page`, the printed one, to find them. It refuses a row whose words occur
 more than once on that page, and one whose PDF or library entry changed, even
 if the words are still there. Give the `.bib` file with `--file` unless the
-app has that library selected.
+app has that library selected. The CLI reports `opened` once the desktop app
+accepts the request. The Reader shows the match or explains why it refused the row.
 
 ## Install
 
@@ -755,6 +756,8 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `TARGET` | PDF path, citation key, or DOI |
 | `--page LABEL` | Go to a printed page |
 | `--find QUERY` | Find text or a caption in the PDF |
+| `--evidence FILE` | Check a row of a saved evidence table again and open its passage; FILE holds its JSON, or - for stdin |
+| `--row N` | The row to open, by its number in the table |
 | `--app PATH` | Use a specific Ibis app |
 
 **`ibis toggle`**: Show or hide the desktop picker
