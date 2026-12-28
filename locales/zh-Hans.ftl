@@ -992,7 +992,6 @@ settings-online-service-clinical-trials-line = 将 NCT 编号发送至 ClinicalT
 settings-online-service-federal-register = Federal Register
 settings-online-service-federal-register-line = 将文件编号发送至 Federal Register 以查找文件。
 settings-online-service-court-listener = CourtListener
-settings-online-service-court-listener-line = 在线核对卷号、判例汇编和页码。需要在引擎环境中设置 COURTLISTENER_API_TOKEN。
 settings-online-service-wayback = Internet Archive
 settings-online-service-wayback-line = 将链接发送到 Wayback Machine 以查找快照。只有在你请求时才会保存公开快照。
 settings-online-service-websites = 链接的网站

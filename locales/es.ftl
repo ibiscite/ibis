@@ -527,7 +527,6 @@ settings-online-service-clinical-trials-line = Envía un número NCT a ClinicalT
 settings-online-service-federal-register = Federal Register
 settings-online-service-federal-register-line = Envía un número de documento al Federal Register para buscarlo.
 settings-online-service-court-listener = CourtListener
-settings-online-service-court-listener-line = Verifica en línea el volumen, el repertorio y la página. Requiere COURTLISTENER_API_TOKEN en el entorno del motor.
 settings-online-service-wayback = Internet Archive
 settings-online-service-wayback-line = Envía un enlace a Wayback Machine para buscar una instantánea. Guarda una instantánea pública solo cuando la solicitas.
 settings-online-service-websites = Sitios web vinculados

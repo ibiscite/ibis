@@ -3418,6 +3418,45 @@ fn upload_reviews_bind_text_and_attachments_to_one_native_account_and_never_retr
     assert!(files.keys().all(|n| !n.ends_with(".pdf")));
 }
 
+/// `\nocite{*}` means the bibliography the document names, never the rest of
+/// what happens to be open.
+#[test]
+fn citing_everything_sends_only_the_documents_own_bibliography() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let open = |name: &str, key: &str| {
+        let path = folder.path().join(name);
+        std::fs::write(
+            &path,
+            format!(
+                "@misc{{{key}, title={{Invented {key}}}, url={{https://{key}.example.org/}}}}\n\
+                 @misc{{{key}too, title={{Invented {key} too}}, url={{https://{key}too.example.org/}}}}"
+            ),
+        )
+        .unwrap();
+        dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":path}));
+    };
+    open("private.bib", "private");
+    open("paper.bib", "paper");
+    let cited = |text: &str| {
+        let draft = folder.path().join("draft.tex");
+        std::fs::write(&draft, text).unwrap();
+        let document = engine.online_manuscript(&draft, &Cancellation::default()).unwrap();
+        let mut keys: Vec<_> = document.items.iter().map(|item| item.key.clone()).collect();
+        keys.sort();
+        (keys, document.cites_more)
+    };
+    assert_eq!(
+        cited(r"\cite{private}\nocite{*}"),
+        (vec!["record:private".to_owned()], true)
+    );
+    assert_eq!(
+        cited(r"\cite{paper}\nocite{*}\bibliography{paper}"),
+        (vec!["record:paper".to_owned(), "record:papertoo".to_owned()], false)
+    );
+}
+
 #[test]
 fn gist_never_confirms_a_public_or_credential_bearing_reply() {
     let server = Server::new();

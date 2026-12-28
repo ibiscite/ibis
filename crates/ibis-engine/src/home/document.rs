@@ -338,7 +338,7 @@ impl Work {
             for object in links.snapshot.objects() {
                 self.cancel.check().map_err(|error| self.words.error(error))?;
                 if let LibraryObject::Record(record) = &object.object
-                    && links.items.as_ref().is_none_or(|items| items.contains(&record.id))
+                    && links.items.contains(&record.id)
                     && record
                         .csl
                         .get("DOI")
@@ -393,11 +393,43 @@ impl Work {
         {
             if allow_online && self.engine.online_actions_enabled() {
                 self.phase("home-checking-online")?;
+                // Where the document first cites a work.
+                let place_of = |is: &dyn Fn(&ItemRef) -> bool| {
+                    cited
+                        .iter()
+                        .find(|citation| citation.items.iter().any(is))
+                        .map(|citation| citation.place)
+                };
+                let links_to = |item: &ItemRef, url: &str| {
+                    links
+                        .snapshot
+                        .get(item)
+                        .and_then(|found| found.object.as_record())
+                        .and_then(|record| online::public_link(record.csl.get("URL")?.as_str()?))
+                        .is_some_and(|link| link == url)
+                };
                 match online::check_document_links(&self.engine, &links, &self.cancel) {
-                    Ok(online::DocumentChecks { urls, dois, later }) => {
+                    Ok(online::DocumentChecks {
+                        cases,
+                        needs_court_token,
+                        urls,
+                        dois,
+                        later,
+                    }) => {
+                        if needs_court_token {
+                            caveat = Some(self.words.get("home-check-case-token"));
+                        }
+                        findings.extend(cases.into_iter().filter_map(|check| {
+                            let (text, link) = self.words.case(&check)?;
+                            let place = place_of(&|item| *item == check.item);
+                            let mut finding = self.finding(&document, text, place, HomeFindingKind::Identifier);
+                            finding.action = link.map(|url| self.action(Target::OpenLink { url }));
+                            Some(finding)
+                        }));
                         findings.extend(urls.into_iter().filter_map(|check| {
                             let text = self.words.link(&check)?;
-                            let mut finding = self.finding(&document, text, None, HomeFindingKind::Link);
+                            let place = place_of(&|item| links_to(item, &check.url));
+                            let mut finding = self.finding(&document, text, place, HomeFindingKind::Link);
                             if check.status == online::LinkStatus::Dead && crate::actions::home::web_link(&check.url) {
                                 finding.action = Some(self.action(Target::Archive { url: check.url }));
                             }
@@ -422,10 +454,7 @@ impl Work {
                                     .and_then(record_doi)
                                     .is_some_and(|doi| doi.eq_ignore_ascii_case(&later.doi))
                             };
-                            let place = cited
-                                .iter()
-                                .find(|citation| citation.items.iter().any(cites))
-                                .map(|citation| citation.place);
+                            let place = place_of(&cites);
                             let text = later.message(|id, args| self.words.with(id, args));
                             self.finding(&document, text, place, HomeFindingKind::Retraction)
                         }));
@@ -1621,6 +1650,56 @@ impl Words {
             InvalidUrl => "home-check-link-refused",
         };
         Some(self.with(id, &[("url", &check.url)]))
+    }
+
+    /// What to look at in a cited case, and the page that shows it.
+    fn case(self, check: &online::CaseCheck) -> Option<(String, Option<String>)> {
+        use online::cases::{Holds::*, Parties};
+        let citation = check.case.citation.as_str();
+        let decided = |year: &i32| {
+            self.with(
+                "home-check-case-year",
+                &[("citation", citation), ("year", &year.to_string())],
+            )
+        };
+        Some(match &check.holds {
+            Case { decided: None }
+            | Several {
+                parties: Parties::Cited,
+                decided: None,
+                ..
+            } => return None,
+            Case { decided: Some(year) }
+            | Several {
+                parties: Parties::Cited,
+                decided: Some(year),
+                ..
+            } => (decided(year), None),
+            Unclear { name, link, .. } => (
+                self.with("home-check-case-unsure", &[("citation", citation), ("name", name)]),
+                link.clone(),
+            ),
+            Another { name, link, .. } => (
+                self.with("home-check-case-another", &[("citation", citation), ("name", name)]),
+                link.clone(),
+            ),
+            Several { links, parties, .. } => (
+                self.with(
+                    if *parties == Parties::Unknown {
+                        "home-check-case-unclear"
+                    } else {
+                        "home-check-case-several"
+                    },
+                    &[("citation", citation)],
+                ),
+                links.first().cloned(),
+            ),
+            Nothing => (self.with("home-check-case-missing", &[("citation", citation)]), None),
+            Unanswered => (
+                self.with("home-check-case-unavailable", &[("citation", citation)]),
+                None,
+            ),
+        })
     }
 
     fn doi(self, check: &online::RetractionCheck) -> Option<String> {

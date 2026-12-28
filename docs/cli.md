@@ -405,6 +405,8 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `add` | — |
 | `undo` | — |
 | `retraction-check` | `retraction_check` |
+| `dead-link-check` | `dead_link_check` |
+| `archive-link` | `archive_link` |
 | `new-works` | — |
 | `open-access` | `open_access` |
 | `check-identifiers` | `check_identifiers` |
@@ -538,6 +540,13 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | --- | --- |
 | `ADDITION` | The addition to undo, as ibis add printed it |
 | `--yes` | Remove the addition without asking |
+
+**`ibis archive-link`**: Find a Wayback snapshot, or explicitly ask Wayback to save the link
+
+| Option | Does |
+| --- | --- |
+| `URL` | The link to find or save a snapshot of |
+| `--save` | Explicitly allow Wayback to take a public snapshot if none exists. |
 
 **`ibis new-works`**: Works published since a date that share references with a draft, the largest overlap first
 
@@ -984,6 +993,13 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | Option | Does |
 | --- | --- |
 | `URL` | The public https address of the .bib file |
+
+**`ibis accounts`**: Save, list or forget the tokens of online services, such as CourtListener's
+
+| Option | Does |
+| --- | --- |
+| `ACTION` | list: which tokens are saved; save: keep the token you type, which stays hidden, or the one on stdin; forget: remove one |
+| `ACCOUNT` | The service the token is for |
 
 **`ibis word`**: Cite in desktop Word with the Ibis pane
 
@@ -1442,6 +1458,15 @@ there of references your library lacks, each to a service you have on:
 | A PubMed ID, as `PMID: 1234567` | NCBI |
 | An ISBN | Open Library, then Crossref |
 | A reported case, by volume, reporter and page | CourtListener |
+
+CourtListener needs your own free token, saved in Settings › Libraries › Online
+services or with `ibis accounts save courtlistener`. Only a computer without a
+password store uses `COURTLISTENER_API_TOKEN` instead, and `ibis accounts list`
+says so. With CourtListener on, checking
+a document in the app also looks up the cases it cites from your library. It
+says when there is no case at that page, when the case there has other parties or
+when it was decided in another year. CourtListener lacks some cases, so look a
+missing one up before you take it out.
 
 A marked number counts wherever it stands in the text, also outside a reference
 list. The DOI of every work found, in the library too, goes to Crossref to ask
@@ -2196,7 +2221,9 @@ the app shows them before saving. `--to` names a new zip file, or with
 are, since PDFs are already compressed, and a pack holds at most 2 GiB.
 
 The reading lists, BibTeX and RIS metadata, and filenames omit library notes, annotations,
-private links and file locations, including paths into named home directories.
+links to files on this computer and file locations, including paths into named home
+directories. Web links go along as they are, also one whose address gives access to a page
+that isn't public.
 BibTeX preserves valid citation keys exactly as stored. Attached files are copied
 as they are, including anything inside them. They come only from inside the
 `.bib` library's folder, Zotero's storage or Zotero's base folder, or from

@@ -342,7 +342,7 @@ public sealed partial class IbisWindow : Window
 
     private async Task RecheckAsync(PickerEngine client, string path)
     {
-        DrawReport(await JobAsync(client, new HomeWorkCheckDocument(path)));
+        DrawReport(await JobAsync(client, new HomeWorkRecheckDocument(path)));
     }
 
     private void ClearLibraryReport()
@@ -583,7 +583,7 @@ public sealed partial class IbisWindow : Window
         if (await JobAsync(client, new HomeWorkChooseDocument(path)) is not HomeResultDocument chosen)
             return;
         ShowOpenedDocument(chosen.Document);
-        await RecheckAsync(client, chosen.Document.Path);
+        DrawReport(await JobAsync(client, new HomeWorkCheckDocument(chosen.Document.Path)));
     });
 
     internal void OpenDocument(string path) => _ = QueueFilesAsync(client => OpenPathAsync(client, path));
@@ -737,7 +737,7 @@ public sealed partial class IbisWindow : Window
         if (Switched()) return null;
         using var cancel = new CancellationTokenSource();
         cancelJob = cancel;
-        if (work is HomeWorkCheckDocument or HomeWorkCheckDocumentLocal or HomeWorkCompareReply or HomeWorkUndoRename)
+        if (work is HomeWorkCheckDocument or HomeWorkCheckDocumentLocal or HomeWorkRecheckDocument or HomeWorkCompareReply or HomeWorkUndoRename)
             ClearFindings();
         bool showedDocument = false;
         void Draw(HomeJobState state)

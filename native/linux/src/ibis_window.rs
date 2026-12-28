@@ -285,6 +285,7 @@ fn document_check(work: &HomeWork) -> bool {
         HomeWork::OpenDocument { .. }
             | HomeWork::CheckDocument { .. }
             | HomeWork::CheckDocumentLocal { .. }
+            | HomeWork::RecheckDocument { .. }
             | HomeWork::CompareReply { .. }
             | HomeWork::CheckDocumentForShortcut { .. }
             | HomeWork::UndoRename { .. }
@@ -1605,7 +1606,7 @@ impl Home {
         self.reports.borrow_mut()[slot(HomeSection::ThisDocument)] = None;
         if self.pending_document.borrow().is_none() {
             self.busy.set(false);
-            self.run_in(HomeWork::CheckDocument { path }, HomeSection::ThisDocument);
+            self.run_in(HomeWork::RecheckDocument { path }, HomeSection::ThisDocument);
         } else {
             self.end(HomeSection::ThisDocument);
         }

@@ -1,5 +1,6 @@
 //! Explicit, opt-in requests. Resolving a batch is local. Only its DOI or URL
 //! strings reach the transport, and a lookup stays in memory until separately added.
+pub(crate) mod cases;
 pub mod catalogue_search;
 mod download;
 pub(crate) mod find;
@@ -1030,7 +1031,17 @@ fn inputs(
     }
 }
 
+/// A cited case CourtListener could be asked about, and what it said.
+pub(crate) struct CaseCheck {
+    pub item: ItemRef,
+    pub case: cases::Case,
+    pub holds: cases::Holds,
+}
+
 pub(crate) struct DocumentChecks {
+    pub cases: Vec<CaseCheck>,
+    /// Cases are cited, their lookup is on, and no token is saved.
+    pub needs_court_token: bool,
     pub urls: Vec<LinkCheck>,
     pub dois: Vec<RetractionCheck>,
     pub later: Vec<LaterCitation>,
@@ -1056,12 +1067,19 @@ pub(crate) fn check_document_links(
     };
     remember_retractions(settings, &dois);
     remember_links(settings, &links);
+    let (cases, needs_court_token) = if http.allows(OnlineService::CourtListener) {
+        case_checks(http, document, cancel)?
+    } else {
+        Default::default()
+    };
     let later = later_citations::find(
         &dois,
         &later_citations::kept(engine, settings),
         Some(later_citations::knows_every_doi(document)),
     );
     Ok(DocumentChecks {
+        cases,
+        needs_court_token,
         urls: links,
         dois,
         later,
@@ -1093,6 +1111,47 @@ pub(crate) fn remembered_updates(
         .collect())
 }
 
+/// The cases a document cites, and whether they wait for a token.
+fn case_checks(
+    http: &Http,
+    document: &crate::OnlineDocument,
+    cancel: &Cancellation,
+) -> Result<(Vec<CaseCheck>, bool), EngineError> {
+    let cited: Vec<_> = document
+        .snapshot
+        .objects()
+        .iter()
+        .filter_map(|item| item.object.as_record())
+        .filter(|record| document.items.contains(&record.id))
+        .filter_map(|record| Some((record.id.clone(), cases::Case::of_record(&record.csl)?)))
+        .collect();
+    if cited.is_empty() {
+        return Ok(Default::default());
+    }
+    let asked: BTreeSet<_> = cited
+        .iter()
+        .map(|(_, case)| case.citation.as_str())
+        .take(cases::MAX_CASES)
+        .collect();
+    let reply = cases::ask(http, asked, cancel);
+    cancel.check()?;
+    if matches!(reply, Ok(None)) {
+        return Ok((Vec::new(), true));
+    }
+    let checks = cited
+        .into_iter()
+        .map(|(item, case)| CaseCheck {
+            holds: match &reply {
+                Ok(Some(reply)) => case.read(reply),
+                _ => cases::Holds::Unanswered,
+            },
+            item,
+            case,
+        })
+        .collect();
+    Ok((checks, false))
+}
+
 fn manuscript_inputs(
     document: &crate::OnlineDocument,
     kind: Kind,
@@ -1107,7 +1166,7 @@ fn manuscript_inputs(
             .filter_map(|value| public_link(value))
             .collect(),
     };
-    record_inputs(&document.snapshot, None, document.items.as_ref(), kind, values, cancel)
+    record_inputs(&document.snapshot, None, Some(&document.items), kind, values, cancel)
 }
 
 fn record_inputs(

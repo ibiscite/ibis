@@ -1103,7 +1103,6 @@ settings-online-service-clinical-trials-line = يرسل رقم NCT إلى Clinic
 settings-online-service-federal-register = Federal Register
 settings-online-service-federal-register-line = يرسل رقم المستند إلى Federal Register للبحث عنه.
 settings-online-service-court-listener = CourtListener
-settings-online-service-court-listener-line = يتحقق من المجلد ومجموعة الأحكام والصفحة عبر الإنترنت. يتطلب تعيين COURTLISTENER_API_TOKEN في بيئة المحرّك.
 settings-online-service-wayback = أرشيف الإنترنت
 settings-online-service-wayback-line = يرسل رابطًا إلى Wayback Machine للعثور على لقطة. لا يحفظ لقطة عامة إلا حين تطلب.
 settings-online-service-websites = المواقع المرتبطة
