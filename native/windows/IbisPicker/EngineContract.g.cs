@@ -4792,6 +4792,7 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentSort), "sort")]
 [JsonDerivedType(typeof(PickerIntentSelected), "selected")]
 [JsonDerivedType(typeof(PickerIntentSuggest), "suggest")]
+[JsonDerivedType(typeof(PickerIntentSuggestReaderPage), "suggest-reader-page")]
 [JsonDerivedType(typeof(PickerIntentSuggestDocument), "suggest-document")]
 [JsonDerivedType(typeof(PickerIntentUseDocumentLibrary), "use-document-library")]
 [JsonDerivedType(typeof(PickerIntentDismissSuggestion), "dismiss-suggestion")]
@@ -4863,6 +4864,10 @@ public sealed partial record PickerIntentSelected(
 public sealed partial record PickerIntentSuggest(
     [property: JsonPropertyName("source"), JsonRequired] PickerSuggestionKind Source,
     [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerIntent;
+public sealed partial record PickerIntentSuggestReaderPage(
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("page"), JsonRequired] ulong Page,
+    [property: JsonPropertyName("printed")] string? Printed = null) : PickerIntent;
 public sealed partial record PickerIntentSuggestDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : PickerIntent;
 public sealed partial record PickerIntentUseDocumentLibrary(

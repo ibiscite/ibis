@@ -4880,6 +4880,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case sort(sort: PickerSort)
     case selected(text: String)
     case suggest(source: PickerSuggestionKind, text: String)
+    case suggestReaderPage(item: ItemRef, page: UInt64, printed: String?)
     case suggestDocument(path: String)
     case useDocumentLibrary(shown: UInt64)
     case dismissSuggestion
@@ -4943,14 +4944,15 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case sort = "sort"
         case text = "text"
         case source = "source"
+        case item = "item"
+        case page = "page"
+        case printed = "printed"
         case path = "path"
         case lines = "lines"
         case titles = "titles"
-        case item = "item"
         case step = "step"
         case clicked = "clicked"
         case copy = "copy"
-        case page = "page"
         case press = "press"
         case runAction = "run_action"
         case seen = "seen"
@@ -4993,6 +4995,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "sort": self = .sort(sort: try container.decode(PickerSort.self, forKey: .sort))
         case "selected": self = .selected(text: try container.decode(String.self, forKey: .text))
         case "suggest": self = .suggest(source: try container.decode(PickerSuggestionKind.self, forKey: .source), text: try container.decode(String.self, forKey: .text))
+        case "suggest-reader-page": self = .suggestReaderPage(item: try container.decode(ItemRef.self, forKey: .item), page: try container.decode(UInt64.self, forKey: .page), printed: try container.decodeIfPresent(String.self, forKey: .printed))
         case "suggest-document": self = .suggestDocument(path: try container.decode(String.self, forKey: .path))
         case "use-document-library": self = .useDocumentLibrary(shown: try container.decode(UInt64.self, forKey: .shown))
         case "dismiss-suggestion": self = .dismissSuggestion
@@ -5078,6 +5081,11 @@ enum PickerIntent: Codable, Hashable, Sendable {
             try container.encode("suggest", forKey: .intent)
             try container.encode(source, forKey: .source)
             try container.encode(text, forKey: .text)
+        case let .suggestReaderPage(item, page, printed):
+            try container.encode("suggest-reader-page", forKey: .intent)
+            try container.encode(item, forKey: .item)
+            try container.encode(page, forKey: .page)
+            try container.encodeIfPresent(printed, forKey: .printed)
         case let .suggestDocument(path):
             try container.encode("suggest-document", forKey: .intent)
             try container.encode(path, forKey: .path)
