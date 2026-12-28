@@ -132,7 +132,12 @@ final class PickerAppearanceTests: XCTestCase {
         let fresh = panel.frame
         let query = try XCTUnwrap(store.anchors[.query])
         let first = try XCTUnwrap(store.rows.first?.id)
-        try await eventually { store.anchors[.referenceRow(first)] != nil && store.anchors[.status] != nil }
+        try await eventually {
+            store.anchors[.referenceRow(first)] != nil && store.anchors[.status] != nil
+                && store.anchors[.documentCheck] != nil
+        }
+        let check = try XCTUnwrap(store.anchors[.documentCheck])
+        XCTAssertGreaterThanOrEqual(check.minY, try XCTUnwrap(store.anchors[.results]).maxY - 0.5)
         XCTAssertEqual(store.engineNotice?.kind, .tip)
         let rowTop = try XCTUnwrap(store.anchors[.referenceRow(first)]).minY
         XCTAssertGreaterThan(try XCTUnwrap(store.anchors[.status]).minY, rowTop)
@@ -142,6 +147,7 @@ final class PickerAppearanceTests: XCTestCase {
             store.settled && resultsLaidOut(1) && fitted() && store.anchors[.delivery] != nil
         }
         let button = try XCTUnwrap(store.anchors[.delivery])
+        XCTAssertNil(store.anchors[.documentCheck])
         XCTAssertNil(store.engineNotice)
         let match = try XCTUnwrap(store.rows.first?.id)
         XCTAssertEqual(try XCTUnwrap(store.anchors[.referenceRow(match)]).minY, rowTop, accuracy: 0.5)
@@ -173,7 +179,7 @@ final class PickerAppearanceTests: XCTestCase {
         store.startOver()
         try await eventually(details: "Start Over fits the fresh content below the same search",
                              observed: "query \(store.query), measured \(store.heightLimit), frame \(panel.frame)") {
-            store.settled && store.query.isEmpty && fitted()
+            store.settled && store.query.isEmpty && fitted() && store.anchors[.documentCheck] != nil
         }
         XCTAssertEqual(panel.frame, fresh)
         XCTAssertEqual(try XCTUnwrap(store.anchors[.query]).minY, query.minY, accuracy: 0.5)
@@ -251,19 +257,21 @@ final class PickerAppearanceTests: XCTestCase {
 
         try await panel.focus(.citation)
         try send(" ", key: UInt16(kVK_Space), to: panel)
-        // The citation's references open inside the picker, as Format does.
+        // A single staged reference opens in place. A group still opens the reference list.
+        let single = store.citation.count == 1
         try await eventually {
-            store.citationDetailsOpen && store.anchors[.emptyBody] != nil
+            single ? store.editingInPopover && store.locatorField?.hasFocus == true
+                : store.citationDetailsOpen && store.anchors[.emptyBody] != nil
         }
         let citation = try XCTUnwrap(store.anchors[.citation])
         XCTAssertEqual(citation.minY, sampled[.citation]!.minY, accuracy: 0.5)
         XCTAssertEqual(panel.frame.maxY, top, accuracy: 0.5, "Opening the citation's references")
         FocusTrail.note("before shelf Escape: \(panel.keyboardState)", for: panel)
-        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
+        try send("\u{1b}", key: UInt16(kVK_Escape), to: store.locatorField?.window ?? panel)
         FocusTrail.note("after shelf Escape: \(panel.keyboardState)", for: panel)
         try await eventually(details: "Escape closes the citation shelf and restores search",
                              observed: shelfState()) {
-            !store.citationDetailsOpen && panel.searchField?.hasFocus == true
+            !store.citationDetailsOpen && store.editing == nil && panel.searchField?.hasFocus == true
                 && store.anchors[.referenceRow(other)] != nil && abs(panel.frame.height - height) <= 0.5
         }
         try check("Closing the citation shelf")

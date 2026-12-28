@@ -188,8 +188,8 @@ def exercise(app, env, module, driver, pictures):
 
             phase = f"opening the {layout} citation key format detail"
             find_hit(KEY_FORMAT)
-            wait(process, lambda: (s := state()).get("page") == "Citing" and s.get("focus") == "Choose\N{HORIZONTAL ELLIPSIS}",
-                 "Citing with the key format's Choose button focused")
+            wait(process, lambda: (s := state()).get("page") == "Citing" and s.get("focusId") == "SettingsLinkDefaultKeyFormat",
+                 "Citing with the key format row focused")
             press(check.ENTER)
             wait(process, lambda: state().get("page") == KEY_FORMAT, KEY_FORMAT)
             detail = None

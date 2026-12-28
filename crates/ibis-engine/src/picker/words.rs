@@ -14,6 +14,7 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("versionCopied", "about-version-copied"),
         ("versionCopyFailed", "app-tray-version-copy-failed"),
         ("settings", "app-tray-settings"),
+        ("checkDocumentAction", "home-check-document"),
         ("checkForUpdates", "app-tray-update"),
         ("settingsSaveFailed", "settings-choice-failed"),
         ("settingsReadFailed", "picker-native-settings-read-failed"),

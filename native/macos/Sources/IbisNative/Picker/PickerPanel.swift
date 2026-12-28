@@ -44,6 +44,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private var placed: PickerPlaceRequest?
     private var paperRoom: CGRect?
     private var shown = false
+    private(set) var checkingLibrary = false
+    private var libraryReturnApp: NSRunningApplication?
     private var awaitingStayRules = false
     private var verificationOnly = false
     private var opening: Task<Void, Never>?
@@ -55,6 +57,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     var openList: ((HomeLibraryListId) -> Void)?
     var addReference: (() -> Void)?
     var openHome: (([ItemRef]) -> Void)?
+    var checkLibrary: (() -> Void)?
     var openHomeDraft: (([ItemRef]) -> Void)?
     var openPreview: ((PreviewOpenRequest) -> Void)?
     /// The text the picker is open for, while its app is in front.
@@ -403,6 +406,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     /// The opening shortcut. A picker standing behind another app opens anew for the window in front;
     /// one with the keyboard closes.
     func shortcutPressed(overAnotherApp: Bool = ibis_native_press_takes_target(), writerToken: String? = nil) {
+        if returnFromLibraryCheck() { return }
         if !pickerIsOpen {
             summon(writerToken: writerToken)
         } else if overAnotherApp, shown, !choosingLibrary {
@@ -418,6 +422,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     func summon(takeFocus: Bool = true, writerToken: String? = nil) {
+        if returnFromLibraryCheck() { return }
         guard opening == nil, positioning == nil else { return }
         store.retireReturn()
         if let pinned {
@@ -509,6 +514,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     private func orderPicker(takeFocus: Bool) {
+        checkingLibrary = false
+        libraryReturnApp = nil
         surface.refresh()
         host.layoutSubtreeIfNeeded()
         // Draw once before showing, so the glass never appears empty.
@@ -533,7 +540,33 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         }
     }
 
+    // Leave the session, destination and first responder in place until the Library closes.
+    func stepAsideForLibraryCheck() {
+        guard !checkingLibrary else { return }
+        checkingLibrary = true
+        resigning = false
+        libraryReturnApp = NSWorkspace.shared.frontmostApplication
+        orderOut(nil)
+    }
+
+    @discardableResult
+    func returnFromLibraryCheck() -> Bool {
+        guard checkingLibrary else { return false }
+        checkingLibrary = false
+        // This panel is nonactivating. Give the writing app its place behind
+        // the panel again, unless the person moved on to a different app.
+        if NSApp.isActive, let app = libraryReturnApp, !app.isTerminated,
+           store.isOriginalTarget(app.processIdentifier) {
+            app.activate(options: [])
+        }
+        libraryReturnApp = nil
+        makeKeyAndOrderFront(nil)
+        return true
+    }
+
     func dismiss(forDelivery: Bool = false) {
+        checkingLibrary = false
+        libraryReturnApp = nil
         opening?.cancel()
         opening = nil
         guard shown || positioning != nil else { return }
@@ -568,7 +601,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     func focusSearch() {
-        makeKeyAndOrderFront(nil)
+        if !returnFromLibraryCheck() { makeKeyAndOrderFront(nil) }
         store.focusSearch()
     }
 
@@ -598,7 +631,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
 
     func windowDidResignKey(_ notification: Notification) {
         store.panelKeyChanged(false)
-        guard shown else { return }
+        guard shown, !checkingLibrary else { return }
         resigning = true
         commandHold?.cancel()
         commandHold = nil
@@ -891,8 +924,41 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         if controls.indices.contains(next) {
             let control = controls[next]
             control.window?.makeFirstResponder(control)
+        } else if store.editingInPopover {
+            store.applyCitationDraft()
         } else {
             store.closeCitationDetails()
+        }
+        return true
+    }
+
+    /// Popover fields have a window of their own. AppKit calls this after composition.
+    func routeCitationCommand(_ command: Selector) -> Bool {
+        if let event = store.locatorField?.window?.currentEvent, event.type == .keyDown {
+            let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            if event.keyCode == 48, modifiers.isEmpty || modifiers == [.shift] {
+                return tabInDetails(backwards: modifiers.contains(.shift))
+            }
+            if event.specialKey == .carriageReturn || event.specialKey == .enter {
+                return citationReturn(modifiers: modifiers, repeating: event.isARepeat)
+            }
+        }
+        // AppKit can send Option–Return directly to the field editor without a current key event.
+        guard command == #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)) else { return false }
+        return citationReturn(modifiers: .option, repeating: false)
+    }
+
+    private func citationReturn(modifiers: NSEvent.ModifierFlags, repeating: Bool) -> Bool {
+        let add = PickerActionKey(store.screen?.addKey)?.matches("\r", modifiers: modifiers) == true
+        guard modifiers.isEmpty || add || store.matchingAction("\r", modifiers: modifiers) == .page else { return false }
+        if !repeating {
+            let target = store.editingTarget
+            DispatchQueue.main.async { [weak self] in
+                guard let self, store.editingInPopover, store.editingTarget == target else { return }
+                store.applyCitationDraft()
+                if add { store.closeCitationDetails(); store.add(details: target?.item) }
+                else if modifiers.isEmpty { submit() }
+            }
         }
         return true
     }

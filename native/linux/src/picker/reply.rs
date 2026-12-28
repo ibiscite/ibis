@@ -349,11 +349,7 @@ impl Picker {
         self.shelf.replace(state.screen.shelf.take());
         self.peek_target
             .replace(state.screen.peek_target.take().filter(Row::is_reference));
-        let previous = self.entries.replace(state.citation);
-        if self.references_shown.get() && previous != *self.entries.borrow() {
-            let index = restored_selection(&previous, &self.entries.borrow(), self.details_selection.get());
-            self.show_references(index);
-        }
+        self.update_citation(state.citation);
         self.offered_forms.replace(state.forms);
         let palette = state.palette.is_some();
         self.palette.replace(state.palette);
@@ -565,6 +561,7 @@ impl Picker {
     }
 
     pub(super) fn update_footer(&self) {
+        self.update_search_tools();
         let in_format = self.format.is_open();
         let in_details = self.details_open.borrow().is_some();
         let practice = self.practice.get();

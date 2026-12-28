@@ -350,7 +350,7 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
             if ($root.Current.ProcessId -eq $Owner -and $root.Current.Name -ceq 'Ibis Picker' -and
                 -not $root.Current.IsOffscreen) {
                 switch ($Action) {
-                    { $_ -in 'FormatOnce', 'DetailsAdd', 'CitationPreviewButton', 'CitationOptions', 'ActionsButton' } {
+                    { $_ -in 'FormatOnce', 'DetailsAdd', 'ApplyDetails', 'CitationPreviewButton', 'CitationOptions', 'ActionsButton' } {
                         $button = Find-PopupId $Action
                         if ($button -and $button.Current.IsEnabled) {
                             $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
@@ -358,14 +358,14 @@ function Read-Picker([long]$Handle, [int]$Owner, [string]$SettingsPage, [string]
                         }
                     }
                     'SetAfter' {
-                        $after = Find-Named 'Text after' ([System.Windows.Automation.ControlType]::Edit)
+                        $after = Find-PopupItem 'Text after' ([System.Windows.Automation.ControlType]::Edit)
                         if ($after -and -not $after.Current.IsOffscreen -and $after.Current.IsEnabled) {
                             $after.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue([string]$ReviewQuery)
                             $chosen = $true
                         }
                     }
                     'ReadPage' {
-                        $page = Find-Named 'Page' ([System.Windows.Automation.ControlType]::Edit)
+                        $page = Find-PopupItem 'Page' ([System.Windows.Automation.ControlType]::Edit)
                         $chosen = $page -and $page.Current.HasKeyboardFocus -and -not (Find-PopupId 'FormatOnce') -and
                             $page.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value -ceq $ReviewQuery
                     }

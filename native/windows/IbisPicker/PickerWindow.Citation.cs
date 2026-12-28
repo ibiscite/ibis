@@ -11,6 +11,7 @@ namespace IbisPicker;
 public sealed partial class PickerWindow
 {
     private CitationDetailsEditor? editor;
+    private Flyout? citationFlyout;
     private bool showItemType;
     private PickerFormsRequest? requestedForms;
     private readonly MenuFlyout citationMenu = new();
@@ -127,7 +128,7 @@ public sealed partial class PickerWindow
         });
         word.Inlines.Add(new Run { Text = missing.Label });
         AutomationProperties.SetName(word, missing.Description);
-        word.Click += (_, _) => EditDetails(missing.Target);
+        word.Click += (_, _) => EditDetails(missing.Target, CitationPreviewButton);
         Preview.Inlines.Add(word);
         AppendDisplayRuns(Preview.Inlines, missing.After, singleLine: true);
     }
@@ -183,7 +184,7 @@ public sealed partial class PickerWindow
         switch (state.Screen.Shelf)
         {
             case PickerShelfEdit edit:
-                EditDetails(edit.Target);
+                EditDetails(edit.Target, CitationPreviewButton);
                 break;
             case PickerShelfReferences:
                 ShowReferences(state);
@@ -267,7 +268,7 @@ public sealed partial class PickerWindow
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 Padding = new Thickness(DesignTokens.GapGroup, DesignTokens.GapTight, DesignTokens.GapGroup, DesignTokens.GapTight),
             };
-            row.Click += (_, _) => EditDetails(entry.EditTarget);
+            row.Click += (_, _) => EditDetails(entry.EditTarget, row);
             AutomationProperties.SetName(row, title);
             var place = new Grid();
             place.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -312,14 +313,27 @@ public sealed partial class PickerWindow
         ShowCitationMenu();
     }
 
-    private bool CloseDetails() => detailsOpen && SetMode(PickerMode.Results);
+    private bool CloseDetails()
+    {
+        bool open = citationFlyout is not null || detailsOpen;
+        citationFlyout?.Hide();
+        if (detailsOpen)
+            SetMode(PickerMode.Results);
+        return open;
+    }
 
     private PickerEditTarget? FocusedCitation() =>
         mode == PickerMode.References &&
         Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(Layout.XamlRoot) is Button { Tag: PickerEditTarget target }
             ? target : null;
 
-    private void EditDetails(PickerEditTarget? target)
+    // A late result can change the revision and position while the draft is open.
+    // Only a search suggestion lacks an occurrence and needs its original position.
+    private static PickerEntry? CurrentCitationEntry(PickerEntry[] entries, PickerEditTarget target) =>
+        entries.FirstOrDefault(row => row.Row.Id == target.Item &&
+            (target.Occurrence is { } occurrence ? row.EditTarget.Occurrence == occurrence : row.EditTarget.Index == target.Index));
+
+    private void EditDetails(PickerEditTarget? target, FrameworkElement? anchor = null)
     {
         if (InputPending || shownState is not { } state || catalog is null || target is null ||
             state.Citation.FirstOrDefault(row => row.EditTarget == target) is not { } entry)
@@ -327,10 +341,27 @@ public sealed partial class PickerWindow
         var id = target.Item;
         var occurrence = target.Occurrence;
         requestedForms = null;
+        // A click on a staged occurrence edits a local draft. The page shortcut still edits live.
+        bool inContext = anchor is not null && occurrence is not null;
+        PickerDetails draft = entry.Details;
         editor = new CitationDetailsEditor(entry, catalog.Locators, showItemType, details =>
         {
-            SubmitAct(new PickerIntentDetails(details, target), clearSearch: occurrence is null);
+            if (inContext)
+                draft = details;
+            else
+                SubmitAct(new PickerIntentDetails(details, target), clearSearch: occurrence is null);
         });
+        bool Commit()
+        {
+            if (!inContext)
+                return true;
+            if (shownState is not { } latest || CurrentCitationEntry(latest.Citation, target) is not { } current)
+                return false;
+            if (entry.Details != draft)
+                SubmitAct(new PickerIntentDetails(draft, current.EditTarget));
+            return true;
+        }
+
         if (state.Citation.Length == 1 && occurrence is { } added)
         {
             var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
@@ -340,7 +371,8 @@ public sealed partial class PickerWindow
                 repeat.Click += (_, _) =>
                 {
                     CloseDetails();
-                    SubmitAct(new PickerIntentRepeat(added));
+                    if (Commit())
+                        SubmitAct(new PickerIntentRepeat(added));
                 };
                 actions.Children.Add(repeat);
             }
@@ -352,6 +384,12 @@ public sealed partial class PickerWindow
             };
             actions.Children.Add(remove);
             editor.Content.Children.Add(actions);
+        }
+        if (inContext)
+        {
+            ShowCitationFlyout(anchor!, editor, catalog.DetailsTabOrder, Commit);
+            ShowDetailForms(state);
+            return;
         }
         editor.Content.PreviewKeyDown += (_, args) =>
         {
@@ -375,34 +413,104 @@ public sealed partial class PickerWindow
         ShowDetailForms(state);
     }
 
+    private void ShowCitationFlyout(FrameworkElement anchor, CitationDetailsEditor opened,
+        PickerDetailControl[] order, Func<bool> commit)
+    {
+        var content = opened.Content;
+        var flyout = new Flyout { Content = new ScrollViewer { Content = content, MaxHeight = 420 } };
+        citationFlyout = flyout;
+        TrackFlyout(flyout);
+        AutomationProperties.SetName(content, SettingsDeclaration.Text("editCitationLabel"));
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
+            Spacing = DesignTokens.GapRelated };
+        var cancel = new Button { Content = SettingsDeclaration.Text("cancel") };
+        var done = new Button { Content = SettingsDeclaration.Text("done") };
+        AutomationProperties.SetAutomationId(done, "ApplyDetails");
+        cancel.Click += (_, _) => flyout.Hide();
+        done.Click += (_, _) => Apply();
+        actions.Children.Add(cancel);
+        actions.Children.Add(done);
+        content.Children.Add(actions);
+
+        bool Apply()
+        {
+            if (editor != opened || citationFlyout != flyout)
+                return false;
+            CloseDetails();
+            return commit();
+        }
+
+        content.PreviewKeyDown += (_, args) =>
+        {
+            if (PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode) is not { } key ||
+                Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(content.XamlRoot) is not Control origin ||
+                origin is ComboBox { IsDropDownOpen: true })
+                return;
+            if (key is "Tab" or "Shift+Tab")
+                args.Handled = opened.Tab(origin, order, key == "Shift+Tab", Apply);
+            else if (PickerKeys.Has(Action(PickerActionId.Page)?.Keys, key))
+                args.Handled = args.KeyStatus.WasKeyDown || Apply();
+            else if (addKey is { } add && PickerKeys.Has([add], key))
+            {
+                args.Handled = true;
+                if (!args.KeyStatus.WasKeyDown && commit())
+                    AddAndSearch();
+            }
+            else if (key == "Return" && origin is TextBox)
+            {
+                args.Handled = true;
+                if (!args.KeyStatus.WasKeyDown && Apply())
+                    Press(runAction: true);
+            }
+        };
+        flyout.Opened += (_, _) => opened.FocusLocator();
+        // Escape and light dismissal leave the engine untouched and return focus to the anchor.
+        flyout.Closing += (_, _) =>
+        {
+            if (citationFlyout != flyout)
+                return;
+            citationFlyout = null;
+            if (editor == opened)
+            {
+                editor = null;
+                requestedForms = null;
+            }
+        };
+        flyout.Closed += (_, _) =>
+        {
+            // Rows kept their old click targets while the flyout owned focus.
+            if (mode == PickerMode.References && !menuOpen && shownState is { } latest &&
+                latest.Revision != opened.Target.Revision)
+                ShowReferences(latest);
+        };
+        flyout.ShowAt(anchor);
+    }
+
     private void ShowDetailForms(PickerState state)
     {
         if (editor is not { } editing || catalog is not { } choices)
             return;
-        int index = Array.FindIndex(state.Citation, row => row.Row.Id == editing.Target.Item &&
-            row.EditTarget.Index == editing.Target.Index &&
-            (editing.Target.Occurrence is null || row.EditTarget.Occurrence == editing.Target.Occurrence));
-        if (index < 0)
+        if (CurrentCitationEntry(state.Citation, editing.Target) is not { } entry)
         {
             CloseDetails();
             return;
         }
 
-        var current = state.Citation[index].Details.Form ?? CitationForm.Normal;
+        var current = entry.Details.Form ?? CitationForm.Normal;
         if (state.Screen.Preview is not { Ticket.Length: > 0 } rendered || state.Forms.Length < 2)
         {
             requestedForms = null;
             // An invalid form can prevent the engine from issuing a ticket for examples.
             // Its edit fix can still return this reference to the format's default form.
             editing.ShowForms(state.Screen.Notice?.Status is { Cause: PickerProblemKind.InvalidCitation, Fix: PickerFix.EditCitation } problem &&
-                problem.Item == editing.Target.Item && (problem.Occurrence is null || problem.Occurrence == state.Citation[index].EditTarget.Occurrence) &&
+                problem.Item == editing.Target.Item && (problem.Occurrence is null || problem.Occurrence == entry.EditTarget.Occurrence) &&
                 state.Forms.Contains(CitationForm.Normal)
                 ? choices.Forms.Where(option => option.Form == current || option.Form == CitationForm.Normal).ToArray()
                 : []);
             return;
         }
 
-        var request = new PickerFormsRequest(rendered.ContentHash, editing.Target.Index, rendered.Ticket);
+        var request = new PickerFormsRequest(rendered.ContentHash, entry.EditTarget.Index, rendered.Ticket);
         if (requestedForms == request)
             return;
         requestedForms = request;

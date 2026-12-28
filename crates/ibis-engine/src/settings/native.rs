@@ -1174,7 +1174,7 @@ pub fn settings_backup(
 }
 
 /// The state words of the rows that open a page of their own.
-fn row_states(pause_ai: bool, folder: Option<&SettingsBackupFolder>) -> Vec<SettingsRowState> {
+fn row_states(settings: &Settings, folder: Option<&SettingsBackupFolder>) -> Vec<SettingsRowState> {
     declaration::LINK_ROWS
         .into_iter()
         .map(|row| {
@@ -1193,7 +1193,19 @@ fn row_states(pause_ai: bool, folder: Option<&SettingsBackupFolder>) -> Vec<Sett
                     };
                     return SettingsRowState { row, text };
                 }
-                _ if pause_ai => "settings-state-paused",
+                SettingsRowId::DefaultFormat | SettingsRowId::DefaultKeyFormat => {
+                    let chosen = if row == SettingsRowId::DefaultFormat {
+                        &settings.portable.output
+                    } else {
+                        &settings.portable.key_output
+                    };
+                    if let Some(id) = chosen {
+                        let text = outputs::find(id).map_or_else(|| id.clone(), |entry| format_option(&entry).label);
+                        return SettingsRowState { row, text };
+                    }
+                    "settings-format-default"
+                }
+                _ if settings.device.pause_ai => "settings-state-paused",
                 _ => "settings-state-on",
             };
             SettingsRowState {
@@ -1346,7 +1358,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Result<S
         library_sources: None,
         recommended_login: None,
         online_services: portable.online_services().into_iter().collect(),
-        row_states: row_states(settings.device.pause_ai, backup_folder.as_ref()),
+        row_states: row_states(settings, backup_folder.as_ref()),
         first_run: settings.first_run(),
         unpaywall_email: portable.unpaywall_email.clone(),
         kept_bib: settings.device.kept_bib.as_ref().map(|file| file.display().to_string()),
@@ -1992,6 +2004,34 @@ mod tests {
             finish(WritingPlace::Anywhere, !practiced);
             assert_eq!(owner.read().settings, saved);
         }
+    }
+
+    #[test]
+    fn citing_rows_show_the_current_document_and_key_formats_even_when_ai_is_paused() {
+        let mut settings = Settings::default();
+        let shown = |settings: &Settings, id| {
+            row_states(settings, None)
+                .into_iter()
+                .find(|state| state.row == id)
+                .unwrap()
+                .text
+        };
+        assert_eq!(
+            shown(&settings, SettingsRowId::DefaultFormat),
+            catalogue::say(None, "settings-format-default", &[])
+        );
+        settings.device.pause_ai = true;
+        settings.portable.output = Some("ieee".into());
+        settings.portable.key_output = Some("pandoc".into());
+        assert_eq!(shown(&settings, SettingsRowId::DefaultFormat), "IEEE");
+        assert_eq!(
+            shown(&settings, SettingsRowId::DefaultKeyFormat),
+            format_option(&outputs::find("pandoc").unwrap()).label
+        );
+        assert_eq!(
+            shown(&settings, SettingsRowId::AiPermission),
+            catalogue::say(None, "settings-state-paused", &[])
+        );
     }
 
     #[test]

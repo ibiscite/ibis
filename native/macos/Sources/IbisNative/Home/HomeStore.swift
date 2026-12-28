@@ -5,6 +5,12 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class HomeStore: ObservableObject {
+    @Published private(set) var readingSize: TextSize = .default
+
+    func followTextSize(of picker: PickerStore) {
+        picker.$textSize.removeDuplicates().assign(to: &$readingSize)
+    }
+
     var reviewSidebar: [PickerStore.Anchor: CGRect] = [:]
     var reviewSheet: [PickerStore.Anchor: CGRect] = [:]
     var didShowAction: ((HomeAction, @escaping () -> Void) -> Void)?
@@ -118,6 +124,7 @@ final class HomeStore: ObservableObject {
     private var additionsObservation: AnyCancellable?
     var startReferences: ((NSWindow?) -> Void)?
     private var pendingShare: (references: [ItemRef], draft: Bool)?
+    private var pendingLibraryCheck = false
 
     /// A preview belongs to the tool section or the exact finding that requested it.
     struct ChangeReview: Identifiable {
@@ -240,9 +247,25 @@ final class HomeStore: ObservableObject {
 
     func select(_ section: HomeSection) {
         guard self.section != section, section != .thisDocument || document != nil else { return }
+        if section != .library { pendingLibraryCheck = false }
         if !busy { reviewing = nil }
         self.section = section
         if !busy { refresh() }
+    }
+
+    /// Returning from Documents restores a search. Switching lists starts with the whole new list.
+    func visitLibrary(_ list: HomeLibraryListId?) {
+        // A document-specific filter belongs to Library, with no separate sidebar row.
+        if section == .thisDocument, list == nil, case .citedIn = libraryFilters.list {
+            select(.library)
+        } else if libraryFilters.list == list {
+            select(.library)
+        } else if let list {
+            show(list)
+        } else {
+            select(.library)
+            clearFilters()
+        }
     }
 
     /// Show the Library with one of its lists alone.
@@ -650,6 +673,13 @@ final class HomeStore: ObservableObject {
 
     // MARK: Review Changes
 
+    /// A new window has no model yet. Use the action offered by its first fresh overview.
+    func checkLibraryFromPicker() {
+        pendingLibraryCheck = true
+        if section != .library { select(.library) }
+        else if !busy { refresh() }
+    }
+
     /// Reads the Library page beside any job, so it never holds up what the person does next.
     /// While Zotero is still being read, the page shows what was last known and asks again.
     func readOverview() {
@@ -667,6 +697,12 @@ final class HomeStore: ObservableObject {
                         reports[.library] = nil
                     }
                     overview = result
+                    if pendingLibraryCheck, !busy, result.readAgainMs == nil {
+                        pendingLibraryCheck = false
+                        if let check = result.actions.first(where: { $0.target == .checkLibrary }) {
+                            perform(check)
+                        }
+                    }
                     // The rows come from what this just read, so they are asked for after it.
                     if section == .library, !again || result.rowsChanged { readLibrary() }
                     guard let wait = result.readAgainMs else { return }
@@ -676,6 +712,7 @@ final class HomeStore: ObservableObject {
             } catch {
                 guard !Task.isCancelled, let self, libraryFile == source else { return }
                 overview = nil
+                pendingLibraryCheck = false
                 reports[.library] = nil
                 messages[.library] = problem(error)
             }
@@ -1050,7 +1087,7 @@ final class HomeStore: ObservableObject {
             open(pendingDocument.url, checkOnline: pendingDocument.checkOnline)
         } else if !pendingLibraryFiles.isEmpty {
             resumeFiles()
-        } else if section != destination {
+        } else if pendingLibraryCheck || section != destination {
             refresh()
         }
     }

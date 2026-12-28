@@ -180,7 +180,11 @@ impl Search {
             if let Ok(record) = normalize_record(item, &id)
                 && seen.insert(id)
             {
-                choices.push(LookupChoice { record, open_pdf: None });
+                choices.push(LookupChoice {
+                    record,
+                    grants: Vec::new(),
+                    open_pdf: None,
+                });
             }
         }
         if choices.is_empty() {
