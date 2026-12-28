@@ -252,6 +252,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn university_library_directory_offers_each_named_destination_without_consent() {
+        let mut device = Device::default();
+        for &(domain, name, address) in DIRECTORY {
+            device.university_domain = Some(domain.to_owned());
+            let library = Library::offered(&device).unwrap();
+            assert_eq!(library.name, name);
+            assert_eq!(library.endpoint, Url::parse(address).unwrap());
+            assert!(!library.confirmed(&device));
+        }
+    }
+
+    #[test]
     fn university_library_binds_consent_to_a_safe_named_resolver_and_encodes_only_the_doi() {
         for address in [
             "file:///Users/invented/paper.pdf",

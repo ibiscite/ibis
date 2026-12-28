@@ -613,6 +613,7 @@ pub(crate) fn open_access(
         .filter(|check| check.status == OpenAccessStatus::CouldNotCheck)
         .count();
     if not_checked > 0
+        && problem.is_none()
         && let Some(note) = crate::catalogue::counted("review-not-checked", &[], &[("count", not_checked)])
     {
         text.push('\n');

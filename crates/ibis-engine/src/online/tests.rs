@@ -4968,7 +4968,16 @@ fn university_library_free_copy_first_then_only_the_confirmed_destination_then_w
     assert!(!confirmed.to_string().contains("lab.lantern") && !confirmed.to_string().contains("reader"));
     assert!(check(&engine.for_ai_app(), closed)["other_copies"].is_null());
     set("online_services", json!([])).unwrap();
-    let manual = check(&engine, closed);
+    let manual = engine
+        .dispatch(
+            Method::OpenAccess,
+            &json!({"target":{"scope":"one","value":closed}}),
+            &Cancellation::default(),
+        )
+        .unwrap();
+    let text = manual.text.unwrap();
+    assert!(text.contains("Unpaywall") && !text.contains("again later"), "{text}");
+    let manual = manual.data;
     assert_eq!(manual["not_checked"], 1);
     assert_eq!(manual["other_copies"], confirmed["other_copies"]);
     set("university_domain", Value::Null).unwrap();
