@@ -26,7 +26,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("zotero-link", "open-source reveal-in-zotero"),
     (
         "cite",
-        "page keep-order copy copy-entry deliver-bibliography reference-list document:copy-citation \
+        "choose-manuscript page keep-order copy copy-entry deliver-bibliography reference-list document:copy-citation \
          document:review-bibliography picker/forms picker/format-preview",
     ),
     ("outputs", "format picker/format-menu"),
