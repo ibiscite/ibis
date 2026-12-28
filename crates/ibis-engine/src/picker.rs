@@ -1648,7 +1648,7 @@ pub(crate) fn search(
                     }),
                     rows,
                 }],
-                Some(total).filter(|_| !together),
+                (!together).then_some(total),
                 result.source_health,
             )
         }
