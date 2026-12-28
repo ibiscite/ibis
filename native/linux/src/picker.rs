@@ -40,8 +40,8 @@ use ibis_core::contract::picker::{
     PickerDeliveryReceiptRequest, PickerDetailControl, PickerDragRequest, PickerEditTarget, PickerEffect,
     PickerEmptyKind, PickerEnterAction, PickerEntry, PickerEscapeStep, PickerFilter, PickerForm, PickerFormsRequest,
     PickerIntent, PickerLibraryCondition, PickerLocator, PickerNotice, PickerNoticeKind, PickerOpenResult,
-    PickerPalette, PickerPeek, PickerPeekRequest, PickerPracticeRequest, PickerResultAnnouncement, PickerRowAction,
-    PickerRowMenu, PickerScopeSuggestion, PickerSection, PickerSectionKind, PickerShelf, PickerState, PickerStayRule,
+    PickerPalette, PickerPeek, PickerPeekRequest, PickerPracticeRequest, PickerResultAnnouncement, PickerRowMenu,
+    PickerScopeSuggestion, PickerSection, PickerSectionKind, PickerShelf, PickerState, PickerStayRule,
     PickerSuggestionKind, TrayLibraryCommand,
 };
 use ibis_core::contract::settings::{
@@ -119,25 +119,6 @@ struct Presses {
 }
 
 impl Presses {
-    fn copies(action: PickerRowAction) -> bool {
-        use PickerRowAction::*;
-        matches!(
-            action,
-            CopyCitation
-                | CopyEntry
-                | CopyKey
-                | CopyDoi
-                | CopyBibtex
-                | CopyRis
-                | CopyCslJson
-                | CopyLink
-                | CopyAtTimestamp
-                | CopyAiQuestion
-                | CopySelection
-                | CopyPdfPath
-        )
-    }
-
     fn begin(&self, clipboard: u64, search: u64) -> Press {
         let id = self.serial.get().wrapping_add(1);
         self.serial.set(id);
@@ -734,6 +715,7 @@ impl Picker {
 mod tests {
     use super::*;
     use ibis_core::contract::citation::{DisplayNode, DisplayRun};
+    use ibis_core::contract::picker::PickerRowAction;
 
     #[test]
     fn a_summon_stops_an_answered_press_before_the_send() {
@@ -760,13 +742,13 @@ mod tests {
     #[test]
     fn a_row_copy_keeps_its_own_clipboard_count_and_permission() {
         let presses = Presses::default();
-        assert!(!Presses::copies(PickerRowAction::QuickLookPdf));
+        assert!(!PickerRowAction::QuickLookPdf.copies());
         for action in [
             PickerRowAction::CopyCitation,
             PickerRowAction::CopyEntry,
             PickerRowAction::CopySelection,
         ] {
-            assert!(Presses::copies(action));
+            assert!(action.copies());
             let row = presses.begin(12, 4);
             assert!(presses.current(row, Some(12)));
             assert!(!presses.current(row, Some(13)));

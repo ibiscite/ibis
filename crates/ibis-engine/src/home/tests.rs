@@ -490,8 +490,6 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
             .map(|row| row.section)
             .eq([HomeSection::Library, HomeSection::ThisDocument,])
     );
-    let defaults = model.pack_defaults;
-    assert!(!defaults.pdfs && !defaults.reference_files && !defaults.numbered && !defaults.folder);
     let mut fixture = Fixture::new();
     let path = fixture.path("Field notes.qmd");
     fs::write(&path, "Read [@lantern2026].\n").unwrap();
@@ -554,7 +552,7 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
         );
         pack
     };
-    let light = prepare(&mut fixture, selection.clone(), defaults.clone());
+    let light = prepare(&mut fixture, selection.clone(), HomePackOptions::default());
     assert_eq!(
         light.files,
         ["Reading list.html", "Reading list.md", "Reading list.txt"]
@@ -603,7 +601,7 @@ fn share_reviews_the_actual_files_from_each_origin_and_keeps_earlier_handoffs() 
     }
     let failed = fixture.run(HomeWork::Share {
         source: HomePackSource::Selection { items: vec![] },
-        options: defaults,
+        options: HomePackOptions::default(),
     });
     assert!(failed.result.is_none());
     let newer = prepare(&mut fixture, selection, options.clone());

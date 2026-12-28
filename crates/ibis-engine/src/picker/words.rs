@@ -210,7 +210,6 @@ pub fn shell_words(language: Language) -> BTreeMap<&'static str, String> {
         ("requestFailed", "picker-native-request-failed"),
         ("nameTaken", "reason-destination-exists"),
         ("done", "home-done"),
-        ("aboutMission", "about-mission"),
         ("whatsNew", "app-tray-whats-new"),
         ("readerPage", "locator-page"),
         ("readerPrintedPage", "reader-printed-page"),

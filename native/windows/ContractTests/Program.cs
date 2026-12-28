@@ -247,7 +247,7 @@ try
     var model = await engine.HomeModelAsync(new(engine.InterfaceLanguage), token);
     string manuscript = Path.Combine(home.FullName, "draft.md");
     File.WriteAllText(manuscript, "[@lantern]");
-    var packWork = new HomeWorkShare(model.PackDefaults, new HomePackSourceDocument(manuscript));
+    var packWork = new HomeWorkShare(new(false, false, false, false), new HomePackSourceDocument(manuscript));
     var reviewPack = await engine.RunHomeAsync(packWork, token, file);
     if (reviewPack.Result is not HomeResultPack { Pack.Handoff: { } pack } || !File.Exists(pack.Path))
         throw new Exception($"Missing staged pack: {reviewPack.Status}");
@@ -428,7 +428,7 @@ static async Task CheckDeliveryPresses()
     presses.Deactivated(ownWindow: false, handingOff: false);
     if (presses.Current(second)) throw new Exception("Leaving kept a delivery alive.");
 
-    if (DeliveryPresses.Copies(PickerRowAction.QuickLookPdf))
+    if (PickerRowAction.QuickLookPdf.Copies())
         throw new Exception("Quick Look replaced a delivery.");
     foreach (var action in new[]
     {
@@ -436,7 +436,7 @@ static async Task CheckDeliveryPresses()
         PickerRowAction.CopyAtTimestamp, PickerRowAction.CopySelection
     })
     {
-        if (!DeliveryPresses.Copies(action)) throw new Exception($"Missing protection for {action}.");
+        if (!action.Copies()) throw new Exception($"Missing protection for {action}.");
         var press = presses.Begin(input, null);
         int calls = 0;
         // A changed sequence ends the native request. Never try again with a newer count.

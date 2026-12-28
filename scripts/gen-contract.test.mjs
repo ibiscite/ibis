@@ -42,8 +42,8 @@ test("the disconnected receipt uses the engine's word for each observed effect",
     [{ outcome: "destination-sent", send: "unconfirmed", copied: false }, "checkDocument", false],
     [{ outcome: "stopped" }, "stopped", true],
   ] }];
-  assert.match(swiftBindings(rows, {}, [], [], []), /unknown\(\.ctrlHeld\).*releaseControl/);
-  assert.match(swiftBindings(rows, {}, [], [], []), /case \.stopped: true/);
+  assert.match(swiftBindings(rows, {}, [], []), /unknown\(\.ctrlHeld\).*releaseControl/);
+  assert.match(swiftBindings(rows, {}, [], []), /case \.stopped: true/);
   assert.match(csharpBindings(rows, [], []), /effect is DeliveryEffectStopped, true/);
   assert.match(csharpBindings(rows, [], []), /DestinationSend.Unconfirmed.*false.*checkDocument/);
 });
@@ -51,7 +51,7 @@ test("the disconnected receipt uses the engine's word for each observed effect",
 test("preview requests wait for the scoped completion on each desktop", () => {
   const row = { ...method("preview/page", { ...empty, title: "PreviewWireReply" }), rust: "PreviewPage" };
   assert.match(gtkRequests([row]), /impl crate::preview_client::Client/);
-  assert.match(swiftBindings([row], {}, [], [], []), /extension PreviewClient/);
+  assert.match(swiftBindings([row], {}, [], []), /extension PreviewClient/);
   assert.match(csharpBindings([row], [], []), /abstract class PreviewRequests/);
 });
 
@@ -60,7 +60,7 @@ const tagged = (kind, field) => ({
 });
 
 for (const [language, emit] of [
-  ["Swift", (rows, ids) => swiftBindings(rows, {}, [], ids, [])],
+  ["Swift", (rows, ids) => swiftBindings(rows, {}, [], ids)],
   ["C#", (rows, ids) => csharpBindings(rows, [], ids)],
 ]) {
   test(language + " emits a typed call for an ordinary turn and keeps grants out of it", () => {
@@ -100,7 +100,7 @@ test("generated type names cannot shadow contract types", () => {
     title, type: "object", properties: {}, $defs: { Mode: { type: "string", enum: ["one"] } },
   });
   assert.throws(() => csharpBindings([schema("ModeConverter")], [], []), /ModeConverter/);
-  assert.throws(() => swiftBindings([schema("SampleReadMethod")], {}, [], [], []), /SampleReadMethod/);
+  assert.throws(() => swiftBindings([schema("SampleReadMethod")], {}, [], []), /SampleReadMethod/);
 });
 
 test("settings declarations reject duplicate field, case and page accessor names", () => {
