@@ -539,13 +539,19 @@ public sealed partial class IbisWindow
         return Task.CompletedTask;
     }
 
+    private (ListViewItem Container, LibraryEntry Entry)? LibraryHit(DependencyObject? at)
+    {
+        while (at is not null and not ListViewItem) at = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(at);
+        if (at is not ListViewItem container || LibraryRows.ItemFromContainer(container) is not LibraryEntry entry) return null;
+        return (container, entry);
+    }
+
     private void LibraryMenuRequested(UIElement sender, ContextRequestedEventArgs args)
     {
         if (libraryView is not { Words: var w } || model is not { } loaded || busy) return;
         // The row under the pointer, or the one with the keyboard.
-        DependencyObject? at = args.OriginalSource as DependencyObject;
-        while (at is not null and not ListViewItem) at = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(at);
-        if (at is not ListViewItem container || LibraryRows.ItemFromContainer(container) is not LibraryEntry entry) return;
+        if (LibraryHit(args.OriginalSource as DependencyObject) is not { } hit) return;
+        var (container, entry) = hit;
         args.Handled = true;
         if (!LibraryRows.SelectedItems.Contains(entry)) LibraryRows.SelectedItem = entry;
         var rows = SelectedRows;
@@ -629,6 +635,9 @@ public sealed partial class IbisWindow
         LayoutLibraryBrowser();
     }
 
+    private static HomeLibraryChangeAttachPdf Attachment(HomeLibraryRow row, string path) =>
+        new(row.Author, row.Item, path, row.Title, row.Year);
+
     private async Task AttachPdfAsync(HomeLibraryRow row, HomeLibraryWords words)
     {
         if (busy) return;
@@ -637,7 +646,7 @@ public sealed partial class IbisWindow
             var source = libraryGeneration;
             if (LibraryFilePicker.Pick(this, ["pdf"], null, button: words.AttachPdf.TrimEnd('…')) is { } path
                 && source == libraryGeneration)
-                await ChangeLibraryAsync(new HomeLibraryChangeAttachPdf(row.Author, row.Item, path, row.Title, row.Year));
+                await ChangeLibraryAsync(Attachment(row, path));
         }
         catch (Exception error) when (PickerWindow.IsShellError(error)) { ShowProblem(SettingsDeclaration.Text("requestFailed")); }
     }

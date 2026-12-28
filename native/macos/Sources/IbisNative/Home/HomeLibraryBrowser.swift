@@ -159,6 +159,9 @@ struct HomeLibraryBrowser: View {
                 .padding(.horizontal, DesignTokens.gapTight)
                 .frame(minHeight: 56)
                 .contentShape(Rectangle())
+                .dropDestination(for: URL.self, isEnabled: row.canAttach) { urls, _ in
+                    store.drop(urls, on: row)
+                }
                 .tag(row.item).id(row.item)
                 .onAppear {
                     if row.item == store.libraryRows.last?.item { store.moreLibraryItems() }

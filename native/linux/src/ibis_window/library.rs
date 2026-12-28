@@ -48,6 +48,16 @@ pub(super) struct Browser {
 
 pub(super) type Run = Box<dyn Fn(&Rc<Home>)>;
 
+fn attachment(row: HomeLibraryRow, path: String) -> HomeLibraryChange {
+    HomeLibraryChange::AttachPdf {
+        item: row.item,
+        title: row.title,
+        author: row.author,
+        year: row.year,
+        path,
+    }
+}
+
 fn undo_action(undo: &HomeLibraryUndo) -> Run {
     let change = undo.change.clone();
     Box::new(move |home| home.change_library(HomeLibraryChange::Undo { change: change.clone() }))
@@ -65,6 +75,7 @@ fn add_rows(rows: &mut Vec<HomeLibraryRow>, page: Vec<HomeLibraryRow>) -> bool {
 /// One row as it is drawn. A row that did not change keeps its widgets.
 #[derive(Clone, PartialEq)]
 struct Line {
+    item: ItemRef,
     title: String,
     detail: String,
     show_key: bool,
@@ -222,21 +233,47 @@ impl Home {
     }
 
     pub(super) fn accept_files(self: &Rc<Self>) {
+        self.accept_files_on(&self.window, None);
+    }
+
+    fn accept_files_on(self: &Rc<Self>, widget: &impl IsA<gtk::Widget>, item: Option<&gtk::ListItem>) {
         use ibis_core::contract::system_actions::{DropPlace, DroppedFiles};
         let (place, used) = (Rc::downgrade(self), Rc::downgrade(self));
-        crate::drops::accept(
-            &self.window,
+        let target = item.map(|item| item.downgrade());
+        let hovered = Rc::new(RefCell::new(None));
+        let at_drop = hovered.clone();
+        let drop = crate::drops::accept(
+            widget,
             move || {
                 let home = place.upgrade()?;
                 let page = home.section.get();
+                // The list recycles its widgets. Keep the bound reference while
+                // the engine reads the drop, never a position or the selection.
+                let row = if let Some(target) = &target {
+                    let item = target.upgrade()?;
+                    let line = item.item().and_downcast::<glib::BoxedAnyObject>()?;
+                    let view = home.library.view.borrow();
+                    let row = view.as_ref()?.rows.get(item.position() as usize)?;
+                    if page != HomeSection::Library
+                        || row.item != line.borrow::<Line>().item
+                        || !at_drop.borrow().as_ref().is_some_and(|(generation, id)| {
+                            *generation == home.library.source_generation.get() && id == &row.item
+                        })
+                    {
+                        return None;
+                    }
+                    Some(row.clone())
+                } else {
+                    None
+                };
                 let place = if page == HomeSection::Library {
                     DropPlace::Library
                 } else {
                     DropPlace::Window
                 };
-                Some((place, (page, home.library.source_generation.get())))
+                Some((place, (page, home.library.source_generation.get(), row)))
             },
-            move |(page, source), answer| {
+            move |(page, source, row), answer| {
                 let Some(home) = used.upgrade().filter(|home| home.window.is_visible()) else {
                     return;
                 };
@@ -245,6 +282,14 @@ impl Home {
                 }
                 let refused = match answer {
                     Ok(DroppedFiles::Import { paths }) => {
+                        if let Some(row) = row.filter(|row| row.can_attach)
+                            && let [path] = paths.as_slice()
+                            && std::path::Path::new(path)
+                                .extension()
+                                .is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+                        {
+                            return home.queue_files(attachment(row, path.clone()));
+                        }
                         return home.queue_files(HomeLibraryChange::DropFiles { paths });
                     }
                     Ok(DroppedFiles::OpenDocument { path }) => return home.open(path),
@@ -260,6 +305,24 @@ impl Home {
                 home.render();
             },
         );
+        if let Some(item) = item {
+            // A refresh can rebind a stationary target before GTK delivers its files.
+            // Keep the row target active: rejecting it here sends the PDF to window import.
+            let item = item.downgrade();
+            let home = Rc::downgrade(self);
+            let remember = move |_: &gtk::DropTarget, _: f64, _: f64| {
+                *hovered.borrow_mut() = (|| {
+                    let line = item.upgrade()?.item().and_downcast::<glib::BoxedAnyObject>()?;
+                    Some((
+                        home.upgrade()?.library.source_generation.get(),
+                        line.borrow::<Line>().item.clone(),
+                    ))
+                })();
+                gdk::DragAction::COPY
+            };
+            drop.connect_enter(remember.clone());
+            drop.connect_motion(remember);
+        }
     }
 
     pub(super) fn import_paths(self: &Rc<Self>, paths: Vec<String>) {
@@ -770,6 +833,9 @@ impl Home {
                 decisions.append(&button);
             }
             row.append(&decisions);
+            if let Some(home) = weak.upgrade() {
+                home.accept_files_on(&row, Some(item));
+            }
             let spacer = gtk::Box::default();
             clearance.add_widget(&spacer);
             lines.append(&spacer);
@@ -1073,6 +1139,7 @@ impl Home {
             .iter()
             .enumerate()
             .map(|(i, r)| Line {
+                item: r.item.clone(),
                 title: r.title.clone(),
                 detail: r.metadata.clone(),
                 show_key: r.show_key,
@@ -1828,21 +1895,14 @@ impl Home {
             .build();
         let home = Rc::downgrade(self);
         let source = self.library.source_generation.get();
-        let (item, title) = (row.item.clone(), row.title.clone());
-        let (author, year) = (row.author.clone(), row.year.clone());
+        let row = row.clone();
         dialog.open(Some(&self.window), gio::Cancellable::NONE, move |chosen| {
             if let Some(home) = home.upgrade()
                 && source == home.library.source_generation.get()
                 && home.window.is_visible()
                 && let Some(path) = chosen.ok().and_then(crate::local_path)
             {
-                home.change_library(HomeLibraryChange::AttachPdf {
-                    item,
-                    title,
-                    author,
-                    year,
-                    path,
-                });
+                home.change_library(attachment(row, path));
             }
         });
     }

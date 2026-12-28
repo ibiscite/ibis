@@ -140,7 +140,7 @@ public sealed partial class PreviewWindow : Window
         Button("preview-zoom-out", Symbol.ZoomOut, () => ZoomTo(Viewport.ZoomFactor * 0.8), secondary: true);
         Button("preview-fit-width", Symbol.FullScreen, FitWidth, secondary: true);
         Button("preview-zoom-reset", Symbol.Zoom, FitWidth, secondary: true);
-        FindField.PlaceholderText = Word("preview-find");
+        FindField.PlaceholderText = Word("preview-find-hint");
         AutomationProperties.SetName(FindField, FindField.PlaceholderText);
         AutomationProperties.SetName(PreviousMatch, Word("reader-previous-match"));
         AutomationProperties.SetName(NextMatch, Word("reader-next-match"));

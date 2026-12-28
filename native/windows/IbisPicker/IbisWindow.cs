@@ -514,6 +514,8 @@ public sealed partial class IbisWindow : Window
         // The page at drop time decides, even when the provider responds later.
         var place = ReferenceEquals(Navigation.SelectedItem, LibraryItem) ? DropPlace.Library : DropPlace.Window;
         var source = libraryGeneration;
+        // The container can be recycled while the provider supplies the files.
+        var row = place == DropPlace.Library ? LibraryHit(args.OriginalSource as DependencyObject)?.Entry.Row : null;
         var (paths, text) = await DroppedPaths.ReadAsync(args, allowText: place == DropPlace.Library);
         if (closing.IsCancellationRequested)
             return;
@@ -533,7 +535,12 @@ public sealed partial class IbisWindow : Window
             switch (await DroppedPaths.UseAsync(client, place, paths, closing.Token))
             {
                 case DroppedFilesImport import:
-                    if (source == libraryGeneration) await IntakeReviewAsync(client, import.Paths, "", dropped: true);
+                    if (source != libraryGeneration) return;
+                    if (row is { CanAttach: true } && import.Paths is [var path]
+                        && string.Equals(Path.GetExtension(path), ".pdf", StringComparison.OrdinalIgnoreCase))
+                        await ApplyLibraryChangeAsync(client, Attachment(row, path));
+                    else
+                        await IntakeReviewAsync(client, import.Paths, "", dropped: true);
                     break;
                 case DroppedFilesOpenDocument document:
                     await OpenPathAsync(client, document.Path);

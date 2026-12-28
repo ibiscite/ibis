@@ -368,6 +368,32 @@ button.ibis-cited-in-note {
   padding-inline-start: 1.5em;
 }
 
+/* Keep the note's text colour and line metrics. Reduced motion gets a
+   still highlight for the same short time. */
+.cm-focused .ibis-just-cited {
+  background-color: var(--text-highlight-bg);
+  box-shadow: 0 0 0.3em var(--text-highlight-bg), inset 0 -2px var(--text-accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cm-focused .ibis-just-cited {
+    animation: ibis-citation-fade 500ms ease-out 200ms forwards;
+  }
+}
+
+@keyframes ibis-citation-fade {
+  to {
+    background-color: transparent;
+    box-shadow: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .cm-focused .ibis-just-cited {
+    text-decoration: underline 2px Highlight;
+  }
+}
+
 /* A citation shown as the style prints it; its source shows on hover. */
 .ibis-cite {
   border-bottom: 1px dotted var(--text-faint);
