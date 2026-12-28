@@ -23,7 +23,10 @@ Then choose **Ibis › Ibis** in the document's menu bar and **Connect to Ibis**
 Ibis asks whether to allow it. Allow it if both show the same number.
 
 **Cite** opens the picker of Ibis itself, in the document's style. What you pick
-goes in at the cursor.
+goes in where the cursor was when you chose **Cite**, even if you click elsewhere
+meanwhile. If the text changed so that nobody can tell where that was, nothing
+goes in, and **Insert the Picked Citation** puts it at the cursor. What you choose
+in the sidebar is for the tab it was showing, never for another.
 
 Browsers may keep a page in Google Docs from reaching your own computer. The
 sidebar then offers **Connect in a Small Window**. Keep that window open while
@@ -52,8 +55,9 @@ There is no Google Workspace Marketplace listing yet. See [Publish](#publish).
 `Code.js` runs at Google. It finds the caret with Apps Script and reads and
 writes the tab with the Docs API. Each change is one batch that Google applies
 whole or not at all, and only on the revision it was planned for. New footnotes
-need an earlier batch for their ids. If the second one fails, the empty notes go
-again. `sidebar.mjs` runs in the browser with the shared Word client, and asks
+need an earlier batch for their ids. If the second one fails, the notes Google
+named go again. If Google's answer was lost, an empty note may stay, and the
+sidebar says so. `sidebar.mjs` runs in the browser with the shared Word client, and asks
 Ibis what to write. The rules for citations are in the engine.
 
 `ibis gdocs serve` listens on `http://127.0.0.1:37478` while Google Docs is on.
@@ -74,7 +78,10 @@ Turned on and never connected, it is off again once Ibis closes.
   the citation the person picks there. The request ends when the picker closes,
   or ten seconds after the sidebar stops asking.
 - **Update from Current Library** needs a yes in Ibis each time, because the
-  answer tells what the library holds.
+  answer tells what the library holds. The question counts the works and names
+  the first five, those that change first. A work is updated only if the document
+  already holds it: the same DOI, or the same title without another author and
+  year. The sidebar names the others. Cite one again to get its new details.
 - `/bridge` is the small window. It passes on what the sidebar that opened it
   asks, and names that sidebar. It holds no key.
 - `/install` and `/files/` hold nothing of yours.
@@ -92,8 +99,9 @@ trusted. It can:
 - see what you agree to update from your library;
 - change the document, and use the access to your Google Docs you gave Google.
 
-It can't search your library, list it, or learn that a paper is in it. Ibis
-can't limit what Google allows the script. **Disconnect** in Ibis's Settings ends
+It can't search your library or list it. An address alone gets it nothing, not
+even after a yes: it has to name a work's title or DOI, and you see how many works
+it asks about and the names of the first five. Ibis can't limit what Google allows the script. **Disconnect** in Ibis's Settings ends
 the first two, and [your Google account](https://myaccount.google.com/permissions)
 ends the last.
 
@@ -131,10 +139,13 @@ Use a test account, an invented library and a blank document.
    asking. Then make a copy of the document and refresh there.
 9. Disconnect in Settings. The sidebar must say so at the next click.
 10. After a pick, Google Docs must be in front again. Close the picker without
-    picking: nothing goes in. Cite with the cursor inside a citation, move it and
-    choose **Insert the Picked Citation**.
-11. **Update from Current Library**: say no, then yes.
-12. Use the keyboard alone, and look at the sidebar in dark mode and at 200%.
+    picking: nothing goes in. Click elsewhere while the picker is open: the
+    citation goes where the cursor was. Cite with the cursor inside a citation,
+    move it and choose **Insert the Picked Citation**.
+11. **Update from Current Library**: say no, then yes. The question names the works.
+12. Add a second tab. Choose **Unlink Citations** in the first, go to the second
+    and confirm: neither changes.
+13. Use the keyboard alone, and look at the sidebar in dark mode and at 200%.
 
 ## Word handoff
 
@@ -143,8 +154,9 @@ This exchanges citation fields and preferences. It does not merge prose.
 1. With the original open in Word, run `node plugins/word/mac.mjs read > word.json`,
    or `windows.mjs` on Windows. The file holds reference data.
 2. Open a copy of the manuscript in Google Docs and choose **Load citation data
-   from Word**. Each citation must have one exact match, in order. Otherwise
-   nothing is written.
+   from Word**. Each citation must have one exact match, in order, and a number
+   must be all its footnote says or stand in brackets. Otherwise nothing is
+   written.
 3. Choose **Save citation data for Word**, then, with the original open, run
    `node plugins/word/mac.mjs return-docs < ibis-word.json`. A changed original,
    or added or moved citations, prevents it.

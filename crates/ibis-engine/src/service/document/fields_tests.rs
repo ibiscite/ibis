@@ -1169,6 +1169,52 @@ fn google_docs_named_ranges_refresh_without_word_or_reference_mark_wrappers() {
     assert!(answer(&engine, &request).edits.is_empty());
 }
 
+/// Whoever can edit a Google document can change the script that asks. So an
+/// address alone, or with another work's details, gets nothing back.
+#[test]
+fn a_google_document_gets_details_only_of_works_it_already_holds() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let mut request: FieldsRequest = serde_json::from_value(json!({
+        "app":"google-docs","style":"apa","fields":[{"id":"a","set":{"citation":[cite("vale2024",None)]}}]
+    }))
+    .unwrap();
+    let first = answer(&engine, &request);
+    apply(&mut request, &first);
+    request.current_library = true;
+    let honest = request.fields[0].code.clone();
+    let mut ask = |app: FieldsApp, data: Option<Value>| {
+        let mut json = code_json(&honest);
+        let item = json["citationItems"][0].as_object_mut().unwrap();
+        match data {
+            Some(data) => item["itemData"] = data,
+            None => drop(item.remove("itemData")),
+        }
+        request.app = app;
+        request.fields[0].code = codec::citation_code(app, json.as_object().unwrap(), "").unwrap();
+        let result = engine.document_fields(&request, &Cancellation::default()).unwrap();
+        let works = match &result {
+            FieldsResult::Refreshed(answer) => request.works_after(answer),
+            FieldsResult::Refused(_) => Vec::new(),
+        };
+        (serde_json::to_string(&result).unwrap(), works)
+    };
+    let title = "Lanterns of the North";
+    for data in [
+        None,
+        Some(json!({"type":"book","title":"The"})),
+        Some(json!({"type":"book","title":"","issued":{"date-parts":[[2024]]}})),
+    ] {
+        let (said, works) = ask(FieldsApp::GoogleDocs, data);
+        assert!(!said.contains(title), "{said}");
+        assert!(!works.iter().any(|work| work == title));
+    }
+    let (said, works) = ask(FieldsApp::GoogleDocs, Some(json!({"type":"book","title":title})));
+    assert!(said.contains("Vale"), "{said}");
+    assert_eq!(works, [title]);
+    // Word's own fields come from the person.
+    assert!(ask(FieldsApp::Word, None).0.contains(title));
+}
+
 #[test]
 fn a_source_citation_follows_the_active_library_link_without_changing_its_identity() {
     let (source, folder) = open(Some(LIBRARY));

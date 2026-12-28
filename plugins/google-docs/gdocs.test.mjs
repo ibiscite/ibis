@@ -134,12 +134,10 @@ test("the shared placement steps, bibliography formatting and metadata undo toge
   assert.deepEqual(await doc.adapter().read(), before);
 });
 
-test("stale caret, tab and rejected batch leave surrounding Unicode and ranges alone", async () => {
+test("another tab and a rejected batch leave surrounding Unicode and ranges alone", async () => {
   const doc = new Doc("📚 Atlas", 2);
-  for (const change of [() => doc.offset++, () => doc.tab += "x"]) {
-    doc.beforeWrite = change;
-    await assert.rejects(doc.insert(), /changed/);
-  }
+  doc.beforeWrite = () => doc.tab += "x";
+  await assert.rejects(doc.insert(), /changed/);
   doc.beforeWrite = null;
   doc.reject = "createNamedRange";
   await assert.rejects(doc.insert(), /denied/);
@@ -187,6 +185,12 @@ test("a restyle cut off at any stage is either as before or completely changed",
         return reply;
       };
       const error = await doc.command("refresh", notes).then(() => null, error => error);
+      if (at === "taken" && error?.message === "blankNotes") {
+        // Only the lost reply could prove that the blank notes are Ibis's.
+        assert.equal(doc.data.text.replaceAll("\ufffc", ""), before.text);
+        assert.ok(Object.values(doc.data.notes).every(text => text === " \n"));
+        continue;
+      }
       if (!error) {
         assert.deepEqual(said(doc), said(complete), `${at} at ${stage}`);
         if (batches < stage) break;
@@ -201,17 +205,29 @@ test("a restyle cut off at any stage is either as before or completely changed",
   }
 });
 
-test("a blank note somebody else just made stays when a restyle fails", async () => {
+test("a blank note somebody else just made stays when a restyle fails, wherever it is", async () => {
+  for (const place of [() => 3, body => body.requests[0].createFootnote.location.index]) {
+    const doc = new Doc("Lanterns light the way");
+    await doc.insert();
+    doc.batch = (body, id) => {
+      const location = { tabId: doc.tab, index: place(body) };
+      const theirs = { writeControl: { requiredRevisionId: String(doc.revision) }, requests: [{ createFootnote: { location } }] };
+      FakeDoc.prototype.batch.call(doc, theirs, id);
+      throw Error("Docs refused");
+    };
+    await assert.rejects(doc.command("refresh", { style: "chicago-notes-bibliography", defaultStyle: false }), /blankNotes/);
+    assert.equal(Object.keys(doc.data.notes).length, 1);
+  }
+});
+
+test("an empty note left behind is named, and the picked citation can still go in", async () => {
   const doc = new Doc("Lanterns light the way");
-  await doc.insert();
-  doc.batch = (_, id) => {
-    const location = { tabId: doc.tab, index: 3 };
-    const theirs = { writeControl: { requiredRevisionId: String(doc.revision) }, requests: [{ createFootnote: { location } }] };
-    FakeDoc.prototype.batch.call(doc, theirs, id);
-    throw Error("Docs refused");
-  };
-  await assert.rejects(doc.command("refresh", { style: "chicago-notes-bibliography", defaultStyle: false }), /Docs refused/);
-  assert.equal(Object.keys(doc.data.notes).length, 1);
+  await doc.command("refresh", { style: "chicago-notes-bibliography" });
+  const { elements, words } = await openedSidebar(doc, picks());
+  doc.batch = (...args) => { FakeDoc.prototype.batch.apply(doc, args); throw Error("disconnected"); };
+  await elements.cite.onclick();
+  assert.equal(elements.status.textContent, words.blankNotes);
+  assert.equal(elements.again.hidden, false);
 });
 
 test("a restyle that loses Ibis at any question asks Docs for nothing", async () => {
@@ -524,6 +540,52 @@ test("a picked citation waits for a better place, and a cancelled one leaves not
   assert.equal(pane.elements.cancel.hidden, true);
 });
 
+test("the citation goes where the cursor was at Cite, and waits when that place is gone", async () => {
+  const doc = new Doc("First. Second.", 5);
+  let meanwhile = () => { doc.offset = 13; };
+  const { elements, words } = await openedSidebar(doc, picks(({ ask }) => { if (ask === "wait") meanwhile(); }));
+  await elements.cite.onclick();
+  assert.equal(doc.line.value, "First (Vale, 2024). Second.", elements.status.textContent);
+
+  // Somebody typed too, so nobody knows where the first place is now.
+  doc.offset = 5;
+  meanwhile = () => { doc.edit(1, 1, "The "); doc.offset = 30; };
+  const text = "The " + doc.line.value;
+  await elements.cite.onclick();
+  assert.equal(doc.line.value, text);
+  assert.equal(elements.again.hidden, false);
+  assert.notEqual(elements.status.textContent, words.unavailable);
+  await elements.again.onclick();
+  assert.equal(doc.line.value, text.replace("Second.", "Second (Vale, 2024)."), elements.status.textContent);
+});
+
+test("Cancel holds a pick that comes back at the same moment", async () => {
+  const doc = new Doc("First.", 5);
+  const { elements } = await openedSidebar(doc, picks(({ ask }) => { if (ask === "wait") elements.cancel.onclick(); }));
+  await elements.cite.onclick();
+  assert.equal(doc.line.value, "First.");
+  assert.equal(elements.again.hidden, true);
+  assert.equal(elements.status.textContent, "");
+});
+
+test("what is chosen in one tab never changes another, even its copy", async () => {
+  const doc = new Doc("Maps", 4);
+  await doc.insert();
+  const { elements } = await openedSidebar(doc);
+  const here = doc.tab, before = structuredClone(doc.data);
+  await elements.unlink.onclick();
+  const [page, save] = elements.citations.children.find(el => el.className === "page").children;
+  page.value = "7";
+  doc.tab = "another";
+  await save.onclick();
+  await elements["unlink-ask"].children[1].onclick();
+  assert.deepEqual(doc.data, before);
+  doc.tab = here;
+  await elements.unlink.onclick();
+  await elements["unlink-ask"].children[1].onclick();
+  assert.deepEqual(doc.data.names, {});
+});
+
 test("the packaged sidebar forgets expired permission and reconnects only on request", async () => {
   const dir = join(folder, "build");
   execFileSync(binary, ["gdocs", "files", dir, "--language", "en-US"]);
@@ -641,12 +703,10 @@ test("a co-author typing elsewhere does not refuse a citation", async () => {
 test("a citation never lands in another place that looks the same", async () => {
   const doc = new Doc("Marshes retain carbon. Rivers release carbon.", 21);
   const typing = () => { doc.data.text = doc.data.text.replace("Marshes", "Salt marshes"); doc.revision++; };
-  // The caret goes to the next sentence, alone and while somebody types before it.
-  for (const change of [() => { doc.offset = 44; }, () => { typing(); doc.offset = 49; }]) {
-    doc.beforeWrite = change;
-    await assert.rejects(doc.insert(), /changed/);
-    doc.offset = doc.data.text.indexOf(".") - 1;
-  }
+  // The caret goes to the next sentence while somebody types before it.
+  doc.beforeWrite = () => { typing(); doc.offset = 49; };
+  await assert.rejects(doc.insert(), /changed/);
+  doc.offset = doc.data.text.indexOf(".") - 1;
   // Typing at the caret moves it on, past words Ibis has not read.
   doc.beforeWrite = () => { doc.data.text = doc.data.text.replace("retain carbon", "retain carbon, not carbon"); doc.offset += 12; doc.revision++; };
   await assert.rejects(doc.insert(), /changed/);
@@ -682,6 +742,58 @@ test("characters that Docs strips from inserted text do not pull the next words 
   await run("bibliography", { style: "apa", defaultStyle: true }, doc.adapter(), own);
   const [{ startIndex, endIndex }] = Object.values(doc.data.names).find(n => n.name.startsWith("ibis_bibl.")).ranges;
   assert.equal(doc.data.text.slice(startIndex, endIndex), "Mora, I. (2022). Maps  and tides. Imaginary Press.");
+});
+
+test("symbols in a person's own bibliography entry do not take the text after the list", async () => {
+  const doc = new Doc("Cited.\nAppendix", 5);
+  await doc.insert();
+  doc.offset = doc.line.value.length;
+  await doc.command("bibliography");
+  const review = await doc.command("review-bibliography");
+  await doc.command("edit-bibliography", { ...review, uri: review.entries[0][0], text: "New\uf0b7\uf0b7\uf0b7" });
+  assert.match(doc.data.text, /\nNew\nAppendix\n$/);
+  assert.equal((await doc.command("refresh")).written, 0);
+});
+
+test("text that Docs would shorten is refused before anything changes", async () => {
+  const doc = new Doc("Cited.", 5);
+  const cut = async params => {
+    const answer = await ibis(params);
+    for (const { paragraphs } of answer.edits ?? []) for (const run of paragraphs.flat()) run.text += "\ue000";
+    return answer;
+  };
+  await assert.rejects(run("insert", { style: "apa", key: "vale2024" }, doc.adapter(), cut), /stripped/);
+  assert.equal(doc.batches.length, 0);
+});
+
+test("a number from Word is bound only to the note that is that citation", async () => {
+  const word = new Doc("Tides", 5);
+  await word.command("insert", { key: "vale2024", style: "chicago-notes-bibliography" });
+  const { prefs, fields: [{ code }] } = await word.adapter().read();
+  const load = async (text, ...notes) => {
+    const doc = new Doc(text + "\ufffc".repeat(notes.length));
+    notes.forEach((said, i) => {
+      doc.data.marks[1 + text.length + i] = "n" + i;
+      doc.data.notes["n" + i] = " " + said + "\n";
+    });
+    const field = (text, note = 1) => ({ code: code.startsWith(" ADDIN ") ? code : " ADDIN " + code.trimStart(), text, note });
+    return { doc, load: (said, note) => doc.adapter().importWord({ prefs, name: "Invented.docx", fields: [field(said, note)] }) };
+  };
+  for (const [said, ...notes] of [["1", "In 1980 we found it.", "1"], ["1", "See 1 there.", "1"], ["1", "1", "1"],
+    ["Vale 2024", "Also Vale 2024.", "Vale 2024"]]) {
+    const { doc, load: bring } = await load("Tides", ...notes);
+    await assert.rejects(bring(said), /missing/, notes[0]);
+    assert.equal(doc.batches.length, 0);
+  }
+  const { doc, load: bring } = await load("Tides", "In 1980 we found it.", "1");
+  await bring("1", 2);
+  assert.equal((await citations(doc.adapter())).length, 1);
+  // In the text a bare number could be any number.
+  for (const [text, said, goes] of [["In 1980", "1", false], ["Table 1", "1", false], ["Tides [1].", "[1]", true]]) {
+    const body = await load(text);
+    if (goes) await body.load(said, 0);
+    else await assert.rejects(body.load(said, 0), /missing/);
+  }
 });
 
 for (const [name, kinds] of [["a list item", [4]], ["a paragraph after an equation", [2, 5]], ["a paragraph after an image or a date", [2, 6]]]) {
@@ -979,7 +1091,7 @@ test("the sidebar repairs, leaves and unlinks", async () => {
   assert.equal((await openedSidebar(doc, undefined, kept)).elements["plain-area"].hidden, true, "asks once");
   await doc.insert("fen2023");
   const last = (await openedSidebar(doc, undefined, kept)).elements;
-  last.unlink.onclick();
+  await last.unlink.onclick();
   const text = doc.line.value;
   await last["unlink-ask"].children[1].onclick();
   assert.equal(doc.line.value, text);

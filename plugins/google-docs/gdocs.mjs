@@ -10,13 +10,20 @@ export function script(name, ...args) {
 // A new citation is numbered in memory, among notes outside Ibis too, and a
 // restyle's moves wait here, so the document changes once, with the finished text.
 // `adopted` are places the person said are citations, from `plainCitations`.
-export function googleDocument(call = script, rpc, adopted = []) {
+// `shown` is what the person chose in: an answer about it is for no other tab,
+// even one that is its copy.
+export function googleDocument(call = script, rpc, adopted = [], shown) {
+  const look = async () => {
+    const found = await call("readDocument");
+    if (shown && (found.id !== shown.id || found.tab !== shown.tab)) throw new WordActionError("actionDocumentChanged");
+    return found;
+  };
   let base, pending, moves = {};
   const place = ({ segment, index, at }) => base.fields.filter(f => f.segment === segment ? f.to <= index : f.at < at).length;
   return {
     app: "google-docs",
     async read() {
-      base ??= await call("readDocument");
+      base ??= await look();
       const ordered = [...base.fields, ...adopted].sort((a, b) => a.at - b.at || a.from - b.from);
       if (pending) ordered.splice(pending.place, 0, pending);
       // A note of its own for the new citation moves the numbers after it.
@@ -30,7 +37,7 @@ export function googleDocument(call = script, rpc, adopted = []) {
     },
     /** What the tab holds, for `citationsSeen` and `plainCitations`. */
     async held() {
-      base ??= await call("readDocument");
+      base ??= await look();
       return base;
     },
     /** `adopt` is the person's yes to Ibis managing the citations Zotero made. */
