@@ -633,7 +633,11 @@ impl<'a> Connection<'a> {
         };
         let source = selection.source.clone();
         let library = self.take_up(selection, completion.read);
-        let result = self.finish_open(Some(&source), library, &mut opening, Some(revision));
+        let mut result = self.finish_open(Some(&source), library, &mut opening, Some(revision));
+        if let Some(here) = self.here.take() {
+            self.session.cursor_at(&self.engine, here);
+            result.state = self.session.state(&self.engine);
+        }
         if let Some(changes) = &self.changes {
             changes.opened(result);
             return None;

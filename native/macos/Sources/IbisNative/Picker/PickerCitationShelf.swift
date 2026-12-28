@@ -68,6 +68,10 @@ struct PickerCitationShelf: View {
             } content: {
                 HStack(alignment: .firstTextBaseline, spacing: scale.tightSpacing) {
                     VStack(alignment: .leading, spacing: scale.tightSpacing) {
+                        if let line = store.screen?.replaces {
+                            Text(line).macTextStyle(.subheadline).foregroundStyle(supportingInk)
+                                .lineLimit(1).truncationMode(.middle)
+                        }
                         citationLine
                             .lineLimit(2)
                             .anchor(.citationText)
@@ -116,7 +120,7 @@ struct PickerCitationShelf: View {
         .focused(focus, equals: .citation)
         .accessibilityLabel(title)
         // Never the shown preview: while one is pending it is the previous row's citation.
-        .accessibilityValue([preview?.text, store.screen?.chosenLabel, store.screen?.leftOut].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityValue([store.screen?.replaces, preview?.text, store.screen?.chosenLabel, store.screen?.leftOut].compactMap { $0 }.joined(separator: ", "))
         .help([title, store.citationDetailsKey?.glyph].compactMap { $0 }.joined(separator: "  "))
         .contextMenu {
             if store.canOpenCitationDetails, !store.citationDetailsOpen, store.highlight == nil,

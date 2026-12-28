@@ -11,7 +11,7 @@ mod opening;
 
 use super::LibraryRead as Library;
 use super::announcements::Change;
-use super::correction::Correcting;
+use super::correction::{Correcting, Here};
 pub use super::delivery::held_effect;
 use super::editors::{self, Attached, Editors};
 use super::watches;
@@ -128,6 +128,10 @@ pub struct Connection<'a> {
     _history_files: Option<watches::Files>,
     site: Option<AppId>,
     session: PickerSession,
+    /// The citation at the cursor, until the library is there to open it with.
+    here: Option<Here>,
+    /// The first revision of the opening that may still hear what is at the cursor.
+    asks_here: Option<u64>,
     pending: Option<(Instant, Delivered)>,
     /// Typing and moving answer with the rows; the citation follows (`rows_first`).
     rows_first: bool,
@@ -248,6 +252,8 @@ impl<'a> Connection<'a> {
             check: None,
             next_full: None,
             found: Arc::default(),
+            here: None,
+            asks_here: None,
             loading: None,
             editor: None,
             editor_listener: None,
@@ -1166,7 +1172,7 @@ impl<'a> Connection<'a> {
     fn open_on(
         &mut self,
         mut request: PickerOpenRequest,
-        asked: Option<crate::libreoffice::Asked>,
+        asked: Option<crate::Asked>,
     ) -> Result<PickerOpenResult, EngineError> {
         let saved = settings::load(&self.settings);
         let choice = saved.cites().ok();
@@ -1237,6 +1243,10 @@ impl<'a> Connection<'a> {
         }
         self.editor = editor.clone();
         self.session.clear_suggestion();
+        let summoned = request.summoned.unwrap_or(!request.resume);
+        if summoned {
+            self.here = None;
+        }
         let _speaking = self.speak_as(request.language)?;
         self.practice = None;
         self.engine.citations().invalidate(SessionId::PICKER);
@@ -1303,7 +1313,7 @@ impl<'a> Connection<'a> {
         let continuing_pending = pending.is_some();
         let mut resume = if let Some(asked) = asked {
             Some(PickerResume {
-                correcting: Some(Correcting::Asked(asked)),
+                correcting: Some(Correcting::Asked(super::correction::Source::Field(asked))),
                 ..PickerResume::default()
             })
         } else if let Some(loading) = pending {
@@ -1428,6 +1438,9 @@ impl<'a> Connection<'a> {
         let loading = matches!(library, Library::Loading);
         let source = selection.as_ref().map(|selection| &selection.source);
         let result = self.finish_open(source, library, &mut opening, None);
+        if summoned {
+            self.asks_here = Some(result.revision);
+        }
         if let Some(pending) = self.loading.as_mut().filter(|_| join) {
             pending.opening = Some(opening);
             pending.revision = result.revision;

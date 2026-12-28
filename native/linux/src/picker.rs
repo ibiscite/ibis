@@ -250,6 +250,7 @@ pub(crate) struct Picker {
     results: gtk::ListBox,
     preview: gtk::Label,
     left_out: gtk::Label,
+    replaces: gtk::Label,
     lookup_line: gtk::Label,
     lookup_sends: RefCell<Option<String>>,
     /// "N References" under the citation once it holds more than one.

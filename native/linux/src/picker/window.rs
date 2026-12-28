@@ -66,6 +66,13 @@ impl Picker {
         shelf.append(&quote);
         let citation = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
         let left_out = gtk::Label::builder().wrap(true).xalign(0.0).visible(false).build();
+        let replaces = gtk::Label::builder()
+            .ellipsize(gtk::pango::EllipsizeMode::Middle)
+            .xalign(0.0)
+            .visible(false)
+            .css_classes(["caption", "dim-label"])
+            .build();
+        citation.append(&replaces);
         citation.append(&preview);
         citation.append(&left_out);
         shelf.append(&citation);
@@ -501,6 +508,7 @@ impl Picker {
             results,
             preview,
             left_out,
+            replaces,
             lookup_line,
             lookup_sends: RefCell::default(),
             reference_count,

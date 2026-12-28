@@ -1838,6 +1838,8 @@ picker-writer-repair =
     3. Delete all the damaged citations before adding any back. Keep the surrounding text.
     4. At each spot, choose Ibis › Add Citation and cite the references again. Then choose Ibis › Update Citations.
 picker-damaged-citation = Ibis couldn’t read citation { $position } “{ $text }” — repair it with Swap in the Word pane and try again.
+# $citation: what the document shows now. What it will show stands right after or below this.
+picker-replaces = { $citation } becomes
 # Why nothing was written into Word; $reason is one of the engine's codes.
 picker-word-refused =
     { $reason ->
@@ -3640,6 +3642,8 @@ picker-native-move-earlier = Move Earlier
 picker-native-repeat-reference = Cite This Reference Again
 picker-reference-has-page = This work is already in the citation with its own page. Change it there.
 picker-reference-already-added = This work is already in the citation. Choose { picker-native-repeat-reference } to add it again.
+picker-citation-not-read = Ibis can’t change the citation at the cursor. Return adds another one after it.
+picker-text-citation-not-read = Ibis can’t change the citation at the cursor. Return puts a new one there.
 picker-only-in-document = Your library doesn’t have this work, so Ibis can’t cite it again.
 picker-native-move-later = Move Later
 picker-native-reference-count = { $count } chosen
@@ -4558,6 +4562,8 @@ word-pane-refusal-reference = Ibis couldn’t find a reference in your library.
 word-pane-refusal-another-work = This document already cites another work that had this citation key. Give the new reference its own key in your library, then cite it again.
 word-pane-refusal-citation = This citation style can’t format one of the references as requested.
 word-pane-refusal-locator-not-printed = This citation style can’t show the page or section you entered.
+word-pane-refusal-kept-edited = You changed this citation’s text by hand, so Ibis can’t put another paper under it. Restore the citation first, then try again.
+word-pane-refusal-kept-held = This citation’s text holds a change to accept or reject, a note or a picture. Deal with that first, then try again.
 word-pane-refusal-style-cannot-write = This citation style can’t format the document’s citations.
 word-pane-refusal-stalled = Ibis stopped, because writing the citations got no further for 30 seconds. Check the document, then try again.
 word-pane-refusal-too-large = This document has more citations than Ibis can write at once.
