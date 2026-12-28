@@ -4,6 +4,15 @@ public sealed partial class PickerWindow
 {
     private volatile string? editorRequest;
     private volatile bool editorDelivering;
+    private string? additionsLabel;
+
+    private void ShowAiAdditions(string? label)
+    {
+        additionsLabel = label;
+        settingsWindow?.ShowAiAdditions(label);
+        if (notificationArea is { } tray)
+            tray.PendingAdditions = label;
+    }
 
     // The relay can see the disconnect while ObserveDesktop is awaiting a tray refresh.
     // Once the answer is going out, the engine itself ends the request.
@@ -40,10 +49,11 @@ public sealed partial class PickerWindow
                 {
                     if (closing.IsCancellationRequested)
                         return;
-                    if (change is EventAiAdditions { State: var state } && notificationArea is { } tray)
+                    if (change is EventAiAdditions { State: var state })
                     {
-                        tray.PendingAdditions = state.Count > 0 ? state.Label : null;
-                        await RefreshTrayAsync(client, tray);
+                        ShowAiAdditions(state.Count > 0 ? state.Label : null);
+                        if (notificationArea is { } tray)
+                            await RefreshTrayAsync(client, tray);
                     }
                     if (change is EventProjectAdditions project && notificationArea is { } icon)
                     {
@@ -77,11 +87,13 @@ public sealed partial class PickerWindow
                         Activate();
                     }
                 }
+                ShowAiAdditions(null);
             }
             catch (Exception error) when (IsEngineError(error))
             {
                 if (closing.IsCancellationRequested)
                     return;
+                ShowAiAdditions(null);
                 if (editorRequest is not null)
                     HidePopup();
                 if (!await RetryWatch(closing.Token)) return;
