@@ -141,6 +141,11 @@ public sealed partial class PickerWindow
             picker.SetNoticeBar(null);
             if (!picker.SheetCite.IsEnabled)
                 throw new InvalidOperationException("Dismissing a notice must not change the page action.");
+            picker.SetNotice(new(false, 1, PickerNoticeKind.Problem, 1, "One entry to check",
+                ActionLabel: "Check Library", Command: PickerActionId.CheckLibrary));
+            if (picker.NoticeBar.ActionButton != picker.noticeAction || picker.noticeAction.Content is not "Check Library")
+                throw new InvalidOperationException("The entry count must offer the engine's Library check.");
+            picker.SetNotice(null);
             picker.ShowPageAction(false);
             picker.CitationPreviewButton.Visibility = Visibility.Collapsed;
             picker.ShowPreviewStrip();

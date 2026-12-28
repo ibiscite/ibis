@@ -3553,16 +3553,18 @@ impl PickerSession {
                     }),
             )
             .collect();
-        let quiet = calm
+        // Between searches the library can be checked even with a citation in progress.
+        let between_searches = !self.practice
             && input.is_none()
             && self.query.is_empty()
             && !self.word_pane()
             && !self.online.reviews()
             && self.suggestion_card.is_none()
             && self.suggestion_read.is_none();
-        let warnings = quiet
+        let warnings = between_searches
             .then(|| library_notice(PickerProblemKind::LibraryWarnings))
             .flatten();
+        let quiet = between_searches && self.added.is_empty();
         let teach_keys = quiet
             && self.opening.ready()
             && self.choices.show_tips

@@ -174,6 +174,9 @@ macro_rules! picker_commands {
         shown: |c| c.in_word }
 
     @buttons
+    CheckLibrary => { "home-check-library", symbol("checklist", "\u{E9D5}", "object-select-symbolic"), "", 72,
+        |_| false, NoNotice,
+        palette: false, shown: |c| c.input.notice.is_some_and(|notice| notice.command == Some(PickerActionId::CheckLibrary)) }
     ReviewAiAdditions => { "home-added-by-ai", symbol("books.vertical", "\u{E8F1}", "accessories-dictionary-symbolic"), "", 54,
         |_| false, NoNotice,
         palette: false, shown: |c| c.input.notice.is_some_and(|notice| notice.command == Some(PickerActionId::ReviewAiAdditions)) }

@@ -404,6 +404,9 @@ impl Picker {
             OpenIbisWindow => {
                 let _ = self.search.activate_action("app.ibis-window", None);
             }
+            CheckLibrary => {
+                let _ = self.search.activate_action("app.check-library", None);
+            }
             KeyboardHelp => {
                 let _ = self.search.activate_action("app.shortcuts", None);
             }

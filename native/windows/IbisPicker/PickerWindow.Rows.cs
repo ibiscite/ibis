@@ -11,6 +11,7 @@ public sealed partial class PickerWindow
 {
     private readonly MenuFlyout rowMenu = new();
     private IbisWindow? ibisWindow;
+    private bool checkingLibrary;
 
     private void ConfigureRows()
     {
@@ -174,11 +175,17 @@ public sealed partial class PickerWindow
     internal void OpenManuscript(PickerLaunch request) => OpenIbisWindow()?.OpenManuscript(request);
 
     /// <summary>Opens My Library or brings the existing Ibis window forward.</summary>
-    private IbisWindow? OpenIbisWindow(HomeLibraryListId? list = null)
+    private IbisWindow? OpenIbisWindow(HomeLibraryListId? list = null, bool checkLibrary = false)
     {
         if (closing.IsCancellationRequested)
             return null;
-        if (AppWindow.IsVisible)
+        if (checkLibrary && AppWindow.IsVisible)
+        {
+            // Hide just the window. HidePopup ends editing and releases the captured destination.
+            checkingLibrary = true;
+            AppWindow.Hide();
+        }
+        else if (AppWindow.IsVisible)
             HidePopup();
         if (ibisWindow is { } open)
         {
@@ -198,9 +205,23 @@ public sealed partial class PickerWindow
             window.ShowLibraryList(list);
         ibisWindow = window;
         ApplyAppearance(window);
-        window.Closed += (_, _) => ibisWindow = null;
+        window.Closed += (_, _) =>
+        {
+            ibisWindow = null;
+            ReturnFromLibraryCheck();
+        };
         BringForward(window, true);
         return window;
+    }
+
+    private bool ReturnFromLibraryCheck()
+    {
+        if (!checkingLibrary || closing.IsCancellationRequested)
+            return false;
+        checkingLibrary = false;
+        AppWindow.Show();
+        BringForward(this, true);
+        return true;
     }
 
     private void OpenAddReference() => OpenIbisWindow()?.AddReference();
