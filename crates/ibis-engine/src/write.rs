@@ -1,11 +1,10 @@
-//! The add-only boundary for AI clients. The engine resolves identifiers,
-//! checks the destination, and journals only appends. Native review can remove
-//! an unchanged entry created by this journal.
-
+//! AI clients may queue additions and individual edits. Only a local review
+//! decision can commit either. Edits never get an addition's removal receipt.
 mod batch;
 pub(crate) mod bib;
 pub mod bibtools;
 mod citation_keys;
+mod edit;
 mod files;
 mod folder;
 mod key;
@@ -25,6 +24,7 @@ pub use zotero::{CollectionReceipt, CollectionReport, Route};
 #[cfg(test)]
 pub(crate) use zotero::{allow_in_zotero, serve_zotero};
 
+pub use edit::Edit;
 pub(crate) use folder::csl as pdf_fields;
 pub use folder::{KEEP_BATCH, Kept};
 pub use ibis_core::contract::write::{
@@ -240,6 +240,8 @@ pub struct Proposal {
     pub source: Option<Source>,
     pub target: Destination,
     pub fields: Map<String, Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub edit: Option<Edit>,
     pub preferred_key: Option<String>,
     pub unverified: Option<Unverified>,
     pub status: Status,
@@ -266,6 +268,7 @@ impl Proposal {
             source: None,
             target,
             fields,
+            edit: None,
             preferred_key: None,
             unverified: None,
             status: Status::Pending,
@@ -328,7 +331,7 @@ impl Proposal {
     }
 }
 
-/// The only write intents accepted from an AI connection.
+/// Requests for new references from an AI connection.
 pub enum AddReference {
     Library {
         library: Option<LibraryId>,
@@ -648,6 +651,7 @@ impl Engine {
             source: Some(source),
             target,
             fields,
+            edit: None,
             preferred_key: key,
             unverified,
             status: Status::Pending,
@@ -743,7 +747,9 @@ impl Engine {
         let working = store.recover(entries, settings_path, &self.zotero_root())?;
         let identity = Identity::new(&proposal.fields);
         let same = |other: &&Proposal| {
-            other.target.same_library(&proposal.target) && identity.matches(&Identity::new(&other.fields))
+            other.edit.is_none()
+                && other.target.same_library(&proposal.target)
+                && identity.matches(&Identity::new(&other.fields))
         };
         // It came after all, which only this check found out. So this is the
         // next try, which a separate copy gets no second time either.

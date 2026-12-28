@@ -2931,6 +2931,7 @@
             "not-written",
             "cancelled",
             "adding-disabled",
+            "edits-disabled",
             "zotero-authorization",
             "zotero-write"
           ]

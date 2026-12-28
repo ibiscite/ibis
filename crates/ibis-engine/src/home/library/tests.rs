@@ -1842,7 +1842,7 @@ fn the_list_shows_what_was_cited_alone_by_document_with_the_latest_first() {
     let titles: Vec<_> = all.lists.iter().map(|list| (list.title.as_str(), list.count)).collect();
     assert_eq!(titles[..2], [("Cited", 2), ("Cited Since Opening", 2)]);
     assert!(titles[2].0.contains("Invented thesis") && titles[2].1 == 1);
-    assert_eq!((titles[3].1, titles[4], titles.len()), (2, ("Added by AI", 0), 5));
+    assert_eq!((titles[3].1, titles[4], titles.len()), (2, ("AI Requests", 0), 5));
     assert_eq!(all.lists[2].app.as_deref(), Some("com.example.writer"));
 
     let show = |page: &mut Page, list: &HomeLibraryListId, sort| {
@@ -1919,7 +1919,7 @@ fn the_list_shows_what_an_ai_app_added_until_the_person_looked_at_it() {
             ..Default::default()
         });
         assert!(pending.rows.is_empty());
-        assert_eq!(pending.matches, "One reference from an AI app waits for your answer");
+        assert_eq!(pending.matches, "One request from an AI app awaits review");
         page.work
             .engine
             .review_ai_addition(
@@ -1949,7 +1949,7 @@ fn the_list_shows_what_an_ai_app_added_until_the_person_looked_at_it() {
     let keep = AiAdditionDecision::Keep { id: proposal.id };
     page.work.engine.review_ai_addition(&settings, keep, &stop).unwrap();
     let done = page.read(query);
-    assert_eq!((done.rows.len(), done.matches.as_str()), (0, "All additions reviewed"));
+    assert_eq!((done.rows.len(), done.matches.as_str()), (0, "All requests reviewed"));
 }
 
 /// The button names the file as the rest of the app does, without its ending.

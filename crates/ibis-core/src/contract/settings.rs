@@ -575,6 +575,8 @@ pub struct SettingsAiApp {
     pub search_grant: Option<SettingsGrantAttribution>,
     pub outputs_grant: Option<SettingsGrantAttribution>,
     pub outputs_enabled: bool,
+    pub edit_library: Option<super::LibraryId>,
+    pub edit_grant: Option<SettingsGrantAttribution>,
     pub highlights_grant: Option<SettingsGrantAttribution>,
     pub highlights_enabled: bool,
     pub libraries: Vec<SettingsAiLibrary>,
@@ -730,6 +732,11 @@ pub enum SettingsChangeRequest {
     },
     SetAiSearch {
         app: String,
+        enabled: bool,
+    },
+    SetAiEdits {
+        app: String,
+        library: super::LibraryId,
         enabled: bool,
     },
     SetAiOutputs {

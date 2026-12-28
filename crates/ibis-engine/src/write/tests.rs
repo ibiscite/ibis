@@ -133,7 +133,7 @@ fn a_folder_swapped_after_the_last_look_gets_no_write() {
     let target = Target::standing(Chosen::file(&folder.join("refs.bib")).unwrap()).unwrap();
     let store = Proposals::beside(&work.settings);
     // The new text waits in the first folder, so it can't reach the second.
-    let swapped = store.replace_library(&target, BIB.as_bytes(), b"@book{b,title={Invented}}", None, || {
+    let swapped = store.replace_library(&target, BIB.as_bytes(), b"@book{b,title={Invented}}", None, |_| {
         fs::rename(&folder, &away).unwrap();
         std::os::unix::fs::symlink(&other, &folder).unwrap();
         Ok(())
@@ -1485,4 +1485,243 @@ fn a_pdf_refusal_explains_what_to_check_even_when_the_file_is_unreadable() {
         words.contains("check") && words.contains("bay.pdf") && !words.contains("were replaced"),
         "{words}"
     );
+}
+
+const EDIT_LIBRARY: &str = "% Two invented records\r\n@book{atlas, TITLE = \"Cloud Atlas\", note={Private note}, file={:maps.pdf:PDF}}\r\n@article{fen, title={Marsh}, year=1997, custom={keep}}\r\n";
+
+impl Fixture {
+    fn edits() -> Self {
+        let work = Self::new();
+        fs::write(&work.bib, EDIT_LIBRARY).unwrap();
+        work.engine.reload_libraries(None, &Cancellation::default()).unwrap();
+        work.allow_edits();
+        work
+    }
+
+    fn allow_edits(&self) {
+        let library = ibis_sources::named_library_id(&self.bib);
+        let saved = json!({"schema_version":2, "library":{"bibtex":self.bib}, "online_actions":false,
+            "ai_grants":{"codex":{"adding_denied":true,"edits":[library,{"by":"settings","time":1}]}}});
+        fs::write(&self.settings, saved.to_string()).unwrap();
+    }
+
+    fn edit(&self, key: &str, field: &str, value: &str) -> Result<String, WriteError> {
+        let snapshot = self.engine.snapshot().unwrap();
+        let item = snapshot.get(snapshot.unique_key_owner(key).unwrap()).unwrap();
+        self.engine
+            .propose_edit(&self.settings, "codex", item, field, value, &Cancellation::default())
+    }
+
+    fn approve_edit(&self, id: &str) -> AiAdditionDecision {
+        self.state()
+            .confirmations
+            .into_iter()
+            .find(|row| row.id == id)
+            .unwrap()
+            .choices
+            .into_iter()
+            .find(|c| matches!(c.decision, AiAdditionDecision::ApplyEdit { .. }))
+            .unwrap()
+            .decision
+    }
+}
+
+#[test]
+fn proposed_edits_are_reviewed_individually_and_undo_restores_exact_bytes() {
+    use AiAdditionDecision::*;
+    let work = Fixture::edits();
+    let title = work.edit("atlas", "title", "Quiet Atlas").unwrap();
+    assert_eq!(work.edit("atlas", "title", "Quiet Atlas").unwrap(), title);
+    let year = work.edit("fen", "year", "1998").unwrap();
+    let state = work.state();
+    assert_eq!(state.count, 2);
+    assert_eq!(state.confirmations.len(), 2);
+    for (id, old, new) in [(&title, "\"Cloud Atlas\"", "{Quiet Atlas}"), (&year, "1997", "{1998}")] {
+        let row = state.confirmations.iter().find(|row| &row.id == id).unwrap();
+        assert!(
+            row.explanation.contains(old) && row.explanation.contains(new),
+            "{}",
+            row.explanation
+        );
+        assert!(!row.explanation.contains("Private") && !row.explanation.contains("maps.pdf"));
+        assert!(work.decide(Add { id: id.clone() }).is_err());
+    }
+    assert_eq!(fs::read_to_string(&work.bib).unwrap(), EDIT_LIBRARY);
+    let first = work.approve_edit(&title);
+    let second = work.approve_edit(&year);
+    crate::system_actions::change_reference(
+        ibis_core::contract::system_actions::SystemReferenceChange::ReviewAiAddition {
+            decision: first.clone(),
+        },
+        &work.settings,
+        Engine::new,
+    )
+    .unwrap();
+    assert!(work.decide(first).is_err());
+    assert!(work.decide(Remove { id: title.clone() }).is_err());
+    assert!(
+        work.decide(KeepAll {
+            ids: vec![title.clone()]
+        })
+        .is_err()
+    );
+    assert!(work.state().unreviewed.is_empty());
+    let changed = EDIT_LIBRARY.replace("\"Cloud Atlas\"", "{Quiet Atlas}");
+    assert_eq!(fs::read_to_string(&work.bib).unwrap(), changed);
+    work.decide(second).unwrap();
+    assert_eq!(
+        fs::read_to_string(&work.bib).unwrap(),
+        changed.replace("1997", "{1998}")
+    );
+    assert!(work.decide(UndoEdit { id: title.clone() }).is_err());
+    work.decide(UndoEdit { id: year }).unwrap();
+    assert_eq!(fs::read_to_string(&work.bib).unwrap(), changed);
+    work.decide(UndoEdit { id: title }).unwrap();
+    assert_eq!(fs::read_to_string(&work.bib).unwrap(), EDIT_LIBRARY);
+    assert_eq!(work.state().count, 0);
+}
+
+#[test]
+fn proposed_edits_require_live_consent_a_matching_review_and_an_unchanged_entry() {
+    use AiAdditionDecision::*;
+    let work = Fixture::edits();
+    for (field, value) in [
+        ("file", "changed.pdf"),
+        ("note", "new"),
+        ("key", "new"),
+        ("title", "x}, note={y"),
+        ("title", "a\u{202e}b"),
+        ("year", "x"),
+    ] {
+        assert!(work.edit("atlas", field, value).is_err());
+    }
+    let id = work.edit("atlas", "title", "Quiet Atlas").unwrap();
+    let approval = work.approve_edit(&id);
+    assert!(
+        work.decide(ApplyEdit {
+            id: id.clone(),
+            confirm: Fingerprint::of_bytes(b"other")
+        })
+        .is_err()
+    );
+    fs::write(&work.settings, json!({"library":{"bibtex":work.bib}}).to_string()).unwrap();
+    assert!(work.edit("fen", "year", "2000").is_err());
+    assert_eq!(
+        work.decide(approval.clone()).unwrap_err().kind(),
+        WriteProblem::EditsDisabled
+    );
+    assert_eq!(work.state().confirmations[0].choices.len(), 1);
+    work.allow_edits();
+    let changed = EDIT_LIBRARY.replace("Private note", "A later note");
+    fs::write(&work.bib, &changed).unwrap();
+    assert_eq!(work.decide(approval.clone()).unwrap_err().kind(), WriteProblem::Changed);
+    work.decide(DontAdd { id }).unwrap();
+    assert!(work.decide(approval).is_err());
+    assert_eq!(fs::read_to_string(&work.bib).unwrap(), changed);
+}
+
+#[test]
+fn proposed_edits_stay_with_their_library_and_recovery_never_replays_them() {
+    let work = Fixture::edits();
+    let id = work.edit("fen", "year", "1998").unwrap();
+    let approval = work.approve_edit(&id);
+    let other = work.bib.with_file_name("other.bib");
+    fs::write(&other, EDIT_LIBRARY).unwrap();
+    let mut saved: Value = serde_json::from_str(&fs::read_to_string(&work.settings).unwrap()).unwrap();
+    saved["library"]["bibtex"] = json!(other);
+    fs::write(&work.settings, saved.to_string()).unwrap();
+    assert_eq!(work.state().confirmations[0].choices.len(), 1);
+    assert_eq!(work.decide(approval.clone()).unwrap_err().kind(), WriteProblem::NotOpen);
+    assert_eq!(fs::read_to_string(&work.bib).unwrap(), EDIT_LIBRARY);
+    assert_eq!(fs::read_to_string(other).unwrap(), EDIT_LIBRARY);
+    work.allow_edits();
+    work.decide(approval).unwrap();
+    let store = Proposals::beside(&work.settings);
+    let mut interrupted = store.get(&id).unwrap();
+    interrupted.status = Status::Writing;
+    store.save(&interrupted).unwrap();
+    let state = work.state();
+    assert!(
+        state.confirmations[0]
+            .choices
+            .iter()
+            .any(|c| matches!(c.decision, AiAdditionDecision::UndoEdit { .. }))
+    );
+    assert_eq!(store.get(&id).unwrap().status, Status::Applied);
+    work.decide(AiAdditionDecision::UndoEdit { id: id.clone() }).unwrap();
+    store.save(&interrupted).unwrap();
+    let _ = work.state();
+    assert_eq!(store.get(&id).unwrap().status, Status::Pending);
+    assert_eq!(fs::read_to_string(&work.bib).unwrap(), EDIT_LIBRARY);
+}
+
+#[test]
+fn interrupted_edit_undo_recovers_on_either_side_of_publication() {
+    let work = Fixture::edits();
+    let id = work.edit("fen", "year", "1998").unwrap();
+    work.decide(work.approve_edit(&id)).unwrap();
+    let store = Proposals::beside(&work.settings);
+    let mut begun = store.get(&id).unwrap();
+    let changed = fs::read_to_string(&work.bib).unwrap();
+    begun.undoing = Some(begun_undo(&begun, &changed, EDIT_LIBRARY));
+
+    // The process stopped with the original change still in the file.
+    store.save(&begun).unwrap();
+    assert_eq!(work.state().count, 1);
+    let ready = store.get(&id).unwrap();
+    assert_eq!(ready.status, Status::Applied);
+    assert!(ready.undoing.is_none());
+    assert_eq!(fs::read_to_string(&work.bib).unwrap(), changed);
+    work.decide(AiAdditionDecision::UndoEdit { id: id.clone() }).unwrap();
+
+    // This time Undo published and only the final journal update was lost.
+    store.save(&begun).unwrap();
+    assert_eq!(work.state().count, 0);
+    let done = store.get(&id).unwrap();
+    assert_eq!(done.status, Status::Undone);
+    assert!(done.undoing.is_none());
+    assert_eq!(fs::read_to_string(&work.bib).unwrap(), EDIT_LIBRARY);
+}
+
+#[test]
+fn an_interrupted_edit_does_not_offer_to_replace_a_later_change() {
+    let work = Fixture::edits();
+    let id = work.edit("fen", "year", "1998").unwrap();
+    work.decide(work.approve_edit(&id)).unwrap();
+    let store = Proposals::beside(&work.settings);
+    let mut writing = store.get(&id).unwrap();
+    writing.status = Status::Writing;
+    store.save(&writing).unwrap();
+    let later = fs::read_to_string(&work.bib)
+        .unwrap()
+        .replace("Private note", "Later note");
+    fs::write(&work.bib, &later).unwrap();
+    assert_eq!(work.state().count, 0);
+    assert_eq!(store.get(&id).unwrap().status, Status::Kept);
+    assert_eq!(fs::read_to_string(&work.bib).unwrap(), later);
+}
+
+#[test]
+fn cancelled_edit_and_undo_leave_the_review_ready_without_a_refresh() {
+    let work = Fixture::edits();
+    let id = work.edit("fen", "year", "1998").unwrap();
+    let store = Proposals::beside(&work.settings);
+    let cancel = Cancellation::default();
+    cancel.cancel();
+    let refuse = |confirm| {
+        let _lock = store.lock().unwrap();
+        let previous = store.get(&id).unwrap();
+        let failure = work
+            .engine
+            .decide_edit(&store, &work.settings, &id, confirm, &cancel)
+            .unwrap_err();
+        assert_eq!(failure.kind(), WriteProblem::Cancelled);
+        assert_eq!(store.get(&id).unwrap(), previous);
+    };
+    refuse(store.get(&id).unwrap().edit_confirm());
+    assert_eq!(fs::read_to_string(&work.bib).unwrap(), EDIT_LIBRARY);
+    work.decide(work.approve_edit(&id)).unwrap();
+    refuse(None);
+    work.decide(AiAdditionDecision::UndoEdit { id }).unwrap();
+    assert_eq!(fs::read_to_string(&work.bib).unwrap(), EDIT_LIBRARY);
 }

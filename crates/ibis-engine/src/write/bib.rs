@@ -205,7 +205,7 @@ pub(super) fn replace_while(
     check: impl FnOnce() -> Result<(), WriteError>,
     cancel: &Cancellation,
 ) -> Result<Fingerprint, WriteError> {
-    let backup = store.replace_library(target, before.as_bytes(), after.as_bytes(), None, || {
+    let backup = store.replace_library(target, before.as_bytes(), after.as_bytes(), None, |_| {
         check()?;
         Ok(check_write(target, before, cancel)?)
     })?;
@@ -222,7 +222,7 @@ pub(super) fn put_back(
     cancel: &Cancellation,
     stands: &dyn Fn() -> Result<(), WriteProblem>,
 ) -> Result<(), WriteError> {
-    store.replace_library(target, current.as_bytes(), before.as_bytes(), Some(backup), || {
+    store.replace_library(target, current.as_bytes(), before.as_bytes(), Some(backup), |_| {
         stands()?;
         Ok(check_write(target, current, cancel)?)
     })?;

@@ -53,7 +53,7 @@ Every feature has one home, in four layers:
 
 1. **The picker surface**: the search box, results, the citation, Paste and Copy.
 2. **Context**: Commands (⌘K), a reference's actions, and suggestions that appear when they apply, such as Look Up for a pasted DOI, or a mark for a retraction or a dead link.
-3. **The Ibis window**: browsing and adding to the library in use. Documents, Check Library and batch fixes through Review Changes, sharing, and the Added by AI review.
+3. **The Ibis window**: browsing and adding to the library in use. Documents, Check Library and batch fixes through Review Changes, sharing, and the AI Requests review.
 4. **Settings, the command line and MCP**: configuration and power use.
 
 A new person chooses where their references are, or practises first. Ibis keeps
@@ -71,7 +71,7 @@ Preview, and clicking away.
 ## The Ibis window
 
 One resizable window holds the library and documents. The library side has
-Cited, Added by AI and Needs Attention. The documents side keeps open and recent
+Cited, AI Requests and Needs Attention. The documents side keeps open and recent
 manuscripts with their findings, citations and bibliography. Edits and Undo
 survive a switch between them. Share previews the selected set before saving it
 or handing it to the system. The picker and each PDF Preview have their own

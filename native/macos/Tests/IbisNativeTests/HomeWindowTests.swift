@@ -11,8 +11,13 @@ final class HomeWindowTests: XCTestCase {
         let additions = AiAdditions(engine: fixture.client()) { opened += 1 }
         defer { additions.stop() }
         func show(_ count: UInt64) {
-            let requests = (0..<count).map {
-                AiAdditionConfirmation(explanation: "Invented book \($0)", id: "waiting-\($0)", title: "Invented app")
+            let requests = (0..<count).map { index in
+                let id = "waiting-\(index)"
+                return AiAdditionConfirmation(
+                    choices: [AiReviewChoice(decision: .dontAdd(id: id), label: "Decline"),
+                              AiReviewChoice(decision: .add(id: id), label: "Add")],
+                    explanation: "Invented book \(index)", id: id, title: "Invented app"
+                )
             }
             let state = AiAdditionState(authorizeZotero: false, confirmations: requests,
                                         count: count, keepAll: nil, label: "Invented count \(count)", next: nil,

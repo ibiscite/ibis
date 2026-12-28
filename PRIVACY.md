@@ -85,7 +85,12 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   the destination and an Undo receipt. BibTeX writes retain local backups.
   Zotero 10 uses its authorized desktop API. The system password store keeps
   the remembered local Zotero API key outside settings exports.
-  An AI app with terminal access can edit files its account can edit.
+- **AI edit requests** are off by default. You can let a connected app
+  suggest a change to an existing title or year in one BibTeX library.
+  The private journal stores the citation key, field, old and proposed
+  values, app and destination. The app receives a request ID. Only you
+  can apply the edit in Ibis, after reviewing both values. An AI app
+  with terminal access can edit files its account can edit.
 - **Search text:** local search can use notes, the words you marked and commented in
   Zotero's PDFs, and attachment text after ranking metadata. It prepares a bounded in-memory
   index in the background from Zotero and, when the PDF reader is available, from PDFs

@@ -53,20 +53,18 @@ public sealed partial class IbisWindow
                 row.Children.Add(ReviewText(request.Title));
                 row.Children.Add(ReviewText(request.Explanation));
                 var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = DesignTokens.GapRelated };
-                void Choice(string key, AiAdditionDecision answer)
+                foreach (var choice in request.Choices)
                 {
-                    var button = new Button { Content = SettingsDeclaration.Text(key) };
+                    var button = new Button { Content = choice.Label };
                     AutomationProperties.SetHelpText(button, request.Explanation);
                     button.Click += (_, _) =>
                     {
                         if (decision is not null) return;
-                        decision = answer;
+                        decision = choice.Decision;
                         dialog.Hide();
                     };
                     actions.Children.Add(button);
                 }
-                Choice("aiDontAdd", new AiAdditionDecisionDontAdd(request.Id));
-                Choice("aiConfirmAdd", new AiAdditionDecisionAdd(request.Id));
                 row.Children.Add(actions);
                 body.Children.Add(row);
             }

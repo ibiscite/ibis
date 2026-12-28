@@ -204,6 +204,11 @@ With the test Zotero profile:
 - MCP: add Ibis to Claude Desktop (or another MCP client) the way Settings
   shows; the AI app can search and cite, never sees file paths, and anything
   it adds is tagged "Added by AI" with Undo.
+- With two invented BibTeX records, allow one app to propose edits. Request a
+  title change and a year change on different records. In AI Requests, check
+  both before and after values. Apply one, decline the other and undo the
+  first. Compare the file byte for byte. Repeat with a target edited outside
+  Ibis before approval and check that Ibis refuses the stale request.
 - On each desktop, open Settings > AI Apps with an invented BibTeX library.
   Have an app propose two different books by title only. Check that the count
   reaches two. Open Review and check that both requests appear together, each

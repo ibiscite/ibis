@@ -27,6 +27,9 @@ pub struct AppGrants {
     pub adding_denied: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outputs: Option<Attribution>,
+    /// Proposals only, for the one file selected when the person opted in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edits: Option<(LibraryId, Attribution)>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub outputs_denied: bool,
     /// Reading what the person marked and wrote in their files. Off until they
@@ -119,6 +122,25 @@ pub fn blocked(path: &Path, app: Option<&str>) -> Option<Block> {
 /// which references exist, so nothing else is allowed while this is off.
 pub fn search_enabled(settings: &Settings, app: &str) -> bool {
     active(settings, Some(app)) && !settings.device.ai_search_denied.contains(app)
+}
+
+pub(crate) fn edit_library(settings: &Settings) -> Option<LibraryId> {
+    let super::LibrarySetting::Bibtex(path) = settings.chosen()? else {
+        return None;
+    };
+    let path = path.clone();
+    ibis_sources::inspect_io(move || ibis_sources::named_library_id(&path))
+}
+
+pub(crate) fn edit_grant<'a>(settings: &'a Settings, app: &str) -> Option<&'a LibraryId> {
+    if app == MANUAL || !search_enabled(settings, app) {
+        return None;
+    }
+    Some(&settings.device.ai_grants.get(app)?.edits.as_ref()?.0)
+}
+
+pub fn edits_enabled(settings: &Settings, app: &str) -> bool {
+    edit_grant(settings, app).is_some_and(|id| edit_library(settings).as_ref() == Some(id))
 }
 
 pub fn outputs_enabled(settings: &Settings, app: &str) -> bool {
@@ -394,6 +416,7 @@ pub fn note_connection(path: &Path, app: &str, connected: bool, by: Actor) -> Re
         } else {
             grants.search = None;
             grants.outputs = None;
+            grants.edits = None;
             grants.highlights = None;
             for grant in grants.attachment_text.values_mut() {
                 *grant = Attachment {

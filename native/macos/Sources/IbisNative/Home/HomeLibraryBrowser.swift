@@ -501,7 +501,7 @@ private struct LibraryNoticeView: View {
     }
 }
 
-/// These references have no item or citation key until the person chooses Add.
+/// The engine supplies each request’s decisions and the values they affect.
 private struct PendingAdditions: View {
     @ObservedObject var additions: AiAdditions
 
@@ -511,8 +511,9 @@ private struct PendingAdditions: View {
                 Text(request.title).macTextStyle(.headline)
                 Text(request.explanation).fixedSize(horizontal: false, vertical: true)
                 HStack {
-                    Button(PickerWords.text(.aiDontAdd)) { additions.review(.dontAdd(id: request.id)) }
-                    Button(PickerWords.text(.aiConfirmAdd)) { additions.review(.add(id: request.id)) }
+                    ForEach(request.choices, id: \.label) { choice in
+                        Button(choice.label) { additions.review(choice.decision) }
+                    }
                 }
                 .buttonStyle(.bordered)
                 .disabled(additions.busy)

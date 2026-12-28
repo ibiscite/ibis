@@ -58,6 +58,7 @@ enum Answer {
     AttachmentFile,
     Adds(SessionTool),
     ProposesOutput(SessionTool),
+    ProposesEdit(SessionTool),
     Lists(SessionTool),
 }
 
@@ -207,7 +208,10 @@ fn plain(schema: &mut Value, definitions: &Value) {
 /// `verify` may ask services outside the machine. `searches`: the app may look
 /// in the library, so an online check may name one.
 fn entry(tool: &Tool, online: bool, searches: bool) -> Value {
-    let writes = matches!(tool.answer, Answer::Adds(_) | Answer::ProposesOutput(_));
+    let writes = matches!(
+        tool.answer,
+        Answer::Adds(_) | Answer::ProposesEdit(_) | Answer::ProposesOutput(_)
+    );
     let annotations = json!({
         "readOnlyHint": !writes && !matches!(tool.answer, Answer::Action(Method::IndexPdfs, _)),
         "destructiveHint": false,
@@ -429,7 +433,9 @@ fn grants<'a>(
             Answer::Adds(_) | Answer::Lists(_) if session.access_path().is_none() => {
                 return Err(Refusal::bad(ToolProblem::Writes, &[]));
             }
-            Answer::Adds(_) | Answer::Lists(_) | Answer::ProposesOutput(_) => AgentAccess::Search,
+            Answer::Adds(_) | Answer::Lists(_) | Answer::ProposesEdit(_) | Answer::ProposesOutput(_) => {
+                AgentAccess::Search
+            }
         };
         // Search is the door to the library. Without it an app gets only the
         // tools that work on what it sends itself.
@@ -454,6 +460,9 @@ fn grants<'a>(
         }
         match tool.answer {
             Answer::ProposesOutput(_) => Ok(output),
+            Answer::ProposesEdit(_) => {
+                Ok(app.is_some_and(|id| saved.is_some_and(|s| agent_access::edits_enabled(s, id))))
+            }
             Answer::Adds(_) if !adding => {
                 Err(ibis_engine::write::WriteError::from(ibis_engine::write::WriteProblem::AddingDisabled).into())
             }
@@ -574,7 +583,7 @@ pub(super) fn call(
 /// PDFs waiting to be read.
 fn saved(tool: &Tool, data: &Value) -> bool {
     match tool.answer {
-        Answer::Adds(_) | Answer::ProposesOutput(_) => true,
+        Answer::Adds(_) | Answer::ProposesEdit(_) | Answer::ProposesOutput(_) => true,
         Answer::Action(Method::IndexPdfs, _) => data["queued"] != 0,
         _ => false,
     }
@@ -662,7 +671,7 @@ fn answer(
         Answer::Action(Method::Cite, _) => !fields.contains_key("records"),
         Answer::Action(Method::Verify, _) | Answer::Lists(_) => false,
         Answer::Action(method, _) => method.needs() != Needs::Nothing,
-        Answer::Adds(_) | Answer::ProposesOutput(_) | Answer::AttachmentFile => true,
+        Answer::Adds(_) | Answer::ProposesEdit(_) | Answer::ProposesOutput(_) | Answer::AttachmentFile => true,
     };
     if reads_library {
         if let Some(problem) = &session.library_problem {
@@ -700,6 +709,7 @@ fn answer(
         }
         Answer::AttachmentFile => reading::attachment_file(engine, session, fields, cancel)?,
         Answer::Action(_, Some(answer))
+        | Answer::ProposesEdit(answer)
         | Answer::ProposesOutput(answer)
         | Answer::Adds(answer)
         | Answer::Lists(answer) => answer(engine, session, fields, cancel)?,

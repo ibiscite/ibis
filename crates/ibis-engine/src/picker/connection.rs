@@ -905,7 +905,11 @@ impl<'a> Connection<'a> {
                 );
                 let proposal = match &request {
                     SystemReferenceChange::ReviewAiAddition {
-                        decision: Decision::Add { id } | Decision::Remove { id },
+                        decision:
+                            Decision::Add { id }
+                            | Decision::Remove { id }
+                            | Decision::ApplyEdit { id, .. }
+                            | Decision::UndoEdit { id },
                     } => Some(id.clone()),
                     _ => None,
                 };
@@ -1479,6 +1483,7 @@ impl<'a> Connection<'a> {
                 .to_owned();
             result.libraries.push(library_grant(id, name, None));
         }
+        let edit_library = settings::agent_access::edit_library(saved);
         result.manual_adding = settings::agent_access::adding_enabled(saved, settings::agent_access::MANUAL);
         result.manual_highlights = settings::agent_access::highlights_enabled(saved, None);
         for app in &mut result.apps {
@@ -1490,12 +1495,16 @@ impl<'a> Connection<'a> {
             app.adding_enabled = app.connected && settings::agent_access::adding_enabled(saved, id);
             app.activity = activity(&self.settings, &app.id);
             app.search_enabled = app.connected && settings::agent_access::search_enabled(saved, id);
+            app.edit_library = edit_library.clone();
             app.outputs_enabled = app.connected && settings::agent_access::outputs_enabled(saved, id);
             let highlights = app.managed.then_some(app.id.as_str());
             app.highlights_enabled = app.connected && settings::agent_access::highlights_enabled(saved, highlights);
             if let Some(grants) = saved.device.ai_grants.get(&app.id) {
                 app.highlights_grant = grants.highlights.filter(|_| app.highlights_enabled);
                 app.search_grant = grants.search.filter(|_| app.search_enabled);
+                app.edit_grant = grants.edits.as_ref().and_then(|(library, grant)| {
+                    (app.search_enabled && app.edit_library.as_ref() == Some(library)).then_some(*grant)
+                });
                 app.outputs_grant = grants.outputs.filter(|_| app.outputs_enabled);
             }
             app.libraries = result
