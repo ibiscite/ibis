@@ -3385,6 +3385,8 @@ picker-row-drag-file = Drag File
 picker-row-copy-bibtex = Copy BibTeX
 picker-row-copy-link = Copy Link
 picker-row-copy-at-timestamp = Copy Link at { $time }
+picker-row-copy-selection = Copy as { $name }
+picker-selection-unavailable = Nothing copied. Check the fields your template requires for this reference.
 picker-row-copy-ai-question = Copy AI Question
 picker-ai-question =
     What is this work’s main claim, what evidence supports it, and where are its limits?

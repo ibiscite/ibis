@@ -52,6 +52,7 @@ struct Recording<'a> {
 struct Offers {
     copy_citation: bool,
     copy_ai_question: bool,
+    copy_selection: bool,
     zotero: bool,
     pdf: bool,
     attachments: bool,
@@ -75,6 +76,7 @@ fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<I
     let Offers {
         copy_citation,
         copy_ai_question,
+        copy_selection,
         zotero,
         pdf,
         attachments,
@@ -105,6 +107,7 @@ fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<I
         ),
         (CopyLink, "picker-row-copy-link", has_link),
         (CopyAtTimestamp, "picker-row-copy-at-timestamp", copy_timestamp),
+        (CopySelection, "picker-row-copy-selection", copy_selection),
         (CopyAiQuestion, "picker-row-copy-ai-question", copy_ai_question),
         (CopyBibtex, "picker-row-copy-bibtex", true),
         (CopyRis, "picker-row-copy-ris", true),
@@ -131,7 +134,7 @@ fn submenu(id: PickerRowAction) -> Option<&'static str> {
     use PickerRowAction::*;
     match id {
         CopyCitation | CopyEntry | CopyKey | CopyDoi | CopyLink | CopyAtTimestamp | CopyAiQuestion | CopyBibtex
-        | CopyRis | CopyCslJson => Some("picker-native-copy"),
+        | CopyRis | CopyCslJson | CopySelection => Some("picker-native-copy"),
         Attachments | OpenPdf | OpenPdfInZotero | QuickLookPdf | SavePdfCopy | RevealPdf | CopyPdfPath => {
             Some("picker-row-files")
         }
@@ -140,7 +143,22 @@ fn submenu(id: PickerRowAction) -> Option<&'static str> {
     }
 }
 
+const SELECTION: &str = "selection";
+
 impl PickerSession {
+    /// Never choose a lookup result or copy a shelf entry on behalf of a personal action.
+    fn selection_name(&self, row: &PickerRow, object: &SnapshotObject) -> Option<&'static str> {
+        if self.highlight.as_ref() != Some(&row.id)
+            || !row.is_reference()
+            || self.online.awaits_choice(&row.id)
+            || row.cite != object.fingerprints.cite
+        {
+            return None;
+        }
+        let name = crate::outputs::template(SELECTION)?.name.as_str();
+        (!name.chars().any(ibis_core::model::is_hidden)).then_some(name)
+    }
+
     /// The row's display title can be a private source key, and its byline
     /// can include a search hit. Read only named fields of the work on screen.
     fn question_reference(&self, snapshot: &Snapshot) -> Option<(&ItemRef, serde_json::Value)> {
@@ -398,6 +416,7 @@ impl PickerSession {
                 let files = files(&row.id);
                 let pdf = lookup.is_none() && (zotero || files.pdf);
                 let recording = Self::row_recording(entries, object);
+                let selection = self.selection_name(row, object);
                 let commands = online
                     .iter()
                     .filter_map(|&id| {
@@ -410,6 +429,7 @@ impl PickerSession {
                         Offers {
                             copy_citation,
                             copy_ai_question: question == Some(&row.id),
+                            copy_selection: selection.is_some(),
                             zotero: zotero && lookup.is_none(),
                             pdf,
                             attachments: lookup.is_none() && (zotero || files.choose),
@@ -431,10 +451,15 @@ impl PickerSession {
                             .iter()
                             .map(|&(id, label)| PickerRowCommand {
                                 id,
-                                label: match (id, &recording) {
-                                    (PickerRowAction::OpenAtTimestamp | PickerRowAction::CopyAtTimestamp, Some(at)) => {
-                                        crate::catalogue::say(self.language, label, &[("time", at.time)])
+                                label: match (id, &recording, selection) {
+                                    (PickerRowAction::CopySelection, _, Some(name)) => {
+                                        crate::catalogue::say(self.language, label, &[("name", name)])
                                     }
+                                    (
+                                        PickerRowAction::OpenAtTimestamp | PickerRowAction::CopyAtTimestamp,
+                                        Some(at),
+                                        _,
+                                    ) => crate::catalogue::say(self.language, label, &[("time", at.time)]),
                                     _ => crate::catalogue::say(self.language, label, &[]),
                                 },
                             })
@@ -598,6 +623,7 @@ impl PickerSession {
         let offers = Offers {
             copy_citation: !self.is_editor() && self.format().is_some(),
             copy_ai_question: question.is_some(),
+            copy_selection: self.selection_name(row, object).is_some(),
             zotero,
             pdf,
             attachments: zotero || files.choose,
@@ -775,19 +801,29 @@ impl PickerSession {
                             &[("reference", &reference.to_string())],
                         )
                     }),
-                    CopyBibtex | CopyRis | CopyCslJson => {
+                    CopyBibtex | CopyRis | CopyCslJson | CopySelection => {
                         let format = match action {
+                            CopySelection => SELECTION,
                             CopyRis => "ris",
                             CopyCslJson => "csl-json",
                             _ => "bibtex",
                         };
                         let draft = super::super::citation_draft([(row, &PickerDetails::default())], format, false);
                         let request = crate::citations::draft_request(draft).map_err(|_| ErrorCode::BadInput)?;
-                        engine
+                        let text = engine
                             .prepare_picker_citation(&request, self.online.lookup(), &cancel)?
                             .result()
                             .copy_content(1)
-                            .map(|content| content.text.to_owned())
+                            .map(|content| content.text.to_owned());
+                        if action == CopySelection && text.is_none() {
+                            self.set_remark(crate::catalogue::say(
+                                self.language,
+                                "picker-selection-unavailable",
+                                &[],
+                            ));
+                            return Ok(self.state(engine));
+                        }
+                        text
                     }
                     CopyEntry => {
                         // Rich, as Return copies it, so the italics come along.

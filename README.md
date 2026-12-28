@@ -83,6 +83,10 @@ An optional project adds its output and bibliography check. The
 Inspector edits page, form, prefix and suffix. Command+/ (Ctrl+/ elsewhere)
 shows the keys.
 
+To add your own **Copy as** action to the highlighted reference’s menu,
+[write a text template](docs/cli.md#copy-the-highlighted-reference). Your
+citation and its format stay as they are.
+
 Formatted citations are static text. Keys need a matching bibliography in
 your document's tools, or the [Pandoc and Quarto filter](plugins/pandoc/README.md),
 which fills one in from your library. Obsidian has its own
