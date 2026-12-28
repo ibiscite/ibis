@@ -737,8 +737,9 @@ fn works(text: &str) -> BTreeMap<String, Description> {
 
 /// A file of only the entries `keys` names, with the `@string` and
 /// `@preamble` blocks they may use and the entries they inherit from, sorted
-/// by key so the same keys always give the same bytes. Returns the text and
-/// the keys no entry has.
+/// by key so the same keys always give the same bytes. Where one `@string` name
+/// has several meanings, all stay in the file's order, so each entry keeps its
+/// own. Returns the text and the keys no entry has.
 pub fn extract(file: &BibFile<'_>, keys: &[String]) -> (String, Vec<String>) {
     let entries = file.entries();
     let find = |key: &str| {
@@ -767,14 +768,22 @@ pub fn extract(file: &BibFile<'_>, keys: &[String]) -> (String, Vec<String>) {
             }
         }
     }
-    let order = order(file, chosen.iter().map(|&index| (index, &entries[index])));
-    let mut blocks: Vec<&str> = split_blocks(file.text())
-        .0
-        .into_iter()
-        .filter(|block| matches!(block.kind.as_str(), "preamble" | "string"))
-        .map(|block| block.text)
-        .collect();
-    blocks.extend(order.into_iter().map(|index| entries[index].text()));
+    let shared = split_blocks(file.text()).0;
+    let shared = shared
+        .iter()
+        .filter(|block| matches!(block.kind.as_str(), "preamble" | "string"));
+    let mut blocks: Vec<&str> = shared.clone().map(|block| block.text).collect();
+    let mut names = BTreeSet::new();
+    let redefined = shared
+        .filter(|block| block.kind == "string")
+        .any(|block| parse_string(block).is_none_or(|(name, _)| !names.insert(name.to_lowercase())));
+    if redefined {
+        blocks.extend(chosen.iter().map(|&index| entries[index].text()));
+        blocks.sort_by_key(|text| text.as_ptr() as usize);
+    } else {
+        let order = order(file, chosen.iter().map(|&index| (index, &entries[index])));
+        blocks.extend(order.into_iter().map(|index| entries[index].text()));
+    }
     let mut text = blocks.join("\n\n");
     if !text.is_empty() {
         text.push('\n');
@@ -1083,6 +1092,15 @@ mod tests {
              @inproceedings{zed, crossref = {proc}, title = {Z}}\n\n@proceedings{proc, title = {P}, publisher = pr}\n"
         );
         assert_eq!(extract(&read(text), &["alpha".into(), "zed".into()]).0, extracted);
+    }
+
+    #[test]
+    fn extracted_entries_keep_the_meaning_a_string_had_for_them() {
+        let text = "@string{jil = {Journal of Invented Light}}\n\n@article{vale, journal = jil}\n\n\
+            @string{jil = {Journal of Other Light}}\n\n@article{fen, journal = jil}\n\n@misc{after, title = {A}}\n";
+        let (extracted, _) = extract(&read(text), &["after".into(), "vale".into()]);
+        let without_fen = text.replace("@article{fen, journal = jil}\n\n", "");
+        assert_eq!(extracted, without_fen);
     }
 
     #[test]

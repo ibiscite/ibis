@@ -903,6 +903,10 @@ impl Engine {
             } => {
                 let path = bib_path(path)?;
                 let to = bib_path(to)?;
+                // The cited entries alone must never take the library's place.
+                if crate::service::same_file(&path, &to) {
+                    return Err(bad_input());
+                }
                 let text = match bib::read(&path) {
                     Ok(text) => text,
                     Err(error) => return Ok(refused(error)),

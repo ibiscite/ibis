@@ -12,7 +12,7 @@ use super::{WriteError, WriteProblem};
 use crate::online::OpenAccess;
 use ibis_core::contract::Fingerprint;
 use ibis_sources::attachments::{FileToken, file_tokens, written_path};
-use ibis_sources::bibtex_edit::BibFile;
+use ibis_sources::bibtex_edit::{BibFile, Entry};
 use ibis_sources::bibtex_tools as tools;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -39,7 +39,14 @@ pub struct FreePdf {
     pub license: Option<String>,
 }
 
-/// Each entry's key and DOI where the entry has no file on this computer.
+/// Whether a first `file` field in `entry` would hide the files it has already:
+/// BibDesk's numbered attachments, or those of a parent entry.
+fn hides_files(file: &BibFile<'_>, entry: &Entry<'_>) -> bool {
+    entry.fields().any(|(name, _)| name.starts_with("bdsk-file-"))
+        || tools::file_is_inherited(file, entry) != Some(false)
+}
+
+/// Each entry's key and DOI where the entry has no file on this computer and may be given one.
 pub(super) fn wanted(bib: &Path, text: &str) -> Vec<(String, String)> {
     let Some(base) = folder(bib) else { return Vec::new() };
     let Ok(file) = BibFile::read(text) else {
@@ -58,16 +65,18 @@ pub(super) fn wanted(bib: &Path, text: &str) -> Vec<(String, String)> {
         })
         .map(|(key, _)| *key)
         .collect();
-    let in_parts = |entry: &&ibis_sources::bibtex_edit::Entry<'_>| matches!(entry.literal("file"), Some(Err(_)));
-    let in_parts: BTreeSet<&str> = file
+    let unwritable: BTreeSet<&str> = file
         .entries()
         .iter()
-        .filter(in_parts)
+        .filter(|entry| match entry.literal("file") {
+            Some(literal) => literal.is_err(),
+            None => hides_files(&file, entry),
+        })
         .map(|entry| entry.key.as_str())
         .collect();
     records(bib, text)
         .into_iter()
-        .filter(|(key, _)| !attached.contains(key.as_str()) && !in_parts.contains(key.as_str()))
+        .filter(|(key, _)| !attached.contains(key.as_str()) && !unwritable.contains(key.as_str()))
         .filter_map(|(key, record)| {
             let doi = record.csl.to_map().get("DOI")?.as_str()?.trim().to_owned();
             (!doi.is_empty()).then_some((key, doi))
@@ -226,12 +235,12 @@ impl crate::Engine {
             return Ok(None);
         }
         let literal = entry.literal("file");
-        // The first file field would hide BibDesk's numbered attachments,
-        // even on an entry with no crossref or xdata.
-        if literal.is_none() && entry.fields().any(|(name, _)| name.starts_with("bdsk-file-")) {
-            return Err(WriteProblem::Invalid.into());
-        }
-        if !matches!(literal, Some(Ok(_))) && tools::file_is_inherited(&bibliography, entry) != Some(false) {
+        let blocked = match literal {
+            None => hides_files(&bibliography, entry),
+            Some(Err(_)) => tools::file_is_inherited(&bibliography, entry) != Some(false),
+            Some(Ok(_)) => false,
+        };
+        if blocked {
             return Err(WriteProblem::Invalid.into());
         }
         let named = named(&base, &pdf).ok_or(WriteProblem::Invalid)?;
