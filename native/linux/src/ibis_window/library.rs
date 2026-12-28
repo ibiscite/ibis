@@ -1022,7 +1022,7 @@ impl Home {
                 })
                 .await;
             match result {
-                Ok(state) => crate::tray::set_ai_additions(&state),
+                Ok(state) => crate::tray::set_ai_additions(crate::tray::ai_additions_label(&state)),
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
                 Err(error) => home.messages.borrow_mut()[slot(destination)] = Some(problem(&error)),
             }

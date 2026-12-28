@@ -8,6 +8,7 @@ final class AiAdditions: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var problem: String?
     private let engine: EngineClient
+    private let openReview: () -> Void
     private var pageRead: Task<Void, Never>?
     private var receiptTask: Task<Void, Never>?
     private var confirmationTask: Task<Void, Never>?
@@ -17,15 +18,23 @@ final class AiAdditions: ObservableObject {
     private var received: String?
     private var nextReceipt = ContinuousClock.now
 
-    init(engine: EngineClient) {
+    init(engine: EngineClient, openReview: @escaping () -> Void) {
         self.engine = engine
+        self.openReview = openReview
     }
 
-    func changed(_ next: AiAdditionState, confirm: @escaping (AiAdditionConfirmation) async -> Bool?) {
+    func changed(_ next: AiAdditionState?, confirm: @escaping (AiAdditionConfirmation) async -> Bool?) {
         firstPage = next
+        // A final page can disappear while Settings is open, including on disconnect.
+        if next?.next == nil { offset = 0 }
         refreshPage()
         showNextReceipt()
         showNextConfirmation(confirm)
+    }
+
+    func showReview() {
+        guard let firstPage, firstPage.count > 0 else { return }
+        openReview()
     }
 
     func stop() {
@@ -158,10 +167,15 @@ struct AiAdditionsSettings: View {
         if let state = additions.state {
             Section(PickerWords.text(.aiAdded)) {
                 LabeledContent(state.label) {
+                    if state.count > 0 {
+                        Button(PickerWords.text(.reviewAdditions)) { additions.showReview() }
+                            .accessibilityValue(Text(state.label))
+                    }
                     if let batch = state.keepAll {
                         Button(PickerWords.text(.aiKeepAll)) {
                             additions.review(batch)
                         }
+                        .disabled(additions.busy)
                     }
                 }
                 ForEach(state.unreviewed, id: \.id) { entry in
@@ -180,6 +194,7 @@ struct AiAdditionsSettings: View {
                         }
                     }
                 }
+                .disabled(additions.busy)
                 if state.previous != nil || state.next != nil {
                     HStack {
                         if let previous = state.previous {
@@ -189,14 +204,15 @@ struct AiAdditionsSettings: View {
                             Button(PickerWords.text(.aiReviewNext)) { additions.page(next) }
                         }
                     }
+                    .disabled(additions.busy)
                 }
                 if let status = state.zoteroStatus { Text(status).foregroundStyle(.secondary) }
                 if state.authorizeZotero {
                     Button(PickerWords.text(.aiAuthorizeZotero)) { additions.authorizeZotero() }
+                        .disabled(additions.busy)
                 }
                 if let problem = additions.problem { Text(problem).foregroundStyle(.secondary) }
             }
-            .disabled(additions.busy)
             .confirmationDialog(PickerWords.text(.aiRemove), isPresented: Binding(
                 get: { removal != nil },
                 set: { if !$0 { removal = nil } }

@@ -10,6 +10,7 @@ pub(crate) struct PickerApplication {
     shortcut_started: Cell<bool>,
     shortcut_status: RefCell<Option<String>>,
     live_shortcut: RefCell<Option<String>>,
+    additions_label: RefCell<Option<String>>,
     tray_available: Cell<bool>,
     tray_session: RefCell<Option<Process>>,
     ibis_window: RefCell<Option<ibis_window::IbisWindow>>,
@@ -96,6 +97,7 @@ impl PickerApplication {
                 let panel = Cell::new(panel);
                 app.connect_shutdown(move |_| drop(panel.take()));
                 owner.tray_available.set(true);
+                tray::set_ai_additions(owner.additions_label.borrow().as_deref());
                 if let Some(window) = owner.window.borrow().as_ref() {
                     window.picker.enqueue(Input::Ask(Turn::ReadSettings));
                 } else {
@@ -248,6 +250,7 @@ impl PickerApplication {
                         .show_settings(&window.window, state.shortcut_status.borrow().as_deref());
                     if let Some(settings) = window.picker.settings.get() {
                         settings.set_live_shortcut(state.live_shortcut.borrow().as_deref());
+                        settings.set_ai_additions(state.additions_label.borrow().as_deref());
                     }
                 }
             }
@@ -590,6 +593,17 @@ impl PickerApplication {
         });
     }
 
+    // The desktop subscription can start before either Settings or the tray exists.
+    fn set_ai_additions(&self, label: Option<&str>) {
+        self.additions_label.replace(label.map(str::to_owned));
+        tray::set_ai_additions(label);
+        if let Some(window) = self.window.borrow().as_ref()
+            && let Some(settings) = window.picker.settings.get()
+        {
+            settings.set_ai_additions(label);
+        }
+    }
+
     fn desktop_changes(self: &Rc<Self>, app: &adw::Application) {
         use ibis_core::contract::events::Event;
         let owner = Rc::downgrade(self);
@@ -625,7 +639,7 @@ impl PickerApplication {
                                 Event::QuoteOffer { offer, label } => owner.quote_changed(&app, &reader, offer, &label),
                                 Event::Editor { request } => owner.editor_changed(&app, request, &mut shown),
                                 Event::AiAdditions { state } => {
-                                    tray::set_ai_additions(&state);
+                                    owner.set_ai_additions(tray::ai_additions_label(&state));
                                     if let Some(window) = owner.ibis_window.borrow().as_ref() {
                                         window.lists_changed();
                                     }
@@ -649,6 +663,7 @@ impl PickerApplication {
                     if let Some(bar) = owner.quote.get() {
                         bar.clear();
                     }
+                    owner.set_ai_additions(None);
                     owner.editor_changed(&app, None, &mut shown);
                 }
                 glib::timeout_future(Duration::from_secs(2)).await;

@@ -331,6 +331,7 @@ public sealed partial class PickerWindow : Window
             SetAppearance(opened.Appearance);
             SetAccent(opened.Accent);
             ApplyLook(opened.TextSize, opened.Density);
+            ShowSearchMark(opened.SearchIcon);
             showItemType = opened.ShowItemType;
             previewPanel = opened.PreviewPanel;
             if (summoned || shownState is null)
@@ -1321,6 +1322,7 @@ public sealed partial class PickerWindow : Window
         if (formatOpen)
             Search.Text = "";
         ShowSearchPrompt();
+        ShowSearchMark(searchIcon);
         ShowEmptySearchHint(screen?.EmptySearchHint);
         FormatArea.Visibility = formatOpen ? Visibility.Visible : Visibility.Collapsed;
         CitationDetailsArea.Visibility = detailsOpen ? Visibility.Visible : Visibility.Collapsed;

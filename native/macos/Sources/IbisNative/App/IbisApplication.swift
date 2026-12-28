@@ -280,7 +280,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     })
 
     private var homeWindow: HomeWindow?
-    private lazy var aiAdditions = AiAdditions(engine: engine.separateConnection())
+    private lazy var aiAdditions = AiAdditions(engine: engine.separateConnection()) { [weak self] in
+        self?.runStatusAction(.reviewAiAdditions)
+    }
     private lazy var aiSettingsEngine = engine.separateConnection()
     private var settingsUpdates: Task<Void, Never>?
     private var statusUpdates: Task<Void, Never>?
@@ -358,8 +360,8 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             }
             editorRequests.start(additions: { [weak self] state in
                 self?.statusUpdates?.cancel()
-                self?.statusUpdates = Task { [weak self] in await self?.refreshStatus() }
-                self?.statusMenu.updateAiAdditions(label: state.label, count: Int(state.count))
+                if state != nil { self?.statusUpdates = Task { [weak self] in await self?.refreshStatus() } }
+                self?.statusMenu.updateAiAdditions(label: state?.label ?? "", count: Int(state?.count ?? 0))
                 self?.aiAdditions.changed(state) { [weak self] request in
                     await self?.confirmAiAddition(request)
                 }

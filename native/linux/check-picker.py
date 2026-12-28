@@ -1464,6 +1464,7 @@ def welcome_grid(welcome, word):
     choices = [named(welcome, say(label), pyatspi.ROLE_PUSH_BUTTON) for label in (
         "settings-welcome-writing-google-docs", "settings-welcome-writing-word", "welcome-place-latex",
         "welcome-place-markdown", "welcome-place-anywhere", "settings-libreoffice")]
+    assert plain(word.parent.name) == say("settings-welcome-writing-title"), "writing choices lack their question"
 
     def positions():
         return [button.queryComponent().getExtents(pyatspi.WINDOW_COORDS) for button in choices]
@@ -1563,7 +1564,9 @@ def first_run(binary, look):
                 key("Left")
                 wait(lambda: named(welcome, say("welcome-document-word")), "hover redirected the keyboard")
                 key("Return")
-                wait(lambda: named(welcome, say("app-tray-open")), "Welcome did not reach practice")
+                practice = wait(lambda: named(welcome, say("app-tray-open"), pyatspi.ROLE_PUSH_BUTTON),
+                                "Welcome did not reach practice")
+                assert plain(practice.description) == say("welcome-idea"), "practice action lacks its heading"
                 assert not named(welcome, say("welcome-cite-next")), "the example counted as practice"
                 click(welcome, say("welcome-skip"))
                 wait(lambda: named(welcome, say("welcome-not-now")), "Skip did not reach references")

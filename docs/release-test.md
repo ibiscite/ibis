@@ -200,6 +200,17 @@ With the test Zotero profile:
 - MCP: add Ibis to Claude Desktop (or another MCP client) the way Settings
   shows; the AI app can search and cite, never sees file paths, and anything
   it adds is tagged "Added by AI" with Undo.
+- On each desktop, open Settings > AI Apps with an invented BibTeX library.
+  Have an app propose two different books by title only. Check that the count
+  reaches two. Decline one and check that the count drops to one. With Settings
+  still open, decline the other with `ibis proposals reject ID` using its ID
+  from `ibis proposals list`. Review must disappear. A stale prompt must never
+  add the rejected book. Restart the engine and check the count stays clear.
+- Propose another book. On Mac, if the automatic sheet appears first, choose
+  Add and leave the new entry unreviewed. Reopen Settings > AI Apps. Tab to
+  Review and check that the screen reader identifies the action and count.
+  It must open the same review as the tray or menu bar and leave the file
+  unchanged until you make a decision.
 
 ## 8. Update
 
