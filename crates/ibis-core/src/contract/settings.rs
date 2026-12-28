@@ -1465,8 +1465,6 @@ pub struct SettingsResult {
     pub version: String,
     pub about_links: Vec<AboutLink>,
     pub version_label: String,
-    pub build_channel: String,
-    pub build_number: Option<String>,
     pub licence: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notice: Option<String>,

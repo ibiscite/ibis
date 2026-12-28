@@ -1124,7 +1124,6 @@ pub struct PickerScreen {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scope_suggestions: Option<Vec<PickerScopeSuggestion>>,
     pub sort: PickerSort,
-    pub sort_options: Vec<PickerSortOption>,
     /// What the finished citation leaves out, beside the preview.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub left_out: Option<String>,
@@ -1393,6 +1392,27 @@ pub enum PickerRowAction {
     OpenFlagged,
 }
 
+/// What is true of some row actions, said once: a method here, and the same
+/// one in the Mac and Windows bindings.
+macro_rules! row_action_facts {
+    ($($(#[$doc:meta])* $fact:ident: $($action:ident)|+;)+) => {
+        impl PickerRowAction {
+            pub const FACTS: &[(&str, &[Self])] = &[$((stringify!($fact), &[$(Self::$action),+])),+];
+
+            $($(#[$doc])*
+            pub fn $fact(self) -> bool {
+                matches!(self, $(Self::$action)|+)
+            })+
+        }
+    };
+}
+
+row_action_facts! {
+    /// It ends on the clipboard, so a newer copy by the person always wins.
+    copies: CopyCitation | CopyKey | CopyDoi | CopyBibtex | CopyRis | CopyCslJson | CopyEntry | CopyLink
+        | CopyAtTimestamp | CopyAiQuestion | CopySelection | CopyPdfPath;
+}
+
 /// One resident file. Only the engine resolves its opaque identity to a path.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PickerAttachment {
@@ -1591,12 +1611,6 @@ pub enum PickerSort {
     Relevance,
     Year,
     DateAdded,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema)]
-pub struct PickerSortOption {
-    pub value: PickerSort,
-    pub label: String,
 }
 
 macro_rules! action_ids {

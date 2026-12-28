@@ -19,7 +19,7 @@ function unique(scope, wires) {
   return members;
 }
 
-export function csharpBindings(schemas, adjacent, actionIds, publicDeadlines = {}) {
+export function csharpBindings(schemas, adjacent, actionIds, publicDeadlines = {}, rowActions = []) {
   const { methods, types } = contractShapes(schemas);
   const shapes = new Map(types.map(({ name, shape }) => [name, shape]));
   const names = new Set(shapes.keys());
@@ -214,6 +214,13 @@ export function csharpBindings(schemas, adjacent, actionIds, publicDeadlines = {
     "internal static class PublicDeadlines",
     "{",
     ...Object.entries(publicDeadlines).map(([name, ms]) => `    internal const int ${pascal(name)} = ${ms};`),
+    "}",
+    "",
+    "internal static class PickerRowActions",
+    "{",
+    ...rowActions.map(([fact, actions]) =>
+      `    internal static bool ${pascal(fact)}(this PickerRowAction action) => action is\n` +
+      `        ${actions.map((wire) => `PickerRowAction.${pascal(wire)}`).join(" or ")};`),
     "}",
     "",
     "internal static class EngineRequests",

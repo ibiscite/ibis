@@ -1418,9 +1418,7 @@ fn result(settings: &Settings, file: &Path, opened: Option<&Opened>) -> Result<S
         })
         .collect(),
         build_commit: crate::about::BUILD_COMMIT.map(str::to_owned),
-        version_label: about.label,
-        build_channel: about.channel,
-        build_number: about.number,
+        version_label: about,
         licence: crate::about::LICENCE.to_owned(),
         notice: None,
         key_refusal: None,

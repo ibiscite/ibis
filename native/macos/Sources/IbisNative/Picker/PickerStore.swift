@@ -564,9 +564,7 @@ final class PickerStore: ObservableObject {
             if notice.command == .startOver { startOver() }
             else if notice.command == .settings { panel?.openSettings?() }
             else if notice.command == .saveCitationKeys { saveCitationKeys() }
-            else if let command = notice.command,
-                    [.lookupOnline, .enableOnlineLookup, .retractionCheck, .findFreeCopy, .deadLinkCheck, .archiveLink, .saveArchiveLink,
-                     .addLookupBibtex, .addLookupZotero, .undoLookup].contains(command) {
+            else if let command = notice.command {
                 send(action(command)?.intent ?? .online(command: command, sends: nil))
             }
         }
@@ -1450,9 +1448,7 @@ final class PickerStore: ObservableObject {
         if !intent.isPassive, intent.press == nil { inputs &+= 1 }
         if case .type = intent { lastTyped = inputs }
         let copy: RowCopy?
-        if case let .rowAction(action, _) = intent,
-           [.copyCitation, .copyEntry, .copyKey, .copyDoi, .copyBibtex, .copyRis, .copyCslJson,
-            .copyLink, .copyAtTimestamp, .copyAiQuestion, .copySelection, .copyPdfPath].contains(action) {
+        if case let .rowAction(action, _) = intent, action.copies {
             copy = (beginCopyPress(), beginRowCopy())
         } else {
             copy = nil

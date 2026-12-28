@@ -78,13 +78,8 @@ fn plist_string(plist: &str, key: &str) -> Option<String> {
     (!value.is_empty()).then(|| value.to_owned())
 }
 
-pub(crate) struct Build {
-    pub label: String,
-    pub channel: String,
-    pub number: Option<String>,
-}
-
-pub(crate) fn build() -> Build {
+/// What About says of this build, one fact on a line.
+pub(crate) fn build() -> String {
     let word = |id: &str, args: &[(&str, &str)]| crate::catalogue::text(id, None, args).unwrap_or_default();
     let version = ibis_core::VERSION;
     let nightly = version.split_once("-nightly.");
@@ -98,22 +93,18 @@ pub(crate) fn build() -> Build {
         },
         &[],
     );
-    let number = nightly.map(|(_, build)| build.split('+').next().unwrap_or(build).to_owned());
+    let number = nightly.map(|(_, build)| build.split('+').next().unwrap_or(build));
     let mut lines = vec![word(
         "settings-about-version-line",
         &[("version", version), ("channel", channel.as_str())],
     )];
-    if let Some(number) = &number {
-        lines.push(word("settings-about-build", &[("build", number.as_str())]));
+    if let Some(number) = number {
+        lines.push(word("settings-about-build", &[("build", number)]));
     }
     if let Some(commit) = BUILD_COMMIT {
         lines.push(word("settings-about-commit", &[("commit", commit)]));
     }
-    Build {
-        label: lines.join("\n"),
-        channel,
-        number,
-    }
+    lines.join("\n")
 }
 
 #[derive(Deserialize)]
