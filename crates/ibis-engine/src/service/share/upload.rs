@@ -1,22 +1,50 @@
 //! One-shot upload of a reviewed pack. Keep the renderer's text and stamped
 //! attachment handles, never a shell-supplied path or credential.
-use super::{Content, READING_LIST, write_content, written};
+use super::{Content, PackFile, PackReview, READING_LIST, health, write_content, written};
 use crate::home::Words;
 use crate::online::{gist, zenodo};
-use crate::service::accounts::{self, UploadAccount};
+use crate::request::{UploadRequest, UploadTo};
+use crate::service::accounts::{self, ServiceAccount};
 use crate::{Cancellation, Engine};
 use ibis_core::contract::home::HomeUploadOffer;
 use ibis_core::contract::settings::SettingsEntryPurpose;
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint};
 use ibis_os::secrets::Account;
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+/// The one line shown when no account can receive the pack.
+fn blocked(words: Words, why: &str) -> HomeUploadOffer {
+    HomeUploadOffer {
+        destination: words.get("account-uploads"),
+        label: String::new(),
+        review: words.get(why),
+        confirmation: None,
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct UploadPlan {
     pub(super) files: Vec<(String, Content)>,
-    offers: Vec<(String, UploadAccount, Fingerprint)>,
+    offers: Vec<(String, ServiceAccount, Fingerprint)>,
 }
 
-pub(crate) struct UploadResult {
+/// What an upload would send, or what it sent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UploadResult {
+    /// Who receives which files, or why nothing can be sent.
+    pub message: String,
+    /// Send this to upload exactly what the message shows. Absent when nothing can be sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confirm: Option<Fingerprint>,
+    /// The draft or Gist. Present once the pack was sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<String>,
+    pub files: Vec<PackFile>,
+}
+
+pub(crate) struct Sent {
     pub message: String,
     pub link: String,
     pub files: Vec<String>,
@@ -39,8 +67,15 @@ impl UploadPlan {
         read: impl Fn(Account) -> Result<Option<String>, EngineError>,
     ) -> Result<Vec<HomeUploadOffer>, EngineError> {
         self.offers.clear();
-        let mut rows = Vec::new();
+        if !online {
+            return Ok(vec![blocked(words, "reason-online-actions-off")]);
+        }
+        let mut rows: Vec<HomeUploadOffer> = Vec::new();
+        // An account nobody added is not an offer, only the way to add one is.
         for account in accounts::UPLOADS {
+            let Some(key) = read(account.store).transpose() else {
+                continue;
+            };
             let gist = account.purpose == SettingsEntryPurpose::GistToken;
             let destination = words.get(account.label);
             let label = words.with(
@@ -53,13 +88,10 @@ impl UploadPlan {
                 review: String::new(),
                 confirmation: None,
             };
-            let key = if online { read(account.store) } else { Ok(None) };
             let names: Vec<_> = self.selected(gist).map(|(name, _)| name).collect();
             row.review = match key {
-                _ if !online => words.get("reason-online-actions-off"),
                 Err(error) => words.get(accounts::status(Err(error))),
-                Ok(None) => words.get("home-upload-setup"),
-                Ok(Some(token)) if !accounts::valid_token(token.trim()) => words.get("reason-upload-sign-in"),
+                Ok(token) if !accounts::valid_token(token.trim()) => words.get("reason-upload-sign-in"),
                 _ if names.is_empty()
                     || (!gist && names.len() > zenodo::MAX_FILES)
                     || (gist
@@ -73,7 +105,7 @@ impl UploadPlan {
                 {
                     words.get("home-upload-limit")
                 }
-                Ok(Some(token)) => {
+                Ok(token) => {
                     let mut bytes = [0u8; 16];
                     getrandom::fill(&mut bytes).map_err(|_| ErrorCode::Internal)?;
                     let confirmation = Fingerprint::of_bytes(&bytes).as_str().to_owned();
@@ -98,6 +130,18 @@ impl UploadPlan {
             };
             rows.push(row);
         }
+        if let [first, rest @ ..] = rows.as_slice() {
+            // A password store that is locked is locked for every account.
+            if first.confirmation.is_none() && rest.iter().all(|offer| offer.review == first.review) {
+                let review = first.review.clone();
+                rows = vec![HomeUploadOffer {
+                    review,
+                    ..blocked(words, "home-upload-setup")
+                }];
+            }
+        } else {
+            rows.push(blocked(words, "home-upload-setup"));
+        }
         Ok(rows)
     }
 
@@ -108,7 +152,7 @@ impl UploadPlan {
         words: Words,
         cancel: &Cancellation,
         read: impl FnOnce(Account) -> Result<Option<String>, EngineError>,
-    ) -> Result<UploadResult, EngineError> {
+    ) -> Result<Sent, EngineError> {
         let changed = || EngineError::new(ErrorCode::BadInput);
         let (_, account, expected) = self
             .offers
@@ -182,9 +226,113 @@ impl UploadPlan {
             // A lost POST response is not evidence that the service did nothing.
             Err(_) => ("home-upload-unknown", account.dashboard.into()),
         };
-        Ok(UploadResult {
+        Ok(Sent {
             message: words.with(message, &[("files", &files.len().to_string())]),
             link,
+            files,
+        })
+    }
+}
+
+/// Hashes what an upload reads, so a yes covers those very bytes.
+struct Hashed(Sha256);
+
+impl std::io::Write for Hashed {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.update(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl UploadPlan {
+    /// The account and every byte of the files it would receive.
+    fn fingerprint(
+        &self,
+        purpose: SettingsEntryPurpose,
+        cancel: &Cancellation,
+    ) -> Result<Option<Fingerprint>, EngineError> {
+        let Some((_, account, token)) = self.offers.iter().find(|(_, account, _)| account.purpose == purpose) else {
+            return Ok(None);
+        };
+        let mut hashed = Hashed(Sha256::new());
+        let mut whole = format!("{}\n{}", account.store.name, token.as_str());
+        for (name, content) in self.selected(purpose == SettingsEntryPurpose::GistToken) {
+            write_content(content, &mut hashed, cancel)?;
+            let bytes = hashed.0.finalize_reset();
+            whole.push_str(&format!("\n{name}\n{}", Fingerprint::of_bytes(&bytes).as_str()));
+        }
+        Ok(Some(Fingerprint::of_bytes(whole.as_bytes())))
+    }
+}
+
+impl Engine {
+    /// Say who would receive which files of a pack, or send the pack a `confirm` was given for.
+    pub(crate) fn upload(
+        &self,
+        request: &UploadRequest,
+        cancel: &Cancellation,
+    ) -> Result<health::Checked<UploadResult>, EngineError> {
+        self.upload_with(request, cancel, accounts::read)
+    }
+
+    pub(crate) fn upload_with(
+        &self,
+        request: &UploadRequest,
+        cancel: &Cancellation,
+        read: impl Fn(Account) -> Result<Option<String>, EngineError>,
+    ) -> Result<health::Checked<UploadResult>, EngineError> {
+        if request.pack.destination.is_some() {
+            return Err(ErrorCode::BadInput.into());
+        }
+        let purpose = match request.to {
+            UploadTo::Zenodo => SettingsEntryPurpose::ZenodoToken,
+            UploadTo::ZenodoSandbox => SettingsEntryPurpose::ZenodoSandboxToken,
+            UploadTo::Gist => SettingsEntryPurpose::GistToken,
+        };
+        let words = Words(ibis_core::contract::Language::default());
+        let mut review = PackReview::default();
+        let health::Checked { value, source_health } =
+            self.share_with_review(&request.pack, cancel, Some(&mut review))?;
+        let mut plan = review.upload;
+        let only = |account: Account| {
+            let named = accounts::UPLOADS
+                .iter()
+                .any(|a| a.purpose == purpose && a.store == account);
+            if named { read(account) } else { Ok(None) }
+        };
+        let offer = plan
+            .review(self.online_actions_enabled(), words, only)?
+            .pop()
+            .ok_or(ErrorCode::Internal)?;
+        let checked = |value| Ok(health::Checked { value, source_health });
+        let mut files: Vec<PackFile> = value.files;
+        if request.to == UploadTo::Gist {
+            files.retain(|file| {
+                plan.selected(true)
+                    .any(|(name, _)| file.path.rsplit('/').next() == Some(name))
+            });
+        }
+        let confirm = plan.fingerprint(purpose, cancel)?;
+        let (Some(confirmation), Some(_)) = (
+            &offer.confirmation,
+            request.confirm.as_ref().filter(|c| confirm.as_ref() == Some(c)),
+        ) else {
+            return checked(UploadResult {
+                message: offer.review,
+                confirm,
+                link: None,
+                files,
+            });
+        };
+        let sent = plan.send(self, confirmation, words, cancel, only)?;
+        checked(UploadResult {
+            message: sent.message,
+            confirm: None,
+            link: Some(sent.link),
             files,
         })
     }

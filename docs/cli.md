@@ -405,6 +405,8 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `add` | — |
 | `undo` | — |
 | `retraction-check` | `retraction_check` |
+| `dead-link-check` | `dead_link_check` |
+| `archive-link` | `archive_link` |
 | `new-works` | — |
 | `open-access` | `open_access` |
 | `check-identifiers` | `check_identifiers` |
@@ -538,6 +540,13 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | --- | --- |
 | `ADDITION` | The addition to undo, as ibis add printed it |
 | `--yes` | Remove the addition without asking |
+
+**`ibis archive-link`**: Find a Wayback snapshot, or explicitly ask Wayback to save the link
+
+| Option | Does |
+| --- | --- |
+| `URL` | The link to find or save a snapshot of |
+| `--save` | Explicitly allow Wayback to take a public snapshot if none exists. |
 
 **`ibis new-works`**: Works published since a date that share references with a draft, the largest overlap first
 
@@ -782,14 +791,14 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--keys-from FILE` | Read one citation key per line from FILE, or - for stdin; ignore blanks and # comments |
 | `--document MANUSCRIPT` | Share the references cited in this manuscript |
 | `--to PATH` | Write the pack here, a new zip file or with --folder a new folder; nothing there is replaced |
+| `--folder` | Write a plain folder instead of a zip file |
 | `--pdfs` | Add attached files, PDFs and any other type, from the library folder or Zotero's folders. They are copied as they are, including anything inside them. |
 | `--numbered` | Number the reading list and start each attached file's name with its number |
-| `--folder` | Write a plain folder instead of a zip file |
 | `--sources` | Make a source pack: add Sources.csv with the last online checks, Wayback snapshots and access dates kept on this computer |
-| `--bibtex` | Write classic BibTeX for natbib and pdfLaTeX, whatever the project uses |
-| `--biblatex` | Write biblatex fields and Unicode for Biber, whatever the project uses |
 | `--style STYLE_ID` | The CSL style of the reading list, default apa; list them with: ibis styles |
 | `--locale LOCALE` | Language of the reading list, such as de-DE; default the style's own |
+| `--bibtex` | Write classic BibTeX for natbib and pdfLaTeX, whatever the project uses |
+| `--biblatex` | Write biblatex fields and Unicode for Biber, whatever the project uses |
 
 **`ibis styles`**: Find bundled CSL styles and citation languages
 
@@ -801,6 +810,24 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--locales` | List citation languages instead of styles |
 
 **`ibis outputs`**: List the outputs cite writes: key syntaxes, templates and common styles
+
+**`ibis upload`**: Upload a pack of references to Zenodo, as a draft only you can publish, or to a secret GitHub Gist
+
+| Option | Does |
+| --- | --- |
+| `KEY…` | Citation keys of the references, in order |
+| `--keys-from FILE` | Read one citation key per line from FILE, or - for stdin; ignore blanks and # comments |
+| `--document MANUSCRIPT` | Share the references cited in this manuscript |
+| `--to SERVICE` | Where the pack goes; zenodo-sandbox is Zenodo's test site, with accounts of its own |
+| `--pdfs` | Add attached files, PDFs and any other type, from the library folder or Zotero's folders. They are copied as they are, including anything inside them. |
+| `--numbered` | Number the reading list and start each attached file's name with its number |
+| `--sources` | Make a source pack: add Sources.csv with the last online checks, Wayback snapshots and access dates kept on this computer |
+| `--style STYLE_ID` | The CSL style of the reading list, default apa; list them with: ibis styles |
+| `--locale LOCALE` | Language of the reading list, such as de-DE; default the style's own |
+| `--bibtex` | Write classic BibTeX for natbib and pdfLaTeX, whatever the project uses |
+| `--biblatex` | Write biblatex fields and Unicode for Biber, whatever the project uses |
+| `--confirm TOKEN` | Upload exactly the pack an earlier preview showed |
+| `--yes` | Upload without asking |
 
 **`ibis schema`**: Print the JSON Schema of each method
 
@@ -984,6 +1011,13 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | Option | Does |
 | --- | --- |
 | `URL` | The public https address of the .bib file |
+
+**`ibis accounts`**: Save, list or forget the tokens for CourtListener, Zenodo and GitHub Gist
+
+| Option | Does |
+| --- | --- |
+| `ACTION` | list: which tokens are saved; save: keep the token read from stdin; forget: remove one |
+| `ACCOUNT` | The service the token is for |
 
 **`ibis word`**: Cite in desktop Word with the Ibis pane
 
@@ -1442,6 +1476,14 @@ there of references your library lacks, each to a service you have on:
 | A PubMed ID, as `PMID: 1234567` | NCBI |
 | An ISBN | Open Library, then Crossref |
 | A reported case, by volume, reporter and page | CourtListener |
+
+CourtListener needs your own free token, saved in Settings › Libraries › Online
+services or with `ibis accounts save courtlistener`. A server without a password
+store can name it in `COURTLISTENER_API_TOKEN`. With CourtListener on, checking
+a document in the app also looks up the cases it cites from your library. It
+says when there is no case at that page, when the case there has other parties or
+when it was decided in another year. CourtListener lacks some cases, so look a
+missing one up before you take it out.
 
 A marked number counts wherever it stands in the text, also outside a reference
 list. The DOI of every work found, in the library too, goes to Crossref to ask
@@ -2222,15 +2264,31 @@ OneDrive, Box and other File Provider folders), saves the pack there and opens
 the system share menu, where that service makes the link. Anyone with such a
 link can open the pack, PDFs included.
 
-**Upload to Zenodo** makes a Zenodo draft from the pack with your own personal
-access token, which needs only the `deposit:write` scope. The app keeps the
-token in the system's secret store and passes it for one upload. Ibis uploads
+Add a token for Zenodo or GitHub in Settings › Libraries › Online services, or
+with `ibis accounts save`. The pack can then go there too. Ibis first lists who
+receives which files and sends nothing until you say yes to that list. If a
+file or the account changes after that, it asks again.
+
+```sh
+ibis accounts save zenodo < token.txt
+ibis upload vale2024lanterns fen2023clouds --to gist
+ibis upload --document paper.qmd --to zenodo --pdfs
+```
+
+Without a terminal, `ibis upload` prints the list and a `--confirm` token that
+stands for exactly that pack and account. It can't be reached through
+`ibis call` or MCP. `--to zenodo-sandbox` tries an upload on Zenodo's test site,
+which has accounts of its own.
+
+**Create draft on Zenodo** makes a Zenodo draft from the pack with your own personal
+access token, which needs only the `deposit:write` scope. Ibis keeps the
+token in the system's secret store and reads it for one upload. Ibis uploads
 the files one by one (at most 100), puts the reading list in the description,
 and opens the draft: only you see it until you add the authors and press
 Publish on Zenodo, which gives it a DOI. It needs Online actions on. Leave
 PDFs out unless you may publish them.
 
-**Secret Gist** posts the pack's text files (the reading lists and reference
+**Create secret Gist** posts the pack's text files (the reading lists and reference
 files, never attached files) as a secret GitHub Gist with your own token,
 which needs only the `gist` scope. A secret Gist is unlisted, not private:
 anyone with its link can read it. It also needs Online actions on.

@@ -59,7 +59,8 @@ const COMMANDS: &[(&str, &str)] = &[
         "share-references document:export-document document:export-references document:prepare-share \
          document:share home/save-share",
     ),
-    ("call", "archive-link save-archive-link"),
+    ("upload", "document:upload"),
+    ("archive-link", "archive-link save-archive-link"),
     ("word bibliography", "word-bibliography"),
     ("word refresh", "word-refresh word-restyle"),
     (
@@ -102,7 +103,6 @@ const ONLY_WINDOWS: &[(&str, &str)] = &[
         "library:attach-pdf preview/link",
     ),
     ("Change a key in a manuscript, and undo it.", "document:undo-rename"),
-    ("Send a pack to an online service.", "document:upload"),
     // On purpose: a person says yes, not a program.
     (
         "Accept what an AI app wants to add.",

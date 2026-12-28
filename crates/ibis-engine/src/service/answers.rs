@@ -5,7 +5,7 @@ use super::{
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
     HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, PagesRequest, PagesResult, PlacementRequest,
     PlacementResult, ProjectResult, QuoteResult, ReadResult, ReadingWeekResult, ReferenceSetRequest,
-    ReferenceSetResult, Reply, SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult,
+    ReferenceSetResult, Reply, SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult, UploadResult,
     ZoteroLinkResult, error, health, plain_title, plan_placement,
 };
 use crate::Method;
@@ -313,6 +313,12 @@ pub(crate) fn share(engine: &Engine, request: ShareRequest, cancel: &Cancellatio
     let result = engine.share(&request, cancel)?;
     // A reference left out of a file it was asked for is a finding.
     let exit_code = ExitCode::from_check(result.value.complete());
+    checked(result, exit_code)
+}
+
+pub(crate) fn upload(engine: &Engine, request: UploadRequest, cancel: &Cancellation) -> Checked<UploadResult> {
+    let result = engine.upload(&request, cancel)?;
+    let exit_code = ExitCode::from_check(result.value.confirm.is_some() || result.value.link.is_some());
     checked(result, exit_code)
 }
 

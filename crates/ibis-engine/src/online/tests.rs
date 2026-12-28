@@ -3282,8 +3282,9 @@ fn upload_reviews_bind_text_and_attachments_to_one_native_account_and_never_retr
         };
         let rows = pack.upload.review(true, words, read).unwrap();
         assert!(!serde_json::to_string(&rows).unwrap().contains(token));
-        assert_eq!(rows.iter().filter(|row| row.confirmation.is_some()).count(), 1);
-        let row = &rows[slot];
+        // Accounts nobody added are not offered.
+        assert_eq!(rows.len(), 1);
+        let row = &rows[0];
         assert!(row.review.contains("Reading list.html") && row.review.contains("Key ID"));
         let account = crate::service::accounts::UPLOADS[slot];
         assert_eq!(row.destination, words.get(account.label));
@@ -3314,11 +3315,13 @@ fn upload_reviews_bind_text_and_attachments_to_one_native_account_and_never_retr
         let rows = blocked
             .review(true, words, |_| Err(crate::service::accounts::store_error(error)))
             .unwrap();
-        assert!(
-            rows.iter()
-                .all(|offer| offer.confirmation.is_none() && offer.review == words.get(reason))
-        );
+        // One password store is locked once, not once for each account.
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].confirmation.is_none() && rows[0].review == words.get(reason));
     }
+    let nobody = blocked.review(true, words, |_| Ok(None)).unwrap();
+    assert_eq!(nobody.len(), 1);
+    assert_eq!(nobody[0].review, words.get("home-upload-setup"));
     let (plan, id) = prepare(0, "invented-token");
     assert!(
         plan.send(&engine, &id, words, &cancel, |_| Ok(Some("changed".into())))
@@ -3416,6 +3419,64 @@ fn upload_reviews_bind_text_and_attachments_to_one_native_account_and_never_retr
     );
     assert_eq!(files.len(), gist.files.len());
     assert!(files.keys().all(|n| !n.ends_with(".pdf")));
+}
+
+/// A command shows the pack first, and its yes covers those very bytes and that account.
+#[test]
+fn an_upload_from_a_command_sends_only_the_pack_and_account_it_showed() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let pdf = folder.path().join("fen.pdf");
+    std::fs::write(&pdf, b"%PDF-1.7\ninvented\n").unwrap();
+    let library = folder.path().join("refs.bib");
+    std::fs::write(
+        &library,
+        "@article{fen2026lanterns, author={Fen, Rui}, title={Invented lanterns}, year={2026}, file={fen.pdf}}",
+    )
+    .unwrap();
+    let engine = server.engine(folder.path(), true);
+    dispatch(&engine, Method::Libraries, json!({"action":"open-file","path":library}));
+    let ask = |to: &str, token: Option<&str>, confirm: Option<&str>| {
+        let request = serde_json::from_value(json!({
+            "pack": {"items": [{"by": "key", "value": "fen2026lanterns"}], "pdfs": true},
+            "to": to, "confirm": confirm,
+        }))
+        .unwrap();
+        engine
+            .upload_with(&request, &Cancellation::default(), |_| Ok(token.map(str::to_owned)))
+            .unwrap()
+            .value
+    };
+    let sent = || server.requests.lock().unwrap().len();
+    let none = ask("gist", None, None);
+    assert!(none.confirm.is_none() && none.link.is_none() && !none.message.is_empty());
+    let shown = ask("zenodo", Some("invented-token"), None);
+    assert!(shown.link.is_none() && shown.files.iter().any(|file| file.path.ends_with(".pdf")));
+    let confirm = shown.confirm.unwrap();
+    assert_eq!(
+        ask("zenodo", Some("invented-token"), None).confirm.as_ref(),
+        Some(&confirm)
+    );
+    // Another service, another account or another file is another question.
+    let gist = ask("gist", Some("invented-token"), Some(confirm.as_str()));
+    assert!(gist.link.is_none() && gist.files.iter().all(|file| !file.path.ends_with(".pdf")));
+    assert!(
+        ask("zenodo", Some("other-token"), Some(confirm.as_str()))
+            .link
+            .is_none()
+    );
+    std::fs::write(&pdf, b"%PDF-1.7\nreplaced\n").unwrap();
+    assert!(
+        ask("zenodo", Some("invented-token"), Some(confirm.as_str()))
+            .link
+            .is_none()
+    );
+    assert_eq!(sent(), 0);
+    std::fs::write(&pdf, b"%PDF-1.7\ninvented\n").unwrap();
+    let confirm = ask("zenodo", Some("invented-token"), None).confirm.unwrap();
+    let done = ask("zenodo", Some("invented-token"), Some(confirm.as_str()));
+    assert_eq!(done.link.as_deref(), Some("https://zenodo.org/uploads/77"));
+    assert!(sent() > 1);
 }
 
 #[test]

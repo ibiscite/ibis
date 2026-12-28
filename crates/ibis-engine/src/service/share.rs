@@ -25,6 +25,7 @@ use unicode_normalization::UnicodeNormalization;
 
 mod upload;
 pub(crate) use upload::UploadPlan;
+pub use upload::UploadResult;
 
 /// The HTML reading list's place in the pack.
 pub const READING_LIST: &str = "Reading list.html";
