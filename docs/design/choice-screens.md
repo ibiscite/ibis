@@ -59,9 +59,14 @@ Rules:
 [JabRef, Mendeley and EndNote files](../compatibility.md#jabref-mendeley-and-endnote-files)
 in Welcome and Settings.
 
-Ibis asks for nothing else up front. Paste permission is asked at the first
-real paste: Accessibility on the Mac, the Remote Desktop portal on Wayland,
-nothing on Windows. The empty picker also offers Open at Login once after the third delivered
+On Mac, Ready shows current paste access. With automatic paste on, Ibis
+asks for access once after Done saves first-run setup if it still needs
+permission. Turn it off to copy instead. If setup was skipped, the first
+real paste can make that request. Replaying Welcome never asks.
+On GNOME, Ready explains Ctrl+V when automatic paste is off. Wayland uses
+the Remote Desktop portal for automatic paste. Windows needs no paste prompt.
+
+The empty picker also offers Open at Login once after the third delivered
 citation. It uses the same login item as Settings.
 
 ## Practice

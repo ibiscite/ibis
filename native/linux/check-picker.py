@@ -1726,6 +1726,9 @@ def first_run(binary, look):
                 click(welcome, say("welcome-set-up"))
                 click(welcome, say("welcome-not-now"))
                 wait(lambda: named(welcome, say_variant("general-login-label", "linux")), "Ready did not offer Open at Login")
+                copying = say("picker-native-paste-copy-mode").replace(
+                    "{ general-paste-key }", say_variant("general-paste-key", "other"))
+                wait(lambda: showing(welcome, copying), "Ready did not explain how to paste a copied citation")
                 close()
                 welcome = reopen()
                 wait(lambda: named(welcome, say("welcome-ready-title")), "closing Welcome lost Ready")
