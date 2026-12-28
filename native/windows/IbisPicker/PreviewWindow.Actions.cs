@@ -386,11 +386,17 @@ public sealed partial class PreviewWindow
                 if (token.IsCancellationRequested)
                     return;
                 findNotice = batch.Notice ?? findNotice;
-                bool hadSeveral = hits.Count > 1;
+                int previousCount = hits.Count;
                 hits.AddRange(batch.Hits);
-                if (!hadSeveral && hits.Count > 1) SidebarMode.SelectedIndex = 2;
+                if (batch.Review && previousCount == 0 && hits.Count > 0)
+                {
+                    SidebarMode.SelectedIndex = 2;
+                    Sidebar.Visibility = Visibility.Visible;
+                }
+                else if (!batch.Review && previousCount < 2 && hits.Count > 1)
+                    SidebarMode.SelectedIndex = 2;
                 bool done = batch.Done || batch.SearchedPages <= from;
-                if (moveToFirstMatch && matchIndex < 0 && hits.Count > 0)
+                if (!batch.Review && moveToFirstMatch && matchIndex < 0 && hits.Count > 0)
                     ChooseMatch(0, done);
                 else
                     UpdateMatchCount(done);

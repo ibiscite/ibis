@@ -6120,6 +6120,7 @@ public sealed partial record PreviewWireHit(
 public sealed partial record PreviewWireHits(
     [property: JsonPropertyName("done"), JsonRequired] bool Done,
     [property: JsonPropertyName("hits"), JsonRequired] PreviewWireHit[] Hits,
+    [property: JsonPropertyName("review"), JsonRequired] bool Review,
     [property: JsonPropertyName("searched_pages"), JsonRequired] ulong SearchedPages,
     [property: JsonPropertyName("incomplete")] string? Incomplete = null,
     [property: JsonPropertyName("notice")] string? Notice = null);

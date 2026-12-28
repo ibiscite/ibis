@@ -423,6 +423,9 @@ pub struct FindInRequest {
     pub attachment: String,
     /// Words to find in this order, ignoring case and line breaks.
     pub query: String,
+    /// Compare a saved quotation with this edition, including approximate wording for review.
+    #[serde(default)]
+    pub quotation: bool,
 }
 
 /// Copyable quotation and citation from one reference's PDF attachment.

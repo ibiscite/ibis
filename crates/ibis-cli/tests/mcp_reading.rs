@@ -79,6 +79,7 @@ fn exact_evidence_reopens_the_quoted_attachment_and_physical_page() {
     let tools = list["result"]["tools"].as_array().unwrap();
     let find = tools.iter().find(|tool| tool["name"] == "find").unwrap();
     assert!(find["description"].as_str().unwrap().contains("attachments"));
+    assert!(find["inputSchema"]["properties"].get("quotation").is_none());
     let fields = &find["outputSchema"]["oneOf"][0]["properties"]["passages"]["items"]["properties"];
     assert_eq!(fields["pdf_page"]["minimum"], 1);
     assert_eq!(fields["pdf_page_index"]["minimum"], 0);
@@ -292,6 +293,22 @@ fn quote_returns_the_match_and_cites_a_confirmed_printed_page_with_permission() 
         json!({"attachment":attachment, "query":"brass lantern"}),
     );
     let passage = &found["result"]["structuredContent"]["passages"][0];
+    assert!(passage.get("exact").is_none());
+    let changed = call(
+        &engine,
+        &mut session,
+        "find",
+        json!({"attachment":attachment, "query":"An invented bronze lantern"}),
+    );
+    assert_eq!(changed["result"]["structuredContent"]["passages"], json!([]));
+    let refused = call(
+        &engine,
+        &mut session,
+        "quote",
+        json!({"attachment":attachment, "pdf_page":2, "quote":"An invented bronze lantern"}),
+    );
+    assert_eq!(refused["result"]["isError"], true);
+    assert!(local.pending_quote().is_none());
     let mut arguments = json!({"attachment":attachment, "quote":passage["quote"], "pdf_page":passage["pdf_page"]});
     let unknown = call(&engine, &mut session, "quote", arguments.clone());
     assert_eq!(unknown["result"]["isError"], false, "{unknown}");

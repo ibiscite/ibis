@@ -292,6 +292,8 @@ pub struct PreviewOutline {
 #[serde(deny_unknown_fields)]
 #[schemars(rename = "PreviewWireHits")]
 pub struct PreviewHits {
+    /// Show quotation candidates for the reader to choose. Never jump to the first.
+    pub review: bool,
     /// Why this part of the search could not inspect every page.
     pub incomplete: Option<String>,
     pub hits: Vec<PreviewHit>,
