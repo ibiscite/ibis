@@ -122,7 +122,8 @@ and DOI of a dataset, software, protocol or other versioned record when
 you cite it in a known app. This needs a library key, a version or date,
 a title and creators or a DOI. **Check Library** compares the most recent such citation
 on this computer with the same library item. The comparison covers recent
-citations across apps. It cannot tell which version a manuscript contains.
+citations across apps. Corrections and filling placeholders do not add to
+history. It cannot tell which version a manuscript contains.
 
 If the revision differs, leave it alone or choose **Save library version
 as new set…**. Pick a new file. It contains just that one current reference.

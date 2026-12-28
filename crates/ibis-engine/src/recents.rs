@@ -4,6 +4,7 @@ use ibis_core::contract::{Fingerprint, ItemRef, LibraryObject, Snapshot, Snapsho
 use ibis_os::sync::MutexExt;
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashSet,
     fs,
     io::{self, Read},
     path::{Path, PathBuf},
@@ -95,7 +96,7 @@ pub(crate) fn versions(settings: &Path) -> Vec<CitedVersion> {
         .flat_map(|group| group.revisions)
         .collect();
     versions.sort_by_key(|entry| std::cmp::Reverse(entry.at_ms));
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     versions.retain(|entry| seen.insert(entry.item.clone()));
     versions
 }
@@ -236,7 +237,7 @@ impl RecentGroup {
 
 // A newer delivery supersedes this item's version in every app, even if
 // it had no readable version. Keep the other apps' repeat lists intact.
-fn forget_versions(groups: &mut [RecentGroup], items: &[ItemRef]) {
+fn forget_versions(groups: &mut [RecentGroup], items: &HashSet<ItemRef>) {
     for group in groups {
         group.revisions.retain(|entry| !items.contains(&entry.item));
     }
@@ -277,6 +278,13 @@ pub(crate) fn valid_document(document: &PickerHistoryDocument) -> bool {
         && document.identity.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
+#[derive(Debug, Default, Clone)]
+struct Pending {
+    groups: Vec<RecentGroup>,
+    // Invalidation includes items beyond the 30 that fit in a recent list.
+    superseded: HashSet<ItemRef>,
+}
+
 #[derive(Debug, Default)]
 pub struct List {
     path: Option<PathBuf>,
@@ -288,7 +296,7 @@ pub struct List {
     /// Grouped deliveries from this run, without the groups read from disk.
     opening: Vec<RecentGroup>,
     /// Only the deliveries that have yet to be merged into the on-disk history.
-    pending: Vec<RecentGroup>,
+    pending: Pending,
 }
 
 impl List {
@@ -321,7 +329,7 @@ impl List {
             return false;
         };
         let changed = *self.epoch != saved.generation;
-        if changed || self.pending.is_empty() && !self.forget_failed {
+        if changed || self.pending.groups.is_empty() && !self.forget_failed {
             self.adopt(saved);
         }
         changed
@@ -333,7 +341,7 @@ impl List {
             self.opening.clear();
         }
         self.entries = Arc::new(if self.enabled { saved.groups } else { Vec::new() });
-        self.pending.clear();
+        self.pending = Pending::default();
         self.forget_failed = false;
     }
 
@@ -395,7 +403,7 @@ impl List {
         self.epoch = Arc::new(*self.epoch);
         self.entries = Arc::default();
         self.opening.clear();
-        self.pending.clear();
+        self.pending = Pending::default();
         self.forget_failed = true;
     }
     pub(crate) fn record(
@@ -423,7 +431,7 @@ impl List {
         }
         let document = document.filter(|document| valid_document(document));
         let CitationCapture { repeat, mut revisions } = capture.unwrap_or_default();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         revisions.retain(|entry| recent.contains(&entry.item) && seen.insert(entry.item.clone()));
         let update = RecentGroup {
             revisions,
@@ -435,8 +443,18 @@ impl List {
                 .collect(),
             items: recent,
         };
-        for groups in [Arc::make_mut(&mut self.entries), &mut self.opening, &mut self.pending] {
-            forget_versions(groups, &update.items);
+        let delivered: HashSet<_> = items.iter().filter(|item| valid(&item.key)).cloned().collect();
+        // Bound the backlog if the writer stalls. Beyond the limit the merge
+        // discards old version hints rather than suggesting a stale reference.
+        if self.pending.superseded.len() <= crate::MAX_CITATION_ITEMS {
+            self.pending.superseded.extend(delivered.iter().cloned());
+        }
+        for groups in [
+            Arc::make_mut(&mut self.entries),
+            &mut self.opening,
+            &mut self.pending.groups,
+        ] {
+            forget_versions(groups, &delivered);
             merge_group(groups, update.clone());
         }
     }
@@ -517,7 +535,7 @@ fn valid(value: &str) -> bool {
 fn save(
     paths: Option<(PathBuf, PathBuf)>,
     generation: u64,
-    merge: Option<Vec<RecentGroup>>,
+    merge: Option<Pending>,
 ) -> io::Result<Option<SavedHistory>> {
     let Some((path, settings)) = paths else { return Ok(None) };
     #[cfg(test)]
@@ -535,15 +553,19 @@ fn save(
         return Ok(Some(saved));
     }
     if let Some(updates) = merge.filter(|_| !disabled(&settings)) {
-        if updates.is_empty() {
+        if updates.groups.is_empty() {
             return Ok(Some(saved));
         }
         // Clear old entries before merging any pending groups. A single batch
         // can contain the same item in two apps but only one latest version.
-        for update in &updates {
-            forget_versions(&mut saved.groups, &update.items);
+        if updates.superseded.len() > crate::MAX_CITATION_ITEMS {
+            for group in &mut saved.groups {
+                group.revisions.clear();
+            }
+        } else {
+            forget_versions(&mut saved.groups, &updates.superseded);
         }
-        for update in updates.into_iter().rev() {
+        for update in updates.groups.into_iter().rev() {
             merge_group(&mut saved.groups, update);
         }
     } else {

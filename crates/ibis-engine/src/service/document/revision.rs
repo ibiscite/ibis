@@ -257,8 +257,8 @@ impl RevisionReview {
             &[
                 ("key", &self.key),
                 ("title", &self.title),
-                ("cited", &self.cited.describe(&self.current, str::to_owned, &say)),
-                ("current", &self.current.describe(&self.cited, str::to_owned, &say)),
+                ("cited", &self.cited.describe(&self.current, str::to_owned, say)),
+                ("current", &self.current.describe(&self.cited, str::to_owned, say)),
             ],
         )
     }
