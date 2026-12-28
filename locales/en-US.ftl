@@ -2410,6 +2410,53 @@ home-finish-no-markers = This document has no citation markers to finish.
 home-finish-live = Word or Writer already keeps citations of this document up to date. Add its reference list there. A copy made here would leave those citations out of the list.
 home-finish-style = This style couldn’t write a static copy of these citations.
 home-finish-destination = Choose a new file of the same kind as the original document.
+home-pages-review = Review Moved Pages…
+home-pages-review-help = Look for each quotation in the attached files and choose which cited pages to correct. Your document stays unchanged.
+home-pages-title = Pages to Correct
+home-pages-found =
+    { $corrections ->
+        [0] No page can be corrected for certain.
+        [one] One page can be corrected.
+       *[other] { $corrections } pages can be corrected.
+    } { $unresolved ->
+        [0] No cited page is left to check yourself.
+        [one] One citation is left to check yourself.
+       *[other] { $unresolved } citations are left to check yourself.
+    }
+home-pages-save = Save Copy with Chosen Pages…
+home-pages-save-help = Compare each quotation with its source, then choose the pages to correct. The original document stays unchanged.
+home-pages-suffix = pages
+home-pages-saved =
+    { $changed ->
+        [one] Saved a copy with one corrected page.
+       *[other] Saved a copy with { $changed } corrected pages.
+    } { $left ->
+        [0] Every page found was corrected.
+        [one] One page you didn’t choose is unchanged.
+       *[other] { $left } pages you didn’t choose are unchanged.
+    } { $unresolved ->
+        [0] No cited page is left to check yourself.
+        [one] One citation is left to check yourself.
+       *[other] { $unresolved } citations are left to check yourself.
+    }
+home-pages-changed = The document, library or an attached file changed since this review, so nothing was saved. Review the pages again.
+home-pages-apply = To write a copy, run the command again with --apply and an ID for each page you checked, and --to with a new file.
+home-pages-limits = Only a quotation beside its citation can be matched, and only with an attached file that has printed page numbers. Attach the replacement as the reference’s only version. Word and OpenDocument files can be reviewed but not corrected here, and included files aren’t reviewed. Keep the copy beside the original so its links to other files work.
+# $key is a citation key, $page the page cited and $why one of the reasons below.
+home-pages-unresolved = { $key }, page { $page }: { $why }
+# $pages lists the printed pages found.
+home-pages-unresolved-found = { $key }, page { $page }: { $why } Found on: { $pages }.
+home-pages-no-quotation = There is no quotation beside this citation to match.
+home-pages-several-references = This citation names several references.
+home-pages-reference = The key doesn’t name one reference in the library.
+home-pages-not-found = The quotation isn’t in the attached files.
+home-pages-similar = Only similar words or the beginning of the quotation were found.
+home-pages-unread = Some pages or files couldn’t be read, so the quotation may be somewhere else too.
+home-pages-unknown = The attached file has no printed page number for the quotation.
+home-pages-several-places = The quotation or its page number appears in more than one place.
+home-pages-shortened = The quotation is shortened, edited or too short to match for certain.
+home-pages-unwritable = The page is written in a way Ibis can’t change safely.
+home-pages-document-kind = Correct this page in the document yourself.
 home-no-citations = Recent citations will appear here after you cite.
 home-history-off = Recent citation history is off.
 home-cited-group = { $document } · { $app }

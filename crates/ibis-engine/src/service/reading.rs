@@ -535,6 +535,7 @@ impl Engine {
         state: &State,
         parent: &SnapshotObject,
         quotes: &[&str],
+        for_correction: bool,
         cancel: &Cancellation,
     ) -> Result<Vec<QuoteFound>, EngineError> {
         cancel.check()?;
@@ -545,7 +546,16 @@ impl Engine {
         let mut results = vec![(Vec::new(), Vec::new(), Vec::new()); quotes.len()];
         for listed in files {
             cancel.check()?;
-            let (text, _) = match self.text(&owner, parent, &listed, self.pdf.as_ref().map(PdfRead::Search), cancel) {
+            let access = if for_correction {
+                let Some(reader) = self.pdf.as_ref().filter(|_| listed.is_pdf()) else {
+                    incomplete = true;
+                    continue;
+                };
+                Some(PdfRead::Current(reader))
+            } else {
+                self.pdf.as_ref().map(PdfRead::Search)
+            };
+            let (text, _) = match self.text(&owner, parent, &listed, access, cancel) {
                 Err(failure)
                     if failure.code == ErrorCode::ResourceLimit
                         || failure.reason == Some(ErrorReason::AttachmentOutsideLibrary) =>
@@ -583,6 +593,7 @@ impl Engine {
                 if !spans.is_empty() {
                     matches.push(QuotedIn {
                         file: listed.title.clone(),
+                        doubt: (!book.names_one_place(&spans)).then_some(QuoteDoubt::Repeated),
                         spans,
                     });
                 } else if matches.is_empty() && !incomplete {
@@ -602,8 +613,14 @@ impl Engine {
         cancel.check()?;
         Ok(results
             .into_iter()
-            .map(|(matches, beginnings, similar)| {
+            .map(|(mut matches, beginnings, similar)| {
                 if !matches.is_empty() {
+                    if incomplete {
+                        // The unread part may hold the same words again.
+                        matches
+                            .iter_mut()
+                            .for_each(|found| found.doubt = Some(QuoteDoubt::Unread));
+                    }
                     QuoteFound::Found(matches)
                 } else if incomplete {
                     QuoteFound::Unread(unread.clone())
@@ -1663,10 +1680,22 @@ pub(super) struct QuotedIn {
     /// The attachment's title, never its path.
     pub file: String,
     pub spans: Vec<QuoteSpan>,
+    /// Why its page is not certain enough to write into a manuscript.
+    pub doubt: Option<QuoteDoubt>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum QuoteDoubt {
+    /// The words, or the printed number of their page, are in the file more than once.
+    Repeated,
+    /// A page or an attachment could not be read.
+    Unread,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct QuoteSpan {
+    /// The first and last page in file order, from zero. Two pages can print the same number.
+    pub at: (usize, usize),
     pub first: Option<String>,
     pub last: Option<String>,
 }
@@ -1731,6 +1760,14 @@ struct PreparedText {
 }
 
 impl PreparedText {
+    /// One physical place, on pages whose printed numbers no other page has.
+    fn names_one_place(&self, spans: &[QuoteSpan]) -> bool {
+        let once = |label: &Option<String>| {
+            label.is_some() && self.starts.iter().filter(|(_, other, _)| other == label).count() == 1
+        };
+        matches!(spans, [span] if once(&span.first) && once(&span.last))
+    }
+
     /// Only after the complete comparison failed. Never pass a suggestion
     /// back as a verified span or print the attachment's words in a report.
     fn similar_pages(&self, quote: &str, cancel: &Cancellation) -> Option<Vec<String>> {
@@ -1901,29 +1938,13 @@ fn quote_matches(book: &PreparedText, quote: &str, cancel: &Cancellation) -> Res
         let Some(((_, first), rest)) = parts.split_first() else {
             continue;
         };
-        // Neither a replacement nor the end of a quotation can shorten a word or number.
-        let fits = |range: &std::ops::Range<usize>, last: bool| {
-            let text = &words.text;
-            let part = &text[range.clone()];
-            if editorial
-                && part.starts_with(char::is_alphanumeric)
-                && text[..range.start].ends_with(char::is_alphanumeric)
-            {
-                return false;
-            }
-            if !(editorial || last) {
-                return true;
-            }
-            let tail = &text[range.end..];
-            !(part.ends_with(char::is_alphanumeric) && tail.starts_with(char::is_alphanumeric)
-                || part.ends_with(char::is_numeric)
-                    && tail
-                        .strip_prefix(['.', ','])
-                        .is_some_and(|rest| rest.starts_with(char::is_numeric)))
+        let fits = |range: &std::ops::Range<usize>, first: bool, last: bool| {
+            !((first || editorial) && words.inside_word(range.start)
+                || (last || editorial) && words.inside_word(range.end))
         };
         for hit in words
             .matches_until(first, 0..usize::MAX, &stop)
-            .filter(|hit| fits(&hit.bytes, rest.is_empty()))
+            .filter(|hit| fits(&hit.bytes, true, rest.is_empty()))
         {
             cancel.check()?;
             let mut after = hit.chars.end;
@@ -1936,21 +1957,24 @@ fn quote_matches(book: &PreparedText, quote: &str, cancel: &Cancellation) -> Res
                 };
                 words
                     .matches_until(part, after..limit, &stop)
-                    .find(|m| fits(&m.bytes, i + 1 == rest.len()))
+                    .find(|m| fits(&m.bytes, false, i + 1 == rest.len()))
                     .inspect(|m| after = m.chars.end)
                     .is_some()
             }) {
-                let page_at = |at| &starts[starts.partition_point(|(start, _, _)| *start <= at) - 1];
-                let first = page_at(hit.chars.start);
-                let last = page_at(after - 1);
+                let page_at = |at| starts.partition_point(|(start, _, _)| *start <= at) - 1;
+                let at = (page_at(hit.chars.start), page_at(after - 1));
+                let (first, last) = (&starts[at.0], &starts[at.1]);
                 if first.2 != last.2 {
                     continue;
                 }
                 let span = QuoteSpan {
+                    at,
                     first: first.1.clone(),
                     last: last.1.clone(),
                 };
-                if !found.contains(&span) {
+                // Keep a second occurrence even on the same page, so the
+                // locator cannot be rewritten as if the words were unique.
+                if found.len() < 2 || !found.contains(&span) {
                     found.push(span);
                 }
             }

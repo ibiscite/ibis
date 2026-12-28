@@ -265,6 +265,16 @@ pub enum HomeWork {
     /// Check every DOI and ISBN of the open library, ask ORCID for fuller
     /// names and Unpaywall for free copies, as far as each is switched on.
     CheckLibrary {},
+    /// Write a copy of the manuscript with the page corrections the person ticked in
+    /// a report's `HomeCorrections`. The manuscript itself never changes.
+    SaveCorrections {
+        offer: HomeOffer,
+        /// The `id` of each ticked row.
+        chosen: Vec<String>,
+        destination: String,
+        /// The system asked, and the person chose to replace the file there.
+        replace: bool,
+    },
     /// Reopen the selected local Zotero libraries on a cancellable worker.
     ReadingWeek {},
     LibraryChange {
@@ -1137,6 +1147,9 @@ pub struct HomeReport {
     /// What to fill in before the report's work can start. Draw it below the message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub form: Option<Box<HomeForm>>,
+    /// Page corrections to choose from. Draw them below the message, none ticked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corrections: Option<Box<HomeCorrections>>,
     pub findings: Vec<HomeFinding>,
     pub files: Vec<String>,
     pub saved: Option<String>,
@@ -1169,6 +1182,29 @@ pub struct HomeForm {
     pub fields: Vec<RecordField>,
     pub submit: String,
     pub help: String,
+}
+
+/// Rows to tick one by one, and the button that saves the ticked ones in a new
+/// file as `HomeWork::SaveCorrections`. It has no way to tick every row at once.
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeCorrections {
+    pub offer: HomeOffer,
+    pub title: String,
+    pub rows: Vec<HomeCorrection>,
+    /// The label of the save button, which works once a row is ticked.
+    pub save: String,
+    pub help: String,
+    pub file: HomeSave,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeCorrection {
+    pub id: String,
+    /// The quotation that was found on the new page.
+    pub text: String,
+    /// Where the citation is, such as “Line 12”.
+    pub location: String,
+    pub line: HomeLineChange,
 }
 
 /// One citation as the document writes it, where it is, and the references

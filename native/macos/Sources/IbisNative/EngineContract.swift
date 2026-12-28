@@ -22,6 +22,7 @@ let publicDeadlines: [String: Int] = [
     "choices": 10000,
     "cite": 10000,
     "clues": 10000,
+    "correct-pages": 60000,
     "dead-link-check": 900000,
     "entry": 10000,
     "export-bib": 20000,
@@ -84,6 +85,7 @@ enum ActionId: String, Codable, Hashable, Sendable {
     case verify = "verify"
     case importPreview = "import-preview"
     case format = "format"
+    case correctPages = "correct-pages"
     case referenceSet = "reference-set"
     case entry = "entry"
     case attachments = "attachments"
@@ -2249,6 +2251,22 @@ struct HomeCloudFolder: Codable, Hashable, Sendable {
     let service: CloudService
 }
 
+struct HomeCorrection: Codable, Hashable, Sendable {
+    let id: String
+    let line: HomeLineChange
+    let location: String
+    let text: String
+}
+
+struct HomeCorrections: Codable, Hashable, Sendable {
+    let file: HomeSave
+    let help: String
+    let offer: HomeOffer
+    let rows: [HomeCorrection]
+    let save: String
+    let title: String
+}
+
 struct HomeDocument: Codable, Hashable, Sendable {
     let actions: [HomeAction]
     let name: String
@@ -2916,6 +2934,7 @@ struct HomeReport: Codable, Hashable, Sendable {
     let actions: [HomeAction]?
     let batch: HomeAction?
     let citations: [HomeCitation]?
+    let corrections: HomeCorrections?
     let files: [String]
     let findings: [HomeFinding]
     let fixes: HomeOffer?
@@ -3465,6 +3484,7 @@ enum HomeWork: Codable, Hashable, Sendable {
     case offered(offer: HomeOffer)
     case answered(offer: HomeOffer, values: [RecordValue])
     case checkLibrary
+    case saveCorrections(chosen: [String], destination: String, offer: HomeOffer, replace: Bool)
     case readingWeek
     case libraryChange(change: HomeLibraryChange)
     case undoRename(path: String, token: Fingerprint)
@@ -3488,6 +3508,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         case confirmation = "confirmation"
         case offer = "offer"
         case values = "values"
+        case chosen = "chosen"
         case change = "change"
         case token = "token"
     }
@@ -3515,6 +3536,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         case "offered": self = .offered(offer: try container.decode(HomeOffer.self, forKey: .offer))
         case "answered": self = .answered(offer: try container.decode(HomeOffer.self, forKey: .offer), values: try container.decode([RecordValue].self, forKey: .values))
         case "check-library": self = .checkLibrary
+        case "save-corrections": self = .saveCorrections(chosen: try container.decode([String].self, forKey: .chosen), destination: try container.decode(String.self, forKey: .destination), offer: try container.decode(HomeOffer.self, forKey: .offer), replace: try container.decode(Bool.self, forKey: .replace))
         case "reading-week": self = .readingWeek
         case "library-change": self = .libraryChange(change: try container.decode(HomeLibraryChange.self, forKey: .change))
         case "undo-rename": self = .undoRename(path: try container.decode(String.self, forKey: .path), token: try container.decode(Fingerprint.self, forKey: .token))
@@ -3603,6 +3625,12 @@ enum HomeWork: Codable, Hashable, Sendable {
             try container.encode(values, forKey: .values)
         case .checkLibrary:
             try container.encode("check-library", forKey: .action)
+        case let .saveCorrections(chosen, destination, offer, replace):
+            try container.encode("save-corrections", forKey: .action)
+            try container.encode(chosen, forKey: .chosen)
+            try container.encode(destination, forKey: .destination)
+            try container.encode(offer, forKey: .offer)
+            try container.encode(replace, forKey: .replace)
         case .readingWeek:
             try container.encode("reading-week", forKey: .action)
         case let .libraryChange(change):

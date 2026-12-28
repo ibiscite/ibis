@@ -49,6 +49,14 @@ pub(crate) enum Target {
         path: String,
         set: PathBuf,
     },
+    /// Look for the new pages of the document's quotations. Nothing is written.
+    PageReview {
+        path: String,
+    },
+    /// The review of those pages on screen, whose ticked corrections can be saved.
+    PageCorrections {
+        path: String,
+    },
     /// The words stay behind an opaque offer. Only an answered preview can go online.
     FreeQuote {
         path: String,
@@ -130,6 +138,8 @@ impl Target {
             Self::CheckLibrary => HomeTarget::CheckLibrary {},
             Self::ZoteroCollection { .. }
             | Self::CompareSet { .. }
+            | Self::PageReview { .. }
+            | Self::PageCorrections { .. }
             | Self::FreeQuote { .. }
             | Self::BackToCheck { .. }
             | Self::Archive { .. }

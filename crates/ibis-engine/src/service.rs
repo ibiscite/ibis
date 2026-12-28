@@ -66,11 +66,12 @@ pub use document::{
     CheckRequest, CheckResult, Checked as DocumentChecked, CitationPlace, CorrectedCite, ExportRequest, ExportResult,
     Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal, FieldsRequest,
     FieldsResult, Finding, FormatIssue, FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult,
-    KeptField, KeptReason, ManuscriptKind, MissingHelp, MoveStep, PlacementRequest, PlacementResult,
-    Problem as DocumentProblem, QuotedFile, Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest,
-    ReferenceSetResult, ReviewRequest, Revision, RevisionChange, SetOffer, SpacedCitation, Which, WordInsertion,
-    WordParagraph, WordPlacement, WordSelection, WordStep, bibliography_files, citation_spaces, missing_work,
-    plan_placement, plan_word_placement,
+    KeptField, KeptReason, ManuscriptKind, MissingHelp, MoveStep, PageCorrection, PagesRefusal, PagesRequest,
+    PagesResult, PagesReview, PagesWritten, PlacementRequest, PlacementResult, Problem as DocumentProblem, QuotedFile,
+    Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest, ReferenceSetResult, ReviewRequest, Revision,
+    RevisionChange, SetOffer, SpacedCitation, UnresolvedPage, UnresolvedReason, Which, WordInsertion, WordParagraph,
+    WordPlacement, WordSelection, WordStep, bibliography_files, citation_spaces, missing_work, plan_placement,
+    plan_word_placement,
 };
 pub(crate) use document::{CitedInField, bibliography_heading};
 pub(crate) use document::{DocumentCheck, OnlineDocument};
@@ -420,6 +421,7 @@ pub enum Reply {
     IndexStatus(IndexProgress),
     ImportPreflight(preflight::ImportPreflight),
     Format(FormatResult),
+    CorrectPages(health::Checked<PagesResult>),
     ReferenceSet(ReferenceSetResult),
     Entry(health::Checked<EntryResult>),
     Outline(health::Checked<OutlineResult>),

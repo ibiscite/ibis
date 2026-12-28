@@ -151,6 +151,8 @@ struct Home {
     section: Cell<HomeSection>,
     document: RefCell<Option<HomeDocument>>,
     evidence: Cell<Option<usize>>,
+    /// The page corrections ticked in the review with this offer. Drawing it again keeps them.
+    ticked: RefCell<Option<(HomeOffer, HashSet<String>)>>,
     bibliographies: RefCell<[Option<Bibliography>; SECTIONS.len()]>,
     styles: RefCell<[Option<String>; SECTIONS.len()]>,
     pending_add: Cell<bool>,
@@ -354,6 +356,7 @@ impl IbisWindow {
             library: library::Browser::default(),
             document: RefCell::default(),
             evidence: Cell::default(),
+            ticked: RefCell::default(),
             bibliographies: RefCell::default(),
             styles: RefCell::default(),
             reports: RefCell::default(),
@@ -1321,7 +1324,12 @@ impl Home {
                 self.toast_message(&message, offer, seconds);
             }
             HomeResult::Report { report }
-                if matches!(work, HomeWork::ExportDocument { .. } | HomeWork::FinishDocument { .. }) =>
+                if matches!(
+                    work,
+                    HomeWork::ExportDocument { .. }
+                        | HomeWork::FinishDocument { .. }
+                        | HomeWork::SaveCorrections { .. }
+                ) =>
             {
                 self.output_reports.borrow_mut()[slot(destination)] = Some(report);
             }

@@ -537,6 +537,7 @@ fn a_quotation_matches_across_typography_hyphenation_and_page_breaks() {
     text.cite_pages = Some(vec![Some("xi".into()), Some("xii".into())]);
     let pages = |quote: &str| quote_pages(&text, quote, &Cancellation::default()).unwrap();
     let span = |last: &str| QuoteSpan {
+        at: (0, usize::from(last == "xii")),
         first: Some("xi".into()),
         last: Some(last.into()),
     };
@@ -547,10 +548,46 @@ fn a_quotation_matches_across_typography_hyphenation_and_page_breaks() {
     assert_eq!(
         quote_pages(&whole("Lanterns guide."), "lanterns guide", &Cancellation::default()).unwrap(),
         [QuoteSpan {
+            at: (0, 0),
             first: None,
             last: None
         }]
     );
+}
+
+#[test]
+fn words_or_page_numbers_found_twice_are_not_one_place() {
+    let cancel = Cancellation::default();
+    let one_place = |pages: &[&str], labels: &[&str]| {
+        let mut text = paged(pages);
+        text.cite_pages = Some(labels.iter().map(|label| Some((*label).into())).collect());
+        let book = PreparedText::new(&text, &cancel).unwrap();
+        book.names_one_place(&quote_matches(&book, "Lanterns guide them home", &cancel).unwrap())
+    };
+    assert!(one_place(&["Lanterns guide them home.", "The tide."], &["1", "2"]));
+    assert!(!one_place(
+        &["Lanterns guide them home.", "Lanterns guide them home."],
+        &["1", "2"]
+    ));
+    assert!(!one_place(
+        &["Lanterns guide them home. Lanterns guide them home."],
+        &["1"]
+    ));
+    let words = paged(&["It is illegal to enter today. The distance is 3.4 km to town."]);
+    assert!(quote_pages(&words, "legal to enter today", &cancel).unwrap().is_empty());
+    assert!(quote_pages(&words, "4 km to town", &cancel).unwrap().is_empty());
+    assert_eq!(
+        quote_pages(&paged(&["海上灯光指引船只安全归港。"]), "灯光指引船只安全", &cancel)
+            .unwrap()
+            .len(),
+        1
+    );
+    // Two exhibits in one file can both start at page 1.
+    assert!(!one_place(
+        &["Lanterns guide them home.", "Lanterns guide them home."],
+        &["1", "1"]
+    ));
+    assert!(!one_place(&["Lanterns guide them home.", "The tide."], &["1", "1"]));
 }
 
 #[test]
@@ -562,6 +599,7 @@ fn the_last_word_sets_the_end_even_when_it_is_split_at_the_break() {
         assert_eq!(
             quote_pages(&text, "Été at the harbour", &cancel).unwrap(),
             [QuoteSpan {
+                at: (0, 1),
                 first: Some("387".into()),
                 last: Some("388".into())
             }]
@@ -984,6 +1022,7 @@ fn a_file_outside_the_library_folder_is_listed_beside_the_others() {
             &engine.state().unwrap(),
             &parent,
             &["Invented lantern", "other"],
+            false,
             &Cancellation::default(),
         )
         .unwrap();

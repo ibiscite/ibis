@@ -17,6 +17,8 @@ impl Words {
             ZoteroCollection { confirm: None, .. } => ("collection-preview", "collection-preview-help"),
             ZoteroCollection { .. } => ("collection-create", "collection-create-help"),
             CompareSet { .. } => ("home-compare-set", "home-compare-set-help"),
+            PageReview { .. } => ("home-pages-review", "home-pages-review-help"),
+            PageCorrections { .. } => ("home-pages-save", "home-pages-limits"),
             FreeQuote { .. } => ("home-check-free-copy", "home-check-free-copy-help"),
             BackToCheck { .. } => ("home-back-to-check", "home-back-to-check-help"),
             Archive { .. } => ("home-archive-snapshot", "picker-online-archive"),

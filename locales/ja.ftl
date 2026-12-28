@@ -1607,6 +1607,46 @@ home-finish-no-markers = この書類には変換できる引用マーカーが�
 home-finish-live = この書類の引用はWordまたはWriterがすでに更新しています。文献リストもそちらで追加してください。ここで作るコピーのリストには、それらの引用が入りません。
 home-finish-style = このスタイルでは、これらの引用の自動更新しないコピーを作成できませんでした。
 home-finish-destination = 元の書類と同じ形式で、新しいファイルを指定してください。
+home-pages-review = 引用ページのずれを確認…
+home-pages-review-help = 添付ファイルで各引用文を探し、修正する引用ページ番号を選びます。書類は変更されません。
+home-pages-title = 修正するページ番号
+home-pages-found =
+    { $corrections ->
+        [0] 確実に修正できるページ番号はありません。
+       *[other] ページ番号を{ $corrections }か所修正できます。
+    }{ $unresolved ->
+        [0] ご自身で確認する必要のある引用ページはありません。
+       *[other] ご自身で確認する必要のある引用があと{ $unresolved }件あります。
+    }
+home-pages-save = 選んだページ番号を修正してコピーを保存…
+home-pages-save-help = 各引用文を出典と照らし合わせて、修正するページ番号を選んでください。元の書類は変更されません。
+home-pages-suffix = ページ
+home-pages-saved =
+    { $changed ->
+       *[other] ページ番号を{ $changed }か所修正したコピーを保存しました。
+    }{ $left ->
+        [0] 見つかったページ番号をすべて修正しました。
+       *[other] 選択しなかった{ $left }か所のページ番号は元のままです。
+    }{ $unresolved ->
+        [0] ご自身で確認する必要のある引用ページはありません。
+       *[other] ご自身で確認する必要のある引用があと{ $unresolved }件あります。
+    }
+home-pages-changed = 確認後に書類、ライブラリ、添付ファイルのいずれかが変更されたため、何も保存されませんでした。もう一度ページ番号を確認してください。
+home-pages-apply = コピーを保存するには、--apply に確認した各ページのIDを、--to に新しいファイルを指定して、もう一度コマンドを実行してください。
+home-pages-limits = 出典表記に隣接する引用文だけを、印刷ページ番号のある添付ファイルと照合できます。参考文献には差し替え後の版だけを添付してください。ここではWordとOpenDocumentの書類は確認のみで、修正はできません。書類から読み込む別のファイルは確認の対象外です。他のファイルへのリンクが切れないよう、コピーは元の書類と同じフォルダに保存してください。
+home-pages-unresolved = { $key }、{ $page }ページ：{ $why }
+home-pages-unresolved-found = { $key }、{ $page }ページ：{ $why }該当ページ：{ $pages }。
+home-pages-no-quotation = この出典表記に隣接する引用文がないため、照合できません。
+home-pages-several-references = この引用には複数の参考文献が指定されています。
+home-pages-reference = この引用キーではライブラリ内の参考文献を1件に特定できません。
+home-pages-not-found = 添付ファイルに引用文が見つかりません。
+home-pages-similar = 似た表現か引用文の冒頭しか見つかりませんでした。
+home-pages-unread = 読み取れないページやファイルがあるため、他の箇所にも引用文がある可能性があります。
+home-pages-unknown = 添付ファイルでは引用箇所の印刷ページ番号がわかりません。
+home-pages-several-places = 引用文またはそのページ番号が複数の箇所にあります。
+home-pages-shortened = 引用文が省略または編集されているか、短すぎるため、引用箇所を確実に特定できません。
+home-pages-unwritable = このページ番号の書き方では、Ibisで安全に修正できません。
+home-pages-document-kind = 書類内のこのページ番号はご自身で修正してください。
 home-no-citations = 参考文献を引用すると、最近の引用がここに表示されます。
 home-history-off = 最近の引用の記録はオフになっています。
 home-cited-group = { $document } · { $app }
