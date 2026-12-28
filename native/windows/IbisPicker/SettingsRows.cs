@@ -646,7 +646,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             return;
         pendingKey = id;
         ShowProblem(null);
-        submit(this, new SettingsChangeRequestSetKey(binding, id));
+        submit(this, new SettingsChangeRequestSetKey(id, binding));
     }
 
     private void UpdateKeys()
