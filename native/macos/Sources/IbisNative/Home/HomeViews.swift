@@ -8,6 +8,18 @@ struct HomeSidebar: View {
     enum Item: Hashable {
         case document(URL)
         case section(HomeSection)
+        case list(HomeLibraryListId)
+    }
+
+    // Per-document lists can run to hundreds. Keep those in Filter and Sort.
+    private var sidebarLists: [HomeLibraryList] {
+        (store.library?.lists ?? []).filter { list in
+            switch list.id {
+            case .citedIn: false
+            case .citedSinceOpening: list.count > 0 || store.libraryFilters.list == list.id
+            case .addedByAi, .cited: true
+            }
+        }
     }
 
     private var selection: Binding<Item?> {
@@ -15,11 +27,14 @@ struct HomeSidebar: View {
             if store.section == .thisDocument {
                 return store.document.map { .document(URL(fileURLWithPath: $0.path)) }
             }
+            if let id = store.libraryFilters.list, sidebarLists.contains(where: { $0.id == id }) { return .list(id) }
             return .section(store.section)
         } set: { item in
             switch item {
             case let .document(url):
                 if store.document?.path == url.path { store.select(.thisDocument) } else { store.open(url) }
+            case .section(.library): store.visitLibrary(nil)
+            case let .list(id): store.visitLibrary(id)
             case let .section(section): store.select(section)
             case nil: break
             }
@@ -30,9 +45,22 @@ struct HomeSidebar: View {
         List(selection: selection) {
             if let words = store.model?.words {
                 if let library = store.model?.sections.first(where: { $0.section == .library }) {
-                    row(library.title, symbol: icon(.library), selected: store.section == .library,
+                    row(library.title, symbol: icon(.library), selected: selection.wrappedValue == .section(.library),
                         anchor: HomeSection.library.rawValue)
                         .tag(Item.section(.library))
+                    ForEach(sidebarLists, id: \.id) { list in
+                        Label(list.title, systemImage: list.symbol)
+                            .lineLimit(1)
+                            .help(list.title)
+                            .badge(Int(clamping: list.count))
+                            .tag(Item.list(list.id))
+                    }
+                    if let check = store.overview?.actions.first(where: { $0.target == .checkLibrary }) {
+                        HomeActionButton(store: store, action: check, symbol: "checklist")
+                            .buttonStyle(.plain)
+                            .selectionDisabled()
+                            .disabled(store.section != .library || store.libraryLoading || store.libraryReadError != nil)
+                    }
                 }
                 Section {
                     ForEach(store.sidebarDocuments, id: \.self) { url in
@@ -433,5 +461,16 @@ struct CitationStyleSearch: View {
     private func select(_ style: SettingsCatalogueOption?) {
         selection = style
         choosing = false
+    }
+}
+
+extension HomeLibraryList {
+    var symbol: String {
+        switch id {
+        case .cited: "quote.opening"
+        case .citedSinceOpening: "clock"
+        case .addedByAi: "sparkles"
+        case .citedIn: "doc.text"
+        }
     }
 }

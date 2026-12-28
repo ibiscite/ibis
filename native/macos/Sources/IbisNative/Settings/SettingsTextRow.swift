@@ -17,7 +17,7 @@ struct SettingsTextRow<Label: View>: View {
         LabeledContent {
             TextField(placeholder, text: $text)
                 .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: MacLayout.settingsFieldWidth)
+                .frame(idealWidth: MacLayout.settingsFieldWidth, maxWidth: MacLayout.settingsFieldWidth)
                 .focused(focus, equals: id)
                 .onSubmit(save)
                 .onChange(of: focused) { _, now in if !now { save() } }
