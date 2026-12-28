@@ -258,7 +258,7 @@ pub fn peek(
                     }) => (message, recovery, retry),
                     _ => (word("picker-native-request-failed"), None, false),
                 };
-                view.append(&gtk::Label::new(Some(&message)));
+                view.append(&gtk::Label::builder().label(&message).wrap(true).xalign(0.0).build());
                 if retry {
                     let button = gtk::Button::with_label(&word("preview-retry"));
                     let retry_slot = slot.clone();
@@ -368,7 +368,14 @@ pub fn peek(
             return;
         };
         if let Some(text) = proposal.as_ref().map(|(text, _, _)| text).or(correction.as_ref()) {
-            view.append(&gtk::Label::builder().label(text).wrap(true).selectable(true).build());
+            view.append(
+                &gtk::Label::builder()
+                    .label(text)
+                    .wrap(true)
+                    .xalign(0.0)
+                    .selectable(true)
+                    .build(),
+            );
         }
         let controls = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
         let failed = gtk::Label::builder()
@@ -530,25 +537,9 @@ pub fn append_shortcuts(dialog: &adw::ShortcutsDialog) {
     });
 }
 
-pub fn append_preferences(page: &adw::PreferencesPage) {
-    let page = page.downgrade();
-    glib::spawn_future_local(async move {
-        let (shortcuts, _) = read_keys(&Client::standalone()).await;
-        let Some(page) = page.upgrade().filter(|_| !shortcuts.is_empty()) else {
-            return;
-        };
-        let group = adw::PreferencesGroup::builder().title(word("preview-window")).build();
-        for shortcut in shortcuts {
-            let row = adw::ActionRow::builder().title(shortcut.title).build();
-            let keys = gtk::Label::builder()
-                .label(crate::keys::shown(&shortcut.key))
-                .css_classes(["dim-label"])
-                .build();
-            row.add_suffix(&keys);
-            group.add(&row);
-        }
-        page.add(&group);
-    });
+/// The keys changed in Settings: the next PDF window asks for them again.
+pub fn forget_keys() {
+    PREVIEW_KEYS.with(|slot| slot.take());
 }
 
 pub fn choose_file(app: &adw::Application) {

@@ -8,7 +8,7 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::change::{ChangePresentation, ChangeSet};
 use ibis_core::contract::home::{
-    HomeAction, HomeChange, HomeChangeResult, HomeDocument, HomeExport, HomeJobState, HomeLibraryListId,
+    HomeAction, HomeChange, HomeChangeResult, HomeCommand, HomeDocument, HomeExport, HomeJobState, HomeLibraryListId,
     HomeLibraryOverview, HomeModel, HomeOffer, HomePackSource, HomeReport, HomeResult, HomeSection, HomeTarget,
     HomeWords, HomeWork,
 };
@@ -296,7 +296,7 @@ impl IbisWindow {
         let window = adw::ApplicationWindow::builder()
             .application(app)
             .title(word("picker-native-app"))
-            .default_width(900)
+            .default_width(980)
             .default_height(600)
             .width_request(560)
             .height_request(480)
@@ -476,10 +476,7 @@ impl IbisWindow {
 
     /// The Library page with Paste to Add open and its box focused, as Add Reference asks.
     pub fn open_add_reference(&self) {
-        let home = &self.0;
-        home.pending_add.set(true);
-        home.select(HomeSection::Library);
-        home.render();
+        self.0.add_reference();
     }
 
     /// `read` says that this library was chosen just now, or was still being read when the window
@@ -646,32 +643,32 @@ impl Home {
             glib::Propagation::Proceed
         });
 
-        // Number keys pick the window destinations in sidebar order.
-        let keys = gtk::ShortcutController::new();
-        keys.set_scope(gtk::ShortcutScope::Managed);
-        for (index, section) in SECTIONS.into_iter().enumerate() {
-            let home = Rc::downgrade(self);
-            keys.add_shortcut(gtk::Shortcut::new(
-                gtk::ShortcutTrigger::parse_string(&format!("<Control>{}", index + 1)),
-                Some(gtk::CallbackAction::new(move |_, _| {
-                    if let Some(home) = home.upgrade() {
-                        home.select(section);
-                    }
-                    glib::Propagation::Stop
-                })),
-            ));
-        }
+        // Text keeps its own keys, so Select All, Undo and Paste stay with the list and the window.
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         let home = Rc::downgrade(self);
-        keys.add_shortcut(gtk::Shortcut::new(
-            gtk::ShortcutTrigger::parse_string("<Control>f"),
-            Some(gtk::CallbackAction::new(move |_, _| {
-                if let Some(home) = home.upgrade() {
+        keys.connect_key_pressed(move |_, key, code, modifiers| {
+            let Some(home) = home.upgrade().filter(|home| home.window.visible_dialog().is_none()) else {
+                return glib::Propagation::Proceed;
+            };
+            let Some((command, at)) = crate::keys::home_command(key, code, modifiers) else {
+                return glib::Propagation::Proceed;
+            };
+            let library = home.section.get() == HomeSection::Library && !home.busy.get();
+            match command {
+                HomeCommand::FindReferences => {
                     home.select(HomeSection::Library);
                     home.find_in_library();
                 }
-                glib::Propagation::Stop
-            })),
-        ));
+                HomeCommand::NewReference => home.add_reference(),
+                HomeCommand::ShowDetails if library => home.toggle_pane(),
+                HomeCommand::RefreshLibrary if library => home.refresh(),
+                // The key's number is the page's place in the sidebar.
+                HomeCommand::ShowPage if let Some(&section) = SECTIONS.get(at) => home.select(section),
+                _ => return glib::Propagation::Proceed,
+            }
+            glib::Propagation::Stop
+        });
         self.window.add_controller(keys);
         self.accept_files();
         self.intake_inputs();
@@ -800,6 +797,12 @@ impl Home {
         if !self.busy.get() {
             self.refresh();
         }
+        self.render();
+    }
+
+    fn add_reference(self: &Rc<Self>) {
+        self.pending_add.set(true);
+        self.select(HomeSection::Library);
         self.render();
     }
 
@@ -1707,6 +1710,14 @@ impl Home {
         let model = self.model.borrow();
         self.choose.set_sensitive(model.is_some());
         let library = section == HomeSection::Library;
+        // Documents has no use for the Library's controls, and they would squeeze its title.
+        for control in [
+            self.library_strip().upcast_ref::<gtk::Widget>(),
+            self.cite.upcast_ref(),
+            self.details.upcast_ref(),
+        ] {
+            control.set_visible(library);
+        }
         self.library_strip()
             .set_sensitive(library && self.library.listed().is_some());
         self.cite
@@ -1957,7 +1968,28 @@ impl Home {
                 .line_spacing(design::GAP_RELATED)
                 .build();
             for action in &document.actions {
-                line.append(&self.home_action(action, None));
+                // What only finds the file sits on its own row. The line below is for the work on it.
+                let icon = match action.target {
+                    HomeTarget::OpenDocument { .. } => "document-edit-symbolic",
+                    HomeTarget::Reveal { .. } => "folder-open-symbolic",
+                    _ => {
+                        line.append(&self.home_action(action, None));
+                        continue;
+                    }
+                };
+                let control = gtk::Button::builder()
+                    .icon_name(icon)
+                    .tooltip_text(&action.label)
+                    .valign(gtk::Align::Center)
+                    .css_classes(["flat"])
+                    .build();
+                control.update_property(&[
+                    gtk::accessible::Property::Label(&action.label),
+                    gtk::accessible::Property::Description(&action.help),
+                ]);
+                let action = action.clone();
+                self.on_click(&control, move |home| home.activate_home_action(action.clone(), None));
+                row.add_suffix(&control);
             }
             let reports = self.reports.borrow();
             let tools = reports[slot(HomeSection::ThisDocument)]
@@ -1972,14 +2004,10 @@ impl Home {
                     });
                     line.append(&share);
                 }
-                self.document_tools(model, actions, &line, tools);
+                row.set_subtitle(&tools.summary);
+                self.document_tools(model, actions, &group, &line, tools);
             }
             self.page.append(&line);
-            if let Some(tools) = tools
-                && !tools.summary.is_empty()
-            {
-                self.page.append(&dim(&tools.summary));
-            }
         } else {
             self.document_list(model);
         }
@@ -2262,7 +2290,9 @@ mod tests {
                 home.details.upcast_ref(),
                 home.menu.upcast_ref(),
             ];
-            assert!(buttons.iter().all(|button| button.is_visible()));
+            // Documents has no use for the Library's own.
+            let library = section == HomeSection::Library;
+            assert_eq!(buttons.map(|button| button.is_visible()), [true, library, library, true]);
             assert!(!home.details.is_sensitive());
         }
         // A close hands back the same window exactly once.

@@ -112,7 +112,6 @@ impl Picker {
         let check_document = gtk::Button::builder()
             .label(word("home-check-document"))
             .halign(gtk::Align::Start)
-            .css_classes(["flat", "accent"])
             .visible(false)
             .build();
         let copy = gtk::Button::builder()
@@ -124,7 +123,6 @@ impl Picker {
         let choose_library = gtk::Button::builder()
             .label(word("picker-choose-library-menu"))
             .visible(false)
-            .css_classes(["pill"])
             .build();
         let empty_card = gtk::Box::builder()
             .spacing(design::GAP_GROUP)
@@ -145,9 +143,9 @@ impl Picker {
             .build();
         empty_card.append(&empty_icon);
         empty_card.append(&empty_text);
-        let sample_button = gtk::Button::builder().visible(false).css_classes(["pill"]).build();
+        let sample_button = gtk::Button::builder().visible(false).build();
         // The engine's other ways out, such as Open Library or Clear Search.
-        let empty_others = [(); 2].map(|_| gtk::Button::builder().visible(false).css_classes(["pill"]).build());
+        let empty_others = [(); 2].map(|_| gtk::Button::builder().visible(false).build());
         let empty_actions = adw::WrapBox::builder()
             .child_spacing(design::GAP_RELATED)
             .line_spacing(design::GAP_RELATED)
@@ -162,7 +160,12 @@ impl Picker {
         empty_text.append(&empty_title);
         empty_text.append(&empty_detail);
         empty_text.append(&empty_actions);
-        results.set_placeholder(Some(&empty_card));
+        // What to do next stands together where the results will be, on the results' own edge.
+        let empty_page = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        empty_page.append(&empty_card);
+        empty_page.append(&check_document);
+        check_document.set_margin_top(design::GAP_RELATED);
+        results.set_placeholder(Some(&empty_page));
         let practice_button = gtk::Button::builder()
             .visible(false)
             .valign(gtk::Align::Center)
@@ -217,7 +220,6 @@ impl Picker {
             scrolled.upcast_ref::<gtk::Widget>(),
             scopes.upcast_ref(),
             filters.upcast_ref(),
-            check_document.upcast_ref(),
             hint.upcast_ref(),
             delivery.upcast_ref(),
         ] {
@@ -314,6 +316,7 @@ impl Picker {
         let notice_icon = gtk::Image::builder().visible(false).css_classes(["dim-label"]).build();
         notice_line.append(&notice_icon);
         let notice_body = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
+        notice_body.set_valign(gtk::Align::Center);
         notice_body.append(&status);
         let copy_links = gtk::Box::new(gtk::Orientation::Vertical, 0);
         notice_body.append(&copy_links);
@@ -340,14 +343,15 @@ impl Picker {
             .wrap(true)
             .wrap_mode(pango::WrapMode::WordChar)
             .xalign(0.0)
-            .margin_start(design::GAP_GROUP)
-            .margin_end(design::GAP_GROUP)
+            .margin_start(crate::layout_tokens::PICKER_INSET as i32)
+            .margin_end(crate::layout_tokens::PICKER_INSET as i32)
+            .margin_top(design::GAP_TIGHT)
+            .margin_bottom(design::GAP_TIGHT)
             .visible(false)
             .build();
         shelf_home.append(&lookup_line);
         content.append(&scopes);
         content.append(&filters);
-        content.append(&check_document);
         content.append(&suggestion.row);
         content.append(&divider(suggestion.row.upcast_ref()));
         content.append(&hint);

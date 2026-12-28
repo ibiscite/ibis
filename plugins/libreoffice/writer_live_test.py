@@ -655,6 +655,211 @@ class WriterLiveTest(unittest.TestCase):
         with patch.object(self.menu, "unlink_dialog", window):
             return self.command("unlink")
 
+    # Citations that came back as plain text.
+
+    def typed_library(self):
+        """A library that has all the invented works but Harrow's."""
+        library = self.folder / "typed.bib"
+        library.write_text("".join(
+            f"@article{{{key}, author = {{{author}}}, title = {{{title}}}, "
+            f"journal = {{Journal of Invented Places}}, year = {{{year}}}}}\n" for key, author, title, year in (
+                ("fen2021", "Fen, Tavi", "Invented harbours", 2021),
+                ("vale2019", "Vale, Mira and Ito, Kei", "Estuary lanterns", 2019),
+                ("moss2020x", "Moss, Tern", "Invented mirrors", 2020),
+                ("moss2020y", "Moss, Tern", "Invented lanterns", 2020),
+                ("orr2016", "Orr, Lin and Dale, Ana", "River walls", 2016))))
+        settings = self.requests.parent / "settings.json"
+        before = settings.read_text() if settings.exists() else None
+        settings.write_text(json.dumps({"schema_version": 2, "library": {"bibtex": str(library)}}))
+        self.addCleanup(lambda: settings.unlink() if before is None else settings.write_text(before))
+
+    def typed_paper(self, *paragraphs):
+        """The invented paper of the Word pane's own test."""
+        self.typed_library()
+        self.body.setString("\r".join([*(paragraphs or (
+            "Harbours grow (Fen, 2021, p. 4) and shine (see Vale & Ito, 2019; Fen, 2021).",
+            "Fen (2021) counts lamps, and (Moss, 2020a) and (Moss, 2020b) mirrors (Harrow, 2018).",
+            "Walls (Orr et al., 2016) stand (Fen, 2021, p. 4).")),
+            "References",
+            "Fen, T. (2021). Invented harbours. Journal of Invented Places.",
+            "Harrow, J. (2018). A paper nobody has. Journal of Invented Places.",
+            "Moss, T. (2020a). Invented lanterns. Journal of Invented Places.",
+            "Moss, T. (2020b). Invented mirrors. Journal of Invented Places.",
+            "Orr, L., & Dale, A. (2016). River walls. Journal of Invented Places.",
+            "Vale, M., & Ito, K. (2019). Estuary lanterns. Journal of Invented Places."]))
+
+    def find_citations(self, *answers):
+        """Each answer changes one review the person sees; without one more, they cancel."""
+        self.reviews, answers = [], list(answers)
+
+        def window(rows, changes, message):
+            review = self.menu.Review(rows)
+            self.reviews.append((review, changes, message))
+            if not answers:
+                raise self.menu.WriterError("cancelled")
+            (answers.pop(0) or (lambda _: None))(review)
+            return review.answer()
+
+        with patch.object(self.menu, "typed_dialog", window):
+            return self.command("find_citations")
+
+    def live_citations(self):
+        return [" ".join(field["text"].split()) for field in self.writer.Writer(self.document).read()["fields"]]
+
+    def test_typed_citations_live_again_in_the_same_words_and_one_undo(self):
+        self.typed_paper()
+        before = self.body.getString()
+        self.assertEqual(self.find_citations(), [])
+        self.assertEqual(self.live_citations(), [])
+        self.assertFalse(self.document.getUndoManager().isUndoPossible()
+                         and "Citations" in self.document.getUndoManager().getCurrentUndoActionTitle())
+        rows = self.reviews[0][0].rows
+        self.assertEqual([(row["text"], row["ticked"]) for row in rows], [
+            ("(Fen, 2021, p. 4)", True), ("(see Vale & Ito, 2019; Fen, 2021)", False), ("Fen (2021)", False),
+            ("(Moss, 2020a)", True), ("(Moss, 2020b)", True), ("(Harrow, 2018)", False),
+            ("(Orr et al., 2016)", False), ("(Fen, 2021, p. 4)", True)])
+
+        def also_fen(review):
+            self.assertFalse(review.can(5))
+            review.tick(2, True)
+        self.assertEqual(len(self.find_citations(also_fen)), 1)
+        self.assertEqual(self.live_citations(), ["(Fen, 2021, p. 4)", "(2021)", "(Moss, 2020a)", "(Moss, 2020b)", "(Fen, 2021, p. 4)"])
+        self.assertEqual(" ".join(self.body.getString().split()), " ".join(before.split()))
+        # What is live is no longer offered.
+        self.assertEqual(self.find_citations(), [])
+        self.assertEqual([row["text"] for row in self.reviews[0][0].rows],
+                         ["(see Vale & Ito, 2019; Fen, 2021)", "(Harrow, 2018)", "(Orr et al., 2016)"])
+        self.assertEqual(self.command("refresh"), [])
+        self.document.getUndoManager().undo()
+        self.assertEqual((self.live_citations(), self.body.getString()), ([], before))
+        # The author in the sentence is part of what the list says.
+        narrative = self.menu.Review([{**rows[2], "becomes": "Fen (2021a)", "ticked": True}])
+        self.assertEqual(narrative.listed(), ("\u2611 Fen (2021) \u2192 Fen (2021a)",))
+        self.assertEqual(self.writer.read_prefs(self.document.getDocumentProperties().getUserDefinedProperties()), [])
+
+    def test_a_typed_citation_never_gets_words_the_person_has_not_seen(self):
+        self.typed_paper("Glass (Moss, 2020a) and lamps (Moss, 2020b).")
+        before = self.body.getString()
+        self.assertEqual(self.find_citations(lambda review: review.tick(0, False)), [])
+        (_, _, first), (again, _, second) = self.reviews
+        self.assertIsNone(first)
+        self.assertTrue(second)
+        self.assertIn("(Moss, 2020)", again.notes(1))
+        self.assertEqual(again.listed()[1], "\u2611 (Moss, 2020b) \u2192 (Moss, 2020)")
+        self.assertEqual(self.body.getString(), before)
+        self.find_citations(lambda review: review.tick(0, False), None)
+        self.assertEqual(self.body.getString().splitlines()[0], "Glass (Moss, 2020a) and lamps (Moss, 2020).")
+
+    def test_a_typed_citation_with_more_than_text_is_left(self):
+        text = "One (Fen, 2021) two (Fen, 2021) three (Fen, 2021) four (Fen, 2021)."
+        self.typed_paper(text, "Five (Fen, 2021).", "Six (Fen, 2021).")
+        at = [index for index in range(len(text)) if text.startswith("(Fen", index)]
+        start = lambda index: self.within(self.body.getStart(), at[index], 11)  # noqa: E731
+        start(0).CharWeight = 150.0
+        self.comment(start(1), "Which one?")
+        bookmark = self.document.createInstance("com.sun.star.text.Bookmark")
+        bookmark.Name = "invented"
+        self.body.insertTextContent(start(2), bookmark, True)
+        start(3).CharColor = 0xAA0000
+        paragraphs = list(self.writer.inside(self.body))
+        self.document.RecordChanges = True
+        self.body.insertString(paragraphs[1].getStart(), "Yes: ", False)
+        self.document.RecordChanges = False
+        self.find_citations(None)
+        self.assertEqual([row["can"] for row in self.reviews[0][0].rows], [False, False, False, True, False, True])
+        self.assertEqual(self.live_citations(), ["(Fen, 2021)"] * 2)
+        self.assertEqual((start(0).CharWeight, start(3).CharColor), (150.0, 0xAA0000))
+        self.assertEqual(self.comments(), ["Which one?"])
+
+    def test_typed_citations_wait_when_the_paper_changed_under_the_review(self):
+        self.typed_paper("Glass (Fen, 2021).")
+
+        def type_on(_):
+            self.body.insertString(self.body.getStart(), "Now ", False)
+        self.assertEqual(self.find_citations(type_on), [self.words["typed-changed"]])
+        self.assertEqual((self.live_citations(), self.body.getString()[:9]), ([], "Now Glass"))
+
+        def mark_bold(_):
+            self.within(self.body.getStart(), 10, 11).CharWeight = 150.0
+        self.assertEqual(self.find_citations(mark_bold), [self.words["typed-changed"]])
+        self.assertEqual(self.live_citations(), [])
+        self.assertEqual(self.within(self.body.getStart(), 10, 11).CharWeight, 150.0)
+
+    def test_typed_citations_leave_pasted_word_fields_until_the_answer(self):
+        self.paste_from_word()
+        kept = self.body.getString()
+        self.type(".\rGlass (Orr & Dale, 2016).\rReferences\r"
+                  "Orr, L., & Dale, A. (2016). River walls. Journal of Invented Places.")
+        self.typed_library()
+        self.document.setModified(False)
+        self.assertEqual(self.find_citations(), [])
+        self.assertNotIn("(Fen, 2023)", [row["text"] for row in self.reviews[0][0].rows])
+        self.assertEqual((len(self.writer.from_word(self.document)), self.document.isModified()), (1, False))
+
+        def only_orr(review):
+            for at, row in enumerate(review.rows):
+                review.tick(at, "Orr" in row["text"])
+            self.assertEqual(sum(review.ticked), 1)
+        self.assertIn("1 other citation ", self.reviews[0][1])
+        self.assertIn("1 citation works", " ".join(self.find_citations(only_orr, None)))
+        self.assertEqual((self.writer.from_word(self.document), len(self.live_citations())), ([], 3))
+        self.assertTrue(self.body.getString().startswith(kept))
+        self.document.getUndoManager().undo()
+        self.assertEqual(len(self.writer.from_word(self.document)), 1)
+
+    def test_typed_citations_wait_when_undo_is_not_theirs(self):
+        self.typed_paper("Glass (Moss, 2020a) and lamps (Moss, 2020b).")
+        before, manager = self.body.getString(), self.document.getUndoManager()
+        manager.enterUndoContext("Another step")
+        self.find_citations(None)
+        manager.leaveUndoContext()
+        self.assertEqual((self.live_citations(), self.body.getString()), ([], before))
+        manager.lock()
+        self.find_citations(None)
+        manager.unlock()
+        self.assertEqual((self.live_citations(), self.body.getString()), ([], before))
+        self.find_citations(None)
+        self.assertEqual(len(self.live_citations()), 2)
+
+    def test_deleted_and_hidden_words_say_nothing_about_a_typed_citation(self):
+        entry = "Moss, T. (2020a). Invented lanterns. Journal of Invented Places."
+        for hide in (True, False):
+            self.typed_paper("Glass (Moss, 2020a) and lamps (Moss, 2020b).")
+            self.find_citations()
+            self.assertTrue(all(self.reviews[0][0].ticked))
+            at = self.body.getString().replace("\r\n", "\n").index(entry)
+            place = self.within(self.body.getStart(), at, len(entry))
+            if hide:
+                place.CharHidden = True
+            else:
+                self.document.RecordChanges = True
+                place.String = ""
+                self.document.RecordChanges = False
+            self.find_citations()
+            self.assertFalse(self.reviews[0][0].ticked[0])
+
+    def test_typed_citations_in_hidden_text_and_long_fields_are_left(self):
+        self.typed_paper("One (Fen, 2021).", "Two (Fen, 2021).", "Three (Fen, 2021).", "Four (Fen, 2021).",
+                         "Five (Fen, 2021).")
+        paragraphs = list(self.writer.inside(self.body))
+        section = self.document.createInstance("com.sun.star.text.TextSection")
+        self.body.insertTextContent(self.body.createTextCursorByRange(paragraphs[0]), section, True)
+        section.IsVisible = False
+        field = self.document.createInstance("com.sun.star.text.Fieldmark")
+        around = self.body.createTextCursorByRange(paragraphs[1].getEnd())
+        around.gotoRange(paragraphs[3].getStart(), True)
+        self.body.insertTextContent(around, field, True)
+        self.find_citations()
+        self.assertEqual([row["can"] for row in self.reviews[0][0].rows], [True, False, True, True])
+
+    def test_typed_citations_need_a_style_that_cites_in_the_text(self):
+        self.type("Claim.")
+        self.cite(VALE, style="chicago-notes-bibliography")
+        self.typed_paper("Glass (Fen, 2021).")
+        self.assertEqual(self.find_citations(), [self.words["typed-notes"]])
+        self.typed_paper("Nothing here.")
+        self.assertEqual(self.find_citations(), [self.words["typed-none"]])
+
     def test_unlink_asks_only_when_there_is_something_to_unlink(self):
         self.assertEqual(self.unlink(), [self.words["refusal-no-citations"]])
         self.paste_from_word()
@@ -1030,6 +1235,53 @@ class WriterLiveTest(unittest.TestCase):
             self.assertEqual(self.command("refresh"), [])
             print(f"Update Citations took {time.monotonic() - start:.3f} s", flush=True)
             self.assertEqual(self.writer.Writer(self.document).read(), paper)
+
+    def test_a_paper_stays_the_same_through_updates_saves_and_reopening(self):
+        def cite(n):
+            self.assertEqual(self.cite(reference(f"River{n}, Robin", f"Island {n}", 1990 + n)), [])
+            self.assertEqual(self.answer, "Arrived")
+
+        def paper():
+            read = self.writer.Writer(self.document).read()
+            return sorted(field["text"] for field in read["fields"]), self.body.getString()
+
+        for n in range(10):
+            self.document.RecordChanges = 4 <= n < 6
+            self.type(f" Claim {n}.")
+            if n == 3:
+                cell = self.table()
+                self.view().gotoRange(cell.getEnd(), False)
+            elif n == 7:
+                note = self.document.createInstance("com.sun.star.text.Footnote")
+                self.body.insertTextContent(self.body.getEnd(), note, False)
+                self.view().gotoRange(note.getEnd(), False)
+            cite(n)
+        self.document.RecordChanges = False
+        self.type("\r")
+        self.assertEqual(self.command("add_bibliography"), [])
+        before = paper()
+        self.assertEqual(len(before[0]), 11)
+        steps = self.document.getUndoManager().getAllUndoActionTitles()
+        for _ in range(3):
+            self.assertEqual(self.command("refresh"), [])
+            self.assertEqual(paper(), before)
+        self.assertEqual(self.document.getUndoManager().getAllUndoActionTitles(), steps)
+        for name in ("paper.odt", "paper.docx"):
+            with self.subTest(name=name):
+                path = self.save_as(name)
+                if path.suffix == ".docx":
+                    self.save()
+                self.assertEqual(paper(), before)
+                self.document.close(True)
+                self.open(path.as_uri())
+                self.files.shown(self.context, self.document)
+                self.assertEqual(paper()[0], before[0])
+                self.assertEqual(self.command("refresh"), [])
+                self.assertEqual(paper()[0], before[0])
+                self.assertEqual(self.restyle("IEEE"), [])
+                self.assertIn("[10]", paper()[0])
+                self.document.getUndoManager().undo()
+                self.assertEqual(paper()[0], before[0])
 
     def test_damaged_citation_in_a_paper(self):
         for n in range(30):

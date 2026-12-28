@@ -315,6 +315,11 @@ impl<'a> Connection<'a> {
         if let Some((revision, suggestion)) = self.session.take_suggestion() {
             events.push((revision, Event::Suggestion { suggestion }));
         }
+        if let Some(changes) = &self.changes
+            && let Some(path) = self.home.outdated(changes)
+        {
+            events.push((0, Event::Document { path }));
+        }
         for include_pdf in [false, true] {
             if let Some((revision, item, mut peek)) = self.session.take_peek(include_pdf) {
                 self.show_peek_history(&item, &mut peek);

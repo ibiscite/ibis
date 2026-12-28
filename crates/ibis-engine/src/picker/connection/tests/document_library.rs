@@ -415,8 +415,10 @@ fn confirmed(rig: &Switching) -> String {
     rig.file("refs.bib", HARBOUR);
     let mut picker = rig.picker();
     let url = url::Url::from_file_path(&path).unwrap().to_string();
-    let before = picker.call(ShellMethod::Open, shortcut(&url));
-    assert!(before["state"]["suggestion"].is_null());
+    picker.call(
+        ShellMethod::Open,
+        json!({"language":"en-US", "app":"org.example.Ink", "summoned":true, "resume":true}),
+    );
     let shown = offer(&mut picker, &path);
     assert_eq!(accept(&mut picker, &shown).effect, Some(PickerEffect::ReopenLibrary {}));
     let opened = picker
@@ -492,7 +494,10 @@ fn foreground_rejects_wrong_sources_paths_and_changed_declarations() {
         format!("{url}#fragment"),
         format!("{url}?query"),
         rig.file("First draft.tex", r"\bibliography{refs}"),
-        url::Url::from_file_path(rig.file("Other.tex", r"\bibliography{refs}"))
+        url::Url::from_file_path(rig.file("Two.tex", r"\bibliography{refs,more}"))
+            .unwrap()
+            .to_string(),
+        url::Url::from_file_path(rig.file("Gone.tex", r"\bibliography{missing}"))
             .unwrap()
             .to_string(),
     ] {
@@ -548,7 +553,10 @@ fn foreground_yields_to_typing_a_draft_and_withdrawn_approval() {
     );
     let withdrawn = accept(&mut picker, &opened.state);
     assert!(withdrawn.suggestion.is_none() && withdrawn.effect.is_none());
-    assert!(picker.call(ShellMethod::Open, shortcut(&url))["state"]["suggestion"].is_null());
+    // Forgotten, so the document is new again.
+    let anew = picker.call(ShellMethod::Open, shortcut(&url));
+    let excerpt = anew["state"]["suggestion"]["excerpt"].as_str().unwrap();
+    assert!(!excerpt.contains("again"), "{excerpt}");
 
     let rig = Switching::new();
     let url = confirmed(&rig);
@@ -653,4 +661,54 @@ fn a_slow_foreground_read_is_cancelled_on_typing_dismissal_or_a_new_opening() {
         release.send(()).unwrap();
         assert!(picker.picker.session.take_suggestion().is_none());
     }
+}
+
+#[test]
+fn a_new_document_in_front_offers_its_own_library_and_switches_only_on_a_press() {
+    let rig = Switching::new();
+    let path = rig.file("Fresh.tex", r"\bibliography{refs}");
+    rig.file("refs.bib", HARBOUR);
+    let url = url::Url::from_file_path(&path).unwrap().to_string();
+    let mut picker = rig.picker();
+    let opened: PickerOpenResult = serde_json::from_value(picker.call(ShellMethod::Open, shortcut(&url))).unwrap();
+    let card = opened.state.suggestion.as_ref().unwrap();
+    assert_eq!(
+        (card.kind, card.title.as_str()),
+        (PickerSuggestionKind::DocumentLibrary, "refs.bib")
+    );
+    assert!(card.excerpt.contains("Fresh.tex") && !card.excerpt.contains("again"));
+    assert!(opened.libraries.is_empty());
+    let remembered = || settings::load(&rig.settings).settings.device.document_libraries.len();
+    assert_eq!(remembered(), 0);
+    assert_eq!(
+        accept(&mut picker, &opened.state).effect,
+        Some(PickerEffect::ReopenLibrary {})
+    );
+    let opened = picker
+        .open_with(json!({
+            "language":"en-US", "app":"org.example.Ink", "resume":true, "summoned":false
+        }))
+        .1;
+    assert_eq!(opened.libraries[0].name, "refs.bib");
+    assert_eq!(remembered(), 1);
+}
+
+#[test]
+fn a_new_document_left_alone_stops_asking() {
+    let rig = Switching::new();
+    let path = rig.file("Left alone.tex", r"\bibliography{refs}");
+    rig.file("refs.bib", HARBOUR);
+    let url = url::Url::from_file_path(&path).unwrap().to_string();
+    let mut picker = rig.picker();
+    for expected in [true, true, true, false, false] {
+        let opened = picker.call(ShellMethod::Open, shortcut(&url));
+        assert_eq!(!opened["state"]["suggestion"].is_null(), expected);
+        picker.act(PickerIntent::DismissSuggestion);
+    }
+    // The person can still choose it.
+    assert!(offer(&mut picker, &path).suggestion.is_some());
+    picker.call(ShellMethod::SettingsChange, json!(history_off()));
+    let other = rig.file("Another.tex", r"\bibliography{refs}");
+    let url = url::Url::from_file_path(&other).unwrap().to_string();
+    assert!(picker.call(ShellMethod::Open, shortcut(&url))["state"]["suggestion"].is_null());
 }

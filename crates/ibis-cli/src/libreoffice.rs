@@ -23,6 +23,8 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::{BufRead, Read, Write};
 
+mod typed;
+
 pub(super) fn command() -> Command {
     Command::new("libreoffice")
         .about("Cite in LibreOffice Writer with the Ibis add-on")
@@ -91,10 +93,11 @@ pub(super) fn run(
                     output: &output,
                     shown: None,
                     corrects: false,
+                    told: None,
                 };
                 let answer = change(engine, matches, defaults, name, token, &mut writer);
                 let line = match &answer {
-                    Ok(outcome) => json!({ "done": outcome, "corrected": writer.corrects }),
+                    Ok(outcome) => json!({ "done": outcome, "corrected": writer.corrects, "told": writer.told }),
                     Err(problem) => json!({ "failed": refusal(problem) }),
                 };
                 let written = protocol::write_frame(*output.borrow_mut(), &line)
@@ -207,6 +210,7 @@ fn change(
             writer.shown = Some(snapshot);
             Edit::Revise(list, ibis_engine::FieldSet::EditBibliography(changes))
         }
+        "typed" => return typed::repair(&libraries, writer, &mut fields),
         "to-word" => return document::carry(writer, FieldsApp::Word),
         "to-writer" => return document::carry(writer, FieldsApp::Libreoffice),
         "refresh-library" => Edit::RefreshFromLibrary,
@@ -258,6 +262,8 @@ struct Writer<'a, R, W> {
     shown: Option<Snapshot>,
     /// The picker changed a citation that was already there.
     corrects: bool,
+    /// What to say once the command is done.
+    told: Option<String>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, PartialEq)]
@@ -471,6 +477,10 @@ fn refusal(problem: &Problem) -> Value {
                     | "no-entries"
                     | "kept-edited"
                     | "kept-held"
+                    | "typed-none"
+                    | "typed-notes"
+                    | "typed-changed"
+                    | "typed-work-changed"
             ) =>
         {
             reason.as_str().into()

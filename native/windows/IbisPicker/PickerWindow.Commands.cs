@@ -28,7 +28,7 @@ public sealed partial class PickerWindow
     private bool actionsPressedByMouse;
 
     private PickerKeyChord[] EarlyCommandsKeys =>
-        savedSettings?.Keys.FirstOrDefault(row => row.Command == PickerActionId.Actions)?.Keys ?? [DefaultCommandsKey];
+        savedSettings?.Keys.FirstOrDefault(row => row.Row == SettingsRowId.KeyActions)?.Keys ?? [DefaultCommandsKey];
 
     private void ConfigureCommands()
     {
@@ -492,15 +492,15 @@ public sealed partial class PickerWindow
         bool inSearch = Search.FocusState != FocusState.Unfocused;
         // Before the first answer there is no screen to ask. A key pressed right after the picker opens must not be lost:
         // the words typed after it would land in the search.
-        bool Early(PickerActionId id, string key) => screen is null &&
-            (savedSettings?.Keys.FirstOrDefault(row => row.Command == id) is { } saved ? PickerKeys.Has(saved.Keys, pressed) : pressed == key);
+        bool Early(SettingsRowId id, string key) => screen is null &&
+            (savedSettings?.Keys.FirstOrDefault(row => row.Row == id) is { } saved ? PickerKeys.Has(saved.Keys, pressed) : pressed == key);
         if (Search.IsEnabled && screen is null && PickerKeys.Has(EarlyCommandsKeys, pressed))
         {
             if (!args.KeyStatus.WasKeyDown)
                 OpenCommands();
             return true;
         }
-        if (Early(PickerActionId.Settings, "Control+,"))
+        if (Early(SettingsRowId.KeySettings, "Control+,"))
         {
             if (!args.KeyStatus.WasKeyDown)
                 OpenSettings(origin ?? ActionsButton);

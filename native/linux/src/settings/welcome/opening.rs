@@ -26,6 +26,8 @@ impl Welcome {
             let id = place.id;
             let name = self.text(place.title);
             let content = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_TIGHT);
+            // Without its icon the name stays in the middle of a taller button.
+            content.set_valign(gtk::Align::Center);
             let icon = symbol_small(paper::icon(id));
             self.wide_only(&icon);
             content.append(&icon);

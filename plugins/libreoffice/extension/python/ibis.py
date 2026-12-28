@@ -223,6 +223,129 @@ def entries_dialog(entries):
     return shown.run(prepare, words.changes)
 
 
+class Review:
+    """The typed citations found, which of them to repair and as which work."""
+
+    def __init__(self, rows):
+        self.rows = rows
+        self.picks = [[reference["pick"] for reference in row["references"]] for row in rows]
+        self.ticked = [row["ticked"] for row in rows]
+
+    def can(self, at):
+        """A citation needs a work for every reference, and some need them to differ."""
+        row, picks = self.rows[at], self.picks[at]
+        if not row["can"] or None in picks:
+            return False
+        works = [reference["works"][pick][0] for reference, pick in zip(row["references"], picks)]
+        return not row["distinct"] or len(set(works)) == len(works)
+
+    def tick(self, at, on):
+        self.ticked[at] = on and self.can(at)
+
+    def pick(self, at, reference, work):
+        self.picks[at][reference] = work
+        self.tick(at, self.ticked[at])
+
+    def picked(self, at):
+        """Whether the works are the ones the row was shown with."""
+        return self.picks[at] == [reference["pick"] for reference in self.rows[at]["references"]]
+
+    def unchanged(self):
+        return self.ticked == [row["ticked"] for row in self.rows] and all(map(self.picked, range(len(self.rows))))
+
+    def listed(self):
+        """Each citation, with the other words it would become."""
+        return tuple(("\u2611 " if ticked else "\u2610 ") + row["text"]
+                     + (f" \u2192 {row['becomes']}" if row["becomes"] and self.picked(at) else "")
+                     for at, (row, ticked) in enumerate(zip(self.rows, self.ticked)))
+
+    def notes(self, at):
+        row = self.rows[at]
+        return "\n".join([*row["notes"], *([row["says"]] if row["says"] and self.picked(at) else [])])
+
+    def answer(self):
+        return {"ticked": [at for at, ticked in enumerate(self.ticked) if ticked], "picks": self.picks}
+
+
+def typed_dialog(rows, changes, message):
+    """What the person ticked among the typed citations, and the works they picked."""
+    review = Review(rows)
+    shown = Dialog("step-typed", 320, 262, "typed-repair")
+    shown.add("rows", "ListBox", 8, 8, 304, 88, StringItemList=review.listed())
+    shown.add("include", "CheckBox", 8, 101, 304, 12)
+    shown.add("notes", "FixedText", 8, 116, 304, 38, MultiLine=True)
+    shown.add("reference-label", "FixedText", 8, 156, 90, 10, Label=WORDS["typed-reference"])
+    shown.add("reference", "ListBox", 8, 167, 90, Dropdown=True)
+    shown.add("work-label", "FixedText", 104, 156, 208, 10, Label=WORDS["typed-pick"])
+    shown.add("work", "ListBox", 104, 167, 208, Dropdown=True)
+    shown.add("changes", "FixedText", 8, 188, 304, 44, MultiLine=True)
+    # The first one to look at, once the person has been told of it.
+    at = next((index for index, row in enumerate(rows) if message and row["says"]), 0)
+    part, busy = 0, False
+
+    def show():
+        """Its own changes to the controls are not the person's."""
+        nonlocal busy
+        busy = True
+        model, row = shown.model.getByName, rows[at]
+        if tuple(model("rows").StringItemList) != review.listed():
+            model("rows").StringItemList = review.listed()
+        if shown.control("rows").getSelectedItemPos() != at:
+            shown.control("rows").selectItemPos(at, True)
+        model("include").Label = row["label"].replace("~", "~~")
+        model("include").State = int(review.ticked[at])
+        shown.control("include").setEnable(review.can(at))
+        model("notes").Label = review.notes(at)
+        references = row["references"]
+        for name, items, chosen, needed in (
+                ("reference", [reference["text"] for reference in references], part, len(references) > 1),
+                ("work", [label for _, label in references[part]["works"]], review.picks[at][part],
+                 row["can"] and (len(references[part]["works"]) > 1 or review.picks[at][part] is None))):
+            model(name).StringItemList = tuple(items)
+            if chosen is not None:
+                shown.control(name).selectItemPos(chosen, True)
+            shown.control(name).setEnable(needed)
+        count = sum(review.ticked)
+        model("typed-repair").Label = WORDS["typed-repair"].replace("{count}", str(count))
+        shown.control("typed-repair").setEnable(count > 0)
+        # The count is of what the dialog opened with. Ibis counts again before it writes.
+        model("changes").Label = "\n".join(filter(None, [message, changes])) if review.unchanged() else ""
+        busy = False
+
+    def chosen(name):
+        return -1 if busy else shown.control(name).getSelectedItemPos()
+
+    def select():
+        nonlocal at, part
+        if (row := chosen("rows")) >= 0:
+            at, part = row, 0
+            show()
+
+    def refer():
+        nonlocal part
+        if (reference := chosen("reference")) >= 0:
+            part = reference
+            show()
+
+    def pick():
+        if (work := chosen("work")) >= 0:
+            review.pick(at, part, work)
+            show()
+
+    def tick():
+        if not busy:
+            review.tick(at, bool(shown.control("include").getState()))
+            show()
+
+    def prepare():
+        for name, act in (("rows", select), ("reference", refer), ("work", pick), ("include", tick)):
+            shown.control(name).addItemListener(Heard(act))
+        show()
+        shown.control("rows").setFocus()
+
+    return shown.run(prepare, review.answer)
+
+
 @contextmanager
 def working(document, title):
     """Says in Writer's status bar what Ibis is doing and how far it is: Writer
@@ -272,10 +395,10 @@ def edit_document(command, *args, document=None):
         with writer.still():
             survey = writer.look_over()
         # Text pasted from a Word file brings Word's fields with it.
-        # Restyle waits for Apply before it converts pasted fields.
-        pasted = command != "restyle" and from_word(document, survey.word)
+        # These two wait for the person's yes before they convert it.
+        pasted = command not in ("restyle", "typed") and from_word(document, survey.word)
         answer = lambda: run(  # noqa: E731
-            writer, command, *args, title=title, moved=moved, dialog=dialog, entries=entries_dialog,
+            writer, command, *args, title=title, moved=moved, dialog=dialog, entries=entries_dialog, typed=typed_dialog,
             confirm_zotero=lambda: ask(WORDS["adopt-zotero"]))
         # Edit Citation changes nothing before the picker answers, unless the cursor is in one of these.
         done, failed = answer() if command == "change" else (None, None)
@@ -299,7 +422,7 @@ def edit_document(command, *args, document=None):
         say(failed["message"] if isinstance(failed, dict) else WORDS.get(failed, WORDS["failed"]))
         return False
     # All of it in one message: each names something else to settle.
-    told = []
+    told = [done["told"]] if done.get("told") else []
     if done.get("warning"):
         told.append(done["warning"])
     if done.get("outdated"):
@@ -309,7 +432,8 @@ def edit_document(command, *args, document=None):
     if done.get("held") and (once(document, "kept-held") or not new):
         told.append(WORDS["kept-held"])
     # Writer pastes a copied citation as text only, and the same words may be typed.
-    if survey.copied and (any([once(document, text) for text in survey.copied]) or command == "refresh"):
+    if survey.copied and command != "typed" and (
+            any([once(document, text) for text in survey.copied]) or command == "refresh"):
         told.append(WORDS["copied"])
     edited = done.get("edited")
     if edited and done.get("stale") and (once(document, "stale") or not new):
@@ -377,6 +501,11 @@ def change_citation(*_):
 # The person's own words for an entry, or leaving it out.
 def edit_bibliography(*_):
     edit("entries")
+
+
+# The citations that came back as plain text, as from another word processor.
+def find_citations(*_):
+    edit("typed")
 
 
 def unlink_dialog(text):
@@ -519,5 +648,5 @@ def open_picker(opening=None):
         say(WORDS["no-picker"])
 
 
-g_exportedScripts = (add_citation, add_bibliography, change_citation, edit_bibliography, unlink, refresh,
+g_exportedScripts = (add_citation, add_bibliography, change_citation, edit_bibliography, find_citations, unlink, refresh,
                      refresh_library, insert, insert_for, restyle, save_for_word)
