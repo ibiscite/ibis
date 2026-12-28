@@ -50,6 +50,7 @@ pub fn run_daemon() -> u8 {
         Err(_) => ExitCode::SourceUnavailable.value(),
     }
 }
+mod accounts;
 mod libreoffice;
 mod obsidian;
 mod proposals;
@@ -434,9 +435,10 @@ pub fn command() -> Command {
         .subcommand(sources::command())
         .subcommand(zotero_web::command())
         .subcommand(shared_bib::command())
+        .subcommand(accounts::command())
         // The sidebar's build and tests use it while people are not offered it.
         .subcommand(
-            word::gdocs::command([&file, &group, &source, &profile]).hide(!Resting::LiveGoogleDocs.offered()),
+            word::gdocs::command([&file, &group, &source, &profile]),
         )
         .subcommand(word::command([&file, &group, &source, &profile]))
         .subcommand(obsidian::command())
@@ -1262,6 +1264,12 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
     }
     if name == "zotero-web" {
         return Ok(Execution::Result(local(zotero_web::run(&backend, args, input)?), None));
+    }
+    if name == "accounts" {
+        return Ok(Execution::Result(
+            local(accounts::run(args, input, mode.stdin_terminal())?),
+            None,
+        ));
     }
     if name == "shared-bib" {
         return Ok(Execution::Result(local(shared_bib::run(args)?), None));

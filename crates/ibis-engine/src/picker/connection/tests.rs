@@ -3324,6 +3324,35 @@ fn reopen_last_keeps_an_unchanged_title_only_work_but_rejects_a_reused_key() {
 }
 
 #[test]
+fn a_row_clicked_after_a_finished_search_joins_its_citation() {
+    let rig = coast_library();
+    let (mut picker, _) = remembered(&rig);
+    let shown = type_in(&mut picker, "moss;");
+    let mut rows = shown.screen.sections.iter().flat_map(|section| &section.rows);
+    let atlas = &rows.find(|row| row.title == "Island Atlas").unwrap().id;
+    let sent = picker.act(press(&shown, Some(atlas.clone())));
+    assert!(sent.deliver.is_some());
+    assert_eq!(sent.screen.preview.unwrap().text, "(Moss, 2020; Vale, 2022)");
+}
+
+#[test]
+fn undo_brings_back_the_citation_that_reopen_last_replaced() {
+    let rig = coast_library();
+    let (mut picker, _) = remembered(&rig);
+    picker.act(PickerIntent::StartOver);
+    type_in(&mut picker, "moss");
+    assert_eq!(titles(&picker.act(add())), ["Tide Tables"]);
+    let shown = type_in(&mut picker, "see moss, p. 23");
+    assert_eq!(shown.screen.preview.unwrap().text, "(see Moss, 2020, p. 23)");
+    let reopened = picker.act(PickerIntent::ReopenLast);
+    assert_eq!(titles(&reopened), ["Island Atlas"]);
+    assert!(reopened.can_undo);
+    let back = picker.act(PickerIntent::Undo);
+    assert_eq!(titles(&back), ["Tide Tables"]);
+    assert_eq!(back.screen.preview.unwrap().text, "(see Moss, 2020, p. 23)");
+}
+
+#[test]
 fn reopen_last_delivers_without_a_history_file() {
     let rig = Switching::new();
     coast(&rig, json!({"learn_search":false}));

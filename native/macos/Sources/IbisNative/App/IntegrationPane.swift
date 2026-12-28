@@ -32,12 +32,14 @@ final class IntegrationPane: ObservableObject {
         self.run = run
     }
 
-    static func start(engine: EngineClient) {
+    static func start(engine: EngineClient, binary: URL) {
         word.run = { try await WordPane.shared.perform($0, before: $1, engine: engine) }
         for pane in [obsidian, libreOffice, googleDocs] {
             pane.run = { action, _ in
-                try await engine.requestSystemIntegration(IntegrationRequest(
+                let result = try await engine.requestSystemIntegration(IntegrationRequest(
                     action: action, language: PickerWords.language, placementBlocked: nil, serverReady: nil))
+                if result.docsServer == true { GoogleDocs.start(binary: binary) }
+                return result
             }
         }
     }

@@ -24,7 +24,7 @@ public sealed partial class IbisWindow
         overview = null;
         libraryView = null;
         // A new query also retires delayed inspector, selection and Share requests.
-        var list = libraryQuery.List is HomeLibraryListIdCitedIn ? null : libraryQuery.List;
+        var list = libraryQuery.List is HomeLibraryListIdCitedIn or HomeLibraryListIdCollection ? null : libraryQuery.List;
         libraryQuery = new(0, "", list, Sort: libraryQuery.Sort);
         pendingSearch = null;
         pendingQuery = null;

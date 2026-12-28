@@ -251,6 +251,19 @@ impl Engine {
         self.prepare_consulting(request, false, cancel)
     }
 
+    /// The records of a file made to share, without the private paths that the
+    /// person's own copy keeps.
+    pub(crate) fn cite_to_share(
+        &self,
+        request: &CitationRequest,
+        cancel: &Cancellation,
+    ) -> Result<CitationResult, EngineError> {
+        cancel.check()?;
+        let state = self.state()?;
+        self.prepare_pack_in_state(&state, request, false, cancel)
+            .map(|cited| cited.value)
+    }
+
     pub(crate) fn prepare_picker_citation(
         &self,
         request: &CitationRequest,

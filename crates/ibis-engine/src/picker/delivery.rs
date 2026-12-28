@@ -50,6 +50,8 @@ pub(super) struct Context<'a> {
     pub shares_references: bool,
     pub language: Language,
     pub editor: Option<PickerEditorDelivery>,
+    /// The editor is a Google document: it gets a live citation or nothing.
+    pub for_docs: bool,
     pub bibliography: Option<&'a Bibliography>,
     pub project: Option<&'a str>,
     pub word_pane: bool,
@@ -82,6 +84,7 @@ impl Default for Context<'_> {
             shares_references: false,
             language: Language::English,
             editor: None,
+            for_docs: false,
             bibliography: None,
             project: None,
             word_pane: false,
@@ -280,14 +283,19 @@ pub(super) fn word_paste(plan: &DeliveryPlan, app: Option<&AppId>, enabled: bool
     enabled && plan.action == DeliveryAction::Paste && app.is_some_and(takes_word_fields)
 }
 
-pub(super) fn editor_plan(language: Language) -> DeliveryPlan {
+pub(super) fn editor_plan(language: Language, docs: bool) -> DeliveryPlan {
+    let (title, short_title) = if docs {
+        ("picker-docs-send", "settings-google-docs")
+    } else {
+        ("picker-bar-send", "picker-delivery-editor")
+    };
     DeliveryPlan {
         action: DeliveryAction::SendToEditor,
         target_label: None,
         reason: None,
         recovery: None,
-        title: crate::catalogue::say(language, "picker-bar-send", &[]),
-        short_title: crate::catalogue::say(language, "picker-delivery-editor", &[]),
+        title: crate::catalogue::say(language, title, &[]),
+        short_title: crate::catalogue::say(language, short_title, &[]),
     }
 }
 
@@ -924,7 +932,7 @@ pub(super) fn deliver(
             )
         };
         let mut plan = if context.editor.is_some() && !matches!(request.intent, DeliveryIntent::Copy {}) {
-            editor_plan(context.language)
+            editor_plan(context.language, context.for_docs)
         } else {
             make_plan(reason, copy, context.shares_references)
         };
@@ -967,6 +975,14 @@ pub(super) fn deliver(
         if promised && word.is_none() && route != Write::Writer {
             return Err(SessionError::SnapshotChanged);
         }
+        let live = context.for_docs && !matches!(request.intent, DeliveryIntent::Copy {});
+        let word = if live {
+            Some(citation.and_then(|citation| citation.word_citation()).ok_or_else(|| {
+                ibis_core::contract::EngineError::citation(ibis_core::contract::CitationError::UnsupportedForm)
+            })?)
+        } else {
+            word
+        };
         let held_for_word = word.is_some() || matches!(route, Write::Pane { .. });
         let claims = crate::delivered::Deliveries::beside(settings_path);
         let target = if held_for_word || action != DeliveryAction::Copy {

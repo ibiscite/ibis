@@ -793,6 +793,7 @@ fn resolve(
         links: Default::default(),
         named_bibliography: Vec::new(),
         keyless_library: false,
+        own_bibliography: false,
     }))
 }
 
@@ -809,6 +810,8 @@ pub(super) struct Scanned {
     links: ibis_sources::document::DirectLinks,
     named_bibliography: Vec<BibliographyName>,
     keyless_library: bool,
+    /// Its libraries are the bibliography it names, and no others.
+    own_bibliography: bool,
 }
 
 /// One citation the window lists, in document order.
@@ -969,7 +972,11 @@ fn write_export(input: &Path, destination: &Path, bytes: &[u8], cancel: &Cancell
 pub(crate) struct OnlineDocument {
     pub fingerprint: Option<Fingerprint>,
     pub snapshot: Arc<ibis_core::contract::Snapshot>,
-    pub items: Option<BTreeSet<ItemRef>>,
+    /// The works it cites. `\nocite{*}` adds every work of the bibliography the
+    /// document names itself, and never the rest of the open library.
+    pub items: BTreeSet<ItemRef>,
+    /// `\nocite{*}` cites works that aren't in `items`: it names no bibliography that is open.
+    pub cites_more: bool,
     pub links: ibis_sources::document::DirectLinks,
     pub unresolved: usize,
 }
@@ -985,15 +992,31 @@ pub(crate) struct DocumentCheck {
 
 impl Scanned {
     fn online(&self) -> OnlineDocument {
+        let snapshot = self.state.index.snapshot().clone();
+        let everything = self.manuscript.cites_everything;
+        let mut items: BTreeSet<_> = self.found().into_iter().map(|found| found.item.clone()).collect();
+        if everything && self.own_bibliography {
+            let records = snapshot.objects().iter().filter_map(|row| row.object.as_record());
+            items.extend(records.map(|record| record.id.clone()));
+        }
         OnlineDocument {
             fingerprint: self.fingerprint.clone(),
-            snapshot: self.state.index.snapshot().clone(),
-            items: (!self.manuscript.cites_everything)
-                .then(|| self.found().into_iter().map(|found| found.item.clone()).collect()),
+            snapshot,
+            items,
+            cites_more: everything && !self.own_bibliography,
             links: self.links.clone(),
             unresolved: self.keys.iter().filter(|(_, record)| record.is_err()).count(),
         }
     }
+}
+
+/// The libraries a manuscript is read against.
+struct ManuscriptState {
+    state: Arc<State>,
+    /// A named bibliography has no citation keys of its own.
+    keyless: bool,
+    /// They are the ones the manuscript names, and no others.
+    own: bool,
 }
 
 /// A file's id already records its canonical path. Never probe a name supplied by an AI app.
@@ -1111,12 +1134,17 @@ impl Engine {
         &self,
         kind: ManuscriptKind,
         names: &mut Vec<BibliographyName>,
-    ) -> Result<(Arc<State>, bool), EngineError> {
+    ) -> Result<ManuscriptState, EngineError> {
         use ibis_core::contract::{CitationKey, CitationKeySource, Snapshot};
         use ibis_sources::SourceCapability::NativeCitationKeys;
         let mut state = self.state()?;
+        let open = |state| ManuscriptState {
+            state,
+            keyless: false,
+            own: false,
+        };
         if names.is_empty() {
-            return Ok((state, false));
+            return Ok(open(state));
         }
         let snapshot = state.index.snapshot();
         let mut matched = HashSet::new();
@@ -1145,11 +1173,14 @@ impl Engine {
             // The CLI and window report files they failed to open separately.
             *names = unsupported;
             if matched.is_empty() && names.is_empty() {
-                return Ok((state, false));
+                return Ok(open(state));
             }
         }
         if by_id.is_empty() && matched.len() == state.libraries.len() {
-            return Ok((state, false));
+            return Ok(ManuscriptState {
+                own: true,
+                ..open(state)
+            });
         }
         let mut records = Vec::new();
         let mut reused = Vec::new();
@@ -1175,7 +1206,11 @@ impl Engine {
         let scoped = Arc::make_mut(&mut state);
         scoped.libraries.retain(|id, _| matched.contains(id));
         scoped.index = Arc::new(super::SnapshotIndex::updated(Arc::new(snapshot), &scoped.index));
-        Ok((state, keyless))
+        Ok(ManuscriptState {
+            state,
+            keyless,
+            own: true,
+        })
     }
 
     fn scan_manuscript_with_links(
@@ -1189,7 +1224,7 @@ impl Engine {
                 Ok(read) => read,
                 Err(refusal) => return Ok(Err(refusal)),
             };
-        let (state, keyless) = self.manuscript_state(kind, &mut named_bibliography)?;
+        let ManuscriptState { state, keyless, own } = self.manuscript_state(kind, &mut named_bibliography)?;
         let (works, mut retitled) = add_live(&state, &mut manuscript, live);
         resolve(state, kind, manuscript, &works, cancel).map(|result| {
             result.map(|mut scanned| {
@@ -1201,6 +1236,7 @@ impl Engine {
                 scanned.links = links;
                 scanned.named_bibliography = named_bibliography;
                 scanned.keyless_library = keyless;
+                scanned.own_bibliography = own;
                 scanned
             })
         })
@@ -1361,11 +1397,12 @@ impl Engine {
         match read {
             Ok(manuscript) => {
                 let mut names = own_bibliography::named(kind, text, Path::new(""));
-                let (state, keyless) = self.manuscript_state(kind.into(), &mut names)?;
+                let ManuscriptState { state, keyless, own } = self.manuscript_state(kind.into(), &mut names)?;
                 let mut result = resolve(state, kind.into(), manuscript, &HashMap::new(), cancel)?;
                 if let Ok(scanned) = &mut result {
                     scanned.named_bibliography = names;
                     scanned.keyless_library = keyless;
+                    scanned.own_bibliography = own;
                 }
                 Ok(result)
             }

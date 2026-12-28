@@ -534,9 +534,9 @@ pub struct Device {
     /// Stops requests from assistant connections that use this profile.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub pause_ai: bool,
-    /// The connected Google Docs sidebar, until the person disconnects it.
+    /// Present while Google Docs is turned on, with the sidebar the person allowed.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub google_docs: Option<crate::google_docs::Grant>,
+    pub google_docs: Option<crate::google_docs::GoogleDocs>,
     #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub ai_search_denied: std::collections::BTreeSet<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
