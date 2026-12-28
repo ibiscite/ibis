@@ -53,7 +53,7 @@ pub(crate) mod reading;
 pub(crate) mod verification;
 pub(crate) mod zotero_web;
 pub use ibis_sources::pdf::IndexProgress;
-pub use verification::typed::{TypedRequest, TypedResult};
+pub use verification::typed::{TypedCitation, TypedDoubt, TypedReference, TypedRequest, TypedResult};
 pub use verification::{MAX_VERIFY_BYTES, Verification, VerifyRequest};
 pub(crate) mod share;
 pub(crate) mod shared_bib;
@@ -70,8 +70,8 @@ pub use document::{
     PagesRequest, PagesResult, PagesReview, PagesWritten, PlacementRequest, PlacementResult,
     Problem as DocumentProblem, QuotedFile, Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest,
     ReferenceSetResult, ReviewRequest, Revision, RevisionChange, RevisionReview, SetOffer, SpacedCitation,
-    UnresolvedPage, UnresolvedReason, Which, WordInsertion, WordParagraph, WordPlacement, WordSelection, WordStep,
-    bibliography_files, citation_spaces, missing_work, plan_placement, plan_word_placement,
+    UnresolvedPage, UnresolvedReason, Which, WithoutPdf, WordInsertion, WordParagraph, WordPlacement, WordSelection,
+    WordStep, bibliography_files, citation_spaces, missing_work, plan_placement, plan_word_placement,
 };
 pub(crate) use document::{CitedInField, bibliography_heading};
 pub(crate) use document::{DocumentCheck, OnlineDocument};

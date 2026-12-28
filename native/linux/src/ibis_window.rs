@@ -8,7 +8,7 @@ use adw::prelude::*;
 use gtk::{gdk, gio, glib};
 use ibis_core::contract::change::{ChangePresentation, ChangeSet};
 use ibis_core::contract::home::{
-    HomeAction, HomeChange, HomeChangeResult, HomeDocument, HomeExport, HomeJobState, HomeLibraryListId,
+    HomeAction, HomeChange, HomeChangeResult, HomeCommand, HomeDocument, HomeExport, HomeJobState, HomeLibraryListId,
     HomeLibraryOverview, HomeModel, HomeOffer, HomePackSource, HomeReport, HomeResult, HomeSection, HomeTarget,
     HomeWords, HomeWork,
 };
@@ -476,10 +476,7 @@ impl IbisWindow {
 
     /// The Library page with Paste to Add open and its box focused, as Add Reference asks.
     pub fn open_add_reference(&self) {
-        let home = &self.0;
-        home.pending_add.set(true);
-        home.select(HomeSection::Library);
-        home.render();
+        self.0.add_reference();
     }
 
     /// `read` says that this library was chosen just now, or was still being read when the window
@@ -646,32 +643,32 @@ impl Home {
             glib::Propagation::Proceed
         });
 
-        // Number keys pick the window destinations in sidebar order.
-        let keys = gtk::ShortcutController::new();
-        keys.set_scope(gtk::ShortcutScope::Managed);
-        for (index, section) in SECTIONS.into_iter().enumerate() {
-            let home = Rc::downgrade(self);
-            keys.add_shortcut(gtk::Shortcut::new(
-                gtk::ShortcutTrigger::parse_string(&format!("<Control>{}", index + 1)),
-                Some(gtk::CallbackAction::new(move |_, _| {
-                    if let Some(home) = home.upgrade() {
-                        home.select(section);
-                    }
-                    glib::Propagation::Stop
-                })),
-            ));
-        }
+        // Text keeps its own keys, so Select All, Undo and Paste stay with the list and the window.
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
         let home = Rc::downgrade(self);
-        keys.add_shortcut(gtk::Shortcut::new(
-            gtk::ShortcutTrigger::parse_string("<Control>f"),
-            Some(gtk::CallbackAction::new(move |_, _| {
-                if let Some(home) = home.upgrade() {
+        keys.connect_key_pressed(move |_, key, code, modifiers| {
+            let Some(home) = home.upgrade().filter(|home| home.window.visible_dialog().is_none()) else {
+                return glib::Propagation::Proceed;
+            };
+            let Some((command, at)) = crate::keys::home_command(key, code, modifiers) else {
+                return glib::Propagation::Proceed;
+            };
+            let library = home.section.get() == HomeSection::Library && !home.busy.get();
+            match command {
+                HomeCommand::FindReferences => {
                     home.select(HomeSection::Library);
                     home.find_in_library();
                 }
-                glib::Propagation::Stop
-            })),
-        ));
+                HomeCommand::NewReference => home.add_reference(),
+                HomeCommand::ShowDetails if library => home.toggle_pane(),
+                HomeCommand::RefreshLibrary if library => home.refresh(),
+                // The key's number is the page's place in the sidebar.
+                HomeCommand::ShowPage if let Some(&section) = SECTIONS.get(at) => home.select(section),
+                _ => return glib::Propagation::Proceed,
+            }
+            glib::Propagation::Stop
+        });
         self.window.add_controller(keys);
         self.accept_files();
         self.intake_inputs();
@@ -800,6 +797,12 @@ impl Home {
         if !self.busy.get() {
             self.refresh();
         }
+        self.render();
+    }
+
+    fn add_reference(self: &Rc<Self>) {
+        self.pending_add.set(true);
+        self.select(HomeSection::Library);
         self.render();
     }
 

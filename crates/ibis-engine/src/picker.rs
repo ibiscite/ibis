@@ -551,6 +551,8 @@ pub struct PickerOpening {
 pub struct PickerChoices {
     /// Each command's keys; a command missing here has its default keys.
     pub keys: std::collections::BTreeMap<PickerActionId, Vec<crate::keys::Binding>>,
+    /// The Reader's keys, which the keyboard guide lists.
+    pub reader_keys: Vec<crate::preview::contract::PreviewShortcut>,
     pub text_size: settings_contract::TextSize,
     pub picker_size: settings_contract::PickerSize,
     pub details: RowDetails,
@@ -569,6 +571,7 @@ impl Default for PickerChoices {
     fn default() -> Self {
         Self {
             keys: Default::default(),
+            reader_keys: crate::keys::preview_shortcuts(&Default::default(), crate::SYSTEM),
             text_size: Default::default(),
             picker_size: Default::default(),
             details: RowDetails::default(),
