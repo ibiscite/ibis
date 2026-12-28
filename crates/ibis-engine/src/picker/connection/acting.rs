@@ -20,7 +20,7 @@ impl<'a> Connection<'a> {
         // Some connection-owned intents never reach the session.
         let before = self.session.observe_input(&intent);
         let mut state = self.apply_intent(intent)?;
-        state.query_set = before.is_some_and(|text| text != state.query);
+        self.session.say_query(before, &mut state);
         Ok(state)
     }
 
