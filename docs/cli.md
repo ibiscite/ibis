@@ -645,6 +645,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | --- | --- |
 | `ATTACHMENT` | The reference's citation key, or an attachment's id from ibis attachments when it has several |
 | `WORDS` | The words to find, ignoring case; quote several words |
+| `--quotation` | Compare a quotation with this edition and show exact and approximate passages for review |
 | `--keys` | Print only the citation key and the page to cite, one line per page |
 
 **`ibis index`**: Queue the local PDFs of a reference for background text indexing

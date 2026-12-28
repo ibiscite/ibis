@@ -6249,6 +6249,7 @@ struct PreviewWireHits: Codable, Hashable, Sendable {
     let hits: [PreviewWireHit]
     let incomplete: String?
     let notice: String?
+    let review: Bool
     let searchedPages: UInt64
 
     enum CodingKeys: String, CodingKey {
@@ -6256,6 +6257,7 @@ struct PreviewWireHits: Codable, Hashable, Sendable {
         case hits = "hits"
         case incomplete = "incomplete"
         case notice = "notice"
+        case review = "review"
         case searchedPages = "searched_pages"
     }
 }
