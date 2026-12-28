@@ -2654,6 +2654,7 @@ libreoffice-addon-kept-edited = 你手动修改过某条引用或参考文献表
 libreoffice-addon-restore-edited = 你手动修改过某条引用或参考文献表，因此 Ibis 将其保留原样。要用 Ibis 写入的内容替换你的修改吗？
 libreoffice-addon-kept-held = 某条引用或参考文献表的文字中有待接受或拒绝的修订、脚注或图片，因此 Ibis 将其保留原样。请先处理，再选择“更新引用”。
 libreoffice-addon-copied = 有些文字看起来像引用，但不可更新，因此 Ibis 将其保留原样。LibreOffice 会把复制的引用粘贴为纯文本。需要可更新的引用时，请在该处重新引用这条文献。
+libreoffice-addon-typed-protected = 此引用位于文档的受保护部分，因此保留为文本。
 libreoffice-addon-file-kept = Ibis 未能让此文件中的引用在 Writer 中可更新。请在存为其他格式之前选择“更新引用”。
 libreoffice-addon-word-plain = Ibis 未能让引用保持可更新状态，因此 Word 文件中的引用是纯文本。请在关闭文稿前重新保存。如果仍然不行，请将文稿存为 .odt，它能让引用保持可更新。
 libreoffice-addon-word-beside = 这次保存之前的文件仍有可更新的引用。Ibis 已把它保留在同一位置：

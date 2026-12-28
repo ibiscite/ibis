@@ -61,6 +61,7 @@ export default {
   "step-change": "Edit Citation",
   "step-insert": "Add Citation",
   "step-refresh": "Update Citations",
+  "typed-protected": "This citation is in a protected part of the document, so it stays as text.",
   "unfinished": "LibreOffice didn’t finish the change. Check the document, then try again.",
   "unlink-body": "Every citation and the bibliography become plain text. Ibis and Zotero can no longer update them. Writer’s Undo brings them back.",
   "word-beside": "The file from before this save still has live citations. Ibis kept it beside this one:",

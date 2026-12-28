@@ -3738,6 +3738,7 @@ libreoffice-addon-kept-edited = You changed a citation or the bibliography by ha
 libreoffice-addon-restore-edited = You changed a citation or the bibliography by hand, so Ibis left it as it is. Replace your changes with what Ibis writes?
 libreoffice-addon-kept-held = Ibis left a citation or the bibliography as it is, because its text holds a change to accept or reject, a note or a picture. Deal with that first, then choose Update Citations.
 libreoffice-addon-copied = Some text looks like a citation but isn’t live, so Ibis left it as it is. LibreOffice pastes a copied citation as plain text. Where you want a live one, cite the reference again.
+libreoffice-addon-typed-protected = This citation is in a protected part of the document, so it stays as text.
 libreoffice-addon-file-kept = Ibis couldn’t make the citations in this file live in Writer. Choose Update Citations before you save it in another format.
 libreoffice-addon-word-plain = The citations in the Word file are plain text, because Ibis couldn’t keep them live. Save the document again before you close it. If that doesn’t help, save it as .odt, which keeps them live.
 libreoffice-addon-word-beside = The file from before this save still has live citations. Ibis kept it beside this one:
