@@ -697,7 +697,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     private func activateAppWindow() {
-        panel.dismiss()
+        if !panel.checkingLibrary { panel.dismiss() }
         activateTitledWindow()
     }
 

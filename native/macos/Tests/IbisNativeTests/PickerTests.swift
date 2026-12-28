@@ -244,7 +244,7 @@ final class PickerTests: XCTestCase {
                                                 withIntermediateDirectories: true)
         try Data(#"{"online_actions":false,"show_tips":false}"#.utf8).write(to: fixture.settings)
         try fixture.identifyDaemon()
-        let store = PickerStore(engine: fixture.client(), file: library, nativePasteDecision: { _, _ in IbisCopyOnly })
+        let store = PickerStore(engine: fixture.client(), file: library, nativePasteDecision: { _, _ in IbisPasted })
         let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
         let home = HomeStore(engine: fixture.client(), libraryFile: library, openPicker: {},
                              useLibrary: { _ in }, dropPDF: { _ in })
@@ -254,8 +254,8 @@ final class PickerTests: XCTestCase {
             home.checkLibraryFromPicker()
             window.showWindow(nil)
         }
-        panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
-        panel.summon()
+        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42)
+        panel.show()
         defer {
             panel.checkLibrary = nil
             if window.window?.isVisible == true { window.close() }
@@ -274,6 +274,7 @@ final class PickerTests: XCTestCase {
         XCTAssertTrue(store.run(.checkLibrary))
         try await eventually { home.libraryPane == .check && !home.busy }
         XCTAssertFalse(panel.isVisible)
+        store.pasteTargetActivated(ProcessInfo.processInfo.processIdentifier)
         window.close()
         try await eventually { panel.isVisible }
         XCTAssertEqual(store.openingGeneration, opening)
@@ -281,6 +282,15 @@ final class PickerTests: XCTestCase {
         XCTAssertEqual(store.editingTarget, target)
         XCTAssertTrue(store.citationDetailsOpen)
         XCTAssertFalse(panel.returnFromLibraryCheck())
+        XCTAssertTrue(store.isOriginalTarget(42))
+        XCTAssertEqual(store.pasteDecision, IbisPasted)
+
+        panel.stepAsideForLibraryCheck()
+        store.pasteTargetActivated(43)
+        panel.focusSearch()
+        XCTAssertFalse(panel.returnFromLibraryCheck())
+        XCTAssertFalse(store.isOriginalTarget(42))
+        XCTAssertEqual(store.pasteDecision, IbisTargetChanged)
     }
 
     @MainActor

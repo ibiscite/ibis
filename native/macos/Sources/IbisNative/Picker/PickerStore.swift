@@ -1726,8 +1726,13 @@ final class PickerStore: ObservableObject {
         focusSearch()
     }
 
+    func isOriginalTarget(_ pid: Int32) -> Bool {
+        opening != nil && targetPID == pid && !pasteTargetChanged
+    }
+
     /// An activation while the panel stays open cannot retarget this citation.
     func pasteTargetActivated(_ pid: Int32) {
+        if panel?.checkingLibrary == true, pid == ProcessInfo.processInfo.processIdentifier { return }
         guard opening != nil, let targetPID, pid != targetPID, !pasteTargetChanged else { return }
         pasteTargetChanged = true
         refreshPasteDecision()

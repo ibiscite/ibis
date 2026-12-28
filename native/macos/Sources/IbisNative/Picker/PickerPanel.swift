@@ -44,7 +44,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private var placed: PickerPlaceRequest?
     private var paperRoom: CGRect?
     private var shown = false
-    private var checkingLibrary = false
+    private(set) var checkingLibrary = false
+    private var libraryReturnApp: NSRunningApplication?
     private var awaitingStayRules = false
     private var verificationOnly = false
     private var opening: Task<Void, Never>?
@@ -513,6 +514,8 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     private func orderPicker(takeFocus: Bool) {
+        checkingLibrary = false
+        libraryReturnApp = nil
         surface.refresh()
         host.layoutSubtreeIfNeeded()
         // Draw once before showing, so the glass never appears empty.
@@ -539,7 +542,10 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
 
     // Leave the session, destination and first responder in place until the Library closes.
     func stepAsideForLibraryCheck() {
+        guard !checkingLibrary else { return }
         checkingLibrary = true
+        resigning = false
+        libraryReturnApp = NSWorkspace.shared.frontmostApplication
         orderOut(nil)
     }
 
@@ -547,12 +553,20 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     func returnFromLibraryCheck() -> Bool {
         guard checkingLibrary else { return false }
         checkingLibrary = false
+        // This panel is nonactivating. Give the writing app its place behind
+        // the panel again, unless the person moved on to a different app.
+        if NSApp.isActive, let app = libraryReturnApp, !app.isTerminated,
+           store.isOriginalTarget(app.processIdentifier) {
+            app.activate(options: [])
+        }
+        libraryReturnApp = nil
         makeKeyAndOrderFront(nil)
         return true
     }
 
     func dismiss(forDelivery: Bool = false) {
         checkingLibrary = false
+        libraryReturnApp = nil
         opening?.cancel()
         opening = nil
         guard shown || positioning != nil else { return }
@@ -587,7 +601,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     func focusSearch() {
-        makeKeyAndOrderFront(nil)
+        if !returnFromLibraryCheck() { makeKeyAndOrderFront(nil) }
         store.focusSearch()
     }
 
