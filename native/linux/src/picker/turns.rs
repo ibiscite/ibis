@@ -817,11 +817,37 @@ impl Picker {
                     let text = grant.text;
                     // The engine decided whether this is still a paste. What the person copied since
                     // Return is never replaced.
+                    let saved = if pasting
+                        && grant.give_back
+                        && !grant.authorize_send
+                        && !to_editor
+                        && picker.delivery.enabled.get()
+                        && can_copy()
+                    {
+                        crate::give_back::Saved::capture(
+                            &picker.search.clipboard(),
+                            &picker.delivery,
+                            &text,
+                            started + Duration::from_millis(PASTE_DEADLINE_MS),
+                            can_copy,
+                        )
+                        .await
+                    } else {
+                        None
+                    };
+                    // Reading a selection yields to GTK. Escape, focus and
+                    // clipboard changes during that time still cancel this press.
                     let current = !grant.authorize_send && current();
                     let written =
                         (current && grant.editor.as_ref().is_none_or(|editor| editor.copy) && !text.contains('\0'))
                             .then(|| citation_content(&text, grant.html.as_deref(), grant.rtf.as_deref()))
-                            .filter(|content| can_copy() && picker.publish_copy(content));
+                            .and_then(|content| {
+                                let publish = |data: &gdk::ContentProvider| can_copy() && picker.publish_copy(data);
+                                match &saved {
+                                    Some(saved) => saved.publish(&picker.search.clipboard(), content, publish),
+                                    None => publish(&content).then_some(content),
+                                }
+                            });
                     let published = picker.clipboard_changes.get();
                     let mut copied = written.is_some();
                     let sent = grant.destination_send.is_some();
@@ -884,7 +910,21 @@ impl Picker {
                             .await;
                         // Nothing sent leaves only a copy; keys sent in part may have pasted.
                         effect = match pasted {
-                            desktop_focus::Paste::Sent => DeliveryEffect::PasteSent {},
+                            desktop_focus::Paste::Sent => {
+                                if let Some(saved) = saved {
+                                    let weak = Rc::downgrade(&picker);
+                                    saved.sent(display.clipboard(), content.clone(), move || {
+                                        weak.upgrade().is_some_and(|picker| {
+                                            !picker.closed.get()
+                                                && picker.delivery.enabled.get()
+                                                && picker.delivery.give_back.get()
+                                                && picker.clipboard_changes.get() == published
+                                                && attempt.is_some_and(|press| picker.presses.current(press, None))
+                                        })
+                                    });
+                                }
+                                DeliveryEffect::PasteSent {}
+                            }
                             desktop_focus::Paste::Refused(reason) => DeliveryEffect::Copied { reason: Some(reason) },
                             desktop_focus::Paste::Partial => DeliveryEffect::Unknown {
                                 uncertainty: PasteUncertainty::PartialInput,
