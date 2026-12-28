@@ -94,6 +94,10 @@ pub(super) fn case(id: ActionId, engine: &Engine, dir: &Path, file: &str) -> boo
         ActionId::RetractionCheck => online_off(public(doi)),
         ActionId::DeadLinkCheck => online_off(public(json!({"target": {"scope": "one", "value": url}}))),
         ActionId::ArchiveLink => online_off(public(json!({"url": url, "save": true}))),
+        ActionId::NewWorks => {
+            let document = dir.join("invented-draft.md");
+            online_off(public(json!({"document": document, "since": "2026-01-31"})));
+        }
         ActionId::OpenAccess => online_off(public(doi)),
         ActionId::CheckIdentifiers => {
             let data = answer(public(json!({"target": {"scope": "library"}}))).data;

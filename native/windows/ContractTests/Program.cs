@@ -884,6 +884,19 @@ static void CheckTaggedReplies()
         Report.Findings: [{ Action: { Line.After: "new", Target: HomeTargetRun { Offer: { Revision: 7, Number: 2 } } } }] } })
         throw new Exception("Expected a nested fix with both tags last.");
 
+    // A form keeps its fields, and its answer names only the offer and what was typed.
+    var asked = JsonSerializer.Deserialize("""
+        {"offer":{"revision":7,"number":2},"submit":"Find","help":"Help","fields":[
+          {"id":"since","label":"Since","value":"2026-01-31","control":"date","visible":true,"problem":null}]}
+        """, EngineContractJson.Default.HomeForm);
+    if (asked is not { Offer: { Revision: 7, Number: 2 }, Fields: [{ Id: "since", Control: RecordControl.Date } since] })
+        throw new Exception("Expected a report's form.");
+    HomeWork typed = new HomeWorkAnswered(asked.Offer, [new RecordValue(since.Id, since.Value)]);
+    var written = JsonSerializer.SerializeToElement(typed, EngineContractJson.Default.HomeWork);
+    if (written.GetProperty("action").GetString() != "answered" || written.EnumerateObject().Count() != 3
+        || written.GetProperty("values")[0].GetProperty("value").GetString() != "2026-01-31")
+        throw new Exception("Expected the form's answer.");
+
     const string applied = """
         "changes":{"presentation":"inline","file":"a.bib","summary":"","apply":"","destructive":false,"entries":[],"diff":"","confirm":"c"},
         "undo":{"path":"a.bib","token":"t","action":"undo"}
