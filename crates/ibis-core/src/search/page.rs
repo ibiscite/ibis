@@ -295,6 +295,22 @@ impl PageWords {
         self.quote_candidates_after(original, 0, limit, stop)
     }
 
+    /// A quotation must not begin or end inside a word or decimal number.
+    /// The offset is a byte boundary in the normalized page text.
+    pub fn inside_word(&self, at: usize) -> bool {
+        let part = |c: char| c.is_alphanumeric() && !is_cjk_char(c);
+        let (left, right) = self.text.split_at(at);
+        left.ends_with(part) && right.starts_with(part)
+            || left.ends_with(char::is_numeric)
+                && right
+                    .strip_prefix(['.', ','])
+                    .is_some_and(|tail| tail.starts_with(char::is_numeric))
+            || right.starts_with(char::is_numeric)
+                && left
+                    .strip_suffix(['.', ','])
+                    .is_some_and(|head| head.ends_with(char::is_numeric))
+    }
+
     /// When searching two consecutive pages, only count matches that reach
     /// the second. The first page has already had its own result budget.
     pub fn quote_candidates_after(
@@ -308,25 +324,12 @@ impl PageWords {
         let mut found = Vec::new();
         let mut from = 0;
         let mut exact_count = 0;
-        let inside = |at| {
-            let part = |c: char| c.is_alphanumeric() && !is_cjk_char(c);
-            let (left, right) = self.text.split_at(at);
-            left.ends_with(part) && right.starts_with(part)
-                || left.ends_with(char::is_numeric)
-                    && right
-                        .strip_prefix(['.', ','])
-                        .is_some_and(|tail| tail.starts_with(char::is_numeric))
-                || right.starts_with(char::is_numeric)
-                    && left
-                        .strip_suffix(['.', ','])
-                        .is_some_and(|head| head.ends_with(char::is_numeric))
-        };
         while exact_count < limit && !wanted.folded.is_empty() && !stop() {
             let Some(hit) = self.matches_until(&wanted.folded, from..usize::MAX, stop).next() else {
                 break;
             };
             from = hit.chars.start + 1;
-            if hit.chars.end <= after || inside(hit.bytes.start) || inside(hit.bytes.end) {
+            if hit.chars.end <= after || self.inside_word(hit.bytes.start) || self.inside_word(hit.bytes.end) {
                 continue;
             }
             let exact = hit.quote.split_whitespace().eq(wanted.text.split_whitespace());
@@ -357,7 +360,7 @@ impl PageWords {
                     continue;
                 }
                 let bytes = self.origins[span.start].0 as usize..self.origins[span.end].0 as usize;
-                if bytes.start < covered || inside(bytes.start) || inside(bytes.end) {
+                if bytes.start < covered || self.inside_word(bytes.start) || self.inside_word(bytes.end) {
                     continue;
                 }
                 let at = found[..literal].partition_point(|hit| hit.bytes.end <= bytes.start);

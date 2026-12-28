@@ -187,6 +187,8 @@ impl DocumentText {
 pub enum PdfRead<'a> {
     Attachment(Option<&'a PdfReader>),
     Search(&'a PdfReader),
+    /// Page corrections require both the words and labels from the current file.
+    Current(&'a PdfReader),
 }
 
 /// An attachment's text from Zotero's index, the PDF itself, or both.
@@ -206,11 +208,12 @@ pub fn text_of(
         return (zotero.map_or(TextState::NotIndexed, TextState::Text), None);
     };
     let zotero = match access {
+        PdfRead::Current(_) => None,
         PdfRead::Attachment(None) => zotero,
         _ => zotero.filter(DocumentText::has_searchable_text),
     };
     let (reader, revision) = match access {
-        PdfRead::Search(reader) => (reader, None),
+        PdfRead::Search(reader) | PdfRead::Current(reader) => (reader, None),
         PdfRead::Attachment(reader) => {
             let revision = match PdfRevision::read(file, cancelled.clone()) {
                 Ok(revision) => Some(revision),
@@ -294,6 +297,15 @@ mod pdf_tests {
             text_of(None, search, Arc::new(|| false)),
             (TextState::Text(_), None)
         ));
+
+        // A replacement can have exactly as many pages as the old index.
+        let stale = DocumentText::from_zotero("Old one\u{c}Old two".into(), Some(2), Some(2));
+        let current = Some((PdfRead::Current(&reader), file.as_path()));
+        let (TextState::Text(fresh), _) = text_of(Some(stale), current, Arc::new(|| false)) else {
+            panic!("current PDF")
+        };
+        assert!(fresh.body == Body::Pages(vec!["PDF one".into(), "PDF two".into()]));
+        assert_eq!(fresh.cite_page(2).as_deref(), Some("ii"));
 
         let complete = DocumentText::from_zotero("Zotero one\u{c}Zotero two".into(), Some(2), Some(2));
         let (TextState::Text(text), Some(_)) = text_of(Some(complete), pdf, Arc::new(|| false)) else {

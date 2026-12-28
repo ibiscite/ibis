@@ -645,6 +645,12 @@ final class HomeStore: ObservableObject {
         }
     }
 
+    func saveCorrections(_ corrections: HomeCorrections, chosen: [String]) {
+        save(name: corrections.file.basename, ext: corrections.file.extension) {
+            .saveCorrections(chosen: chosen, destination: $0, offer: corrections.offer, replace: $1)
+        }
+    }
+
     func exportDocument(_ choice: HomeExport) {
         guard let document else { return }
         save(name: choice.file.basename, ext: choice.file.extension) { [style] in
@@ -952,7 +958,7 @@ final class HomeStore: ObservableObject {
         }
         switch work {
         case .checkDocument, .checkDocumentLocal, .undoRename: clearDocumentReport()
-        case .finishDocument, .exportDocument, .exportReferences: savedFiles[destination] = nil
+        case .finishDocument, .exportDocument, .exportReferences, .saveCorrections: savedFiles[destination] = nil
         default: break
         }
         let source = libraryFile
@@ -1005,7 +1011,7 @@ final class HomeStore: ObservableObject {
             setDocument(next)
         case let .report(report):
             switch work {
-            case .finishDocument, .exportDocument, .exportReferences:
+            case .finishDocument, .exportDocument, .exportReferences, .saveCorrections:
                 if destination == .library {
                     let text = ([report.message] + report.findings.map(\.text)).joined(separator: " ")
                     libraryNotice = LibraryNotice(text: text, file: report.saved, problem: report.saved == nil || !report.findings.isEmpty)

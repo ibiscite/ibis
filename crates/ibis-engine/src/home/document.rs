@@ -6,7 +6,7 @@ use crate::service::verification::ConfirmedWork;
 use crate::write::{WriteError, WriteProblem};
 use crate::{
     CheckResult, DocumentProblem, ExportRequest, ExportResult, Finding, FormatIssueKind, FormatRefusal, FormatRequest,
-    FormatResult, online, outputs, settings,
+    FormatResult, PagesRequest, PagesResult, UnresolvedPage, online, outputs, settings,
 };
 use ibis_core::contract::change::ChangePresentation;
 use ibis_core::contract::home::*;
@@ -280,6 +280,10 @@ impl Work {
         } else {
             self.words.counted("home-library-references", &[("count", references)])
         };
+        // An older Zotero index can still put the words on their old page.
+        // Offer a fresh PDF comparison even when the first check passed.
+        let review_pages =
+            !comments && read.complete && set.is_none() && cited.iter().any(|citation| citation.quoted_page);
         let additions = additions(additions_file.as_deref(), &read.findings);
         let snapshot = links
             .as_ref()
@@ -544,6 +548,11 @@ impl Work {
                     path: document.path.clone(),
                     set,
                 })
+            }));
+        }
+        if review_pages {
+            report.actions.push(self.action(Target::PageReview {
+                path: document.path.clone(),
             }));
         }
         report.actions.extend(new_works.map(|target| self.action(target)));
@@ -821,6 +830,105 @@ impl Work {
                 }
                 _ => self.words.get("home-finish-destination"),
             }),
+        }
+    }
+
+    fn pages(
+        &self,
+        document: &HomeDocument,
+        apply: Vec<String>,
+        output: Option<PathBuf>,
+    ) -> Result<PagesResult, String> {
+        self.phase("home-checking")?;
+        let path = PathBuf::from(&document.path);
+        let own = self.named_bibliography(&path)?;
+        let request = PagesRequest {
+            document: path,
+            apply,
+            output,
+        };
+        own.as_ref()
+            .unwrap_or(&self.engine)
+            .correct_pages(&request, &self.cancel)
+            .map(|result| result.value)
+            .map_err(|error| self.words.error(error))
+    }
+
+    fn unresolved_pages(&self, document: &HomeDocument, pages: &[UnresolvedPage]) -> Vec<HomeFinding> {
+        pages
+            .iter()
+            .map(|page| {
+                let text = page.message(|id, args| self.words.with(id, args));
+                self.finding(document, text, Some(page.place), HomeFindingKind::Quote)
+            })
+            .collect()
+    }
+
+    /// The document's moved quotations, each with a page to tick, and the cited
+    /// pages that could not be confirmed.
+    pub(super) fn review_pages(&self, path: String) -> Result<HomeResult, String> {
+        let document = self.standing(&path)?;
+        let review = match self.pages(&document, Vec::new(), None)? {
+            PagesResult::Review(review) => review,
+            PagesResult::Refused(refusal) => return Err(refusal.message(self.words)),
+            PagesResult::Written(_) => return Err(self.words.error(ErrorCode::Internal.into())),
+        };
+        let findings = self.unresolved_pages(&document, &review.unresolved);
+        let HomeResult::Report { mut report } = report(review.count(self.words.0), findings, None) else {
+            unreachable!()
+        };
+        report.note = Some(self.words.get("home-pages-limits"));
+        if !review.corrections.is_empty() {
+            let name = Path::new(&document.path);
+            let part = |part: Option<&std::ffi::OsStr>| part.unwrap_or_default().to_string_lossy().into_owned();
+            report.corrections = Some(Box::new(HomeCorrections {
+                offer: self.offer(Target::PageCorrections {
+                    path: document.path.clone(),
+                }),
+                title: self.words.get("home-pages-title"),
+                rows: review
+                    .corrections
+                    .into_iter()
+                    .map(|found| HomeCorrection {
+                        id: found.id,
+                        text: found.quote,
+                        location: self.place(false, &found.place),
+                        line: HomeLineChange {
+                            before: found.before,
+                            after: found.after,
+                        },
+                    })
+                    .collect(),
+                save: self.words.get("home-pages-save"),
+                help: self.words.get("home-pages-save-help"),
+                file: HomeSave {
+                    basename: format!("{}-{}", part(name.file_stem()), self.words.get("home-pages-suffix")),
+                    extension: part(name.extension()),
+                },
+            }));
+        }
+        report
+            .actions
+            .push(self.action(Target::CheckDocument { path: document.path }));
+        Ok(HomeResult::Report { report })
+    }
+
+    /// A copy of the document with the ticked corrections, if each still holds.
+    pub(super) fn save_pages(
+        &self,
+        path: String,
+        chosen: Vec<String>,
+        destination: String,
+    ) -> Result<HomeResult, String> {
+        let document = self.standing(&path)?;
+        match self.pages(&document, chosen, Some(self.destination(&destination)?))? {
+            PagesResult::Written(written) => Ok(report(
+                written.count(self.words.0),
+                self.unresolved_pages(&document, &written.unresolved),
+                Some(destination),
+            )),
+            PagesResult::Refused(refusal) => Err(refusal.message(self.words)),
+            PagesResult::Review(_) => Err(self.words.error(ErrorCode::Internal.into())),
         }
     }
 
@@ -1237,6 +1345,7 @@ pub(super) fn report(message: String, findings: Vec<HomeFinding>, saved: Option<
             tools: None,
             message,
             form: None,
+            corrections: None,
             findings,
             saved,
             files: Vec::new(),

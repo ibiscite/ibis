@@ -13,9 +13,10 @@ use crate::service::verification::{self, Verification, VerifyRequest};
 use crate::service::{
     Cancellation, CheckRequest, CheckResult, CluesRequest, CluesResult, DispatchResult, Engine, EntryResult,
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
-    HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, PlacementRequest, PlacementResult,
-    ProjectResult, QuoteResult, ReadResult, ReadingWeekResult, ReferenceSetRequest, ReferenceSetResult, Reply,
-    SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult, ZoteroLinkResult, answers, parameters,
+    HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, PagesRequest, PagesResult, PlacementRequest,
+    PlacementResult, ProjectResult, QuoteResult, ReadResult, ReadingWeekResult, ReferenceSetRequest,
+    ReferenceSetResult, Reply, SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult,
+    ZoteroLinkResult, answers, parameters,
 };
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::events::{ChangeSnapshot, Subscribe};
@@ -731,6 +732,17 @@ rows! {
             deadline: Read,
             answer: answers::format,
             reply: Reply::Format,
+            needs: Records,
+            network: Offline,
+            palette: [],
+            facts: [ReadsApp],
+        }
+        /// Find the new pages of quotations whose source was replaced, and write the ones you choose in a copy of the manuscript.
+        CorrectPages "correct-pages": PagesRequest => Checked<PagesResult> {
+            action: CorrectPages,
+            deadline: Verification,
+            answer: answers::correct_pages,
+            reply: Reply::CorrectPages,
             needs: Records,
             network: Offline,
             palette: [],

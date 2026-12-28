@@ -365,6 +365,52 @@ pub(super) fn format<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     })))
 }
 
+pub(super) fn declare_correct_pages(subcommand: Command) -> Command {
+    subcommand
+        .arg(
+            Arg::new("document")
+                .value_name("DOCUMENT")
+                .required(true)
+                .value_parser(clap::value_parser!(PathBuf))
+                .help("The manuscript that cites the replaced source; it is never changed"),
+        )
+        .arg(
+            Arg::new("apply")
+                .long("apply")
+                .value_name("ID")
+                .action(ArgAction::Append)
+                .requires("to")
+                .help("Make this correction from the review; repeat it for each one you checked"),
+        )
+        .arg(
+            Arg::new("to")
+                .long("to")
+                .value_name("NEW_FILE")
+                .requires("apply")
+                .value_parser(clap::value_parser!(PathBuf))
+                .help("A new file of the same kind for the corrected copy"),
+        )
+        .after_help(
+            "Attach the replacement as the reference's only version first. Run without --apply to review.\n\
+             Only a quotation beside its citation can be matched, and only a PDF with printed page labels \
+             gives a page.\n\
+             Copies are written for Markdown, Quarto, R Markdown, LaTeX and Typst. Word and OpenDocument files \
+             are reviewed only.\n\
+             Keep the copy beside the original: its links to other files are not changed. Included files are \
+             not reviewed.",
+        )
+}
+
+pub(super) fn correct_pages<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
+    let Run { args, .. } = run;
+    let mut params = json!({ "document": chosen(args, "document")? });
+    if let Some(ids) = args.get_many::<String>("apply") {
+        params["apply"] = json!(ids.collect::<Vec<_>>());
+        params["output"] = json!(destination(args, "to")?);
+    }
+    Ok(Step::Ask(params))
+}
+
 pub(super) fn declare_reference_set(subcommand: Command) -> Command {
     subcommand
         .arg(
