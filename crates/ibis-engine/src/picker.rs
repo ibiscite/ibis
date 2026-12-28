@@ -315,6 +315,7 @@ fn open_result(
             history_epoch: Default::default(),
             paste_refusal: None,
             writer_ready: false,
+            writer_binding: WriterBinding::Ordinary,
             corrects: false,
             presentation: PickerPresentation::default(),
         },
@@ -492,6 +493,25 @@ impl Evidence {
     }
 }
 
+/// A Writer menu launch may insert only through the add-on that can check
+/// the original document. Even a lost handoff must not enable a plain paste.
+#[derive(Clone, Default, PartialEq, Eq)]
+enum WriterBinding {
+    #[default]
+    Ordinary,
+    Unverified,
+    Verified(String),
+}
+
+impl WriterBinding {
+    fn token(&self) -> Option<&str> {
+        match self {
+            Self::Verified(token) => Some(token),
+            _ => None,
+        }
+    }
+}
+
 /// Facts captured when opening a library. The session keeps them for later replies.
 #[derive(Default)]
 pub struct PickerOpening {
@@ -509,6 +529,7 @@ pub struct PickerOpening {
     pub(crate) paste_refusal: Option<CopyReason>,
     /// Writer is in front and its Ibis add-on can insert without a paste.
     pub(crate) writer_ready: bool,
+    writer_binding: WriterBinding,
     /// It opens on a citation of the document, which is never the ordinary draft.
     pub(crate) corrects: bool,
     pub(crate) presentation: PickerPresentation,

@@ -169,6 +169,7 @@ impl<'a> Connection<'a> {
                     }
                 }),
                 promised_editable: session.promises_editable(),
+                writer_binding: &self.writer_binding,
                 corrected: corrects.then_some(&corrected),
                 entered,
                 shares_references: session.shares_references(),

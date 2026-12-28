@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace IbisPicker;
 
-internal enum LaunchKind { Preview, Reference, PickerLink, File }
+internal enum LaunchKind { Preview, Reference, PickerLink, File, Writer }
 
 internal sealed record PickerLaunch(string Target, string? Page = null, string? Find = null,
     LaunchKind Kind = LaunchKind.Preview, string? LibraryFile = null)
@@ -20,6 +20,8 @@ internal sealed record PickerLaunch(string Target, string? Page = null, string? 
 
     internal static PickerLaunch? Parse(string[] arguments)
     {
+        if (arguments is ["--writer", { Length: 32 } token] && token.All(Uri.IsHexDigit))
+            return new PickerLaunch(token, Kind: LaunchKind.Writer);
         if (arguments is [var link] && link.StartsWith("ibis:", StringComparison.OrdinalIgnoreCase))
             return new PickerLaunch(link, Kind: LaunchKind.PickerLink);
         // Explorer passes an absolute path. Home supplies the manuscript extensions.

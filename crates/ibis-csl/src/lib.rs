@@ -214,13 +214,4 @@ impl Formatter {
     pub fn style_writes_notes(id: &str) -> Result<bool, FormatError> {
         Ok(catalog::resolve(id)?.traits.note)
     }
-    /// Whether the style `id` cites with raised numbers, which stand right
-    /// after their word.
-    pub fn style_raises_numbers(id: &str) -> Result<bool, FormatError> {
-        Ok(catalog::resolve(id)?.traits.raised)
-    }
-    /// Whether the style `id` sets its bibliography with a hanging indent.
-    pub fn style_hangs_entries(id: &str) -> Result<bool, FormatError> {
-        Ok(catalog::resolve(id)?.traits.hanging_indent)
-    }
 }

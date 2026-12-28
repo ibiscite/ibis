@@ -4353,6 +4353,7 @@ public sealed partial record PickerEditorDelivery(
 [JsonDerivedType(typeof(PickerEffectCopyCitation), "copy-citation")]
 [JsonDerivedType(typeof(PickerEffectOpen), "open")]
 [JsonDerivedType(typeof(PickerEffectPreview), "preview")]
+[JsonDerivedType(typeof(PickerEffectHighlights), "highlights")]
 [JsonDerivedType(typeof(PickerEffectQuickLook), "quick-look")]
 [JsonDerivedType(typeof(PickerEffectAttachments), "attachments")]
 [JsonDerivedType(typeof(PickerEffectReveal), "reveal")]
@@ -4372,6 +4373,8 @@ public sealed partial record PickerEffectPreview(
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
     [property: JsonPropertyName("printed")] string? Printed = null,
     [property: JsonPropertyName("words")] string? Words = null) : PickerEffect;
+public sealed partial record PickerEffectHighlights(
+    [property: JsonPropertyName("value"), JsonRequired] PickerHighlights Value) : PickerEffect;
 public sealed partial record PickerEffectQuickLook(
     [property: JsonPropertyName("uris"), JsonRequired] string[] Uris) : PickerEffect;
 public sealed partial record PickerEffectAttachments(
@@ -4641,6 +4644,17 @@ public sealed partial record PickerHelloRequest(
 
 public sealed partial record PickerHelloResult(
     [property: JsonPropertyName("language"), JsonRequired] Language Language);
+
+public sealed partial record PickerHighlight(
+    [property: JsonPropertyName("quote"), JsonRequired] string Quote,
+    [property: JsonPropertyName("comment")] string? Comment = null,
+    [property: JsonPropertyName("page")] string? Page = null);
+
+public sealed partial record PickerHighlights(
+    [property: JsonPropertyName("marks"), JsonRequired] PickerHighlight[] Marks,
+    [property: JsonPropertyName("reference"), JsonRequired] string Reference,
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("message")] string? Message = null);
 
 public sealed partial record PickerHistoryDocument(
     [property: JsonPropertyName("identity"), JsonRequired] string Identity,
@@ -4997,7 +5011,8 @@ public sealed partial record PickerOpenRequest(
     [property: JsonPropertyName("resume")] bool? Resume = null,
     [property: JsonPropertyName("rows_first")] bool? RowsFirst = null,
     [property: JsonPropertyName("site")] string? Site = null,
-    [property: JsonPropertyName("summoned")] bool? Summoned = null);
+    [property: JsonPropertyName("summoned")] bool? Summoned = null,
+    [property: JsonPropertyName("writer_token")] string? WriterToken = null);
 
 public sealed partial record PickerOpenResult(
     [property: JsonPropertyName("accent"), JsonRequired] Accent Accent,
@@ -5324,7 +5339,7 @@ public sealed partial record PickerRow(
     [property: JsonPropertyName("year")] string? Year = null);
 
 [JsonConverter(typeof(PickerRowActionConverter))]
-public enum PickerRowAction { CopyKey, CopyDoi, CopyBibtex, CopyRis, CopyCslJson, CopyEntry, CopyLink, OpenPreview, OpenAtPage, QuickLookPdf, AddLookupBibtex, AddLookupZotero, CopyCitation, CopyAiQuestion, OpenLink, Attachments, OpenPdf, OpenPdfInZotero, RevealPdf, CopyPdfPath, SavePdfCopy, RevealInZotero, ShowInBibdesk, OpenFlagged }
+public enum PickerRowAction { CopyKey, CopyDoi, CopyBibtex, CopyRis, CopyCslJson, CopyEntry, CopyLink, OpenPreview, Highlights, OpenAtPage, QuickLookPdf, AddLookupBibtex, AddLookupZotero, CopyCitation, CopyAiQuestion, OpenLink, Attachments, OpenPdf, OpenPdfInZotero, RevealPdf, CopyPdfPath, SavePdfCopy, RevealInZotero, ShowInBibdesk, OpenFlagged }
 
 internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
 {
@@ -5338,6 +5353,7 @@ internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
         "copy-entry" => PickerRowAction.CopyEntry,
         "copy-link" => PickerRowAction.CopyLink,
         "open-preview" => PickerRowAction.OpenPreview,
+        "highlights" => PickerRowAction.Highlights,
         "open-at-page" => PickerRowAction.OpenAtPage,
         "quick-look-pdf" => PickerRowAction.QuickLookPdf,
         "add-lookup-bibtex" => PickerRowAction.AddLookupBibtex,
@@ -5367,6 +5383,7 @@ internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
         PickerRowAction.CopyEntry => "copy-entry",
         PickerRowAction.CopyLink => "copy-link",
         PickerRowAction.OpenPreview => "open-preview",
+        PickerRowAction.Highlights => "highlights",
         PickerRowAction.OpenAtPage => "open-at-page",
         PickerRowAction.QuickLookPdf => "quick-look-pdf",
         PickerRowAction.AddLookupBibtex => "add-lookup-bibtex",

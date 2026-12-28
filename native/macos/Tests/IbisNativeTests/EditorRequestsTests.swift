@@ -11,7 +11,7 @@ final class EditorRequestsTests: XCTestCase {
             let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
             let picker = try await engine.openWhenRead(PickerOpenRequest(app: nil, appRun: nil, editor: id, file: nil,
                                                                historyDocument: nil, identity: nil, language: .enUS, presentation: nil, reload: nil,
-                                                               resume: false, rowsFirst: nil, site: nil, summoned: true))
+                                                               resume: false, rowsFirst: nil, site: nil, summoned: true, writerToken: nil))
             XCTAssertEqual(picker.state.screen.deliveryPlan.action, .sendToEditor)
             XCTAssertEqual(picker.state.screen.deliveryPlan.title, "Send to Editor")
             let state = try await engine.act(.type(query: "lanterns"))

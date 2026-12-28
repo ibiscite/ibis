@@ -2,9 +2,14 @@
 """The Ibis menu in Writer, and the door the Ibis picker comes in by."""
 
 from contextlib import contextmanager
+import hashlib
+import json
+import os
 import re
+import secrets
 import subprocess
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
+from urllib.request import url2pathname
 
 import unohelper
 from com.sun.star.awt import XActionListener, XItemListener, XTextListener
@@ -240,16 +245,17 @@ def working(document, title):
         bar.end()
 
 
-def edit(command, *args):
+def edit(command, *args, document=None):
     """Whether the command went through."""
     try:
-        return edit_document(command, *args)
+        return edit_document(command, *args, document=document)
     except DisposedException:
         return False
 
 
-def edit_document(command, *args):
-    document = writer_document()
+def edit_document(command, *args, document=None):
+    if document is None:
+        document = writer_document()
     ibis = ibis_command()
     if command == "insert" and (document is None or ibis is None):
         # The picker waits for this to claim its citation; unclaimed, it pastes it.
@@ -327,7 +333,13 @@ def edit_document(command, *args):
 # The Ibis picker sends a citation here, with the time of its Return and how many
 # windows LibreOffice had then (0 for unknown), and `ibis` holds what it chose. It belongs in the document that was in front then: with
 # another one there since, it stays unclaimed and the picker keeps it.
-def insert(*args):
+def insert_for(*args):
+    """Only Add Citation's own opening may insert into the document it saw."""
+    if len(args) >= 4 and isinstance(args[-1], str) and re.fullmatch("[a-f0-9]{32}", args[-1]):
+        insert(*args[:-1], opening=args[-1])
+
+
+def insert(*args, opening=None):
     # What the URL names comes last, after anything of LibreOffice's own.
     token, pressed, windows = args[-3:] if len(args) > 2 else (None, "", "")
     front = watch_front(XSCRIPTCONTEXT.getComponentContext(), writer_document())  # noqa: F821
@@ -340,7 +352,13 @@ def insert(*args):
     late = front.started >= pressed
     if front.moved_since(pressed) or late and (len(open_texts()) > 1 or int(windows) > now_open):
         return
-    edit("insert", token)
+    if opening is None:
+        edit("insert", token)
+        return
+    document = writer_document()
+    saved = saved_document(document)
+    if saved and front.opening == (opening, document.RuntimeUID, saved):
+        edit("insert", token, document=document)
 
 
 def add_bibliography(*_):
@@ -350,6 +368,7 @@ def add_bibliography(*_):
 # Opens the picker on the citation at the cursor; its Enter comes back through `insert`.
 def change_citation(*_):
     if edit("change"):
+        watch_front(XSCRIPTCONTEXT.getComponentContext(), writer_document()).opening = None  # noqa: F821
         open_picker()
 
 
@@ -436,22 +455,57 @@ def save_for_word(*_):
         say(failed or WORDS["unfinished" if unfinished else "word-held"])
 
 
+def saved_document(document):
+    """Never infer a file from a title or the only window left open."""
+    try:
+        if document is None or not document.hasLocation() or not document.RuntimeUID:
+            return None
+        frame = XSCRIPTCONTEXT.getDesktop().getActiveFrame()  # noqa: F821
+        controller = frame.getController() if frame else None
+        if not controller or controller.getModel() != document:
+            return None
+        location = urlsplit(document.getLocation())
+        if (location.scheme != "file" or location.netloc or location.query or location.fragment
+                or not location.path.startswith("/") or location.path.startswith("//")):
+            return None
+        path = url2pathname(location.path)
+        name = os.path.basename(path)
+        if (not name or not os.path.isabs(path) or path.startswith(("//", "\\\\"))
+                or "\ufffd" in path or not os.path.isfile(path)):
+            return None
+        return {"identity": hashlib.sha256(path.encode()).hexdigest(), "name": name}
+    except (AttributeError, OSError, ValueError, DisposedException):
+        return None
+
+
 # Opens the Ibis picker over Writer; its Enter comes back through `insert`.
 def add_citation(*_):
-    if writer_document() is None:
+    document = writer_document()
+    if document is None:
         say(WORDS["open-first"])
         return
-    open_picker()
+    front = watch_front(XSCRIPTCONTEXT.getComponentContext(), document)  # noqa: F821
+    front.opening = None
+    saved = saved_document(document)
+    if saved:
+        token = secrets.token_hex(16)
+        front.document = document.RuntimeUID
+        front.opening = (token, front.document, saved)
+        open_picker({"token": token, "document": saved})
+    else:
+        open_picker()
 
 
-def open_picker():
+def open_picker(opening=None):
     ibis = ibis_command()
     if ibis is None:
         say(WORDS["no-ibis"])
         return
     try:
-        opened = subprocess.run([ibis, "toggle"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL, timeout=15, **hidden()).returncode == 0
+        command = [ibis, "libreoffice", "open"] if opening else [ibis, "toggle"]
+        source = {"input": json.dumps(opening).encode()} if opening else {"stdin": subprocess.DEVNULL}
+        opened = subprocess.run(command, **source, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                timeout=15, **hidden()).returncode == 0
     except subprocess.TimeoutExpired:
         opened = True
     except OSError:
@@ -461,4 +515,4 @@ def open_picker():
 
 
 g_exportedScripts = (add_citation, add_bibliography, change_citation, edit_bibliography, unlink, refresh,
-                     refresh_library, insert, restyle, save_for_word)
+                     refresh_library, insert, insert_for, restyle, save_for_word)

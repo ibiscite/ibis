@@ -9,9 +9,7 @@ internal static class LayoutTokens
 {
     internal const int PickerCompactDesktopWidth = 600;
     internal const int PickerHeader = 56;
-    internal const int PickerRowSmall = 36;
     internal const int PickerRowMedium = 56;
-    internal const int PickerRowLarge = 80;
     internal const int PickerActionRow = 48;
     internal const int PickerPaletteRow = 38;
     internal const int PickerInset = 16;
@@ -22,7 +20,6 @@ internal static class LayoutTokens
     internal const int SettingsMinWidth = 320;
     internal const int SettingsMinHeight = 240;
     internal const int WelcomeWidth = 760;
-    internal const int WelcomeHeight = 540;
     internal const int WelcomeSidePercent = 38;
     internal const int WelcomeMark = 44;
     internal const int ReaderPageMargin = 16;

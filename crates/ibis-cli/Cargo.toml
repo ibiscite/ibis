@@ -44,8 +44,9 @@ nix = { version = "0.32.0", default-features = false, features = ["fs", "poll", 
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.5"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSRunningApplication", "NSWorkspace"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSRunningApplication", "NSWorkspace", "libc"] }
+objc2-core-services = { version = "0.3.2", default-features = false, features = ["AE", "AEDataModel", "AEMach"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSAppleEventDescriptor", "objc2-core-services", "libc", "NSData", "NSArray", "NSURL"] }
 
 [target.'cfg(windows)'.dependencies]
 # The daemon uses Tokio's overlapped named pipes with an explicit SID DACL.
