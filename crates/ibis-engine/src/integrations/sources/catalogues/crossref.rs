@@ -269,7 +269,10 @@ pub(super) fn by_grant(http: &Http, grant: &grant::Grant) -> Result<Vec<LookupCh
         let mut work = item.clone();
         work.as_object_mut().ok_or_else(service)?.remove("funder");
         work["DOI"] = json!(doi);
-        if let Some(isbn) = work["ISBN"].as_array().and_then(|ids| ids.iter().find_map(Value::as_str)) {
+        if let Some(isbn) = work["ISBN"]
+            .as_array()
+            .and_then(|ids| ids.iter().find_map(Value::as_str))
+        {
             work["ISBN"] = json!(isbn);
         }
         let Ok(record) = normalize_record(work, &doi) else {
