@@ -526,7 +526,9 @@ fn edit(
                             output,
                             "Could not read the library. Kept the document's reference details."
                         )?;
-                    } else if let Some(unresolved) = unresolved {
+                    }
+                    // Each line names something else to settle, so none hides another.
+                    if let Some(unresolved) = unresolved {
                         writeln!(output, "{unresolved}")?;
                     }
                     if let Some(warning) = warning { writeln!(output, "{warning}")?; }

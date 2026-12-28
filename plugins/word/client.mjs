@@ -530,6 +530,25 @@ export function matchesCitation(fields, original) {
  * (`values.field`'s citation). `values` holds `style`, `key`, `page` and `field`,
  * or `references` for a citation of several.
  */
+/**
+ * What a finished write left for the person to settle, in the order both panes
+ * say it. Each entry names something else, so a pane says all of them, never
+ * only the first. `say` holds a pane's own sentence for each.
+ */
+export function leftToSettle({ warning, kept = [], stale, listKept, outdated, unresolved }, say) {
+  const held = kept.filter(({ reason }) => reason === "held").length;
+  const edited = kept.length - held - Number(Boolean(listKept));
+  return [
+    warning,
+    edited > 0 && say.edited(edited),
+    stale,
+    held && say.held(held),
+    listKept && say.list(),
+    outdated && say.library(),
+    unresolved,
+  ].filter(Boolean);
+}
+
 export async function run(command, values, doc, ibis, beginWrite = () => {}) {
   const app = doc.app ?? "word";
   const inserting = command === "insert" || command === "bibliography";
