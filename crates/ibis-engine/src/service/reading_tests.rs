@@ -543,6 +543,19 @@ fn words_or_page_numbers_found_twice_are_not_one_place() {
         &["Lanterns guide them home.", "Lanterns guide them home."],
         &["1", "2"]
     ));
+    assert!(!one_place(
+        &["Lanterns guide them home. Lanterns guide them home."],
+        &["1"]
+    ));
+    let words = paged(&["It is illegal to enter today. The distance is 3.4 km to town."]);
+    assert!(quote_pages(&words, "legal to enter today", &cancel).unwrap().is_empty());
+    assert!(quote_pages(&words, "4 km to town", &cancel).unwrap().is_empty());
+    assert_eq!(
+        quote_pages(&paged(&["海上灯光指引船只安全归港。"]), "灯光指引船只安全", &cancel)
+            .unwrap()
+            .len(),
+        1
+    );
     // Two exhibits in one file can both start at page 1.
     assert!(!one_place(
         &["Lanterns guide them home.", "Lanterns guide them home."],
@@ -983,6 +996,7 @@ fn a_file_outside_the_library_folder_is_listed_beside_the_others() {
             &engine.state().unwrap(),
             &parent,
             &["Invented lantern", "other"],
+            false,
             &Cancellation::default(),
         )
         .unwrap();

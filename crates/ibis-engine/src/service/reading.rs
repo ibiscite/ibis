@@ -533,6 +533,7 @@ impl Engine {
         state: &State,
         parent: &SnapshotObject,
         quotes: &[&str],
+        for_correction: bool,
         cancel: &Cancellation,
     ) -> Result<Vec<QuoteFound>, EngineError> {
         cancel.check()?;
@@ -543,7 +544,16 @@ impl Engine {
         let mut results = vec![(Vec::new(), Vec::new(), Vec::new()); quotes.len()];
         for listed in files {
             cancel.check()?;
-            let (text, _) = match self.text(&owner, parent, &listed, self.pdf.as_ref().map(PdfRead::Search), cancel) {
+            let access = if for_correction {
+                let Some(reader) = self.pdf.as_ref().filter(|_| listed.is_pdf()) else {
+                    incomplete = true;
+                    continue;
+                };
+                Some(PdfRead::Current(reader))
+            } else {
+                self.pdf.as_ref().map(PdfRead::Search)
+            };
+            let (text, _) = match self.text(&owner, parent, &listed, access, cancel) {
                 Err(failure)
                     if failure.code == ErrorCode::ResourceLimit
                         || failure.reason == Some(ErrorReason::AttachmentOutsideLibrary) =>
@@ -1866,29 +1876,13 @@ fn quote_matches(book: &PreparedText, quote: &str, cancel: &Cancellation) -> Res
         let Some(((_, first), rest)) = parts.split_first() else {
             continue;
         };
-        // Neither a replacement nor the end of a quotation can shorten a word or number.
-        let fits = |range: &std::ops::Range<usize>, last: bool| {
-            let text = &words.text;
-            let part = &text[range.clone()];
-            if editorial
-                && part.starts_with(char::is_alphanumeric)
-                && text[..range.start].ends_with(char::is_alphanumeric)
-            {
-                return false;
-            }
-            if !(editorial || last) {
-                return true;
-            }
-            let tail = &text[range.end..];
-            !(part.ends_with(char::is_alphanumeric) && tail.starts_with(char::is_alphanumeric)
-                || part.ends_with(char::is_numeric)
-                    && tail
-                        .strip_prefix(['.', ','])
-                        .is_some_and(|rest| rest.starts_with(char::is_numeric)))
+        let fits = |range: &std::ops::Range<usize>, first: bool, last: bool| {
+            !((first || editorial) && words.inside_word(range.start)
+                || (last || editorial) && words.inside_word(range.end))
         };
         for hit in words
             .matches_until(first, 0..usize::MAX, &stop)
-            .filter(|hit| fits(&hit.bytes, rest.is_empty()))
+            .filter(|hit| fits(&hit.bytes, true, rest.is_empty()))
         {
             cancel.check()?;
             let mut after = hit.chars.end;
@@ -1901,7 +1895,7 @@ fn quote_matches(book: &PreparedText, quote: &str, cancel: &Cancellation) -> Res
                 };
                 words
                     .matches_until(part, after..limit, &stop)
-                    .find(|m| fits(&m.bytes, i + 1 == rest.len()))
+                    .find(|m| fits(&m.bytes, false, i + 1 == rest.len()))
                     .inspect(|m| after = m.chars.end)
                     .is_some()
             }) {
@@ -1916,7 +1910,9 @@ fn quote_matches(book: &PreparedText, quote: &str, cancel: &Cancellation) -> Res
                     first: first.1.clone(),
                     last: last.1.clone(),
                 };
-                if !found.contains(&span) {
+                // Keep a second occurrence even on the same page, so the
+                // locator cannot be rewritten as if the words were unique.
+                if found.len() < 2 || !found.contains(&span) {
                     found.push(span);
                 }
             }

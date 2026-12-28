@@ -157,7 +157,8 @@ pub fn page_replacement(
             let (first, last) = old.value.split_once(dash)?;
             Some((first.trim(), last.trim_start_matches(dash).trim()))
         })?;
-        if !(word(first) || locator::prefixed_page(first)) || !(word(last) || locator::prefixed_page(last)) {
+        // A quotation may cover only part of the range the author cited.
+        if page_span(first, last)? != page_span(pages.first, pages.last?)? {
             return None;
         }
         (first, Some(last))
@@ -216,6 +217,30 @@ pub fn page_replacement(
         }
     }
     found
+}
+
+/// Distance between two pages in one numbering system. A shortened end
+/// keeps the leading digits of the start: 386–7 ends at 387.
+fn page_span(first: &str, last: &str) -> Option<u64> {
+    let (start, end) = if first.bytes().chain(last.bytes()).all(|b| b.is_ascii_digit()) {
+        let expanded;
+        let last = if !last.is_empty() && last.len() < first.len() {
+            expanded = format!("{}{last}", &first[..first.len() - last.len()]);
+            &expanded
+        } else {
+            last
+        };
+        (first.parse::<u64>().ok()?, last.parse::<u64>().ok()?)
+    } else {
+        let roman = |page: &str| {
+            if page.bytes().any(|b| b.is_ascii_lowercase()) && page.bytes().any(|b| b.is_ascii_uppercase()) {
+                return None;
+            }
+            locator::roman(page)
+        };
+        (roman(first)?, roman(last)?)
+    };
+    end.checked_sub(start).filter(|span| *span > 0)
 }
 
 fn alone(read: &Manuscript, cites: &[Cite], narrative: bool) -> bool {

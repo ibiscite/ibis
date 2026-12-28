@@ -1554,7 +1554,7 @@ impl Engine {
     /// references' attachments. A citation of several references passes when
     /// one of them holds the words on its cited page.
     fn quotes(&self, scanned: &Scanned, cancel: &Cancellation) -> Result<Vec<Finding>, EngineError> {
-        let checked = self.quotes_by_citation(scanned, cancel)?;
+        let checked = self.quotes_by_citation(scanned, false, cancel)?;
         Ok(checked
             .into_iter()
             .filter_map(|quote| match quote {
@@ -1565,7 +1565,12 @@ impl Engine {
     }
 
     /// The same answers for each citation, in manuscript order.
-    fn quotes_by_citation(&self, scanned: &Scanned, cancel: &Cancellation) -> Result<Vec<CheckedQuote>, EngineError> {
+    fn quotes_by_citation(
+        &self,
+        scanned: &Scanned,
+        for_correction: bool,
+        cancel: &Cancellation,
+    ) -> Result<Vec<CheckedQuote>, EngineError> {
         let snapshot = scanned.state.index.snapshot();
         let parents: BTreeMap<_, _> = scanned
             .keys
@@ -1605,7 +1610,7 @@ impl Engine {
             _ => -1,
         };
         let mut passed = vec![false; citations.len()];
-        let mut repeated = vec![false; citations.len()];
+        let mut doubts = vec![None; citations.len()];
         let mut closest: Vec<Option<(Finding, Option<QuoteDoubt>)>> = vec![None; citations.len()];
         for parent in order {
             let mut group = groups.remove(parent.object.id()).ok_or(ErrorCode::Internal)?;
@@ -1614,7 +1619,7 @@ impl Engine {
                 continue;
             }
             let queries: Vec<_> = group.iter().map(|&(_, _, quote)| quote).collect();
-            let results = self.find_quotes(&scanned.state, parent, &queries, cancel)?;
+            let results = self.find_quotes(&scanned.state, parent, &queries, for_correction, cancel)?;
             for ((index, cite, _), found) in group.into_iter().zip(results) {
                 if passed[index] {
                     continue;
@@ -1642,7 +1647,7 @@ impl Engine {
                         let Some((problem, by_file)) = page.and_then(|locator| quoted_page(&locator.value, matches))
                         else {
                             passed[index] = true;
-                            repeated[index] = doubt == Some(QuoteDoubt::Repeated);
+                            doubts[index] = doubt;
                             closest[index] = None;
                             continue;
                         };
@@ -1664,10 +1669,10 @@ impl Engine {
         }
         Ok(closest
             .into_iter()
-            .zip(passed.into_iter().zip(repeated))
-            .map(|(closest, (passed, repeated))| match closest {
+            .zip(passed.into_iter().zip(doubts))
+            .map(|(closest, (passed, doubt))| match closest {
                 Some((finding, doubt)) => CheckedQuote::Problem(Box::new(finding), doubt),
-                None if passed => CheckedQuote::Passed { repeated },
+                None if passed => CheckedQuote::Passed { doubt },
                 None => CheckedQuote::Unlooked,
             })
             .collect())
@@ -1883,8 +1888,8 @@ impl Engine {
 enum CheckedQuote {
     /// It has no quotation, or no reference to look in.
     Unlooked,
-    /// It is on the cited page. `repeated`: elsewhere in the file too.
-    Passed { repeated: bool },
+    /// Found on the cited page, possibly with incomplete or ambiguous evidence.
+    Passed { doubt: Option<QuoteDoubt> },
     /// With why the pages it names are not certain enough to write.
     Problem(Box<Finding>, Option<QuoteDoubt>),
 }

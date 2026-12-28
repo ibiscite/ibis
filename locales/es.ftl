@@ -1629,6 +1629,56 @@ home-finish-no-markers = El documento no contiene marcadores de cita que se pued
 home-finish-live = Word o Writer ya mantiene actualizadas las citas de este documento. Añade allí la bibliografía. Una copia hecha aquí dejaría esas citas fuera de la lista.
 home-finish-style = No se pudo crear una copia estática de estas citas con este estilo.
 home-finish-destination = Elige un nuevo archivo del mismo tipo que el documento original.
+home-pages-review = Revisar cambios de paginación…
+home-pages-review-help = Busca cada cita textual en los archivos adjuntos y elige qué números de página corregir en las citas. El documento se mantendrá intacto.
+home-pages-title = Páginas por corregir
+home-pages-found =
+    { $corrections ->
+        [0] No se puede corregir ninguna página con certeza.
+        [one] Se puede corregir una página.
+        [many] Se pueden corregir { $corrections } páginas.
+       *[other] Se pueden corregir { $corrections } páginas.
+    } { $unresolved ->
+        [0] No queda ninguna página citada por revisar a mano.
+        [one] Queda una cita por revisar a mano.
+        [many] Quedan { $unresolved } citas por revisar a mano.
+       *[other] Quedan { $unresolved } citas por revisar a mano.
+    }
+home-pages-save = Guardar copia con las páginas elegidas…
+home-pages-save-help = Compara cada cita textual con su fuente y elige qué páginas corregir. El documento original se mantendrá intacto.
+home-pages-suffix = páginas
+home-pages-saved =
+    { $changed ->
+        [one] Se guardó una copia con una página corregida.
+        [many] Se guardó una copia con { $changed } páginas corregidas.
+       *[other] Se guardó una copia con { $changed } páginas corregidas.
+    } { $left ->
+        [0] Se corrigieron todas las páginas encontradas.
+        [one] La página que no elegiste sigue sin cambios.
+        [many] Las { $left } páginas que no elegiste siguen sin cambios.
+       *[other] Las { $left } páginas que no elegiste siguen sin cambios.
+    } { $unresolved ->
+        [0] No queda ninguna página citada por revisar a mano.
+        [one] Queda una cita por revisar a mano.
+        [many] Quedan { $unresolved } citas por revisar a mano.
+       *[other] Quedan { $unresolved } citas por revisar a mano.
+    }
+home-pages-changed = El documento, la biblioteca o algún archivo adjunto ha cambiado desde la revisión. No se guardó nada. Vuelve a revisar las páginas.
+home-pages-apply = Para guardar una copia, vuelve a ejecutar el comando con --apply y el ID de cada página que revisaste. Indica un archivo nuevo con --to.
+home-pages-limits = Solo se pueden cotejar las citas textuales que estén junto a su referencia en el texto y solo con archivos adjuntos que tengan numeración de página impresa. Deja adjunta a la referencia solo la nueva versión. Aquí puedes revisar los archivos de Word y OpenDocument, pero no corregirlos. La revisión no abarca los archivos que se incluyen mediante instrucciones del documento. Guarda la copia en la misma carpeta que el original para que funcionen los enlaces a otros archivos.
+home-pages-unresolved = { $key }, página { $page }: { $why }
+home-pages-unresolved-found = { $key }, página { $page }: { $why } Páginas donde se encontró el fragmento: { $pages }.
+home-pages-no-quotation = Junto a esta referencia no hay ninguna cita textual que se pueda cotejar.
+home-pages-several-references = Esta cita remite a varias referencias.
+home-pages-reference = La clave no identifica una única referencia en la biblioteca.
+home-pages-not-found = La cita textual no aparece en los archivos adjuntos.
+home-pages-similar = Solo se encontraron palabras parecidas o el inicio de la cita textual.
+home-pages-unread = No se pudieron leer algunas páginas o archivos. La cita textual podría aparecer también en otro lugar.
+home-pages-unknown = El archivo adjunto no indica el número de página impreso de la cita textual.
+home-pages-several-places = La cita textual o su número de página aparece en más de un lugar.
+home-pages-shortened = La cita textual está abreviada, se ha modificado o es demasiado corta para identificarla con certeza.
+home-pages-unwritable = Ibis no puede cambiar con seguridad el número de página tal como está escrito.
+home-pages-document-kind = Corrige esta página a mano en el documento.
 home-no-citations = Cuando cites una referencia, aparecerá aquí.
 home-history-off = El historial de citas recientes está desactivado.
 home-cited-group = { $document } · { $app }

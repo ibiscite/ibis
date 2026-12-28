@@ -2058,6 +2058,13 @@ impl ZoteroReading {
         else {
             return Ok((TextState::Refused(Refusal::Missing), None));
         };
+        // Do not fall back to the index when the selected PDF is unavailable.
+        if let Some(access @ PdfRead::Current(_)) = pdf {
+            let Some(path) = file.as_deref().filter(|_| attachment.is_pdf()) else {
+                return Ok((TextState::NoFile, None));
+            };
+            return Ok(crate::reading::text_of(None, Some((access, path)), cancelled));
+        }
         let library = self.library(&parent.library)?;
         let indexed = match self.mode {
             Some(ZoteroMode::Live) => fulltext::indexed(transport, library, &attachment.key)

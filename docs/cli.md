@@ -373,6 +373,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `verify` | `verify` |
 | `import-preview` | — |
 | `format` | — |
+| `correct-pages` | — |
 | `reference-set` | — |
 | `entry` | — |
 | `attachments` | `attachments` |
@@ -631,6 +632,14 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--to NEW_FILE` | A new file of the same document type |
 | `--style STYLE` | The CSL style to apply |
 | `--locale LOCALE` | Override the style's output locale |
+
+**`ibis correct-pages`**: Find the new pages of quotations whose source was replaced, and write the ones you choose in a copy of the manuscript
+
+| Option | Does |
+| --- | --- |
+| `DOCUMENT` | The manuscript that cites the replaced source; it is never changed |
+| `--apply ID` | Make this correction from the review; repeat it for each one you checked |
+| `--to NEW_FILE` | A new file of the same kind for the corrected copy |
 
 **`ibis reference-set`**: Edit a project's CSL-JSON reference set or review and create a Zotero collection from a manuscript
 

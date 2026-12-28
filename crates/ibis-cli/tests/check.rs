@@ -802,6 +802,11 @@ fn a_page_that_is_not_certain_is_listed_and_never_offered() {
             "several-references",
         ),
         ("\"The tide turns at dawn\" [@ghost, p. 2].", "reference"),
+        (
+            "\"The tide turns at dawn\" [@atlas2026, p. 4; @okafor2018, p. 3].",
+            "several-references",
+        ),
+        ("\"by the wall. Lamps burn blue\" [@atlas2026, p. 4].", "several-places"),
         // On the cited page, and on the next one too.
         ("\"The bell rings twice at noon\" [@atlas2026, p. 6].", "several-places"),
         ("\"Clouds gather over some marsh\" [@atlas2026, p. 2].", "not-found"),

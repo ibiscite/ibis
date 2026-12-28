@@ -11,6 +11,7 @@ export const deadlineMs = {
   "choices": 10000,
   "cite": 10000,
   "clues": 10000,
+  "correct-pages": 60000,
   "dead-link-check": 900000,
   "entry": 10000,
   "export-bib": 20000,

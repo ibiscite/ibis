@@ -1887,6 +1887,44 @@ home-finish-no-markers = 此文稿没有可转换的引用标记。
 home-finish-live = 此文稿的引用已由 Word 或 Writer 保持更新。请在那里添加参考文献列表。在此处制作的副本会在列表中漏掉这些引用。
 home-finish-style = 此样式无法为这些引用写出静态副本。
 home-finish-destination = 请选择一个与原文稿类型相同的新文件。
+home-pages-review = 检查引用页码变动…
+home-pages-review-help = 在附件中查找每段引文，选择要更正的引用页码。文稿保持不变。
+home-pages-title = 待更正的页码
+home-pages-found = { $corrections ->
+    [0] 没有可准确更正的页码。
+   *[other] 有 { $corrections } 处页码可以更正。
+}{ $unresolved ->
+    [0] 没有需要你自行核对的引用页码。
+   *[other] 还有 { $unresolved } 条引用需要你自行核对。
+}
+home-pages-save = 更正所选页码并保存副本…
+home-pages-save-help = 将每段引文与原文对照，再选择要更正的页码。原文稿保持不变。
+home-pages-suffix = 页码
+home-pages-saved = { $changed ->
+   *[other] 已保存副本，更正了 { $changed } 处页码。
+}{ $left ->
+    [0] 找到的页码已全部更正。
+   *[other] 未选中的 { $left } 处页码保持不变。
+}{ $unresolved ->
+    [0] 没有需要你自行核对的引用页码。
+   *[other] 还有 { $unresolved } 条引用需要你自行核对。
+}
+home-pages-changed = 上次检查后，文稿、文献库或附件发生了变化，因此未保存任何内容。请重新检查页码。
+home-pages-apply = 要保存副本，请重新运行命令，在 --apply 后列出你已核对的每个页码的 ID，并用 --to 指定新文件。
+home-pages-limits = 只有紧邻引用标记的引文才能匹配，且只能与带有印刷页码的附件匹配。请为该参考文献添加新版附件，只保留这一版。此处只能检查 Word 和 OpenDocument 文稿，无法更正其中的页码。检查范围不包括文稿引入的其他文件。请将副本与原文稿保存在同一文件夹中，以免指向其他文件的链接失效。
+home-pages-unresolved = { $key }，第 { $page } 页：{ $why }
+home-pages-unresolved-found = { $key }，第 { $page } 页：{ $why }找到引文的页码：{ $pages }。
+home-pages-no-quotation = 此引用标记旁没有可供匹配的引文。
+home-pages-several-references = 此引用指向多条参考文献。
+home-pages-reference = 无法用此引用键在文献库中确定唯一一条参考文献。
+home-pages-not-found = 在附件中找不到这段引文。
+home-pages-similar = 仅找到相似的字句或引文的开头。
+home-pages-unread = 部分页面或文件无法读取，因此其他位置也可能有这段引文。
+home-pages-unknown = 附件中没有引文所在页的印刷页码。
+home-pages-several-places = 引文或其页码出现在多个位置。
+home-pages-shortened = 引文有删节、经过改写或过短，无法可靠匹配。
+home-pages-unwritable = 按当前写法，Ibis 无法安全地更改此页码。
+home-pages-document-kind = 请在文稿中自行更正此页码。
 home-no-citations = 你引用后，最近的引用会显示在这里。
 home-history-off = 最近引用历史已关闭。
 home-cited-group = { $document } · { $app }

@@ -938,17 +938,11 @@ impl Work {
             } => self.save(destination, replace, source.as_ref(), Some(Path::new(&path)), |to| {
                 self.finish(path.clone(), to, style, saved)
             }),
+            // Corrections always create a new copy, even if the save dialog approved replacement.
             SaveCorrections {
-                chosen,
-                destination,
-                replace,
-                ..
+                chosen, destination, ..
             } => match target {
-                Some(Target::PageCorrections { path }) => {
-                    self.save(destination, replace, source.as_ref(), Some(Path::new(&path)), |to| {
-                        self.save_pages(path.clone(), chosen, to)
-                    })
-                }
+                Some(Target::PageCorrections { path }) => self.save_pages(path, chosen, destination),
                 _ => Err(self.words.get("home-report-changed")),
             },
             CopyCitation { items, app } => self.copy(items, app, saved),

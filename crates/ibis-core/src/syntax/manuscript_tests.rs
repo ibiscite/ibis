@@ -732,6 +732,32 @@ fn a_page_changes_only_where_the_citation_then_reads_as_that_page() {
 }
 
 #[test]
+fn a_page_changes_only_where_both_ranges_have_the_same_known_span() {
+    for (old, first, last, allowed) in [
+        ("5–9", "15", "16", false),
+        ("5–6", "15", "19", false),
+        ("5–9", "15", "19", true),
+        ("386–7", "390", "392", false),
+        ("1001–09", "1011", "1019", true),
+        ("xii–xiv", "xv", "xvi", false),
+        ("xii–xiv", "xv", "xvii", true),
+        ("xii–14", "15", "17", false),
+        ("9–5", "19", "15", false),
+        ("A-3–A-4", "15", "16", false),
+        ("5–6", "S12", "S13", false),
+    ] {
+        let text = format!("[@lamp, pp. {old}]");
+        let read = scan(TextKind::Markdown, &text, &|| false);
+        let pages = NewPages {
+            first,
+            last: Some(last),
+        };
+        let edit = page_replacement(TextKind::Markdown, &text, &read.citations[0], &pages, &|| false);
+        assert_eq!(edit.is_some(), allowed, "{old} to {first}–{last}");
+    }
+}
+
+#[test]
 fn places_lead_back_to_their_bytes() {
     let text = "É [@one].\r\n\r\n“Été” [@two]";
     let read = scan(TextKind::Markdown, text, &|| false);

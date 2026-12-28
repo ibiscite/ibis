@@ -66,7 +66,7 @@ pub struct PagesWritten {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PageCorrection {
-    /// Names this correction of these exact files; anything that changes them changes it.
+    /// Names the manuscript, reference and proposed edit. Recheck the source before applying.
     pub id: String,
     pub place: Place,
     pub key: String,
@@ -207,7 +207,7 @@ impl Engine {
             return Ok(Err(PagesRefusal::Document(Refusal::TooLarge)));
         }
         let fingerprint = scanned.fingerprint.clone().ok_or_else(|| error(ErrorCode::Internal))?;
-        let quotes = self.quotes_by_citation(&scanned, cancel)?;
+        let quotes = self.quotes_by_citation(&scanned, true, cancel)?;
         let kind = TextKind::of(document);
         // The words were looked up for the text as it was scanned.
         let bytes = match kind {
@@ -237,17 +237,16 @@ impl Engine {
         for (cited, quote) in scanned.manuscript.citations.iter().zip(quotes) {
             cancel.check()?;
             let (reason, pages) = match &quote {
-                // Another copy of the words may be the one that was cited.
-                CheckedQuote::Passed { repeated: true } => (UnresolvedReason::SeveralPlaces, Vec::new()),
-                CheckedQuote::Passed { repeated: false } => continue,
+                _ if cited.cites.len() > 1 => (UnresolvedReason::SeveralReferences, Vec::new()),
+                CheckedQuote::Passed {
+                    doubt: Some(QuoteDoubt::Repeated),
+                } => (UnresolvedReason::SeveralPlaces, Vec::new()),
+                CheckedQuote::Passed {
+                    doubt: Some(QuoteDoubt::Unread),
+                } => (UnresolvedReason::Unread, Vec::new()),
+                CheckedQuote::Passed { doubt: None } => continue,
                 CheckedQuote::Unlooked if cited.quote.is_none() => (UnresolvedReason::NoQuotation, Vec::new()),
                 CheckedQuote::Unlooked => (UnresolvedReason::Reference, Vec::new()),
-                // The page cited is still one end of the words.
-                CheckedQuote::Problem(finding, doubt)
-                    if finding.problem == Problem::QuotePageRange && *doubt != Some(QuoteDoubt::Repeated) =>
-                {
-                    continue;
-                }
                 CheckedQuote::Problem(finding, doubt) => {
                     let found = keys.get(finding.key.as_deref().unwrap_or_default());
                     let edit = corrected(cited, finding, *doubt)
