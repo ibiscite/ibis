@@ -718,7 +718,7 @@ final class HomeWindowTests: XCTestCase {
         let picker = PickerStore(engine: fixture.client(), file: library, writeCitation: { _ in
             written = true
             return 1
-        }, nativePasteDecision: { _, _ in IbisCopied })
+        }, nativePasteDecision: { _, _ in .copied(reason: nil) })
         picker.present(app: "com.apple.TextEdit", name: "TextEdit")
         defer { picker.dismiss() }
         try await eventually { picker.libraryReady && picker.settled }

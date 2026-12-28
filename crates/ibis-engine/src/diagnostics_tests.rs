@@ -1,6 +1,6 @@
 use super::*;
 use crate::Engine;
-use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryKind, utc_minute};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, LibraryKind, picker::DeliveryEffect, utc_minute};
 
 /// Every string here is invented and distinctive, so finding any of them in
 /// a report means library text, a key or a path got through.
@@ -60,7 +60,7 @@ fn shell(path: &str) -> ShellFacts {
             .map(|index| DeliveryFact {
                 app: Token::new(if index == 0 { "com.example.writer" } else { path }),
                 app_version: Some(Token::new("14.2")),
-                outcome: DeliveryOutcome::Pasted,
+                effect: DeliveryEffect::PasteSent {},
             })
             .collect(),
     }
@@ -186,7 +186,7 @@ fn every_identifier_a_shell_sends_is_redacted_when_it_is_not_one() {
             "last_failure": {"domain": hostile, "code": 7, "at_ms": 0},
             "last_grant_check": {"from_build": hostile, "to_build": "zzqkey 2", "after": true, "at_ms": 0}
         },
-        "deliveries": [{"app": hostile, "app_version": "Marmalade 1", "outcome": "pasted"}]
+        "deliveries": [{"app": hostile, "app_version": "Marmalade 1", "effect": {"outcome": "paste-sent"}}]
     }))
     .unwrap();
     let report = report(Facts {

@@ -2,6 +2,7 @@
 import argparse
 from contextlib import contextmanager
 import ctypes
+import json
 import shutil
 from pathlib import Path
 import subprocess
@@ -657,18 +658,16 @@ def journey(app, env, step):
                         decision = None
                     if seconds < 15 and not decision:
                         return None
-                    if decision not in ("Pasted", "Copied", "PasteOff", "NoTarget", "CopyOnly", "TargetChanged",
-                                        "SecureField", "PasteUnavailable", "ClipboardChanged", "ElevatedApp",
-                                        "PastedCtrlHeld", "PastedVHeld", "PastedCtrlAndVHeld", "PasteExpired", "PartialInput"):
-                        decision = "unavailable"
+                    effect = json.loads(decision) if decision else {}
+                    decision = effect.get("reason") or effect.get("uncertainty") or effect.get("outcome", "unavailable")
                     front = driver.foreground()
                     where = ("Notepad" if front == editor.window else "picker" if front == self.open else
                              "Ibis" if front and driver.owner(front) == process.pid else "other")
                     message = (f"No Notepad citation after {seconds}s. Paste={decision}, "
                                f"pickerOpen={self.open in driver.windows()}, frontAtTimeout={where}")
-                    if decision == "TargetChanged":
+                    if decision == "target-changed":
                         message += f", round={self.matches_round}" + check.native_check.paste_guard(self.guard)
-                    if decision == "PasteExpired":
+                    if decision == "paste-expired":
                         raise check.native_check.PasteExpired(message)
                     raise AssertionError(message)
 

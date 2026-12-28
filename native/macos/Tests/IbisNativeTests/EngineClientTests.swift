@@ -789,13 +789,13 @@ final class EngineClientTests: XCTestCase {
         var calls: [(receipt: UInt32, withoutPeer: Bool)] = []
         let result = EngineClient.paste(42, on: ClosedLink()) { receipt, peer, peerOpen in
             calls.append((receipt, peer == nil && peerOpen == nil))
-            return IbisCopied
+            return .copied(reason: nil)
         }
-        XCTAssertEqual(result, IbisCopied)
+        XCTAssertEqual(result, .copied(reason: nil))
         XCTAssertEqual(calls.map(\.receipt), [42], "Native must hear of the receipt to drop the transient marker.")
         XCTAssertEqual(calls.map(\.withoutPeer), [true], "No key is posted without a live engine.")
         // Native refuses a paste with no engine and keeps the citation copied.
-        XCTAssertEqual(EngineClient.paste(42, on: ClosedLink()), IbisCopied)
+        XCTAssertEqual(EngineClient.paste(42, on: ClosedLink()), .copied(reason: .pasteUnavailable))
     }
 
     @MainActor

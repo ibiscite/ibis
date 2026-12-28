@@ -10,26 +10,6 @@ internal sealed record PasteTarget(string App, string? Identity, string? Name, s
 /// <summary>One showing's capture: its generation, and the app to paste into when there was one.</summary>
 internal sealed record NativeCapture(ulong Generation, PasteTarget? Target, nint Window, string? Selection = null, PickerIntent? Clue = null);
 
-/// <summary>What became of a delivery; matches <c>IbisDelivery</c> in ibis-native-ffi.</summary>
-internal enum Delivery
-{
-    Pasted = 0,
-    Copied = 1,
-    PasteOff = 2,
-    NoTarget = 3,
-    CopyOnly = 4,
-    TargetChanged = 5,
-    SecureField = 6,
-    PasteUnavailable = 8,
-    ClipboardChanged = 12,
-    ElevatedApp = 13,
-    PastedCtrlHeld = 14,
-    PastedVHeld = 15,
-    PastedCtrlAndVHeld = 16,
-    PasteExpired = 17,
-    PartialInput = 19,
-}
-
 // The Win32 effects live in Rust (crates/ibis-native-ffi/src/windows.rs): the
 // capture, the checked clipboard write and the one Ctrl+V. The engine decides
 // whether a delivery may paste; this only passes its answers through.
@@ -145,31 +125,19 @@ internal static class NativePaste
             if (gate != null)
                 SpinWait.SpinUntil(() => !File.Exists(gate), 750);
 #endif
-            var result = (Delivery)ibis_native_paste(receipt, Marshal.GetFunctionPointerForDelegate(open), 0);
+            var output = new byte[256];
+            int length = (int)ibis_native_paste(receipt, Marshal.GetFunctionPointerForDelegate(open), 0, output, (nuint)output.Length);
+            var effect = output.AsSpan(0, length);
 #if DEBUG
             if (gate != null)
-                File.WriteAllText(gate + ".result", result.ToString());
+                File.WriteAllText(gate + ".result", Encoding.UTF8.GetString(effect));
 #endif
-            return result switch
-            {
-                Delivery.Pasted => new DeliveryEffectPasteSent(),
-                Delivery.PastedCtrlHeld => new DeliveryEffectUnknown(PasteUncertainty.CtrlHeld),
-                Delivery.PastedVHeld => new DeliveryEffectUnknown(PasteUncertainty.VHeld),
-                Delivery.PastedCtrlAndVHeld => new DeliveryEffectUnknown(PasteUncertainty.CtrlAndVHeld),
-                Delivery.PartialInput => new DeliveryEffectUnknown(PasteUncertainty.PartialInput),
-                _ => new DeliveryEffectCopied(result switch
-                {
-                    Delivery.PasteOff => CopyReason.PasteOff,
-                    Delivery.NoTarget => CopyReason.NoTarget,
-                    Delivery.CopyOnly => CopyReason.CopyOnly,
-                    Delivery.TargetChanged => CopyReason.TargetChanged,
-                    Delivery.SecureField => CopyReason.SecureField,
-                    Delivery.ClipboardChanged => CopyReason.ClipboardChanged,
-                    Delivery.ElevatedApp => CopyReason.ElevatedApp,
-                    Delivery.PasteExpired => CopyReason.PasteExpired,
-                    _ => CopyReason.PasteUnavailable,
-                }),
-            };
+            return JsonSerializer.Deserialize(effect, EngineContractJson.Default.DeliveryEffect)!;
+        }
+        catch (JsonException)
+        {
+            // An unread answer may follow a sent paste, so never call it a copy.
+            return new DeliveryEffectUnknown(PasteUncertainty.NoAnswer);
         }
         finally
         {
@@ -210,5 +178,5 @@ internal static class NativePaste
     private static extern void ibis_native_hidden();
 
     [DllImport(Library, ExactSpelling = true)]
-    private static extern int ibis_native_paste(uint receipt, nint peerOpen, nuint context);
+    private static extern nuint ibis_native_paste(uint receipt, nint peerOpen, nuint context, [Out] byte[] output, nuint capacity);
 }
