@@ -832,6 +832,136 @@ fn daemon_mcp_stdio_replay() {
     mcp_stdio_replay(false);
 }
 
+#[test]
+fn a_verified_mcp_quote_opens_once_on_the_live_desktop() {
+    if !ibis_engine::test_support::has_pdfium() {
+        return;
+    }
+    let home = Home::new();
+    let library = home.0.path().join("atlas.bib");
+    std::fs::write(
+        &library,
+        "@book{atlas,title={Invented atlas},author={Vale, Ada},year={2026},file={atlas.pdf}}",
+    )
+    .unwrap();
+    std::fs::write(
+        home.0.path().join("atlas.pdf"),
+        ibis_sources::pdf::invented::invented_pdf(&["Cover", "An invented brass lantern."], None),
+    )
+    .unwrap();
+    // Library IDs belong to the profile, so ask the daemon that will check the grant.
+    let _daemon = Process(spawn_copy(home.command().arg("daemon")));
+    let opened = rpc(
+        &mut home.connect(Path::new(IBIS)),
+        Method::Libraries,
+        &json!({"action":"open-file","path":library}),
+    );
+    let id = opened["result"]["libraries"][0]["id"].as_str().unwrap();
+    let profile = home.config().join(PICKER_PROFILE);
+    std::fs::create_dir_all(&profile).unwrap();
+    let settings = profile.join("settings.json");
+    std::fs::write(
+        &settings,
+        json!({"schema_version":2,"attachment_text_once":[id]}).to_string(),
+    )
+    .unwrap();
+
+    let mut desktop = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    desktop.call("changes/subscribe", json!({"desktop":true}));
+    let mut reader = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    reader.call("changes/subscribe", json!({}));
+    let mut client = Process(spawn_copy(
+        home.command()
+            .args(["mcp", "--settings-client", "codex", "--file"])
+            .arg(&library)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped()),
+    ));
+    let mut input = client.0.stdin.take().unwrap();
+    let (pump, replies) = mcp_replies(client.0.stdout.take().unwrap());
+    let mut ask = |id: u64, name: &str, arguments: Value| {
+        let message = json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{
+            "name":name,"arguments":arguments,"_meta":{
+                "io.modelcontextprotocol/protocolVersion":ibis::mcp::PROTOCOL_VERSION,
+                "io.modelcontextprotocol/clientCapabilities":{}
+            }
+        }});
+        writeln!(input, "{message}").unwrap();
+        replies.recv_timeout(READINESS_TIMEOUT).unwrap()["result"].clone()
+    };
+    let outline = ask(1, "attachments", json!({"ref":"atlas"}));
+    let attachment = &outline["structuredContent"]["attachments"][0]["id"];
+    assert!(attachment.is_string(), "{outline}");
+    let quote = json!({"attachment":attachment,"quote":"brass lantern","pdf_page":2});
+    let answer = ask(2, "quote", quote.clone());
+    assert_eq!(answer["isError"], false, "{answer}");
+    let event = desktop_event(&mut desktop, "quote-offer");
+    let offer = event["offer"].as_str().unwrap();
+    let label = event["label"].as_str().unwrap();
+    assert!(label.contains("Codex") && label.contains("PDF page") && label.contains('2'));
+    assert!(!event.to_string().contains("brass lantern"));
+    assert!(!event.to_string().contains("atlas.pdf"));
+    assert!(!answer.to_string().contains(offer));
+    let snapshot = desktop.call("changes/subscribe", json!({"desktop":true}));
+    assert!(!snapshot.to_string().contains(offer));
+    assert_eq!(ask(3, "quote", quote.clone())["isError"], true);
+
+    let target = json!({"kind":"quote","offer":offer});
+    let mut private = PrivateEngine::start(&home);
+    private.call("changes/subscribe", json!({}));
+    assert!(
+        private
+            .reply("preview/open", json!({"target":target}))
+            .get("error")
+            .is_some()
+    );
+    private.close();
+    assert!(
+        reader
+            .reply("preview/open", json!({"target":target,"printed":"7"}))
+            .get("error")
+            .is_some()
+    );
+    let started = reader.call("preview/open", json!({"target":target}));
+    let opened = desktop_event(&mut reader, "preview");
+    assert_eq!(opened["job"], started["job"]);
+    assert_eq!(opened["reply"]["kind"], "open", "{opened}");
+    let anchor = &opened["reply"]["value"]["anchor"];
+    assert_eq!(anchor["place"]["page"], 2);
+    assert_eq!(anchor["hit"]["snippet"], "brass lantern");
+    assert!(
+        reader
+            .reply("preview/open", json!({"target":target}))
+            .get("error")
+            .is_some()
+    );
+    assert!(desktop_event(&mut desktop, "quote-offer")["offer"].is_null());
+
+    let owner = ibis_engine::settings::Owner::open(settings);
+    ibis_engine::settings::native::set_key(&owner, "attachment_text_once", json!([id])).unwrap();
+    assert_eq!(ask(4, "quote", quote.clone())["isError"], false);
+    let revoked = desktop_event(&mut desktop, "quote-offer");
+    assert!(revoked["offer"].is_string());
+    // Explicitly switching off even a spent grant cancels the pending click.
+    ibis_engine::settings::native::set_key(&owner, "attachment_text_once", json!([])).unwrap();
+    let stale = json!({"target":{"kind":"quote","offer":revoked["offer"]}});
+    assert!(reader.reply("preview/open", stale).get("error").is_some());
+    assert!(desktop_event(&mut desktop, "quote-offer")["offer"].is_null());
+
+    ibis_engine::settings::native::set_key(&owner, "attachment_text_once", json!([id])).unwrap();
+    assert_eq!(ask(5, "quote", quote)["isError"], false);
+    let pending = desktop_event(&mut desktop, "quote-offer");
+    assert!(pending["offer"].is_string());
+    drop(input);
+    assert!(client.0.wait().unwrap().success());
+    pump.join().unwrap();
+    assert!(desktop_event(&mut desktop, "quote-offer")["offer"].is_null());
+    let stale = json!({"target":{"kind":"quote","offer":pending["offer"]}});
+    assert!(reader.reply("preview/open", stale).get("error").is_some());
+    reader.close();
+    desktop.close();
+}
+
 fn mcp_stdio_replay(local: bool) {
     let home = Home::new();
     let library = home.library();

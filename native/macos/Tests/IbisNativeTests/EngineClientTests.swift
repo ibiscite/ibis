@@ -48,6 +48,11 @@ final class EngineClientTests: XCTestCase {
 
     @MainActor
     private func previewClient(_ fixture: Fixture) throws -> PreviewClient {
+        PreviewClient(engine: try previewEngine(fixture))
+    }
+
+    @MainActor
+    private func previewEngine(_ fixture: Fixture) throws -> EngineClient {
         let helper = fixture.root.appendingPathComponent("preview-engine")
         try #"""
         #!/bin/sh
@@ -66,7 +71,22 @@ final class EngineClientTests: XCTestCase {
           # Swift writes the fields in any order.
           case "$request" in
             *'"changes/subscribe"'*)
-              result='{"epoch":1,"sequence":0,"session":"preview","changes":[]}' ;;
+              result='{"epoch":1,"sequence":0,"session":"preview","changes":[]}'
+              case "$request" in
+                *'"desktop":true'*)
+                  desktop=$channel
+                  send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":1,"session":"preview","revision":0,"event":{"kind":"quote-offer","label":"Read the passage","offer":"invented"}}}' ;;
+                *) subscribed=$channel ;;
+              esac ;;
+            *'"kind":"quote"'*)
+              [ -n "$desktop" ] && [ "$channel" = "$subscribed" ] || exit 8
+              case "$request" in
+                *'"library_file"'*|*'"printed"'*|*'"words"'*|*'"handoff"'*|*'"peek"'*) exit 9 ;;
+                *'"offer":"invented"'*) ;;
+                *) exit 10 ;;
+              esac
+              result='{"kind":"started","job":14}'
+              send '{"jsonrpc":"2.0","method":"ibis/changed","params":{"epoch":1,"sequence":1,"session":"preview","revision":14,"event":{"kind":"preview","job":14,"reply":{"kind":"open","value":{"doc":4,"identity":"tides","handle_key":"quote","cite_enabled":false,"pages":9,"title":"Tides","zotero":false,"anchor":{"place":{"page":8,"y":2500},"revision":"spring"}}}}}}' ;;
             *'"preview/cancel"'*)
               case "$request" in
                 *'"job":7'*) touch cancelled ;;
@@ -159,7 +179,34 @@ final class EngineClientTests: XCTestCase {
         done
         """#.write(to: helper, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
-        return PreviewClient(engine: fixture.client(binary: helper))
+        return fixture.client(binary: helper)
+    }
+
+    @MainActor
+    func testLiveQuoteUsesTheSubscribedReaderOnTheSameDaemon() async throws {
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        let engine = try previewEngine(fixture)
+        let desktop = engine.separateConnection()
+        let listener = EditorRequests(engine: desktop, open: { _ in XCTFail(); return false }, ended: { _ in })
+        var offers = QuoteOffers()
+        listener.start(quote: { offers.replace($0, label: $1) })
+        defer { listener.stop() }
+        try await eventually { offers.action != nil }
+        let action = try XCTUnwrap(offers.action)
+        XCTAssertEqual(action.label, "Read the passage")
+        let request = try XCTUnwrap(offers.take(action.id)).withLibraryFallback("/invented/other.bib")
+        XCTAssertNil(request.recent)
+        let reader = PreviewReader(client: PreviewClient(engine: engine.separateConnection()), request: request)
+        reader.open()
+        defer { reader.close() }
+        XCTAssertNil(reader.request)
+        try await eventually(observed: reader.error) { reader.isReady }
+        XCTAssertEqual(reader.current, PreviewPlace(page: 8, y: 2500))
+
+        offers.replace("another", label: action.label)
+        await desktop.closeDesktop()
+        try await eventually { offers.action == nil }
     }
 
     @MainActor
@@ -318,7 +365,7 @@ final class EngineClientTests: XCTestCase {
         let reader = try await passageReader(fixture)
         reader.setSelection(passage())
         try await eventually { reader.selection != nil }
-        var incoming = reader.request
+        var incoming = try XCTUnwrap(reader.request)
         let place = PdfRenderPreviewPlace(page: 7, y: 0)
         let hit = PreviewWireHit(place: place, rects: [.init(bottom: 20, left: 1, right: 20, top: 1)],
                                  sentence: nil, snippet: "ebb")
@@ -458,7 +505,7 @@ final class EngineClientTests: XCTestCase {
         var added = 0
         let reader = PreviewReader(client: client, request: request, connectedPicker: { true }, citeAdded: { added += 1 })
         reader.setDocument(try await client.open(request), compact: true)
-        reader.applyOpen(reader.request, find: nil, reopening: false)
+        reader.applyOpen(request, find: nil, reopening: false)
         reader.act(.cite)
         try await eventually(observed: reader.status) { reader.linking != nil }
         reader.linking?.send(.confirm, visibleTurn: 1)
@@ -586,6 +633,59 @@ final class EngineClientTests: XCTestCase {
         guard case .silent = EngineClient.settled(for: .zero, ask: { .silent }) else {
             return XCTFail("A silent Word is never taken as in front")
         }
+    }
+
+    @MainActor
+    func testWordWriterStaysReservedUntilItsOwnHelperFinishes() {
+        let writer = WordWriter()
+        let insertion = Process(), command = Process()
+        XCTAssertTrue(writer.begin(insertion))
+        XCTAssertTrue(writer.writing)
+        XCTAssertFalse(writer.begin(command))
+        XCTAssertFalse(writer.finish(command))
+        XCTAssertTrue(writer.finish(insertion))
+        XCTAssertTrue(writer.begin(command))
+        XCTAssertFalse(writer.finish(insertion))
+        XCTAssertTrue(writer.writing)
+        XCTAssertTrue(writer.finish(command))
+        XCTAssertFalse(writer.writing)
+    }
+
+    @MainActor
+    func testWordCommandDismissesRestoreAndIgnoresItsLateExit() {
+        let writer = WordWriter()
+        let first = Process(), second = Process()
+        var dismissed = 0
+        XCTAssertTrue(writer.begin(first))
+        writer.offer(first) { dismissed += 1 }
+        XCTAssertFalse(writer.writing)
+        XCTAssertTrue(writer.begin(second))
+        XCTAssertEqual(dismissed, 1)
+        XCTAssertFalse(writer.restore(first))
+        XCTAssertFalse(writer.finish(first))
+        XCTAssertTrue(writer.writing)
+        writer.offer(second) { dismissed += 1 }
+        XCTAssertFalse(writer.dismiss(first))
+        XCTAssertTrue(writer.restore(second))
+        XCTAssertFalse(writer.dismiss(second))
+        XCTAssertFalse(writer.restore(second))
+        XCTAssertFalse(writer.begin(first))
+        XCTAssertTrue(writer.finish(second))
+        XCTAssertEqual(dismissed, 1)
+    }
+
+    @MainActor
+    func testExpiredOrFailedWordOfferCannotRestore() {
+        let writer = WordWriter()
+        let process = Process()
+        var dismissed = 0
+        XCTAssertTrue(writer.begin(process))
+        writer.offer(process) { dismissed += 1 }
+        XCTAssertTrue(writer.dismiss(process))
+        XCTAssertFalse(writer.dismiss(process))
+        XCTAssertFalse(writer.restore(process))
+        XCTAssertEqual(dismissed, 1)
+        XCTAssertFalse(writer.writing)
     }
 
     func testWordInsertionRequiresAnExplicitOutcome() {

@@ -65,6 +65,8 @@ class NativeCheck(unittest.TestCase):
         self.assertEqual(check.paste_guard(guard), "")
         guard.write_bytes(b"readiness.timeout clipboard-busy")
         self.assertEqual(check.paste_guard(guard), ", stage=readiness.timeout, guard=clipboard-busy")
+        guard.write_bytes(b"post.queue focus")
+        self.assertEqual(check.paste_guard(guard), ", stage=post.queue, guard=focus")
         for invalid in (b"post.queue invented", b"unknown window", b"prepare picker extra", b"\xff", b""):
             guard.write_bytes(invalid)
             self.assertEqual(check.paste_guard(guard), "")

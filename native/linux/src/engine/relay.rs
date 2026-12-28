@@ -176,7 +176,7 @@ impl Notices {
             session: snapshot.session,
         });
         for change in snapshot.changes {
-            if change.sequence <= snapshot.sequence {
+            if change.sequence <= snapshot.sequence && !matches!(change.event, Event::QuoteOffer { .. }) {
                 self.change(change);
             }
         }
@@ -215,7 +215,8 @@ impl Notices {
                 cursor.sequence = sequence;
                 return;
             }
-            Event::Editor { .. }
+            Event::QuoteOffer { .. }
+            | Event::Editor { .. }
             | Event::AiAdditions { .. }
             | Event::ProjectAdditions { .. }
             | Event::Update { .. }
@@ -223,7 +224,8 @@ impl Notices {
             {
                 Notice::Worker(Box::new(change))
             }
-            Event::Editor { .. }
+            Event::QuoteOffer { .. }
+            | Event::Editor { .. }
             | Event::AiAdditions { .. }
             | Event::ProjectAdditions { .. }
             | Event::Update { .. }
@@ -569,6 +571,39 @@ mod tests {
             "epoch": epoch, "sequence": sequence, "session": session, "revision": sequence,
             "event": {"kind": "library", "libraries": 1, "objects": 42},
         }})
+    }
+
+    #[test]
+    fn quote_offers_only_reach_the_live_desktop_session() {
+        let mut route = Route::default();
+        let changes = route.changes();
+        let offer = |sequence: u64, session: Option<&str>, id: Option<&str>| {
+            let mut frame = library(sequence, 3, session);
+            frame["params"]["revision"] = json!(0);
+            frame["params"]["event"] = json!({"kind":"quote-offer", "offer":id, "label":"Read quotation"});
+            frame
+        };
+        let snapshot = pending(&mut route, 1, true);
+        route.receive(json!({"jsonrpc":"2.0","id":1,"result":{
+            "epoch":3,"sequence":4,"session":"desktop",
+            "changes":[offer(4, Some("desktop"), Some("old"))["params"]]
+        }}));
+        assert!(snapshot.try_recv().unwrap().is_ok());
+        route.receive(offer(5, None, Some("public")));
+        route.receive(offer(6, Some("other"), Some("foreign")));
+        route.receive(offer(4, Some("desktop"), Some("stale")));
+        assert!(lock(&changes.notices).pending.is_empty());
+        for (sequence, id) in [(7, Some("first")), (8, Some("second")), (9, None)] {
+            route.receive(offer(sequence, Some("desktop"), id));
+            let Some(Notice::Worker(change)) = lock(&changes.notices).pending.pop_front() else {
+                panic!("missing quote event");
+            };
+            assert!(matches!(change.event, Event::QuoteOffer { offer, label }
+                if offer.as_deref() == id && label == "Read quotation"));
+        }
+        route.receive(offer(10, Some("desktop"), Some("last")));
+        drop(route);
+        assert!(lock(&changes.notices).pending.is_empty());
     }
 
     #[test]

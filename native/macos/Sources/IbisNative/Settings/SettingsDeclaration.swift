@@ -3720,6 +3720,7 @@ enum SettingsDeclaration {
         "picker-word-done": .pickerWordDone,
         "picker-word-not-done": .pickerWordNotDone,
         "picker-word-refresh": .pickerWordRefresh,
+        "picker-word-restore-style": .pickerWordRestoreStyle,
         "picker-word-restyle": .pickerWordRestyle,
         "recommended-all-on": .recommendedAllOn,
         "recommended-except": .recommendedExcept,

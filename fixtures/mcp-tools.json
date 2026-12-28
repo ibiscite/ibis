@@ -489,6 +489,7 @@
             "markdown-link",
             "url",
             "wikipedia",
+            "wikipedia-cite-q",
             "wikipedia-ref",
             "wikipedia-sfn"
           ],

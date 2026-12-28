@@ -230,6 +230,16 @@ pub(crate) fn convert(
             variables.insert(field.to_ascii_uppercase(), value);
         }
     }
+    // A repeated or unreadable field cannot identify the work unambiguously.
+    if let Some(id) = own_fields.get("wikidata")
+        && !problems.iter().any(|problem| problem.field == Some("wikidata"))
+    {
+        if let Some(id) = ibis_core::identifier::wikidata_qid(id) {
+            variables.insert("wikidata".into(), id.into());
+        } else {
+            problems.push(Problem::new(WarningCause::Value, Some("wikidata")));
+        }
+    }
     // BibLaTeX keeps arXiv and PubMed IDs in `eprint`. A PubMed ID is the CSL
     // `PMID`; an arXiv ID has no CSL variable and is kept for search only.
     let mut eprints = Vec::new();

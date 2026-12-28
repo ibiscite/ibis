@@ -30,7 +30,7 @@ class Builds(unittest.TestCase):
         for name in ("CI", "IBIS_BUILD_TURN", "CARGO_BUILD_JOBS", "CARGO_BUILD_TARGET", "CARGO_BUILD_BUILD_DIR"):
             os.environ.pop(name, None)
         queue = mock.patch.multiple(build_turn, QUEUE=self.home / ".cache/ibis-build",
-                                    available=lambda: 8 * build_turn.GIB)
+                                    available=lambda: 8 * build_turn.GIB, _one_worker_until=0)
         queue.start()
         self.addCleanup(queue.stop)
 
@@ -69,6 +69,40 @@ class Builds(unittest.TestCase):
             self.assertEqual(env["CARGO_BUILD_JOBS"], "1")
             self.assertEqual(said.getvalue().count("one worker"), 1)
             self.assertEqual(len(said.getvalue().splitlines()), 3)
+
+    def test_one_verification_waits_once_for_memory_but_takes_each_build_turn(self):
+        now = 0
+
+        def sleep(seconds):
+            nonlocal now
+            now += seconds
+
+        with mock.patch.multiple(build_turn, monotonic=lambda: now, sleep=sleep,
+                                 available=lambda: 3 * build_turn.GIB), \
+                mock.patch.object(build_turn, "take", wraps=build_turn.take) as take, \
+                contextlib.redirect_stderr(io.StringIO()):
+            for step in range(3):
+                with build_turn.turn() as env:
+                    self.assertEqual(env["CARGO_BUILD_JOBS"], "1")
+                self.assertEqual(now, build_turn.MEMORY_WAIT + step)
+                now += 1
+            self.assertEqual(take.call_count, 3)
+            # A later command must not renew the first fallback indefinitely.
+            now = 2 * build_turn.MEMORY_WAIT
+            with build_turn.turn():
+                self.assertEqual(now, 3 * build_turn.MEMORY_WAIT)
+
+    def test_recent_wait_never_skips_low_memory_or_allows_extra_workers(self):
+        for free, jobs in [(2 * build_turn.GIB - 1, "1"), (3 * build_turn.GIB, "2")]:
+            with self.subTest(free=free, jobs=jobs), \
+                    mock.patch.dict(os.environ, CARGO_BUILD_JOBS=jobs), \
+                    mock.patch.multiple(build_turn, monotonic=lambda: 10, _one_worker_until=100), \
+                    mock.patch.object(build_turn, "available", side_effect=[free, 6 * build_turn.GIB]), \
+                    mock.patch.object(build_turn, "sleep") as pause, \
+                    contextlib.redirect_stderr(io.StringIO()), build_turn.turn() as env:
+                pause.assert_called_once()
+                self.assertEqual(env["CARGO_BUILD_JOBS"], jobs)
+                self.assertEqual(build_turn._one_worker_until, 0)
 
     def test_sweep_spares_the_target_while_waiting_for_memory(self):
         def low_memory():

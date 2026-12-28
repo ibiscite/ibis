@@ -20,6 +20,8 @@
   #quotation { overflow-wrap: anywhere; }
   #words { margin: 8px 0; padding-inline-start: 10px; border-inline-start: 3px solid var(--color-border-info, Highlight);
     font-size: 16px; white-space: pre-wrap; }
+  #reader { margin-top: 8px; }
+  #reader summary { cursor: pointer; }
   #inspect { font: inherit; margin-top: 8px; padding: 4px 8px; }
   #warnings, #status { white-space: pre-line; }
   #page { position: relative; max-height: 16em; overflow: auto; white-space: pre-wrap; margin-top: 6px; }
@@ -49,6 +51,10 @@
   <blockquote id="words" dir="auto"></blockquote>
   <div id="location"></div>
   <div id="warnings"></div>
+  <details id="reader" hidden>
+    <summary>How to open in Ibis</summary>
+    <div id="readerHelp"></div>
+  </details>
   <button id="inspect" type="button" aria-expanded="false" aria-controls="context" hidden></button>
   <div id="context" hidden>
     <div id="status" role="status"></div>
@@ -125,6 +131,9 @@ function reset() {
   chosen = null;
   $("hits").replaceChildren();
   $("controls").hidden = $("text").hidden = $("quotation").hidden = true;
+  $("reader").hidden = true;
+  $("reader").open = false;
+  $("readerHelp").textContent = "";
   $("inspect").onclick = null;
   $("style").disabled = $("form").disabled = false;
   clear();
@@ -167,6 +176,11 @@ function show(result) {
       && Number.isSafeInteger(data.pdf_page) && data.pdf_page > 0);
     $("inspect").textContent = `Show text of PDF page ${data.pdf_page}`;
     $("inspect").onclick = () => inspect(data);
+    // This is local guidance only. A card cannot authorize a desktop action.
+    if (!$("inspect").hidden) {
+      $("reader").hidden = false;
+      $("readerHelp").textContent = `If Ibis was open, look in its menu on Mac or Windows, or in the Library on GNOME. Choose “Open quotation” for PDF page ${data.pdf_page} within five minutes. Keep this app connected. Opening in Ibis sends no more text here. If the words repeat, try a longer quote.`;
+    }
   } else if (typeof data.text === "string") {
     shown(result);
     $("style").disabled = $("form").disabled = !restylable(input);
