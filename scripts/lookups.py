@@ -82,6 +82,7 @@ def new_works(ibis):
     """The filters for DOIs, citing works and dates, with a draft that cites one much cited work."""
     doi, address = "10.1038/nature12373", "https://api.openalex.org/works/W2741809807"
     with tempfile.TemporaryDirectory(prefix="ibis-lookups-", ignore_cleanup_errors=True) as home:
+        home = os.path.realpath(home)  # macOS temporary directories can start with the /var symlink.
         open(os.path.join(home, ".ibis-test-profile"), "x").close()
         library, draft = os.path.join(home, "empty.bib"), os.path.join(home, "draft.md")
         open(library, "w").close()

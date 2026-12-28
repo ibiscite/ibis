@@ -87,7 +87,7 @@ fn new_works_rank_by_shared_references_and_send_only_public_identifiers() {
     )
     .unwrap();
     engine.open_file(&library, &Cancellation::default()).unwrap();
-    let document = folder.path().join("private-draft.md");
+    let document = folder.path().canonicalize().unwrap().join("private-draft.md");
     std::fs::write(
         &document,
         "Private words [@private-key].\n\nhttps://doi.org/10.5555/nw-two\n\nhttps://doi.org/10.5555/nw-unknown\n",
@@ -134,7 +134,7 @@ fn new_works_refuse_a_bad_date_and_need_no_request_without_a_doi() {
     let library = folder.path().join("invented.bib");
     std::fs::write(&library, "@book{lamp, title={Invented lamp}}\n").unwrap();
     engine.open_file(&library, &Cancellation::default()).unwrap();
-    let document = folder.path().join("draft.md");
+    let document = folder.path().canonicalize().unwrap().join("draft.md");
     std::fs::write(&document, "Read [@lamp].\n").unwrap();
     assert_eq!(baseline(&today().to_string()), Some(today().to_string()));
     let tomorrow = today().tomorrow().unwrap().to_string();
