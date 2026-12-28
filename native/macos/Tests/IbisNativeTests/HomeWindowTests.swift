@@ -824,6 +824,12 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { store.libraryFilters.query == "fen" && editor.undoManager?.canUndo == true }
         let undo = try keyEvent("z", key: UInt16(kVK_ANSI_Z), flags: .command, to: window)
         XCTAssertFalse(window.performKeyEquivalent(with: undo))
+        // The menu bar has the same keys, and a French keyboard types & on the key for 1.
+        let commands = CommandMenu(picker: nil).items(for: window)
+        XCTAssertEqual(commands.map(\.keyEquivalent), ["f", "n", "i", "r", "1", "2"])
+        XCTAssertEqual(commands.filter { $0.title.isEmpty }, [])
+        XCTAssertTrue(window.performKeyEquivalent(
+            with: try keyEvent("&", key: UInt16(kVK_ANSI_1), flags: .command, to: window)))
         // From the field up, as the Edit menu does. NSApp finds no field while another app is in front.
         XCTAssertTrue(editor.tryToPerform(Selector(("undo:")), with: nil))
         XCTAssertEqual(editor.string, "")

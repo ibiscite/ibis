@@ -111,8 +111,9 @@ type with, such as Ctrl+Alt on Windows and Linux.
 | Copy the citation, when no text is selected | ⌘C | Ctrl+C |
 | Copy the bibliography entry | ⇧⌘C | Ctrl+Shift+C |
 | Deliver a visible row | ⌘1 to ⌘9 | Alt+1 to Alt+9 |
-| Citation details | ⌘I | In Commands |
-| Peek | ⌘Y | Alt+P or Ctrl+I (F9 on Linux) |
+| Peek | ⌘Y | Alt+P (F9 on Linux) |
+| Add a reference to the library | ⌘N | Ctrl+N |
+| Ibis window | ⇧⌘L | Ctrl+Shift+L |
 | Format | ⇧⌘F | Ctrl+Shift+F |
 | Commands | ⌘K | Ctrl+K |
 | Reopen the last citation | ⌘E | Ctrl+E |

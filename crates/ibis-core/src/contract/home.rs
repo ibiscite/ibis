@@ -53,6 +53,7 @@ pub enum HomeCommand {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HomeShortcut {
     pub command: HomeCommand,
+    pub title: String,
     /// Empty when the person took the key away.
     pub keys: Vec<super::picker::PickerKeyChord>,
 }

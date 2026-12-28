@@ -1243,7 +1243,15 @@ fn reading_list(
             }
         });
         let text = text.trim();
+        // A style may write the same DOI its own way, bare or with other escapes.
+        let doi = fields.get(*item).and_then(CitableFields::doi);
+        let own = doi.and_then(|doi| doi_ending(text, doi.identifier()));
         let body = match (link, address.as_deref()) {
+            _ if own.is_some() => {
+                let body = own.map_or(text, |own| &text[..own.0]).trim_end();
+                let bare = ["doi:", "DOI:"].into_iter().find_map(|label| body.strip_suffix(label));
+                bare.unwrap_or(body).trim_end()
+            }
             (Some(link), Some(address)) => [address, link]
                 .into_iter()
                 .find_map(|ending| {
@@ -1276,7 +1284,7 @@ fn reading_list(
             }
             plain.push_str(address);
             let mut shown = String::new();
-            escape(&mut shown, link);
+            escape(&mut shown, own.map_or(link, |(start, end)| &text[start..end]));
             let mut href = String::new();
             escape(&mut href, address);
             let anchor = format!("<a href=\"{href}\">{shown}</a>");
@@ -1404,6 +1412,24 @@ a { color: LinkText; overflow-wrap: anywhere; }\n\
 p { margin-top: 2.5rem; font: 0.9rem/1.45 system-ui, sans-serif; opacity: 0.75; }\n";
 
 /// The reference's DOI link, or else its public address.
+/// Where the text ends with this DOI, however it is written.
+fn doi_ending(text: &str, doi: &str) -> Option<(usize, usize)> {
+    let start = text
+        .char_indices()
+        .rfind(|(_, c)| c.is_whitespace())
+        .map_or(0, |(at, c)| at + c.len_utf8());
+    let word = &text[start..];
+    let same = |word: &str| {
+        ibis_core::citable::DoiLink::new(&ibis_core::identifier::percent_decode(word))
+            .is_some_and(|found| found.identifier().eq_ignore_ascii_case(doi))
+    };
+    [Some(word), word.strip_suffix('.')]
+        .into_iter()
+        .flatten()
+        .find(|word| same(word))
+        .map(|word| (start, start + word.len()))
+}
+
 fn link(fields: &CitableFields) -> Option<&str> {
     fields
         .doi()
@@ -1826,6 +1852,20 @@ fn write_content(content: &Content, out: &mut impl Write, cancel: &Cancellation)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_entry_that_ends_with_its_doi_shows_where_in_any_spelling() {
+        for (text, ends) in [
+            ("Reed. https://doi.org/10.5555/x(1)%3C2%3EZ.", true),
+            ("Reed, doi: 10.5555/X(1)<2>z.", true),
+            ("Reed.\u{a0}https://doi.org/10.5555/x%281%29%3C2%3EZ", true),
+            ("Reed. https://doi.org/10.5555/x(1)%3C2%3EZ, read today.", false),
+            ("Reed. https://doi.org/10.5555/x", false),
+            ("", false),
+        ] {
+            assert_eq!(doi_ending(text, "10.5555/x(1)<2>Z").is_some(), ends, "{text}");
+        }
+    }
 
     #[test]
     fn packs_publish_once_on_a_writable_disk() {

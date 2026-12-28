@@ -155,6 +155,8 @@ struct Reader {
     find: gtk::SearchEntry,
     find_count: gtk::Label,
     searching: gtk::Spinner,
+    highlights: gtk::Box,
+    highlight_page: adw::ViewStackPage,
     matches: gtk::Box,
     current_hit: Cell<Option<usize>>,
     incomplete: RefCell<Option<String>>,
@@ -710,7 +712,7 @@ pub fn open(
     let (page_list, thumbnails, page_selection) = page_list(&pages);
     let matches = column();
     let stack = adw::ViewStack::new();
-    // Shrinks, so the three names never widen the sidebar at the page's cost.
+    // Shrinks, so the names never widen the sidebar at the page's cost.
     let switcher = adw::InlineViewSwitcher::builder()
         .stack(&stack)
         .can_shrink(true)
@@ -719,6 +721,9 @@ pub fn open(
     contents_view.append(&scroller(&contents));
     stack.add_titled(&contents_view, Some("contents"), &word("preview-contents"));
     stack.add_titled(&scroller(&page_list), Some("pages"), &word("preview-pages"));
+    let highlights = column();
+    let highlight_page = stack.add_titled(&scroller(&highlights), Some("highlights"), &word("preview-highlights"));
+    highlight_page.set_visible(false);
     let match_page = stack.add_titled(&scroller(&matches), Some("matches"), &word("preview-matches"));
     match_page.set_visible(false);
     let inferred = gtk::Label::builder()
@@ -868,6 +873,8 @@ pub fn open(
         find,
         find_count,
         searching,
+        highlights,
+        highlight_page,
         matches,
         current_hit: Cell::new(None),
         incomplete: RefCell::default(),
@@ -1409,10 +1416,46 @@ impl Reader {
             if let Ok(Reply::Highlights { value }) = reply
                 && current()
             {
+                reader.list_highlights(&value.highlights);
                 reader.saved.replace(value.highlights);
                 reader.draw_marks();
             }
         });
+    }
+
+    fn list_highlights(self: &Rc<Self>, marks: &[ibis_core::contract::preview::PreviewHighlight]) {
+        while let Some(child) = self.highlights.first_child() {
+            self.highlights.remove(&child);
+        }
+        for mark in marks {
+            let lines = gtk::Box::new(gtk::Orientation::Vertical, 2);
+            let title = gtk::Label::builder().label(&mark.title).xalign(0.0).wrap(true).build();
+            lines.append(&title);
+            if let Some(detail) = &mark.detail {
+                let detail = gtk::Label::builder()
+                    .label(detail)
+                    .xalign(0.0)
+                    .wrap(true)
+                    .css_classes(["caption", "dim-label"])
+                    .build();
+                lines.append(&detail);
+            }
+            let entry = gtk::Button::builder().child(&lines).css_classes(["flat"]).build();
+            match mark.place {
+                Some(place) => {
+                    self.connect(entry.clone(), move |reader| {
+                        reader.navigate(place, true);
+                        reader.scroll.grab_focus();
+                    });
+                }
+                None => entry.set_sensitive(false),
+            }
+            self.highlights.append(&entry);
+        }
+        if marks.is_empty() && self.stack.visible_child_name().as_deref() == Some("highlights") {
+            self.stack.set_visible_child_name("pages");
+        }
+        self.highlight_page.set_visible(!marks.is_empty());
     }
 
     /// The engine's command list as a GTK menu, with what this PDF and selection allow.
