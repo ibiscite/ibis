@@ -2566,7 +2566,8 @@ Send one request per change to an existing literal title or four-digit year.
 In **AI Requests**, compare the field as written with its proposed replacement.
 Choose **Apply Edit** or **Decline** for each request. Ibis refuses a changed
 entry. After applying, choose **Undo** while the file is unchanged, or **Keep**
-to finish. Undo multiple edits in reverse order.
+to finish. Undo multiple edits in reverse order. Ibis keeps the five most
+recent backups per file. An edit whose backup has expired cannot be undone.
 
 If a proposal includes a `wikidata` field, a catalogue match on another
 identifier alone leaves the supplied record unverified for review. Zotero

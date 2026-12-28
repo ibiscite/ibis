@@ -1654,3 +1654,74 @@ fn proposed_edits_stay_with_their_library_and_recovery_never_replays_them() {
     assert_eq!(store.get(&id).unwrap().status, Status::Pending);
     assert_eq!(fs::read_to_string(&work.bib).unwrap(), EDIT_LIBRARY);
 }
+
+#[test]
+fn interrupted_edit_undo_recovers_on_either_side_of_publication() {
+    let work = Fixture::edits();
+    let id = work.edit("fen", "year", "1998").unwrap();
+    work.decide(work.approve_edit(&id)).unwrap();
+    let store = Proposals::beside(&work.settings);
+    let mut begun = store.get(&id).unwrap();
+    let changed = fs::read_to_string(&work.bib).unwrap();
+    begun.undoing = Some(begun_undo(&begun, &changed, EDIT_LIBRARY));
+
+    // The process stopped with the original change still in the file.
+    store.save(&begun).unwrap();
+    assert_eq!(work.state().count, 1);
+    let ready = store.get(&id).unwrap();
+    assert_eq!(ready.status, Status::Applied);
+    assert!(ready.undoing.is_none());
+    assert_eq!(fs::read_to_string(&work.bib).unwrap(), changed);
+    work.decide(AiAdditionDecision::UndoEdit { id: id.clone() }).unwrap();
+
+    // This time Undo published and only the final journal update was lost.
+    store.save(&begun).unwrap();
+    assert_eq!(work.state().count, 0);
+    let done = store.get(&id).unwrap();
+    assert_eq!(done.status, Status::Undone);
+    assert!(done.undoing.is_none());
+    assert_eq!(fs::read_to_string(&work.bib).unwrap(), EDIT_LIBRARY);
+}
+
+#[test]
+fn an_interrupted_edit_does_not_offer_to_replace_a_later_change() {
+    let work = Fixture::edits();
+    let id = work.edit("fen", "year", "1998").unwrap();
+    work.decide(work.approve_edit(&id)).unwrap();
+    let store = Proposals::beside(&work.settings);
+    let mut writing = store.get(&id).unwrap();
+    writing.status = Status::Writing;
+    store.save(&writing).unwrap();
+    let later = fs::read_to_string(&work.bib)
+        .unwrap()
+        .replace("Private note", "Later note");
+    fs::write(&work.bib, &later).unwrap();
+    assert_eq!(work.state().count, 0);
+    assert_eq!(store.get(&id).unwrap().status, Status::Kept);
+    assert_eq!(fs::read_to_string(&work.bib).unwrap(), later);
+}
+
+#[test]
+fn cancelled_edit_and_undo_leave_the_review_ready_without_a_refresh() {
+    let work = Fixture::edits();
+    let id = work.edit("fen", "year", "1998").unwrap();
+    let store = Proposals::beside(&work.settings);
+    let cancel = Cancellation::default();
+    cancel.cancel();
+    let refuse = |confirm| {
+        let _lock = store.lock().unwrap();
+        let previous = store.get(&id).unwrap();
+        let failure = work
+            .engine
+            .decide_edit(&store, &work.settings, &id, confirm, &cancel)
+            .unwrap_err();
+        assert_eq!(failure.kind(), WriteProblem::Cancelled);
+        assert_eq!(store.get(&id).unwrap(), previous);
+    };
+    refuse(store.get(&id).unwrap().edit_confirm());
+    assert_eq!(fs::read_to_string(&work.bib).unwrap(), EDIT_LIBRARY);
+    work.decide(work.approve_edit(&id)).unwrap();
+    refuse(None);
+    work.decide(AiAdditionDecision::UndoEdit { id }).unwrap();
+    assert_eq!(fs::read_to_string(&work.bib).unwrap(), EDIT_LIBRARY);
+}
