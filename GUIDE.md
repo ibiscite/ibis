@@ -119,29 +119,16 @@ is cancelled: not tested, not passed. Fix a red main before anything else.
 Work on the core, the CLI, the docs and the Linux app under X11 needs no computer of
 ours: do it in the cloud, and use the Mac, Windows and Ubuntu computers for real apps.
 
-Keep one worktree per task at `.worktrees/TOPIC` and run
-`bash scripts/sweep.sh --install` once on each computer. Every few hours it
-removes finished worktrees and old build output, keeps all builds together under
-60 GB and logs what it freed in `~/.cache/ibis-sweep.log`.
+Keep one worktree per task at `.worktrees/TOPIC`, each with its own `target`: two
+checkouts that share one can run each other's code. Run `git config ibis.sweep true` once
+on each computer. After a build, every three hours at most, `scripts/sweep.sh` then
+removes finished worktrees and builds nobody used for three days, and keeps the rest under
+60 GB. It says what it did in `~/.cache/ibis-sweep.log`.
 On a Mac, `bash scripts/mac-main.sh --install` tests main every hour while nobody
 uses the computer, and `--uninstall` stops it.
 
-On Mac and Linux, builds of the root Rust workspace can share dependencies.
-For example, on Mac run
-`CARGO_TARGET_DIR="$HOME/ibis-target/dev" CARGO_INCREMENTAL=0 scripts/dev.sh check native`.
-Use `scripts/dev.sh` or `bash scripts/serial.sh cargo …` from the checkout root.
-Cargo uses the path of each checkout's compiler wrapper to keep its workspace
-crates separate. The final binaries in the shared folder can still be replaced
-by the next build. Cleanup finds shared folders named `ibis-target*` in the home
-folder or beside the checkout.
-
-Keep the default per-checkout `target` on Windows, for GNOME's separate workspace,
-for Clippy (including `verify`), or with your own workspace wrapper. If your shell
-already sets a shared folder, use `CARGO_TARGET_DIR="$PWD/target" scripts/dev.sh verify`.
-Leave the shared folder intact for other builds.
-
-Check for 20 GB of free disk. `scripts/dev.sh` waits for memory and a turn to build,
-then runs tests without the turn. Set `CARGO_BUILD_JOBS` to choose the worker count.
+Check for 20 GB of free disk. `scripts/dev.sh` waits for its turn to build, then runs
+tests without the turn. Set `CARGO_BUILD_JOBS` to choose the worker count.
 
 Releases: [docs/releasing.md](docs/releasing.md). AI apps:
 [docs/connect-assistants.md](docs/connect-assistants.md).

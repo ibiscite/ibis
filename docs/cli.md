@@ -2516,20 +2516,6 @@ in order. A `notifications/cancelled` notification with `params.requestId`
 withdraws that request. Check `additions` before retrying an addition, since
 cancellation can arrive after Ibis has recorded it.
 
-On macOS or Linux, run the [client check](../scripts/mcp-smoke.py) against a
-local build. It uses a temporary home, an invented library and one PDF.
-
-```sh
-python3 scripts/mcp-smoke.py --ibis target/debug/ibis --clients
-```
-
-The check searches, cites, quotes a passage with a supplied printed page,
-revokes access and retries the PDF with the same handle. It also checks
-that a proposal stays pending and leaves the bibliography unchanged.
-`--clients` repeats these steps through the installed Codex app server
-without a model turn or API key. Omit it to test Ibis alone. On Linux,
-`--standalone` exercises the in-process server and skips daemon restart checks.
-
 A `cite` item marked `quotation` with no locator is refused, telling the agent
 to ask the person for the page, and so is a quotation whose format or style
 cannot print its locator. A `2026-07-28` client that offers form elicitation
