@@ -37,7 +37,7 @@ final class EditorRequests {
         self.ended = ended
     }
 
-    func start(additions: @escaping @MainActor (AiAdditionState) -> Void = { _ in },
+    func start(additions: @escaping @MainActor (AiAdditionState?) -> Void = { _ in },
                quote: @escaping @MainActor (String?, String) -> Void = { _, _ in },
                project: @escaping @MainActor (ProjectAppendUndo?, [ProjectOpenReference], ProjectNotice?) -> Void = { _, _, _ in }) {
         guard task == nil else { return }
@@ -65,6 +65,7 @@ final class EditorRequests {
                     shown = nil
                 }
                 quote(nil, "")
+                if !Task.isCancelled { additions(nil) }
                 await engine.closeDesktop()
                 if !Task.isCancelled { try? await Task.sleep(for: .seconds(2)) }
             }

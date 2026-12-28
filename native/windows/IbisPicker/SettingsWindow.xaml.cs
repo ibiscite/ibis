@@ -25,13 +25,14 @@ public sealed partial class SettingsWindow : Window
     private NavigationViewItem? displayedPageItem;
     private long searchRevision;
     private StackPanel? previewShortcuts;
+    private readonly PressCard additions;
     internal SettingsRows Rows { get; }
     internal event Action? DiscoveryPageChanged;
     internal bool ShowsLibrarySetup => activePage == SettingsPageId.Libraries;
 
     internal SettingsWindow(Action<SettingsRows, SettingsChangeRequest> submit, Action<Window, SettingsRows, SettingsLibrarySourceId> chooseFile,
         Action reloadLibrary, OpeningShortcutHost opening, Func<string, Task<SettingsHit[]?>> search, Action<SettingsRows> openFile,
-        Func<Task<bool>> copyDiagnostics, Action<SettingsResult> confirmSaved)
+        Func<Task<bool>> copyDiagnostics, Action<SettingsResult> confirmSaved, Action reviewAiAdditions)
     {
         InitializeComponent();
         // Keep search visible at the default window width, even below WinUI's default breakpoint.
@@ -40,6 +41,13 @@ public sealed partial class SettingsWindow : Window
         this.search = search;
         this.copyDiagnostics = copyDiagnostics;
         this.confirmSaved = confirmSaved;
+        additions = new PressCard
+        {
+            Content = Text("reviewAdditions"),
+            Visibility = Visibility.Collapsed,
+            Press = reviewAiAdditions,
+        };
+        AutomationProperties.SetAutomationId(additions, "ReviewAiAdditions");
         Rows = new SettingsRows(this, Status, submit, chooseFile, reloadLibrary, opening, openFile: openFile);
         WindowChrome.Extend(this, WindowTitleBar, Text("settingsWindow"), tall: true);
         SearchBox.PlaceholderText = SettingsDeclaration.Text("settingsSearch");
@@ -52,6 +60,13 @@ public sealed partial class SettingsWindow : Window
         };
         AppWindow.Closing += (_, args) => args.Cancel = !Rows.CanClose();
         Closed += (_, _) => Rows.Close();
+    }
+
+    internal void ShowAiAdditions(string? label)
+    {
+        additions.Header = label ?? "";
+        AutomationProperties.SetName(additions, label is null ? "" : $"{label} {additions.Content}");
+        additions.Visibility = label is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
     /// <summary>A row the search finds, and what it brings into view.</summary>
@@ -170,6 +185,8 @@ public sealed partial class SettingsWindow : Window
                 Padding = new Thickness(DesignTokens.GapPage, 0, DesignTokens.GapPage, DesignTokens.GapPage), Spacing = DesignTokens.GapTight,
             };
             titles[page.Id] = title;
+            if (page.Id == SettingsPageId.Ai)
+                content.Children.Add(additions);
             foreach (var group in page.Groups)
             {
                 // The rarer settings fold into one expander under the page's everyday ones, as Windows Settings does.
