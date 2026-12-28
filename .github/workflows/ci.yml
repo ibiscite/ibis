@@ -56,8 +56,8 @@ jobs:
               done
           }
           mac=$(python3 scripts/verify.py HEAD^1 --needs-macos)
-          # Only the Mac build notices Swift that no longer compiles, so such a pull request waits for it.
-          if git diff --quiet HEAD^1 -- native/macos; then swift=false; else swift=true; fi
+          # Only the Mac build notices Swift that no longer fits the contract or the bridge to Rust.
+          if git diff --quiet HEAD^1 -- native/macos crates/ibis-native-ffi; then swift=false; else swift=true; fi
           passed=false
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             if [ "$(state "$(git rev-parse HEAD^1)")" = success ] && { [ "$mac" = false ] || tested; }
