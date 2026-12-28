@@ -27,6 +27,7 @@ pub enum FreeCopyOutcome {
     },
     NoCopy,
     Unchecked,
+    Inconclusive,
     NotFound,
     /// Only printed labels, never a PDF's physical page numbers.
     Found {
@@ -92,6 +93,7 @@ impl Engine {
         let message = match &outcome {
             Preview { .. } => unreachable!(),
             Unchecked => say("free-copy-unchecked", &[]),
+            Inconclusive => say("free-copy-inconclusive", &[]),
             NoCopy => say("free-copy-unavailable", &[]),
             NotFound => say("free-copy-not-found", &[]),
             Multiple => say("free-copy-multiple", &[]),

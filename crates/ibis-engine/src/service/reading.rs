@@ -1815,7 +1815,13 @@ pub(crate) fn check_passage(
     let matches = quote_matches(&book, quote, cancel)?;
     Ok(match matches.as_slice() {
         [] if book.coverage.skipped > 0 || book.starts.is_empty() => Unchecked,
-        [] => NotFound,
+        [] => {
+            // A running header can split a passage. The local check treats such
+            // fragments and close matches as leads, never as exact quotations.
+            let partial = beginning(&book, quote, cancel)?.is_some() || book.similar_pages(quote, cancel).is_some();
+            cancel.check()?;
+            if partial { Inconclusive } else { NotFound }
+        }
         [span] => Found {
             pages: span.first.as_ref().zip(span.last.as_ref()).map(|(first, last)| {
                 if first == last {

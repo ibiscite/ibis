@@ -2242,6 +2242,19 @@ fn free_copy_quote_is_an_explicit_action_on_a_local_document_finding() {
     fs::write(&path, manuscript).unwrap();
     let bib = LIBRARY.replace("not-a-doi", "10.5555/lanterns");
     fs::write(&fixture.library, &bib).unwrap();
+    for off in [
+        r#"{"online_actions":false}"#,
+        r#"{"online_actions":true,"online_services":["unpaywall"]}"#,
+    ] {
+        fs::write(&fixture.settings, off).unwrap();
+        let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+        assert!(!report.findings.iter().any(|finding| {
+            finding
+                .action
+                .as_ref()
+                .is_some_and(|action| action.label_id == "home-check-free-copy")
+        }));
+    }
     let settings = r#"{"online_actions":true,"online_services":["unpaywall"],"unpaywall_email":"reader@example.org"}"#;
     fs::write(&fixture.settings, settings).unwrap();
     let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });

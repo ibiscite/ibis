@@ -512,6 +512,14 @@ fn free_copy_quote_distinguishes_a_missing_label_an_unread_page_and_a_miss() {
     let find = |text: &DocumentText| check_passage(text, "silver lantern", &cancel).unwrap();
     assert_eq!(find(&paged(&["A silver lantern."])), Found { pages: None });
     assert_eq!(find(&paged(&["A silver lamp."])), NotFound);
+    let interrupted = paged(&[
+        "We saw a silver lantern",
+        "Chapter 2: The harbor\nabove the lighthouse.",
+    ]);
+    assert_eq!(
+        check_passage(&interrupted, "a silver lantern above the lighthouse", &cancel).unwrap(),
+        Inconclusive
+    );
     assert_eq!(find(&paged(&["A silver", "", "lantern."])), Unchecked);
     let mut book = paged(&["A silver lantern.", "Another silver lantern."]);
     book.cite_pages = Some(vec![Some("xi".into()), Some("xii".into())]);

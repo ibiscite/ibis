@@ -288,16 +288,22 @@ impl Work {
         // Bind each offer to the very record and quotation read for this report.
         // Never guess which DOI to send for a group of references.
         let mut quotes = std::collections::BTreeMap::new();
-        for citation in &cited {
-            if let ([item], Some(quote)) = (citation.items.as_slice(), citation.quote.as_deref())
-                && let Some(record) = snapshot.and_then(|snapshot| snapshot.get(item)?.object.as_record())
-                && let Some(doi) = ibis_core::identifier::record_doi(record)
-            {
-                // A shared place (e.g. in a note) cannot identify one passage.
+        if cited.iter().any(|citation| citation.quote.is_some())
+            && online::unpaywall_ready(&self.engine, &self.cancel).is_ok()
+        {
+            for citation in &cited {
+                // A place shared with even an ineligible citation is ambiguous.
+                let candidate = match (citation.items.as_slice(), citation.quote.as_deref()) {
+                    ([item], Some(quote)) if quote.chars().count() <= crate::online::MAX_FREE_QUOTE_CHARS => snapshot
+                        .and_then(|snapshot| snapshot.get(item)?.object.as_record())
+                        .and_then(ibis_core::identifier::record_doi)
+                        .map(|doi| (doi, quote)),
+                    _ => None,
+                };
                 quotes
                     .entry(citation.place)
                     .and_modify(|value| *value = None)
-                    .or_insert(Some((doi, quote)));
+                    .or_insert(candidate);
             }
         }
         let mut findings = self.findings(&document, read.findings, additions.as_ref(), snapshot, &quotes);
@@ -843,7 +849,7 @@ impl Work {
             .actions
             .push(self.action(Target::BackToCheck { path: path.clone() }));
         if let online::FreeCopyOutcome::Preview { confirm } = check.outcome {
-            report.form = Some(HomeForm {
+            report.form = Some(Box::new(HomeForm {
                 offer: self.offer(Target::FreeQuote {
                     path,
                     doi,
@@ -853,7 +859,7 @@ impl Work {
                 fields: Vec::new(),
                 submit: self.words.get("home-free-copy-submit"),
                 help: self.words.get("home-check-free-copy-help"),
-            });
+            }));
         }
         Ok(HomeResult::Report { report })
     }

@@ -603,6 +603,8 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `MANUSCRIPT` | A Markdown, Quarto, R Markdown, LaTeX, Typst, Word, OpenDocument, Python or Rust file. Ibis never changes it. |
 | `--set SET_FILE` | A reference set (a CSL-JSON file `export` wrote) the cited records must still match: a lock file for co-authors and builds. |
 | `--quotes` | Check each quotation just before a citation against the text of the cited reference's attachments, and on the cited page. |
+| `--free-copy DOI` | Preview checking one quotation from stdin (up to 1,024 characters) against a free PDF |
+| `--confirm-free-copy TOKEN` | Send the previewed DOI and email to Unpaywall, then check the same quotation locally |
 | `--online CHECK` | Ask an online service: identifiers, retractions, links, open-access or names |
 | `--library` | With --online: check every open library |
 | `--item DOI_OR_URL` | With --online: check this one DOI, or link for links |
@@ -1542,6 +1544,23 @@ read a page or file, it reports the check as incomplete and names the unread
 PDF pages when known. These findings give exit 1. A manuscript read only in part never
 passes. `--json` gives each finding's `problem`, `place` and `key`. The report
 holds keys, page numbers and record details, never the manuscript's or the source's text.
+
+### Check a quotation against a free copy
+
+With online actions and Unpaywall enabled and your email set, read a quotation
+of up to 1,024 characters from standard input. The first command shows what
+would be sent. Replace TOKEN with the value from that preview to proceed.
+
+```sh
+ibis check --free-copy 10.5555/invented.1 < quotation.txt
+ibis check --free-copy 10.5555/invented.1 --confirm-free-copy TOKEN < quotation.txt
+```
+
+The preview is specific to the DOI, email address and quotation. Only the DOI
+and email go to Unpaywall. Ibis fetches an available PDF from its host,
+checks the quotation locally and discards the file. Compare page numbers
+with your edition. A partial match is inconclusive. The preview and a match
+exit with 0. A missing, ambiguous or unchecked quotation exits with 1.
 
 ### Checking papers cited in code
 
