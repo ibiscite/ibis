@@ -1326,7 +1326,7 @@ fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_re
     );
     let offer = report.fixes.unwrap();
     // Reading the overview again must not end the review the check opened.
-    fixture.overview();
+    assert_eq!(fixture.overview().checked, "Partly checked today");
     let change = fixture.jobs.change(HomeChange::Offered { offer, apply: None }).unwrap();
     let BibRequest::Fix { path, set, .. } = change.request else {
         panic!("expected corrections")
@@ -1341,6 +1341,18 @@ fn check_library_offline_reports_bad_identifiers_and_hands_back_the_fixes_for_re
     );
     let words = Words(Language::default());
     assert_eq!(report.note.unwrap(), words.get("review-offline"));
+
+    fs::write(
+        &fixture.library,
+        "@article{fen, author={Fen, Rui}, title={Invented Bridges}, year={2025}, doi={10.5555/bridges}}\n",
+    )
+    .unwrap();
+    let report = fixture.report(HomeWork::CheckLibrary {});
+    assert_eq!(report.note.unwrap(), words.get("review-offline"));
+    assert_eq!(
+        report.message,
+        "No changes to suggest, nothing else found in what was checked."
+    );
 }
 
 #[test]
