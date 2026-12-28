@@ -255,7 +255,7 @@ impl Text {
             .and_then(AtomicFile::stored)
             .map_err(|_| WriteProblem::NotWritten)?;
         bib::check_same(&self.target(), &self.after, &Cancellation::default())?;
-        Ok(staged.replace().map_err(|_| WriteProblem::NotWritten)?)
+        replace(staged, &self.after)
     }
 
     /// Remove the file the change created, only while it is that very file.
@@ -758,7 +758,17 @@ fn publish((target, before, staged): Ready, cancel: &Cancellation) -> Result<(),
         });
     };
     bib::check_write(&target, &before, cancel)?;
-    Ok(staged.replace().map_err(|_| WriteProblem::NotWritten)?)
+    replace(staged, &print(&before))
+}
+
+/// Replace the file that holds `text`, and never another program's save.
+fn replace(staged: StoredFile, text: &Fingerprint) -> Result<(), WriteError> {
+    let same = |path: &Path| bib::read(path).is_ok_and(|now| print(&now) == *text);
+    match staged.replace_only(same) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(WriteProblem::Changed.into()),
+        Err(_) => Err(WriteProblem::NotWritten.into()),
+    }
 }
 
 impl Change {

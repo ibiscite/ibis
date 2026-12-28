@@ -114,10 +114,16 @@ impl AtomicFile {
     }
 
     fn place(self) -> io::Result<()> {
-        self.place_with(File::set_permissions)
+        self.place_with(File::set_permissions, rename)
+            .map(drop)
     }
 
-    fn place_with(mut self, set: impl FnOnce(&File, Permissions) -> io::Result<()>) -> io::Result<()> {
+    /// Returns the staged name, which `rename` may have left something under.
+    fn place_with(
+        mut self,
+        set: impl FnOnce(&File, Permissions) -> io::Result<()>,
+        rename: impl FnOnce(&Path, &Path) -> io::Result<()>,
+    ) -> io::Result<Temporary> {
         if let Some(old) = permissions(&self.path)? {
             #[cfg(unix)]
             let existing = keep_group(&self.file, &old)?;
@@ -128,9 +134,9 @@ impl AtomicFile {
             ordinary_mode(set(&self.file, mode))?;
         }
         drop(self.file);
-        fs::rename(&self.temporary.path, &self.path)?;
+        rename(&self.temporary.path, &self.path)?;
         self.temporary.placed = true;
-        Ok(())
+        Ok(self.temporary)
     }
 
     /// [`StoredFile::create`], after waiting for the disk.
@@ -158,6 +164,43 @@ impl StoredFile {
         self.0.place()?;
         sync_directory(&path);
         Ok(())
+    }
+
+    /// Replace the file only while `same` says it is the one last looked at.
+    /// Another program can save it even between a look and a rename, so the two
+    /// files trade places, and what came out is looked at too: if it is another
+    /// one it goes back, and this returns false. A disk or system that can't
+    /// trade two names has only the look before.
+    pub fn replace_only(self, same: impl Fn(&Path) -> bool) -> io::Result<bool> {
+        self.replace_only_with(same, trade)
+    }
+
+    fn replace_only_with(
+        self,
+        same: impl Fn(&Path) -> bool,
+        trade: impl Fn(&Path, &Path) -> io::Result<()>,
+    ) -> io::Result<bool> {
+        let path = self.0.path.clone();
+        if !same(&path) {
+            return Ok(false);
+        }
+        let mut traded = false;
+        let mut out = self.0.place_with(File::set_permissions, |from, to| match trade(from, to) {
+            Err(error) if unsupported(&error) => fs::rename(from, to),
+            done => {
+                traded = done.is_ok();
+                done
+            }
+        })?;
+        let kept = !traded || same(&out.path);
+        if !kept {
+            // Left under its other name if it can't go back.
+            trade(&out.path, &path)?;
+        }
+        out.placed = !traded;
+        drop(out);
+        sync_directory(&path);
+        Ok(kept)
     }
 
     /// Take a free name without replacing a file that appears during the write.
@@ -350,6 +393,22 @@ fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
 fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
     use rustix::fs::{CWD, RenameFlags, renameat_with};
     Ok(renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE)?)
+}
+
+fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    fs::rename(from, to)
+}
+
+/// Two files take each other's name in one step.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn trade(one: &Path, other: &Path) -> io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    Ok(renameat_with(CWD, one, CWD, other, RenameFlags::EXCHANGE)?)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn trade(_one: &Path, _other: &Path) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
 }
 
 /// std has no no-replace rename here; a hard link stands in.
@@ -552,6 +611,38 @@ pub fn sync_directory(path: &Path) {
 mod tests {
     use super::*;
 
+    /// Another program saves between the last look and the write.
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_save_by_another_program_in_that_moment_stays() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let path = directory.path().join("invented.bib");
+        let write = || {
+            AtomicFile::new(&path, b"ours")?.stored()?.replace_only_with(
+                |file| fs::read(file).is_ok_and(|text| text == b"seen"),
+                |from, to| {
+                    if fs::read(to)? == b"seen" && !directory.path().join("quiet").exists() {
+                        let theirs = directory.path().join("theirs");
+                        fs::write(&theirs, "theirs")?;
+                        fs::rename(theirs, to)?;
+                    }
+                    trade(from, to)
+                },
+            )
+        };
+        fs::write(&path, "seen")?;
+        assert!(!write()?);
+        assert_eq!(fs::read(&path)?, b"theirs");
+        assert_eq!(fs::read_dir(directory.path())?.count(), 1);
+        assert!(!write()?, "it is another file from the start");
+        fs::write(directory.path().join("quiet"), "")?;
+        fs::write(&path, "seen")?;
+        assert!(write()?);
+        assert_eq!(fs::read(&path)?, b"ours");
+        assert_eq!(fs::read_dir(directory.path())?.count(), 2);
+        Ok(())
+    }
+
     fn refused(_: &Path, _: &Path) -> io::Result<()> {
         Err(io::ErrorKind::Unsupported.into())
     }
@@ -725,16 +816,17 @@ mod tests {
         for kind in [io::ErrorKind::PermissionDenied, io::ErrorKind::Unsupported] {
             let path = dir.path().join(format!("{kind:?}"));
             let refuse = |_: &File, _: Permissions| Err(io::Error::from(kind));
-            AtomicFile::export(&path, b"first")?.place_with(refuse)?;
+            AtomicFile::export(&path, b"first")?.place_with(refuse, rename)?;
             let pending = AtomicFile::export(&path, b"second")?;
-            assert_eq!(pending.place_with(refuse).unwrap_err().kind(), kind);
+            let refused = pending.place_with(refuse, rename).err().unwrap();
+            assert_eq!(refused.kind(), kind);
             assert_eq!(fs::read(&path)?, b"first");
             assert_eq!(fs::metadata(path)?.permissions().mode() & 0o777, 0o600);
         }
         let path = dir.path().join("absent");
         assert!(
             AtomicFile::export(&path, b"never")?
-                .place_with(|_, _| Err(io::ErrorKind::Other.into()))
+                .place_with(|_, _| Err(io::ErrorKind::Other.into()), rename)
                 .is_err()
         );
         assert!(!path.exists());

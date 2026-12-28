@@ -1496,7 +1496,7 @@ ibis undo ADDITION
 ibis lookup DOI --json | jq '.data.record' > reference.json
 ibis add --bib references.bib < reference.json
 ibis add --bib references.bib --confirm TOKEN --json < reference.json > addition.json
-ibis undo --yes "$(jq -r '.data.undo.addition' addition.json)"
+ibis undo --yes "$(jq -r '.data.undo' addition.json)"
 ```
 
 ### Library catalogues and Canadian datasets
@@ -1985,11 +1985,14 @@ or Typst files after you confirm. Ibis checks the files before writing,
 then saves the bibliography first so the new keys exist before any text
 uses them. One `ibis bib undo FILE TOKEN` command, with the bibliography as
 `FILE`, takes the bibliography and the texts back together while all of them
-are as the merge left them. Ibis can undo the five most recent such merges.
+are as the merge left them. Ibis keeps the Undo of the 20 most recent changes.
 
 The files change together. If one can’t be written, Ibis puts the others
 back and changes nothing. If Ibis or the computer stops halfway, it does so
-the next time Ibis starts or `ibis bib` runs.
+the next time Ibis starts or `ibis bib` runs. Until then it saves nothing over
+those files. If a file can’t come back, for example because its drive is lost,
+`ibis bib undo FILE --keep-files` ends the merge and leaves every file as it is.
+In the Library, choose **Keep Files as They Are**.
 
 Undoing just the .bib can leave a missing key in their text. Use `ibis check` to find it.
 
@@ -2637,7 +2640,7 @@ Send one request per change to an existing literal title or four-digit year.
 In **AI Requests**, compare the field as written with its proposed replacement.
 Choose **Apply Edit** or **Decline** for each request. Ibis refuses a changed
 entry. After applying, choose **Undo** while the file is unchanged, or **Keep**
-to finish. Undo multiple edits in reverse order. Ibis keeps the five most
+to finish. Undo multiple edits in reverse order. Ibis keeps the 20 most
 recent backups per file. An edit whose backup has expired cannot be undone.
 
 If a proposal includes a `wikidata` field, a catalogue match on another
