@@ -1394,6 +1394,29 @@ fn library_copy_keeps_the_numbered_style() {
     assert_eq!(text, expected);
 }
 
+#[test]
+fn library_copy_says_which_key_is_missing() {
+    let mut fixture = Fixture::new();
+    let library = fixture.library.with_extension("csljson");
+    fs::write(
+        &library,
+        r#"[{"id":"lantern","type":"book","title":"An Invented Lantern"}]"#,
+    )
+    .unwrap();
+    fixture.library = library;
+    fixture.rows();
+    let loaded = ibis_sources::load_file(&fixture.library).unwrap();
+    let copy = fixture.run(HomeWork::CopyCitation {
+        items: vec![loaded.snapshot.objects()[0].object.id().clone()],
+        app: Some("org.example.writer".into()),
+    });
+    assert!(copy.result.is_none());
+    assert_eq!(
+        copy.status,
+        Words(Language::default()).problem(ibis_core::contract::CitationError::MissingKey.problem())
+    );
+}
+
 /// It counts under the app its list belongs to, or under Ibis.
 #[test]
 fn a_citation_copied_in_the_library_window_counts_as_cited() {
