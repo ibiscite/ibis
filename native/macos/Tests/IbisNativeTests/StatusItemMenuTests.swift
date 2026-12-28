@@ -77,7 +77,7 @@ final class StatusItemMenuTests: XCTestCase {
                           recent: populated ? copies(id) : [])
                 }, perform: { _ in })
                 if populated {
-                    presenter.projectAppend = .init(file: "refs.bib", project: "Invented project", title: "Undo invented addition", token: id)
+                    presenter.projectAppend = .init(change: id, label: "Undo invented addition")
                     presenter.projectReferences = [.init(actions: [.init(decision: .add, label: "Add")], id: id,
                                                          text: "Invented reason", title: "Invented reference")]
                 }
