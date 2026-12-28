@@ -321,6 +321,13 @@ fn a_reference_set_locks_the_cited_records_for_co_authors() {
         "{stdout}"
     );
 
+    // Selecting either citation should still show the changed revision exactly once.
+    for key in ["atlas2026", "okafor2018"] {
+        let (status, report, _) = project.run(&["check", "draft.md", "--set", "references.json", "--citation", key]);
+        assert_eq!(status, 1);
+        assert_eq!(report.matches("In your library now: version 2").count(), 1, "{report}");
+    }
+
     let (status, stdout, _) = project.run(&["check", "draft.md", "--set", "missing.json"]);
     assert_eq!(
         (status, stdout.as_str()),

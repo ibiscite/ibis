@@ -839,14 +839,16 @@ fn check_report(result: &CheckResult) -> String {
             revision.message(field, cli)
         ));
     }
-    let show_revision = checked.revisions.is_empty();
+    // A requested key already has its own line. Keep the details for
+    // other changed references in the ordinary findings.
+    report.extend(checked.read.findings.iter().map(|finding| {
+        let shown = finding
+            .key
+            .as_ref()
+            .is_some_and(|key| checked.revisions.contains_key(key));
+        check_finding(finding, !shown)
+    }));
     let checked = &checked.read;
-    report.extend(
-        checked
-            .findings
-            .iter()
-            .map(|finding| check_finding(finding, show_revision)),
-    );
     let counts = [
         ("citations", checked.citations.to_string()),
         ("keys", checked.keys.to_string()),
