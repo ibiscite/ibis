@@ -3407,7 +3407,11 @@ fn a_shared_reference_file_says_when_it_holds_abstracts_or_keywords() {
     ] {
         for format in [HomeExportFormat::Bibtex, HomeExportFormat::CslJson] {
             let mut f = Fixture::new();
-            fs::write(&f.library, format!("@book{{tides,title={{Tides}}{more}}}\n")).unwrap();
+            fs::write(
+                &f.library,
+                format!("@book{{tides,title={{Tides}},publisher={{\\textasciitilde{{}}invented-reader/press}}{more}}}\n"),
+            )
+            .unwrap();
             let items = vec![f.rows().rows[0].item.clone()];
             let share = prepare(
                 &mut f,
@@ -3418,6 +3422,8 @@ fn a_shared_reference_file_says_when_it_holds_abstracts_or_keywords() {
                     ..Default::default()
                 },
             );
+            let text = share.handoff.unwrap().text.unwrap();
+            assert!(text.contains("Tides") && !text.contains("invented-reader"), "{text}");
             let detail = share.detail.unwrap();
             match said {
                 Some(said) => assert!(detail.ends_with(said), "{format:?}: {detail}"),
