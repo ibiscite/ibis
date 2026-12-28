@@ -300,6 +300,7 @@ fn open_result(
             reference_list: None,
             history_document: None,
             cited: Vec::new(),
+            cited_in: None,
             history_epoch: Default::default(),
             paste_refusal: None,
             writer_ready: false,
@@ -486,6 +487,8 @@ pub struct PickerOpening {
     pub(crate) history_document: Option<PickerHistoryDocument>,
     /// What was cited before in that document, newest first.
     pub(crate) cited: Vec<crate::recents::Cited>,
+    /// Where `cited` was cited. None when the app or its document is unknown.
+    pub(crate) cited_in: Option<crate::recents::DocumentScope>,
     pub(crate) history_epoch: std::sync::Arc<u64>,
     pub(crate) paste_refusal: Option<CopyReason>,
     /// Writer is in front and its Ibis add-on can insert without a paste.

@@ -175,7 +175,9 @@ device. Ibis uses Screen Recording only to capture the box you draw.
 - **The citation being built:** while Citation history is on, the native
   picker keeps the references it has added, with their pages, prefixes,
   suffixes and forms, in `picker-draft.json`, so an engine that restarts picks
-  up the citation where it was. Never the typed search or citation text. The
+  up the citation where it was. One taken from a document's earlier citations
+  also keeps the target app and opaque document identity, and comes back only
+  there. Never the typed search or citation text. The
   file is removed when the citation is delivered or emptied, when the picker
   opens afresh, or when Citation history is turned off, and it is
   ignored after ten minutes. When the picker hides, its warm engine can

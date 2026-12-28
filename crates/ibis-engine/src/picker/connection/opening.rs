@@ -87,7 +87,8 @@ impl<'a> Connection<'a> {
         let app = self.target.as_ref().map(AppId::normalized);
         let list = history.refs.lock();
         let recent = list.ids(app.as_deref());
-        let cited = list.cited(app.as_deref(), self.history_document.as_ref());
+        let cited_in = DocumentScope::of(app.as_deref(), self.history_document.as_ref());
+        let cited = list.cited(cited_in.as_ref());
         let epoch = list.epoch();
         drop(list);
         let editor = self.editor.clone();
@@ -142,6 +143,7 @@ impl<'a> Connection<'a> {
                 pending.corrects = corrects;
                 pending.history_document = history_document;
                 pending.cited = cited;
+                pending.cited_in = cited_in;
                 pending.history_epoch = epoch;
                 pending.presentation = presentation;
                 if let Some(failure) = degraded {

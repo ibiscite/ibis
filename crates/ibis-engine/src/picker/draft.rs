@@ -9,6 +9,7 @@
 
 use super::session::PickerSession;
 use crate::delivered::Deliveries;
+use crate::recents::DocumentScope;
 use crate::service::now_ms;
 use crate::service::verification::ConfirmedWork;
 use crate::settings::{LibrarySetting, writer_lock};
@@ -26,10 +27,24 @@ pub const KEPT_FOR: Duration = Duration::from_secs(PICKER_DRAFT_RETENTION_SECOND
 const MAX_BYTES: u64 = 256 * 1024;
 const VERSION: u32 = 3;
 
+/// Which list a repeated citation was taken from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum RepeatOf {
+    /// Reopen Last, which works in any document.
+    Last,
+    /// The citations of one document, which stay in it.
+    Document(DocumentScope),
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Origin {
     pub read: bool,
+    /// The generation of the citation history it was repeated from.
     pub repeat: Option<u64>,
+    /// A repeat that doesn't say is never offered again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub of: Option<RepeatOf>,
     /// The work recorded at delivery, before a repeat became an editable draft.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work: Option<Fingerprint>,
@@ -38,6 +53,18 @@ pub(crate) struct Origin {
 impl Origin {
     fn ordinary(&self) -> bool {
         *self == Self::default()
+    }
+
+    /// Whether an opening on `document` may take this back.
+    fn returns_to(&self, generation: u64, document: Option<&DocumentScope>) -> bool {
+        self.repeat.is_none_or(|old| {
+            old == generation
+                && match &self.of {
+                    Some(RepeatOf::Last) => true,
+                    Some(RepeatOf::Document(cited_in)) => Some(cited_in) == document,
+                    None => false,
+                }
+        })
     }
 }
 
@@ -347,16 +374,18 @@ impl PickerSession {
         draft
     }
 
+    /// Whether this opening may take back a kept reference. A repeat stays in its document.
+    pub(super) fn takes_back(&self, kept: &KeptItem) -> bool {
+        kept.origin
+            .returns_to(*self.opening.history_epoch, self.opening.cited_in.as_ref())
+    }
+
     /// Take back a saved citation in a new opening and redraw. Each reference is
     /// read afresh, a merged one where it went. One the open library doesn't
     /// have, or has another work for, stays in the draft, and the picker says so.
     pub(super) fn restore_citation(&mut self, engine: &Engine, draft: PickerDraft) {
         let (mut found, mut missing) = (Vec::<(PickerRow, KeptItem)>::new(), Vec::new());
-        let generation = *self.opening.history_epoch;
-        let items = draft
-            .items
-            .into_iter()
-            .filter(|kept| kept.origin.repeat.is_none_or(|old| old == generation));
+        let items = draft.items.into_iter().filter(|kept| self.takes_back(kept));
         for (place, kept) in items.enumerate() {
             match kept.row(engine, self.language(), self.choices().details) {
                 // Two that became one are cited once. One repeated on purpose stays.
