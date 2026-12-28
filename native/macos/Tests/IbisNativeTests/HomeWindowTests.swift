@@ -360,6 +360,39 @@ final class HomeWindowTests: XCTestCase {
     }
 
     @MainActor
+    func testDroppingOnePDFUsesTheRowUnderThePointerAndLibraryUndo() async throws {
+        let fixture = try Fixture()
+        _ = try fixture.identifyDaemon()
+        let shelf = try fixture.shelf()
+        let before = Data("@book{fern,title={Invented fern}}\n@book{moss,title={Invented moss}}\n".utf8)
+        try before.write(to: shelf)
+        let pdf = fixture.root.appendingPathComponent("Field notes.PDF")
+        let bytes = inventedPDF(pages: ["Invented field notes."])
+        try bytes.write(to: pdf)
+        let store = HomeStore(engine: fixture.client(), libraryFile: shelf, openPicker: {},
+                              useLibrary: { _ in }, dropPDF: { _ in XCTFail("Unexpected PDF lookup") })
+        defer { store.close() }
+        await store.load()
+        try await eventually { !store.libraryLoading && store.libraryRows.count == 2 }
+        let target = try XCTUnwrap(store.libraryRows.first { $0.key == "fern" })
+        let other = try XCTUnwrap(store.libraryRows.first { $0.key == "moss" })
+        XCTAssertTrue(target.canAttach)
+        store.drop([pdf], on: target)
+        store.selectLibraryItems([other.item])
+        try await eventually { !store.busy && !store.libraryLoading && store.library?.undo != nil }
+        XCTAssertEqual(store.libraryRows.filter(\.hasPdf).map(\.item), [target.item])
+        XCTAssertEqual(store.libraryRows.count, 2)
+        store.libraryUndo()
+        try await eventually { !store.busy && !store.libraryLoading && store.library?.undo == nil }
+        XCTAssertEqual(try Data(contentsOf: shelf), before)
+        XCTAssertEqual(try Data(contentsOf: pdf), bytes)
+
+        store.drop([pdf])
+        try await eventually { store.intake != nil }
+        XCTAssertEqual(try Data(contentsOf: shelf), before)
+    }
+
+    @MainActor
     func testLibraryDropWaitsForRunningJobAndKeepsItsDestination() async throws {
         let fixture = try Fixture()
         _ = try fixture.identifyDaemon()
