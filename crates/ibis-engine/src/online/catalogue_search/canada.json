@@ -1,0 +1,24 @@
+{
+  "success": true,
+  "result": {
+    "count": 18,
+    "results": [
+      {
+        "id": "invented-tides",
+        "type": "dataset",
+        "title_translated": {"en": "Copper tides", "fr": "Marées de cuivre"},
+        "organization": {"title": "Example Ocean Office"},
+        "creator": "Example Survey Group",
+        "date_published": "2024-07-25",
+        "digital_object_identifier": "10.1234/invented.tides",
+        "resources": [{"url": "https://example.org/measurements.csv"}]
+      },
+      {
+        "id": "invented-coves",
+        "type": "dataset",
+        "title_translated": {"fr": "Les criques"},
+        "metadata_created": "2023-01-02T00:00:00"
+      }
+    ]
+  }
+}

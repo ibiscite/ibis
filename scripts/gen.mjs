@@ -172,7 +172,7 @@ export const WINDOWS_PICKER_WORDS = ["open", "bibliographyCopied", "choose", "se
   "best", "closest", "chosenReferences", "citedHere", "recentlyAdded", "pasted", "cited", "token",
   "editPage", "moveEarlier", "moveLater", "remove", "locatorType", "before", "beforeExample", "after", "afterExample",
   "showAs", "formatDefault", "formatForget", "formatLibraryUsual",
-  "addNamed", "removeNamed", "currentFormat",
+  "addNamed", "removeNamed", "peekNamed", "currentFormat",
   "detailsAdd", "formatBackToReferences", "formatOptions", "pinFormat", "unpinFormat", "useOnce",
   "resetConfirm", "resetConfirmLine", "resetConfirmButton", "cancel", "diagnosticsCopied",
   "app", "whatsNew",

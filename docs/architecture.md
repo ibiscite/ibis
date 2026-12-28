@@ -181,7 +181,18 @@ opening. On a new connection, the engine restores a saved citation younger
 than ten minutes, resolves its references afresh and reports it through
 `state.resumed`. For a reconnect during the same opening, shells send
 `resume: true, summoned: false`. The saved citation carries its references,
-details, order and one-time format. The typed search lives in the warm session.
+details, order and one-time format. A citation staged from a document's own
+history also carries its app and document identity: an opening elsewhere, or
+one that doesn't name the document, drops it and keeps the other references.
+Every request of an opening names the same `history_document`, including a reload.
+For Writer’s Add Citation command, the shells pass a random `writer_token`
+instead. The engine takes the matching name and path digest once, only over
+Writer, and keeps them for reloads on that connection. Before inserting,
+the add-on checks the original live document and saved location again.
+A window alone cannot confirm a Writer document. When the add-on is
+outdated, the handoff has expired or the format has no editable fields,
+the picker offers Copy and leaves the paste to the person.
+The typed search lives in the warm session.
 The Mac PDF preview reports the page it shows and any printed page typed there
 through `picker/pdf-place`; `ibis_engine::picker::pdf_places` keeps the page
 and a learned printed-page offset per attachment in `pdf-places.json`, and

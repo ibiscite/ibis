@@ -386,6 +386,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--contract VERSION` | The JSON contract version your client expects; one this Ibis doesn’t speak is refused |
 | `--zotero` | Read the local Zotero 10 personal library, open or closed |
 | `--zotero-web LIBRARY` | Read a zotero.org library, user/ID or group/ID, with the key `ibis zotero-web key` saved; repeat for several |
+| `--shared-bib URL` | Read the copy of a shared .bib that `ibis shared-bib URL` fetched; never goes online |
 | `--app-libraries` | Use the libraries chosen in the Ibis app. Search, show, cite, libraries and doctor use them when no library is named. |
 
 **`ibis libraries`**: List the libraries and their warnings
@@ -448,7 +449,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 
 | Option | Does |
 | --- | --- |
-| `REFERENCE` | An identifier, software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, BibTeX, RIS or CSL JSON, a reference copied from a reference list, title or search phrase |
+| `REFERENCE` | An identifier, software (pypi:NAME, cran:NAME, npm:NAME, github:OWNER/REPO, a Zenodo record or a CITATION.cff path), public URL, legal citation, BibTeX, RIS or CSL JSON, a reference copied from a reference list, title, search phrase or catalogue search (dnb:, bnf:, swisscovery:, canada:) |
 | `--pdf FILE` | Read this local PDF before looking up an identifier. |
 | `--style STYLE` | CSL style ID. Defaults to APA. |
 
@@ -457,6 +458,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | Option | Does |
 | --- | --- |
 | `REFERENCE` | What to look up and add: a DOI or another reference `ibis lookup` takes |
+| `--choice ID` | Choose a record by its exact ID from an ibis lookup --json result on stdin |
 | `--bib FILE` | Add the record to this BibTeX file |
 | `--to-zotero` | Add the record to Zotero, My Library unless --library names another |
 | `--library ID` | The Zotero library to add to, by its id in `ibis libraries` |
@@ -884,6 +886,12 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `ACTION` | key: check the API key read from stdin with zotero.org and save it in this computer's password store; list: the libraries the key reads; sync: bring the kept copies of the libraries named up to date now; forget: remove the kept copies of the libraries named, and the key with --key |
 | `LIBRARY` | A zotero.org library, user/ID or group/ID, as list shows it |
 | `--key` | With forget: remove the saved API key too |
+
+**`ibis shared-bib`**: Fetch a group's .bib from its https address, to search and cite from it, read only
+
+| Option | Does |
+| --- | --- |
+| `URL` | The public https address of the .bib file |
 
 **`ibis word`**: Cite in desktop Word with the Ibis pane
 
@@ -1339,6 +1347,35 @@ ibis lookup DOI --json | jq '.data.record' > reference.json
 ibis add --bib references.bib < reference.json
 ibis add --bib references.bib --confirm TOKEN --json < reference.json > addition.json
 ibis undo --yes "$(jq -r '.data.undo.addition' addition.json)"
+```
+
+### Library catalogues and Canadian datasets
+
+In **Settings › Libraries**, turn on **Online actions** and enable the
+service you want under **Online services**. Use `dnb:` for the German
+National Library, `bnf:` for the French National Library, `swisscovery:`
+for Swiss libraries or `canada:` for Canada's Open Government Portal.
+The search goes only to the service you name. If that service is off,
+Ibis stops before sending your words.
+
+```sh
+ibis lookup 'dnb: Atlas der Nebelinseln'
+ibis lookup 'bnf: Les lanternes du marais'
+ibis lookup 'swisscovery: Nebel über dem See'
+ibis lookup 'canada: Lantern Bay tide gauges' --json > results.json
+jq '.data.choices[].record | {id, title, source, accessed}' results.json
+```
+
+Review up to five matches with their source and retrieval date. To preview
+an addition, replace `canada:example-id` with the exact `id` you chose.
+Use the same file and the token from the preview to save it. Neither step
+repeats the search. If Crossref is enabled, Ibis checks a new DOI for
+retractions after saving. Use lowercase `canada:` for data. A title like
+`Canada: The Lantern Coast` follows the ordinary title search.
+
+```sh
+ibis add --choice canada:example-id --bib references.bib --json < results.json
+ibis add --choice canada:example-id --bib references.bib --confirm TOKEN < results.json
 ```
 
 ### Software

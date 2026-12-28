@@ -58,6 +58,24 @@ public sealed partial class PickerWindow
             ChoosePeekSide(needed - 1, needed - 1, PeekWidth) != PeekSide.Inline)
             throw new InvalidOperationException("Peek needs the full paper width and gap beside the picker.");
 
+        var winword = new PasteTarget("WINWORD.EXE", new string('a', 64), null, null, null);
+        var captured = new NativeCapture(1, winword, 17);
+        if (!WordHistory.CanRead(captured, 17, true, null) ||
+            WordHistory.CanRead(captured, 17, false, null) || WordHistory.CanRead(captured, 18, true, null) ||
+            WordHistory.CanRead(captured, 17, true, "editor") ||
+            WordHistory.CanRead(captured with { Target = winword with { Refusal = CopyReason.SecureField } }, 17, true, null) ||
+            WordHistory.CanRead(captured with { Target = winword with { App = "other.exe" } }, 17, true, null))
+            throw new InvalidOperationException("Only the captured Word window with citation history on can name a document.");
+        const string northFile = @"C:\Invented\North\Draft.docx";
+        var north = WordHistory.Identify(17, 17, northFile);
+        if (north is not { Name: "Draft.docx", Identity.Length: 64 } || !north.Identity.All(char.IsAsciiHexDigit) ||
+            north != WordHistory.Identify(23, 23, northFile) || north == WordHistory.Identify(17, 17, @"C:\Invented\South\Draft.docx") ||
+            WordHistory.Identify(17, 18, northFile) is not null || WordHistory.Identify(0, 0, northFile) is not null ||
+            WordHistory.Identify(17, 17, "Draft.docx") is not null ||
+            WordHistory.Identify(17, 17, "https://example.invalid/Draft.docx") is not null ||
+            WordHistory.Identify(17, 17, @"\\example.invalid\papers\Draft.docx") is not null)
+            throw new InvalidOperationException("A saved document keeps its own identity across windows, never just its title.");
+
         WelcomeWindow.CheckIntroduction();
         var picker = new PickerWindow(connectServices: false);
         try
@@ -393,18 +411,31 @@ public sealed partial class PickerWindow
         var hint = (TextBlock)caption.FindName("GroupHint");
         var row = (Grid)Results.ItemTemplate.LoadContent();
         var toggle = (Button)row.FindName("RowToggle");
-        ShowRowTools(row, false, PointerDeviceType.Mouse);
-        if (toggle.Visibility != Visibility.Visible)
-            throw new InvalidOperationException("The row under the pointer must offer Add.");
-        ShowRowTools(row, false, null);
-        if (toggle.Visibility != Visibility.Collapsed)
-            throw new InvalidOperationException("Leaving an unselected row must hide Add.");
-        ShowRowTools(row, false, PointerDeviceType.Touch);
-        if (toggle.Visibility != Visibility.Collapsed)
-            throw new InvalidOperationException("Touch must not reveal Add before selection.");
-        ShowRowTools(row, true, PointerDeviceType.Touch);
-        if (toggle.Visibility != Visibility.Visible)
-            throw new InvalidOperationException("A selected row must keep Add for touch.");
+        var peekButton = (Button)row.FindName("RowPeek");
+        void CheckTools(bool selected, PointerDeviceType? pointer, Visibility expected)
+        {
+            ShowRowTools(row, selected, pointer);
+            if (toggle.Visibility != expected || peekButton.Visibility != expected)
+                throw new InvalidOperationException($"Expected Add and Peek {expected} for {pointer}, selected={selected}.");
+        }
+        CheckTools(false, PointerDeviceType.Mouse, Visibility.Visible);
+        CheckTools(false, null, Visibility.Collapsed);
+        CheckTools(false, PointerDeviceType.Pen, Visibility.Visible);
+        CheckTools(false, PointerDeviceType.Touch, Visibility.Collapsed);
+        CheckTools(true, PointerDeviceType.Touch, Visibility.Visible);
+        CheckTools(true, null, Visibility.Visible);
+        // LoadContent creates a detached template. Inspect the named grid directly.
+        var tools = (Grid)row.FindName("ReferenceTools");
+        if (!tools.Children.Contains(peekButton) || !tools.Children.Contains(toggle))
+            throw new InvalidOperationException("Keep Peek and Add in the reference tools grid.");
+        if (peekButton.IsTabStop)
+            throw new InvalidOperationException("Peek must leave the keyboard in Search.");
+        int peekColumn = Grid.GetColumn(peekButton), addColumn = Grid.GetColumn(toggle);
+        if (peekColumn + 1 != addColumn || addColumn >= tools.ColumnDefinitions.Count)
+            throw new InvalidOperationException($"Place Peek before Add, found columns {peekColumn} and {addColumn}.");
+        var slot = tools.ColumnDefinitions[peekColumn].Width;
+        if (slot.GridUnitType != GridUnitType.Pixel || slot.Value != 36)
+            throw new InvalidOperationException($"Reserve 36 pixels for Peek, found {slot.Value} {slot.GridUnitType}.");
         const double fieldInset = 4; // WinUI's ListViewItemPresenter
         if (edge != Results.Padding.Left + header.Margin.Left + caption.Margin.Left ||
             edge != Results.Padding.Left + paper.Padding.Left || edge - Results.Padding.Left - fieldInset != 16 ||
@@ -434,8 +465,19 @@ public sealed partial class PickerWindow
         var about = (TextBlock)row.FindName("RowAbout");
         var source = new PickerRow(1, ["Ada Vale"], ["Ada Vale"], "", "", new("lamp", "papers"),
             PickerRowKind.Book, "Book", [], [], new string('T', 140), About: "A summary");
+        var again = new PickerResult(source with
+        {
+            Title = "(Vale, 2026, p. 71)", FullByline = "Lanterns", Bylines = ["Lanterns"],
+            Citation = new DisplayTree([new DisplayNode([], [new DisplayRun("(Vale, 2026, p. 71)", Italic: true)])]),
+        });
+        ShowRowWords(row, again);
+        if (again.ReferenceVisibility != Visibility.Collapsed || !again.ToString().Contains(again.Row.FullByline) ||
+            title.Inlines.Count != 1 || title.Inlines[0] is not Run { Text: "(Vale, 2026, p. 71)", FontStyle: Windows.UI.Text.FontStyle.Italic })
+            throw new InvalidOperationException("A whole citation keeps its formatting, locator and spoken byline.");
         var match = new PickerSentence("In the PDF", [new(false, new string('x', 120)), new(true, "lantern")]);
         var hit = new PickerResult(source with { Sentence = match });
+        if (!hit.PeekLabel.Contains(source.Title))
+            throw new InvalidOperationException("Name the paper in its Peek action.");
         ShowDensity(paper, hit);
         ShowRowWords(row, hit);
         if (paper.Height != ReferenceHeight || line.Visibility != Visibility.Visible || about.Visibility != Visibility.Collapsed ||
@@ -450,6 +492,9 @@ public sealed partial class PickerWindow
             plain.ToString() != new PickerResult(source).ToString())
             throw new InvalidOperationException("Lead the byline with the type without repeating it aloud.");
         plain.ShowItemType = false;
+        var near = new PickerResult(source with { MatchReasons = ["Missing 2019", "Matches lantern"], LineParts = [new(3, "Missing 2019")] });
+        if (near.Byline != "Missing 2019 · " + original + " · Matches lantern")
+            throw new InvalidOperationException("Lead a closest match with the words it lacks, once.");
         var data = new PickerResult(source with { ItemType = "dataset", KindLabel = "Dataset" }) { ShowItemType = true };
         if (plain.Byline != original || original.Contains("Book") || data.Byline != "\u2068Dataset\u2069 · " + original)
             throw new InvalidOperationException("Switching the type off must restore the byline, and datasets get one type.");

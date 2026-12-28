@@ -21,12 +21,13 @@ use ibis_engine::{
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::io::{BufRead, Write};
+use std::io::{BufRead, Read, Write};
 
 pub(super) fn command() -> Command {
     Command::new("libreoffice")
         .about("Cite in LibreOffice Writer with the Ibis add-on")
         .subcommand_required(true)
+        .subcommand(Command::new("open").hide(true))
         .subcommand(Command::new("status").about("Say whether LibreOffice and the Ibis add-on are installed"))
         .subcommand(Command::new("setup").about("Open the Ibis add-on in LibreOffice, which asks before installing it"))
         .subcommand(
@@ -49,6 +50,15 @@ pub(super) fn run(
 ) -> Result<ExitCode, Failure> {
     let json = matches.get_flag("json");
     match args.subcommand() {
+        Some(("open", _)) => {
+            let opening: libreoffice::Opening =
+                serde_json::from_reader(input.take(8192)).map_err(|_| EngineError::new(ErrorCode::BadInput))?;
+            opening.launch(|token| match token {
+                Some(token) => crate::toggle::writer(token),
+                None => crate::toggle::run(None),
+            })?;
+            Ok(ExitCode::Ok)
+        }
         Some(("status", _)) => {
             report(&status(), json, output)?;
             Ok(ExitCode::Ok)

@@ -51,7 +51,7 @@ impl Reads {
         let pool = match source {
             LibrarySetting::Bibtex(_) => &self.file,
             LibrarySetting::Zotero(_) => &self.local,
-            LibrarySetting::ZoteroWeb(_) => &self.web,
+            LibrarySetting::ZoteroWeb(_) | LibrarySetting::SharedBib(_) => &self.web,
         };
         let result = pool.run(
             &Scope::new(&|| cancel.is_cancelled(), self.deadline),

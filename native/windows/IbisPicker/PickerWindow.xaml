@@ -218,14 +218,23 @@
                                     <TextBlock Text="{x:Bind Shortcut}" Loaded="PickerTextLoaded" Unloaded="PickerTextUnloaded"
                                                Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 </StackPanel>
-                                <Grid Grid.Column="1" ColumnSpacing="{StaticResource GapRelated}" Visibility="{x:Bind ReferenceVisibility}">
+                                <Grid x:Name="ReferenceTools" Grid.Column="1" ColumnSpacing="{StaticResource GapRelated}" Visibility="{x:Bind ReferenceVisibility}">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="36" />
                                         <ColumnDefinition Width="36" />
                                     </Grid.ColumnDefinitions>
                                     <FontIcon Glyph="&#xE73E;" FontSize="{StaticResource IconControl}" VerticalAlignment="Center"
                                               Visibility="{x:Bind AddedVisibility, Mode=OneWay}" AutomationProperties.Name="{x:Bind AddedLabel}" />
-                                    <Button x:Name="RowToggle" Grid.Column="1" MinWidth="36" MinHeight="36" Padding="0"
+                                    <Button x:Name="RowPeek" Grid.Column="1" MinWidth="36" MinHeight="36" Padding="0"
+                                            VerticalAlignment="Center" IsTabStop="False" Visibility="Collapsed"
+                                            Style="{StaticResource SubtleButtonStyle}"
+                                            AutomationProperties.Name="{x:Bind PeekLabel}"
+                                            ToolTipService.ToolTip="{x:Bind PeekLabel}"
+                                            Click="RowPeekClicked">
+                                        <FontIcon Glyph="&#xE8A1;" FontSize="{StaticResource IconControl}" />
+                                    </Button>
+                                    <Button x:Name="RowToggle" Grid.Column="2" MinWidth="36" MinHeight="36" Padding="0"
                                             VerticalAlignment="Center" IsTabStop="False" Visibility="Collapsed"
                                             Style="{StaticResource SubtleButtonStyle}"
                                             AutomationProperties.Name="{x:Bind ToggleLabel, Mode=OneWay}"

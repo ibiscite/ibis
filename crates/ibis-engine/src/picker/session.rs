@@ -16,8 +16,8 @@ use std::sync::{Arc, mpsc};
 use std::time::{Instant, SystemTime};
 
 use super::actions::ScreenInput;
-use super::draft::{Missing, Origin};
-use super::{Bibliography, PickerChoices, PickerOpening, RenderedPreview};
+use super::draft::{Missing, Origin, RepeatOf};
+use super::{Bibliography, PickerChoices, PickerOpening, RenderedPreview, WriterBinding};
 
 pub(super) mod again;
 mod drag;
@@ -610,6 +610,17 @@ impl PickerSession {
             self.correct(engine, correcting);
             return;
         }
+        // First, so that nothing below speaks of a citation that stays in its document.
+        let had_citation = !resume.citation.is_empty();
+        resume.citation.retain(|kept| self.takes_back(kept));
+        if had_citation && resume.citation.is_empty() {
+            // Its order and one-time format were for that citation alone.
+            resume.citation.keep_order = false;
+            resume.citation.held = None;
+            if self.query.is_empty() {
+                resume.dismissed_for = None;
+            }
+        }
         self.resumed = resume.dismissed_for.and_then(|age| match age.as_secs() / 60 {
             0 => Some(crate::catalogue::say(self.language, "picker-native-resumed-now", &[])),
             minutes => catalogue::count_in(self.language, "picker-native-resumed-minutes", minutes as usize),
@@ -626,10 +637,8 @@ impl PickerSession {
             );
         }
         let mut undo = None;
-        let mut waiting = resume.citation.waiting.take();
-        if let Some(waiting) = &mut waiting {
-            let generation = *self.opening.history_epoch;
-            waiting.retain(|item| item.origin.repeat.is_none_or(|old| old == generation));
+        let waiting = resume.citation.waiting.take();
+        if let Some(waiting) = &waiting {
             self.restore_citation(engine, (**waiting).clone());
             undo = self
                 .has_citation()
@@ -694,6 +703,12 @@ impl PickerSession {
 
     pub(super) fn paste_ready(&self) -> bool {
         self.presentation.paste_ready
+    }
+
+    fn can_paste_text(&self) -> bool {
+        // The native window alone cannot prove which Writer document is
+        // active. Only an editable citation can go through insert_for.
+        self.paste_ready() && self.opening.writer_binding == WriterBinding::Ordinary
     }
 
     pub(super) fn word_pane(&self) -> bool {
@@ -1070,6 +1085,7 @@ impl PickerSession {
                 kept.origin.work = Some(again::last_work(record, &kept.work).ok_or(ErrorCode::NotFound)?);
             }
             kept.origin.repeat = Some(*self.opening.history_epoch);
+            kept.origin.of = Some(RepeatOf::Last);
         }
         self.delivered();
         self.restore_citation(engine, draft);
@@ -1550,6 +1566,15 @@ impl PickerSession {
             CancelLookupPreview => self.cancel_lookup_preview(engine)?,
             RowAction { item, action } => return self.run_row_action(engine, &item, action),
             OpenReference { item } => return self.open_reference(engine, item),
+            OpenAttachment { item, attachment } => return self.use_attachment(engine, &item, &attachment, None),
+            SaveAttachment {
+                item,
+                attachment,
+                destination,
+                replace,
+            } => {
+                return self.use_attachment(engine, &item, &attachment, Some((&destination, replace)));
+            }
             SavePdfCopy {
                 item,
                 destination,
@@ -1782,6 +1807,10 @@ impl PickerSession {
                     && let Some(entry) = self.added.iter().find(|entry| entry.occurrence == occurrence)
                 {
                     let row = entry.row.clone();
+                    // A second mention of a document's citation stays in that document too.
+                    let origin = Some(&entry.origin)
+                        .filter(|origin| matches!(origin.of, Some(RepeatOf::Document(_))))
+                        .cloned();
                     if self.only_in_document(&row.id) {
                         self.set_remark(crate::catalogue::say(self.language, "picker-only-in-document", &[]));
                         return Ok(self.state(engine));
@@ -1789,6 +1818,12 @@ impl PickerSession {
                     let details = self.typed_details(&row.id);
                     self.save_undo();
                     self.stage(row, details);
+                    if let Some((entry, origin)) = self.added.last_mut().zip(origin) {
+                        entry.origin = Origin {
+                            read: entry.origin.read,
+                            ..origin
+                        };
+                    }
                     self.focused_occurrence = Some(self.next_occurrence);
                 }
             }
@@ -3587,11 +3622,12 @@ impl PickerSession {
                 crate::SYSTEM,
                 self.delivery_target(),
                 if shares { None } else { self.delivery_refusal() },
-                !(offers_delivery || saves_and_cites) || !self.paste_ready(),
+                !(offers_delivery || saves_and_cites) || !self.can_paste_text(),
                 shares,
             )
         };
         let writer = self.opening.writer_ready
+            && self.opening.writer_binding != WriterBinding::Unverified
             && (self.choices.word_fields || self.corrects())
             && offers_delivery
             && !shares
@@ -3879,7 +3915,7 @@ impl PickerSession {
                     crate::SYSTEM,
                     self.delivery_target(),
                     self.delivery_refusal(),
-                    !self.paste_ready(),
+                    !self.can_paste_text(),
                     false,
                 );
                 (list.items.len(), plan)

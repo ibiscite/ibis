@@ -26,6 +26,7 @@ fn check_key(source: Option<&LibrarySetting>) -> String {
         Some(LibrarySetting::Bibtex(path)) => path.to_string_lossy().into_owned(),
         Some(LibrarySetting::Zotero(_)) => "zotero".into(),
         Some(LibrarySetting::ZoteroWeb(_)) => "zotero.org".into(),
+        Some(LibrarySetting::SharedBib(bib)) => bib.digest().as_str().to_owned(),
     }
 }
 
@@ -82,6 +83,7 @@ impl Work {
                 self.words.get("home-library-kind-zotero"),
                 None,
             ),
+            Some(LibrarySetting::SharedBib(bib)) => (bib.name(), self.words.get("settings-shared-bib"), None),
         };
         let problem = problem.map(|error| self.words.error(error));
         let references = if problem.is_none() {
@@ -714,7 +716,14 @@ impl Browse {
         // Not connected yet is no trouble to report.
         let problem = problem.clone().filter(|_| !*reading);
         let matches = if count > 0 {
-            words.counted("home-library-references", &[("count", count)])
+            let references = words.counted("home-library-references", &[("count", count)]);
+            if cache.unread.iter().any(|u| u.reason == crate::UnreadReason::PartlyRead)
+                && let Some(line) = crate::unread_summary(&cache.unread, words.0)
+            {
+                format!("{references} · {line}")
+            } else {
+                references
+            }
         } else if let Some(problem) = &problem {
             problem.clone()
         } else if *reading {

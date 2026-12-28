@@ -32,6 +32,8 @@ macro_rules! settings_rows {
             LibraryDetails,
             /// zotero.org libraries, read without the Zotero app.
             ZoteroWeb,
+            /// A `.bib` at a web address, read-only.
+            SharedBib,
             ImportPreflight,
             KeptBib,
             ZoteroProfile,
@@ -193,6 +195,11 @@ pub enum OnlineService {
     ClinicalTrials,
     FederalRegister,
     CourtListener,
+    /// Explicit catalogue searches only. Each prefix needs its own grant.
+    Dnb,
+    Bnf,
+    Swisscovery,
+    Canada,
     /// The Internet Archive's Wayback Machine: snapshots of links.
     Wayback,
     /// The websites references link to: link checks.
@@ -204,7 +211,7 @@ pub enum OnlineService {
 }
 
 impl OnlineService {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 17] = [
         Self::Crossref,
         Self::Pubmed,
         Self::Arxiv,
@@ -214,6 +221,10 @@ impl OnlineService {
         Self::ClinicalTrials,
         Self::FederalRegister,
         Self::CourtListener,
+        Self::Dnb,
+        Self::Bnf,
+        Self::Swisscovery,
+        Self::Canada,
         Self::Wayback,
         Self::Websites,
         Self::Unpaywall,
@@ -245,6 +256,10 @@ impl OnlineService {
             Self::ClinicalTrials => "clinical-trials",
             Self::FederalRegister => "federal-register",
             Self::CourtListener => "court-listener",
+            Self::Dnb => "dnb",
+            Self::Bnf => "bnf",
+            Self::Swisscovery => "swisscovery",
+            Self::Canada => "canada",
             Self::Wayback => "wayback",
             Self::Websites => "websites",
             Self::Unpaywall => "unpaywall",
@@ -856,6 +871,8 @@ pub enum SettingsDetailTarget {
     ZoteroGroups {},
     /// zotero.org libraries: the API key, the libraries it reads, and sync.
     ZoteroWeb {},
+    /// A group's `.bib` at a web address: choose the address to read.
+    SharedBib {},
     DefaultFormat {},
     DefaultKeyFormat {},
     CitationLocale {},
@@ -956,6 +973,9 @@ pub enum SettingsEntryPurpose {
     ZenodoToken,
     ZenodoSandboxToken,
     GistToken,
+    /// The web address of a shared `.bib`: fetched once, then saved in the
+    /// settings file as the chosen library.
+    SharedBib,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -1485,6 +1505,9 @@ pub struct SettingsFileRequest {}
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsLibrary {
+    /// Reopening after a settings change may refresh local data. Sources
+    /// requiring an explicit online reload must use the kept copy instead.
+    pub reload_after_settings: bool,
     pub name: String,
     pub file: Option<String>,
     /// A missing file is distinct from an unreadable source. This read does not open it.

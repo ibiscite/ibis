@@ -1607,6 +1607,21 @@
           "description": "The app's settings couldn't be read or saved for a moment, such as\nwhile another Ibis saves them. Nothing changed.",
           "type": "string",
           "const": "settings-unavailable"
+        },
+        {
+          "description": "A shared bibliography has no copy on this computer yet, and opening\na library never goes online by itself.",
+          "type": "string",
+          "const": "shared-bib-unread"
+        },
+        {
+          "description": "The text given for a shared bibliography is not a public `https`\naddress without a user name or password in it.",
+          "type": "string",
+          "const": "shared-bib-address"
+        },
+        {
+          "description": "The web address of a shared bibliography has nothing there, or only\nanswers people who sign in.",
+          "type": "string",
+          "const": "shared-bib-not-found"
         }
       ]
     },
