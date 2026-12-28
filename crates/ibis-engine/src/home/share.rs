@@ -269,7 +269,11 @@ impl Work {
                 } else {
                     CitationForm::Normal
                 };
-                let rendered = self.cite(items, output, form, saved.portable.citation_locale.clone())?;
+                let rendered = if way == ReferenceFile {
+                    self.cite_to_share(items, output)?
+                } else {
+                    self.cite(items, output, form, saved.portable.citation_locale.clone())?
+                };
                 rendered
                     .copy_content(count)
                     .ok_or_else(|| words.get("home-export-empty"))?;
