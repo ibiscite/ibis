@@ -869,6 +869,8 @@ fn babel_to_bcp47(name: &str) -> Option<&'static str> {
 enum Piece {
     Text(String),
     Tag(&'static str),
+    /// An HTML tag standing in the file itself. Markup only as one of a pair.
+    Written(&'static str),
 }
 
 /// Turn parser chunks into text pieces and markup tags. Braced (verbatim)
@@ -910,7 +912,56 @@ fn pieces_from_chunks<'a>(chunks: impl Iterator<Item = &'a Chunk>, unknown: &mut
             Chunk::Math(s) => math_pieces(s, &mut pieces, unknown),
         }
     }
+    paired(pieces)
+}
+
+/// Publishers' entries carry italics and small figures as HTML. A whole pair of
+/// such tags is markup; a lone or empty one stays the text it is.
+fn paired(mut pieces: Vec<Piece>) -> Vec<Piece> {
+    let mut open: Vec<usize> = Vec::new();
+    for at in 0..pieces.len() {
+        let (Piece::Tag(tag) | Piece::Written(tag)) = pieces[at] else {
+            continue;
+        };
+        if !tag.starts_with("</") {
+            open.push(at);
+            continue;
+        }
+        let closes = |piece: &Piece| {
+            matches!(piece, Piece::Tag(start) | Piece::Written(start)
+                if start[1..].starts_with(&tag[2..tag.len() - 1]))
+        };
+        if matches!(pieces[at], Piece::Tag(_)) {
+            // TeX groups are whole, so what is still open inside one stays text.
+            if let Some(level) = open
+                .iter()
+                .rposition(|&start| matches!(pieces[start], Piece::Tag(_)) && closes(&pieces[start]))
+            {
+                open.truncate(level);
+            }
+        } else if let Some(&start) = open.last()
+            && let Piece::Written(begin) = pieces[start]
+            && closes(&pieces[start])
+            && start + 1 < at
+        {
+            open.pop();
+            pieces[start] = Piece::Tag(begin);
+            pieces[at] = Piece::Tag(tag);
+        }
+    }
+    for piece in &mut pieces {
+        if let Piece::Written(tag) = piece {
+            *piece = Piece::Text((*tag).to_owned());
+        }
+    }
     pieces
+}
+
+/// The HTML tag `text` starts with, of those a title can carry.
+fn written_tag(text: &str) -> Option<&'static str> {
+    ["<i>", "</i>", "<b>", "</b>", "<sub>", "</sub>", "<sup>", "</sup>"]
+        .into_iter()
+        .find(|tag| text.starts_with(tag))
 }
 
 /// Whether braced text is one letter, perhaps with combining accents.
@@ -1164,6 +1215,12 @@ fn tex_pieces(text: &str, out: &mut Vec<Piece>, unknown: &mut bool) {
         }
     };
     while let Some((i, c)) = chars.next() {
+        if let Some(tag) = written_tag(&text[i..]) {
+            flush(&mut buf, out);
+            out.push(Piece::Written(tag));
+            chars.by_ref().take(tag.len() - 1).for_each(drop);
+            continue;
+        }
         match c {
             ESCAPE => {
                 buf.push(c);
@@ -1305,39 +1362,11 @@ fn render(pieces: &[Piece]) -> String {
                     }
                 }
             }
-            Piece::Tag(tag) => out.push_str(tag),
+            Piece::Tag(tag) | Piece::Written(tag) => out.push_str(tag),
         }
     }
     let out = out.replace("<span class=\"nocase\"></span>", "");
-    clean(&html_markup(out))
-}
-
-/// Publishers' entries carry italics and small figures as HTML. A whole pair of
-/// such tags is markup; a lone one, or anything else in angle brackets, stays text.
-fn html_markup(mut text: String) -> String {
-    for name in ["i", "b", "sub", "sup"] {
-        let (open, close) = (format!("&lt;{name}&gt;"), format!("&lt;/{name}&gt;"));
-        let mut from = 0;
-        while let Some(start) = text[from..].find(&open).map(|at| from + at) {
-            let inside = start + open.len();
-            let Some(end) = text[inside..].find(&close).map(|at| inside + at) else {
-                break;
-            };
-            let inner = &text[inside..end];
-            let whole = inner.matches('<').count() == 2 * inner.matches("</").count();
-            if inner.is_empty() || inner.contains(&open) || !whole {
-                from = inside;
-                continue;
-            }
-            text = format!(
-                "{}<{name}>{inner}</{name}>{}",
-                &text[..start],
-                &text[end + close.len()..]
-            );
-            from = start;
-        }
-    }
-    text
+    clean(&out)
 }
 
 // ---------- Small helpers ----------
@@ -1404,6 +1433,7 @@ fn strip_tex(text: &str, unknown: &mut bool) -> String {
         .into_iter()
         .filter_map(|p| match p {
             Piece::Text(text) => Some(text),
+            Piece::Written(tag) => Some(tag.to_owned()),
             Piece::Tag(_) => None,
         })
         .collect()
@@ -1536,6 +1566,8 @@ mod tests {
             ("<b>A <i>b</i></b>", "<b>A <i>b</i></b>"),
             ("If x <i> y", "If x &lt;i&gt; y"),
             ("<i></i> and <a>b</a>", "&lt;i&gt;&lt;/i&gt; and &lt;a&gt;b&lt;/a&gt;"),
+            // `\textless{}i\textgreater{}`: written on purpose as characters, not as a tag.
+            ("A \u{E002}<i\u{E002}>b\u{E002}</i\u{E002}>", "A &lt;i&gt;b&lt;/i&gt;"),
             ("A &lt;i&gt;b&lt;/i&gt;", "A &amp;lt;i&amp;gt;b&amp;lt;/i&amp;gt;"),
         ] {
             assert_eq!(title(&[Chunk::Normal(source.into())]), read);
