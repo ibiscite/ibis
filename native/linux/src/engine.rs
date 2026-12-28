@@ -4,7 +4,7 @@ mod relay;
 mod requests;
 
 use ibis_core::contract::diagnostics::{DiagnosticsRequest, ShellFacts};
-use ibis_core::contract::events::{ChangeSnapshot, Subscribe};
+use ibis_core::contract::events::Subscribe;
 use ibis_core::contract::home::{
     HomeBrowseRequest, HomeChange, HomeChangeResult, HomeJobRequest, HomeJobState, HomeLibraryOverview,
     HomeLibraryQuery, HomeLibraryView, HomeModel, HomeOverviewRequest, HomeReadRequest, HomeSaveShareRequest,
@@ -29,7 +29,7 @@ use ibis_core::contract::system_actions::{
 use ibis_core::contract::{ErrorCode, ErrorReason, ItemRef};
 use ibis_core::destination::CopyReason;
 use ibis_engine::{ShellRow, catalogue, shell_methods};
-pub use relay::{Completion, Notice, shutdown};
+pub use relay::{Completion, shutdown};
 use serde_json::{Value, json};
 use std::ffi::OsStr;
 use std::io;
@@ -70,7 +70,6 @@ impl Process {
             channel: process.0.clone(),
             changes: picker.then(|| process.0.changes()).transpose()?,
             subscribed: !picker,
-            session: None,
             grant_until: None,
             id: 0,
             editor: None,
@@ -101,7 +100,6 @@ impl Drop for Process {
 pub struct Stream {
     channel: Arc<relay::Channel>,
     subscribed: bool,
-    pub session: Option<String>,
     grant_until: Option<Instant>,
     pub changes: Option<relay::Changes>,
     id: u64,
@@ -126,7 +124,6 @@ pub enum Turn {
         app: Option<crate::desktop_focus::App>,
     },
     ReadSettings,
-    ResyncChanges,
     CopyRecent(RecentAction, Option<String>),
     ChangeSettings(SettingsChangeRequest),
     OpenSettingsFile,
@@ -163,7 +160,6 @@ pub enum Reply {
     Opened(Box<PickerOpenResult>, Option<Box<SettingsResult>>),
     Recovered(Box<PickerState>, String),
     Settings(Box<SettingsResult>),
-    ChangesResynced,
     /// The settings file is there for its editor, even when it cannot be read.
     SettingsFile(SettingsFile),
     State(Box<PickerState>),
@@ -233,10 +229,6 @@ impl Stream {
                     SystemActionResult::Citation { citation } => Ok(Reply::Recent(citation)),
                     _ => Err(io::ErrorKind::InvalidData.into()),
                 }
-            }
-            Turn::ResyncChanges => {
-                self.subscribe()?;
-                Ok(Reply::ChangesResynced)
             }
             Turn::ReadSettings => self
                 .request_settings_read(&SettingsReadRequest::Read {})
@@ -523,11 +515,7 @@ impl Stream {
     }
 
     pub fn subscribe_desktop(&mut self) -> io::Result<()> {
-        let snapshot: ChangeSnapshot = self.request_changes_subscribe(&Subscribe {
-            desktop: true,
-            ..Subscribe::default()
-        })?;
-        self.session = snapshot.session;
+        self.request_changes_subscribe(&Subscribe { desktop: true })?;
         self.subscribed = true;
         Ok(())
     }
@@ -549,8 +537,7 @@ impl Stream {
     }
 
     pub fn subscribe(&mut self) -> io::Result<()> {
-        let snapshot: ChangeSnapshot = self.request_changes_subscribe(&Subscribe::default())?;
-        self.session = snapshot.session;
+        self.request_changes_subscribe(&Subscribe::default())?;
         self.subscribed = true;
         Ok(())
     }
@@ -570,10 +557,9 @@ impl Stream {
         result
     }
 
-    pub fn lookup(&mut self, delivery: DeliveryId, session: Option<String>) -> io::Result<Option<DeliveryReceipt>> {
+    pub fn lookup(&mut self, delivery: DeliveryId) -> io::Result<Option<DeliveryReceipt>> {
         self.request_write_lookup(&ibis_core::contract::write::WriteLookup {
             operation: delivery.into(),
-            session,
         })
         .map(|reply| reply.receipt)
     }

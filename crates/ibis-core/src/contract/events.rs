@@ -1,6 +1,8 @@
-//! Snapshots and subsequent ID-less ibis/changed notifications.
+//! What a connection hears without asking, as ID-less `ibis/changed`
+//! notifications after `changes/subscribe`: first what stands now, then each
+//! change, in order.
 use super::home::HomeJobState;
-use super::picker::{DeliveryAck, PickerOpenResult, PickerState};
+use super::picker::{PickerOpenResult, PickerState};
 use super::settings::Preferences;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -9,40 +11,18 @@ use std::sync::Arc;
 #[derive(Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Subscribe {
-    /// Opaque capability from a previous native snapshot. Only completed
-    /// delivery statuses survive disconnect, never drafts or live handles.
-    pub resume: Option<String>,
     /// Only the desktop application owns the local editor and unattended work.
     #[serde(default)]
     pub desktop: bool,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
-pub struct ChangeSnapshot {
-    pub epoch: u64,
-    pub sequence: u64,
-    pub session: Option<String>,
-    /// Current values through sequence, in publication order.
-    pub changes: Vec<Change>,
-}
-
-#[derive(Clone, Serialize, Deserialize, JsonSchema)]
-pub struct Change {
-    pub epoch: u64,
-    pub sequence: u64,
-    pub session: Option<String>,
-    pub revision: u64,
-    pub event: Event,
-}
+#[serde(deny_unknown_fields)]
+pub struct Subscribed {}
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Event {
-    /// Public library state contains no paths, identifiers or document data.
-    Library {
-        libraries: usize,
-        objects: usize,
-    },
     Settings {
         preferences: Preferences,
         pause_ai: bool,
@@ -86,20 +66,20 @@ pub enum Event {
     Document {
         path: String,
     },
-    Delivery {
-        ack: Option<DeliveryAck>,
-        outcome: super::write::WriteOutcome,
-    },
     Preview {
         job: u64,
         reply: Arc<super::preview::PreviewReply>,
     },
     Peek {
+        /// The picker state that was asked about.
+        revision: u64,
         item: super::ItemRef,
         include_pdf: bool,
         peek: Arc<super::picker::PickerPeek>,
     },
     Suggestion {
+        /// The picker state it belongs to.
+        revision: u64,
         suggestion: Option<super::picker::PickerSuggestion>,
     },
     /// The citation a `rows_first` reply left `preview_pending`, once the
@@ -107,8 +87,6 @@ pub enum Event {
     Picker {
         state: Arc<PickerState>,
     },
-    /// Call changes/subscribe again. Never replay an outstanding write.
-    Resync {},
 }
 
 /// News about a project's `.bib`. Show each `id` once.

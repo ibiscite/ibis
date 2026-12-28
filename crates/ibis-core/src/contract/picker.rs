@@ -68,13 +68,6 @@ pub struct PickerHistoryDocument {
     pub identity: String,
 }
 
-/// Zero requests a complete initial snapshot. Otherwise wait for a change.
-#[derive(Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct WatchRequest {
-    pub after: u64,
-}
-
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct PickerOpenResult {
     pub tray_library: TrayLibrary,

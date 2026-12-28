@@ -633,12 +633,7 @@ impl<'a> Connection<'a> {
         };
         let source = selection.source.clone();
         let library = self.take_up(selection, completion.read);
-        let result = self.finish_open(Some(&source), library, &mut opening, Some(revision));
-        if let Some(changes) = &self.changes {
-            changes.opened(result);
-            return None;
-        }
-        Some(result)
+        Some(self.finish_open(Some(&source), library, &mut opening, Some(revision)))
     }
 
     /// On a failed refresh, only a complete matching publication may stay.
