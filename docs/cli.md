@@ -1284,7 +1284,9 @@ The same check names a paper published after a work in its own reference list
 was withdrawn. In the window, Check Document shows it at the paper's first
 citation when it checks online with Crossref on. The result says whether the
 manuscript also cites the withdrawn work itself or only reaches it through
-that paper; `--json` has both dates in `later_citations`. A paper can cite a
+that paper. It leaves this out when the manuscript cites a work whose DOI Ibis
+doesn't know, or has a DOI typed in its text that no cited record has.
+`--json` has both dates in `later_citations`. A paper can cite a
 withdrawn work on purpose, so read how it does.
 
 Ibis reads this from the Crossref answers the check already gets and sends
@@ -1297,17 +1299,20 @@ nothing more. It names a paper only when all of this is known:
   dates only a publisher gave are left out.
 - Ibis asked Crossref about that work in this check or in the last 30 days. To
   include works you have but the manuscript doesn't cite, first run
-  `ibis check --online retractions --library --file references.bib`.
+  `ibis check --online retractions --library --file references.bib`. An AI app
+  gets only what its own request finds, never what you checked earlier.
 - The paper's earliest date is certainly later. If it says only 2020 and the
-  work was withdrawn during 2020, Ibis says nothing.
+  work was withdrawn during 2020, or one of its dates can't be read, Ibis says
+  nothing.
+- Neither record at Crossref says the paper is a notice about that work.
 
 The date is when the paper came out, not when it was written. Ibis looks one
 step, at the works a checked paper cites, not at what those cite. No finding
 doesn't mean there is no such citation. Zotero's own retraction marks aren't
 used here, and `ibis check` without `--online` doesn't look for this.
 
-A link check reports whether a public link is alive, redirected, dead, or could not be checked. With `--json`, a Wayback
-result provides `data.snapshot_url` and `data.snapshot_date` when it has a
+A link check reports whether a public link is alive, redirected, dead, or
+could not be checked. With `--json`, a Wayback result provides `data.snapshot_url` and `data.snapshot_date` when it has a
 snapshot. With Wayback on, a link check also looks up a snapshot for each
 dead link. Save asks Wayback to make a public snapshot only if the check
 finds none.

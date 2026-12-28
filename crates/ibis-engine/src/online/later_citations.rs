@@ -3,7 +3,9 @@
 //! retraction check already gets: nothing more is asked for. Unknown dates,
 //! links and withdrawals say nothing.
 use super::status::{self, Status};
-use super::{RetractionCheck, RetractionStatus, UpdateKind, array, doi_value, lookup_crossref};
+use super::{RetractionCheck, RetractionStatus, UpdateKind, WorkUpdate, array, doi_value, lookup_crossref};
+use crate::Engine;
+use ibis_core::identifier::record_doi;
 use jiff::civil::Date;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -23,7 +25,7 @@ pub struct LaterCitation {
     /// The date Retraction Watch gives for the retraction or withdrawal.
     pub withdrawn: String,
     /// For a manuscript: whether it also cites the withdrawn work's DOI itself.
-    /// Absent when a citation could not be resolved, or no manuscript was checked.
+    /// Absent when it cites a work whose DOI Ibis doesn't know, or no manuscript was checked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cited_directly: Option<bool>,
 }
@@ -43,11 +45,22 @@ impl Facts {
         if doi_value(&message["DOI"]).is_none_or(|answered| !answered.eq_ignore_ascii_case(doi)) {
             return Self::default();
         }
-        // The first day a paper can have come out decides, whichever date names it.
-        let published = ["published", "published-online", "published-print", "posted", "issued"]
-            .into_iter()
-            .filter_map(|field| date(&message[field]))
-            .min_by_key(|text| span(text).map(|(first, _)| first));
+        // The first day a paper can have come out decides, whichever date names
+        // it. One that can't be read may be the earliest, so then none is known.
+        let published = [
+            "published",
+            "published-online",
+            "published-print",
+            "published-other",
+            "posted",
+            "issued",
+        ]
+        .into_iter()
+        .map(|field| &message[field])
+        .filter(|given| !given.is_null())
+        .map(date)
+        .collect::<Option<Vec<_>>>()
+        .and_then(|dates| dates.into_iter().min_by_key(|text| span(text).map(|(first, _)| first)));
         Self {
             published,
             withdrawn: withdrawn(message),
@@ -82,8 +95,14 @@ fn withdrawn(message: &Value) -> Option<String> {
 
 /// A Crossref date as `2026`, `2026-03` or `2026-03-04`.
 fn date(value: &Value) -> Option<String> {
-    let parts = value.pointer("/date-parts/0")?.as_array()?;
-    let parts = parts.iter().map(Value::as_u64).collect::<Option<Vec<_>>>()?;
+    let [parts] = value["date-parts"].as_array()?.as_slice() else {
+        return None;
+    };
+    let parts = parts
+        .as_array()?
+        .iter()
+        .map(Value::as_u64)
+        .collect::<Option<Vec<_>>>()?;
     let text = match parts.as_slice() {
         [year] => format!("{year:04}"),
         [year, month] => format!("{year:04}-{month:02}"),
@@ -119,10 +138,55 @@ fn certainly_after(published: &str, withdrawn: &str) -> bool {
         .is_some_and(|((first, _), (_, last))| first > last)
 }
 
+/// Whether Ibis knows the DOI of every work `document` cites, so that one
+/// missing from them is not cited. A DOI typed in the text means a reference
+/// written by hand, and others beside it may have none.
+pub(super) fn knows_every_doi(document: &crate::OnlineDocument) -> bool {
+    let snapshot = &document.snapshot;
+    let cited: Option<BTreeSet<String>> = match &document.items {
+        Some(items) => items
+            .iter()
+            .map(|item| record_doi(snapshot.get(item)?.object.as_record()?))
+            .collect(),
+        None => snapshot
+            .objects()
+            .iter()
+            .filter_map(|found| found.object.as_record())
+            .map(record_doi)
+            .collect(),
+    };
+    document.unresolved == 0
+        && cited.is_some_and(|cited| {
+            let mut typed = document.links.dois.iter();
+            typed.all(|typed| cited.iter().any(|doi| doi.eq_ignore_ascii_case(typed)))
+        })
+}
+
+/// The kept checks `engine` may draw on. They cover everything the person ever
+/// checked, so an AI app, or a shortcut let into some libraries only, gets none:
+/// its answer rests on its own request.
+pub(super) fn kept(engine: &Engine, settings: &std::path::Path) -> std::sync::Arc<Status> {
+    if engine.for_ai_app || engine.limited_to_granted() {
+        return Default::default();
+    }
+    status::read(settings)
+}
+
+/// Whether `updates` of one work say that `doi` is a notice about it.
+fn names_notice(updates: &[WorkUpdate], doi: &str) -> bool {
+    updates.iter().any(|update| {
+        !update.is_notice
+            && update
+                .related_doi
+                .as_ref()
+                .is_some_and(|notice| notice.eq_ignore_ascii_case(doi))
+    })
+}
+
 /// The later citations among `checks`. A withdrawal is known from these
-/// checks or from one kept lately. `unresolved` is how many of a manuscript's
-/// citations Ibis couldn't resolve, or None when no manuscript was checked.
-pub(super) fn find(checks: &[RetractionCheck], kept: &Status, unresolved: Option<usize>) -> Vec<LaterCitation> {
+/// checks or from one in `kept`. `every_doi` says for a manuscript whether
+/// [`knows_every_doi`]; it is None when no manuscript was checked.
+pub(super) fn find(checks: &[RetractionCheck], kept: &Status, every_doi: Option<bool>) -> Vec<LaterCitation> {
     let checked: BTreeMap<String, &RetractionCheck> =
         checks.iter().map(|check| (check.doi.to_lowercase(), check)).collect();
     let mut found = Vec::new();
@@ -131,21 +195,26 @@ pub(super) fn find(checks: &[RetractionCheck], kept: &Status, unresolved: Option
             continue;
         };
         for cites in &check.facts.references {
-            let withdrawn = match checked.get(cites) {
+            let now = checked.get(cites);
+            let before = status::retraction(kept, cites);
+            let withdrawn = match now {
                 Some(cited) if cited.status != RetractionStatus::CouldNotCheck => cited.facts.withdrawn.as_deref(),
-                _ => status::retraction(kept, cites).and_then(|entry| entry.withdrawn.as_deref()),
+                _ => before.and_then(|entry| entry.withdrawn.as_deref()),
             };
             let Some(withdrawn) = withdrawn.filter(|withdrawn| certainly_after(published, withdrawn)) else {
                 continue;
             };
-            // A retraction notice has to name the work it withdraws.
-            if check.updates.iter().any(|update| {
+            // A retraction notice has to name the work it withdraws. Crossref
+            // can say so on either record, not always on both.
+            let notice = check.updates.iter().any(|update| {
                 update.is_notice
                     && update
                         .related_doi
                         .as_ref()
                         .is_none_or(|about| about.eq_ignore_ascii_case(cites))
-            }) {
+            }) || now.is_some_and(|cited| names_notice(&cited.updates, &check.doi))
+                || before.is_some_and(|entry| names_notice(&entry.updates, &check.doi));
+            if notice {
                 continue;
             }
             found.push(LaterCitation {
@@ -153,9 +222,9 @@ pub(super) fn find(checks: &[RetractionCheck], kept: &Status, unresolved: Option
                 published: published.clone(),
                 cites: cites.clone(),
                 withdrawn: withdrawn.to_owned(),
-                cited_directly: unresolved.and_then(|unresolved| {
-                    let direct = checked.contains_key(cites);
-                    (direct || unresolved == 0).then_some(direct)
+                cited_directly: every_doi.and_then(|every_doi| {
+                    let direct = now.is_some();
+                    (direct || every_doi).then_some(direct)
                 }),
             });
         }
@@ -185,7 +254,6 @@ impl LaterCitation {
 
 #[cfg(test)]
 mod tests {
-    use super::super::WorkUpdate;
     use super::super::status::DoiStatus;
     use super::*;
     use serde_json::json;
@@ -227,7 +295,7 @@ mod tests {
         find(
             &[check(CITING, citing), check(CITED, cited)],
             &Status::default(),
-            Some(0),
+            Some(true),
         )
     }
 
@@ -268,6 +336,20 @@ mod tests {
         let mut early = citing(json!([2021, 1, 1]));
         early["published-online"] = json!({"date-parts": [[2020, 1, 1]]});
         assert!(found(early, day()).is_empty());
+        // An unreadable date may be an earlier one. A missing one is no evidence.
+        for (online, count) in [
+            (json!({"date-parts": [[2019, 13]]}), 0),
+            (json!({"date-parts": [[2019, null]]}), 0),
+            (json!({"date-parts": [[null]]}), 0),
+            (json!({"date-parts": [[2021], [2019]]}), 0),
+            (json!({"date-time": "2019"}), 0),
+            (json!("2019"), 0),
+            (json!(null), 1),
+        ] {
+            let mut print = citing(json!([2021, 1, 1]));
+            print["published-online"] = online.clone();
+            assert_eq!(found(print, day()).len(), count, "{online}");
+        }
     }
 
     #[test]
@@ -314,6 +396,23 @@ mod tests {
         let mut notice = citing(json!([2020]));
         notice["update-to"] = json!([{"type": "retraction", "DOI": CITED}]);
         assert!(found(notice, day()).is_empty());
+        // Only the withdrawn work's record names the notice, now or when last checked.
+        let mut named = day();
+        named["updated-by"][0]["DOI"] = CITING.to_uppercase().into();
+        assert!(found(citing(json!([2020])), named.clone()).is_empty());
+        let named = check(CITED, named);
+        let mut kept = Status::default();
+        let entry = DoiStatus {
+            retraction_checked: Some(status::now()),
+            retraction: Some(named.status),
+            updates: named.updates,
+            withdrawn: named.facts.withdrawn,
+            ..DoiStatus::default()
+        };
+        kept.dois.insert(CITED.into(), entry);
+        let paper = check(CITING, citing(json!([2020])));
+        assert!(find(&[paper.clone()], &kept, Some(true)).is_empty());
+        assert!(find(&[paper, check(CITED, day())], &kept, Some(true)).is_empty());
         // A withdrawn work that lists itself does not cite a different paper.
         let mut own = day();
         own["published"] = json!({"date-parts": [[2020]]});
@@ -341,17 +440,17 @@ mod tests {
         let checks = [check(CITING, citing(json!([2020])))];
         let mut kept = Status::default();
         kept.dois.insert(CITED.into(), entry(0));
-        let direct = |unresolved| find(&checks, &kept, unresolved)[0].cited_directly;
-        assert_eq!(direct(Some(0)), Some(false));
-        // An unresolved citation may be the withdrawn work itself.
-        assert_eq!(direct(Some(1)), None);
+        let direct = |every_doi| find(&checks, &kept, every_doi)[0].cited_directly;
+        assert_eq!(direct(Some(true)), Some(false));
+        // A citation without a known DOI may be the withdrawn work itself.
+        assert_eq!(direct(Some(false)), None);
         assert_eq!(direct(None), None);
         // What Crossref says now replaces what was kept.
         let both = [checks[0].clone(), check(CITED, withdrawn(json!([])))];
-        assert!(find(&both, &kept, Some(0)).is_empty());
+        assert!(find(&both, &kept, Some(true)).is_empty());
         // An old check, or none, is not evidence.
         kept.dois.insert(CITED.into(), entry(status::DOI_TTL + 1));
-        assert!(find(&checks, &kept, Some(0)).is_empty());
-        assert!(find(&checks, &Status::default(), Some(0)).is_empty());
+        assert!(find(&checks, &kept, Some(true)).is_empty());
+        assert!(find(&checks, &Status::default(), Some(true)).is_empty());
     }
 }

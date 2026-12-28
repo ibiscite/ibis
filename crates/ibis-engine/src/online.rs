@@ -650,15 +650,23 @@ pub(crate) fn retraction(
     let settings = engine.online_permission(cancel)?;
     let http = &engine.online_http(cancel)?;
     http.require(OnlineService::Crossref)?;
-    let manuscript = matches!(request.target, CheckScope::Manuscript { .. });
-    let (inputs, unresolved_citations) = inputs(engine, request.target, Kind::Doi, cancel)?;
+    let (inputs, unresolved_citations, every_doi) = match request.target {
+        CheckScope::Manuscript { document } => {
+            let document = engine.online_manuscript(&document, cancel)?;
+            (
+                manuscript_inputs(&document, Kind::Doi, cancel)?,
+                document.unresolved,
+                Some(later_citations::knows_every_doi(&document)),
+            )
+        }
+        target => {
+            let (inputs, unresolved) = inputs(engine, target, Kind::Doi, cancel)?;
+            (inputs, unresolved, None)
+        }
+    };
     let checks = retraction_checks(http, inputs, cancel)?;
     remember_retractions(settings, &checks);
-    let later_citations = later_citations::find(
-        &checks,
-        &status::read(settings),
-        manuscript.then_some(unresolved_citations),
-    );
+    let later_citations = later_citations::find(&checks, &later_citations::kept(engine, settings), every_doi);
     let say = |id: &str, args: &[(&str, &str)]| crate::catalogue::say(None, id, args);
     let text = lines(
         checks
@@ -1035,7 +1043,11 @@ pub(crate) fn check_document_links(
     };
     remember_retractions(settings, &dois);
     remember_links(settings, &links);
-    let later = later_citations::find(&dois, &status::read(settings), Some(document.unresolved));
+    let later = later_citations::find(
+        &dois,
+        &later_citations::kept(engine, settings),
+        Some(later_citations::knows_every_doi(document)),
+    );
     Ok((links, dois, later))
 }
 
