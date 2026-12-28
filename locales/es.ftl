@@ -1399,7 +1399,7 @@ drop-unsupported = Ibis no puede usar este archivo. Suelta un documento, un PDF 
 drop-on-library = Para añadir estas referencias, abre la biblioteca y suelta allí el archivo.
 home-report-changed = Este informe está desactualizado. Vuelve a comprobar el documento.
 home-bib-damaged-at = No se puede leer la entrada de la línea { $line }. Ibis deja el archivo intacto. Corrige la entrada y vuelve a intentarlo.
-home-check-document-help = Comprueba las citas y busca problemas en este documento.
+home-check-document-help = Comprueba las citas en un documento o en comentarios de Python y Rust.
 home-reveal-file-help = Selecciona el documento en su carpeta.
 home-open-link-help = Abre el enlace en el navegador.
 home-fix-rename-help = Sustituye { $from } por { $to } en la línea que se muestra.
@@ -1482,7 +1482,7 @@ home-saving = Guardando…
 home-cancelling = Cancelando…
 home-cancelled = Cancelado.
 home-done = Listo.
-home-unsupported-document = Elige un documento de Word, OpenDocument, Markdown, Quarto, R Markdown, LaTeX o Typst.
+home-unsupported-document = Elige un documento de Word, OpenDocument, Markdown, Quarto, R Markdown, LaTeX o Typst, o un archivo de código de Python o Rust.
 home-unreadable-document = Ibis no pudo leer este documento.
 # The Ibis window's subtitle for a checked document.
 home-checked =
@@ -3522,6 +3522,8 @@ document-unmatched =
         [0] No se encontraron estas referencias. Se conservaron sus datos guardados: { $titles }.
        *[other] No se encontraron estas referencias. Se conservaron sus datos guardados: { $titles } y { $more } más.
     }
+home-check-page-range = La página citada está fuera del intervalo registrado para { $key }.
+check-comment-markers = Solo se comprobaron las citas entre corchetes como [@key, p. 12] en los comentarios.
 cli-check-markers-pandoc = Leer marcadores de cita de Pandoc como [@key, p. 12].
 cli-check-markers-office = Leer citas activas y marcadores de cita de Pandoc como [@key, p. 12].
 cli-check-markers-latex = Leer comandos de cita de LaTeX como \cite.

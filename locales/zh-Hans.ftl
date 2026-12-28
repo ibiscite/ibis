@@ -1744,7 +1744,7 @@ drop-unsupported = Ibis 无法使用此文件。请拖放文档、PDF 或文献�
 drop-on-library = 要添加这些文献，请打开文献库并将文件拖放到那里。
 home-report-changed = 此报告已过时。请重新检查文档。
 home-bib-damaged-at = 无法读取第 { $line } 行的条目，Ibis 未更改文件。请修复后重试。
-home-check-document-help = 检查本文档的引文并查找问题。
+home-check-document-help = 检查文档中的引文或 Python 和 Rust 注释中的引文。
 home-reveal-file-help = 在所在文件夹中选中文档。
 home-open-link-help = 在浏览器中打开链接。
 home-fix-rename-help = 将所示行中的 { $from } 替换为 { $to }。
@@ -1819,7 +1819,7 @@ home-saving = 正在保存…
 home-cancelling = 正在取消…
 home-cancelled = 已取消。
 home-done = 完成。
-home-unsupported-document = 请选择 Word、OpenDocument、Markdown、Quarto、R Markdown、LaTeX 或 Typst 文稿。
+home-unsupported-document = 请选择 Word、OpenDocument、Markdown、Quarto、R Markdown、LaTeX 或 Typst 文档，或 Python 或 Rust 源文件。
 home-unreadable-document = Ibis 无法读取此文稿。
 home-checked =
     { $citations ->
@@ -3237,6 +3237,8 @@ document-unmatched =
         [0] Ibis 未能匹配以下文献，并保留了已存的详细信息：{ $titles }
        *[other] Ibis 未能匹配以下文献，并保留了已存的详细信息：{ $titles } 等，另有 { $more } 篇
     }
+home-check-page-range = 引用的页码超出了为 { $key } 记录的页码范围。
+check-comment-markers = 仅检查了注释中用方括号括起来的引文，例如 [@key, p. 12]。
 cli-check-markers-pandoc = 读取 [@key, p. 12] 等 Pandoc 引用标记。
 cli-check-markers-office = 读取可更新的引用，以及 [@key, p. 12] 等 Pandoc 引用标记。
 cli-check-markers-latex = 读取 \cite 等 LaTeX 引用命令。

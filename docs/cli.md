@@ -585,7 +585,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 
 | Option | Does |
 | --- | --- |
-| `MANUSCRIPT` | The manuscript: Markdown, Quarto, R Markdown, LaTeX, Typst, Word or OpenDocument; it is never changed |
+| `MANUSCRIPT` | A Markdown, Quarto, R Markdown, LaTeX, Typst, Word, OpenDocument, Python or Rust file. Ibis never changes it. |
 | `--set SET_FILE` | A reference set (a CSL-JSON file `export` wrote) the cited records must still match: a lock file for co-authors and builds. |
 | `--quotes` | Check each quotation just before a citation against the text of the cited reference's attachments, and on the cited page. |
 | `--online CHECK` | Ask an online service: identifiers, retractions, links, open-access or names |
@@ -1523,6 +1523,18 @@ read a page or file, it reports the check as incomplete and names the unread
 PDF pages when known. These findings give exit 1. A manuscript read only in part never
 passes. `--json` gives each finding's `problem`, `place` and `key`. The report
 holds keys and page numbers, never the manuscript's or the source's text.
+
+### Checking papers cited in code
+
+Write a bracketed Pandoc citation in a Python `#` comment or a Rust `//` or
+`/* … */` comment, for example `score = 2  # See [@fen2023, p. 4]`.
+Keep each marker on one line when using `#` or `//` comments.
+Run `ibis check model.py --file library.bib`, or choose the `.py` or `.rs`
+file in **Check Document**. Ibis reads the saved UTF-8 file locally and
+leaves it unchanged. It skips code, strings (including docstrings), and
+bare tags such as `@param`. It checks each citation against your library
+and reports `page-out-of-range` when the recorded numeric range rules out
+the cited page. A missing page range leaves the page unverified.
 
 ### A reference set
 

@@ -12,6 +12,7 @@ use crate::zotero_local::closed::with_local_file;
 use ibis_core::contract::{
     Cite, DisplayRun, DocumentEntry, Locator, MAX_QUOTE_CHARS, MAX_TEXT_BYTES, Manuscript, ScanProblem, TextKind,
 };
+use ibis_core::syntax::manuscript::comments::Source;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::io::Read;
@@ -289,6 +290,9 @@ pub enum Command {
     Scan {
         kind: TextKind,
     },
+    ScanComments {
+        source: Source,
+    },
     /// Read an office document's citations.
     ScanOffice,
     ScanOfficeLinks,
@@ -450,10 +454,23 @@ impl DocumentReader {
 
     /// The citations of `text`, a manuscript of `kind`.
     pub fn scan_text(&self, kind: TextKind, text: &str, cancelled: &dyn Fn() -> bool) -> Result<Manuscript, Refusal> {
+        self.scan_with(Command::Scan { kind }, text, cancelled)
+    }
+
+    pub fn scan_comments(
+        &self,
+        source: Source,
+        text: &str,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Manuscript, Refusal> {
+        self.scan_with(Command::ScanComments { source }, text, cancelled)
+    }
+
+    fn scan_with(&self, command: Command, text: &str, cancelled: &dyn Fn() -> bool) -> Result<Manuscript, Refusal> {
         if text.len() > MAX_TEXT_BYTES {
             return Err(Refusal::TooLarge);
         }
-        match self.ask(&Command::Scan { kind }, text.as_bytes(), cancelled)? {
+        match self.ask(&command, text.as_bytes(), cancelled)? {
             (Answer::Scanned(manuscript), rest) if rest.is_empty() => checked(manuscript, text),
             _ => Err(Refusal::Damaged),
         }
@@ -624,6 +641,7 @@ mod office;
 pub mod child {
     use super::office;
     use super::*;
+    use ibis_core::syntax::manuscript;
     use std::io::Write;
 
     /// Serve one framed request from `input`, answering on `output`.
@@ -660,6 +678,17 @@ pub mod child {
         }
     }
 
+    fn scan(document: &[u8], read: impl FnOnce(&str) -> Manuscript) -> (Answer, Vec<u8>) {
+        let answer = if document.len() > MAX_TEXT_BYTES {
+            Answer::Refused(Refusal::TooLarge)
+        } else if let Ok(text) = std::str::from_utf8(document) {
+            Answer::Scanned(read(text))
+        } else {
+            Answer::Refused(Refusal::Damaged)
+        };
+        (answer, Vec::new())
+    }
+
     /// The answer to one request, from the document's bytes.
     pub(super) fn answer(command: &Command, document: &[u8], stop: &dyn Fn() -> bool) -> (Answer, Vec<u8>) {
         let refused = |refusal| (Answer::Refused(refusal), Vec::new());
@@ -667,14 +696,8 @@ pub mod child {
             return refused(Refusal::TooLarge);
         }
         match command {
-            Command::Scan { .. } if document.len() > MAX_TEXT_BYTES => refused(Refusal::TooLarge),
-            Command::Scan { kind } => match std::str::from_utf8(document) {
-                Ok(text) => (
-                    Answer::Scanned(ibis_core::syntax::manuscript::scan(*kind, text, stop)),
-                    Vec::new(),
-                ),
-                Err(_) => refused(Refusal::Damaged),
-            },
+            Command::Scan { kind } => scan(document, |text| manuscript::scan(*kind, text, stop)),
+            Command::ScanComments { source } => scan(document, |text| manuscript::comments::scan(*source, text, stop)),
             Command::ScanOffice | Command::ScanOfficeLinks => {
                 let scan = if matches!(command, Command::ScanOfficeLinks) {
                     office::scan_links(document)
