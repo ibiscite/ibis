@@ -435,21 +435,30 @@ fn verify_checks_just_the_selection_from_stdin() {
     let project = Project::new();
     let draft = "See Lee (2015) and [@missing].";
     project.write("draft.md", draft);
-    project.write("selection.txt", "Lee (2015)");
     let root = project.home.path();
-    let output = project
-        .home
-        .command(env!("CARGO_BIN_EXE_ibis"))
-        .current_dir(root)
-        .args(["--file", "refs.bib", "verify"])
-        .stdin(std::fs::File::open(root.join("selection.txt")).unwrap())
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(1), "{output:?}");
-    assert_eq!(
-        String::from_utf8(output.stdout).unwrap().trim(),
-        "1 · Lee (2015) · Year differs"
-    );
+    for (selection, status, finding) in [
+        ("Lee (2015)", 1, "Year differs"),
+        (
+            "Lee, A. (2026). An Invented\nAtlas.",
+            0,
+            "Found in the library (@atlas2026)",
+        ),
+    ] {
+        project.write("selection.txt", selection);
+        let output = project
+            .home
+            .command(env!("CARGO_BIN_EXE_ibis"))
+            .current_dir(root)
+            .args(["--file", "refs.bib", "verify"])
+            .stdin(std::fs::File::open(root.join("selection.txt")).unwrap())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(status), "{output:?}");
+        assert_eq!(
+            String::from_utf8(output.stdout).unwrap().trim(),
+            format!("1 · {} · {finding}", selection.replace('\n', " "))
+        );
+    }
     assert_eq!(std::fs::read_to_string(root.join("draft.md")).unwrap(), draft);
 }
 

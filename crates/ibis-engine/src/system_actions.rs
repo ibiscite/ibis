@@ -202,9 +202,17 @@ pub(crate) fn perform(
     );
     let engine = engine()?;
     let file = if desktop { None } else { request.file };
-    open(&engine, saved, file, &cancel)?;
-    let snapshot = engine.snapshot()?;
     let local_selection = matches!(action, SystemAction::CheckCopiedCitation { .. });
+    if local_selection
+        && file.is_none()
+        && let Some(settings::LibrarySetting::ZoteroWeb(web)) = saved.chosen()
+    {
+        // Even a normal open of a complete Zotero copy can schedule a sync.
+        engine.open_kept_zotero_web(web.libraries(), &cancel)?;
+    } else {
+        open(&engine, saved, file, &cancel)?;
+    }
+    let snapshot = engine.snapshot()?;
     let citation = match action {
         SystemAction::VerifyCitations { text } | SystemAction::CheckCopiedCitation { text } => {
             let message_only = |id: &str, text| {
@@ -223,12 +231,16 @@ pub(crate) fn perform(
                 return Ok(message_only("verify-empty-clipboard", text));
             }
             let engine = engine.with_online_settings(settings.to_path_buf());
-            let online = !local_selection && engine.online_actions_enabled();
-            let input = crate::VerifyRequest {
-                text,
-                online,
-                search: online,
-                related: None,
+            let input = if local_selection {
+                crate::VerifyRequest::local_selection(text)
+            } else {
+                let online = engine.online_actions_enabled();
+                crate::VerifyRequest {
+                    text,
+                    online,
+                    search: online,
+                    related: None,
+                }
             };
             let result = engine.verify(&input, &cancel)?.value;
             if local_selection && result.citations.len() > 1 {
@@ -1230,6 +1242,34 @@ mod tests {
 
     fn test_engine() -> Result<Engine, EngineError> {
         Ok(Engine::new()?.without_file_watches().with_documents_in_process())
+    }
+
+    #[test]
+    fn a_copied_reference_can_wrap_across_lines_but_a_list_stays_separate() {
+        let fixture = Library::new(REFERENCES);
+        let check = |text: &str| {
+            let Ok(SystemActionResult::CitationReview { review }) =
+                fixture.call(SystemAction::CheckCopiedCitation { text: text.into() })
+            else {
+                panic!("expected a review")
+            };
+            review
+        };
+        for text in [
+            "Vale, A. (2026). Invented\nLanterns. doi:10.98765/invented",
+            "Vale, A. (2026). Invented\r\nLanterns.",
+        ] {
+            let review = check(text);
+            assert_eq!(review.rows.len(), 1, "{}", review.report);
+            assert!(
+                matches!(review.rows[0].status, CitationReviewStatus::InLibrary),
+                "{}",
+                review.report
+            );
+            assert!(review.rows[0].citation.contains("Invented Lanterns"));
+        }
+        let list = check("Vale, A. (2026). Invented Lanterns.\nFen, M. (2025). Invented Bridges.");
+        assert!(list.rows.is_empty() && list.report.contains("Copy just one citation"));
     }
 
     #[test]

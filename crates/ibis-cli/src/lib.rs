@@ -1605,6 +1605,9 @@ fn open_libraries_using(
         zotero_profile: source_values::<String>(matches, "zotero-profile")
             .pop()
             .or_else(|| app.as_ref()?.profile.clone()),
+        kept_web: name == "verify"
+            && !online_only
+            && (!web.is_empty() || app.as_ref().is_some_and(|app| matches!(app.choice, ZoteroWeb(_)))),
         zotero_web: web,
         better_bibtex: app.as_ref().map(|app| app.better_bibtex).or_else(|| {
             (defaults == Defaults::App && (named_personal || !named_groups.is_empty()))
@@ -1642,7 +1645,10 @@ fn open_libraries_using(
         };
         zotero_open_failure(error, &profiles)
     };
-    let explain = |error| match selection.chosen.as_ref() {
+    let explain = |error: EngineError| match selection.chosen.as_ref() {
+        _ if selection.kept_web && error.reason == Some(ErrorReason::ZoteroWebUnfinished) => {
+            zotero_web::open_failure(error)
+        }
         Some(Bibtex(path)) => Failure::explained(
             error,
             cli(
@@ -1724,7 +1730,7 @@ fn open_libraries_using(
         let local = configured.as_ref().map(Backend::Local);
         dispatch(local.as_ref().unwrap_or(engine), Method::Libraries, &params, &cancel).map_err(zotero_failure)?;
     }
-    if !selection.zotero_web.is_empty() {
+    if !selection.kept_web && !selection.zotero_web.is_empty() {
         let params = json!({"action":"open-zotero-web","libraries":selection.zotero_web,"reload":reload});
         dispatch(engine, Method::Libraries, &params, &cancel).map_err(zotero_web::open_failure)?;
     }

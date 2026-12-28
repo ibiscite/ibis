@@ -1218,6 +1218,24 @@ impl VerifiedCitation {
 /// The longest single reference looked up from pasted text.
 const MAX_REFERENCE: usize = 2048;
 
+impl VerifyRequest {
+    /// A copied reference can wrap across lines in a PDF. Only join a
+    /// recognizable single entry, so lists keep their separate findings.
+    pub fn local_selection(text: String) -> Self {
+        let text = if text.trim().contains('\n') {
+            one_reference(&text).unwrap_or(text)
+        } else {
+            text
+        };
+        Self {
+            text,
+            online: false,
+            search: false,
+            related: None,
+        }
+    }
+}
+
 /// One pasted reference, as copied from a reference list or a PDF: line
 /// breaks joined and a leading `[12]` or `12.` dropped. A list of several
 /// references is not one, and neither is a search that merely has a year
