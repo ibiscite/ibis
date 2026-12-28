@@ -1113,8 +1113,7 @@ struct CitationFields: View {
     }
 
     private func fieldCommand(_ command: Selector) -> Bool {
-        if store.editingInPopover, let event = store.locatorField?.window?.currentEvent, event.type == .keyDown,
-           let panel = store.panel, panel.routeCitationKey(event) { return true }
+        if store.editingInPopover, store.panel?.routeCitationCommand(command) == true { return true }
         let submit = command == #selector(NSResponder.insertNewline(_:))
         guard submit || command == #selector(NSResponder.cancelOperation(_:)) else { return false }
         finishEditing(submit: submit)

@@ -1519,9 +1519,12 @@ final class PickerTests: XCTestCase {
         let detailWindow = try XCTUnwrap(store.locatorField?.window)
         XCTAssertFalse(detailWindow === panel)
         try send("4", key: UInt16(kVK_ANSI_4), to: detailWindow)
-        try await eventually { store.details(for: items[0]).locator?.value == "4" }
+        try await eventually(details: "Typing updates the focused locator draft", observed: detailWindow.focusSnapshot) {
+            store.details(for: items[0]).locator?.value == "4"
+        }
         try send("\r", key: UInt16(kVK_Return), flags: [.option], to: detailWindow)
-        try await eventually {
+        try await eventually(details: "Option–Return applies the locator and keeps the reference list open",
+                             observed: panel.keyboardSnapshot) {
             store.editing == nil && store.citationDetailsOpen && store.entry(items[0])?.details.locator?.value == "4"
         }
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)

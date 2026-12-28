@@ -900,15 +900,25 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     /// Popover fields have a window of their own. AppKit calls this after composition.
-    func routeCitationKey(_ event: NSEvent) -> Bool {
-        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
-        if event.keyCode == 48, modifiers.isEmpty || modifiers == [.shift] {
-            return tabInDetails(backwards: modifiers.contains(.shift))
+    func routeCitationCommand(_ command: Selector) -> Bool {
+        if let event = store.locatorField?.window?.currentEvent, event.type == .keyDown {
+            let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            if event.keyCode == 48, modifiers.isEmpty || modifiers == [.shift] {
+                return tabInDetails(backwards: modifiers.contains(.shift))
+            }
+            if event.specialKey == .carriageReturn || event.specialKey == .enter {
+                return citationReturn(modifiers: modifiers, repeating: event.isARepeat)
+            }
         }
-        guard event.specialKey == .carriageReturn || event.specialKey == .enter else { return false }
+        // AppKit can send Option–Return directly to the field editor without a current key event.
+        guard command == #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)) else { return false }
+        return citationReturn(modifiers: .option, repeating: false)
+    }
+
+    private func citationReturn(modifiers: NSEvent.ModifierFlags, repeating: Bool) -> Bool {
         let add = PickerActionKey(store.screen?.addKey)?.matches("\r", modifiers: modifiers) == true
         guard modifiers.isEmpty || add || store.matchingAction("\r", modifiers: modifiers) == .page else { return false }
-        if !event.isARepeat {
+        if !repeating {
             let target = store.editingTarget
             DispatchQueue.main.async { [weak self] in
                 guard let self, store.editingInPopover, store.editingTarget == target else { return }
