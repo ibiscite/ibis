@@ -82,6 +82,7 @@ pub(super) fn declare_check(method: Method, subcommand: Command) -> Command {
          links, open-access), every open library (--library) or one DOI or link (--item). identifiers\n\
          and names suggest changes to a library and print a diff; nothing is written.\n\n\
          Examples:\n  \
+         ibis check revision.md --reply response.txt\n  \
          ibis check thesis.md --file library.bib\n  \
          ibis check model.py --file library.bib\n  \
          ibis check thesis.tex --set references.json --quotes --json\n  \
@@ -93,8 +94,11 @@ pub(super) fn declare_check(method: Method, subcommand: Command) -> Command {
             .value_name("MANUSCRIPT")
             .required_unless_present_any(["library", "item"])
             .value_parser(clap::value_parser!(PathBuf))
-            .help("A Markdown, Quarto, R Markdown, LaTeX, Typst, Word, OpenDocument, Python or Rust file. Ibis never changes it."),
+            .help("A Markdown, Quarto, R Markdown, LaTeX, Typst, Word, OpenDocument, Python or Rust file, or plain text with --reply. Ibis never changes it."),
     )
+    .arg(Arg::new("reply").long("reply").value_name("REPLY")
+        .value_parser(clap::value_parser!(PathBuf)).conflicts_with_all(["online", "set", "quotes"])
+        .help("Compare double-quoted sentences and line references in a reviewer reply with the manuscript. Both must be local UTF-8 text or Markdown files. Skips citation checks."))
     .arg(flag("set", "SET_FILE").conflicts_with("online").value_parser(clap::value_parser!(PathBuf)))
     .arg(flag("quotes", "").conflicts_with("online"))
     .arg(

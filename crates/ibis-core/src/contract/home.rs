@@ -187,6 +187,10 @@ pub enum HomeWork {
     CheckDocumentLocal {
         path: String,
     },
+    CompareReply {
+        path: String,
+        reply: String,
+    },
     ExportDocument {
         path: String,
         format: HomeExportFormat,
@@ -1184,6 +1188,14 @@ pub struct HomeAction {
 pub enum HomeTarget {
     CheckDocument {
         path: String,
+    },
+    CompareReply {
+        path: String,
+        extensions: Vec<String>,
+    },
+    CopyReply {
+        text: String,
+        message: String,
     },
     CheckLibrary {},
     /// Choose one file for ReadMerge.

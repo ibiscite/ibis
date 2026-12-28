@@ -256,7 +256,8 @@ try
     var checkedJob = await engine.RunHomeAsync(new HomeWorkOpenDocument(manuscript), token, file);
     if (checkedJob.Result is not HomeResultReport { Report.Tools: { Items: [var cited], Finish: null } tools }
         || !tools.Exports.Select(option => option.Format).SequenceEqual(model.Exports.Select(option => option.Format))
-        || checkedJob.OpenedDocument?.Actions is not [{ Target: HomeTargetCheckDocument }, { Target: HomeTargetOpenDocument }, { Target: HomeTargetReveal }])
+        || checkedJob.OpenedDocument?.Actions is not [{ Target: HomeTargetCheckDocument }, { Target: HomeTargetOpenDocument },
+                                                  { Target: HomeTargetReveal }, { Target: HomeTargetCompareReply }])
         throw new Exception("Missing document controls.");
     if ((await engine.RunHomeAsync(new HomeWorkOpenReference(cited), token, file)).Result
         is not HomeResultOpen { Uri: "https://example.net/invented" })

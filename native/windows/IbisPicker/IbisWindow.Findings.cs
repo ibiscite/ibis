@@ -41,6 +41,13 @@ public sealed partial class IbisWindow
             case HomeTargetCheckDocument check:
                 DrawReport(await JobAsync(client, new HomeWorkCheckDocument(check.Path)));
                 break;
+            case HomeTargetCompareReply compare:
+                if (PickLocalFile(compare.Extensions, action.Label) is { } reply && this.document?.Path == compare.Path)
+                    DrawReport(await JobAsync(client, new HomeWorkCompareReply(compare.Path, reply)));
+                break;
+            case HomeTargetCopyReply copy:
+                if (CopyText(copy.Text, null, null)) ShowLibraryStatus(copy.Message);
+                break;
             case HomeTargetOpenDocument open:
                 await OpenDocumentAsync(open.Path);
                 break;
@@ -64,7 +71,7 @@ public sealed partial class IbisWindow
                 break;
             case HomeTargetMerge merge:
                 var generation = libraryGeneration;
-                if (PickMergeFile(merge.Extensions, action.Label) is { } file && generation == libraryGeneration
+                if (PickLocalFile(merge.Extensions, action.Label) is { } file && generation == libraryGeneration
                     && await JobAsync(client, new HomeWorkLibraryChange(new HomeLibraryChangeReadMerge(file)))
                         is HomeResultMerge opened)
                     await MergeReviewAsync(client, opened.Review);

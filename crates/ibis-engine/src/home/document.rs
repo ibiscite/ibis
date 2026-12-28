@@ -31,6 +31,14 @@ pub(crate) const EXTENSIONS: &[&str] = &[
     Source::Rust.extension(),
 ];
 
+// Extra formats for the document window only. The citation picker keeps its existing file types.
+pub(super) const REPLY_ONLY: &[&str] = &["txt", "markdown"];
+
+pub(super) fn reply_only(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|ext| REPLY_ONLY.iter().any(|name| ext.eq_ignore_ascii_case(name)))
+}
+
 use HomeExportFormat::*;
 
 pub(super) const RICH_TEXT: (&str, &str) = ("home-export-rich-text", "rtf");
@@ -170,12 +178,18 @@ impl Work {
             .into_string()
             .map_err(|_| self.words.get("home-unsupported-document"))?;
         let document = Path::new(&path);
-        let mut actions = vec![self.action(Target::CheckDocument { path: path.clone() })];
+        let mut actions = Vec::new();
+        if !reply_only(document) {
+            actions.push(self.action(Target::CheckDocument { path: path.clone() }));
+        }
         // Opening a script with the system's default app can run it.
         if Source::of(document).is_none() {
             actions.push(self.action(Target::OpenDocument { path: path.clone() }));
         }
         actions.push(self.action(Target::Reveal { path: path.clone() }));
+        if crate::reviewer_reply::supported(document) {
+            actions.push(self.action(Target::CompareReply { path: path.clone() }));
+        }
         Ok(HomeDocument {
             actions,
             name: document.file_name().unwrap_or_default().to_string_lossy().into_owned(),
@@ -194,7 +208,11 @@ impl Work {
             .extension()
             .and_then(|ext| ext.to_str())
             .map(str::to_ascii_lowercase);
-        if !document.is_absolute() || extension.as_deref().is_none_or(|ext| !EXTENSIONS.contains(&ext)) {
+        if !document.is_absolute()
+            || extension
+                .as_deref()
+                .is_none_or(|ext| !EXTENSIONS.contains(&ext) && !REPLY_ONLY.contains(&ext))
+        {
             return Err(self.words.get("home-unsupported-document"));
         }
         Ok(())

@@ -614,6 +614,7 @@ public sealed partial class IbisWindow : Window
             var button = new AppBarButton { Label = action.Label, Icon = action.Target switch
             {
                 HomeTargetCheckDocument => new SymbolIcon(Symbol.Find),
+                HomeTargetCompareReply => new SymbolIcon(Symbol.Find),
                 HomeTargetOpenDocument => new SymbolIcon(Symbol.OpenFile),
                 HomeTargetReveal => new SymbolIcon(Symbol.Folder),
                 _ => null,
@@ -716,7 +717,7 @@ public sealed partial class IbisWindow : Window
         if (Switched()) return null;
         using var cancel = new CancellationTokenSource();
         cancelJob = cancel;
-        if (work is HomeWorkCheckDocument or HomeWorkCheckDocumentLocal or HomeWorkUndoRename)
+        if (work is HomeWorkCheckDocument or HomeWorkCheckDocumentLocal or HomeWorkCompareReply or HomeWorkUndoRename)
             ClearFindings();
         bool showedDocument = false;
         void Draw(HomeJobState state)

@@ -16,6 +16,16 @@ pub(crate) enum Target {
     CheckDocument {
         path: String,
     },
+    CompareReply {
+        path: String,
+    },
+    RevealReply {
+        path: String,
+    },
+    CopyReply {
+        text: String,
+        message: String,
+    },
     OpenDocument {
         path: String,
     },
@@ -85,8 +95,19 @@ impl Target {
     pub(crate) fn shape(&self, offer: HomeOffer) -> HomeTarget {
         match self {
             Self::CheckDocument { path } => HomeTarget::CheckDocument { path: path.clone() },
+            Self::CompareReply { path } => HomeTarget::CompareReply {
+                path: path.clone(),
+                extensions: crate::reviewer_reply::EXTENSIONS
+                    .iter()
+                    .map(|ext| (*ext).into())
+                    .collect(),
+            },
+            Self::CopyReply { text, message } => HomeTarget::CopyReply {
+                text: text.clone(),
+                message: message.clone(),
+            },
             Self::OpenDocument { path } => HomeTarget::OpenDocument { path: path.clone() },
-            Self::Reveal { path } => HomeTarget::Reveal { path: path.clone() },
+            Self::Reveal { path } | Self::RevealReply { path } => HomeTarget::Reveal { path: path.clone() },
             Self::OpenLink { url } => HomeTarget::OpenLink { url: url.clone() },
             Self::Merge => HomeTarget::Merge {
                 extensions: vec!["bib".into()],

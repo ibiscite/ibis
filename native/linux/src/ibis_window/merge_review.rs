@@ -38,7 +38,7 @@ impl Home {
         }
     }
 
-    fn pick_merge(
+    pub(super) fn pick_local_file(
         self: &Rc<Self>,
         title: &str,
         extensions: &[String],
@@ -66,7 +66,7 @@ impl Home {
     }
 
     pub(super) fn choose_merge(self: &Rc<Self>, title: &str, extensions: &[String]) {
-        self.pick_merge(title, extensions, |home, path| {
+        self.pick_local_file(title, extensions, |home, path| {
             home.change_library(HomeLibraryChange::ReadMerge { path })
         });
     }
@@ -321,7 +321,7 @@ impl Sheet {
             let extensions = review.text_extensions;
             home.on_click(&choose, move |home| {
                 let weak = weak.clone();
-                home.pick_merge(&title, &extensions, move |home, path| {
+                home.pick_local_file(&title, &extensions, move |home, path| {
                     if let Some(sheet) = weak.upgrade()
                         && revision == sheet.revision.get()
                     {

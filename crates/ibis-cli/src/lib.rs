@@ -1181,6 +1181,25 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         }
         _ => (name, args),
     };
+    // A reply comparison reads only the two selected files, even if the manuscript names a library.
+    if name == Method::Check.as_str()
+        && let Some(reply) = args.get_one::<PathBuf>("reply")
+    {
+        let manuscript = args
+            .get_one::<PathBuf>("document")
+            .ok_or(EngineError::new(ErrorCode::Usage))?;
+        let absolute = |path: &Path| std::path::absolute(path).map_err(|_| EngineError::new(ErrorCode::BadInput));
+        let language = ibis_engine::catalogue::language();
+        let report = ibis_engine::reviewer_reply::compare(
+            &absolute(manuscript)?,
+            &absolute(reply)?,
+            language,
+            &Cancellation::default(),
+        )?;
+        let mut result = success(json!(report), Some(report.display(language)));
+        result.exit_code = ExitCode::from_check(report.settled());
+        return Ok(Execution::Result(local(result), None));
+    }
     // `check --online WHAT` is one of the engine's online checks.
     let name = if name == Method::Check.as_str() {
         args.get_one::<Method>("online").map_or(name, |method| method.as_str())

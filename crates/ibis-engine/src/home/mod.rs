@@ -9,6 +9,7 @@ mod offers;
 mod pack_scope;
 mod references;
 mod review;
+mod reviewer_reply;
 mod saving;
 mod share;
 mod shown;
@@ -53,7 +54,11 @@ pub fn model(request: HomeReadRequest) -> HomeModel {
         )
         .map(|catalogue| catalogue.options)
         .unwrap_or_default(),
-        document_extensions: document::EXTENSIONS.iter().map(|ext| (*ext).into()).collect(),
+        document_extensions: document::EXTENSIONS
+            .iter()
+            .chain(document::REPLY_ONLY)
+            .map(|ext| (*ext).into())
+            .collect(),
         library_import_extensions: ibis_sources::library_file_extensions()
             .chain(["pdf"])
             .map(str::to_owned)
@@ -280,6 +285,7 @@ fn writes(work: &HomeWork) -> bool {
         | OpenDocument { .. }
         | CheckDocument { .. }
         | CheckDocumentLocal { .. }
+        | CompareReply { .. }
         | CopyCitation { .. }
         | ReviewBibliography { .. }
         | OpenReference { .. }
@@ -432,7 +438,7 @@ impl Session {
         use HomeWork::*;
         let read = matches!(
             request.work,
-            CheckDocument { .. } | CheckDocumentLocal { .. } | OpenDocument { .. }
+            CheckDocument { .. } | CheckDocumentLocal { .. } | OpenDocument { .. } | CompareReply { .. }
         );
         let replaceable = read || matches!(request.work, ChooseDocument { .. } | PrepareShare { .. });
         let share = matches!(request.work, PrepareShare { .. });
@@ -789,6 +795,17 @@ impl Work {
         opened: Option<HomeDocument>,
     ) -> Result<HomeResult, String> {
         use HomeWork::*;
+        if let Some(doc) = &opened
+            && document::reply_only(Path::new(&doc.path))
+        {
+            let mut result = document::report(self.words.get("reply-choose"), Vec::new(), None);
+            if let HomeResult::Report { report } = &mut result {
+                report
+                    .actions
+                    .push(self.action(Target::CompareReply { path: doc.path.clone() }));
+            }
+            return Ok(result);
+        }
         let loaded = settings::load(&self.settings);
         let defaults = settings::Settings::default();
         let saved = loaded.cites().unwrap_or(&defaults);
@@ -810,7 +827,7 @@ impl Work {
         {
             return Ok(answer);
         }
-        if !matches!(work, ChooseDocument { .. })
+        if !matches!(work, ChooseDocument { .. } | CompareReply { .. })
             && !matches!(target, Some(Target::Archive { .. } | Target::NewWorks { .. }))
         {
             self.phase("home-loading-library")?;
@@ -882,6 +899,7 @@ impl Work {
                 }) => self.new_works(path, dois, unresolved, &values),
                 _ => Err(self.words.get("home-report-changed")),
             },
+            CompareReply { path, reply } => self.compare_reply(&path, &reply),
             CheckDocument { path } => self.check(self.document(path)?, true),
             CheckDocumentLocal { path } | OpenDocument { path } => {
                 self.check(opened.map_or_else(|| self.document(path), Ok)?, false)
