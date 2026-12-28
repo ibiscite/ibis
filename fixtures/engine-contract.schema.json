@@ -1374,6 +1374,11 @@
           "const": "unpaywall-email-missing"
         },
         {
+          "description": "The device has no usable lab catalogue to ask.",
+          "type": "string",
+          "const": "lab-catalogue-missing"
+        },
+        {
           "description": "The online service could not be reached: no connection, or no answer in time.",
           "type": "string",
           "const": "online-offline"

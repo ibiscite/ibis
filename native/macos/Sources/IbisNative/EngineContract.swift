@@ -1842,6 +1842,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case settingsReadTimeout = "settings-read-timeout"
     case onlineServiceOff = "online-service-off"
     case unpaywallEmailMissing = "unpaywall-email-missing"
+    case labCatalogueMissing = "lab-catalogue-missing"
     case onlineOffline = "online-offline"
     case onlineLimited = "online-limited"
     case onlinePath = "online-path"
