@@ -73,6 +73,9 @@ pub(super) fn declare_check(method: Method, subcommand: Command) -> Command {
         "Each problem is named at its line and column: keys no library holds or holds twice,\n\
          damaged citations and, with --set, keys the reference set lacks and records that changed\n\
          since it was written. Exit 0 means no problems in the markers read. Exit 1 means findings.\n\n\
+         In Python (.py) # comments and Rust (.rs) // and /* */ comments, use bracketed Pandoc\n\
+         citations such as [@vale2024, p. 12]. The local check skips strings and code and flags\n\
+         numeric pages outside the range recorded in your library.\n\n\
          With no library named, the .bib the manuscript names (\\bibliography, bibliography:, or\n\
          #bibliography) is the library.\n\n\
          With --online, one named check runs against the manuscript's cited references (retractions,\n\
@@ -80,6 +83,7 @@ pub(super) fn declare_check(method: Method, subcommand: Command) -> Command {
          and names suggest changes to a library and print a diff; nothing is written.\n\n\
          Examples:\n  \
          ibis check thesis.md --file library.bib\n  \
+         ibis check model.py --file library.bib\n  \
          ibis check thesis.tex --set references.json --quotes --json\n  \
          ibis check --online retractions --item 10.5555/invented.1\n  \
          ibis check --online identifiers --library --file refs.bib",
@@ -89,7 +93,7 @@ pub(super) fn declare_check(method: Method, subcommand: Command) -> Command {
             .value_name("MANUSCRIPT")
             .required_unless_present_any(["library", "item"])
             .value_parser(clap::value_parser!(PathBuf))
-            .help("The manuscript: Markdown, Quarto, R Markdown, LaTeX, Typst, Word or OpenDocument; it is never changed"),
+            .help("A Markdown, Quarto, R Markdown, LaTeX, Typst, Word, OpenDocument, Python or Rust file. Ibis never changes it."),
     )
     .arg(flag("set", "SET_FILE").conflicts_with("online").value_parser(clap::value_parser!(PathBuf)))
     .arg(flag("quotes", "").conflicts_with("online"))
@@ -182,6 +186,9 @@ pub(super) fn verify<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
                 .take((ibis_engine::MAX_VERIFY_BYTES + 1) as u64)
                 .read_to_string(&mut text)
                 .map_err(|_| EngineError::new(ErrorCode::BadInput))?;
+            if !args.get_flag("online") {
+                return Ok(Step::Ask(json!(ibis_engine::VerifyRequest::local_selection(text))));
+            }
             text
         }
     };

@@ -35,6 +35,8 @@ pub(crate) struct Selection {
     pub zotero: Vec<ZoteroLibrary>,
     pub zotero_profile: Option<String>,
     pub zotero_web: Vec<WebLibrary>,
+    /// Use kept Zotero copies only, including libraries named on the command line.
+    pub kept_web: bool,
     pub better_bibtex: Option<bool>,
 }
 
@@ -43,6 +45,15 @@ impl Selection {
         let configured = engine
             .clone()
             .with_zotero_better_bibtex(self.better_bibtex.unwrap_or(true));
+        if self.kept_web {
+            if let Some(LibrarySetting::ZoteroWeb(web)) = &self.chosen {
+                // The chosen set already includes any explicitly named groups.
+                return configured.open_kept_zotero_web(web.libraries(), cancel);
+            }
+            if !self.zotero_web.is_empty() {
+                configured.open_kept_zotero_web(&self.zotero_web, cancel)?;
+            }
+        }
         configured.open_chosen(self.chosen.as_ref(), self.zotero_profile.as_deref(), cancel)
     }
 }

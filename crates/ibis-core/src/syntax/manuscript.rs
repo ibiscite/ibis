@@ -16,6 +16,8 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::ops::Range;
 
+pub mod comments;
+
 /// Read `text` as `kind`. `stop` is polled as the allowance is spent.
 pub fn scan(kind: TextKind, text: &str, stop: &dyn Fn() -> bool) -> Manuscript {
     read(kind, text, stop, &mut Default::default()).0

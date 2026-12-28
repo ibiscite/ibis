@@ -370,7 +370,8 @@ public sealed partial class PickerWindow
                 OpenIbisWindow()?.ShareReferences(selection.Citation, openedLibrary?.File);
                 break;
             case PickerActionId.VerifyCitations:
-                CheckClipboardCitations();
+            case PickerActionId.CheckCopiedCitation:
+                CheckClipboardCitations(id);
                 break;
             case PickerActionId.OpenIbisWindow:
                 OpenIbisWindow();

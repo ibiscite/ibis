@@ -74,6 +74,58 @@ Okafor writes \u{201c}invented seas\u{201d} [@okafor2018], as [@ghost] does.
 ";
 
 #[test]
+fn source_comments_do_not_infer_an_end_page_from_a_single_number() {
+    let project = Project::new();
+    project.write(
+        "refs.bib",
+        "@article{fen2023, title={Invented hills}, author={Fen, Ada}, year={2023}, pages={100}}\n",
+    );
+    project.write("model.rs", "// [@fen2023, p. 103]\n");
+    let (status, stdout, stderr) = project.run(&["check", "model.rs"]);
+    assert_eq!(status, 0, "{stdout}{stderr}");
+    assert!(stdout.contains("Citations read: 1. Keys: 1. Problems: 0."), "{stdout}");
+}
+
+#[test]
+fn source_comments_check_each_page_and_unknown_keys_through_the_document_child() {
+    let project = Project::new();
+    project.write(
+        "refs.bib",
+        "@article{fen2023, title={Clouds over invented hills}, author={Fen, Ada}, year={2023}, pages={1--9}}\n",
+    );
+    let valid = "name = \"# [@ghost]\"\r\nscore = 2  # [@fen2023, pp. 3-5]\r\n";
+    project.write("model.py", valid);
+    let (status, stdout, stderr) = project.run(&["check", "model.py"]);
+    assert_eq!(status, 0, "{stdout}{stderr}");
+    assert!(stdout.contains("Citations read: 1. Keys: 1. Problems: 0."), "{stdout}");
+
+    let text = format!("{valid}# [@ghost]\n# [@fen2023, p. 12]\n# [@fen2023, {{here}}]\n# [@fen2023, ch. 12]\n");
+    project.write("model.py", &text);
+    let (status, stdout, stderr) = project.run(&["check", "model.py", "--json"]);
+    assert_eq!(status, 1, "{stdout}{stderr}");
+    let data = &serde_json::from_str::<Value>(&stdout).unwrap()["data"];
+    assert_eq!(data["kind"], "comments");
+    assert_eq!(data["citations"], 4);
+    assert_eq!(data["keys"], 2);
+    let findings = data["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 3, "{data}");
+    for (finding, (line, problem)) in findings
+        .iter()
+        .zip([(3, "missing"), (4, "page-out-of-range"), (5, "locator")])
+    {
+        assert_eq!(finding["place"]["line"], line);
+        assert_eq!(finding["place"]["column"], 3);
+        assert_eq!(finding["problem"], problem);
+    }
+    assert_eq!(findings[0]["key"], "ghost");
+    assert_eq!(findings[1]["key"], "fen2023");
+    assert_eq!(
+        std::fs::read_to_string(project.home.path().join("model.py")).unwrap(),
+        text
+    );
+}
+
+#[test]
 fn a_manuscript_is_checked_line_by_line_and_fails_the_build_on_findings() {
     let project = Project::new();
     project.write("draft.md", DRAFT);
@@ -428,6 +480,40 @@ fn typst_refuses_a_bibliography_when_no_file_opens() {
     // A library named by hand still checks it.
     let (status, stdout, stderr) = check(&["--file", "refs.bib"]);
     assert_eq!(status, Some(0), "{stdout}{stderr}");
+}
+
+#[test]
+fn verify_checks_just_the_selection_from_stdin() {
+    let project = Project::new();
+    let draft = "See Lee (2015) and [@missing].";
+    project.write("draft.md", draft);
+    let root = project.home.path();
+    for (selection, status, expected) in [
+        ("Lee (2015)", 1, "1 · Lee (2015) · Year differs"),
+        (
+            "Lee, A. (2026). An Invented\nAtlas.",
+            0,
+            "1 · Lee, A. (2026). An Invented Atlas. · Found in the library (@atlas2026)",
+        ),
+        (
+            "Lee, A. (2026). An Invented Atlas.\n(Fen, 2025)",
+            1,
+            "1 · Lee, A. (2026). An Invented Atlas. · Found in the library (@atlas2026)\n2 · Fen, 2025 · Not found · Looked in: the library",
+        ),
+    ] {
+        project.write("selection.txt", selection);
+        let output = project
+            .home
+            .command(env!("CARGO_BIN_EXE_ibis"))
+            .current_dir(root)
+            .args(["--file", "refs.bib", "verify"])
+            .stdin(std::fs::File::open(root.join("selection.txt")).unwrap())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(status), "{output:?}");
+        assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), expected);
+    }
+    assert_eq!(std::fs::read_to_string(root.join("draft.md")).unwrap(), draft);
 }
 
 #[test]
