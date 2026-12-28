@@ -2835,7 +2835,9 @@ class CiteModal extends SuggestModal {
       return;
     }
     this.picks = picks;
-    if (await this.write(() => cite(this.plugin, picks, (lost) => new Notice(lost)))) {
+    const text = await this.write(() => cite(this.plugin, picks, (lost) => new Notice(lost)));
+    if (text) {
+      if (!this.editing) this.plugin.glow?.(this.editor, this.target.from, [[0, text]]);
       remember(this.plugin, picks).catch(() => {});
     }
   }
@@ -2891,8 +2893,9 @@ class CiteModal extends SuggestModal {
     this.choosing = true;
     const query = this.inputEl.value;
     const { from, to } = this.target;
+    let text;
     try {
-      const text = await make();
+      text = await make();
       this.target.check();
       const lines = text.split("\n");
       const caret = { line: from.line + lines.length - 1, ch: (lines.length > 1 ? 0 : from.ch) + lines.at(-1).length };
@@ -2907,7 +2910,7 @@ class CiteModal extends SuggestModal {
       return false;
     }
     this.close?.();
-    return true;
+    return text;
   }
 }
 
@@ -3087,7 +3090,8 @@ class KeySuggest extends EditorSuggest {
     const adding = this.pressed === "Shift";
     const differently = this.pressed === "Alt";
     const end = { ...context.end };
-    let text = `@${bracedKey(item.key)}`;
+    const key = `@${bracedKey(item.key)}`;
+    let text = key;
     const open = openCitation(editor.getLine(start.line), start.ch, end.ch);
     if (adding) {
       // What the citation already holds after the cursor stays before the next one.
@@ -3099,6 +3103,7 @@ class KeySuggest extends EditorSuggest {
     const cursor = { line: start.line, ch: start.ch + text.length };
     editor.setCursor(cursor);
     this.chosen = adding ? null : { ...cursor, text: editor.getLine(cursor.line).slice(0, cursor.ch) };
+    this.plugin.glow?.(editor, start, [[adding && !open ? 1 : 0, key]]);
     remember(this.plugin, [item]).catch(() => {});
     if (differently) editCitation(this.plugin, editor, this.plugin.app.workspace.getActiveViewOfType(MarkdownView), item.key);
   }
@@ -3873,6 +3878,67 @@ function replaceText(el, source, fill, raised = false) {
   return false;
 }
 
+/** A view-only mark, independent of whether citations are shown in style.
+ * Offsets within the insertion skip quoted words and the next @ prompt. */
+function citationGlow(plugin, view, state) {
+  const glow = state.StateEffect.define();
+  const mark = view.Decoration.mark({ class: "ibis-just-cited" });
+  function show(cm, ranges) {
+    try {
+      cm.dispatch({ effects: glow.of(ranges), annotations: state.Transaction.addToHistory.of(false) });
+    } catch {
+      // A closing view can reject either the mark or its removal.
+    }
+  }
+  plugin.glow = (editor, start, citations) => {
+    try {
+      const cm = editor.cm;
+      if (!cm?.hasFocus || cm.composing) return;
+      const doc = cm.state.doc;
+      const at = doc.line(start.line + 1).from + start.ch;
+      const ranges = [];
+      for (const [offset, text] of citations) {
+        const from = at + offset, to = from + text.length;
+        if (text && doc.sliceString(from, to) === text) ranges.push(mark.range(from, to));
+      }
+      if (ranges.length) show(cm, view.Decoration.set(ranges));
+    } catch {
+      // The editor may have switched documents since the successful write.
+    }
+  };
+  return view.ViewPlugin.fromClass(
+    class {
+      decorations = view.Decoration.none;
+
+      update({ view: cm, docChanged, focusChanged, transactions }) {
+        if (docChanged || (focusChanged && !cm.hasFocus)) return this.clear();
+        for (const tr of transactions) {
+          for (const effect of tr.effects) {
+            if (!effect.is(glow)) continue;
+            this.clear();
+            if (effect.value) {
+              this.decorations = effect.value;
+              this.timer = window.setTimeout(() => show(cm, null), 700);
+            }
+          }
+        }
+      }
+
+      clear() {
+        if (this.timer == null) return;
+        window.clearTimeout(this.timer);
+        this.timer = null;
+        this.decorations = view.Decoration.none;
+      }
+
+      destroy() {
+        this.clear();
+      }
+    },
+    { decorations: value => value.decorations },
+  );
+}
+
 /**
  * In Live Preview, shows each citation as the chosen style prints it, as
  * reading view does, until the cursor or a selection enters it: then its
@@ -3916,7 +3982,7 @@ function livePreview(plugin) {
     }
   }
 
-  return view.ViewPlugin.fromClass(
+  const preview = view.ViewPlugin.fromClass(
     class {
       constructor(editor) {
         this.ranges = [];
@@ -4008,6 +4074,7 @@ function livePreview(plugin) {
     },
     { decorations: (value) => value.decorations },
   );
+  return DESKTOP ? [preview, citationGlow(plugin, view, state)] : preview;
 }
 
 /** A hover card for citation keys, in the editor's own tooltip. */
@@ -4614,7 +4681,7 @@ class HighlightModal extends SuggestModal {
         const locator = mark.page ? { term: "page", value: mark.page } : undefined;
         const citation = await cite(plugin, [{ ...item, locator }], lost => new Notice(lost));
         const block = `${mark.quote} ${citation}` + (mark.comment ? `\n\n${literalText(mark.comment)}` : "");
-        highlights.push({ block, page: mark.page, quote: mark.quote });
+        highlights.push({ block, page: mark.page, quote: mark.quote, citation });
       }
       const { insert, skipped } = all ? missingHighlights(target.text, highlights, item.key) : { insert: highlights };
       target.check();
@@ -4631,6 +4698,12 @@ class HighlightModal extends SuggestModal {
       const next = to.ch < lines[to.line].length || lines[to.line + 1];
       const after = next ? "\n\n" : "";
       editor.replaceRange(before + insert.map(mark => mark.block).join("\n\n") + after, to);
+      let offset = before.length;
+      plugin.glow?.(editor, to, insert.map(mark => {
+        const start = offset + mark.quote.length + 1;
+        offset += mark.block.length + 2;
+        return [start, mark.citation];
+      }));
       if (insert.some(mark => !mark.page)) new Notice(word("highlightNoPage"));
       remember(plugin, [item]).catch(() => {});
     } catch (error) {
@@ -4699,6 +4772,7 @@ class QuoteModal extends SuggestModal {
       }
       this.editor.replaceRange(text, to);
       this.editor.setCursor?.({ line: to.line, ch: to.ch + text.length });
+      this.plugin.glow?.(this.editor, to, [[text.length - citation.length, citation]]);
       if (!page) new Notice(word("quotePageUnknown"));
       remember(this.plugin, [this.item]).catch(() => {});
     } catch (error) {
@@ -5414,6 +5488,7 @@ class IbisPlugin extends Plugin {
   }
 
   onunload() {
+    this.glow = null;
     for (const timer of [this.waiting, this.savingShown, this.typing]) window.clearTimeout(timer);
     this.engine?.stop();
   }

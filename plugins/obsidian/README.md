@@ -131,7 +131,9 @@ Settings › Community plugins.
 ### Insert a citation
 
 **Ibis: Insert citation** opens a search and inserts Pandoc citations such as
-`[@vale2024lanterns]`, unless you chose another format in Ibis.
+`[@vale2024lanterns]`, unless you chose another format in Ibis. The new
+citation briefly lights up in the editor. With reduced motion on, the
+highlight stays still until it disappears.
 
 | Key | Does |
 | --- | --- |
