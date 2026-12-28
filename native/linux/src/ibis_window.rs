@@ -176,7 +176,7 @@ struct Home {
     library_file: RefCell<Option<String>>,
     reviewing: RefCell<Option<Rc<InlineReview>>>,
     receipt: RefCell<Option<Receipt>>,
-    pending_document: RefCell<Option<String>>,
+    pending_document: RefCell<Option<HomeWork>>,
     process: RefCell<Option<Process>>,
     stream: Cell<Option<Stream>>,
     /// Questions wait for each other: the connection answers one at a time, and a whole job counts as one.
@@ -412,6 +412,24 @@ impl IbisWindow {
 
     pub fn open_document(&self, path: String) {
         self.0.open(path);
+    }
+
+    /// Only the document shown in Ibis has a known path. A recent file or an
+    /// editor's window title is not a grant to read a document.
+    pub fn current_document(&self) -> Option<String> {
+        let home = &self.0;
+        if !home.window.is_visible() || home.busy.get() {
+            return None;
+        }
+        match home.document_check()?.target {
+            HomeTarget::CheckDocument { path } => Some(path),
+            _ => None,
+        }
+    }
+
+    /// Like the Mac picker, select the document before running the explicit check.
+    pub fn check_document(&self, path: String) {
+        self.0.select_document(HomeWork::ChooseDocument { path });
     }
 
     /// The Library page with Paste to Add open and its box focused, as Add Reference asks.
@@ -689,8 +707,8 @@ impl Home {
                     home.messages.borrow_mut()[slot(home.section.get())] = None;
                     home.select_sidebar(home.section.get());
                     if !home.busy.get() {
-                        if let Some(path) = home.pending_document.take() {
-                            home.open(path);
+                        if let Some(work) = home.pending_document.take() {
+                            home.select_document(work);
                         } else if home.pending_share.borrow().is_none() {
                             home.refresh();
                         }
@@ -753,12 +771,16 @@ impl Home {
     }
 
     fn open(self: &Rc<Self>, path: String) {
+        self.select_document(HomeWork::OpenDocument { path });
+    }
+
+    fn select_document(self: &Rc<Self>, work: HomeWork) {
         if self.busy.get() || self.model.borrow().is_none() {
-            self.pending_document.replace(Some(path));
+            self.pending_document.replace(Some(work));
         } else {
             self.section.set(HomeSection::ThisDocument);
             self.select_sidebar(HomeSection::ThisDocument);
-            self.run(HomeWork::OpenDocument { path });
+            self.run(work);
         }
     }
 
@@ -1166,7 +1188,13 @@ impl Home {
         };
         let mut bibliography_items = Vec::new();
         match result {
-            HomeResult::Document { document } => self.set_document(document),
+            HomeResult::Document { document } => {
+                let path = document.path.clone();
+                self.set_document(document);
+                if matches!(work, HomeWork::ChooseDocument { .. }) {
+                    return self.recheck(path);
+                }
+            }
             HomeResult::Report { report } if matches!(work, HomeWork::Upload { .. }) => {
                 self.end(destination);
                 if let Some(model) = self.model.borrow().as_ref() {
@@ -1522,8 +1550,8 @@ impl Home {
             self.save_from(dialog, error, change);
         } else if let Some(change) = self.next_files() {
             self.change_library(change);
-        } else if let Some(path) = self.pending_document.take() {
-            self.open(path);
+        } else if let Some(work) = self.pending_document.take() {
+            self.select_document(work);
         } else if let Some(run) = self.next.take() {
             run(self);
         } else {

@@ -565,6 +565,7 @@ impl Picker {
     }
 
     pub(super) fn update_footer(&self) {
+        self.update_search_tools();
         let in_format = self.format.is_open();
         let in_details = self.details_open.borrow().is_some();
         let practice = self.practice.get();

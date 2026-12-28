@@ -334,6 +334,9 @@ pub(crate) struct Picker {
     scopes: gtk::Box,
     /// The search's finished filters, each a button that takes it away.
     filters: adw::WrapBox,
+    check_document: gtk::Button,
+    document_path: RefCell<Option<String>>,
+    document_extensions: RefCell<Vec<String>>,
     hint: gtk::Label,
     commands: gtk::Button,
     footer: adw::WrapBox,
@@ -678,6 +681,7 @@ impl Picker {
         }
         self.choose_library.set_sensitive(false);
         self.search.set_sensitive(false);
+        self.check_document.set_visible(false);
         self.format.button.set_sensitive(false);
         self.set_status(&word("picker-native-engine-disconnected"));
     }
@@ -945,6 +949,34 @@ mod tests {
         assert_eq!(places(), quiet);
         picker.set_status("");
         assert_eq!(places(), quiet);
+        window.destroy();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn check_document_names_only_the_file_and_stays_out_of_practice() {
+        adw::init().unwrap();
+        let app = adw::Application::builder()
+            .application_id("org.ibiscite.Test.PickerDocument")
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(gio::Cancellable::NONE).unwrap();
+        let PickerWindow { window, picker } = Picker::new_window(&app, None);
+        picker.document_extensions.replace(vec!["md".into()]);
+        picker.set_document(Some("/invented/Salt Marsh.md".into()));
+        assert!(picker.check_document.get_visible());
+        let label = picker.check_document.label().unwrap();
+        assert!(label.contains("Salt Marsh.md") && !label.contains("invented"));
+        picker.practice.set(true);
+        picker.update_search_tools();
+        assert!(!picker.check_document.get_visible());
+        picker.practice.set(false);
+        picker.set_document(None);
+        assert_eq!(
+            picker.check_document.label().as_deref(),
+            Some(word("home-check-document").as_str())
+        );
+        assert!(picker.document_path.borrow().is_none());
         window.destroy();
     }
 
