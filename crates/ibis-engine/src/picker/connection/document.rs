@@ -1,5 +1,5 @@
-//! The file dialog establishes a choice. A foreground file URL can only
-//! suggest the same pair again, never establish a new one.
+//! The file dialog or a press on the offer establishes a choice. A foreground
+//! file URL can only suggest one: nothing opens or switches without a press.
 use super::*;
 use crate::chosen::Chosen;
 use ibis_core::contract::TextKind;
@@ -15,7 +15,7 @@ fn digest(path: &Path) -> Fingerprint {
 pub(super) fn foreground_document(
     request: &mut PickerOpenRequest,
     saved: Option<&settings::Settings>,
-) -> Option<(Chosen, Fingerprint)> {
+) -> Option<(Chosen, Option<Fingerprint>)> {
     let presentation = request.presentation.as_mut()?;
     let raw = presentation.foreground_document.take()?;
     if presentation.word_pane
@@ -32,8 +32,7 @@ pub(super) fn foreground_document(
     let saved = saved.filter(|saved| saved.portable.recent_citations())?;
     let recent = &saved.device.document_libraries;
     let path = raw.strip_prefix("file:///")?;
-    if recent.is_empty() || path.len() > 16 * 1024 || path.contains(['?', '#', ' ']) || path.contains(char::is_control)
-    {
+    if path.len() > 16 * 1024 || path.contains(['?', '#', ' ']) || path.contains(char::is_control) {
         return None;
     }
     for segment in path.split('/') {
@@ -53,8 +52,33 @@ pub(super) fn foreground_document(
     let path = url::Url::parse(&raw).ok()?.to_file_path().ok()?;
     TextKind::of(&path)?;
     let id = digest(&path);
-    let (_, approved) = recent.iter().find(|(known, _)| *known == id)?;
-    Some((Chosen::saved(&path), approved.clone()))
+    let approved = recent.iter().find(|(known, _)| *known == id);
+    Some((Chosen::saved(&path), approved.map(|(_, file)| file.clone())))
+}
+
+/// Whether macOS would ask the person before Ibis may read `document`. A
+/// summon must not raise that question, so there the press comes first.
+fn system_asks(document: &Path) -> bool {
+    cfg!(target_os = "macos")
+        && (document.starts_with("/Volumes")
+            || std::env::home_dir().is_none_or(|home| {
+                ["Desktop", "Documents", "Downloads", "Library"]
+                    .iter()
+                    .any(|folder| document.starts_with(home.join(folder)))
+            }))
+}
+
+/// Where an offer came from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    /// The person chose the document in a dialog.
+    Chosen,
+    /// The document is in front, and its library was confirmed before.
+    Again,
+    /// The document is in front for the first time.
+    First,
+    /// As `First`, but nothing was read yet: the press reads it.
+    Unread,
 }
 
 /// Keep the path and the exact document behind the row in the engine.
@@ -62,7 +86,7 @@ pub(super) fn foreground_document(
 pub(in crate::picker) struct DocumentLibrary {
     document: Chosen,
     fingerprint: Fingerprint,
-    pub(in crate::picker) foreground: bool,
+    asked: Asked,
     pub(super) file: PathBuf,
     pub(super) format: &'static str,
 }
@@ -99,14 +123,38 @@ impl DocumentLibrary {
         Some(Self {
             document,
             fingerprint,
-            foreground: expected.is_some(),
+            asked: if expected.is_some() {
+                Asked::Again
+            } else {
+                Asked::Chosen
+            },
             file,
             format,
         })
     }
 
+    /// The document names its library only once it is read, after the press.
+    fn unread(document: Chosen) -> Option<Self> {
+        Some(Self {
+            format: Self::format_for(&document)?,
+            fingerprint: digest(&document),
+            asked: Asked::Unread,
+            file: PathBuf::new(),
+            document,
+        })
+    }
+
+    /// Whether the document in front brought this up, not the person.
+    pub(in crate::picker) fn foreground(&self) -> bool {
+        self.asked != Asked::Chosen
+    }
+
     fn permitted(&self, saved: &settings::Settings) -> bool {
-        !self.foreground || self.remembered(saved)
+        match self.asked {
+            Asked::Chosen => true,
+            Asked::Again => self.remembered(saved),
+            Asked::First | Asked::Unread => saved.portable.recent_citations(),
+        }
     }
 
     fn remembered(&self, saved: &settings::Settings) -> bool {
@@ -115,7 +163,7 @@ impl DocumentLibrary {
 
     fn recheck(&self, cancel: &Cancellation) -> Option<Self> {
         let mut current = Self::resolve(self.document.clone(), Some(&digest(&self.file)), cancel)?;
-        current.foreground = self.foreground;
+        current.asked = self.asked;
         Some(current)
     }
 
@@ -135,13 +183,16 @@ impl DocumentLibrary {
     }
 
     fn card(&self, language: Language, again: bool) -> Option<PickerSuggestion> {
-        let library = crate::project_name(&self.file);
+        let unread = self.asked == Asked::Unread;
+        let library = crate::project_name(if unread { &self.document } else { &self.file });
         let document = self.document.file_name()?.to_str()?;
         if document.contains(ibis_core::model::is_hidden) || document.contains(char::is_control) {
             return None;
         }
         let label = if again {
             "picker-manuscript-again"
+        } else if unread {
+            "picker-manuscript-own"
         } else {
             "picker-manuscript-offer"
         };
@@ -185,24 +236,39 @@ impl Connection<'_> {
 
     pub(super) fn offer_foreground(
         &mut self,
-        (document, approved): (Chosen, Fingerprint),
+        (document, approved): (Chosen, Option<Fingerprint>),
         saved: &settings::Settings,
     ) -> bool {
-        if self.session.has_draft()
-            || !self.allows_document(saved)
-            || !saved.portable.recent_citations()
-            || !saved
-                .device
-                .document_libraries
-                .contains(&(digest(&document), approved.clone()))
-        {
+        if self.session.has_draft() || !self.allows_document(saved) || !saved.portable.recent_citations() {
             return false;
         }
-        // The two saved fingerprints already tell us when nothing would change.
-        if matches!(self.source(), Some(settings::LibrarySetting::Bibtex(path)) if digest(path) == approved)
-            && self.session.format().as_deref() == DocumentLibrary::format_for(&document)
-        {
+        // The fingerprints tell us when nothing would change.
+        let open = match self.source() {
+            Some(settings::LibrarySetting::Bibtex(path))
+                if self.session.format().as_deref() == DocumentLibrary::format_for(&document) =>
+            {
+                Some(digest(path))
+            }
+            _ => None,
+        };
+        let id = digest(&document);
+        if let Some(approved) = &approved {
+            if open.as_ref() == Some(approved) || !saved.device.document_libraries.contains(&(id, approved.clone())) {
+                return false;
+            }
+        } else if !self.owner().offers_document(id) {
             return false;
+        }
+        if approved.is_none() && system_asks(&document) {
+            let offer = DocumentLibrary::unread(document);
+            let Some((offer, card)) = offer.and_then(|offer| {
+                let card = offer.card(self.language, false)?;
+                Some((offer, card))
+            }) else {
+                return false;
+            };
+            self.session.offer_document(offer, card);
+            return true;
         }
 
         let language = self.language;
@@ -222,10 +288,14 @@ impl Connection<'_> {
             let offer = READS
                 .get_or_init(|| Pool::new(2, 0))
                 .run(&scope, Admission::Immediate, move || {
-                    DocumentLibrary::resolve(document, Some(&approved), &worker)
+                    let mut offer = DocumentLibrary::resolve(document, approved.as_ref(), &worker)?;
+                    if approved.is_none() {
+                        offer.asked = Asked::First;
+                    }
+                    (open != Some(digest(&offer.file))).then_some(offer)
                 })
                 .ok()??;
-            let card = offer.card(language, true)?;
+            let card = offer.card(language, offer.asked == Asked::Again)?;
             Some((offer, card))
         };
         if background {
@@ -261,10 +331,17 @@ impl Connection<'_> {
     /// Validate in a fresh engine. A failed read never replaces the library
     /// or its draft. Only the native reopen following this press can take it.
     pub(super) fn use_document_library(&mut self, shown: u64) -> PickerState {
-        let Some(offer) = self.session.take_document(shown) else {
+        let Some(mut offer) = self.session.take_document(shown) else {
             return self.session.state(&self.engine);
         };
         let cancel = Cancellation::default();
+        if offer.asked == Asked::Unread {
+            let Some(mut read) = DocumentLibrary::resolve(offer.document, None, &cancel) else {
+                return self.document_problem("picker-manuscript-missing");
+            };
+            read.asked = Asked::First;
+            offer = read;
+        }
         if !settings::load_at_once(&self.settings)
             .cites()
             .is_ok_and(|saved| self.allows_document(saved) && offer.permitted(saved))

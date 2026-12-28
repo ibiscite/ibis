@@ -1068,6 +1068,31 @@ pub(crate) fn check_document_links(
     })
 }
 
+/// The updates Crossref listed for what `document` cites when they were last
+/// asked for, without asking again.
+pub(crate) fn remembered_updates(
+    settings: &std::path::Path,
+    document: &crate::OnlineDocument,
+    cancel: &Cancellation,
+) -> Result<Vec<RetractionCheck>, EngineError> {
+    let kept = status::read(settings);
+    if kept.dois.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(manuscript_inputs(document, Kind::Doi, cancel)?
+        .into_iter()
+        .filter_map(|doi| {
+            let updates = status::updates(&kept, &doi).filter(|updates| !updates.is_empty())?;
+            Some(RetractionCheck {
+                doi,
+                status: RetractionStatus::UpdatesListed,
+                updates,
+                facts: Default::default(),
+            })
+        })
+        .collect())
+}
+
 fn manuscript_inputs(
     document: &crate::OnlineDocument,
     kind: Kind,
