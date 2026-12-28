@@ -11,6 +11,7 @@ pub struct SuggestionRow {
     pub cite: gtk::Button,
     pub dismiss: gtk::Button,
     shown: Cell<bool>,
+    pub document: Cell<bool>,
 }
 
 impl SuggestionRow {
@@ -68,10 +69,15 @@ impl SuggestionRow {
             cite,
             dismiss,
             shown: Cell::new(false),
+            document: Cell::new(false),
         }
     }
 
     pub fn update(&self, suggestion: Option<&PickerSuggestion>) {
+        self.document.set(
+            suggestion
+                .is_some_and(|card| card.kind == ibis_core::contract::picker::PickerSuggestionKind::DocumentLibrary),
+        );
         match suggestion {
             Some(shown) => {
                 self.title.set_text(&shown.title);
@@ -114,10 +120,10 @@ mod tests {
         let row = SuggestionRow::new();
         let offer = PickerSuggestion {
             kind: PickerSuggestionKind::ZoteroSelection,
-            item: ItemRef {
+            item: Some(ItemRef {
                 library: ibis_core::contract::LibraryId::new("invented").unwrap(),
                 key: "SYNTH234".into(),
-            },
+            }),
             title: "2 references selected in Zotero".into(),
             page: None,
             excerpt: "Invented atlas · Invented harbour charts".into(),

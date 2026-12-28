@@ -4055,6 +4055,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case verifyCitations = "verify-citations"
     case locateLibrary = "locate-library"
     case chooseLibrary = "choose-library"
+    case chooseManuscript = "choose-manuscript"
     case reload = "reload"
     case sortRelevance = "sort-relevance"
     case sortYear = "sort-year"
@@ -4661,6 +4662,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case sort(sort: PickerSort)
     case selected(text: String)
     case suggest(source: PickerSuggestionKind, text: String)
+    case suggestDocument(path: String)
+    case useDocumentLibrary(shown: UInt64)
     case dismissSuggestion
     case screenText(lines: [String])
     case zoteroRows(titles: [String])
@@ -4718,6 +4721,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case sort = "sort"
         case text = "text"
         case source = "source"
+        case path = "path"
         case lines = "lines"
         case titles = "titles"
         case item = "item"
@@ -4738,7 +4742,6 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case command = "command"
         case sends = "sends"
         case offer = "offer"
-        case path = "path"
         case confirm = "confirm"
         case paused = "paused"
         case completedDeliveries = "completed_deliveries"
@@ -4766,6 +4769,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "sort": self = .sort(sort: try container.decode(PickerSort.self, forKey: .sort))
         case "selected": self = .selected(text: try container.decode(String.self, forKey: .text))
         case "suggest": self = .suggest(source: try container.decode(PickerSuggestionKind.self, forKey: .source), text: try container.decode(String.self, forKey: .text))
+        case "suggest-document": self = .suggestDocument(path: try container.decode(String.self, forKey: .path))
+        case "use-document-library": self = .useDocumentLibrary(shown: try container.decode(UInt64.self, forKey: .shown))
         case "dismiss-suggestion": self = .dismissSuggestion
         case "screen-text": self = .screenText(lines: try container.decode([String].self, forKey: .lines))
         case "zotero-rows": self = .zoteroRows(titles: try container.decode([String].self, forKey: .titles))
@@ -4845,6 +4850,12 @@ enum PickerIntent: Codable, Hashable, Sendable {
             try container.encode("suggest", forKey: .intent)
             try container.encode(source, forKey: .source)
             try container.encode(text, forKey: .text)
+        case let .suggestDocument(path):
+            try container.encode("suggest-document", forKey: .intent)
+            try container.encode(path, forKey: .path)
+        case let .useDocumentLibrary(shown):
+            try container.encode("use-document-library", forKey: .intent)
+            try container.encode(shown, forKey: .shown)
         case .dismissSuggestion:
             try container.encode("dismiss-suggestion", forKey: .intent)
         case let .screenText(lines):
@@ -5145,6 +5156,7 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
     let libraries: [PickerLibrary]
     let libraryExtensions: [String]
     let locators: [PickerLocator]
+    let manuscriptExtensions: [String]
     let pasteEnabled: Bool
     let pickerPlacement: OpeningPlacement
     let pickerSize: PickerSize
@@ -5172,6 +5184,7 @@ struct PickerOpenResult: Codable, Hashable, Sendable {
         case libraries = "libraries"
         case libraryExtensions = "library_extensions"
         case locators = "locators"
+        case manuscriptExtensions = "manuscript_extensions"
         case pasteEnabled = "paste_enabled"
         case pickerPlacement = "picker_placement"
         case pickerSize = "picker_size"
@@ -5813,7 +5826,7 @@ struct PickerSuggestion: Codable, Hashable, Sendable {
     let actionLabel: String
     let citation: String?
     let excerpt: String
-    let item: ItemRef
+    let item: ItemRef?
     let kind: PickerSuggestionKind
     let page: String?
     let title: String
@@ -5830,6 +5843,7 @@ struct PickerSuggestion: Codable, Hashable, Sendable {
 }
 
 enum PickerSuggestionKind: String, Codable, Hashable, Sendable {
+    case documentLibrary = "document-library"
     case clipboard = "clipboard"
     case pdf = "pdf"
     case browser = "browser"
@@ -8364,6 +8378,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case keyVerifyCitations = "key-verify-citations"
     case keyLocateLibrary = "key-locate-library"
     case keyChooseLibrary = "key-choose-library"
+    case keyChooseManuscript = "key-choose-manuscript"
     case keyReload = "key-reload"
     case keySortRelevance = "key-sort-relevance"
     case keySortYear = "key-sort-year"

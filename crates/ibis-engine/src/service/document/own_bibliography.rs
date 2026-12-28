@@ -4,12 +4,41 @@
 //! The app also needs the names of files it could not open.
 
 use crate::Cancellation;
-use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, MAX_TEXT_BYTES, TextKind};
+use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, MAX_TEXT_BYTES, TextKind};
 use ibis_core::syntax::manuscript::{bibliography_label, latex_bibliography, typst_bibliography};
 use std::path::{Component, Path, PathBuf};
 
 /// A literal path, or the first line of a declaration we could not read.
 pub type BibliographyName = Result<PathBuf, String>;
+
+/// For a picker offer, inspect only one explicitly named sibling. Unlike a
+/// document check, never probe other names or open the bibliography here.
+pub(crate) fn sibling_bibliography(
+    document: &crate::chosen::Chosen,
+    cancel: &Cancellation,
+) -> Option<(PathBuf, Fingerprint)> {
+    let kind = TextKind::of(document)?;
+    let folder = document.parent()?;
+    if !folder.is_absolute() {
+        return None;
+    }
+    let bytes = ibis_sources::document::read(document, MAX_TEXT_BYTES as u64, super::stop(cancel)).ok()?;
+    let text = ibis_sources::document::without_bom(std::str::from_utf8(&bytes).ok()?);
+    let names = named(kind, text, folder);
+    let [Ok(file)] = names.as_slice() else { return None };
+    let name = file.file_name()?.to_str()?;
+    if file.parent() != Some(folder)
+        || !file.extension()?.eq_ignore_ascii_case("bib")
+        || name.contains([':', '\\'])
+        || name.contains(ibis_core::model::is_hidden)
+    {
+        return None;
+    }
+    let path = file.clone();
+    let metadata = ibis_sources::inspect_io(move || path.symlink_metadata())?.ok()?;
+    (metadata.is_file() && ibis_os::checked_file::resident(&metadata) && !cancel.is_cancelled())
+        .then(|| (file.clone(), Fingerprint::of_bytes(&bytes)))
+}
 
 /// Keep malformed names out of the paths the window and CLI try to open.
 pub fn bibliography_files(

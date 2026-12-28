@@ -789,9 +789,9 @@ impl PickerApplication {
         }
         let opening = picker.presentation.get();
         let outside = Outside::new(picker);
-        settings::open_local_file(
+        settings::choose_named_file(
             &window.window,
-            &word("home-check-document"),
+            "home-check-document",
             &picker.document_extensions.borrow(),
             None,
             glib::clone!(

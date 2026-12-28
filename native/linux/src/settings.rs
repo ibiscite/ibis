@@ -1706,17 +1706,17 @@ pub fn choose_file(
     folder: Option<&gio::File>,
     selected: impl FnOnce(FileChoice) + 'static,
 ) {
-    open_local_file(parent, &word("picker-open-library"), extensions, folder, selected);
+    choose_named_file(parent, "picker-open-library", extensions, folder, selected);
 }
 
-pub fn open_local_file(
+pub fn choose_named_file(
     parent: &impl IsA<gtk::Window>,
     title: &str,
     extensions: &[String],
     folder: Option<&gio::File>,
     selected: impl FnOnce(FileChoice) + 'static,
 ) {
-    let dialog = gtk::FileDialog::builder().title(title).modal(true).build();
+    let dialog = gtk::FileDialog::builder().title(word(title)).modal(true).build();
     dialog.set_initial_folder(folder);
     if !extensions.is_empty() {
         let filter = files_named(extensions);
