@@ -179,6 +179,17 @@ pub(super) fn case(id: ActionId, engine: &Engine, dir: &Path, file: &str) -> boo
             assert_eq!(result.data, json!({"outcome": "refused", "reason": "output-kind"}));
             assert!(!output.exists());
         }
+        ActionId::CorrectPages => {
+            let document = dir.join("renumbered.docx");
+            let output = dir.join("renumbered-copy.docx");
+            let result = answer(public(
+                json!({"document": document, "apply": ["0123456789abcdef"], "output": output}),
+            ));
+            assert_eq!(result.exit_code, ExitCode::Findings);
+            assert_eq!(result.data["outcome"], "refused");
+            assert_eq!(result.data["reason"], "document-kind");
+            assert!(!output.exists());
+        }
         ActionId::ReferenceSet => {
             let path = dir.join("reference-set.json");
             let data = answer(public(

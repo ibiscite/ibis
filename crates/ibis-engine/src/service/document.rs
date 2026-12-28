@@ -13,7 +13,7 @@
 //! in part says so, and never passes.
 
 use super::error;
-use super::reading::{QuoteFound, QuoteSpan, QuotedIn};
+use super::reading::{QuoteDoubt, QuoteFound, QuoteSpan, QuotedIn};
 use super::verification::ConfirmedWork;
 use super::{Cancellation, Engine, State, health, select};
 use crate::request::{ItemSelector, RecordsRequest};
@@ -1554,6 +1554,18 @@ impl Engine {
     /// references' attachments. A citation of several references passes when
     /// one of them holds the words on its cited page.
     fn quotes(&self, scanned: &Scanned, cancel: &Cancellation) -> Result<Vec<Finding>, EngineError> {
+        let checked = self.quotes_by_citation(scanned, cancel)?;
+        Ok(checked
+            .into_iter()
+            .filter_map(|quote| match quote {
+                CheckedQuote::Problem(finding, _) => Some(*finding),
+                CheckedQuote::Unlooked | CheckedQuote::Passed { .. } => None,
+            })
+            .collect())
+    }
+
+    /// The same answers for each citation, in manuscript order.
+    fn quotes_by_citation(&self, scanned: &Scanned, cancel: &Cancellation) -> Result<Vec<CheckedQuote>, EngineError> {
         let snapshot = scanned.state.index.snapshot();
         let parents: BTreeMap<_, _> = scanned
             .keys
@@ -1593,7 +1605,8 @@ impl Engine {
             _ => -1,
         };
         let mut passed = vec![false; citations.len()];
-        let mut closest: Vec<Option<Finding>> = vec![None; citations.len()];
+        let mut repeated = vec![false; citations.len()];
+        let mut closest: Vec<Option<(Finding, Option<QuoteDoubt>)>> = vec![None; citations.len()];
         for parent in order {
             let mut group = groups.remove(parent.object.id()).ok_or(ErrorCode::Internal)?;
             group.retain(|(index, _, _)| !passed[*index]);
@@ -1618,15 +1631,18 @@ impl Engine {
                     }
                     pages
                 };
+                let mut doubt = None;
                 let (problem, pages) = match found {
                     QuoteFound::Unread(pages) => (Problem::QuoteUnchecked, pages),
                     QuoteFound::NotFound => (Problem::QuoteNotFound, Vec::new()),
                     QuoteFound::Beginning(pages) => (Problem::QuoteBeginning, pages),
                     QuoteFound::Similar(candidates) => (Problem::QuoteSimilar, report_pages(candidates)),
                     QuoteFound::Found(matches) => {
+                        doubt = matches.iter().find_map(|found| found.doubt);
                         let Some((problem, by_file)) = page.and_then(|locator| quoted_page(&locator.value, matches))
                         else {
                             passed[index] = true;
+                            repeated[index] = doubt == Some(QuoteDoubt::Repeated);
                             closest[index] = None;
                             continue;
                         };
@@ -1635,17 +1651,26 @@ impl Engine {
                 };
                 if closest[index]
                     .as_ref()
-                    .is_none_or(|best| rank(problem, &pages) > rank(best.problem, &best.pages))
+                    .is_none_or(|(best, _)| rank(problem, &pages) > rank(best.problem, &best.pages))
                 {
-                    closest[index] = Some(Finding {
+                    let finding = Finding {
                         pages,
                         files,
                         ..Finding::new(Some(citations[index].place), Some(cite.key.clone()), problem)
-                    });
+                    };
+                    closest[index] = Some((finding, doubt));
                 }
             }
         }
-        Ok(closest.into_iter().flatten().collect())
+        Ok(closest
+            .into_iter()
+            .zip(passed.into_iter().zip(repeated))
+            .map(|(closest, (passed, repeated))| match closest {
+                Some((finding, doubt)) => CheckedQuote::Problem(Box::new(finding), doubt),
+                None if passed => CheckedQuote::Passed { repeated },
+                None => CheckedQuote::Unlooked,
+            })
+            .collect())
     }
 
     /// Export the records `request.document` cites, in first-citation order.
@@ -1854,6 +1879,16 @@ impl Engine {
     }
 }
 
+/// What looking for one citation's quotation gave.
+enum CheckedQuote {
+    /// It has no quotation, or no reference to look in.
+    Unlooked,
+    /// It is on the cited page. `repeated`: elsewhere in the file too.
+    Passed { repeated: bool },
+    /// With why the pages it names are not certain enough to write.
+    Problem(Box<Finding>, Option<QuoteDoubt>),
+}
+
 fn printed_pages(files: &[QuotedFile]) -> Vec<String> {
     let mut pages = Vec::new();
     for page in files.iter().flat_map(|file| &file.pages) {
@@ -2043,6 +2078,7 @@ pub use placement::{
 };
 mod format;
 mod missing;
+mod pages;
 pub(crate) use fields::{Cited as CitedInField, bibliography_heading};
 pub use fields::{
     CorrectedCite, Field, FieldCite, FieldEdit, FieldIndent, FieldSet, FieldsAnswer, FieldsApp, FieldsRefusal,
@@ -2050,6 +2086,10 @@ pub use fields::{
 };
 pub use format::{FormatIssue, FormatRefusal, FormatReport, FormatRequest, FormatResult, Issue as FormatIssueKind};
 pub use missing::{MissingHelp, missing_work};
+pub use pages::{
+    PageCorrection, PagesRefusal, PagesRequest, PagesResult, PagesReview, PagesWritten, UnresolvedPage,
+    UnresolvedReason,
+};
 mod own_bibliography;
 pub(crate) use own_bibliography::sibling_bibliography;
 pub use own_bibliography::{BibliographyName, bibliography_files};

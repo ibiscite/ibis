@@ -678,3 +678,73 @@ fn printed_page_labels_survive_markdown_and_latex_postnotes() {
     }
     assert!(!crate::locator::prefixed_page("12-15"));
 }
+
+#[test]
+fn a_page_changes_only_where_the_citation_then_reads_as_that_page() {
+    use TextKind::*;
+    let changed = |kind, text: &str, first, last| {
+        let read = scan(kind, text, &|| false);
+        let pages = NewPages { first, last };
+        let (range, written, _) = page_replacement(kind, text, &read.citations[0], &pages, &|| false)?;
+        Some(format!("{}{written}{}", &text[..range.start], &text[range.end..]))
+    };
+    for (kind, text, first, last, wanted) in [
+        (Markdown, "[@lamp5, p. 5]", "7", None, "[@lamp5, p. 7]"),
+        (
+            Markdown,
+            "[see 5 @lamp, p. 5, his 5]",
+            "7",
+            None,
+            "[see 5 @lamp, p. 7, his 5]",
+        ),
+        (Markdown, "[@lamp, p. 5]", "7", Some("8"), "[@lamp, p. 7-8]"),
+        (
+            Markdown,
+            "[@lamp, pp. 386–7]",
+            "390",
+            Some("391"),
+            "[@lamp, pp. 390–391]",
+        ),
+        (Markdown, "[@lamp, p. A-3]", "A-5", None, "[@lamp, p. A-5]"),
+        (Quarto, "@lamp [p. 5]", "7", None, "@lamp [p. 7]"),
+        (Latex, r"\cite[p.~5]{lamp:5}", "7", None, r"\cite[p.~7]{lamp:5}"),
+        (Latex, r"\cite[5]{lamp}", "7", Some("8"), r"\cite[7--8]{lamp}"),
+        (
+            Latex,
+            r"\cite[see][pp.~5--6]{lamp}",
+            "7",
+            Some("8"),
+            r"\cite[see][pp.~7--8]{lamp}",
+        ),
+        (Typst, "@lamp5[p. 5]", "7", None, "@lamp5[p. 7]"),
+    ] {
+        assert_eq!(changed(kind, text, first, last).as_deref(), Some(wanted), "{text}");
+    }
+    for (text, first, last) in [
+        // A list, an open range, a range for one page and several references.
+        ("[@lamp, pp. 5, 9]", "7", None),
+        ("[@lamp, p. 12f]", "14", None),
+        ("[@lamp, pp. 5-6]", "7", None),
+        ("[@lamp, p. 5; @reed, p. 5]", "7", None),
+    ] {
+        assert_eq!(changed(Markdown, text, first, last), None, "{text}");
+    }
+}
+
+#[test]
+fn places_lead_back_to_their_bytes() {
+    let text = "É [@one].\r\n\r\n“Été” [@two]";
+    let read = scan(TextKind::Markdown, text, &|| false);
+    let mut places = Places::new(text);
+    for (cited, wanted) in read.citations.iter().zip(["[@one]", "[@two]"]) {
+        let start = places.offset(cited.place).unwrap();
+        let end = places.offset(cited.end.unwrap()).unwrap();
+        assert_eq!(&text[start..end], wanted);
+    }
+    let nowhere = Place {
+        aside: false,
+        line: 1,
+        column: 90,
+    };
+    assert_eq!(places.offset(nowhere), None);
+}

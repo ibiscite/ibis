@@ -888,6 +888,7 @@ esac
 #[test]
 fn each_copy_has_to_supply_both_ends_of_the_match() {
     let span = |first: &str, last: &str| QuoteSpan {
+        at: (0, usize::from(first != last)),
         first: Some(first.into()),
         last: Some(last.into()),
     };
@@ -905,6 +906,7 @@ fn each_copy_has_to_supply_both_ends_of_the_match() {
         quote_locator(
             "387",
             &[QuoteSpan {
+                at: (0, 1),
                 first: Some("387".into()),
                 last: None
             }]
@@ -918,6 +920,7 @@ fn each_copy_has_to_supply_both_ends_of_the_match() {
             .map(|(i, span)| QuotedIn {
                 file: format!("Edition {i}"),
                 spans: vec![span.clone()],
+                doubt: None,
             })
             .collect()
     };

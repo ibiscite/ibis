@@ -44,6 +44,7 @@ fn every_reply_keeps_its_kind_and_contents() {
         IndexStatus => IndexStatus progress
         ImportPreflight => ImportPreflight {"name":"books", "accepted":1, "rejected":0, "complete":true, "rejections":[]}
         Format => Format {"outcome":"refused", "reason":"no-markers"}
+        CorrectPages => CorrectPages {"outcome":"refused", "reason":"changed", "source_health":health}
         ReferenceSet => ReferenceSet {"outcome":"saved", "keys":["one"]}
         Entry => Entry {"outcome":"entry", "key":"one", "text":"@book{one}", "source_health":health}
         Outline => Outline {"attachments":[], "source_health":health}

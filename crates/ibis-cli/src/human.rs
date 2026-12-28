@@ -271,6 +271,7 @@ fn summary_reply(
         | Reply::PageImage(_)
         | Reply::Schema(_)
         | Reply::Format(_)
+        | Reply::CorrectPages(_)
         | Reply::ReferenceSet(_)
         | Reply::Share(_)
         | Reply::ExportBib(_)

@@ -1546,6 +1546,38 @@ PDF pages when known. These findings give exit 1. A manuscript read only in part
 passes. `--json` gives each finding's `problem`, `place` and `key`. The report
 holds keys, page numbers and record details, never the manuscript's or the source's text.
 
+### Correcting pages after a source is replaced
+
+```sh
+ibis correct-pages brief.md --file library.bib
+ibis correct-pages brief.md --file library.bib --apply 3f9c0a7be21d4486 --to brief-pages.md
+```
+
+Use this when an exhibit or another source comes back with pages inserted.
+First attach the replacement as the reference's only version. The first
+command looks up each quotation just before a citation in the attached file
+and prints a correction, with its ID, for every page that moved. It writes
+nothing. The second command makes the corrections you name with `--apply`, and
+only those, in a new file. Repeat `--apply` for each one you checked. There is
+no way to apply them all at once.
+
+Ibis offers a correction only when the whole quotation is in one place, on a
+page whose printed number no other page of that file has. It lists every other
+page citation it couldn't confirm, with the reason: no quotation beside it,
+several references in one citation, words found twice, an unread page, attached
+versions that disagree, or a page written as a list or an open range (`12ff`).
+A quotation needs at least four words, and one with an ellipsis or brackets is
+only listed.
+
+Before it writes, Ibis reads the manuscript, library and attachments again. If
+one of them changed so that a chosen correction no longer holds, it writes
+nothing and you review again. The original is never changed and an existing
+file is never replaced. Copies are written for Markdown, Quarto, R Markdown,
+LaTeX and Typst. Word and OpenDocument files are reviewed only. Files the
+manuscript includes are not reviewed. Keep the copy beside the original, as its
+links to other files stay as they are. In the Ibis window, check the document
+and choose **Review Moved Pages…**.
+
 ### Checking papers cited in code
 
 Write a bracketed Pandoc citation in a Python `#` comment or a Rust `//` or

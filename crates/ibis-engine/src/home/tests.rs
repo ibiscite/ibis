@@ -4490,3 +4490,86 @@ fn manuscript_guard_rechecks_the_rename() {
         assert_eq!(fs::read_to_string(&path).unwrap(), original);
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_moved_page_is_saved_only_when_it_is_ticked_in_the_review_on_screen() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut fixture = Fixture::new();
+    fs::write(
+        &fixture.library,
+        "@book{lantern2026, title={An Invented Lantern}, year={2026}, file={exhibit.pdf}}\n",
+    )
+    .unwrap();
+    fs::write(fixture.path("exhibit.pdf"), "%PDF-1.7\n").unwrap();
+    let program = PathBuf::from(fixture.path("invented-ibis"));
+    fs::write(
+        &program,
+        r#"#!/bin/sh
+cat >/dev/null
+printf '%s' '{"read":{"pages":2,"labels":["11","12"],"text":["Lanterns guide every ship home.","The tide turns at dawn here."]}}'
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+    let run = |fixture: &mut Fixture, work| {
+        let program = program.clone();
+        let job = fixture
+            .jobs
+            .start(
+                HomeStartRequest {
+                    language: Language::default(),
+                    library_file: Some(fixture.library.to_str().unwrap().into()),
+                    work,
+                },
+                move || Ok(Fixture::engine()?.with_pdf_reader(ibis_sources::pdf::PdfReader::new(program))),
+                fixture.settings.clone(),
+                fixture.changes.clone(),
+            )
+            .unwrap();
+        fixture.wait_for(job.id, |state| !state.running)
+    };
+    let report = |job: HomeJobState| match job.result {
+        Some(HomeResult::Report { report }) => report,
+        _ => panic!("{}", job.status),
+    };
+    let path = fixture.path("brief.md");
+    let draft = "\"Lanterns guide every ship\" [@lantern2026, p. 8].\n\n\
+                 \"The tide turns at dawn\" [@lantern2026, p. 9].\n\nPlain [@lantern2026, p. 9].\n";
+    fs::write(&path, draft).unwrap();
+    let checked = report(run(&mut fixture, HomeWork::CheckDocument { path: path.clone() }));
+    let action = checked
+        .actions
+        .iter()
+        .find(|action| action.label_id == "home-pages-review")
+        .expect("no review is offered");
+    let save = |offer, chosen: &[&str], destination: &str| HomeWork::SaveCorrections {
+        offer,
+        chosen: chosen.iter().map(|id| (*id).to_owned()).collect(),
+        destination: destination.to_owned(),
+        replace: false,
+    };
+    let copy = fixture.path("brief-pages.md");
+    // The check's own offer is not a review.
+    let early = run(&mut fixture, save(offer(action), &["0123456789abcdef"], &copy));
+    assert_eq!(early.status, Words(Language::default()).get("home-report-changed"));
+
+    let review = report(run(&mut fixture, HomeWork::Offered { offer: offer(action) }));
+    assert_eq!(review.findings.len(), 1);
+    let corrections = review.corrections.unwrap();
+    assert_eq!(corrections.file.basename, "brief-pages");
+    assert_eq!(corrections.rows.len(), 2);
+    assert_eq!(corrections.rows[1].line.after, "[@lantern2026, p. 12]");
+    let chosen = [corrections.rows[1].id.as_str()];
+    let saved = report(run(&mut fixture, save(corrections.offer, &chosen, &copy)));
+    assert_eq!(saved.saved.as_deref(), Some(copy.as_str()));
+    assert_eq!(fs::read_to_string(&copy).unwrap(), draft.replacen("p. 9", "p. 12", 1));
+    assert_eq!(fs::read_to_string(&path).unwrap(), draft);
+
+    // The review stays on screen after a save, and ends with the text it read.
+    fs::write(&path, format!("{draft}More.\n")).unwrap();
+    let other = fixture.path("later.md");
+    let stale = run(&mut fixture, save(corrections.offer, &chosen, &other));
+    assert_eq!(stale.status, Words(Language::default()).get("home-pages-changed"));
+    assert!(!Path::new(&other).exists());
+}

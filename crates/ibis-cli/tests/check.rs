@@ -644,3 +644,178 @@ fn an_appendix_page_range_checks_in_markdown_and_latex() {
         assert_eq!(code, 0, "{stdout}{stderr}");
     }
 }
+
+impl Project {
+    /// The exhibit after a replacement: these pages, printed from 1.
+    fn exhibit(&self, pages: &[&str]) {
+        let pdf = ibis_sources::pdf::invented::invented_pdf(pages, Some(&[(0, Some("D"), "", 1)]));
+        std::fs::write(self.home.path().join("papers/atlas.pdf"), pdf).unwrap();
+    }
+
+    fn pages(&self, args: &[&str]) -> (i32, Value) {
+        let (code, stdout, stderr) = self.run(&[&["correct-pages"][..], args, &["--json"]].concat());
+        let answer: Value = serde_json::from_str(&stdout).unwrap_or_else(|_| panic!("{stdout}{stderr}"));
+        (code, answer["data"].clone())
+    }
+
+    fn read(&self, name: &str) -> String {
+        std::fs::read_to_string(self.home.path().join(name)).unwrap()
+    }
+}
+
+const RENUMBERED: [&str; 7] = [
+    "Invented cover.",
+    "Inserted map.",
+    "Inserted key.",
+    "The tide turns at dawn by the wall.",
+    "Lamps burn blue all night here.",
+    "The bell rings twice at noon.",
+    "The bell rings twice at noon.",
+];
+
+#[test]
+fn only_a_chosen_page_changes_in_a_copy_of_the_manuscript() {
+    let project = Project::new();
+    project.exhibit(&RENUMBERED);
+    let draft = "\u{feff}\"The tide turns at dawn\" [@atlas2026, p. 2].\r\n\r\n\
+                 \"Lamps burn blue all night\" [see @atlas2026, p. 3, my emphasis].\r\n\r\n\
+                 No words here [@atlas2026, p. 3].\r\n\r\n\
+                 \"The bell rings twice at noon\" [@atlas2026, p. 4].\r\n";
+    project.write("draft.md", draft);
+    let (code, review) = project.pages(&["draft.md"]);
+    assert_eq!(code, 1, "{review}");
+    assert_eq!(review["outcome"], "review");
+    let found = review["corrections"].as_array().unwrap();
+    let to: Vec<_> = found.iter().map(|page| (&page["from"], &page["to"])).collect();
+    assert_eq!(serde_json::json!(to), serde_json::json!([["2", "4"], ["3", "5"]]));
+    let reasons: Vec<_> = review["unresolved"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|page| page["reason"].as_str().unwrap())
+        .collect();
+    assert_eq!(reasons, ["no-quotation", "several-places"]);
+
+    let id = found[1]["id"].as_str().unwrap();
+    let (code, written) = project.pages(&["draft.md", "--apply", id, "--to", "copy.md"]);
+    assert_eq!(code, 0, "{written}");
+    assert_eq!(written["outcome"], "written");
+    assert_eq!(written["left"], 1);
+    assert_eq!(project.read("copy.md"), draft.replace("p. 3, my", "p. 5, my"));
+    assert_eq!(project.read("draft.md"), draft);
+
+    for (to, reason) in [
+        ("copy.md", "output-exists"),
+        ("draft.md", "same-file"),
+        ("copy.tex", "output-kind"),
+    ] {
+        let (code, refused) = project.pages(&["draft.md", "--apply", id, "--to", to]);
+        assert_eq!((code, refused["reason"].as_str()), (1, Some(reason)));
+    }
+    assert_eq!(project.read("draft.md"), draft);
+    for alone in [&["--to", "new.md"][..], &["--apply", id]] {
+        let (code, _, _) = project.run(&[&["correct-pages", "draft.md"][..], alone].concat());
+        assert_eq!(code, 2);
+    }
+}
+
+#[test]
+fn a_page_correction_ends_when_the_manuscript_or_the_exhibit_changes() {
+    let project = Project::new();
+    project.exhibit(&RENUMBERED);
+    let draft = "\"The tide turns at dawn\" [@atlas2026, p. 2].\n";
+    let review = || {
+        project.write("draft.md", draft);
+        project.exhibit(&RENUMBERED);
+        let (_, review) = project.pages(&["draft.md"]);
+        review["corrections"][0]["id"].as_str().unwrap().to_owned()
+    };
+    let refused = |id: &str| {
+        let (code, result) = project.pages(&["draft.md", "--apply", id, "--to", "copy.md"]);
+        assert_eq!((code, result["reason"].as_str()), (1, Some("changed")), "{result}");
+        assert!(!project.home.path().join("copy.md").exists());
+    };
+    let id = review();
+    project.write("draft.md", &format!("{draft}One more line.\n"));
+    refused(&id);
+    let id = review();
+    // Another page goes in: the words are on page 5 now.
+    project.exhibit(&[
+        "Invented cover.",
+        "One.",
+        "Two.",
+        "Three.",
+        "The tide turns at dawn by the wall.",
+    ]);
+    refused(&id);
+    let id = review();
+    let twice = [&RENUMBERED[..], &["The tide turns at dawn by the wall."]].concat();
+    project.exhibit(&twice);
+    refused(&id);
+    review();
+    refused("0123456789abcdef");
+}
+
+#[test]
+fn a_moved_range_is_written_as_each_format_writes_it() {
+    let project = Project::new();
+    project.exhibit(&[
+        "Invented cover.",
+        "Inserted map.",
+        "The tide turns",
+        "at dawn.",
+        "The next day.",
+    ]);
+    for (name, text, wanted) in [
+        ("a.md", "\"The tide turns at dawn\" [@atlas2026, pp. 1–2].", "pp. 3–4"),
+        (
+            "b.tex",
+            r"``The tide turns at dawn'' \cite[pp.~1--2]{atlas2026}.",
+            "pp.~3--4",
+        ),
+        ("c.typ", "\"The tide turns at dawn\" @atlas2026[pp. 1-2].", "pp. 3-4"),
+    ] {
+        project.write(name, text);
+        let (_, review) = project.pages(&[name]);
+        let id = review["corrections"][0]["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{review}"));
+        let copy = format!("copy-{name}");
+        let (code, written) = project.pages(&[name, "--apply", id, "--to", &copy]);
+        assert_eq!(code, 0, "{written}");
+        let old = wanted.replace('3', "1").replace('4', "2");
+        assert_eq!(project.read(&copy), text.replace(&old, wanted));
+        assert_eq!(project.read(name), text);
+    }
+}
+
+#[test]
+fn a_page_that_is_not_certain_is_listed_and_never_offered() {
+    let project = Project::new();
+    project.exhibit(&RENUMBERED);
+    for (text, reason) in [
+        ("\"The tide turns\" [@atlas2026, p. 2].", "shortened"),
+        ("\"The tide \u{2026} by the wall\" [@atlas2026, p. 2].", "shortened"),
+        ("\"The tide turns at dawn\" [@atlas2026, pp. 1, 2].", "unwritable"),
+        (
+            "\"The tide turns at dawn\" [@atlas2026, p. 2; @okafor2018, p. 2].",
+            "several-references",
+        ),
+        ("\"The tide turns at dawn\" [@ghost, p. 2].", "reference"),
+        // On the cited page, and on the next one too.
+        ("\"The bell rings twice at noon\" [@atlas2026, p. 6].", "several-places"),
+        ("\"Clouds gather over some marsh\" [@atlas2026, p. 2].", "not-found"),
+    ] {
+        project.write("draft.md", text);
+        let (code, review) = project.pages(&["draft.md"]);
+        assert_eq!(code, 1, "{review}");
+        assert_eq!(review["corrections"], serde_json::json!([]), "{text}");
+        assert_eq!(review["unresolved"][0]["reason"], reason, "{text}");
+    }
+    project.write("draft.md", "\"The tide turns at dawn\" [@atlas2026, p. 2].");
+    let unlabelled = ibis_sources::pdf::invented::invented_pdf(&RENUMBERED, None);
+    std::fs::write(project.home.path().join("papers/atlas.pdf"), unlabelled).unwrap();
+    let (_, review) = project.pages(&["draft.md"]);
+    assert_eq!(review["corrections"], serde_json::json!([]));
+    assert_eq!(review["unresolved"][0]["reason"], "pages-unknown");
+}

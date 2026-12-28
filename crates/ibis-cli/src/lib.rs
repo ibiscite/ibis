@@ -1547,10 +1547,10 @@ fn open_libraries_using(
     let mut unread_bibliography = Vec::new();
     // A manuscript checked or packed with no library named goes by the .bib
     // it names itself, as LaTeX, Pandoc or Typst would build it. A check can do
-    // with part of it; a pack or a search for new works can't, or it would leave papers out.
+    // with part of it; the others can't, or they would leave papers out or cite the wrong one.
     if !named
         && !matches.get_flag("app-libraries")
-        && let Some((verb @ ("check" | "pack" | "new-works"), args)) = matches.subcommand()
+        && let Some((verb @ ("check" | "pack" | "new-works" | "correct-pages"), args)) = matches.subcommand()
         // Beside the real manuscript, wherever the person's link to it is.
         && let Some(document) = commands::chosen(args, "document")?
     {

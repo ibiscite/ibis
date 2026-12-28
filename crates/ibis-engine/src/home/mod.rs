@@ -273,6 +273,7 @@ fn writes(work: &HomeWork) -> bool {
         UndoRename { .. }
         | ExportDocument { .. }
         | FinishDocument { .. }
+        | SaveCorrections { .. }
         | ExportReferences { .. }
         | Upload { .. }
         | Offered { .. } => true,
@@ -451,7 +452,9 @@ impl Session {
         let id = self.next.checked_add(1).ok_or(ErrorCode::ResourceLimit)?;
         let words = Words(request.language);
         let target = match &request.work {
-            Offered { offer } | Answered { offer, .. } => state.memory.find(*offer).map(|(_, target)| target.clone()),
+            Offered { offer } | Answered { offer, .. } | SaveCorrections { offer, .. } => {
+                state.memory.find(*offer).map(|(_, target)| target.clone())
+            }
             _ => None,
         };
         let saves = state.memory.document.as_ref().and_then(|doc| doc.saves.as_ref());
@@ -459,6 +462,8 @@ impl Session {
             Offered { .. } => target.is_some(),
             // Only a form on screen can be answered, so nothing leaves that the person hasn't seen.
             Answered { .. } => matches!(target, Some(Target::NewWorks { shown: true, .. })),
+            // Only a review on screen has rows to tick.
+            SaveCorrections { .. } => matches!(target, Some(Target::PageCorrections { .. })),
             ExportDocument { path, .. } => saves.is_some_and(|(checked, _)| checked == path),
             FinishDocument { path, .. } => saves.is_some_and(|(checked, finish)| checked == path && *finish),
             _ => true,
@@ -848,7 +853,14 @@ impl Work {
                     source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
                     ..
                 } => names_own(path),
-                Offered { .. } => matches!(&target, Some(Target::CompareSet { path, .. }) if names_own(path)),
+                Offered { .. } | SaveCorrections { .. } => matches!(
+                    &target,
+                    Some(
+                        Target::CompareSet { path, .. }
+                            | Target::PageReview { path }
+                            | Target::PageCorrections { path }
+                    ) if names_own(path)
+                ),
                 _ => false,
             };
             if let Err(error) = self.engine.open_chosen(source.as_ref(), profile, &self.cancel)
@@ -886,6 +898,7 @@ impl Work {
                     path, library, confirm, ..
                 }) => self.collection(path, library, confirm),
                 Some(Target::CompareSet { path, set }) => self.check_against(self.standing(&path)?, false, Some(&set)),
+                Some(Target::PageReview { path }) => self.review_pages(path),
                 Some(Target::Rename(rename)) => self.rename_key(rename),
                 Some(Target::Archive { url }) => self.archive(url),
                 Some(Target::NewWorks {
@@ -925,6 +938,19 @@ impl Work {
             } => self.save(destination, replace, source.as_ref(), Some(Path::new(&path)), |to| {
                 self.finish(path.clone(), to, style, saved)
             }),
+            SaveCorrections {
+                chosen,
+                destination,
+                replace,
+                ..
+            } => match target {
+                Some(Target::PageCorrections { path }) => {
+                    self.save(destination, replace, source.as_ref(), Some(Path::new(&path)), |to| {
+                        self.save_pages(path.clone(), chosen, to)
+                    })
+                }
+                _ => Err(self.words.get("home-report-changed")),
+            },
             CopyCitation { items, app } => self.copy(items, app, saved),
             ReviewBibliography { items, style, .. } => self.bibliography(items, style, saved),
             OpenReference { item } => self.open_reference(item),
