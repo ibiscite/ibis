@@ -380,9 +380,14 @@ pub fn command() -> Command {
         .subcommand(
             Command::new("preview")
                 .about("Open a PDF or library reference in the desktop Preview window")
-                .arg(Arg::new("target").required(true).value_name("TARGET").help("PDF path, citation key, or DOI"))
+                .arg(Arg::new("target").required_unless_present("evidence").value_name("TARGET").help("PDF path, citation key, or DOI"))
                 .arg(Arg::new("page").long("page").value_name("LABEL").help("Go to a printed page"))
                 .arg(Arg::new("find").long("find").value_name("QUERY").help("Find text or a caption in the PDF"))
+                .arg(Arg::new("evidence").long("evidence").value_name("FILE")
+                    .value_parser(clap::value_parser!(PathBuf)).conflicts_with_all(["target", "page", "find"])
+                    .help("Check a row of a saved evidence table again and open its passage; FILE holds its JSON, or - for stdin"))
+                .arg(Arg::new("row").long("row").value_name("N").requires("evidence").conflicts_with("target")
+                    .value_parser(clap::value_parser!(u32)).help("The row to open, by its number in the table"))
                 .arg(Arg::new("app").long("app").value_name("PATH")
                     .value_parser(clap::value_parser!(PathBuf)).help("Use a specific Ibis app")),
         )
@@ -880,6 +885,46 @@ fn preview_library(matches: &ArgMatches) -> Result<Option<String>, EngineError> 
         .transpose()
 }
 
+/// Hands a row of a saved evidence table to the desktop app, which checks it
+/// against the library and the PDF. The app is told a name, never the words.
+fn open_evidence(
+    saved: &Path,
+    args: &ArgMatches,
+    library_file: Option<String>,
+    input: &mut impl BufRead,
+) -> Result<(), Failure> {
+    let row = evidence_row(saved, args.get_one("row").copied(), input)?;
+    let (_, settings) = settings_backup::settings_file()?;
+    let ticket = ibis_engine::preview::EvidenceTicket::issue(&settings, row, library_file)?;
+    let app = args.get_one::<PathBuf>("app").map(PathBuf::as_path);
+    #[cfg(target_os = "macos")]
+    toggle::preview(app, &json!({"target":{"kind":"quote","offer":ticket.offer()}}))?;
+    #[cfg(not(target_os = "macos"))]
+    toggle::launch_with(app, &["--evidence", ticket.offer()])?;
+    if !ticket.claimed_within(Duration::from_secs(30)) {
+        return Err(EngineError::because(ErrorCode::SourceUnavailable, ErrorReason::NoAnswer).into());
+    }
+    Ok(())
+}
+
+fn evidence_row(
+    saved: &Path,
+    row: Option<u32>,
+    input: &mut impl BufRead,
+) -> Result<ibis_engine::preview::EvidenceRow, Failure> {
+    let saved = if saved == Path::new("-") {
+        stdin_json(input)
+    } else {
+        let file = std::fs::File::open(commands::real(saved)?).map_err(|_| EngineError::new(ErrorCode::BadInput))?;
+        stdin_json(&mut std::io::BufReader::new(file))
+    };
+    let chosen = saved.and_then(|saved| ibis_engine::preview::EvidenceRow::choose(&saved, row));
+    explain(chosen, |error| match error.code {
+        ErrorCode::NotFound => cli("cli-evidence-row", &[]),
+        _ => cli("cli-evidence-help", &[]),
+    })
+}
+
 /// Runs a filesystem wait on its own thread for at most the two seconds that
 /// docs/architecture.md allows, so a stalled disk cannot hold a command. A
 /// one-shot command leaves at most one such call behind before it exits.
@@ -1214,6 +1259,10 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         ));
     }
     if name == "preview" {
+        if let Some(saved) = args.get_one::<PathBuf>("evidence") {
+            open_evidence(saved, args, preview_library(matches)?, input)?;
+            return Ok(Execution::Result(local(success(json!({"opened":true}), None)), None));
+        }
         let target = args
             .get_one::<String>("target")
             .ok_or(EngineError::new(ErrorCode::Usage))?;
@@ -2089,6 +2138,43 @@ mod tests {
             let expected = std::path::absolute("references.bib").unwrap();
             assert_eq!(preview_library(&matches).unwrap().as_deref(), expected.to_str());
         }
+    }
+
+    #[test]
+    fn a_saved_evidence_row_is_read_from_a_file_or_stdin() {
+        for args in [
+            &["ibis", "preview"][..],
+            &["ibis", "preview", "atlas", "--evidence", "rows.json"],
+            &["ibis", "preview", "--evidence", "rows.json", "--page", "417"],
+            &["ibis", "preview", "--evidence", "rows.json", "--find", "30"],
+            &["ibis", "preview", "atlas", "--row", "2"],
+        ] {
+            assert!(command().try_get_matches_from(args).is_err(), "{args:?}");
+        }
+        let rows = json!([
+            {"row":1,"value":"30","unit":"litres","attachment":"att:a.0.0","pdf_page":2,"cite_page":"417","quote":"30 litres"},
+            {"row":2,"value":"30","unit":"percent","attachment":"att:a.0.0","pdf_page":3,"cite_page":null,"quote":"30 percent"},
+        ])
+        .to_string();
+        let choose = |saved: &str, row| evidence_row(Path::new(saved), row, &mut rows.as_bytes());
+        let piped = choose("-", Some(2)).unwrap_or_else(|_| panic!());
+        assert_eq!(
+            json!(piped),
+            json!({"attachment":"att:a.0.0","pdf_page":3,"quote":"30 percent"})
+        );
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("rows.json");
+        std::fs::write(&file, &rows).unwrap();
+        assert!(choose(file.to_str().unwrap(), Some(2)).is_ok_and(|kept| kept == piped));
+        assert_eq!(
+            choose("-", None).err().unwrap().sentence(),
+            cli("cli-evidence-row", &[])
+        );
+        std::fs::write(&file, "| 30 | litres |").unwrap();
+        assert_eq!(
+            choose(file.to_str().unwrap(), None).err().unwrap().sentence(),
+            cli("cli-evidence-help", &[])
+        );
     }
 
     #[test]

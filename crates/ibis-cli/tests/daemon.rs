@@ -962,6 +962,154 @@ fn a_verified_mcp_quote_opens_once_on_the_live_desktop() {
     desktop.close();
 }
 
+#[test]
+fn a_saved_evidence_row_opens_after_the_assistant_and_the_daemon_have_gone() {
+    if !ibis_engine::test_support::has_pdfium() {
+        return;
+    }
+    let home = Home::new();
+    let library = home.0.path().join("atlas.bib");
+    let pdf = home.0.path().join("atlas.pdf");
+    std::fs::write(&library, "@book{atlas,title={Invented atlas},file={atlas.pdf}}").unwrap();
+    let pages = ["Cover", "The tank held 30 litres.\nThe level fell 30 percent."];
+    std::fs::write(&pdf, ibis_sources::pdf::invented::invented_pdf(&pages, None)).unwrap();
+    let row = {
+        let _daemon = Process(spawn_copy(home.command().arg("daemon")));
+        let mut connection = home.connect(Path::new(IBIS));
+        rpc(
+            &mut connection,
+            Method::Libraries,
+            &json!({"action":"open-file","path":library}),
+        );
+        let item = json!({"item":{"by":"key","value":"atlas"}});
+        let listed = rpc(&mut connection, Method::Outline, &item);
+        let attachment = &listed["result"]["attachments"][0]["id"];
+        let quote = json!({"attachment":attachment,"quote":"The level fell 30 percent.","pdf_page":2});
+        let quoted = rpc(&mut connection, Method::Quote, &quote);
+        assert_eq!(quoted["result"]["pdf_page"], 2, "{quoted}");
+        quote.to_string()
+    };
+
+    let _daemon = Process(spawn_copy(home.command().arg("daemon")));
+    drop(home.connect(Path::new(IBIS)));
+    let mut reader = PrivateEngine::start_with_mode(&home, "__picker_daemon");
+    reader.call("settings/change", json!({"operation":"choose-file","file":library}));
+    reader.call("library/open", json!({"language":"en-US"}));
+    reader.call("changes/subscribe", json!({}));
+    let settings = home.config().join(PICKER_PROFILE).join("settings.json");
+    let saved: Value = serde_json::from_str(&row).unwrap();
+    let issue = || {
+        let row = ibis_engine::preview::EvidenceRow::choose(&saved, None).unwrap();
+        let library = Some(library.to_str().unwrap().to_owned());
+        ibis_engine::preview::EvidenceTicket::issue(&settings, row, library).unwrap()
+    };
+    let target = |ticket: &ibis_engine::preview::EvidenceTicket| json!({"kind":"quote","offer":ticket.offer()});
+    let mut open = |target: Value| {
+        let started = reader.call("preview/open", json!({"target":target}));
+        let opened = desktop_event(&mut reader, "preview");
+        assert_eq!(opened["job"], started["job"]);
+        opened["reply"].clone()
+    };
+    let used = issue();
+    let opened = open(target(&used));
+    assert_eq!(opened["kind"], "open", "{opened}");
+    let anchor = &opened["value"]["anchor"];
+    assert_eq!(anchor["place"]["page"], 2);
+    assert_eq!(anchor["hit"]["snippet"], "The level fell 30 percent.");
+    assert!(used.claimed_within(Duration::ZERO));
+
+    // The picker already has this library loaded. Without --file the
+    // Reader must still read the current selection again, even before the
+    // picker's file watcher has published an edit.
+    let selected = || {
+        let row = ibis_engine::preview::EvidenceRow::choose(&saved, None).unwrap();
+        ibis_engine::preview::EvidenceTicket::issue(&settings, row, None).unwrap()
+    };
+    let current = open(target(&selected()));
+    assert_eq!(current["kind"], "open", "{current}");
+    let original = std::fs::read(&library).unwrap();
+    std::fs::write(&library, "@book{other,title={Another book}}").unwrap();
+    let missing = open(target(&selected()));
+    assert_eq!(missing["kind"], "failure", "{missing}");
+    assert_eq!(missing["retry"], false);
+    std::fs::write(&library, original).unwrap();
+
+    // The same words in place of a citation key are only an unknown key.
+    let unknown = open(json!({"kind":"key","key":row}));
+    assert_eq!(unknown["kind"], "failure", "{unknown}");
+    assert!(!unknown["message"].as_str().unwrap().contains("no longer matches"));
+
+    std::fs::write(
+        &pdf,
+        ibis_sources::pdf::invented::invented_pdf(&["New cover", pages[1]], None),
+    )
+    .unwrap();
+    let refused = open(target(&issue()));
+    assert_eq!(refused["kind"], "failure", "{refused}");
+    assert_eq!(refused["retry"], false);
+    assert!(refused["message"].as_str().unwrap().contains("no longer matches"));
+
+    let ticket = issue();
+    for request in [
+        json!({"target":target(&used)}),
+        json!({"target":target(&ticket),"printed":"2"}),
+        json!({"target":target(&ticket),"words":"30"}),
+        json!({"target":target(&ticket),"library_file":library}),
+    ] {
+        let refused = reader.reply("preview/open", request);
+        assert!(refused.get("error").is_some(), "{refused}");
+        assert!(!refused.to_string().contains("30 percent"));
+    }
+    drop(ticket);
+    let folder = settings.with_file_name("evidence-tickets");
+    assert_eq!(std::fs::read_dir(folder).unwrap().count(), 0);
+    reader.close();
+}
+
+#[test]
+fn the_evidence_command_never_puts_the_words_on_a_command_line() {
+    let home = Home::new();
+    let root = home.0.path();
+    let rows = root.join("rows.json");
+    std::fs::write(
+        &rows,
+        json!({"attachment":"att:a.0.0","pdf_page":2,"quote":"Invented brass lantern"}).to_string(),
+    )
+    .unwrap();
+    let folder = home.config().join(PICKER_PROFILE).join("evidence-tickets");
+    let left = || std::fs::read_dir(&folder).map_or(0, |files| files.flatten().count());
+    let run = |app: &Path| {
+        let mut command = home.command();
+        command.args(["preview", "--evidence"]).arg(&rows).arg("--app").arg(app);
+        command.output().unwrap()
+    };
+    // Without an app to open it, the ticket goes again.
+    let missing = run(&root.join("no-such-app"));
+    assert!(!missing.status.success());
+    assert!(!String::from_utf8_lossy(&missing.stderr).contains("lantern"));
+    assert_eq!(left(), 0);
+
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let (app, given) = (root.join("invented-app"), root.join("given"));
+        let script = format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{}'\nrm '{}'/*\n",
+            given.display(),
+            folder.display()
+        );
+        std::fs::write(&app, script).unwrap();
+        std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let opened = run(&app);
+        assert!(opened.status.success(), "{opened:?}");
+        assert!(!String::from_utf8_lossy(&opened.stdout).contains("lantern"));
+        let given = std::fs::read_to_string(given).unwrap();
+        let given: Vec<_> = given.lines().collect();
+        assert!(matches!(given[..], ["--evidence", ticket] if ticket.len() == "evidence-".len() + 32));
+        assert_eq!(left(), 0);
+    }
+}
+
 fn mcp_stdio_replay(local: bool) {
     let home = Home::new();
     let library = home.library();

@@ -241,6 +241,176 @@ fn exact_evidence_reopens_the_quoted_attachment_and_physical_page() {
     assert_eq!(open(7, reopen(physical, words)).err(), Some(PreviewError::Stale));
 }
 
+/// Opens one saved row as a desktop started later does: another engine, with no
+/// library read yet and nothing left of the assistant's connection.
+fn reopen_row(
+    engine: Engine,
+    library: &std::path::Path,
+    saved: &Value,
+    row: u32,
+) -> Result<std::sync::Arc<ibis_engine::preview::PreviewDocument>, ibis_engine::preview::PreviewError> {
+    use ibis_engine::preview::{EvidenceRow, PreviewPool, PreviewResult, PreviewWork};
+
+    let engine = engine
+        .without_file_watches()
+        .with_pdf_reader(ibis_sources::pdf::PdfReader::new(env!("CARGO_BIN_EXE_ibis").into()));
+    let pool = PreviewPool::new(env!("CARGO_BIN_EXE_ibis").into()).unwrap();
+    let mut reader = pool.session(&engine);
+    let view = reader.view().unwrap();
+    let work = PreviewWork::OpenEvidence {
+        row: EvidenceRow::choose(saved, Some(row)).unwrap(),
+        library: Some(ibis_engine::settings::LibrarySetting::Bibtex(library.to_owned())),
+        profile: None,
+    };
+    let job = reader.start(view, 1, work).unwrap();
+    match reader.finish(job).unwrap().result? {
+        PreviewResult::Opened(document) => Ok(document),
+        _ => panic!("the row opened nothing"),
+    }
+}
+
+#[test]
+fn saved_rows_reopen_their_own_units_and_pages_after_the_assistant_has_gone() {
+    use ibis_engine::preview::PreviewError;
+    use ibis_sources::pdf::invented::invented_pdf;
+
+    if !ibis_engine::test_support::has_pdfium() {
+        return;
+    }
+    const LITRES: &str = "The tank held 30 litres at dawn.";
+    const PERCENT: &str = "The level fell 30 percent by dusk.";
+    const TWICE: &str = "The flow stayed level.";
+    let directory = ibis_engine::test_support::scratch().unwrap();
+    let root = directory.path();
+    let pdf = root.join("tides.pdf");
+    let first = format!("{LITRES}\n{PERCENT}\n{TWICE}\n{TWICE}");
+    // The second page repeats a whole passage. Printed pages start at 416.
+    let pages = [first.as_str(), LITRES];
+    std::fs::write(&pdf, invented_pdf(&pages, Some(&[(0, Some("D"), "", 416)]))).unwrap();
+    let library = root.join("trials.bib");
+    let entry = "@book{tides, title={Invented tides}, author={Lee, Ada}, year={2026}, file={tides.pdf}}";
+    std::fs::write(&library, entry).unwrap();
+
+    let saved = {
+        let engine = Engine::new()
+            .unwrap()
+            .without_file_watches()
+            .with_pdf_reader(ibis_sources::pdf::PdfReader::new(env!("CARGO_BIN_EXE_ibis").into()));
+        let id = engine.open_file_id(&library, &Cancellation::default()).unwrap();
+        let mut session = mcp::Session::default().with_formats(settings(root, json!([id])));
+        let mut ask = |name, arguments| {
+            let reply = call(&engine, &mut session, name, arguments);
+            assert_eq!(reply["result"]["isError"], false, "{reply}");
+            reply["result"]["structuredContent"].clone()
+        };
+        let attachment = ask("attachments", json!({"ref":"tides"}))["attachments"][0]["id"].clone();
+        let mut rows = Vec::new();
+        for (page, value, unit, conditions, quote) in [
+            (1, "30", "litres", "at dawn", LITRES),
+            (1, "30", "percent", "by dusk", PERCENT),
+            (2, "30", "litres", "at dawn", LITRES),
+            // Checked words can still occur twice on their page.
+            (1, "", "", "", TWICE),
+            (1, "30", "", "", "30"),
+        ] {
+            let checked = ask(
+                "quote",
+                json!({"attachment":attachment, "pdf_page":page, "quote":quote}),
+            );
+            assert_eq!(checked["quote"], quote);
+            assert_eq!(checked["cite_page"], (415 + page).to_string());
+            rows.push(json!({
+                "row":rows.len() + 1, "source":"Invented tides", "citekey":checked["citekey"],
+                "value":value, "unit":unit, "conditions":conditions,
+                "attachment":checked["attachment"], "pdf_page":checked["pdf_page"],
+                "cite_page":checked["cite_page"], "quote":checked["quote"],
+            }));
+        }
+        Value::Array(rows).to_string()
+    };
+    // The connection, its engine and every offer are gone. Only text remains,
+    // and AI apps may no longer read the library the person opens it from.
+    let settings_file = settings(root, json!([]));
+    let saved: Value = serde_json::from_str(&saved).unwrap();
+    let engine = || Engine::new().unwrap().with_online_settings(settings_file.clone());
+    let open = |saved: &Value, row| reopen_row(engine(), &library, saved, row);
+
+    let mut tops = Vec::new();
+    for (row, page, quote) in [(1, 1, LITRES), (2, 1, PERCENT), (3, 2, LITRES)] {
+        let opened = open(&saved, row).unwrap();
+        assert_eq!(opened.at, Some(page));
+        let hit = opened.hit.as_ref().unwrap();
+        assert_eq!((hit.place.page, hit.snippet.as_str()), (page, quote));
+        tops.push(hit.rects[0].top);
+    }
+    // The same number with another unit is marked on its own line.
+    assert!(tops[0] < tops[1]);
+    // Neither repeated words nor a repeated number names one passage.
+    for row in [4, 5] {
+        assert_eq!(open(&saved, row).err(), Some(PreviewError::Stale));
+    }
+    // Another row's page, or the printed page in place of the PDF's own.
+    for page in [2, 416] {
+        let mut wrong = saved.clone();
+        wrong[1]["pdf_page"] = json!(page);
+        assert_eq!(open(&wrong, 2).err(), Some(PreviewError::Stale));
+    }
+    // Another library does not have the row.
+    let other = root.join("other.bib");
+    std::fs::write(&other, entry).unwrap();
+    assert!(matches!(
+        reopen_row(engine(), &other, &saved, 1),
+        Err(PreviewError::Source(error)) if error.code == ibis_core::contract::ErrorCode::NotFound
+    ));
+    // A replacement keeps the words and pages but is not the PDF that was read.
+    std::fs::write(&pdf, invented_pdf(&[pages[0], pages[1], "Afterword"], None)).unwrap();
+    for row in [1, 2, 3] {
+        assert_eq!(open(&saved, row).err(), Some(PreviewError::Stale));
+    }
+}
+
+#[test]
+fn a_saved_row_asks_again_whether_ibis_may_read_outside_the_library() {
+    use ibis_engine::preview::PreviewError;
+
+    if !ibis_engine::test_support::has_pdfium() {
+        return;
+    }
+    let directory = ibis_engine::test_support::scratch().unwrap();
+    let root = directory.path();
+    std::fs::create_dir(root.join("library")).unwrap();
+    std::fs::write(
+        root.join("outside.pdf"),
+        ibis_sources::pdf::invented::invented_pdf(&["The tank held 30 litres."], None),
+    )
+    .unwrap();
+    let library = root.join("library/refs.bib");
+    std::fs::write(&library, "@book{tides, title={Invented tides}, file={../outside.pdf}}").unwrap();
+    let path = root.join("settings.json");
+    let allow = |outside: bool| {
+        let saved = json!({"schema_version":2, "attachment_text_outside_library":outside});
+        std::fs::write(&path, saved.to_string()).unwrap();
+    };
+    allow(true);
+    let engine = || Engine::new().unwrap().with_online_settings(path.clone());
+    let reading = engine()
+        .without_file_watches()
+        .with_pdf_reader(ibis_sources::pdf::PdfReader::new(env!("CARGO_BIN_EXE_ibis").into()));
+    reading.open_file_id(&library, &Cancellation::default()).unwrap();
+    let request = serde_json::from_value(json!({"item":{"by":"key","value":"tides"}})).unwrap();
+    let listed = reading.outline(&request, &Cancellation::default()).unwrap();
+    let saved = json!({
+        "row":1, "attachment":listed.value.attachments[0].id, "pdf_page":1, "quote":"The tank held 30 litres.",
+    });
+    assert_eq!(reopen_row(engine(), &library, &saved, 1).unwrap().at, Some(1));
+    allow(false);
+    assert!(matches!(
+        reopen_row(engine(), &library, &saved, 1),
+        Err(PreviewError::Source(error))
+            if error.reason == Some(ibis_core::contract::ErrorReason::AttachmentOutsideLibrary)
+    ));
+}
+
 #[test]
 fn quote_returns_the_match_and_cites_a_confirmed_printed_page_with_permission() {
     let directory = tempfile::tempdir().unwrap();
