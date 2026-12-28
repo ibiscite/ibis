@@ -160,6 +160,160 @@ async function modal(data, Plugin = IbisPlugin, view) {
   return { opened, editor, plugin };
 }
 
+// Run the registered CodeMirror view plugins with the note's real insertion
+// callbacks. Only an effect may be dispatched outside the editor's own write.
+async function liveEditor(t) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const extensions = [];
+  const view = {
+    WidgetType: class {},
+    ViewPlugin: { fromClass: (type, spec) => ({ type, spec }) },
+    Decoration: {
+      none: [], set: ranges => ranges,
+      mark: attrs => ({ range: (from, to) => ({ ...attrs, from, to }) }),
+    },
+    hoverTooltip() {},
+  };
+  const state = {
+    StateEffect: { define: () => ({ of(value) { return { value, is: type => type === this }; } }) },
+    Transaction: { addToHistory: { of: addToHistory => ({ addToHistory }) } },
+  };
+  const requireModule = Module._load;
+  t.mock.method(Module, "_load", function (name, ...args) {
+    if (name === "@codemirror/view") return view;
+    if (name === "@codemirror/state") return state;
+    return requireModule.call(this, name, ...args);
+  });
+  t.mock.method(IbisPlugin.prototype, "registerEditorExtension", extension => extensions.push(extension));
+  const { opened, editor, plugin } = await modal({ render: false });
+  const calls = [];
+  const doc = {
+    line: n => ({ from: editor.value.split("\n").slice(0, n - 1).reduce((sum, line) => sum + line.length + 1, 0) }),
+    sliceString: (from, to) => editor.value.slice(from, to),
+    toString: () => editor.value,
+  };
+  const cm = editor.cm = {
+    hasFocus: true, state: { doc, field() {} },
+    dispatch(spec) {
+      calls.push(spec);
+      update({ transactions: [{ effects: [spec.effects] }] });
+    },
+  };
+  const instances = extensions.flat().filter(Boolean).map(({ type, spec }) => ({ value: new type(cm), spec }));
+  function update(change) {
+    for (const { value } of instances) value.update({ view: cm, startState: cm.state, state: cm.state, transactions: [], ...change });
+  }
+  const marks = () => instances.flatMap(({ value, spec }) => spec.decorations(value));
+  const destroy = () => instances.forEach(({ value }) => value.destroy());
+  editor.getLine = line => editor.value.split("\n")[line];
+  editor.replaceRange = (text, from, to = from) => {
+    editor.apply([{ from, to, text }]);
+    update({ docChanged: true });
+  };
+  editor.setCursor = pos => { editor.selection = pos; };
+  t.mock.timers.tick(350); // The initial Live Preview reading.
+  calls.length = 0;
+  const item = { key: "vale", id: "vale", fingerprint: "invented" };
+  plugin.engine.call = async method => method === "choices" ? { cites_as: "pandoc" } : {
+    text: "[@vale]", source_health: { status: "ok" }, losses: [], outcomes: [{ outcome: "rendered" }],
+  };
+  return { opened, editor, plugin, calls, marks, update, destroy, item };
+}
+
+test("the picker briefly marks only the inserted citation without another edit, selection or undo step", async t => {
+  const { opened, editor, calls, marks, item, destroy } = await liveEditor(t);
+  await opened.choose(item);
+  assert.equal(editor.value, "See [@vale].");
+  assert.deepEqual(marks(), [{ class: "ibis-just-cited", from: 4, to: 11 }]);
+  t.mock.timers.tick(1000);
+  assert.deepEqual(marks(), []);
+  assert.deepEqual(editor.selection, { line: 0, ch: 11 });
+  assert.equal(editor.transactions.length, 1);
+  assert.equal(calls.length, 2);
+  for (const { effects, ...rest } of calls) assert.deepEqual(rest, { annotations: { addToHistory: false } });
+  editor.undo();
+  assert.equal(editor.value, "See .");
+  destroy();
+});
+
+test("successive @ picks mark just the new key, then clear on blur, edit or unload", async t => {
+  const { editor, plugin, calls, marks, update, destroy } = await liveEditor(t);
+  const [suggest] = plugin.suggests;
+  editor.value = "Draft\n🌱 @v";
+  editor.selection = { line: 1, ch: 5 };
+  function add(key) {
+    suggest.context = { ...suggest.onTrigger(editor.selection, editor), editor };
+    suggest.highlighted = { key };
+    suggest.keys.get("Shift+Enter")({ key: "Enter", shiftKey: true });
+  }
+  add("vale");
+  assert.deepEqual(marks(), [{ class: "ibis-just-cited", from: 10, to: 15 }]);
+  t.mock.timers.tick(400);
+  add("fen");
+  t.mock.timers.tick(400);
+  assert.equal(editor.value, "Draft\n🌱 [@vale; @fen; @]");
+  assert.deepEqual(marks(), [{ class: "ibis-just-cited", from: 17, to: 21 }]);
+  editor.cm.hasFocus = false;
+  update({ focusChanged: true });
+  assert.deepEqual(marks(), []);
+  editor.cm.hasFocus = true;
+  add("reed");
+  assert.equal(marks().length, 1);
+  update({ docChanged: true });
+  assert.deepEqual(marks(), []);
+  add("lake");
+  assert.equal(marks().length, 1);
+  const before = calls.length;
+  plugin.onunload();
+  destroy();
+  t.mock.timers.tick(1000);
+  assert.equal(calls.length, before);
+  assert.deepEqual(marks(), []);
+});
+
+test("a missing, unfocused or closing view never changes the result of citing", async t => {
+  const { editor, opened, calls, item, destroy } = await liveEditor(t);
+  editor.cm.hasFocus = false;
+  await opened.choose(item);
+  assert.equal(editor.value, "See [@vale].");
+  assert.equal(calls.length, 0);
+  editor.cm.hasFocus = true;
+  editor.cm.dispatch = () => { throw new Error("View closed"); };
+  const [suggest] = opened.plugin.suggests;
+  editor.value = "@v";
+  suggest.context = { ...suggest.onTrigger({ line: 0, ch: 2 }, editor), editor };
+  suggest.selectSuggestion(item, { key: "Enter" });
+  assert.equal(editor.value, "@vale");
+  assert.deepEqual(editor.selection, { line: 0, ch: 5 });
+  delete editor.cm;
+  editor.value = "@v";
+  suggest.selectSuggestion(item, { key: "Enter" });
+  assert.equal(editor.value, "@vale");
+  destroy();
+});
+
+for (const command of ["insert-highlights", "quote-from-pdf"]) test(`${command} marks only the citations, leaving quoted words and comments alone`, async t => {
+  const { plugin, editor, marks, item, destroy } = await liveEditor(t);
+  const answers = {
+    attachments: { attachments: [{ id: "pdf", media_type: "application/pdf", text: "available" }] },
+    quote: { quote: "Dawn", cite_page: "4" },
+    highlights: { highlights: [
+      { kind: "highlight", text: "Dawn", page: "4", comment: "Morning" },
+      { kind: "highlight", text: "Dusk", page: "9" },
+    ] },
+  };
+  const call = plugin.engine.call;
+  plugin.engine.call = async method => answers[method] ?? call(method);
+  let dialog;
+  t.mock.method(Modal.prototype, "open", function () { dialog = this; });
+  await plugin.commands.find(c => c.id === command).editorCallback(editor);
+  await dialog.onChooseSuggestion(item);
+  await dialog.onChooseSuggestion(command === "insert-highlights" ? {} : answers.quote);
+  const cited = marks().map(({ from, to }) => editor.value.slice(from, to));
+  assert.deepEqual(cited, command === "insert-highlights" ? ["[@vale]", "[@vale]"] : ["[@vale]"]);
+  destroy();
+});
+
 test("the picker leaves a changed selection alone and reopens the draft", async () => {
   const { opened, editor } = await modal({ file: references });
   const pick = { key: "vale", id: "vale", fingerprint: "invented" };
