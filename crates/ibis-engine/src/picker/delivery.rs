@@ -334,6 +334,20 @@ pub(crate) const MINIMUM: &[(DeliveryEffect, &str)] = &{
     ]
 };
 
+/// The one rule for what a delivery leaves behind. An unknown outcome counts as
+/// delivered: the person looks in the document, and Return can't cite it twice.
+fn keeps_draft(effect: DeliveryEffect) -> bool {
+    effect == CLIPBOARD_CHANGED || matches!(effect, DeliveryEffect::Stopped {} | DeliveryEffect::WriteFailed {})
+}
+
+/// `MINIMUM` with that rule, for the generated clients.
+pub(crate) fn minimum() -> Vec<(DeliveryEffect, &'static str, bool)> {
+    MINIMUM
+        .iter()
+        .map(|&(effect, key)| (effect, key, keeps_draft(effect)))
+        .collect()
+}
+
 pub fn disconnected_receipt(effect: DeliveryEffect) -> DeliveryReceipt {
     let words = super::shell_words(crate::catalogue::language());
     let key = MINIMUM
@@ -348,6 +362,7 @@ pub fn disconnected_receipt(effect: DeliveryEffect) -> DeliveryReceipt {
         .map_or("disconnected", |(_, key)| *key);
     DeliveryReceipt {
         effect,
+        keep_draft: keeps_draft(effect),
         text: words[key].clone(),
         show: true,
         needs_attention: true,
@@ -398,6 +413,7 @@ pub(super) const CLIPBOARD_CHANGED: DeliveryEffect = DeliveryEffect::Copied {
 pub(super) fn clipboard_changed(language: Language) -> DeliveryReceipt {
     DeliveryReceipt {
         effect: DeliveryEffect::WriteFailed {},
+        keep_draft: true,
         text: crate::catalogue::say(language, "picker-delivery-clipboard-changed", &[]),
         show: true,
         needs_attention: true,
@@ -643,6 +659,7 @@ pub(super) fn receipt(
         needs_attention,
         say_outside: show && needs_attention && !matches!(effect, DeliveryEffect::Stopped {}),
         effect,
+        keep_draft: keeps_draft(effect),
         text,
         show,
         copied_text,
@@ -1315,6 +1332,15 @@ mod tests {
             assert!(receipt.show && receipt.needs_attention && receipt.copied_text.is_none());
             assert!(!receipt.counts_for_login && receipt.fix.is_none());
         }
+        let kept: Vec<_> = minimum()
+            .into_iter()
+            .filter(|(.., keep)| *keep)
+            .map(|(_, key, _)| key)
+            .collect();
+        assert_eq!(
+            kept,
+            ["deliveryClipboardChanged", "deliveryStopped", "deliveryWriteFailed"]
+        );
         assert_eq!(copy_confirmation(Language::English, false), None);
         assert!(
             copy_confirmation(Language::English, true)

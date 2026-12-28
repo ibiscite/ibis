@@ -1,9 +1,20 @@
 // The Word pane's picker session against invented replies only.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { leftToSettle } from "./client.mjs";
 import { deadlineMs } from "./deadlines.generated.mjs";
 import { replacesAdjacentPickerInput } from "./picker-inputs.generated.mjs";
 import { cardLead, citesCard, copyText, resultKey, watchQuery, paneRequest, addsReference, pickerSession } from "./session.mjs";
+
+test("a finished write says everything it left, in one order", () => {
+  const say = { edited: count => `edited ${count}`, held: count => `held ${count}`, list: () => "list", library: () => "library" };
+  assert.deepEqual(leftToSettle({ kept: [] }, say), []);
+  assert.deepEqual(leftToSettle({
+    warning: "warning", stale: "stale", unresolved: "unresolved", listKept: true, outdated: true,
+    kept: [{ id: "1", reason: "edited" }, { id: "2", reason: "edited" }, { id: "3", reason: "held" }],
+  }, say), ["warning", "edited 1", "stale", "held 1", "list", "library", "unresolved"]);
+  assert.deepEqual(leftToSettle({ listKept: true, kept: [{ id: "1", reason: "edited" }] }, say), ["list"]);
+});
 
 test("Shift+Return adds, and Tab and Return keep their own jobs", () => {
   const screen = { add_key: { key: "Return", modifiers: ["shift"] } };
