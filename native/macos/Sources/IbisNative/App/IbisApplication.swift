@@ -1014,7 +1014,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         case let .undoProjectAppend(append):
             Task {
                 do {
-                    let result = try await engine.requestPickerProjectUndo(.init(undo: append.change, language: PickerWords.language))
+                    let result = try await engine.requestPickerProjectUndo(.init(language: PickerWords.language, undo: append.change))
                     NoticeHUD.shared.show(result.message)
                 } catch { NoticeHUD.shared.show(pickerError(error)) }
             }
