@@ -114,7 +114,6 @@ public sealed partial class PickerWindow : Window
         {
             StartSettingsWatch();
             _ = ObserveDesktop();
-            _ = LoadPreviewKeys();
         }
     }
 

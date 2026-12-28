@@ -251,7 +251,7 @@ struct EngineChangeCursor {
         guard change.epoch == epoch else { return false }
         switch change.event {
         case .opened, .delivery, .job, .editor, .quoteOffer, .aiAdditions, .projectAdditions, .update,
-             .wordSuggestion, .preview, .peek, .suggestion, .picker:
+             .wordSuggestion, .preview, .peek, .suggestion, .picker, .document:
             return session != nil && change.session == session
         case .settings, .library:
             return change.session == nil

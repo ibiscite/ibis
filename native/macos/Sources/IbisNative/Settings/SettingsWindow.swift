@@ -550,20 +550,20 @@ final class SettingsModel: ObservableObject {
         send { [engine] in try await engine.setUnpaywallEmail(trimmed.isEmpty ? nil : trimmed) }
     }
 
-    /// The picker command whose new key is being recorded.
-    @Published private(set) var recordingKey: PickerActionId?
-    /// The command whose key was asked for last, where its refusal shows.
-    @Published private(set) var askedKey: PickerActionId?
+    /// The row whose new key is being recorded.
+    @Published private(set) var recordingKey: SettingsRowId?
+    /// The row whose key was asked for last, where its refusal shows.
+    @Published private(set) var askedKey: SettingsRowId?
 
-    func recordKey(for command: PickerActionId) {
-        recordingKey = recordingKey == command ? nil : command
+    func recordKey(for row: SettingsRowId) {
+        recordingKey = recordingKey == row ? nil : row
     }
 
     func cancelKeyRecording() { recordingKey = nil }
 
-    /// The pressed key becomes the command's key; Escape alone cancels.
+    /// The pressed key becomes the row's key; Escape alone cancels.
     func recordKey(_ event: NSEvent) -> Bool {
-        guard let command = recordingKey, event.type == .keyDown else { return false }
+        guard let row = recordingKey, event.type == .keyDown else { return false }
         let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
         if event.keyCode == 53, flags.isEmpty {
             recordingKey = nil
@@ -571,14 +571,14 @@ final class SettingsModel: ObservableObject {
         }
         guard let binding = PickerActionKey.binding(for: event) else { return true }
         recordingKey = nil
-        setKey(command, binding)
+        setKey(row, binding)
         return true
     }
 
-    func setKey(_ command: PickerActionId, _ binding: String?) {
+    func setKey(_ row: SettingsRowId, _ binding: String?) {
         guard saved != nil else { return }
-        askedKey = command
-        send { [engine] in try await engine.setKey(command, binding) }
+        askedKey = row
+        send { [engine] in try await engine.setKey(row, binding) }
     }
 
     /// Opens the one settings file in the app that edits JSON here.

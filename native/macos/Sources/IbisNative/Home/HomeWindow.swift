@@ -38,26 +38,7 @@ final class HomeWindow: NSWindowController, NSWindowDelegate {
     }
 
     private func adopt(_ window: HomeKeyWindow) {
-        window.pasteIntake = { [weak self] in self?.store.pasteIntake() == true }
-        window.selectSection = { [weak self] in self?.store.select(index: $0) == true }
-        window.findReferences = { [weak store] in
-            guard let store, store.section == .library, let field = store.librarySearch else { return false }
-            field.focus()
-            return field.hasFocus
-        }
-        window.libraryKey = { [weak store] key in
-            guard let store, store.section == .library, !store.busy else { return false }
-            switch key {
-            case "a":
-                if store.library?.canSelectAll == true { store.selectAllLibraryItems() }
-            case "i" where store.librarySelection != nil || store.libraryPane != nil: store.toggleReferencePane()
-            case "r": store.refresh()
-            case "z" where store.library?.undo != nil:
-                store.libraryUndo()
-            default: return false
-            }
-            return true
-        }
+        window.press = { [weak store] in store?.press($0, typing: $1) == true }
         window.delegate = self
         store.window = window
     }
@@ -110,22 +91,14 @@ final class HomeWindow: NSWindowController, NSWindowDelegate {
 
 @MainActor
 private final class HomeKeyWindow: NSWindow {
-    var libraryKey: ((String) -> Bool)?
-    var findReferences: (() -> Bool)?
-    var pasteIntake: (() -> Bool)?
-    var selectSection: ((Int) -> Bool)?
+    var press: ((NSEvent, Bool) -> Bool)?
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if attachedSheet == nil,
-           event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
-           let key = event.charactersIgnoringModifiers {
-            // Leave Undo to the Edit menu while typing, ahead of SwiftUI's receipt shortcut.
-            if key == "z", firstResponder is NSTextView { return false }
-            if !(firstResponder is NSTextView), libraryKey?(key) == true { return true }
-            if key == "f", findReferences?() == true { return true }
-            if key == "v", !(firstResponder is NSTextView), pasteIntake?() == true { return true }
-            if let section = Int(key), selectSection?(section - 1) == true { return true }
-        }
+        let typing = firstResponder is NSTextView
+        if attachedSheet == nil, press?(event, typing) == true { return true }
+        // Leave Undo to the Edit menu while typing, ahead of SwiftUI's receipt shortcut.
+        if typing, event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting(.capsLock) == .command,
+           event.shortcutCharacter == "z" { return false }
         return super.performKeyEquivalent(with: event)
     }
 }

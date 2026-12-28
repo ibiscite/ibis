@@ -814,6 +814,7 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { store.library?.undo != nil && !store.busy }
         XCTAssertNil(store.receipt)
         let window = try XCTUnwrap(controller.window)
+        store.shortcuts = try await store.engine.readSettings().homeShortcuts
         let find = try keyEvent("f", key: UInt16(kVK_ANSI_F), flags: .command, to: window)
         XCTAssertTrue(window.performKeyEquivalent(with: find))
         try await eventually { window.firstResponder is NSTextView }

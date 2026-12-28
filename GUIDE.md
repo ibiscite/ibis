@@ -40,9 +40,10 @@ style (`feat:`, `fix:`, `chore:`), because release notes come from the titles.
 1. Declare it once in the engine: a method row in `crates/ibis-engine/src/method.rs`,
    a setting or action in `crates/ibis-engine/src/settings/declaration.rs`, words
    in `locales/en-US.ftl`.
-2. `bash scripts/serial.sh node scripts/gen.mjs` regenerates the Swift, C# and Rust bindings, the CLI
-   reference and the settings pages. If you push stale files, Quick check
-   fails and attaches the right ones as `generated-files`, even on drafts.
+2. `bash scripts/serial.sh node scripts/gen.mjs` regenerates the schemas, the CLI reference
+   and the small bindings kept in Git. If you push stale ones, Quick check fails and
+   attaches the right ones as `generated-files`, even on drafts. The large Swift and C#
+   bindings are made by each app's build and ignored by Git.
 3. Build each app: the compiler names every place that must handle the new case.
    Keep platform code to what only that system can do ([patterns](docs/patterns.md)).
 4. `scripts/dev.sh verify` checks what the change touches and lists what still
@@ -103,16 +104,21 @@ A failed check on GitHub says in a line each what broke, on the run's summary pa
 beside the code. Read that, not the log: `gh api repos/ibiscite/ibis/check-runs/JOB/annotations`.
 
 Quick check, Test CLI and Test daemon share the Rust tests on Linux. A pull
-request also builds Windows and GNOME, and runs the Mac tests when it changes
-the Mac app or the core. A draft runs the full Rust suite in Quick check alone.
-Its `Checks` stays red until it is marked ready and all has run.
-GitHub may have no free Mac: `Checks` then passes with a warning, unless the pull
-request changes `native/macos` (the generated contract too) or `ibis-native-ffi`. That
-one must build there, so Retry Mac asks again,
-twice; after that, re-run the failed jobs. A cancelled Mac fails `Checks`. The "Mac" status on main's last commit stays yellow until one has
-passed it; every merge asks GitHub for one again, or run `scripts/dev.sh check main`
-on a Mac. Main checks one merge at a time and then the newest, so a merge in between
-is cancelled: not tested, not passed. Fix a red main before anything else.
+request also builds Windows and GNOME, and the Mac app when it changes that or
+the core. Main runs the Rust tests on a Mac too; a pull request does only when it
+changes `ibis-os`, `ibis-native` or `ibis-native-ffi`. A draft runs the full Rust
+suite in Quick check alone. Its `Checks` stays red until it is marked ready and all
+has run.
+
+GitHub is often out of Macs. On our own Mac, `scripts/dev.sh check pull NUMBER` builds
+and tests a pull request from this repository, joined with main, and marks its commit;
+`Checks` then needs no Mac from GitHub. Without that mark a dropped Mac job passes with
+a warning, unless the change can stop the Mac app from compiling
+(`scripts/verify.py --needs-swift`): then Retry Mac asks twice more, and `Checks` stays
+red. A cancelled Mac always fails it. The "Mac" status on main's last commit stays
+yellow until one has passed it; every merge asks again, or run `scripts/dev.sh check
+main` on a Mac. Main checks one merge at a time and then the newest, so a merge in
+between is cancelled: not tested, not passed. Fix a red main before anything else.
 
 ## Sharing one machine
 
