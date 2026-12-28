@@ -81,8 +81,9 @@ public sealed partial class PickerWindow
                 throw new InvalidOperationException("A new opening without a frame inherited the old line or height.");
 
             picker.ShowScreen(null);
-            double edge = picker.SearchArea.Padding.Left + picker.IbisSearchMark.Width +
-                picker.IbisSearchMark.Margin.Right + picker.Search.Padding.Left;
+            picker.CheckSearchMark(picker.IbisSearchMark);
+            double edge = picker.SearchArea.Padding.Left + picker.SearchMarkSlot.Width +
+                picker.SearchMarkSlot.Margin.Right + picker.Search.Padding.Left;
             if (picker.SearchArea.BorderThickness.Bottom != 0 || edge != picker.ReadsAs.Margin.Left ||
                 edge != picker.PreviewStrip.Padding.Left || edge != picker.CitationFooter.Padding.Left)
                 throw new InvalidOperationException("Search, paper and citation must share a leading edge without a search divider.");
@@ -117,6 +118,10 @@ public sealed partial class PickerWindow
                 throw new InvalidOperationException("Reserve the tools and show only the commands key before the first reply.");
             picker.Search.IsEnabled = true;
             picker.SetSearchText("Invented lanterns", select: true);
+            picker.ShowSearchMark(SearchIcon.Magnifier);
+            picker.CheckSearchMark(picker.MagnifierMark);
+            if (picker.MagnifierMark.Symbol != Symbol.Find || picker.Search.SelectionLength != picker.Search.Text.Length)
+                throw new InvalidOperationException("Switch to the magnifier without disturbing the selected search.");
             picker.WordClicked(new Microsoft.UI.Xaml.Controls.Button { Tag = "Invented" }, null!);
             if (picker.Search.Text != "Invented lanterns")
                 throw new InvalidOperationException("An old heading must keep newly typed words.");
@@ -157,10 +162,18 @@ public sealed partial class PickerWindow
                 first.HintVisibility != Visibility.Visible || first.SearchHint != "First hint" || later.HintVisibility != Visibility.Collapsed ||
                 ToolTipService.GetToolTip(picker.Search) is not "First hint")
                 throw new InvalidOperationException("Show the keys on the first group alone, even without a heading.");
+            picker.ShowSearchMark(SearchIcon.None);
+            picker.CheckSearchMark(null);
             picker.SetMode(PickerMode.Formats);
+            picker.CheckSearchMark(picker.FormatMark);
+            picker.ShowSearchMark(SearchIcon.Magnifier);
+            picker.CheckSearchMark(picker.FormatMark);
             if (ToolTipService.GetToolTip(picker.Search) is not null)
                 throw new InvalidOperationException("Change Format inherited the library reminder.");
             picker.SetMode(PickerMode.Results);
+            picker.CheckSearchMark(picker.MagnifierMark);
+            picker.ShowSearchMark(SearchIcon.Bird);
+            picker.CheckSearchMark(picker.IbisSearchMark);
             if (ToolTipService.GetToolTip(picker.Search) is not "First hint")
                 throw new InvalidOperationException("Returning to an empty search must restore the reminder.");
             picker.palette = new([]);
@@ -234,6 +247,17 @@ public sealed partial class PickerWindow
         {
             picker.Close();
         }
+    }
+
+    private void CheckSearchMark(UIElement? expected)
+    {
+        if (SearchMarkSlot.Visibility != Visibility.Visible || SearchMarkSlot.IsHitTestVisible ||
+            AutomationProperties.GetName(Search) != Search.PlaceholderText)
+            throw new InvalidOperationException("Reserve the mark's space and let the search prompt name the field.");
+        foreach (var mark in SearchMarkSlot.Children)
+            if (mark.Visibility != (mark == expected ? Visibility.Visible : Visibility.Collapsed) ||
+                AutomationProperties.GetAccessibilityView(mark) != Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw)
+                throw new InvalidOperationException("Show only the chosen mark without announcing it.");
     }
 
     // Use the picker's actual handlers and continuations without a grant, clipboard or Word process.

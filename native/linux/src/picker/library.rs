@@ -155,6 +155,31 @@ impl Picker {
         );
     }
 
+    pub(super) fn choose_manuscript(self: &Rc<Self>) {
+        let Some(window) = self.chooser_window() else { return };
+        let outside = Outside::new(self);
+        let picker = Rc::downgrade(self);
+        settings::choose_named_file(
+            &window,
+            "picker-choose-manuscript",
+            &self.manuscript_extensions.borrow(),
+            None,
+            move |choice| {
+                drop(outside);
+                let Some(picker) = picker.upgrade().filter(|picker| !picker.closed.get()) else {
+                    return;
+                };
+                match choice {
+                    settings::FileChoice::Selected(path) => {
+                        picker.enqueue(Input::Edit(PickerIntent::SuggestDocument { path }))
+                    }
+                    settings::FileChoice::Unavailable => picker.set_status(&word("picker-native-request-failed")),
+                    settings::FileChoice::Dismissed => {}
+                }
+            },
+        );
+    }
+
     pub(super) fn open_file_chooser(self: &Rc<Self>, file: Option<&str>) {
         let folder = file
             .and_then(|file| std::path::Path::new(file).parent().map(gio::File::for_path))

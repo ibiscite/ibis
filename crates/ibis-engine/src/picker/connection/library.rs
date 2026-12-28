@@ -650,7 +650,7 @@ impl<'a> Connection<'a> {
     }
 
     /// On a failed refresh, only a complete matching publication may stay.
-    fn take_up(&mut self, selection: Selection, read: Result<Loaded, EngineError>, whole: bool) -> Library {
+    pub(super) fn take_up(&mut self, selection: Selection, read: Result<Loaded, EngineError>, whole: bool) -> Library {
         self.checked = None;
         let read = read.and_then(|loaded| {
             if !selection.explicit {

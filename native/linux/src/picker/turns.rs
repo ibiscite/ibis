@@ -591,6 +591,7 @@ impl Picker {
             .activate_action("app.library-changed", Some(&(completing || chosen).to_variant()));
         picker.search.set_sensitive(true);
         picker.library_extensions.replace(opened.library_extensions);
+        picker.manuscript_extensions.replace(opened.manuscript_extensions);
         picker.details_tab_order.replace(opened.details_tab_order);
         picker.locators.replace(opened.locators);
         picker.forms.replace(opened.forms);
@@ -649,6 +650,14 @@ impl Picker {
             None
         };
         let summoning = matches!(turn, Turn::Open { summoned: true, .. });
+        let reopening = matches!(
+            turn,
+            Turn::Open {
+                summoned: false,
+                reload: false,
+                ..
+            }
+        ) && !self.new_connection.get();
         let opening_editor = match &turn {
             Turn::Open { editor, .. } => editor.clone(),
             _ => None,
@@ -1051,6 +1060,9 @@ impl Picker {
                     picker.resume_turns(stream);
                 }
                 Ok(Reply::Opened(opened, saved)) => {
+                    if reopening {
+                        picker.apply_reply_query(&opened.state.query, opened.state.query_selected);
+                    }
                     picker.opened(opened, saved, summoning, choosing_library, false, stream);
                 }
                 Ok(Reply::State(mut state)) => {
@@ -1067,10 +1079,12 @@ impl Picker {
                     {
                         picker.perform_effect(effect, Some(press));
                     }
-                    // An undone library switch is reopened whatever was typed since.
-                    if !matches!(state.effect, Some(PickerEffect::ReopenLibrary {}))
-                        && (!current_press || !current && matches!(state.effect, Some(PickerEffect::Run { .. })))
-                    {
+                    // A confirmed switch or Undo survives typing. Queue it before
+                    // present_reply can discard rows for an older search.
+                    if matches!(state.effect, Some(PickerEffect::ReopenLibrary {})) {
+                        picker.perform_effect(PickerEffect::ReopenLibrary {}, None);
+                        state.effect = None;
+                    } else if !current_press || !current && matches!(state.effect, Some(PickerEffect::Run { .. })) {
                         state.effect = None;
                     }
                     picker.take_delivery(&mut state);
