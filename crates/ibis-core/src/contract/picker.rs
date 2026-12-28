@@ -706,6 +706,22 @@ pub struct PickerDeliverResult {
     /// hold; the text pastes then.
     #[serde(default)]
     pub word: Option<PickerWordCitation>,
+    /// For a paste that replaces the citation the picker was opened on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub over: Option<PickerOver>,
+}
+
+/// What a paste replaces, around the cursor as it was when the picker opened. The app
+/// selects it, and pastes only if the selection then is this text. Otherwise it writes
+/// nothing and answers Declined.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PickerOver {
+    /// UTF-16 units before the cursor.
+    pub before: usize,
+    /// UTF-16 units after the cursor.
+    pub after: usize,
+    pub text: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -1733,6 +1749,13 @@ pub enum PickerIntent {
     /// opens in the picker unless a citation is already being made there.
     CitationHere {
         citation: String,
+    },
+    /// The line the cursor is in, on either side of it, from an app that can also select
+    /// in it. A citation the cursor stands in opens in the picker, unless one is already
+    /// being made there. Read for this alone: Ibis keeps no more than that citation.
+    TextHere {
+        before: String,
+        after: String,
     },
     /// A single local clue, never an online lookup or a replacement search.
     Suggest {

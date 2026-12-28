@@ -29,11 +29,21 @@ impl<'a> Connection<'a> {
     fn citation_here(&mut self, citation: &str) -> Result<PickerState, EngineError> {
         let asked = serde_json::from_str(citation).map_err(|_| ErrorCode::BadInput)?;
         if self.loading.as_ref().is_some_and(|loading| loading.opening.is_some()) {
-            self.here = Some(asked);
+            self.here = Some(Here::Citation(asked));
         } else {
             self.session.citation_here(&self.engine, asked);
         }
         Ok(self.session.state(&self.engine))
+    }
+
+    /// The same for the line around the cursor of another app.
+    fn text_here(&mut self, before: String, after: String) -> PickerState {
+        if self.loading.as_ref().is_some_and(|loading| loading.opening.is_some()) {
+            self.here = Some(Here::Line(before, after));
+        } else {
+            self.session.text_here(&self.engine, &before, &after);
+        }
+        self.session.state(&self.engine)
     }
 
     fn apply_intent(&mut self, intent: PickerIntent) -> Result<PickerState, EngineError> {
@@ -69,6 +79,7 @@ impl<'a> Connection<'a> {
         let intent = match intent {
             PickerIntent::SuggestDocument { path } => return Ok(self.offer_document(Path::new(&path))),
             PickerIntent::CitationHere { citation } => return self.citation_here(&citation),
+            PickerIntent::TextHere { before, after } => return Ok(self.text_here(before, after)),
             PickerIntent::UseDocumentLibrary { shown } => return Ok(self.use_document_library(shown)),
             PickerIntent::AssistantOutput { id, decision, file } => {
                 return self.decide_assistant_output(id, decision, file);

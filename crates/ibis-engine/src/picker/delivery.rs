@@ -6,7 +6,7 @@ use crate::{Engine, settings};
 use ibis_core::contract::picker::{
     DeliveryAck, DeliveryAction, DeliveryEffect, DeliveryIntent, DeliveryPlan, DeliveryReceipt, DestinationSend,
     PasteUncertainty, PickerDeliverRequest, PickerDeliverResult, PickerDeliveryReceiptRequest, PickerEditorDelivery,
-    PickerFix, PickerWordReference, WordInsertion, WordRefusal,
+    PickerFix, PickerOver, PickerWordReference, WordInsertion, WordRefusal,
 };
 use ibis_core::contract::write::{WriteLookup, WriteResolution, WriteTarget};
 use ibis_core::contract::{ClipboardContent, EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, Language};
@@ -43,6 +43,8 @@ pub(super) struct Context<'a> {
     pub writer_binding: &'a WriterBinding,
     /// The document's own citation this changes. It goes there and nowhere else.
     pub corrected: Option<Corrects<'a>>,
+    /// The text of the app in front that a paste replaces.
+    pub over: Option<&'a PickerOver>,
     /// When Return was pressed, if the engine saw it.
     pub entered: Option<Instant>,
     pub shares_references: bool,
@@ -75,6 +77,7 @@ impl Default for Context<'_> {
             promised_editable: false,
             writer_binding: &WriterBinding::Ordinary,
             corrected: None,
+            over: None,
             entered: None,
             shares_references: false,
             language: Language::English,
@@ -1007,6 +1010,7 @@ pub(super) fn deliver(
                     destination_send: None,
                     editor: None,
                     word: None,
+                    over: None,
                 })
             });
             matches!(answer, Ok(DeliveryAck::Held))
@@ -1074,6 +1078,8 @@ pub(super) fn deliver(
         if plan.action == DeliveryAction::Paste && word.is_none() && paste_left(context.until, now()).is_zero() {
             plan = make_plan(Some(CopyReason::PasteExpired), false, false);
         }
+        // Without the paste it is a copy like any other.
+        let over = context.over.filter(|_| plan.action == DeliveryAction::Paste).cloned();
         let give_back = plan.action == DeliveryAction::Paste
             && matches!(context.system, System::Macos | System::Windows | System::Linux)
             && saved.is_some_and(|settings| settings.portable.give_back_clipboard());
@@ -1100,6 +1106,7 @@ pub(super) fn deliver(
             editor: context.editor,
             destination_send,
             word,
+            over,
         };
         // The transport refuses a late answer itself. It must still learn that the citation was sent.
         let in_time = || now() < context.until || destination_send.is_some();

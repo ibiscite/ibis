@@ -1,4 +1,4 @@
-//! A citation of the open Word or Writer document, back in the picker to be changed.
+//! A citation of the open document, back in the picker to be changed.
 //!
 //! The document's own references stay the document's: the library only shows
 //! the ones it still has, and one it lacks, or has another work for, is shown
@@ -6,9 +6,10 @@
 //! person changed about it, never with what the library says of it now.
 
 use super::session::PickerSession;
+use super::written::Found;
 use crate::service::{CorrectedCite, Field};
 use crate::{Engine, outputs};
-use ibis_core::contract::picker::{PickerDetails, PickerEntry, PickerRow, PickerWordReference};
+use ibis_core::contract::picker::{PickerDetails, PickerEntry, PickerOver, PickerRow, PickerWordReference};
 use ibis_core::contract::{ItemRef, LibraryId, LibraryObject, Snapshot};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -38,27 +39,35 @@ pub struct Corrected {
     pub unsorted: bool,
 }
 
+/// Where the citation stands.
+pub(super) enum Source {
+    /// In a field of Word or Writer.
+    Field(Asked),
+    /// In the text of another app, in this format.
+    Text { over: PickerOver, format: String },
+}
+
 /// What the picker holds of the citation while it is changed.
 pub(super) struct Correction {
-    asked: Asked,
+    source: Source,
     /// Its references in the document's order, as they came.
     references: Vec<(ItemRef, PickerDetails)>,
     /// Which of them each on the shelf is.
     places: BTreeMap<u64, usize>,
     /// The ones shown as the document holds them.
-    outside: Arc<Snapshot>,
+    outside: Option<Arc<Snapshot>>,
 }
 
 impl Correction {
-    pub fn outside(&self) -> &Arc<Snapshot> {
-        &self.outside
+    pub fn outside(&self) -> Option<&Arc<Snapshot>> {
+        self.outside.as_ref()
     }
 }
 
 /// A correction on its way into a session: as asked, or as it was left when
 /// the library was read again.
 pub(super) enum Correcting {
-    Asked(Asked),
+    Asked(Source),
     Shown(Box<Correction>, Vec<(Shown, Option<usize>)>, bool),
 }
 
@@ -98,6 +107,21 @@ impl PickerSession {
         self.correction.is_some()
     }
 
+    /// Whether that citation is a field, which only Word or Writer can write.
+    pub(super) fn corrects_field(&self) -> bool {
+        self.correction
+            .as_ref()
+            .is_some_and(|correction| matches!(correction.source, Source::Field(_)))
+    }
+
+    /// The text a paste replaces.
+    pub(super) fn over(&self) -> Option<&PickerOver> {
+        match &self.correction.as_ref()?.source {
+            Source::Text { over, .. } => Some(over),
+            Source::Field(_) => None,
+        }
+    }
+
     /// A paper chosen while the document's only one is untouched takes its place,
     /// with the words before it and the form. Its page was the old paper's.
     pub(super) fn stand_in(&self, entries: &mut Vec<PickerEntry>) {
@@ -123,15 +147,20 @@ impl PickerSession {
     }
 
     pub(super) fn correct(&mut self, engine: &Engine, correcting: Correcting) {
-        let (asked, left) = match correcting {
-            Correcting::Asked(asked) => (asked, None),
+        let (source, left) = match correcting {
+            Correcting::Asked(source) => (source, None),
             Correcting::Shown(correction, shown, keep_order) => {
-                (correction.asked, Some((correction.references, shown, keep_order)))
+                (correction.source, Some((correction.references, shown, keep_order)))
             }
         };
-        let format = asked.style.clone().unwrap_or_else(|| outputs::DEFAULT_STYLE.into());
-        let unsorted = Field::unsorted(&asked.code);
-        let Some((mut correction, rows)) = self.read_correction(engine, asked) else {
+        let (format, unsorted) = match &source {
+            Source::Field(asked) => (
+                asked.style.clone().unwrap_or_else(|| outputs::DEFAULT_STYLE.into()),
+                Field::unsorted(&asked.code),
+            ),
+            Source::Text { format, .. } => (format.clone(), false),
+        };
+        let Some((mut correction, rows)) = self.read_correction(engine, source) else {
             return;
         };
         let new = left.is_none();
@@ -173,7 +202,23 @@ impl PickerSession {
         }
     }
 
-    fn read_correction(&self, engine: &Engine, asked: Asked) -> Option<(Correction, Vec<Shown>)> {
+    fn read_correction(&self, engine: &Engine, source: Source) -> Option<(Correction, Vec<Shown>)> {
+        let asked = match &source {
+            Source::Field(asked) => asked,
+            Source::Text { over, format } => {
+                let written = self.read_written(engine, &over.text, format)?;
+                let correction = Correction {
+                    source,
+                    references: (written.iter().map(|(row, details)| (row.id.clone(), details.clone()))).collect(),
+                    places: BTreeMap::new(),
+                    outside: None,
+                };
+                let shown = written
+                    .into_iter()
+                    .map(|(row, details)| (row, details, false, Default::default()));
+                return Some((correction, shown.collect()));
+            }
+        };
         let cited = Field::cited(&asked.code)?;
         let (outside, names) = shown_as_held(&cited)?;
         let library = engine.snapshot().ok();
@@ -191,10 +236,10 @@ impl PickerSession {
             shown.push((row, cited.details.clone(), false, Default::default()));
         }
         let correction = Correction {
-            asked,
+            source,
             references,
             places: BTreeMap::new(),
-            outside: Arc::new(outside),
+            outside: Some(Arc::new(outside)),
         };
         Some((correction, shown))
     }
@@ -211,7 +256,7 @@ impl PickerSession {
 
     /// Only the document has this one, so it can't be cited a second time from here.
     pub(super) fn only_in_document(&self, item: &ItemRef) -> bool {
-        let outside = self.correction.as_ref().map(Correction::outside);
+        let outside = self.correction.as_ref().and_then(Correction::outside);
         outside.is_some_and(|outside| outside.get(item).is_some())
     }
 
@@ -241,22 +286,49 @@ impl PickerSession {
     /// Take up the citation at the cursor of the app in front, if a new one could go
     /// straight into that document and none is being made here.
     pub(super) fn citation_here(&mut self, engine: &Engine, asked: Asked) {
-        let refused = self.delivery_refusal().is_some() || !self.paste_ready() || !self.choices().word_fields;
         let target = self.opening.target_app.as_ref();
-        if refused
-            || !target.is_some_and(ibis_core::destination::takes_word_fields)
-            || self.word_pane()
-            || self.asked_from_outside()
-            || self.has_citation()
-            || self.practice
-        {
+        let word = self.choices().word_fields && target.is_some_and(ibis_core::destination::takes_word_fields);
+        if !word || !self.can_take_up() {
             return;
         }
         if !readable(&asked.code) {
             self.set_remark(crate::catalogue::say(self.language(), "picker-citation-not-read", &[]));
             return;
         }
-        self.correct(engine, Correcting::Asked(asked));
+        self.take_up(engine, Source::Field(asked));
+    }
+
+    /// The same for a citation written as text, in the line around the cursor.
+    pub(super) fn text_here(&mut self, engine: &Engine, before: &str, after: &str) {
+        let target = self.opening.target_app.as_ref();
+        let text = target.is_some_and(|app| ibis_core::destination::citation_host(app).is_none());
+        if !text || !self.can_take_up() || !self.can_paste_text() {
+            return;
+        }
+        match self.find_written(engine, before, after) {
+            Found::Citation(over, format) => self.take_up(engine, Source::Text { over, format }),
+            Found::Unread => {
+                self.set_remark(crate::catalogue::say(
+                    self.language(),
+                    "picker-text-citation-not-read",
+                    &[],
+                ));
+            }
+            Found::Nothing => {}
+        }
+    }
+
+    fn can_take_up(&self) -> bool {
+        self.delivery_refusal().is_none()
+            && self.paste_ready()
+            && !self.word_pane()
+            && !self.asked_from_outside()
+            && !self.has_citation()
+            && !self.practice
+    }
+
+    fn take_up(&mut self, engine: &Engine, source: Source) {
+        self.correct(engine, Correcting::Asked(source));
         self.opening.corrects = true;
         self.shelf_changed();
     }
@@ -265,6 +337,9 @@ impl PickerSession {
     /// reference of it as a new citation would.
     pub(super) fn corrected(&self, new: Vec<PickerWordReference>) -> Option<Corrected> {
         let correction = self.correction.as_ref()?;
+        let Source::Field(asked) = &correction.source else {
+            return None;
+        };
         let entries = self.pending();
         if entries.len() != new.len() {
             return None;
@@ -293,7 +368,7 @@ impl PickerSession {
             })
             .collect();
         Some(Corrected {
-            asked: correction.asked.clone(),
+            asked: asked.clone(),
             cites,
             unsorted: self.keeps_order(),
         })
