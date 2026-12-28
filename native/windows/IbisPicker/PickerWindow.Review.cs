@@ -155,8 +155,8 @@ public sealed partial class PickerWindow
         {
             if (ReferenceEquals(fillReading, fill))
                 fillReading = null;
-            // The engine can forget the words now. Dismissing the picker does the same.
-            if (!closing.IsCancellationRequested && AppWindow.IsVisible)
+            // Hiding for screen capture can close the dialog without dismissing the picker.
+            if (!closing.IsCancellationRequested)
                 SubmitPassive(new PickerIntentCloseReading());
         }
         if (original && AppWindow.IsVisible)

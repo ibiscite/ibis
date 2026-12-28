@@ -1107,7 +1107,7 @@ impl Picker {
                                 )
                             )
                     {
-                        state.effect = None;
+                        picker.discard_effect(state.effect.take());
                     }
                     picker.take_delivery(&mut state);
                     if state.query_set && current {

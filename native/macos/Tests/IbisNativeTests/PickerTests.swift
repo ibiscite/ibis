@@ -380,6 +380,38 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
+    func testReadingThatCannotOpenReleasesTheRemainingParts() async throws {
+        let fixture = try Fixture()
+        let file = try fixture.shelf()
+        try Data("@book{atlas,title={Invented Atlas},file={notes.txt}}".utf8).write(to: file)
+        let notes = fixture.root.appendingPathComponent("notes.txt")
+        try Data(String(repeating: "Invented paragraph.\n\n", count: 3000).utf8).write(to: notes)
+        try fixture.identifyDaemon()
+        let client = fixture.client()
+        let store = PickerStore(engine: client, file: file)
+        store.present(app: fixture.opening.app)
+        defer { store.dismiss() }
+        try await eventually { store.settled && store.libraryReady }
+        store.type("atlas")
+        try await eventually { store.settled && store.highlight != nil }
+        let item = try XCTUnwrap(store.highlight)
+        let menu = try await client.act(.rowAction(action: .attachments, item: item))
+        guard case let .attachments(files, _, _, _, _)? = menu.effect else { return XCTFail("Missing attachments") }
+        let id = try XCTUnwrap(files.first?.id)
+        let read = PickerIntent.readAttachment(attachment: id, item: item, part: nil)
+        let first = try await client.act(read)
+        guard case let .reading(value)? = first.effect else { return XCTFail("Missing first part") }
+        let part = try XCTUnwrap(value.next?.part)
+        // There is no panel to present the second opening. A late turn must find no text.
+        store.send(read)
+        try await eventually { store.settled }
+        XCTAssertNil(store.reading)
+        let late = try await client.act(.readAttachment(attachment: id, item: item, part: part))
+        guard case let .reading(result)? = late.effect else { return XCTFail("Missing turn") }
+        XCTAssertTrue(result.turned && result.text.isEmpty && result.next == nil)
+    }
+
+    @MainActor
     func testTypedPagesAndDetailsStayWithTheirReference() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()

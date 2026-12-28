@@ -4215,12 +4215,14 @@ struct PickerAssistantOutput: Codable, Hashable, Sendable {
 
 struct PickerAttachment: Codable, Hashable, Sendable {
     let canOpen: Bool
+    let canRead: Bool
     let id: String
     let label: String
     let name: String
 
     enum CodingKeys: String, CodingKey {
         case canOpen = "can_open"
+        case canRead = "can_read"
         case id = "id"
         case label = "label"
         case name = "name"
@@ -4416,7 +4418,8 @@ enum PickerEffect: Codable, Hashable, Sendable {
     case preview(item: ItemRef, printed: String?, words: String?)
     case highlights(value: PickerHighlights)
     case quickLook(uris: [String])
-    case attachments(files: [PickerAttachment], item: ItemRef, open: String, save: String)
+    case reading(value: PickerReading)
+    case attachments(files: [PickerAttachment], item: ItemRef, open: String, read: String, save: String)
     case reveal(uri: String)
     case saveCopy(item: ItemRef, name: String)
     case reopenLibrary
@@ -4435,6 +4438,7 @@ enum PickerEffect: Codable, Hashable, Sendable {
         case uris = "uris"
         case files = "files"
         case open = "open"
+        case read = "read"
         case save = "save"
         case name = "name"
     }
@@ -4449,7 +4453,8 @@ enum PickerEffect: Codable, Hashable, Sendable {
         case "preview": self = .preview(item: try container.decode(ItemRef.self, forKey: .item), printed: try container.decodeIfPresent(String.self, forKey: .printed), words: try container.decodeIfPresent(String.self, forKey: .words))
         case "highlights": self = .highlights(value: try container.decode(PickerHighlights.self, forKey: .value))
         case "quick-look": self = .quickLook(uris: try container.decode([String].self, forKey: .uris))
-        case "attachments": self = .attachments(files: try container.decode([PickerAttachment].self, forKey: .files), item: try container.decode(ItemRef.self, forKey: .item), open: try container.decode(String.self, forKey: .open), save: try container.decode(String.self, forKey: .save))
+        case "reading": self = .reading(value: try container.decode(PickerReading.self, forKey: .value))
+        case "attachments": self = .attachments(files: try container.decode([PickerAttachment].self, forKey: .files), item: try container.decode(ItemRef.self, forKey: .item), open: try container.decode(String.self, forKey: .open), read: try container.decode(String.self, forKey: .read), save: try container.decode(String.self, forKey: .save))
         case "reveal": self = .reveal(uri: try container.decode(String.self, forKey: .uri))
         case "save-copy": self = .saveCopy(item: try container.decode(ItemRef.self, forKey: .item), name: try container.decode(String.self, forKey: .name))
         case "reopen-library": self = .reopenLibrary
@@ -4484,11 +4489,15 @@ enum PickerEffect: Codable, Hashable, Sendable {
         case let .quickLook(uris):
             try container.encode("quick-look", forKey: .effect)
             try container.encode(uris, forKey: .uris)
-        case let .attachments(files, item, open, save):
+        case let .reading(value):
+            try container.encode("reading", forKey: .effect)
+            try container.encode(value, forKey: .value)
+        case let .attachments(files, item, open, read, save):
             try container.encode("attachments", forKey: .effect)
             try container.encode(files, forKey: .files)
             try container.encode(item, forKey: .item)
             try container.encode(open, forKey: .open)
+            try container.encode(read, forKey: .read)
             try container.encode(save, forKey: .save)
         case let .reveal(uri):
             try container.encode("reveal", forKey: .effect)
@@ -4804,6 +4813,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case noticeFeedback(feedback: NoticeFeedback, opening: UInt64, prompt: NoticePrompt)
     case assistantOutput(decision: PickerOutputDecision, file: String?, id: Fingerprint)
     case openAttachment(attachment: String, item: ItemRef)
+    case readAttachment(attachment: String, item: ItemRef, part: UInt64?)
+    case closeReading
     case saveAttachment(attachment: String, destination: String, item: ItemRef, replace: Bool)
     case savePdfCopy(destination: String, item: ItemRef, replace: Bool)
     case dismiss
@@ -4853,6 +4864,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case decision = "decision"
         case file = "file"
         case attachment = "attachment"
+        case part = "part"
         case destination = "destination"
         case replace = "replace"
     }
@@ -4914,6 +4926,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "notice-feedback": self = .noticeFeedback(feedback: try container.decode(NoticeFeedback.self, forKey: .feedback), opening: try container.decode(UInt64.self, forKey: .opening), prompt: try container.decode(NoticePrompt.self, forKey: .prompt))
         case "assistant-output": self = .assistantOutput(decision: try container.decode(PickerOutputDecision.self, forKey: .decision), file: try container.decodeIfPresent(String.self, forKey: .file), id: try container.decode(Fingerprint.self, forKey: .id))
         case "open-attachment": self = .openAttachment(attachment: try container.decode(String.self, forKey: .attachment), item: try container.decode(ItemRef.self, forKey: .item))
+        case "read-attachment": self = .readAttachment(attachment: try container.decode(String.self, forKey: .attachment), item: try container.decode(ItemRef.self, forKey: .item), part: try container.decodeIfPresent(UInt64.self, forKey: .part))
+        case "close-reading": self = .closeReading
         case "save-attachment": self = .saveAttachment(attachment: try container.decode(String.self, forKey: .attachment), destination: try container.decode(String.self, forKey: .destination), item: try container.decode(ItemRef.self, forKey: .item), replace: try container.decode(Bool.self, forKey: .replace))
         case "save-pdf-copy": self = .savePdfCopy(destination: try container.decode(String.self, forKey: .destination), item: try container.decode(ItemRef.self, forKey: .item), replace: try container.decode(Bool.self, forKey: .replace))
         case "dismiss": self = .dismiss
@@ -5103,6 +5117,13 @@ enum PickerIntent: Codable, Hashable, Sendable {
             try container.encode("open-attachment", forKey: .intent)
             try container.encode(attachment, forKey: .attachment)
             try container.encode(item, forKey: .item)
+        case let .readAttachment(attachment, item, part):
+            try container.encode("read-attachment", forKey: .intent)
+            try container.encode(attachment, forKey: .attachment)
+            try container.encode(item, forKey: .item)
+            try container.encodeIfPresent(part, forKey: .part)
+        case .closeReading:
+            try container.encode("close-reading", forKey: .intent)
         case let .saveAttachment(attachment, destination, item, replace):
             try container.encode("save-attachment", forKey: .intent)
             try container.encode(attachment, forKey: .attachment)
@@ -5536,6 +5557,26 @@ enum PickerProblemKind: String, Codable, Hashable, Sendable {
 struct PickerRange: Codable, Hashable, Sendable {
     let end: UInt64
     let start: UInt64
+}
+
+struct PickerReading: Codable, Hashable, Sendable {
+    let attachment: String
+    let file: String?
+    let item: ItemRef
+    let next: PickerReadingTurn?
+    let note: String
+    let open: String?
+    let position: String?
+    let previous: PickerReadingTurn?
+    let reference: String
+    let text: String
+    let title: String
+    let turned: Bool
+}
+
+struct PickerReadingTurn: Codable, Hashable, Sendable {
+    let label: String
+    let part: UInt64
 }
 
 struct PickerReferenceList: Codable, Hashable, Sendable {
@@ -9447,6 +9488,7 @@ extension PickerIntent {
         case .inputUsed: true
         case .noticeInteraction: true
         case .refreshNotice: true
+        case .closeReading: true
         case .noticeFeedback(.shown, _, _): true
         default: false
         }

@@ -745,6 +745,11 @@ public sealed partial class PickerWindow : Window
                 if (state.Effect is { } effect and not PickerEffectRun)
                     await PerformEffect(effect);
             }
+            else if (state.Effect is PickerEffectReading { Value.Turned: false })
+            {
+                // Forget a stale opening before another queued Read can replace it.
+                await engine.PickerActAsync(new PickerIntentCloseReading(), closing.Token);
+            }
         }
         catch (PickerRequestException refusal)
         {

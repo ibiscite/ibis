@@ -877,6 +877,16 @@ final class PickerStore: ObservableObject {
 
     func dismiss(forDelivery: Bool = false) {
         savedHighlights = nil
+        if forDelivery, reading != nil {
+            // Delivery skips Dismiss. Finish forgetting this view before the next opening.
+            let previous = dismissal
+            let pending = pump
+            dismissal = Task { [engine] in
+                await previous?.value
+                await pending?.value
+                _ = try? await engine.act(.closeReading)
+            }
+        }
         reading = nil
         openDocument = nil
         announcer.cancel()
@@ -1430,6 +1440,14 @@ final class PickerStore: ObservableObject {
                     next = try await engine.act(intent)
                 }
                 guard !Task.isCancelled else { return }
+                // A file may finish opening after the picker has hidden or moved on.
+                // Release its text before processing any subsequent Read.
+                if case let .reading(value)? = next.effect, !value.turned,
+                   opening == nil || isOpening || panel?.pickerIsOpen != true ||
+                   next.query != query || next.revision < (state?.revision ?? 0) {
+                    _ = try await engine.act(.closeReading)
+                    continue
+                }
                 // Undo took a library switch back. What was typed since then is a search in that library.
                 if case .reopenLibrary? = next.effect, opening != nil {
                     useSavedLibrary()
