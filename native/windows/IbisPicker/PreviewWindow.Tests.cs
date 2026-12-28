@@ -38,7 +38,7 @@ public sealed partial class PreviewWindow
             writeCopy = (text, _, _) => { copies.Add(text); return true; },
             document = new(replies, 1, "tides", "one", "Tides", null, null, 2, null, null,
                 new("tides", "fixture"), new(new(1, 0), "one"), null, false, null, true),
-            page = new(1, 600000, 800000, 0, "41", null, "41", "41", "41", "41"),
+            page = new(1, 600000, 800000, 0, "41", null, "41", "41", "41", "41", true),
         };
         try
         {
@@ -85,7 +85,7 @@ public sealed partial class PreviewWindow
             Ask(cite: true);
             int refreshed = 0;
             reader.refreshPicker = () => refreshed++;
-            replies.Answer = new PreviewWireEffectAdded("Added");
+            replies.Answer = new PreviewWireEffectAdded(PreviewWireNext.Deliver, "Added");
             replies.BeforeReply = () =>
             {
                 reader.navigationTurn++;

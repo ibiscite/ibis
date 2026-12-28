@@ -101,8 +101,12 @@ pub struct PreviewShortcut {
 pub enum PreviewAction {
     RestoreLink,
     LinkReference,
-    /// The selection's pages, or this page.
+    /// This page, or the selection when it is on this page. Return does it.
     Cite,
+    /// The same, added beside the picker's other references instead of delivered.
+    Add,
+    /// The selection, wherever the page in view is.
+    CiteSelection,
     /// From the page cited last through this one.
     CiteThrough,
     /// Goes on with the citation that waited for a linked reference.
@@ -118,8 +122,6 @@ pub enum PreviewAction {
     Zotero,
     /// Discard the passage, including a read that has not finished.
     ClearSelection,
-    /// Cite the displayed page. The selection ID still guards against replacement.
-    CitePage,
 }
 
 impl PreviewAction {
@@ -127,7 +129,7 @@ impl PreviewAction {
     pub fn cites(self) -> bool {
         matches!(
             self,
-            Self::Cite | Self::CitePage | Self::CiteThrough | Self::CopyWithCitation
+            Self::Cite | Self::Add | Self::CiteSelection | Self::CiteThrough | Self::CopyWithCitation
         )
     }
 }
@@ -173,6 +175,8 @@ pub enum PreviewCommandNeeds {
     Text,
     /// A reference that came from Zotero.
     Zotero,
+    /// A picker that takes the citation, as `adds` says on each page.
+    Picker,
 }
 
 #[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -180,6 +184,8 @@ pub enum PreviewCommandNeeds {
 pub struct PreviewPageReply {
     /// The main action for this document and the current picker session.
     pub cite_label: String,
+    /// Whether a citation goes to an open picker, so that Add has somewhere to go.
+    pub adds: bool,
     /// Only attached PDFs can be resolved again in the picker's library.
     pub reader: Option<Box<super::picker::PickerReaderPage>>,
     pub page: u32,
@@ -334,6 +340,17 @@ pub struct PreviewSelection {
     pub pages: String,
 }
 
+/// What the window does once the picker has its citation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+#[schemars(rename = "PreviewWireNext")]
+pub enum PreviewNext {
+    /// Close the window and press Return in the picker, once it shows this citation.
+    Deliver,
+    /// Go back to the picker's search, for the next reference.
+    Search,
+}
+
 #[derive(Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 #[schemars(rename = "PreviewWireEffect")]
@@ -344,7 +361,9 @@ pub enum PreviewEffect {
         rtf: Option<String>,
         notice: Option<String>,
     },
+    /// The picker has the citation.
     Added {
+        next: PreviewNext,
         notice: Option<String>,
     },
     Print {
