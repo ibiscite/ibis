@@ -1168,7 +1168,7 @@ public sealed partial class PreviewWindow
             return;
         }
         if (!reader.HasPassage(pin.Turn)) { SetNotice(Word("preview-original-needed")); return; }
-        var parts = new StackPanel { Spacing = 12 };
+        var parts = new StackPanel { Spacing = DesignTokens.GapGroup };
         foreach (var part in new[] { first, second })
         {
             parts.Children.Add(new TextBlock { Text = part.Source, TextWrapping = TextWrapping.Wrap });
