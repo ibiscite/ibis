@@ -192,7 +192,10 @@ enum Input {
     StartPractice,
     /// Welcome's Try it page: practice over sample papers, whatever the picker shows.
     WelcomePractice,
-    ShowRowMenu(Option<ItemRef>),
+    ShowRowMenu {
+        expected: Option<ItemRef>,
+        input: u64,
+    },
     FormatMenu,
     FormatPreview,
     WhyFormat,
@@ -397,6 +400,9 @@ pub(crate) struct Picker {
     row_menus: RefCell<Vec<PickerRowMenu>>,
     /// A row's menu is open; it sits under Search, so Search's keys leave it alone.
     row_menu_open: Cell<bool>,
+    preview_pending: Cell<bool>,
+    /// The row and input that asked for a menu while its citation was being formatted.
+    menu_after_preview: Cell<Option<(ItemRef, u64)>>,
     /// The references Share These References hands to the Ibis window.
     share: RefCell<Vec<ItemRef>>,
     pending: RefCell<VecDeque<Input>>,

@@ -562,6 +562,13 @@ impl Picker {
         self.suggestion.update(offered);
         self.fit_frame();
         self.ticket.replace(ticket);
+        self.preview_pending.set(pending);
+        if let Some((item, input)) = self.menu_after_preview.take() {
+            self.pending.borrow_mut().push_front(Input::ShowRowMenu {
+                expected: Some(item),
+                input,
+            });
+        }
         self.stream.set(Some(stream));
         if let Some(effect) = state.effect {
             self.perform_effect(effect, None);

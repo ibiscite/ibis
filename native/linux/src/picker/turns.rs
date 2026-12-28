@@ -439,14 +439,21 @@ impl Picker {
                         Turn::Edit(intent)
                     }
                 },
-                Input::ShowRowMenu(expected) => {
-                    if self.accept_row_input.get()
+                Input::ShowRowMenu { expected, input } => {
+                    if self.input_revision.get() == input
+                        && self.accept_row_input.get()
                         && self.palette.borrow().is_none()
                         && !self.practice.get()
                         && let Some(item) = self.row_menu_target.borrow().as_ref()
                         && expected.as_ref().is_none_or(|id| id == item)
                     {
-                        self.show_row_menu(item);
+                        // Highlight can return the rows first. The citation that follows
+                        // advances the revision and would invalidate a menu opened now.
+                        if self.preview_pending.get() {
+                            self.menu_after_preview.set(Some((item.clone(), input)));
+                        } else {
+                            self.show_row_menu(item);
+                        }
                     }
                     continue;
                 }
