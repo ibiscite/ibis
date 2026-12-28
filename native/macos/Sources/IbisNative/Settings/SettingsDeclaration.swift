@@ -209,7 +209,7 @@ enum SettingsBinding: Hashable, Sendable {
     case action(key: SettingsButtonCommand)
     case control
     case detailLink
-    case pickerKey(command: PickerActionId)
+    case command
 }
 enum SettingsButtonCommand: String, Hashable, Sendable {
     case reloadLibrary = "reload-library"
@@ -1579,7 +1579,7 @@ enum SettingsDeclaration {
                     id: "citing",
                     rows: [
                         SettingsRow(
-                            binding: .pickerKey(command: .page),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1592,7 +1592,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .format),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1605,7 +1605,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .copy),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1618,7 +1618,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .citationDetails),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1631,7 +1631,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .undo),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1644,7 +1644,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .redo),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1657,7 +1657,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .reopenLast),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1670,7 +1670,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .copyEntry),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1691,7 +1691,7 @@ enum SettingsDeclaration {
                     id: "navigation",
                     rows: [
                         SettingsRow(
-                            binding: .pickerKey(command: .clearSearch),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1704,7 +1704,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .searchFromScreen),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1717,7 +1717,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .respondToNotice),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1730,7 +1730,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .dismissNotice),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1751,7 +1751,7 @@ enum SettingsDeclaration {
                     id: "library",
                     rows: [
                         SettingsRow(
-                            binding: .pickerKey(command: .openSource),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1764,7 +1764,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .locateLibrary),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1777,7 +1777,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .chooseLibrary),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1790,7 +1790,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .reload),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1803,7 +1803,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .addReference),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1816,7 +1816,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .quickLookPdf),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1837,7 +1837,7 @@ enum SettingsDeclaration {
                     id: "view",
                     rows: [
                         SettingsRow(
-                            binding: .pickerKey(command: .peek),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1850,7 +1850,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .largerText),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1863,7 +1863,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .smallerText),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1876,7 +1876,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .resetTextSize),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1897,7 +1897,7 @@ enum SettingsDeclaration {
                     id: "help",
                     rows: [
                         SettingsRow(
-                            binding: .pickerKey(command: .actions),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1910,7 +1910,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .settings),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1923,7 +1923,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .keyboardHelp),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1939,12 +1939,223 @@ enum SettingsDeclaration {
                     title: "settings-keys-help"
                 ),
                 SettingsGroup(
+                    collapsed: false,
+                    footer: nil,
+                    id: "reader",
+                    rows: [
+                        SettingsRow(
+                            binding: .command,
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-reader-line",
+                            id: .keyReaderFind,
+                            label: "preview-find",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.find.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .command,
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-reader-line",
+                            id: .keyReaderNextMatch,
+                            label: "preview-next-match",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.next-match.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .command,
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-reader-line",
+                            id: .keyReaderPreviousMatch,
+                            label: "preview-previous-match",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.previous-match.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .command,
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-reader-line",
+                            id: .keyReaderGoToPage,
+                            label: "preview-go-to-page",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.go-to-page.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .command,
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-reader-line",
+                            id: .keyReaderBack,
+                            label: "preview-back",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.back.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .command,
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-reader-line",
+                            id: .keyReaderForward,
+                            label: "preview-forward",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.forward.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .command,
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-reader-line",
+                            id: .keyReaderSidebar,
+                            label: "preview-sidebar",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.sidebar.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .command,
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-reader-line",
+                            id: .keyReaderZoomIn,
+                            label: "preview-zoom-in",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.zoom-in.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .command,
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-reader-line",
+                            id: .keyReaderZoomOut,
+                            label: "preview-zoom-out",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.zoom-out.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .command,
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-reader-line",
+                            id: .keyReaderZoomReset,
+                            label: "preview-zoom-reset",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.zoom-reset.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .command,
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-reader-line",
+                            id: .keyReaderPrint,
+                            label: "preview-print",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.print.macos",
+                            target: nil
+                        )
+                    ],
+                    title: "preview-shortcuts"
+                ),
+                SettingsGroup(
+                    collapsed: false,
+                    footer: nil,
+                    id: "window",
+                    rows: [
+                        SettingsRow(
+                            binding: .command,
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-window-line",
+                            id: .keyHomeFind,
+                            label: "preview-find",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.find-references.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .command,
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-window-line",
+                            id: .keyHomeAdd,
+                            label: "picker-add-reference",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.new-reference.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .command,
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-window-line",
+                            id: .keyHomeDetails,
+                            label: "home-local-details",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.show-details.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
+                            binding: .command,
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-window-line",
+                            id: .keyHomeRefresh,
+                            label: "home-refresh",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.refresh-library.macos",
+                            target: nil
+                        )
+                    ],
+                    title: "settings-keys-window"
+                ),
+                SettingsGroup(
                     collapsed: true,
                     footer: "settings-keys-more-footer",
                     id: "more",
                     rows: [
                         SettingsRow(
-                            binding: .pickerKey(command: .whyFormat),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1957,7 +2168,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .keepOrder),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1970,7 +2181,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .deliverBibliography),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1983,7 +2194,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .referenceList),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -1996,7 +2207,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .startOver),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2009,7 +2220,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .suggestClipboard),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2022,7 +2233,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .readPagePhoto),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2035,7 +2246,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .sortRelevance),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2048,7 +2259,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .sortYear),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2061,7 +2272,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .sortDateAdded),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2074,7 +2285,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .citedSinceOpening),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2087,7 +2298,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .chooseManuscript),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2100,7 +2311,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .lookupOnline),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2113,7 +2324,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .retractionCheck),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2126,7 +2337,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .findFreeCopy),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2139,7 +2350,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .copyOnlineResult),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2152,7 +2363,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .wordBibliography),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2165,7 +2376,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .wordRefresh),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2178,7 +2389,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .wordRestyle),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2191,7 +2402,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .largerPicker),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2204,7 +2415,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .keepOpen),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2217,7 +2428,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .resetPosition),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2230,7 +2441,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .openIbisWindow),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2243,7 +2454,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .shareReferences),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2256,7 +2467,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .verifyCitations),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2269,7 +2480,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .practice),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2282,7 +2493,7 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
-                            binding: .pickerKey(command: .checkCopiedCitation),
+                            binding: .command,
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
                             enabledWhen: nil,
@@ -2572,34 +2783,49 @@ enum SettingsDeclaration {
     static let keyActions = pages[5].groups[4].rows[0]
     static let keySettings = pages[5].groups[4].rows[1]
     static let keyKeyboardHelp = pages[5].groups[4].rows[2]
-    static let keyWhyFormat = pages[5].groups[5].rows[0]
-    static let keyKeepOrder = pages[5].groups[5].rows[1]
-    static let keyDeliverBibliography = pages[5].groups[5].rows[2]
-    static let keyReferenceList = pages[5].groups[5].rows[3]
-    static let keyStartOver = pages[5].groups[5].rows[4]
-    static let keySuggestClipboard = pages[5].groups[5].rows[5]
-    static let keyReadPagePhoto = pages[5].groups[5].rows[6]
-    static let keySortRelevance = pages[5].groups[5].rows[7]
-    static let keySortYear = pages[5].groups[5].rows[8]
-    static let keySortDateAdded = pages[5].groups[5].rows[9]
-    static let keyCitedSinceOpening = pages[5].groups[5].rows[10]
-    static let keyChooseManuscript = pages[5].groups[5].rows[11]
-    static let keyLookupOnline = pages[5].groups[5].rows[12]
-    static let keyRetractionCheck = pages[5].groups[5].rows[13]
-    static let keyFindFreeCopy = pages[5].groups[5].rows[14]
-    static let keyCopyOnlineResult = pages[5].groups[5].rows[15]
-    static let keyWordBibliography = pages[5].groups[5].rows[16]
-    static let keyWordRefresh = pages[5].groups[5].rows[17]
-    static let keyWordRestyle = pages[5].groups[5].rows[18]
-    static let keyLargerPicker = pages[5].groups[5].rows[19]
-    static let keyKeepOpen = pages[5].groups[5].rows[20]
-    static let keyResetPosition = pages[5].groups[5].rows[21]
-    static let keyOpenIbisWindow = pages[5].groups[5].rows[22]
-    static let keyShareReferences = pages[5].groups[5].rows[23]
-    static let keyVerifyCitations = pages[5].groups[5].rows[24]
-    static let keyPractice = pages[5].groups[5].rows[25]
-    static let keyCheckCopiedCitation = pages[5].groups[5].rows[26]
-    static let resetPickerKeys = pages[5].groups[5].rows[27]
+    static let keyReaderFind = pages[5].groups[5].rows[0]
+    static let keyReaderNextMatch = pages[5].groups[5].rows[1]
+    static let keyReaderPreviousMatch = pages[5].groups[5].rows[2]
+    static let keyReaderGoToPage = pages[5].groups[5].rows[3]
+    static let keyReaderBack = pages[5].groups[5].rows[4]
+    static let keyReaderForward = pages[5].groups[5].rows[5]
+    static let keyReaderSidebar = pages[5].groups[5].rows[6]
+    static let keyReaderZoomIn = pages[5].groups[5].rows[7]
+    static let keyReaderZoomOut = pages[5].groups[5].rows[8]
+    static let keyReaderZoomReset = pages[5].groups[5].rows[9]
+    static let keyReaderPrint = pages[5].groups[5].rows[10]
+    static let keyHomeFind = pages[5].groups[6].rows[0]
+    static let keyHomeAdd = pages[5].groups[6].rows[1]
+    static let keyHomeDetails = pages[5].groups[6].rows[2]
+    static let keyHomeRefresh = pages[5].groups[6].rows[3]
+    static let keyWhyFormat = pages[5].groups[7].rows[0]
+    static let keyKeepOrder = pages[5].groups[7].rows[1]
+    static let keyDeliverBibliography = pages[5].groups[7].rows[2]
+    static let keyReferenceList = pages[5].groups[7].rows[3]
+    static let keyStartOver = pages[5].groups[7].rows[4]
+    static let keySuggestClipboard = pages[5].groups[7].rows[5]
+    static let keyReadPagePhoto = pages[5].groups[7].rows[6]
+    static let keySortRelevance = pages[5].groups[7].rows[7]
+    static let keySortYear = pages[5].groups[7].rows[8]
+    static let keySortDateAdded = pages[5].groups[7].rows[9]
+    static let keyCitedSinceOpening = pages[5].groups[7].rows[10]
+    static let keyChooseManuscript = pages[5].groups[7].rows[11]
+    static let keyLookupOnline = pages[5].groups[7].rows[12]
+    static let keyRetractionCheck = pages[5].groups[7].rows[13]
+    static let keyFindFreeCopy = pages[5].groups[7].rows[14]
+    static let keyCopyOnlineResult = pages[5].groups[7].rows[15]
+    static let keyWordBibliography = pages[5].groups[7].rows[16]
+    static let keyWordRefresh = pages[5].groups[7].rows[17]
+    static let keyWordRestyle = pages[5].groups[7].rows[18]
+    static let keyLargerPicker = pages[5].groups[7].rows[19]
+    static let keyKeepOpen = pages[5].groups[7].rows[20]
+    static let keyResetPosition = pages[5].groups[7].rows[21]
+    static let keyOpenIbisWindow = pages[5].groups[7].rows[22]
+    static let keyShareReferences = pages[5].groups[7].rows[23]
+    static let keyVerifyCitations = pages[5].groups[7].rows[24]
+    static let keyPractice = pages[5].groups[7].rows[25]
+    static let keyCheckCopiedCitation = pages[5].groups[7].rows[26]
+    static let resetPickerKeys = pages[5].groups[7].rows[27]
     static let aiPage = pages[6]
     static let pauseAi = pages[6].groups[0].rows[0]
     static let aiApps = pages[6].groups[0].rows[1]
@@ -3451,7 +3677,9 @@ enum SettingsDeclaration {
         "general-show-tips-label": .generalShowTipsLabel,
         "general-small-surprises-description": .generalSmallSurprisesDescription,
         "general-small-surprises-label": .generalSmallSurprisesLabel,
+        "home-local-details": .homeLocalDetails,
         "home-open": .homeOpen,
+        "home-refresh": .homeRefresh,
         "home-share-references": .homeShareReferences,
         "import-preflight-choose": .importPreflightChoose,
         "import-preflight-help": .importPreflightHelp,
@@ -3535,6 +3763,18 @@ enum SettingsDeclaration {
         "picker-word-refresh": .pickerWordRefresh,
         "picker-word-restore-style": .pickerWordRestoreStyle,
         "picker-word-restyle": .pickerWordRestyle,
+        "preview-back": .previewBack,
+        "preview-find": .previewFind,
+        "preview-forward": .previewForward,
+        "preview-go-to-page": .previewGoToPage,
+        "preview-next-match": .previewNextMatch,
+        "preview-previous-match": .previewPreviousMatch,
+        "preview-print": .previewPrint,
+        "preview-shortcuts": .previewShortcuts,
+        "preview-sidebar": .previewSidebar,
+        "preview-zoom-in": .previewZoomIn,
+        "preview-zoom-out": .previewZoomOut,
+        "preview-zoom-reset": .previewZoomReset,
         "settings-about-app-name": .settingsAboutAppName,
         "settings-about-licence": .settingsAboutLicence,
         "settings-about-licence-line": .settingsAboutLicenceLine,
@@ -3620,6 +3860,8 @@ enum SettingsDeclaration {
         "settings-key-help": .settingsKeyHelp,
         "settings-key-line": .settingsKeyLine,
         "settings-key-notice-action": .settingsKeyNoticeAction,
+        "settings-key-reader-line": .settingsKeyReaderLine,
+        "settings-key-window-line": .settingsKeyWindowLine,
         "settings-key-words": .settingsKeyWords,
         "settings-keys-citing": .settingsKeysCiting,
         "settings-keys-help": .settingsKeysHelp,
@@ -3627,6 +3869,7 @@ enum SettingsDeclaration {
         "settings-keys-more-footer": .settingsKeysMoreFooter,
         "settings-keys-navigation": .settingsKeysNavigation,
         "settings-keys-view": .settingsKeysView,
+        "settings-keys-window": .settingsKeysWindow,
         "settings-learn-search": .settingsLearnSearch,
         "settings-learn-search-line": .settingsLearnSearchLine,
         "settings-libraries": .settingsLibraries,
@@ -3875,7 +4118,6 @@ enum SettingsDeclaration {
         "welcome-style-title": .welcomeStyleTitle,
         "welcome-type": .welcomeType,
         "preview-actual-size": .previewActualSize,
-        "preview-back": .previewBack,
         "preview-choose-file": .previewChooseFile,
         "preview-cite": .previewCite,
         "preview-cite-page": .previewCitePage,
@@ -3902,13 +4144,10 @@ enum SettingsDeclaration {
         "preview-error-share-space": .previewErrorShareSpace,
         "preview-error-slow": .previewErrorSlow,
         "preview-error-unavailable": .previewErrorUnavailable,
-        "preview-find": .previewFind,
         "preview-find-hint": .previewFindHint,
         "preview-find-incomplete": .previewFindIncomplete,
         "preview-find-one-unknown": .previewFindOneUnknown,
         "preview-fit-width": .previewFitWidth,
-        "preview-forward": .previewForward,
-        "preview-go-to-page": .previewGoToPage,
         "preview-inferred": .previewInferred,
         "preview-link": .previewLink,
         "preview-link-cancel": .previewLinkCancel,
@@ -3922,7 +4161,6 @@ enum SettingsDeclaration {
         "preview-link-unavailable": .previewLinkUnavailable,
         "preview-loading": .previewLoading,
         "preview-matches": .previewMatches,
-        "preview-next-match": .previewNextMatch,
         "preview-next-page": .previewNextPage,
         "preview-no-matches": .previewNoMatches,
         "preview-no-text": .previewNoText,
@@ -3946,9 +4184,7 @@ enum SettingsDeclaration {
         "preview-passage-missing": .previewPassageMissing,
         "preview-passage-partly": .previewPassagePartly,
         "preview-passage-unplaced": .previewPassageUnplaced,
-        "preview-previous-match": .previewPreviousMatch,
         "preview-previous-page": .previewPreviousPage,
-        "preview-print": .previewPrint,
         "preview-quote-limited": .previewQuoteLimited,
         "preview-reading": .previewReading,
         "preview-reading-slow": .previewReadingSlow,
@@ -3958,10 +4194,8 @@ enum SettingsDeclaration {
         "preview-review-scan": .previewReviewScan,
         "preview-save-as": .previewSaveAs,
         "preview-share": .previewShare,
-        "preview-shortcuts": .previewShortcuts,
         "preview-show-original": .previewShowOriginal,
         "preview-show-translation": .previewShowTranslation,
-        "preview-sidebar": .previewSidebar,
         "preview-similar-passage": .previewSimilarPassage,
         "preview-since-cited": .previewSinceCited,
         "preview-translation": .previewTranslation,
@@ -3972,9 +4206,6 @@ enum SettingsDeclaration {
         "preview-use-original": .previewUseOriginal,
         "preview-window": .previewWindow,
         "preview-zoom": .previewZoom,
-        "preview-zoom-in": .previewZoomIn,
-        "preview-zoom-out": .previewZoomOut,
-        "preview-zoom-reset": .previewZoomReset,
         "settings-detail-select": .settingsDetailSelect,
     ]
 }

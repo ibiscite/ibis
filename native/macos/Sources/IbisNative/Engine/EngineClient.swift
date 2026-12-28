@@ -648,8 +648,8 @@ final class EngineClient: @unchecked Sendable {
     }
 
     /// A refused key comes back with `keyRefusal` and changes nothing.
-    func setKey(_ command: PickerActionId, _ binding: String?) async throws -> SettingsResult {
-        try await changeSettings(.setKey(binding: binding, command: command))
+    func setKey(_ row: SettingsRowId, _ binding: String?) async throws -> SettingsResult {
+        try await changeSettings(.setKey(binding: binding, row: row))
     }
 
     func discoverZotero() async throws -> SettingsResult {

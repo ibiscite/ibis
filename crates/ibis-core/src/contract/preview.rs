@@ -86,7 +86,28 @@ pub struct PreviewCatalogueWord {
     pub text: String,
 }
 
-#[derive(Clone, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+/// What a key does in the Reader. A Reader key and a picker key may be the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReaderCommand {
+    OpenPreview,
+    Find,
+    NextMatch,
+    PreviousMatch,
+    GoToPage,
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
+    CitePage,
+    AddPage,
+    CiteThroughPage,
+    Sidebar,
+    Print,
+    Back,
+    Forward,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[schemars(rename = "PreviewWireShortcut")]
 pub struct PreviewShortcut {
     pub id: String,

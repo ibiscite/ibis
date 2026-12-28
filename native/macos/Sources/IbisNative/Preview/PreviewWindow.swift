@@ -111,7 +111,8 @@ final class PreviewReader: ObservableObject {
     let initialQuery: String?
     let titleHint: String
     private let connectedPicker: () -> Bool
-    private let citeAdded: () -> Void
+    /// The picker has the citation: it goes on to its own Return, or back to its search.
+    var citeAdded: (PreviewWireNext) -> Void
     private var openTask: Task<Void, Never>?
     private var pageLookupTask: Task<Void, Never>?
     var sharing = FileSharingPicker()
@@ -136,7 +137,7 @@ final class PreviewReader: ObservableObject {
     weak var window: NSWindow?
 
     init(client: PreviewClient, request: PreviewOpenRequest, title: String = "", find: String? = nil,
-         connectedPicker: @escaping () -> Bool = { false }, citeAdded: @escaping () -> Void = {}) {
+         connectedPicker: @escaping () -> Bool = { false }, citeAdded: @escaping (PreviewWireNext) -> Void = { _ in }) {
         self.client = client
         self.request = request
         titleHint = title
@@ -236,6 +237,10 @@ final class PreviewReader: ObservableObject {
                 self.error = previewError(error)
             }
         }
+        readKeys()
+    }
+
+    func readKeys() {
         Task { [weak self, client] in
             guard let known = try? await client.keys(), let self else { return }
             self.keys = known.shortcuts
@@ -900,7 +905,7 @@ final class PreviewReader: ObservableObject {
                 let reply = try await client.act(action, page: page, field: input, selection: selectionID,
                                                  revision: primary ? shown.revision : nil, in: document.doc)
                 // A committed citation belongs to the picker even after this window closes.
-                if case .effect(_, _, .added) = reply, connectedPicker() { citeAdded() }
+                if case .effect(_, _, .added(let next, _)) = reply, connectedPicker() { citeAdded(next) }
                 guard !Task.isCancelled, let self, self.document?.doc == document.doc else { return }
                 if action == .readPage {
                     self.readTask = nil
@@ -1163,6 +1168,8 @@ final class PreviewReader: ObservableObject {
         // A field keeps its own Return, and one held press cites once.
         case "cite-page" where window?.firstResponder === pagesView && canCite:
             if !event.isARepeat { cite() }
+        case "add-page" where window?.firstResponder === pagesView && canCite && pageInfo[current.page]?.adds == true:
+            if !event.isARepeat { act(.add) }
         case "cite-through-page" where canCite:
             if !event.isARepeat { act(.citeThrough) }
         case "sidebar": columns = columns == .detailOnly ? .all : .detailOnly

@@ -137,6 +137,7 @@ final class PickerStore: ObservableObject {
     var pickerPlacement: OpeningPlacement = .sentence
     @Published var accent: Accent = .system
     @Published var textSize: TextSize = .default
+    @Published var homeShortcuts: [HomeShortcut] = []
     var smallSurprises = false
     @Published var formatMode: PickerFormatMode? { didSet { refreshPeek() } }
     @Published var formatQuery = ""
@@ -217,12 +218,14 @@ final class PickerStore: ObservableObject {
         { [weak self, openingGeneration] in self?.openingGeneration == openingGeneration && self?.opening != nil }
     }
 
-    func refreshAfterPreviewCitation() {
+    /// Shows the citation a PDF added, then presses Return when the person cited rather than added.
+    func refreshAfterPreviewCitation(next step: PreviewWireNext) {
         guard let opening else { return }
         Task { [weak self, engine, openingGeneration] in
             guard let next = try? await engine.readFormat(for: opening),
                   let self, self.openingGeneration == openingGeneration, self.opening == opening else { return }
             self.apply(next)
+            if step == .deliver { self.deliver() }
         }
     }
     private let openPicker: (PickerOpenRequest) async throws -> PickerOpenResult
@@ -967,6 +970,7 @@ final class PickerStore: ObservableObject {
         accent = settings.preferences.accent
         textSize = settings.preferences.textSize
         savedSize = settings.preferences.textSize
+        homeShortcuts = settings.homeShortcuts
         if previewPanel != settings.preferences.previewPanel {
             previewPanel = settings.preferences.previewPanel
             peekOverride = nil
