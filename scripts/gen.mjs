@@ -158,7 +158,7 @@ function nativeLayout({ tokens, collapse, footer, frames }, design) {
 /** The picker words Windows shows in the tray, Settings, and notices. */
 export const WINDOWS_PICKER_WORDS = ["open", "bibliographyCopied", "choose", "settings", "quit", "settingsSearch", "settingsNoResults",
   "commandPalette", "commandPaletteHelp", "searchReferences", "openReference",
-  "openLibrary", "recentPickerCitations", "noLibrarySelected",
+  "openLibrary", "recentPickerCitations", "noLibrarySelected", "checkDocument", "checkDocumentAction",
   "missingShortcut", "tryAgain", "timedOut", "wordInsertFailed", "disconnected", "invalidFrame", "noEngine",
   "editorDeliveryUnconfirmed", "requestFailed", "done",
   "startupDisabledByUser", "startupDisabledByPolicy", "startupEnabledByPolicy", "startupReadFailed", "startupChangeFailed",

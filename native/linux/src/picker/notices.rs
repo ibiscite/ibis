@@ -250,6 +250,8 @@ impl Picker {
         match notice.command {
             // Answered above; running it again would answer twice.
             Some(PickerActionId::RespondToNotice) | None => {}
+            // The Library hands the keyboard back to the same editor.
+            Some(command @ PickerActionId::CheckLibrary) => return self.run_command(command),
             // Settings is the app's, not the picker's.
             Some(PickerActionId::Settings) => self.run_effect_command(PickerActionId::Settings),
             Some(command) => self.run_command(command),

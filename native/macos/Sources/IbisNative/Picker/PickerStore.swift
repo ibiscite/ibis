@@ -20,7 +20,7 @@ final class PickerStore: ObservableObject {
     /// row's icon and title let review shots check the grid.
     enum Anchor: Hashable {
         case format, formatDisclosure, citation, actions, glyph, query, rowIcon, rowTitle, selectedRow, results, status
-        case delivery, systemButton, additionSave, searchChrome, footerChrome, emptyBody, resultsContent, flagMark
+        case delivery, systemButton, additionSave, searchChrome, footerChrome, emptyBody, resultsContent, flagMark, documentCheck
         case referenceRow(ItemRef), noticeAction(PickerCommand), trailingRowAction
         case citationQuote, citationText, citationDisclosure, referenceTitle(ItemRef), referenceActions(ItemRef)
         case recoveryAction(String)
@@ -1081,6 +1081,42 @@ final class PickerStore: ObservableObject {
         }
     }
 
+    var documentCheckLabel: String? {
+        guard query.isEmpty, searchVisible, !inPalette, !practicing, !isOpening, editorRequest == nil,
+              !formatMenuOpen, !citationDetailsOpen, screen?.addition == nil,
+              let formats = catalog?.documentExtensions, !formats.isEmpty else { return nil }
+        if let file = openDocument, formats.contains(file.pathExtension.lowercased()) {
+            return PickerWords.text(.checkDocument, file.lastPathComponent)
+        }
+        return PickerWords.text(.checkDocumentAction)
+    }
+
+    func checkPickerDocument(shown: URL?) {
+        guard documentCheckLabel != nil, shown == openDocument, canBeginLookup, let panel,
+              let formats = catalog?.documentExtensions else { return }
+        if let file = shown, formats.contains(file.pathExtension.lowercased()) {
+            panel.checkDocument?(file)
+            return
+        }
+
+        let chooser = NSOpenPanel()
+        chooser.prompt = PickerWords.text(.checkDocumentAction)
+        chooser.allowedContentTypes = formats.compactMap { UTType(filenameExtension: $0, conformingTo: .data) }
+        let generation = openingGeneration
+        choosingLibrary = true
+        chooser.beginSheetModal(for: panel) { [weak self] response in
+            guard let self else { return }
+            choosingLibrary = false
+            guard openingGeneration == generation, panel.isVisible else { return }
+            guard response == .OK, let url = chooser.url, documentCheckLabel != nil,
+                  formats.contains(url.pathExtension.lowercased()) else {
+                restoreSearchFocus()
+                return
+            }
+            panel.checkDocument?(url)
+        }
+    }
+
     func chooseManuscript() {
         guard !choosingLibrary, let panel, let catalog else { return }
         let chooser = NSOpenPanel()
@@ -1725,8 +1761,13 @@ final class PickerStore: ObservableObject {
         focusSearch()
     }
 
+    func isOriginalTarget(_ pid: Int32) -> Bool {
+        opening != nil && targetPID == pid && !pasteTargetChanged
+    }
+
     /// An activation while the panel stays open cannot retarget this citation.
     func pasteTargetActivated(_ pid: Int32) {
+        if panel?.checkingLibrary == true, pid == ProcessInfo.processInfo.processIdentifier { return }
         guard opening != nil, let targetPID, pid != targetPID, !pasteTargetChanged else { return }
         pasteTargetChanged = true
         refreshPasteDecision()

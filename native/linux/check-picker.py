@@ -306,8 +306,21 @@ def single_result(frame, citation, _reopen, _app):
     wait(lambda: named(frame, "Format, APA") and focused(search_label), "the picker footer was absent")
     library = say("picker-choose-library-menu")
     wait(lambda: named(frame, library, pyatspi.ROLE_PUSH_BUTTON), "empty Search did not offer Choose Library")
+    check = say("home-check-document")
     key("Tab")
-    wait(lambda: focused("Format, APA"), "Tab from blank Search did not focus Format")
+    wait(lambda: focused(check), "Tab from blank Search did not focus Check Document")
+    key("shift+Tab")
+    wait(lambda: focused(search_label), "Shift+Tab from Check Document did not return to Search")
+    key("Tab")
+    wait(lambda: focused(check), "Check Document did not regain focus")
+    key("Return")
+    dialog = wait(lambda: output("xdotool", "search", "--onlyvisible", "--name", f"^{check}$"),
+                  "Check Document without a known file did not open the chooser")
+    output("xdotool", "windowactivate", "--sync", dialog)
+    key("Escape")
+    wait(lambda: focused(check), "dismissing the chooser did not restore Check Document")
+    key("Tab")
+    wait(lambda: focused("Format, APA"), "Tab from Check Document did not focus Format")
     key("Escape")
     wait(lambda: focused(search_label), "Escape did not return from Format to Search")
     key("shift+Tab")
@@ -317,6 +330,7 @@ def single_result(frame, citation, _reopen, _app):
     type_text("Synthetic signals")
     wait(lambda: selected(frame, "Synthetic signals"), "Synthetic signals was not selected")
     assert not named(frame, library, pyatspi.ROLE_PUSH_BUTTON), "typing left the library tool in Search"
+    assert not named(frame, check, pyatspi.ROLE_PUSH_BUTTON), "typing left Check Document in Search"
     _, row = next(result_rows(frame, ("Synthetic signals",)))
     assert not any(node.getRole() == pyatspi.ROLE_LABEL for node in walk(row)), \
         "the list item repeats its name in child labels"
