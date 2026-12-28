@@ -4593,6 +4593,13 @@ preview-find-one-skipped = Couldn’t search PDF page { $pages }
 preview-find-one-unknown = Couldn’t search 1 PDF page
 preview-find-few-skipped = Couldn’t search { $count } PDF pages ({ $pages })
 preview-find-skipped = Couldn’t search { $count } PDF pages
+# A button beside the message that some pages of a PDF could not be searched.
+preview-find-read-scans =
+    { $count ->
+        [one] Read Scanned Page
+       *[other] Read { $count } Scanned Pages
+    }
+preview-find-reading-scans = Reading scanned page { $page } of { $count }…
 preview-no-matches = No matches
 preview-no-text = This page is an image without text
 preview-page-text = Page Text

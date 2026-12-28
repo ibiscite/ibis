@@ -348,7 +348,7 @@ printf '%s' '{"read":{"pages":1,"labels":null,"text":["will turn"]}}'
                     start: 1,
                     end: 3,
                     text: true,
-                    recognize_inside: true,
+                    scans: Scans::Inside,
                 },
             )
             .unwrap();
@@ -427,7 +427,7 @@ fn pdf_scan_reading_leaves_drawing_free_and_close_stops_the_child() {
                 start: 2,
                 end: 2,
                 text: true,
-                recognize_inside: false,
+                scans: Scans::Leave,
             },
         )
         .unwrap();

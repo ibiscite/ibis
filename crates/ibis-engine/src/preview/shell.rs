@@ -49,6 +49,7 @@ enum ReplyTo {
         query: String,
         from: u32,
         end: u32,
+        recognize: bool,
     },
     GoTo(String),
     Select(Select),
@@ -80,10 +81,69 @@ struct FindProgress {
     approximate: Vec<PreviewHit>,
 }
 
+/// The pages of this document that are images, as far as Find has met them.
+#[derive(Default)]
+struct ScannedPages {
+    /// Whether this computer can read them.
+    readable: bool,
+    waiting: BTreeSet<u32>,
+    /// Kept, so that the next search finds their words at once.
+    read: BTreeMap<u32, String>,
+    /// Those with no words anyone could read. They are named, and not offered again.
+    failed: BTreeSet<u32>,
+}
+
+impl ScannedPages {
+    /// The last page of a batch that starts after `from`. A page to recognize
+    /// goes alone, so the search shows how far it is and can stop in between.
+    fn batch(&self, from: u32, limit: u32) -> (u32, bool) {
+        match self.waiting.range(from + 1..=limit).next() {
+            Some(&page) if page == from + 1 => (page, true),
+            Some(&page) => (page - 1, false),
+            None => (limit, false),
+        }
+    }
+
+    fn known(&self, page: u32) -> Option<PageText> {
+        self.read.get(&page).cloned().map(jobs::recognized)
+    }
+
+    /// What a page Find could not search turned out to be.
+    fn unsearchable(&mut self, page: u32, recognize: bool) {
+        if recognize && self.waiting.remove(&page) {
+            self.failed.insert(page);
+        } else if !self.failed.contains(&page) {
+            self.waiting.insert(page);
+        }
+    }
+
+    fn offer(&self) -> Option<String> {
+        let waiting = self.waiting.len();
+        (self.readable && waiting > 0).then(|| {
+            catalogue::counted("preview-find-read-scans", &[], &[("count", waiting)])
+                .unwrap_or_else(|| word("preview-page-text", &[]))
+        })
+    }
+
+    fn reading(&self) -> Option<String> {
+        let read = self.read.len() + self.failed.len();
+        (!self.waiting.is_empty()).then(|| {
+            word(
+                "preview-find-reading-scans",
+                &[
+                    ("page", &(read + 1).to_string()),
+                    ("count", &(read + self.waiting.len()).to_string()),
+                ],
+            )
+        })
+    }
+}
+
 #[derive(Default)]
 struct View {
     opening: u64,
     find: Option<(String, FindProgress)>,
+    scans: ScannedPages,
     dialog: Option<Box<link::Dialog>>,
     link_turn: u64,
     links: LibrarySession,
@@ -518,6 +578,8 @@ impl Shell {
                             hits: vec![],
                             searched_pages: from.min(count),
                             notice: None,
+                            scans: None,
+                            reading: None,
                             done: true,
                         },
                     });
@@ -525,15 +587,26 @@ impl Shell {
                 if quotation(&query).map_or(query.len() > 512, |quote| quote.chars().count() > 1024) {
                     return Err(ErrorCode::BadInput.into());
                 }
-                let end = count.min(from + SEARCH_PAGES);
+                view.scans.readable = cx.engine.pdf_reader().is_some_and(|reader| reader.recognizes_pages());
+                let limit = count.min(from + SEARCH_PAGES);
+                let (end, scan) = if find.recognize && view.scans.readable {
+                    view.scans.batch(from, limit)
+                } else {
+                    (limit, false)
+                };
                 (
                     PreviewWork::Inspect {
                         start: from + 1,
                         end,
                         text: true,
-                        recognize_inside: false,
+                        scans: if scan { Scans::All } else { Scans::Leave },
                     },
-                    ReplyTo::Find { query, from, end },
+                    ReplyTo::Find {
+                        query,
+                        from,
+                        end,
+                        recognize: find.recognize,
+                    },
                 )
             }
             ShellMethod::PreviewGoTo => {
@@ -567,7 +640,11 @@ impl Shell {
                         start,
                         end,
                         text: !matches!(select.mode, Mode::Region),
-                        recognize_inside: !matches!(select.mode, Mode::Region) && end - start > 1,
+                        scans: if !matches!(select.mode, Mode::Region) && end - start > 1 {
+                            Scans::Inside
+                        } else {
+                            Scans::Leave
+                        },
                     },
                     ReplyTo::Select(select),
                 )
@@ -1088,6 +1165,21 @@ impl Shell {
                 reply.result
             })
         };
+        // A scan that takes too long is named at the end. The search goes on with the next page.
+        if let ReplyTo::Find {
+            from,
+            end,
+            recognize: true,
+            ..
+        } = pending.reply
+            && matches!(result, Err(PreviewError::Renderer(RenderError::Timeout)))
+            && self
+                .views
+                .get(&pending.doc)
+                .is_some_and(|(_, view)| view.scans.batch(from, end) == (end, true))
+        {
+            result = Ok(PreviewResult::Inspected(Vec::new()));
+        }
         if let (ReplyTo::Open { peek, handoff, .. }, Ok(PreviewResult::Opened(info))) = (&pending.reply, &result) {
             let source = &info.source;
             if handoff.as_ref().is_some_and(|p| p.anchor.revision != info.revision) {
@@ -1303,10 +1395,18 @@ impl Shell {
                     value: PreviewHighlights { highlights },
                 })
             }
-            (ReplyTo::Find { query, from, end }, PreviewResult::Inspected(pages)) => {
+            (
+                ReplyTo::Find {
+                    query,
+                    from,
+                    end,
+                    recognize,
+                },
+                PreviewResult::Inspected(pages),
+            ) => {
                 let count = view.info.as_ref().ok_or(ErrorCode::NotFound)?.pages;
                 Ok(Reply::Hits {
-                    value: view.find_batch(query, from, end, count, pages),
+                    value: view.find_batch(query, from, end, count, recognize, pages),
                 })
             }
             (ReplyTo::Select(select), PreviewResult::Inspected(pages)) => {
@@ -1632,6 +1732,7 @@ impl View {
         from: u32,
         end: u32,
         count: u32,
+        recognize: bool,
         pages: Vec<(PageInfo, Option<PageText>)>,
     ) -> PreviewHits {
         let mut hits = Vec::new();
@@ -1649,18 +1750,30 @@ impl View {
         // omission in its own slot so later page numbers stay right.
         let mut pages = pages.into_iter().peekable();
         for n in from + 1..=end {
-            let Some((info, text)) = pages.next_if(|(info, _)| info.page == n) else {
+            let Some((info, mut text)) = pages.next_if(|(info, _)| info.page == n) else {
                 progress.previous = None;
+                if self.scans.waiting.contains(&n) {
+                    self.scans.unsearchable(n, recognize);
+                }
                 coverage.searchable(None, n, count, None);
                 incomplete = Some(word("preview-find-incomplete", &[]));
                 continue;
             };
-            if coverage.searchable(
+            text = self.scans.known(n).or(text);
+            let searchable = coverage.searchable(
                 text.as_ref().map(|words| words.text.as_str()),
                 n,
                 count,
                 info.label.as_deref(),
-            ) {
+            );
+            if searchable && self.scans.waiting.remove(&n) {
+                self.scans
+                    .read
+                    .extend(text.as_ref().map(|words| (n, words.text.clone())));
+            } else if !searchable && text.is_some() {
+                self.scans.unsearchable(n, recognize);
+            }
+            if searchable {
                 if let Some(original) = quotation {
                     let prior = progress.previous.as_ref().zip(self.pages.get(&(n - 1)));
                     if let Some(current) = &text
@@ -1710,6 +1823,8 @@ impl View {
             incomplete,
             hits,
             notice,
+            scans: self.scans.offer().filter(|_| end == count),
+            reading: self.scans.reading().filter(|_| recognize && end < count),
             searched_pages: end,
             done: end == count,
         }
@@ -2966,7 +3081,7 @@ mod tests {
                 } else {
                     vec![(info, Some(text))]
                 };
-                let hits = view.find_batch("lantern".into(), page - 1, page, 2, pages);
+                let hits = view.find_batch("lantern".into(), page - 1, page, 2, false, pages);
                 assert_eq!(hits.done, page == 2);
                 assert_eq!(
                     hits.notice,
@@ -3145,7 +3260,7 @@ mod tests {
             ..Default::default()
         };
         let query = "“The ships reached port”";
-        let first = view.find_batch(query.into(), 0, 1, 2, vec![sheet(1, "The boats reached port.")]);
+        let first = view.find_batch(query.into(), 0, 1, 2, false, vec![sheet(1, "The boats reached port.")]);
         assert!(first.review && !first.done);
         assert!(
             first.hits.is_empty(),
@@ -3156,6 +3271,7 @@ mod tests {
             1,
             2,
             2,
+            false,
             vec![sheet(2, "East. The ships reached port. West. The ships reached port.")],
         );
         assert!(second.done && second.review && second.notice.is_none());
@@ -3172,14 +3288,14 @@ mod tests {
         assert!(second.hits[0].rects != second.hits[1].rects);
         assert_eq!(view.place.unwrap().page, 1);
         assert!(view.selection.is_none());
-        let near = view.find_batch(query.into(), 0, 1, 1, vec![sheet(1, "The boats reached port.")]);
+        let near = view.find_batch(query.into(), 0, 1, 1, false, vec![sheet(1, "The boats reached port.")]);
         assert!(near.notice.is_none() && near.hits.len() == 1);
         assert!(near.hits[0].snippet.contains("Approximate"));
-        view.find_batch(query.into(), 0, 1, 2, vec![sheet(1, "The boats reached port.")]);
-        let missing = view.find_batch(query.into(), 0, 1, 1, vec![sheet(1, "No sign of land.")]);
+        view.find_batch(query.into(), 0, 1, 2, false, vec![sheet(1, "The boats reached port.")]);
+        let missing = view.find_batch(query.into(), 0, 1, 1, false, vec![sheet(1, "No sign of land.")]);
         assert!(missing.hits.is_empty());
         assert_eq!(missing.notice, Some(word("quote-missing", &[])));
-        let unread = view.find_batch(query.into(), 0, 1, 1, vec![]);
+        let unread = view.find_batch(query.into(), 0, 1, 1, false, vec![]);
         assert_ne!(unread.notice, missing.notice);
     }
 
@@ -3189,9 +3305,9 @@ mod tests {
         let mut view = View::default();
         let first = sheet(2, "12\nÉté. The ships\n");
         let expected = text_rects(first.1.as_ref().unwrap(), 8, 17);
-        let batch = view.find_batch(query.into(), 0, 2, 3, vec![sheet(1, "Preface"), first]);
+        let batch = view.find_batch(query.into(), 0, 2, 3, false, vec![sheet(1, "Preface"), first]);
         assert!(batch.hits.is_empty());
-        let last = view.find_batch(query.into(), 2, 3, 3, vec![sheet(3, "13\nreached port.")]);
+        let last = view.find_batch(query.into(), 2, 3, 3, false, vec![sheet(3, "13\nreached port.")]);
         assert!(last.review && last.done && last.notice.is_none());
         assert_eq!(last.hits.len(), 1);
         let hit = &last.hits[0];
@@ -3204,11 +3320,12 @@ mod tests {
             0,
             3,
             3,
+            false,
             vec![sheet(1, "The ships"), sheet(3, "reached port.")],
         );
         assert!(gap.hits.is_empty() && gap.notice.is_some());
-        view.find_batch("“another query”".into(), 0, 1, 2, vec![sheet(1, "The ships")]);
-        let changed = view.find_batch(query.into(), 1, 2, 2, vec![sheet(2, "reached port.")]);
+        view.find_batch("“another query”".into(), 0, 1, 2, false, vec![sheet(1, "The ships")]);
+        let changed = view.find_batch(query.into(), 1, 2, 2, false, vec![sheet(2, "reached port.")]);
         assert!(changed.hits.is_empty());
         assert_eq!(changed.notice, Some(word("preview-find-incomplete", &[])));
     }
@@ -3217,9 +3334,9 @@ mod tests {
     fn find_keeps_the_hits_and_names_both_a_scan_and_a_failed_page() {
         for query in ["tide", "moon"] {
             let mut view = View::default();
-            let first = view.find_batch(query.into(), 0, 2, 4, vec![sheet(1, "Tide"), sheet(2, "")]);
+            let first = view.find_batch(query.into(), 0, 2, 4, false, vec![sheet(1, "Tide"), sheet(2, "")]);
             assert!(first.notice.is_none());
-            let last = view.find_batch(query.into(), 2, 4, 4, vec![sheet(4, "Low tide")]);
+            let last = view.find_batch(query.into(), 2, 4, 4, false, vec![sheet(4, "Low tide")]);
             let notice = "Couldn’t search 2 PDF pages (2–3)";
             if query == "tide" {
                 assert_eq!((first.hits.len(), last.hits.len()), (1, 1));
@@ -3229,6 +3346,39 @@ mod tests {
                 assert_eq!(last.notice.unwrap(), format!("No matches. {notice}"));
             }
         }
+    }
+
+    #[test]
+    fn find_reads_scanned_pages_on_request_and_remembers_their_words() {
+        let mut view = View::default();
+        view.scans.readable = true;
+        let scan = |page, text: &str| (sheet(page, "").0, Some(jobs::recognized(text.into())));
+        let first = view.find_batch("tide".into(), 0, 2, 4, false, vec![sheet(1, "Tide"), sheet(2, "")]);
+        assert!(first.scans.is_none());
+        let last = view.find_batch("tide".into(), 2, 4, 4, false, vec![sheet(3, ""), sheet(4, "Moon")]);
+        assert_eq!(last.scans.as_deref(), Some("Read 2 Scanned Pages"));
+
+        // Again from the first page. Each scan is a batch of its own.
+        assert_eq!(view.scans.batch(0, 2), (1, false));
+        let first = view.find_batch("tide".into(), 0, 1, 4, true, vec![sheet(1, "Tide")]);
+        assert_eq!(first.reading.as_deref(), Some("Reading scanned page 1 of 2…"));
+        assert_eq!(view.scans.batch(1, 3), (2, true));
+        let read = view.find_batch("tide".into(), 1, 2, 4, true, vec![scan(2, "The low tide")]);
+        assert_eq!((read.hits.len(), read.hits[0].place.page), (1, 2));
+        assert_eq!(read.reading.as_deref(), Some("Reading scanned page 2 of 2…"));
+        // The third page took too long: it is named, and not offered again.
+        assert_eq!(view.scans.batch(2, 4), (3, true));
+        view.find_batch("tide".into(), 2, 3, 4, true, vec![]);
+        let last = view.find_batch("tide".into(), 3, 4, 4, true, vec![sheet(4, "Moon")]);
+        assert!(last.done && last.scans.is_none() && last.reading.is_none());
+        assert_eq!(last.notice.as_deref(), Some("Couldn’t search PDF page 3"));
+
+        // The next search needs no recognition for the page already read.
+        let again = view.find_batch("low".into(), 0, 2, 4, false, vec![sheet(1, "Tide"), sheet(2, "")]);
+        assert_eq!(again.hits.len(), 1);
+        let last = view.find_batch("low".into(), 2, 4, 4, false, vec![sheet(3, ""), sheet(4, "Moon")]);
+        assert!(last.scans.is_none());
+        assert_eq!(last.notice.as_deref(), Some("Couldn’t search PDF page 3"));
     }
 
     #[test]
