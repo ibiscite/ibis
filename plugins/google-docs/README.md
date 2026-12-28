@@ -57,8 +57,8 @@ writes the tab with the Docs API. Each change is one batch that Google applies
 whole or not at all, and only on the revision it was planned for. New footnotes
 need an earlier batch for their ids. If the second one fails, the notes Google
 named go again. If Google's answer was lost, an empty note may stay, and the
-sidebar says so. `sidebar.mjs` runs in the browser with the shared Word client, and asks
-Ibis what to write. The rules for citations are in the engine.
+sidebar says so. `sidebar.mjs` runs in the browser with the shared Word client,
+and asks Ibis what to write. The rules for citations are in the engine.
 
 `ibis gdocs serve` listens on `http://127.0.0.1:37478` while Google Docs is on.
 Turned on and never connected, it is off again once Ibis closes.
@@ -100,10 +100,11 @@ trusted. It can:
 - change the document, and use the access to your Google Docs you gave Google.
 
 It can't search your library or list it. An address alone gets it nothing, not
-even after a yes: it has to name a work's title or DOI, and you see how many works
-it asks about and the names of the first five. Ibis can't limit what Google allows the script. **Disconnect** in Ibis's Settings ends
-the first two, and [your Google account](https://myaccount.google.com/permissions)
-ends the last.
+even after a yes: it has to name a work's title or DOI, and you see how many
+works it asks about and the names of the first five. Ibis can't limit what
+Google allows the script. **Disconnect** in Ibis's Settings ends the first two,
+and [your Google account](https://myaccount.google.com/permissions) ends the
+last.
 
 ## Test
 

@@ -295,6 +295,9 @@ pub(super) struct Press {
     seen: Option<ItemRef>,
     selected: Option<(ItemRef, Fingerprint)>,
     pending: Option<Pending>,
+    /// The references this press can mean: what that screen cited, its highlight,
+    /// and a row on it that was clicked or chosen with an arrow.
+    drawn: Vec<ItemRef>,
     /// The selected result before typing changed the query.
     before_typing: Option<ItemRef>,
     plan: Option<Plan>,
@@ -603,6 +606,14 @@ impl PickerSession {
             let index = screen.rows.iter().position(|row| row == item)?;
             Some((item.clone(), screen.row_cites.get(index)?.clone()))
         });
+        let picked = selected.as_ref().filter(|_| self.moved_to().is_some());
+        let drawn = screen
+            .into_iter()
+            .flat_map(|screen| screen.pending.items.iter().map(|(id, _)| id).chain(&screen.highlight))
+            .chain(clicked)
+            .chain(picked.map(|(id, _)| id))
+            .cloned()
+            .collect();
         // Backspace can leave the removed paper highlighted but out of the
         // preview. Clicking it explicitly restores that exact visible work.
         // Return alone still leaves it out, and earlier papers must agree.
@@ -623,6 +634,7 @@ impl PickerSession {
                 seen,
                 selected,
                 pending,
+                drawn,
                 before_typing,
                 plan: None,
                 editable: None,
@@ -638,6 +650,7 @@ impl PickerSession {
             id,
             variant,
             copy,
+            drawn,
             before_typing,
             selected,
             pending,
@@ -657,8 +670,8 @@ impl PickerSession {
     }
 
     /// Return decides here, once, for every shell. It never delivers a row the
-    /// person has not seen: the citation must be the engine's decided one or
-    /// cite the highlight that was on screen when Return was pressed.
+    /// person has not seen: the citation must cite the highlight that was on
+    /// screen when Return was pressed, or only what was added before.
     pub(super) fn enter(
         &mut self,
         engine: &Engine,
@@ -877,6 +890,10 @@ impl PickerSession {
 
     pub(super) fn delivery(&mut self, state: &mut PickerState, mut press: Press, page: Option<PickerEnterPage>) {
         let Some(preview) = &state.screen.preview else { return };
+        // Return can beat the search, and the library can change under it. A match that was
+        // not on screen is shown first, however good it is, and the next Return cites it.
+        let drawn = |entry: &PickerEntry| entry.added || press.drawn.contains(&entry.row.id);
+        let decided = state.citation_decided && state.citation.iter().all(drawn);
         let chosen = if let Some(page) = page {
             press.pages.shown.push((page.item.clone(), page.locator.clone()));
             state
@@ -885,9 +902,10 @@ impl PickerSession {
                 .any(|entry| entry.row.id == page.item && entry.details.locator.as_ref() == Some(&page.locator))
         } else if let (Some(seen), Some(marked)) = (&press.seen, &state.highlight) {
             // An arrow or click can beat the redraw. A new best match cannot replace the paper on screen.
-            seen == marked || state.citation_decided && self.moved_to().is_some()
+            let listed = press.selected.as_ref().is_some_and(|(id, _)| id == marked);
+            seen == marked || state.citation_decided && listed && self.moved_to().is_some()
         } else {
-            state.citation_decided
+            decided
         };
         if let Some((id, cite)) = &press.selected
             && state
@@ -1393,17 +1411,16 @@ mod tests {
     }
 
     #[test]
-    fn a_typed_page_wins_and_needs_no_screen() {
+    fn a_typed_page_wins_over_a_proposal_nobody_saw() {
         let (_dir, engine) = two_books();
         let mut picker = session(&engine, "apa");
-        let empty = picker.state(&engine);
         let typed = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns, p. 40"}));
         let item = typed.highlight.clone().unwrap();
         propose(&mut picker, &item, Some("37"));
         let sent = act(
             &mut picker,
             &engine,
-            json!({"intent":"enter","shown":empty.revision,"run_action":true}),
+            json!({"intent":"enter","shown":typed.revision,"run_action":true}),
         );
         assert_eq!(page(&sent), Some("40"));
         assert!(sent.deliver.is_some());
@@ -1432,7 +1449,7 @@ mod tests {
         act(&mut picker, &engine, json!({"intent":"type","query":query}));
         picker.found.as_mut().unwrap().segments[0].proposed = Some(locator("42"));
         let shown = picker.state(&engine);
-        let sent = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
+        let sent = act(&mut picker, &engine, press(&shown, false, false));
         assert_eq!(page(&shown), Some("63"));
         assert_eq!(shown.screen.preview.unwrap().text, "(Vale, 2024, p. 63)");
         assert_eq!(delivered(&engine, &sent).result().text, "(Vale, 2024, p. 63)");
@@ -1535,7 +1552,7 @@ mod tests {
     }
 
     #[test]
-    fn return_after_new_words_cites_the_best_match_before_the_redraw() {
+    fn return_after_new_words_shows_the_best_match_before_it_cites() {
         let (_dir, engine) = two_books();
         for pane in [false, true] {
             let mut picker = session(&engine, "apa");
@@ -1543,7 +1560,14 @@ mod tests {
             let shown = act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
             let next = act(&mut picker, &engine, json!({"intent":"type","query":"bridges"}));
             assert_ne!(shown.highlight, next.highlight);
-            let sent = act(&mut picker, &engine, press(&shown, pane, false));
+            let mut early = press(&shown, pane, false);
+            if pane {
+                // The pane knows that its rows are for the words before.
+                early["seen"] = json!(null);
+            }
+            let first = act(&mut picker, &engine, early);
+            assert!(first.deliver.is_none());
+            let sent = act(&mut picker, &engine, press(&first, pane, false));
             assert!(sent.deliver.is_some());
             assert_eq!(sent.citation[0].row.id, next.citation[0].row.id);
         }
@@ -1620,7 +1644,9 @@ mod tests {
         let shown = picker.state(&engine);
         act(&mut picker, &engine, json!({"intent":"add","shown":shown.revision}));
         act(&mut picker, &engine, json!({"intent":"type","query":"bridges"}));
-        let sent = act(&mut picker, &engine, press(&shown, false, false));
+        let early = act(&mut picker, &engine, press(&shown, false, false));
+        assert!(early.deliver.is_none(), "the second work was not on screen");
+        let sent = act(&mut picker, &engine, press(&early, false, false));
         assert!(sent.deliver.is_some());
         assert_eq!(sent.citation.len(), 2);
         // The style orders them by title.

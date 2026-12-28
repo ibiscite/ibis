@@ -90,11 +90,11 @@ impl Picker {
         });
     }
 
-    pub(super) fn search_after_delivery(self: &Rc<Self>, submitted: u64, clear: bool, restored: bool) {
+    pub(super) fn search_after_delivery(self: &Rc<Self>, submitted: u64, clear: bool) {
         if self.search_revision.get() != submitted {
             return;
         }
-        if clear && !restored {
+        if clear {
             self.search.set_text("");
         } else {
             // Replaying Type would undo removals or add a match to a restored citation.
@@ -780,13 +780,12 @@ impl Picker {
                 if picker.closed.get() {
                     return;
                 }
-                // The person looks in the document, and Return can't send it again.
-                if matches!(receipt.effect, DeliveryEffect::Stopped {}) {
-                    if picker.presentation.get() == presentation {
-                        picker.receipt.show(&receipt.text, false);
+                if picker.presentation.get() != presentation {
+                    if receipt.say_outside || !receipt.keep_draft {
+                        notify("delivery", &receipt.text);
                     }
-                } else if picker.presentation.get() != presentation {
-                    notify("delivery", &receipt.text);
+                } else if receipt.keep_draft {
+                    picker.receipt.show(&receipt.text, false);
                 } else if let Some(window) = picker.search.root().and_downcast::<gtk::Window>() {
                     picker.search.set_text("");
                     picker.hide();
@@ -1006,7 +1005,7 @@ impl Picker {
                             Ok((stream, Err(error))) if error.kind() == io::ErrorKind::InvalidInput => {
                                 if same_presentation {
                                     picker.receipt.show(&error.to_string(), false);
-                                    picker.search_after_delivery(submitted_revision, false, false);
+                                    picker.search_after_delivery(submitted_revision, false);
                                 }
                                 picker.resume_turns(stream);
                             }
@@ -1041,15 +1040,6 @@ impl Picker {
                         hid = true;
                         receipt_presentation = picker.presentation.get();
                     }
-                    if same_presentation && picker.presentation.get() == receipt_presentation {
-                        let restored = accepted && effect == changed && matches!(ack, Ok((_, Ok(Some(_)))));
-                        let clear = (copied || sent) && !submitted_query.is_empty();
-                        let focus = copied && !hid && picker.search_revision.get() == submitted_revision;
-                        picker.search_after_delivery(submitted_revision, clear, restored);
-                        if focus {
-                            picker.search.grab_focus_without_selecting();
-                        }
-                    }
                     let (stream, receipt) = match ack {
                         Ok((stream, Ok(receipt))) => (Some(stream), Ok(receipt)),
                         _ => (
@@ -1065,8 +1055,20 @@ impl Picker {
                         return;
                     }
                     let same_presentation = same_presentation && picker.presentation.get() == receipt_presentation;
-                    if let Ok(Some(receipt)) = receipt {
-                        if same_presentation && hid && reopen {
+                    let (receipt, answered) = match receipt {
+                        Ok(Some(receipt)) => (receipt, true),
+                        _ => (ibis_engine::picker::disconnected_receipt(effect), false),
+                    };
+                    if same_presentation {
+                        let clear = !receipt.keep_draft && !submitted_query.is_empty();
+                        let focus = copied && !hid && picker.search_revision.get() == submitted_revision;
+                        picker.search_after_delivery(submitted_revision, clear);
+                        if focus {
+                            picker.search.grab_focus_without_selecting();
+                        }
+                    }
+                    if answered {
+                        if same_presentation && hid && reopen && !receipt.keep_draft {
                             picker.reopen_pinned();
                         }
                         if sent && (!hid || !same_presentation)
@@ -1088,7 +1090,6 @@ impl Picker {
                             picker.connection_lost(false);
                         }
                     } else {
-                        let receipt = ibis_engine::picker::disconnected_receipt(effect);
                         if sent && (!hid || !same_presentation)
                             || hid && receipt.say_outside && !picker.search.is_mapped()
                         {
@@ -1201,12 +1202,7 @@ impl Picker {
                             .as_deref()
                             .or_else(|| result.preview.as_ref().map(|preview| preview.text.as_str()));
                         let label = welcome
-                            .and_then(|view| {
-                                view.practice_hint(
-                                    opening_practice,
-                                    !result.state.query.is_empty() && result.preview.is_some(),
-                                )
-                            })
+                            .and_then(|view| view.practice_hint(result.typed))
                             .unwrap_or_else(|| {
                                 word(if result.completed.is_some() {
                                     "picker-native-practice-result"
