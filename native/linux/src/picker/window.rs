@@ -102,6 +102,12 @@ impl Picker {
         filters.set_margin_top(design::GAP_RELATED);
         filters.set_margin_bottom(design::GAP_RELATED);
         let hint = gtk::Label::builder().wrap(true).xalign(0.0).visible(false).build();
+        let check_document = gtk::Button::builder()
+            .label(word("home-check-document"))
+            .halign(gtk::Align::Start)
+            .css_classes(["flat", "accent"])
+            .visible(false)
+            .build();
         let copy = gtk::Button::builder()
             .label(word("picker-native-copy-citation"))
             .sensitive(false)
@@ -204,6 +210,7 @@ impl Picker {
             scrolled.upcast_ref::<gtk::Widget>(),
             scopes.upcast_ref(),
             filters.upcast_ref(),
+            check_document.upcast_ref(),
             hint.upcast_ref(),
             delivery.upcast_ref(),
         ] {
@@ -329,6 +336,7 @@ impl Picker {
         shelf_home.append(&lookup_line);
         content.append(&scopes);
         content.append(&filters);
+        content.append(&check_document);
         content.append(&suggestion.row);
         content.append(&divider(suggestion.row.upcast_ref()));
         content.append(&hint);
@@ -512,6 +520,7 @@ impl Picker {
             details_selection: Cell::new(0),
             shelf_home,
             details_open: RefCell::default(),
+            details_popover: RefCell::default(),
             references_shown: Cell::new(false),
             shelf: RefCell::default(),
             peek_pane,
@@ -561,6 +570,9 @@ impl Picker {
             empty_detail,
             scopes,
             filters,
+            check_document,
+            document_path: RefCell::default(),
+            document_extensions: RefCell::default(),
             hint,
             commands,
             footer: delivery,
@@ -1345,7 +1357,6 @@ impl Picker {
             self.search.update_property(&[gtk::accessible::Property::Label(prompt)]);
         }
         self.update_search_icon();
-        self.update_search_tools();
     }
 
     fn update_search_icon(&self) {
@@ -1395,7 +1406,21 @@ impl Picker {
         self.enqueue(Input::Edit(PickerIntent::RefreshNotice {}));
     }
 
-    fn update_search_tools(&self) {
+    pub(super) fn set_document(&self, path: Option<String>) {
+        let label = match path.as_deref().and_then(|path| std::path::Path::new(path).file_name()) {
+            Some(name) => word_with("picker-native-check-document", &[("name", &name.to_string_lossy())]),
+            None => word("home-check-document"),
+        };
+        self.document_path.replace(path);
+        self.check_document.set_label(&label);
+        if let Some(text) = self.check_document.child().and_downcast::<gtk::Label>() {
+            text.set_single_line_mode(true);
+            text.set_ellipsize(pango::EllipsizeMode::Middle);
+        }
+        self.update_search_tools();
+    }
+
+    pub(super) fn update_search_tools(&self) {
         let typed = !self.search.text().is_empty();
         let clear = word("picker-clear-search");
         self.search.set_icon_from_icon_name(
@@ -1409,6 +1434,13 @@ impl Picker {
             && !self.format.is_open()
             && !self.practice.get()
             && self.palette.borrow().is_none();
+        self.check_document.set_visible(
+            empty
+                && self.details_open.borrow().is_none()
+                && self.editor.borrow().is_none()
+                && self.search.is_sensitive()
+                && !self.document_extensions.borrow().is_empty(),
+        );
         let actions = self.row_actions.borrow();
         self.clipboard_tool
             .set_visible(empty && self.editor.borrow().is_none() && self.search.is_sensitive());

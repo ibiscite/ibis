@@ -555,6 +555,18 @@ public sealed partial class IbisWindow : Window
         });
     }
 
+    internal HomeDocument? CurrentDocument =>
+        !busy && ReferenceEquals(Navigation.SelectedItem, DocumentItem) ? document : null;
+
+    // The picker asks for a full check. Let Home validate the choice before changing the page.
+    internal void CheckDocument(string path) => _ = QueueFilesAsync(async client =>
+    {
+        if (await JobAsync(client, new HomeWorkChooseDocument(path)) is not HomeResultDocument chosen)
+            return;
+        ShowOpenedDocument(chosen.Document);
+        await RecheckAsync(client, chosen.Document.Path);
+    });
+
     internal void OpenDocument(string path) => _ = QueueFilesAsync(client => OpenPathAsync(client, path));
 
     internal void OpenManuscript(PickerLaunch request) =>

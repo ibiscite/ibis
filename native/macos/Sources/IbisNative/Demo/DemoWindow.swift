@@ -178,7 +178,7 @@ enum DemoScale: Int, CaseIterable {
 /// column wide, the tour a sidebar's width.
 enum DemoMetrics {
     /// The Ibis window's size, widened by the tour beside the document.
-    static let size = CGSize(width: MacLayout.homeSize.width + tourWidth / 2, height: MacLayout.homeSize.height + MacLayout.appIconWidth * 3)
+    static let size = CGSize(width: 900 + tourWidth / 2, height: 600 + MacLayout.appIconWidth * 3)
     static let minimumSize = CGSize(width: MacLayout.homeMinimumSize.width + tourWidth / 2, height: MacLayout.homeMinimumSize.height + MacLayout.appIconWidth * 2)
     static let tourWidth = MacLayout.settingsFieldWidth + MacLayout.appIconWidth * 2
     /// The essay's page: a readable measure of serif text.

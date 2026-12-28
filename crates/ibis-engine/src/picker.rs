@@ -978,8 +978,17 @@ fn search_row(
         language,
     );
     row.sentence = hit.said.as_ref().map(|said| sentence(said, language));
-    // What a closest match lacks leads its reasons, and keeps its place in a row of any size.
+    // Keep the missing search clues visible even in a compact row.
     let missing = hit.partial && hit.clues.iter().any(|clue| !clue.matched);
+    show_match(&mut row, missing);
+    if let LibraryObject::Record(record) = &hit.item.object {
+        let retracted = zotero.is_some_and(|zotero| zotero.retracted(&record.id));
+        row.flag = flag(status, record, retracted, language).map(|(flag, _)| flag);
+    }
+    Some(row)
+}
+
+fn show_match(row: &mut PickerRow, missing: bool) {
     let tail = match &row.sentence {
         Some(sentence) => sentence.place.clone(),
         None => row.match_reasons[usize::from(missing)..].join(" · "),
@@ -999,11 +1008,6 @@ fn search_row(
             priority: 0,
         });
     }
-    if let LibraryObject::Record(record) = &hit.item.object {
-        let retracted = zotero.is_some_and(|zotero| zotero.retracted(&record.id));
-        row.flag = flag(status, record, retracted, language).map(|(flag, _)| flag);
-    }
-    Some(row)
 }
 
 fn highlight_page(hit: &crate::service::SearchHit) -> Option<Locator> {
