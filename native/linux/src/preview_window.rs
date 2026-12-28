@@ -1100,11 +1100,14 @@ impl Reader {
         };
         let reader = self.clone();
         glib::spawn_future_local(async move {
+            // A quotation is consumed on the first request. Never retain it for retry or Recents.
+            let quote = matches!(target, PreviewTargetRequest::Quote { .. });
+            let reusable = (!quote).then(|| target.clone());
             let result = reader
                 .client
                 .request_preview_open(
                     &PreviewOpenRequest {
-                        target: target.clone(),
+                        target,
                         library_file: library_file.clone(),
                         printed: location.printed.clone(),
                         words: location.words.clone(),
@@ -1127,8 +1130,10 @@ impl Reader {
                             }) => (message, recovery, retry),
                             _ => (word("picker-native-request-failed"), None, false),
                         };
-                        reader.open_error(&message, recovery, retry, move |reader| {
-                            reader.load(target.clone(), library_file.clone(), location.clone());
+                        reader.open_error(&message, recovery, retry && !quote, move |reader| {
+                            if let Some(target) = &reusable {
+                                reader.load(target.clone(), library_file.clone(), location.clone());
+                            }
                         });
                     }
                     return;
@@ -1142,7 +1147,8 @@ impl Reader {
                 !Rc::ptr_eq(existing, &reader) && existing.identity.borrow().as_ref() == Some(&opened.identity)
             }) && let Some(window) = existing.window.upgrade()
             {
-                if !existing.client.current()
+                if quote
+                    || !existing.client.current()
                     || existing.handle_key.borrow().as_ref() != Some(&opened.handle_key)
                     || (reader.client.picker.is_some() && reader.client.picker != existing.client.picker)
                 {
@@ -1181,7 +1187,9 @@ impl Reader {
             }
             reader.handle_key.replace(Some(opened.handle_key));
             reader.identity.replace(Some(opened.identity));
-            crate::tray::remember_preview(opened.title.clone(), target, library_file);
+            if let Some(target) = reusable {
+                crate::tray::remember_preview(opened.title.clone(), target, library_file);
+            }
             reader.doc.set(Some(opened.doc));
             reader.find_button.set_sensitive(true);
             reader.page_count.set(opened.pages);

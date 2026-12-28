@@ -67,6 +67,21 @@ impl Drop for PasswordPermit {
 }
 
 impl PasswordQueries {
+    /// The optional search text can time out after the worker identified the
+    /// field. Freeze just the ID available at return, never a late answer.
+    #[cfg(any(target_os = "windows", test))]
+    pub(super) fn selection(
+        &self,
+        pid: i32,
+        limit: Duration,
+        read: impl FnOnce(&std::sync::OnceLock<Vec<i32>>) -> Option<super::capture::SelectedText> + Send + 'static,
+    ) -> (Option<Vec<i32>>, Option<super::capture::SelectedText>) {
+        let observed = std::sync::Arc::new(std::sync::OnceLock::new());
+        let worker = observed.clone();
+        let search = self.run(pid, limit, move || read(&worker)).flatten();
+        (observed.get().cloned(), search)
+    }
+
     pub fn run<T: Send + 'static>(
         &self,
         pid: i32,

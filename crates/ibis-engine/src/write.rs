@@ -765,7 +765,11 @@ impl Engine {
             .iter()
             .filter(|other| matches!(other.status, Status::Pending | Status::Writing));
         if let Some(same) = waiting.find(same).filter(|_| !apart && tried.is_none()) {
-            if same.status == Status::Pending && proposal.source.is_some() && same.source == proposal.source {
+            if same.status == Status::Pending
+                && proposal.source.is_some()
+                && same.source == proposal.source
+                && same.fields.get("wikidata") == proposal.fields.get("wikidata")
+            {
                 return Ok(AddOutcome::Added {
                     proposal: Box::new(same.clone()),
                     record: None,
@@ -1347,6 +1351,13 @@ fn resolve(
                 } else if !looked_up.title.is_empty() && !identity.title.is_empty() && identity.title != looked_up.title
                 {
                     Unverified::ConflictingTitle
+                } else if fields
+                    .get("wikidata")
+                    .is_some_and(|qid| canonical.get("wikidata") != Some(qid))
+                {
+                    // A DOI match alone cannot verify the proposed Wikidata item.
+                    // Keep the supplied fields together for review.
+                    Unverified::NoMatch
                 } else if !looked_up.title.is_empty() {
                     return Ok((canonical, None));
                 } else {

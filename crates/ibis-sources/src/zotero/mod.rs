@@ -277,6 +277,9 @@ pub fn map_item(library: LibraryId, item: &ZoteroItem) -> Result<MappedItem, Map
             csl.insert(variable.clone(), dates::to_csl(value, field == "accessDate"));
         }
     }
+    if let Some(id) = item.fields.get("extra").and_then(|extra| extra::wikidata(extra)) {
+        csl.insert("wikidata".into(), json!(id));
+    }
     if let Some(note) = csl.get("note").and_then(Value::as_str) {
         let (note, overrides) = extra::date_overrides(note);
         csl.insert("note".into(), json!(note));

@@ -18,6 +18,9 @@ pub enum PreviewTargetRequest {
     Key {
         key: String,
     },
+    Quote {
+        offer: String,
+    },
     File {
         path: String,
     },

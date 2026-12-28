@@ -14,6 +14,48 @@ private func copies(_ id: String) -> [RecentCopy] {
 
 final class StatusItemMenuTests: XCTestCase {
     @MainActor
+    func testOnlyTheDisplayedQuoteCanBeOpenedOnce() throws {
+        _ = NSApplication.shared
+        var offers = QuoteOffers()
+        var opened: [PreviewOpenRequest] = []
+        let presenter = StatusItemMenu(snapshot: {
+            .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: nil, paste: nil, pasteGranted: false)
+        }, perform: { action in
+            guard case let .openQuote(id) = action, let request = offers.take(id) else { return }
+            opened.append(request)
+        })
+        let menu = presenter.menu
+        let label = "Lire la citation"
+        offers.replace("first", label: label)
+        presenter.quoteAction = offers.action
+        presenter.menuWillOpen(menu)
+        let old = try XCTUnwrap(menu.item(withTitle: label))
+        let oldID = try XCTUnwrap(offers.action?.id)
+        offers.replace("second", label: label)
+        presenter.quoteAction = offers.action
+        XCTAssertFalse(old.isEnabled)
+        XCTAssertNil(offers.take(oldID))
+        presenter.menuDidClose(menu)
+        presenter.menuWillOpen(menu)
+        XCTAssertTrue(opened.isEmpty)
+        let current = try XCTUnwrap(menu.item(withTitle: label))
+        XCTAssertTrue(current.isEnabled)
+        let id = try XCTUnwrap(offers.action?.id)
+        menu.performActionForItem(at: menu.index(of: current))
+        XCTAssertEqual(opened.map(\.target), [.quote(offer: "second")])
+        XCTAssertNil(offers.take(id))
+        presenter.menuDidClose(menu)
+        presenter.quoteAction = offers.action
+        XCTAssertNil(menu.item(withTitle: label))
+
+        offers.replace("withdrawn", label: label)
+        let withdrawn = try XCTUnwrap(offers.action?.id)
+        offers.replace(nil, label: label)
+        XCTAssertNil(offers.action)
+        XCTAssertNil(offers.take(withdrawn))
+    }
+
+    @MainActor
     func testLocalizedTrayMenuKeepsNonemptyGroups() throws {
         _ = NSApplication.shared
         let cases: [(Language, String, String, String)] = [
