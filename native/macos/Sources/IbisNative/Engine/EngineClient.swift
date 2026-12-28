@@ -980,7 +980,7 @@ final class EngineClient: @unchecked Sendable {
                                               historyDocument: opening.historyDocument, identity: opening.identity,
                                               language: opening.language, presentation: opening.presentation,
                                               reload: opening.reload, resume: true,
-                                              rowsFirst: opening.rowsFirst, site: opening.site, summoned: false)
+                                              rowsFirst: opening.rowsFirst, site: opening.site, summoned: false, writerToken: opening.writerToken)
             observe(try exchange(LibraryOpenMethod.self, continued, on: connected))
             restoredSession = true
         }
