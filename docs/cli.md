@@ -204,14 +204,30 @@ For a recording with an HTTPS YouTube watch, youtu.be, YouTube embed or
 Vimeo video link with a numeric ID, choose **Open at 12:34** in the
 picker’s row menu. The time shown matches the citation. Vimeo links with
 an extra path segment, such as an unlisted video hash, are unsupported.
-`show --at` prints the same link without opening it. Both need one timestamp.
-Lists and ranges can still be cited.
+Choose **Copy Link at 12:34** in the Copy submenu or use `show --at` to
+share that moment. Ibis leaves out playlists, tracking parameters and private anchors.
+**Copy Link** still copies the original link. Lists and ranges can still be cited.
 
 ```sh
 ibis search "Coastal Field Film 12:34" --shorthand --file media.csl.json
 ibis cite coastal-video --locator 12:34 --style apa --file media.csl.json
 ibis show coastal-video --at 12:34 --file media.csl.json
 ```
+
+For a public web page, give `show --text` a short, distinctive passage copied
+from the page. The words are visible to anyone with the link. For a direct
+PDF address ending in `.pdf`, give `show --page` the file page, counting the
+first page as 1 even if it has no printed number.
+
+```sh
+ibis show lanterns --text "The keeper lit a brass lantern" --file sources.csl.json
+ibis show tides --page 45 --file sources.csl.json
+```
+
+These commands use the reference’s HTTPS address without a query. Ibis
+doesn’t fetch the page or check the match. Repeated words can lead to the
+first match. A browser or viewer without support for the location may open
+the source at the start.
 
 The picker, CLI and MCP use the same query. Combine words and quoted phrases
 with `a:` (author), `t:` (title), `j:` (journal or container), `k:` (key), or
@@ -436,6 +452,8 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `KEY` | The citation key of the reference |
 | `--id ID_JSON` | The reference's id, as the JSON that ibis search --json prints |
 | `--at TIME` | Print the recording link at one timestamp (12:34 or 1:02:03) |
+| `--text WORDS` | Print a web page link containing these exact words from the page |
+| `--page N` | Print a direct PDF link at the file’s own page, counting from 1 |
 
 **`ibis zotero-link`**: Print a link to a reference or PDF in Zotero
 

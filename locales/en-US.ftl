@@ -2858,6 +2858,8 @@ cli-request-help = stdin must hold one CitationRequest JSON object; see: ibis sc
 cli-request-app-output = Omit output from the JSON request when --for-app chooses the format.
 cli-records-help = stdin must hold one JSON array of CSL-JSON records; see: ibis schema records
 cli-recording-time = Use one timestamp such as 12:34 or 1:02:03 on a recording with a supported YouTube or Vimeo link.
+cli-location-page = Use a reference with a direct public HTTPS link to a .pdf file without a query. Count pages from the start of the file.
+cli-location-text = Use a short passage from a web page with a public HTTPS address without a query or fragment.
 cli-id-help = --id must be a reference’s id, the JSON that ibis search --json prints.
 cli-key-option-owner = --{ $flag } must follow the key it belongs to.
 cli-key-option-repeated = --{ $flag } is given twice for '{ $key }'.
@@ -3376,6 +3378,7 @@ picker-row-copy-doi = Copy DOI
 picker-row-drag-file = Drag File
 picker-row-copy-bibtex = Copy BibTeX
 picker-row-copy-link = Copy Link
+picker-row-copy-at-timestamp = Copy Link at { $time }
 picker-row-copy-ai-question = Copy AI Question
 picker-ai-question =
     What is this work’s main claim, what evidence supports it, and where are its limits?

@@ -1,14 +1,32 @@
 use super::*;
+use ibis_core::identifier::{pdf_page_link, shared_recording_link, text_link};
+use std::num::NonZeroU32;
 
 pub(super) fn declare_show(method: Method, subcommand: Command) -> Command {
     let command = subcommand.args(reference_args());
     if method == Method::Show {
-        command.about("Show one reference").arg(
-            Arg::new("at")
-                .long("at")
-                .value_name("TIME")
-                .help("Print the recording link at one timestamp (12:34 or 1:02:03)"),
-        )
+        command
+            .about("Show one reference")
+            .group(clap::ArgGroup::new("location").args(["at", "text", "page"]))
+            .arg(
+                Arg::new("at")
+                    .long("at")
+                    .value_name("TIME")
+                    .help("Print the recording link at one timestamp (12:34 or 1:02:03)"),
+            )
+            .arg(
+                Arg::new("text")
+                    .long("text")
+                    .value_name("WORDS")
+                    .help("Print a web page link containing these exact words from the page"),
+            )
+            .arg(
+                Arg::new("page")
+                    .long("page")
+                    .value_name("N")
+                    .value_parser(clap::value_parser!(NonZeroU32))
+                    .help("Print a direct PDF link at the file’s own page, counting from 1"),
+            )
     } else {
         command
             .about("Print a link to a reference or PDF in Zotero")
@@ -80,15 +98,23 @@ pub(super) fn show<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         None => Failure::from(error),
     })?;
     if let Response::Engine(Reply::Show(shown)) = &result.data
-        && let Some(time) = args.get_one::<String>("at")
+        && args.contains_id("location")
     {
-        let uri = shown
-            .value
-            .item
-            .object
-            .as_record()
-            .and_then(|record| ibis_core::identifier::recording_link(record, &ibis_core::locator::read_time(time)?))
-            .ok_or_else(|| Failure::explained(EngineError::new(ErrorCode::BadInput), cli("cli-recording-time", &[])))?;
+        let record = shown.value.item.object.as_record();
+        let (uri, why) = if let Some(time) = args.get_one::<String>("at") {
+            (
+                record.and_then(|r| shared_recording_link(r, &ibis_core::locator::read_time(time)?)),
+                "cli-recording-time",
+            )
+        } else if let Some(words) = args.get_one::<String>("text") {
+            (record.and_then(|r| text_link(r, words)), "cli-location-text")
+        } else {
+            (
+                record.and_then(|r| pdf_page_link(r, *args.get_one::<NonZeroU32>("page")?)),
+                "cli-location-page",
+            )
+        };
+        let uri = uri.ok_or_else(|| Failure::explained(EngineError::new(ErrorCode::BadInput), cli(why, &[])))?;
         result.data = Response::Local(json!({"uri":uri}));
         result.text = Some(uri);
     }

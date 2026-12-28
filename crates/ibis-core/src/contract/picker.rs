@@ -1329,6 +1329,8 @@ pub enum PickerRowAction {
     CopyCslJson,
     CopyEntry,
     CopyLink,
+    /// Share a supported recording at the single time shown on this citation.
+    CopyAtTimestamp,
     /// A question to paste into an AI app, with just this work's bibliographic details.
     CopyAiQuestion,
     /// The DOI or web page in the browser.

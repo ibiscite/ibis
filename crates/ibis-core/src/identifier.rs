@@ -1,7 +1,9 @@
 //! Recognition, identity and public links for pasted identifiers.
 
+mod location;
 mod recording;
-pub use recording::recording_link;
+pub use location::{pdf_page_link, text_link};
+pub use recording::{recording_link, shared_recording_link};
 
 use crate::citable::PublicUrl;
 use crate::scan::Work;

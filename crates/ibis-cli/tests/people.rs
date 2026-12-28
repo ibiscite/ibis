@@ -102,18 +102,59 @@ fn show_at_prints_only_a_supported_recording_link() {
     let show = |key, time| lab.run(&["show", key, "--at", time, "--file", &file]);
     let (code, text, error) = show("coast", "1:02:03");
     assert_eq!(code, 0, "{error}");
-    assert_eq!(text.trim(), "https://youtu.be/coast?list=waves&t=3723s");
+    assert_eq!(text.trim(), "https://youtu.be/coast?t=3723s");
     let (code, json, error) = lab.run(&["show", "coast", "--at", "12:34", "--file", &file, "--json"]);
     assert_eq!(code, 0, "{error}");
     let response: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(
         response["data"],
-        serde_json::json!({"uri":"https://youtu.be/coast?list=waves&t=754s"})
+        serde_json::json!({"uri":"https://youtu.be/coast?t=754s"})
     );
     for (key, time) in [("marsh", "1:02"), ("coast", "1:02-1:04"), ("coast", "1:60")] {
         let (code, text, error) = show(key, time);
         assert_ne!(code, 0);
         assert!(text.is_empty() && error.contains("timestamp"), "{text} {error}");
+    }
+}
+
+#[test]
+fn show_links_only_the_chosen_words_or_physical_page() {
+    let lab = Lab::new();
+    let file = lab.file("sources.csl.json", r#"[
+        {"id":"web","citation-key":"marsh","title":"Marsh","type":"webpage","URL":"https://example.org/marsh","note":"private notes"},
+        {"id":"file","citation-key":"coast","title":"Coast","type":"report","URL":"https://example.org/coast.PDF#page=2","page":"300-400"},
+        {"id":"unlisted","citation-key":"vimeo","title":"Unlisted","type":"webpage","URL":"https://vimeo.com/123456789/private"},
+        {"id":"series","citation-key":"playlist","title":"Playlist","type":"broadcast","URL":"https://www.youtube.com/embed/videoseries?list=private"},
+        {"id":"paid","citation-key":"signed","title":"Paid","type":"report","URL":"https://example.org/coast.pdf?token=private"}
+    ]"#);
+    let run = |args: &[&str]| lab.run(&[&["show", "--file", &file][..], args].concat());
+    let (code, text, error) = run(&["marsh", "--text", "High-tide, café & sea"]);
+    assert_eq!(code, 0, "{error}");
+    assert_eq!(
+        text.trim(),
+        "https://example.org/marsh#:~:text=High%2Dtide%2C%20caf%C3%A9%20%26%20sea"
+    );
+    let (code, json, error) = run(&["coast", "--page", "5", "--json"]);
+    assert_eq!(code, 0, "{error}");
+    let response: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(
+        response["data"],
+        serde_json::json!({"uri":"https://example.org/coast.PDF#page=5"})
+    );
+    for args in [
+        &["marsh", "--page", "5"][..],
+        &["coast", "--text", "words"],
+        &["coast", "--page", "0"],
+        &["signed", "--page", "1"],
+        &["vimeo", "--text", "words"],
+        &["playlist", "--at", "1:02"],
+        &["marsh", "--text", "a\u{202e}b"],
+        &["marsh", "--text", "   "],
+        &["marsh", "--text", "words", "--page", "1"],
+    ] {
+        let (code, text, error) = run(args);
+        assert_ne!(code, 0, "{args:?}");
+        assert!(text.is_empty() && !error.contains("private"), "{text} {error}");
     }
 }
 
