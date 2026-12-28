@@ -232,6 +232,13 @@ fn no_tool_tells_which_references_exist_after_search_is_turned_off() {
             );
         }
     }
+    // A prompt leads to those tools, so it names the same switch, not a pause.
+    let prompts = home.mcp(
+        &codex,
+        &[json!({"jsonrpc":"2.0","id":1,"method":"prompts/list","params":{}})],
+    );
+    let message = prompts[1]["error"]["message"].as_str().unwrap();
+    assert!(message.starts_with("Search and cite is off"), "{message}");
     let checked = home.mcp(&codex, &[call(1, "check_identifiers", &json!({}))]);
     assert_eq!(
         checked[1]["result"]["structuredContent"]["error"]["code"], "invalid-search-disabled",

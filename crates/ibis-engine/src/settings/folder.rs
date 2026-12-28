@@ -192,7 +192,7 @@ mod tests {
     fn a_copy_from_another_system_leaves_this_ones_picker_keys() {
         use crate::settings::Shortcuts;
         use ibis_core::{contract::picker::PickerActionId, destination::System};
-        let command = PickerActionId::Peek;
+        let command = crate::keys::KeyCommand::from(PickerActionId::Peek);
         let keys = |system, key: &str| {
             [(
                 command,

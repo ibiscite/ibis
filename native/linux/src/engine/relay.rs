@@ -236,6 +236,7 @@ impl Notices {
             | Event::Settings { .. }
             | Event::Resync {}
             | Event::Delivery { .. }
+            | Event::Document { .. }
             | Event::Preview { .. }
             | Event::Peek { .. }
             | Event::Suggestion { .. }

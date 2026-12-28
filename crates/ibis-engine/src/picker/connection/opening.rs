@@ -6,7 +6,7 @@ use super::*;
 #[derive(Default)]
 pub(super) struct Opening {
     pub(super) language: Language,
-    pub(super) foreground: Option<(crate::chosen::Chosen, Fingerprint)>,
+    pub(super) foreground: Option<(crate::chosen::Chosen, Option<Fingerprint>)>,
     pub(super) document_notice: Option<String>,
     pub(super) presentation: Option<PickerPresentation>,
     pub(super) reload: bool,

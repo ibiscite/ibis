@@ -36,7 +36,7 @@ jobs:
       statuses: read
     outputs:
       mac: ${{ steps.changed.outputs.mac }}
-      passed: ${{ steps.changed.outputs.passed }}
+      mac-core: ${{ steps.changed.outputs.core }}
       swift: ${{ steps.changed.outputs.swift }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,24 +47,32 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: repos/${{ github.repository }}
+          PULL_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           state() { gh api "$REPO/commits/$1/status" --jq '[.statuses[] | select(.context == "Mac")][0].state // "none"' || echo none; }
           tested() {
-            head=$(gh api "$REPO/commits/$GITHUB_SHA/pulls" --jq '.[0].head.sha') &&
-              for job in Build%20Mac Test%20Mac%20core; do
-                [ "$(gh api "$REPO/commits/$head/check-runs?check_name=$job" --jq '.check_runs[0].conclusion')" = success ] || return 1
-              done
+            head=$(gh api "$REPO/commits/$GITHUB_SHA/pulls" --jq '.[0].head.sha') || return 1
+            [ "$(state "$head")" = success ] ||
+              [ "$(gh api "$REPO/commits/$head/check-runs?check_name=${1// /%20}" --jq '.check_runs[0].conclusion')" = success ]
           }
           mac=$(python3 scripts/verify.py HEAD^1 --needs-macos)
           # Only the Mac build notices Swift that no longer fits the contract or the bridge to Rust.
-          if git diff --quiet HEAD^1 -- native/macos crates/ibis-native-ffi; then swift=false; else swift=true; fi
-          passed=false
+          swift=$(python3 scripts/verify.py HEAD^1 --needs-swift)
+          # Quick check runs the same Rust tests on Linux, so few pull requests need them on a Mac too.
+          core=$mac
           if [ "$GITHUB_EVENT_NAME" = push ]; then
-            if [ "$(state "$(git rev-parse HEAD^1)")" = success ] && { [ "$mac" = false ] || tested; }
-            then mac=false passed=true
-            else mac=true; fi
+            if [ "$(state "$(git rev-parse HEAD^1)")" != success ]; then mac=true core=true
+            elif [ "$mac" = true ]; then
+              if tested "Build Mac"; then mac=false; fi
+              if tested "Test Mac core"; then core=false; fi
+            fi
+          elif [ "$(state "$PULL_HEAD")" = success ]; then
+            # `scripts/dev.sh check pull` built and tested this commit on our own Mac.
+            mac=false core=false
+          elif git diff --quiet HEAD^1 -- crates/ibis-os crates/ibis-native crates/ibis-native-ffi .github/workflows/ci.yml; then
+            core=false
           fi
-          printf 'mac=%s\npassed=%s\nswift=%s\n' "$mac" "$passed" "$swift" >> "$GITHUB_OUTPUT"
+          printf 'mac=%s\ncore=%s\nswift=%s\n' "$mac" "$core" "$swift" >> "$GITHUB_OUTPUT"
 
   # Only one main workflow runs at a time. Its independent jobs start together.
   # Pull requests read the caches saved by those same jobs on main.
@@ -85,8 +93,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - if: matrix.part != 'windows'
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
       - if: startsWith(matrix.part, 'rust')
@@ -277,6 +284,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: mac
@@ -307,7 +317,7 @@ jobs:
   mac-core:
     name: Test Mac core
     needs: scope
-    if: needs.scope.outputs.mac == 'true' && !github.event.pull_request.draft
+    if: needs.scope.outputs.mac-core == 'true' && !github.event.pull_request.draft
     concurrency:
       group: mac-core-${{ github.event.pull_request.number || github.ref }}
     runs-on: xcode-27
@@ -348,13 +358,13 @@ jobs:
     steps:
       - env:
           GH_TOKEN: ${{ github.token }}
-          PASSED: ${{ needs.scope.outputs.passed }}
+          SCOPE: ${{ needs.scope.result }}
           MAC: ${{ needs.mac.result }} ${{ needs.mac-core.result }}
         run: |
-          case "$PASSED:$MAC" in
-            true:*) state=success text="Its pull request passed on a Mac, or cannot affect it" ;;
-            *:"success success") state=success text="Passed on a Mac" ;;
-            *:*failure*) state=failure text="Failed on a Mac" ;;
+          case "$SCOPE $MAC" in
+            "success skipped skipped") state=success text="Its pull request passed on a Mac, or cannot affect it" ;;
+            "success success success" | "success success skipped" | "success skipped success") state=success text="Passed on a Mac" ;;
+            "success "*failure*) state=failure text="Failed on a Mac" ;;
             *) state=pending text="Waits for a Mac. Run scripts/dev.sh check main on one" ;;
           esac
           # Another Mac may have answered while this run waited for one.
@@ -381,11 +391,11 @@ jobs:
           jq 'map_values(.result)' <<< "$NEEDS"
           if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
             jq -e '.scope.outputs.swift == "true" and .mac.result == "abandoned"' <<< "$NEEDS" > /dev/null; then
-            echo "::error::No Mac was free, and this changes the Mac app, so it must build there. Retry Mac asks again by itself, twice."
+            echo "::error::No Mac was free, and this changes the Mac app, so it must build there. Retry Mac asks again by itself, twice. Our own Mac can do it: scripts/dev.sh check pull NUMBER."
             exit 1
           fi
-          jq -e '(.scope.outputs.mac == "false") as $no_mac | to_entries | all(.value.result == "success"
-            or ((.key | startswith("mac")) and (.value.result == "abandoned" or ($no_mac and .value.result == "skipped"))))' <<< "$NEEDS"
+          jq -e '(.scope.outputs | {mac, "mac-core"} | map_values(. == "false")) as $unneeded | to_entries | all(.value.result == "success"
+            or ((.key | startswith("mac")) and (.value.result == "abandoned" or ($unneeded[.key] and .value.result == "skipped"))))' <<< "$NEEDS"
           if jq -e 'any(.result == "abandoned")' <<< "$NEEDS" > /dev/null; then
             echo "::warning::No Mac was free, so this commit was not fully checked on a Mac."
           fi

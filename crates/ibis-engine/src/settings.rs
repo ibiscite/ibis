@@ -450,9 +450,10 @@ macro_rules! portable {
             /// Explicit global shortcut per system; none stays unwritten.
             #[serde(skip_serializing_if = "Shortcuts::is_empty")]
             pub shortcut: Shortcuts,
-            /// Custom picker keys per command and system; defaults stay unwritten.
+            /// Custom picker and Reader keys per command and system; an empty one
+            /// is a key taken away, and defaults stay unwritten.
             #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-            pub keys: BTreeMap<ibis_core::contract::picker::PickerActionId, Shortcuts>,
+            pub keys: BTreeMap<crate::keys::KeyCommand, Shortcuts>,
             /// The library to read, when one is chosen.
             #[serde(skip_serializing_if = "Option::is_none")]
             pub library: Option<LibrarySetting>,
@@ -735,8 +736,8 @@ impl Portable {
             && (service != OnlineService::Unpaywall || self.unpaywall_email.is_some())
     }
 
-    /// This system's custom picker keys.
-    pub fn keys_here(&self) -> BTreeMap<ibis_core::contract::picker::PickerActionId, String> {
+    /// This system's custom keys.
+    pub fn keys_here(&self) -> BTreeMap<crate::keys::KeyCommand, String> {
         self.keys
             .iter()
             .filter_map(|(command, keys)| Some((*command, keys.here()?.to_owned())))
@@ -747,6 +748,7 @@ impl Portable {
     pub fn picker_choices(&self) -> crate::picker::PickerChoices {
         crate::picker::PickerChoices {
             keys: crate::keys::picker_keys(crate::SYSTEM, self.shortcut.here(), &self.keys_here()),
+            reader_keys: crate::keys::preview_shortcuts(&self.keys_here(), crate::SYSTEM),
             text_size: self.text_size(),
             picker_size: self.picker_size(),
             commands_in_search: self.commands_in_search(),
@@ -1152,7 +1154,7 @@ fn write_editor_schema(path: &Path) -> Result<(), SettingsError> {
             .and_then(Value::as_object_mut)
             .ok_or_else(|| SettingsError::Invalid("settings schema has no keys property".into()))?;
         let binding_schema = keys.get("additionalProperties").cloned().unwrap_or(Value::Null);
-        let descriptions = declaration::picker_key_help_lines()
+        let descriptions = declaration::key_help_lines()
             .filter_map(|(command, id)| {
                 let Value::String(command) = serde_json::to_value(command).ok()? else {
                     return None;

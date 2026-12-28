@@ -2,13 +2,13 @@
 use super::*;
 
 impl Words {
-    pub(super) fn review(self, findings: &[HomeFinding], can_copy: bool) -> HomeReview {
+    pub(super) fn review(self, findings: &[HomeFinding], faults: usize, can_copy: bool) -> HomeReview {
         let action = |kind, key| ReviewAction {
             kind,
             label: self.get(key),
         };
         let recheck = || action(ReviewKind::Recheck, "home-recheck");
-        let primary = if !findings.is_empty() {
+        let primary = if faults > 0 {
             action(ReviewKind::ReviewNext, "home-review-next")
         } else if can_copy {
             action(ReviewKind::Bibliography, "session-copy")
