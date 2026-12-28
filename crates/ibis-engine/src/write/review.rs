@@ -6,6 +6,7 @@ use ibis_core::contract::Language;
 use ibis_core::contract::system_actions::{
     AiAddition, AiAdditionConfirmation, AiAdditionDecision, AiAdditionReceipt, AiAdditionState, AiReviewChoice,
 };
+use ibis_core::summary::full_date_text;
 
 impl Proposals {
     pub fn reject(&self, id: &str, cancel: &Cancellation) -> Result<Proposal, WriteError> {
@@ -163,11 +164,7 @@ impl Proposals {
     /// How many requests have their own review row outside the library records.
     pub(crate) fn to_confirm(&self) -> usize {
         let entries = self.list().unwrap_or_default();
-        let waiting = |entry: &&Proposal| {
-            entry.source.is_some()
-                && (entry.status == Status::Pending || entry.edit.is_some() && entry.status == Status::Applied)
-        };
-        entries.iter().filter(waiting).count()
+        entries.iter().filter(|entry| entry.awaits_confirmation()).count()
     }
 }
 
@@ -176,16 +173,10 @@ impl Proposal {
         self.edit.is_none() && self.status == Status::Applied && self.source.is_some()
     }
 
-    pub(crate) fn awaits_confirmation(&self, saved: Option<&settings::Settings>) -> bool {
-        // A revoked request can still be declined, an applied edit undone.
-        if self.edit.is_some() {
-            return self.source.is_some() && matches!(self.status, Status::Pending | Status::Applied);
-        }
-        self.status == Status::Pending
-            && self
-                .source
-                .as_ref()
-                .is_some_and(|source| permission(saved, &source.app).is_ok())
+    /// The request of an app that may no longer ask can still be declined, an applied edit undone.
+    pub(crate) fn awaits_confirmation(&self) -> bool {
+        self.source.is_some()
+            && (self.status == Status::Pending || self.edit.is_some() && self.status == Status::Applied)
     }
 }
 
@@ -224,6 +215,54 @@ fn evidence(proposal: &Proposal) -> String {
         .flatten()
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// What else an addition would write, which its title line does not say.
+fn other_fields(proposal: &Proposal) -> String {
+    let text = |value: &Value| match value {
+        Value::String(text) => Some(clean_label(text)),
+        Value::Number(number) => Some(number.to_string()),
+        Value::Object(_) => full_date_text(Some(value)),
+        _ => None,
+    };
+    let person = |name: &Value| {
+        let part = |key| name.get(key).and_then(text);
+        let whole = [
+            part("given"),
+            part("dropping-particle"),
+            part("non-dropping-particle"),
+            part("family"),
+            part("suffix"),
+            part("literal"),
+        ];
+        whole.into_iter().flatten().collect::<Vec<_>>().join(" ")
+    };
+    let mut fields = proposal.fields.clone();
+    if proposal.source.is_some() {
+        // In Zotero the mark is the only tag.
+        if matches!(proposal.target, Destination::Zotero { .. }) {
+            fields.remove("keyword");
+        }
+        mark(&mut fields);
+    }
+    fields
+        .iter()
+        .filter(|(name, _)| !matches!(name.as_str(), "id" | "title" | "wikidata"))
+        .filter_map(|(name, value)| {
+            let value = match value {
+                Value::Array(people) => people
+                    .iter()
+                    .map(|name| match name {
+                        Value::Object(_) => person(name),
+                        name => text(name).unwrap_or_default(),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                value => text(value)?,
+            };
+            (!value.is_empty()).then(|| format!("\n{name}: {value}"))
+        })
+        .collect()
 }
 
 pub(crate) fn state(settings_path: &Path, language: Language, offset: usize) -> Result<AiAdditionState, WriteError> {
@@ -300,7 +339,7 @@ fn review_page(
     let confirmations: Vec<_> = entries
         .iter()
         .rev()
-        .filter(|proposal| proposal.awaits_confirmation(saved))
+        .filter(|proposal| proposal.awaits_confirmation())
         .filter_map(|proposal| {
             let source = proposal.source.as_ref()?;
             let id = proposal.id.clone();
@@ -356,12 +395,16 @@ fn review_page(
                 .filter(|text| !text.is_empty())
                 .collect::<Vec<_>>()
                 .join(" · ");
+            let mut choices = vec![choice(
+                "ai-add-confirm-no",
+                AiAdditionDecision::DontAdd { id: id.clone() },
+            )];
+            if permission(saved, &source.app).is_ok() {
+                choices.push(choice("ai-add-confirm-yes", AiAdditionDecision::Add { id }));
+            }
             Some(AiAdditionConfirmation {
                 id: proposal.id.clone(),
-                choices: vec![
-                    choice("ai-add-confirm-no", AiAdditionDecision::DontAdd { id: id.clone() }),
-                    choice("ai-add-confirm-yes", AiAdditionDecision::Add { id }),
-                ],
+                choices,
                 title: word("ai-add-confirm-title", &[("app", &source.name)]),
                 explanation: word(
                     "ai-add-confirm-message",
@@ -370,7 +413,7 @@ fn review_page(
                         ("library", &proposal.target.place()),
                         ("reason", &reason),
                     ],
-                ),
+                ) + &other_fields(proposal),
             })
         })
         .collect();

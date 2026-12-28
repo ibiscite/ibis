@@ -140,10 +140,10 @@ pub enum MergeProblem {
     Unreadable,
 }
 
-struct Definition<'a> {
-    name: String,
-    text: &'a str,
-    uses: Vec<String>,
+pub(super) struct Definition<'a> {
+    pub name: String,
+    pub text: &'a str,
+    pub uses: Vec<String>,
     value: Option<String>,
 }
 
@@ -393,13 +393,13 @@ fn plain(name: &str, value: &str) -> String {
     }
 }
 
-struct Parsed<'a> {
-    entries: Vec<RawEntry<'a>>,
-    macros: Vec<(String, Vec<Part<'a>>)>,
-    definitions: Vec<Definition<'a>>,
+pub(super) struct Parsed<'a> {
+    pub entries: Vec<RawEntry<'a>>,
+    pub macros: Vec<(String, Vec<Part<'a>>)>,
+    pub definitions: Vec<Definition<'a>>,
 }
 
-fn parse(text: &str) -> Result<Parsed<'_>, MergeProblem> {
+pub(super) fn parse(text: &str) -> Result<Parsed<'_>, MergeProblem> {
     let mut definitions = Vec::new();
     let mut macros = Vec::new();
     let mut entries = Vec::new();
@@ -408,13 +408,7 @@ fn parse(text: &str) -> Result<Parsed<'_>, MergeProblem> {
             "comment" | "preamble" => (),
             "string" => {
                 if let Some((name, parts)) = parse_string(&block) {
-                    let uses = parts
-                        .iter()
-                        .filter_map(|part| match part {
-                            Part::Macro(name) => Some(name.clone()),
-                            _ => None,
-                        })
-                        .collect();
+                    let uses = parts.iter().filter_map(Part::name).map(str::to_owned).collect();
                     definitions.push(Definition {
                         name: name.clone(),
                         text: block.text,
@@ -438,42 +432,25 @@ fn parse(text: &str) -> Result<Parsed<'_>, MergeProblem> {
     })
 }
 
-/// Does this entry inherit an attachment, or pass its own file to a child?
-/// An explicit file on a child wins, even when it is empty.
-pub fn file_is_inherited(file: &BibFile<'_>, entry: &Entry<'_>) -> Option<bool> {
-    let linked = |e: &Entry<'_>| e.has("crossref") || e.has("xdata");
-    let own = entry.has("file");
-    let mut children = file
-        .entries()
-        .iter()
-        .filter(|child| child.kind != "xdata" && !child.has("file") && linked(child))
-        .peekable();
-    if (!own && !linked(entry)) || (own && children.peek().is_none()) {
-        return Some(false);
+fn file_field(path: &'static str) -> Field<'static> {
+    Field {
+        name: "file".into(),
+        parts: vec![Part::Text(path.into())],
     }
+}
+
+/// Does an entry without a file of its own open the one `entry` writes? None when
+/// Ibis can't tell. An explicit file on a child wins, even when it is empty.
+pub fn file_is_shared(file: &BibFile<'_>, entry: &Entry<'_>) -> Option<bool> {
     let Parsed { entries, macros, .. } = parse(file.text()).ok()?;
     let budget = Budget::for_input(file.text().len());
     let resolver = Resolver::new(macros, &entries, &budget);
     let selected = resolver.find(&entry.key)?;
-    if !own {
-        // Writing the first local field would mask the entire inherited list.
-        let resolved = resolver.resolve(selected);
-        if budget.exhausted()
-            || resolved
-                .problems
-                .iter()
-                .any(|problem| matches!(problem.field, Some("file" | "crossref" | "xdata")))
-        {
-            return None;
+    let empty = file_field("");
+    for (i, child) in entries.iter().enumerate() {
+        if i == selected || child.kind == "xdata" || !child.links() || child.has("file") {
+            continue;
         }
-        return Some(attachment_field(&resolved.fields).is_some());
-    }
-    let empty = Field {
-        name: "file".into(),
-        parts: vec![Part::Text("".into())],
-    };
-    for child in children {
-        let i = resolver.find(&child.key)?;
         let current = attachment_field(&resolver.resolve(i).fields);
         let cleared = attachment_field(&resolver.resolve_with(i, Some((selected, &empty))).fields);
         if budget.exhausted() {
@@ -484,6 +461,63 @@ pub fn file_is_inherited(file: &BibFile<'_>, entry: &Entry<'_>) -> Option<bool> 
         }
     }
     Some(false)
+}
+
+/// The places of the entries in which a first `file` field would hide files that
+/// open now: the entry's BibDesk files, those of a parent, or those of an entry
+/// that would inherit the new field. Where Ibis can't tell, the entry is among them.
+/// None when the file can't be read.
+pub fn first_file_hides(file: &BibFile<'_>) -> Option<BTreeSet<usize>> {
+    let Parsed { entries, macros, .. } = parse(file.text()).ok()?;
+    let budget = Budget::for_input(file.text().len());
+    let resolver = Resolver::new(macros, &entries, &budget);
+    // No library that Ibis changes holds this character, so it is like no file there.
+    let first = file_field("\0");
+    let mut hides = BTreeSet::new();
+    for (i, entry) in entries.iter().enumerate().filter(|(_, entry)| !entry.has("file")) {
+        if entry.fields.iter().any(|field| field.name.starts_with("bdsk-file-")) {
+            hides.insert(i);
+        }
+        if !entry.links() {
+            continue;
+        }
+        let resolved = resolver.resolve(i);
+        let current = attachment_field(&resolved.fields);
+        if current.is_some()
+            || resolved
+                .problems
+                .iter()
+                .any(|problem| matches!(problem.field, Some("file" | "crossref" | "xdata")))
+        {
+            hides.insert(i);
+        }
+        if current.is_none() || entry.kind == "xdata" {
+            continue;
+        }
+        // Whatever this entry opens, a new field in any entry it inherits from may win.
+        let mut above = BTreeSet::from([i]);
+        let mut waiting = vec![i];
+        while let Some(at) = waiting.pop() {
+            for parent in resolver.linked(at, &["crossref", "xdata"]) {
+                if above.insert(parent) {
+                    waiting.push(parent);
+                }
+            }
+        }
+        for parent in above {
+            if parent != i
+                && !entries[parent].has("file")
+                && !hides.contains(&parent)
+                && attachment_field(&resolver.resolve_with(i, Some((parent, &first))).fields) != current
+            {
+                hides.insert(parent);
+            }
+        }
+        if budget.exhausted() {
+            return None;
+        }
+    }
+    (!budget.exhausted()).then_some(hides)
 }
 
 /// Use the reader's macro scope and inherited description, but only offer

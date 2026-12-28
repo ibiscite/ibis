@@ -60,8 +60,9 @@ struct Added {
     details: PickerDetails,
     /// The page Ibis read from a highlight, when nobody typed one.
     proposed: Option<Locator>,
-    /// Clearing Page in the reader also clears the page from this search.
+    /// A page or prefix taken away by hand stays away while this search still has it.
     cleared_page: bool,
+    cleared_prefix: bool,
     origin: Origin,
 }
 
@@ -416,6 +417,7 @@ impl PickerSession {
                 details,
                 proposed: None,
                 cleared_page,
+                cleared_prefix: false,
             });
         }
         Ok(added)
@@ -1116,8 +1118,10 @@ impl PickerSession {
             kept.origin.repeat = Some(*self.opening.history_epoch);
             kept.origin.of = Some(RepeatOf::Last);
         }
+        let replaced = self.discarded();
         self.delivered();
         self.restore_citation(engine, draft);
+        self.undo = replaced;
         Ok(self.refresh(engine))
     }
 
@@ -1657,8 +1661,16 @@ impl PickerSession {
                     self.palette_highlight = None;
                     // A shell that empties its field again as it closes has not typed anything.
                     if previous != self.query {
-                        for entry in &mut self.added {
+                        // Typed anew, both count again, for a paper that Undo brings back too.
+                        let kept = [&mut self.undo, &mut self.redo].into_iter().flatten();
+                        let kept = kept.flat_map(|step| match step {
+                            PickerUndo::Selection { added, .. } => added.iter_mut(),
+                            PickerUndo::Removal { entry, .. } => std::slice::from_mut(&mut **entry).iter_mut(),
+                            PickerUndo::RemoveAgain(_) => [].iter_mut(),
+                        });
+                        for entry in self.added.iter_mut().chain(kept) {
                             entry.cleared_page = false;
+                            entry.cleared_prefix = false;
                         }
                         self.online.reset();
                     } else if !self.query.is_empty() {
@@ -1936,12 +1948,26 @@ impl PickerSession {
                 if self.is_editor() {
                     details.form = None;
                 }
+                // The field showed what the search gives, so an empty one takes it away.
+                let typed = self
+                    .typed_for_added(&self.added)
+                    .find_map(|(id, typed)| (*id == target.item).then_some(typed))
+                    .unwrap_or_default();
                 if let Some(id) = occurrence
                     && let Some(entry) = self.added.get_mut(target.index)
                     && entry.occurrence == id
                     && entry.row.id == target.item
                 {
                     self.editing = Some((target, id));
+                    let gone = |shown: bool, stays: bool| shown && !stays;
+                    entry.cleared_page |= gone(
+                        typed.locator.is_some() || entry.details.locator.is_some(),
+                        details.locator.is_some(),
+                    );
+                    entry.cleared_prefix |= gone(
+                        typed.prefix.is_some() || entry.details.prefix.is_some(),
+                        details.prefix.is_some(),
+                    );
                     if entry.details != details {
                         self.redo = None;
                         entry.details = details;
@@ -2010,12 +2036,7 @@ impl PickerSession {
                 self.dismiss_at(SystemTime::now());
             }
             StartOver => {
-                let discarded = (self.has_citation() || self.held.is_some()).then(|| PickerUndo::Selection {
-                    added: self.added.clone(),
-                    missing: self.missing.clone(),
-                    keep_order: self.keep_order,
-                    restore_format: Some(self.held.clone()),
-                });
+                let discarded = self.discarded();
                 // The document still waits for its citation, in its own style.
                 let correction = self.correction.take().map(|correction| (correction, self.held.take()));
                 self.delivered();
@@ -2662,6 +2683,7 @@ impl PickerSession {
             details,
             proposed: None,
             cleared_page: false,
+            cleared_prefix: false,
         });
     }
 
@@ -2810,6 +2832,31 @@ impl PickerSession {
         }
     }
 
+    /// What brings back a citation that Start Over or Reopen Last is about to replace.
+    /// The search goes with it, so what the search gave its papers is kept with them.
+    fn discarded(&self) -> Option<PickerUndo> {
+        if !self.has_citation() && self.held.is_none() {
+            return None;
+        }
+        let mut added = self.added.clone();
+        for (id, typed) in self.typed_for_added(&self.added) {
+            for entry in added.iter_mut().filter(|entry| &entry.row.id == id) {
+                if typed.locator.is_some() {
+                    entry.proposed = None;
+                }
+                entry.details.locator = typed.locator.clone().or(entry.details.locator.take());
+                entry.details.prefix = typed.prefix.clone().or(entry.details.prefix.take());
+                entry.origin.read |= self.read_query;
+            }
+        }
+        Some(PickerUndo::Selection {
+            added,
+            missing: self.missing.clone(),
+            keep_order: self.keep_order,
+            restore_format: Some(self.held.clone()),
+        })
+    }
+
     fn apply_edit(&mut self, edit: PickerUndo) -> Option<PickerUndo> {
         let inverse = match edit {
             PickerUndo::Selection {
@@ -2887,15 +2934,16 @@ impl PickerSession {
         self.typed_segments().filter_map(move |(id, segment)| {
             let entry = added.iter().find(|entry| &entry.row.id == id)?;
             let locator = segment.locator.as_ref().filter(|_| !entry.cleared_page);
-            let prefix = segment.prefix.as_deref();
-            if (locator.is_none() && prefix.is_none()) || !self.has_room(added, id, locator, prefix) {
+            let prefix = segment.prefix.as_ref().filter(|_| !entry.cleared_prefix);
+            if (locator.is_none() && prefix.is_none()) || !self.has_room(added, id, locator, prefix.map(String::as_str))
+            {
                 return None;
             }
             Some((
                 id,
                 PickerDetails {
                     locator: locator.cloned(),
-                    prefix: segment.prefix.clone(),
+                    prefix: prefix.cloned(),
                     ..PickerDetails::default()
                 },
             ))
@@ -3094,7 +3142,9 @@ impl PickerSession {
             .is_some_and(|segment| !segment.complete && segment.list.is_none());
         let selection_start = entries.len();
         let mut decided = true;
-        let chose_from_empty_search = self.reference_query().trim().is_empty() && self.chosen == self.highlight;
+        // A row chosen while nothing is being typed counts, after finished searches too.
+        let chose_from_empty_search =
+            self.typed.last().is_none_or(|typing| typing.text.trim().is_empty()) && self.chosen == self.highlight;
         if let Some(again) = self.marked_again().filter(|_| !self.blocked() && !self.marks_command()) {
             // The highlighted history row disappears as soon as the PDF is added.
             if added.is_empty() {

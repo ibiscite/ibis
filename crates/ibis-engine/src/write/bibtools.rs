@@ -903,6 +903,10 @@ impl Engine {
             } => {
                 let path = bib_path(path)?;
                 let to = bib_path(to)?;
+                // The cited entries alone must never take the library's place.
+                if crate::service::same_file(&path, &to) {
+                    return Err(bad_input());
+                }
                 let text = match bib::read(&path) {
                     Ok(text) => text,
                     Err(error) => return Ok(refused(error)),
@@ -915,7 +919,10 @@ impl Engine {
                 };
                 let document = std::path::absolute(document).map_err(|_| bad_input())?;
                 let keys = self.manuscript_keys(&document, cancel)?;
-                let (after, missing) = tools::extract(&file, &keys);
+                let (after, missing) = match tools::extract(&file, &keys) {
+                    Ok(extracted) => extracted,
+                    Err(problem) => return Ok(refused_in(&text, bib::problem(problem))),
+                };
                 let exists = to.exists();
                 let before = if exists {
                     match bib::read(&to) {
