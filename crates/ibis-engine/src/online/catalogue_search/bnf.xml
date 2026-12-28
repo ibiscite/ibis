@@ -10,11 +10,13 @@
       <srw:recordData>
         <oai_dc:dc>
           <dc:identifier>https://catalogue.bnf.fr/ark:/12148/cb-invented</dc:identifier>
-          <dc:title>Îles &amp; marées</dc:title>
-          <dc:creator>Vale, Camille</dc:creator>
+          <dc:title>Îles &amp; marées / Camille Vale</dc:title>
+          <dc:creator>Vale, Camille (1945-....). Auteur du texte</dc:creator>
+          <dc:contributor>Rive, Luc (1979-....). Éditeur scientifique</dc:contributor>
+          <dc:contributor>Atelier du Phare. Imprimeur</dc:contributor>
           <dc:publisher>Éditions du Phare</dc:publisher>
           <dc:date>2021</dc:date>
-          <dc:identifier>ISBN 978-0-000-00000-2</dc:identifier>
+          <dc:identifier>ISBN 978-0-000-00000-2 (br.) : 20 EUR</dc:identifier>
           <dc:language>fre</dc:language>
           <dc:type xml:lang="fre">texte imprimé</dc:type>
           <dc:type xml:lang="eng">printed text</dc:type>
@@ -27,6 +29,10 @@
       <srw:recordData>
         <oai_dc:dc>
           <dc:title><![CDATA[Marées de cuivre]]></dc:title>
+          <dc:date>1872</dc:date>
+          <dc:type xml:lang="fre">texte imprimé</dc:type>
+          <dc:type xml:lang="eng">printed text</dc:type>
+          <dc:format>1 vol. (88 p.) ; 22 cm</dc:format>
           <dc:identifier>https://catalogue.bnf.fr/ark:/12148/cb-invented2</dc:identifier>
         </oai_dc:dc>
       </srw:recordData>

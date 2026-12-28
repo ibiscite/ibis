@@ -1,6 +1,28 @@
-<searchRetrieveResponse xmlns="http://www.loc.gov/zing/srw/" xmlns:d="http://purl.org/dc/elements/1.1/">
-      <numberOfRecords>1</numberOfRecords><records><record><recordData>
-      <dc xmlns="http://www.openarchives.org/OAI/2.0/oai_dc/"><d:title>Wellen &#38; Licht</d:title>
-      <d:creator>Vale, Pat</d:creator><d:creator>Brook, Jo</d:creator>
-      <d:identifier>https://d-nb.info/invented</d:identifier></dc>
-      </recordData></record></records></searchRetrieveResponse>
+<?xml version="1.0" encoding="UTF-8"?>
+<searchRetrieveResponse xmlns="http://www.loc.gov/zing/srw/">
+  <version>1.1</version>
+  <numberOfRecords>1</numberOfRecords>
+  <records>
+    <record>
+      <recordSchema>http://www.openarchives.org/OAI/2.0/oai_dc</recordSchema>
+      <recordPacking>xml</recordPacking>
+      <recordData>
+        <dc xmlns="http://www.openarchives.org/OAI/2.0/oai_dc/"
+            xmlns:d="http://purl.org/dc/elements/1.1/" xmlns:dnb="http://d-nb.de/standards/dnbterms"
+            xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+          <d:title>Wellen &#38; Licht / Pat Vale ; Jo Brook</d:title>
+          <d:creator>Vale, Pat [Verfasser]</d:creator>
+          <d:creator>Brook, Jo [Verfasserin]</d:creator>
+          <d:contributor>Moos, Jule [Herausgeberin]</d:contributor>
+          <d:contributor>Feld, Leo [Mitarbeiter]</d:contributor>
+          <d:date>[2021]</d:date>
+          <d:identifier xsi:type="dnb:IDN">123456789X</d:identifier>
+          <d:identifier>https://d-nb.info/invented</d:identifier>
+          <d:format>87 S.</d:format>
+          <d:type>Text</d:type>
+          <d:type>Buch</d:type>
+        </dc>
+      </recordData>
+    </record>
+  </records>
+</searchRetrieveResponse>

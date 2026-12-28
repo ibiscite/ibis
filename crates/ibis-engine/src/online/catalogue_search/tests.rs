@@ -47,30 +47,71 @@ fn choices_keep_attribution_and_require_an_explicit_id() -> Result<(), EngineErr
     assert_eq!(first["accessed"]["date-parts"][0], json!([2026, 2, 28]));
     assert_eq!(first["issued"]["date-parts"][0], json!([2021]));
     assert_eq!(first["author"][0]["family"], "Vale");
+    assert_eq!(first["author"][0]["given"], "Camille");
+    assert_eq!(first["editor"], json!([{"family":"Rive", "given":"Luc"}]));
     assert_eq!(first["ISBN"], "9780000000002");
     assert_eq!(first["type"], "book");
+    assert!(first.get("URL").is_none());
     assert!(select(&reply, "bnf:https://catalogue.bnf.fr/ark:/12148/cb-invented2").is_err());
     assert!(select(&reply, "dnb:https://catalogue.bnf.fr/ark:/12148/cb-invented").is_err());
     let full = BNF.search("marées", 2)?.read(FRANCE, DAY)?;
     let second = select(&full, "bnf:https://catalogue.bnf.fr/ark:/12148/cb-invented2")?;
     assert_eq!(second["title"], "Marées de cuivre");
     assert!(second.get("author").is_none());
+    assert_eq!(second["type"], "book");
+    assert!(second.get("ISBN").is_none() && second.get("URL").is_none());
     Ok(())
 }
 
 #[test]
-fn default_namespace_and_dc_prefixes_are_interchangeable() -> Result<(), EngineError> {
+fn german_authority_roles_and_control_numbers_stay_out_of_book_fields() -> Result<(), EngineError> {
     let feed = include_bytes!("dnb.xml");
     let reply = DNB.search("Wellen", 2)?.read(feed, DAY)?;
     let record = select(&reply, "dnb:https://d-nb.info/invented")?;
     assert_eq!(record["title"], "Wellen & Licht");
+    assert_eq!(record["type"], "book");
+    assert_eq!(record["issued"]["date-parts"][0], json!([2021]));
+    assert_eq!(record["author"][0]["given"], "Pat");
     assert_eq!(record["author"][1]["family"], "Brook");
+    assert_eq!(record["editor"], json!([{"family":"Moos", "given":"Jule"}]));
+    assert!(record.get("URL").is_none() && record.get("ISBN").is_none());
+    Ok(())
+}
+
+#[test]
+fn alma_keeps_the_mms_id_and_the_slash_in_the_title() -> Result<(), EngineError> {
     let alma = include_bytes!("swisscovery.xml");
     let reply = SWISSCOVERY.search("Wellen", 1)?.read(alma, DAY)?;
-    assert_eq!(
-        select(&reply, "swisscovery:alma:41SLSP_NETWORK/bibs/123")?["source"],
-        SWISSCOVERY.name
-    );
+    let work = select(&reply, "swisscovery:alma:41SLSP_NETWORK/bibs/123")?;
+    assert_eq!(work["source"], SWISSCOVERY.name);
+    assert_eq!(work["title"], "Wellen / Licht");
+    assert_eq!(work["author"], json!([{"family":"Vale", "given":"Nino"}]));
+    assert_eq!(work["editor"], json!([{"family":"Brook", "given":"Zoé"}]));
+    assert_eq!(work["issued"]["date-parts"][0], json!([2019]));
+    assert_eq!(work["ISBN"], "9780000000422");
+    assert_eq!(work["type"], "book");
+    Ok(())
+}
+
+#[test]
+fn ambiguous_fields_are_not_citation_evidence() -> Result<(), EngineError> {
+    let xml = r#"<searchRetrieveResponse xmlns="http://www.loc.gov/zing/srw/">
+      <numberOfRecords>1</numberOfRecords><records><record><recordData>
+        <dc xmlns="http://purl.org/dc/elements/1.1/">
+          <title>Marées / Courants</title><creator>Vale, Pat</creator>
+          <contributor>Brook, Jo</contributor>
+          <date>1880 - 1889</date><type>texte imprimé</type><type>printed text</type>
+          <identifier>https://catalogue.bnf.fr/ark:/12148/cb-serial</identifier>
+          <identifier>ISBN 978-0-000-00000-9 (rel.)</identifier>
+        </dc>
+      </recordData></record></records></searchRetrieveResponse>"#;
+    let reply = BNF.search("Courants", 1)?.read(xml.as_bytes(), DAY)?;
+    let item = select(&reply, "bnf:https://catalogue.bnf.fr/ark:/12148/cb-serial")?;
+    assert_eq!(item["title"], "Marées / Courants");
+    assert_eq!(item["type"], "document");
+    for field in ["editor", "issued", "ISBN", "URL"] {
+        assert!(item.get(field).is_none(), "{field}");
+    }
     Ok(())
 }
 

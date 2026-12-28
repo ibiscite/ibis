@@ -1,6 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
 <searchRetrieveResponse xmlns="http://www.loc.gov/zing/srw/">
-      <numberOfRecords>1</numberOfRecords><records><record><recordData>
-      <srw_dc:dc xmlns:srw_dc="info:srw/schema/1/dc-schema" xmlns:dc="http://purl.org/dc/elements/1.1/">
-      <dc:identifier>edition</dc:identifier><dc:title>Wellen</dc:title>
-      <dc:identifier>alma:41SLSP_NETWORK/bibs/123</dc:identifier></srw_dc:dc>
-      </recordData></record></records></searchRetrieveResponse>
+  <version>1.2</version>
+  <numberOfRecords>1</numberOfRecords>
+  <records>
+    <record>
+      <recordSchema>info:srw/schema/1/dc-v1.1</recordSchema>
+      <recordPacking>xml</recordPacking>
+      <recordData>
+        <srw_dc:dc xmlns:srw_dc="info:srw/schema/1/dc-schema" xmlns:dc="http://purl.org/dc/elements/1.1/">
+          <dc:title>Wellen / Licht / Nino Vale</dc:title>
+          <dc:creator>Vale, Nino, 1932-2016</dc:creator>
+          <dc:contributor>Brook, Zoé, 1978-, editor.</dc:contributor>
+          <dc:contributor>Example University</dc:contributor>
+          <dc:date>cop. 2019</dc:date>
+          <dc:type>Text</dc:type>
+          <dc:identifier>978-0-000-00042-2 (paperback)</dc:identifier>
+          <dc:identifier>alma:41SLSP_NETWORK/bibs/123</dc:identifier>
+        </srw_dc:dc>
+      </recordData>
+    </record>
+  </records>
+</searchRetrieveResponse>
