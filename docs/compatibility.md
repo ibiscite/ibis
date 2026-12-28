@@ -4,8 +4,8 @@ With automatic paste on, Enter attempts to paste into the previous app
 from a native picker. If the target or permission cannot be verified, Ibis
 copies and says why. On Linux, automatic paste starts off. Clipboard managers may
 retain copied text. On the
-Mac they skip a pasted citation, which stays on the clipboard unless
-Settings › Citing › More options restores what was copied before.
+Mac they skip a pasted citation. What was copied before comes back after the
+paste, unless that is off in Settings › Citing.
 
 ## Interface languages
 
