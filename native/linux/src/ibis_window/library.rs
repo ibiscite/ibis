@@ -1314,7 +1314,13 @@ impl Home {
             row.append(&actions);
             group.add(&row);
         }
-        w.notices.set_child(Some(&group));
+        // Leave the last decision reachable above a persistent error toast.
+        let content = gtk::Box::new(gtk::Orientation::Vertical, 0);
+        content.append(&group);
+        let spacer = gtk::Box::default();
+        self.clearance.add_widget(&spacer);
+        content.append(&spacer);
+        w.notices.set_child(Some(&content));
         self.library.asked.replace(requests);
     }
 
