@@ -73,18 +73,19 @@ struct Pin {
     forgotten: bool,
 }
 
-fn identity(record: &Record) -> Fingerprint {
+pub(super) fn normalize(text: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
+    text.nfkc()
+        .flat_map(char::to_lowercase)
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn identity(record: &Record) -> Fingerprint {
     let fields = CitableFields::new(record.csl.to_map());
     let plain = fields.plain();
-    let normalize = |text: &str| {
-        text.nfkc()
-            .flat_map(char::to_lowercase)
-            .collect::<String>()
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
     let title = plain.get("title").and_then(Value::as_str).map(normalize);
     let author = fields
         .names("author")
@@ -121,6 +122,19 @@ fn set_extension(path: &Path) -> bool {
         .is_some_and(|ext| ext.eq_ignore_ascii_case("json") || ext.eq_ignore_ascii_case("csljson"))
 }
 
+// Keep the directory entry's spelling in the pin scope, including on
+// case-insensitive volumes. Never redirect a write through a symlink.
+fn on_disk(path: PathBuf) -> PathBuf {
+    if path.symlink_metadata().is_ok_and(|info| info.is_file())
+        && let Ok(actual) = path.canonicalize()
+        && let (Some(name), Some(requested)) = (actual.file_name(), path.file_name())
+        && name.eq_ignore_ascii_case(requested)
+    {
+        return path.with_file_name(name);
+    }
+    path
+}
+
 fn path_and_scope(path: &Path) -> Result<(PathBuf, String), EngineError> {
     if !path.is_absolute() || !set_extension(path) {
         return Err(error(ErrorCode::BadInput));
@@ -130,7 +144,7 @@ fn path_and_scope(path: &Path) -> Result<(PathBuf, String), EngineError> {
         .ok_or_else(unavailable)?
         .canonicalize()
         .map_err(|_| unavailable())?;
-    let destination = parent.join(path.file_name().ok_or_else(unavailable)?);
+    let destination = on_disk(parent.join(path.file_name().ok_or_else(unavailable)?));
     let scope = Fingerprint::of_bytes(destination.as_os_str().as_encoded_bytes());
     Ok((destination, scope.as_str().to_owned()))
 }
@@ -440,9 +454,121 @@ impl Engine {
         Ok(self.write_set_records(vec![before.clone()], cancel)? == self.write_set_records(vec![after], cancel)?)
     }
 
-    pub(super) fn resolve_set_pins(
+    /// The records of the set at `path`, with its pinned keys resolved in `scanned`.
+    pub(super) fn read_set(
         &self,
         path: &Path,
+        scanned: &mut Result<Scanned, Refusal>,
+        cancel: &Cancellation,
+    ) -> Result<Result<Vec<Value>, Refusal>, EngineError> {
+        let bytes = match ibis_sources::document::read(path, MAX_SET_BYTES, stop(cancel)) {
+            Ok(bytes) => bytes,
+            Err(reason) => {
+                cancel.check()?;
+                return Ok(Err(reason));
+            }
+        };
+        let Ok(Value::Array(records)) = serde_json::from_slice(&bytes) else {
+            return Ok(Err(Refusal::Damaged));
+        };
+        if let Ok(scanned) = scanned {
+            self.resolve_set_pins(path, &records, scanned, cancel)?;
+        }
+        Ok(Ok(records))
+    }
+
+    /// The reference sets beside `document` under the names Ibis saves them
+    /// by: the document's own from an export, or a pack's or project's. An
+    /// open library is left out, since it would be compared with itself.
+    pub(super) fn sets_beside(
+        &self,
+        document: &Path,
+        selected: Option<&Path>,
+        cancel: &Cancellation,
+    ) -> Result<Vec<PathBuf>, EngineError> {
+        #[derive(Deserialize)]
+        struct SetKey {
+            #[serde(rename = "citation-key")]
+            key: String,
+        }
+        let mut open = Vec::new();
+        for library in self.state()?.libraries.keys() {
+            open.extend(self.file_path(library)?);
+        }
+        let mut found = Vec::new();
+        let mut seen = HashSet::new();
+        for path in [
+            document.with_extension("json"),
+            document.with_file_name("references.json"),
+            document.with_file_name("References.json"),
+        ] {
+            cancel.check()?;
+            let path = on_disk(path);
+            // Two distinct paths can have identical data but different private pins.
+            if !seen.insert(path.clone()) || open.iter().any(|other| crate::service::same_file(other, &path)) {
+                continue;
+            }
+            // read_set validates the selected file immediately after discovery.
+            if selected == Some(path.as_path()) {
+                found.push(path);
+                continue;
+            }
+            let bytes = read_optional(&path, MAX_SET_BYTES, cancel);
+            cancel.check()?;
+            let Ok(Some(bytes)) = bytes else { continue };
+            if serde_json::from_slice::<Vec<SetKey>>(&bytes)
+                .is_ok_and(|records| !records.is_empty() && records.iter().all(|record| !record.key.is_empty()))
+            {
+                found.push(path);
+            }
+        }
+        Ok(found)
+    }
+
+    // Normalize all changed pins together. Unusable or duplicate records
+    // still get the key warning, without a potentially misleading comparison.
+    fn pin_revisions(
+        &self,
+        records: &[Value],
+        mut current: BTreeMap<String, Value>,
+        changed: &mut BTreeMap<String, Finding>,
+        cancel: &Cancellation,
+    ) -> Result<(), EngineError> {
+        if current.is_empty() {
+            return Ok(());
+        }
+        let mut saved = BTreeMap::new();
+        for record in records {
+            if let Some(name) = key(record)
+                && current.contains_key(name)
+                && saved.insert(name, record).is_some()
+            {
+                current.remove(name);
+                saved.remove(name);
+            }
+        }
+        let write = |values| self.write_set_records(values, cancel).map(|text| by_key(&text));
+        let pairs = write(saved.into_values().cloned().collect())
+            .and_then(|then| write(current.into_values().collect()).map(|now| (then, now)));
+        let (then, now) = match pairs {
+            Ok(pair) => pair,
+            Err(failure) if failure.code == ErrorCode::Cancelled => return Err(failure),
+            Err(_) => return Ok(()),
+        };
+        for finding in changed.values_mut() {
+            if let Some(name) = &finding.key
+                && let (Some(before), Some(after)) = (then.get(name), now.get(name))
+            {
+                finding.revision = RevisionChange::between(before, after);
+            }
+        }
+        Ok(())
+    }
+
+    fn resolve_set_pins(
+        &self,
+        path: &Path,
+        records: &[Value],
         scanned: &mut Scanned,
         cancel: &Cancellation,
     ) -> Result<(), EngineError> {
@@ -466,6 +592,7 @@ impl Engine {
         let by_item: BTreeMap<_, _> = active.iter().map(|pin| (&pin.item, *pin)).collect();
         let mut resolved = BTreeSet::new();
         let mut changed = BTreeMap::new();
+        let mut revisions = BTreeMap::new();
         for (key, found) in &mut scanned.keys {
             cancel.check()?;
             let from_scan = ibis_core::syntax::scannable::scan_id(key).is_some();
@@ -490,6 +617,9 @@ impl Engine {
                 || !matches!(current, Ok(native) if native.is_none_or(|key| key == pin.key))
                 || collision
             {
+                if !collision {
+                    revisions.insert(pin.key.clone(), keyed(record, &pin.key));
+                }
                 *found = Err(Problem::ProjectKeyChanged);
                 changed.insert(
                     key.clone(),
@@ -507,6 +637,7 @@ impl Engine {
                 resolved.insert(key.clone());
             }
         }
+        self.pin_revisions(records, revisions, &mut changed, cancel)?;
         scanned.findings.retain(|finding| {
             !finding.key.as_ref().is_some_and(|key| {
                 (finding.problem == Problem::Missing && resolved.contains(key))

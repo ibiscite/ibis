@@ -1414,6 +1414,11 @@
           "const": "no-library-chosen"
         },
         {
+          "description": "The person has not let the Mac's Shortcuts use what this needs, or it is gone.",
+          "type": "string",
+          "const": "shortcuts-permission"
+        },
+        {
           "description": "Zotero is running but does not let other applications read it.",
           "type": "string",
           "const": "zotero-sharing-off"

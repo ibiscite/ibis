@@ -17,7 +17,8 @@ const SEARCH_LIMIT: usize = 40;
 const SELECTION_LIMIT: usize = 1000;
 const DESKTOP_LIMIT: usize = 10;
 const SPOTLIGHT_PAGE: usize = 250;
-const SPOTLIGHT_GRANTS: usize = 64;
+/// The most libraries one kind of permission may name.
+const GRANTS: usize = 64;
 
 /// Pages of an index rebuild use one immutable read. The next refresh reads
 /// the source again. A grant or source change invalidates an unfinished batch.
@@ -193,6 +194,9 @@ pub(crate) fn perform(
         }
         _ => {}
     }
+    if for_shortcuts(&action) {
+        return shortcut(action, request.language, &engine()?, saved, settings, &cancel);
+    }
     let desktop = matches!(
         action,
         SystemAction::SpotlightLibraries {}
@@ -213,52 +217,9 @@ pub(crate) fn perform(
         open(&engine, saved, file, &cancel)?;
     }
     let snapshot = engine.snapshot()?;
-    let citation = match action {
-        SystemAction::VerifyCitations { text } | SystemAction::CheckCopiedCitation { text } => {
-            let message_only = |id: &str, text| {
-                let message = crate::catalogue::say(request.language, id, &[]);
-                SystemActionResult::CitationReview {
-                    review: CitationReview {
-                        rows: Vec::new(),
-                        copy: citation_copy(request.language, text, 0),
-                        message: Some(message.clone()),
-                        report: message,
-                        library: None,
-                    },
-                }
-            };
-            if text.trim().is_empty() {
-                return Ok(message_only("verify-empty-clipboard", text));
-            }
-            let engine = engine.with_online_settings(settings.to_path_buf());
-            let input = if local_selection {
-                crate::VerifyRequest::local_selection(text)
-            } else {
-                let online = engine.online_actions_enabled();
-                crate::VerifyRequest {
-                    text,
-                    online,
-                    search: online,
-                    related: None,
-                }
-            };
-            let result = engine.verify(&input, &cancel)?.value;
-            if local_selection && result.citations.len() > 1 {
-                return Ok(message_only("verify-select-one", input.text));
-            }
-            let library = if local_selection {
-                None
-            } else {
-                engine.default_add_library()
-            };
-            let mut review = result.picker_review(request.language, library, input.text);
-            if local_selection {
-                for row in &mut review.rows {
-                    row.fix.clear();
-                }
-            }
-            return Ok(SystemActionResult::CitationReview { review });
-        }
+    match action {
+        SystemAction::VerifyCitations { text } => verify_citations(&engine, request.language, text, settings, &cancel),
+        SystemAction::CheckCopiedCitation { text } => check_copied_citation(&engine, request.language, text, &cancel),
         SystemAction::DesktopSearch { query } => {
             let libraries = granted_libraries(&engine, &saved.device.spotlight_libraries)?;
             let mut rows = Vec::new();
@@ -272,7 +233,7 @@ pub(crate) fn perform(
                     .filter_map(|hit| desktop_row(&hit.item, request.language))
                     .collect();
             }
-            return Ok(SystemActionResult::DesktopResults { rows });
+            Ok(SystemActionResult::DesktopResults { rows })
         }
         SystemAction::DesktopReferences { ids } => {
             let libraries = granted_libraries(&engine, &saved.device.spotlight_libraries)?;
@@ -283,15 +244,167 @@ pub(crate) fn perform(
                 .filter(|item| libraries.contains(&item.library))
                 .filter_map(|item| desktop_row(snapshot.get(item)?, request.language))
                 .collect();
-            return Ok(SystemActionResult::DesktopResults { rows });
+            Ok(SystemActionResult::DesktopResults { rows })
         }
+        SystemAction::SpotlightLibraries {} => Ok(SystemActionResult::SpotlightLibraries {
+            libraries: engine
+                .libraries()?
+                .libraries
+                .into_iter()
+                .filter_map(|library| {
+                    let name = engine.picker_library_name(&library.id)?;
+                    Some(SpotlightLibrary {
+                        enabled: saved.device.spotlight_libraries.contains(&library.id),
+                        shortcuts: saved.device.shortcuts_libraries.contains(&library.id),
+                        id: library.id,
+                        name,
+                    })
+                })
+                .collect(),
+        }),
+        SystemAction::SpotlightOpen { id } => {
+            let record = resolve(&snapshot, &id).ok_or(ErrorCode::NotFound)?;
+            if !granted_libraries(&engine, &saved.device.spotlight_libraries)?.contains(&record.id.library) {
+                return Err(ErrorCode::NotFound.into());
+            }
+            Ok(SystemActionResult::Text { text: id })
+        }
+        SystemAction::PickerLink { .. }
+        | SystemAction::DropFiles { .. }
+        | SystemAction::FixCitation { .. }
+        | SystemAction::Recent { .. }
+        | SystemAction::McpSetup { .. }
+        | SystemAction::McpClients {}
+        | SystemAction::AiStatus {}
+        | SystemAction::AiAdditions { .. }
+        | SystemAction::SpotlightPage { .. }
+        | SystemAction::DoiQuery { .. }
+        | SystemAction::Search { .. }
+        | SystemAction::References { .. }
+        | SystemAction::Cite { .. }
+        | SystemAction::DocumentBibliography { .. }
+        | SystemAction::Lookup { .. }
+        | SystemAction::ShortcutVerifyCitations { .. } => Err(ErrorCode::Usage.into()),
+    }
+}
+
+fn citation_message(language: Language, id: &str, text: String) -> SystemActionResult {
+    let message = crate::catalogue::say(language, id, &[]);
+    SystemActionResult::CitationReview {
+        review: CitationReview {
+            rows: Vec::new(),
+            copy: citation_copy(language, text, 0),
+            message: Some(message.clone()),
+            report: message,
+            library: None,
+        },
+    }
+}
+
+/// A copied selection stays local regardless of online lookup or Shortcuts settings.
+fn check_copied_citation(
+    engine: &Engine,
+    language: Language,
+    text: String,
+    cancel: &Cancellation,
+) -> Result<SystemActionResult, EngineError> {
+    if text.trim().is_empty() {
+        return Ok(citation_message(language, "verify-empty-clipboard", text));
+    }
+    let input = crate::VerifyRequest::local_selection(text);
+    let result = engine.verify(&input, cancel)?.value;
+    if result.citations.len() > 1 {
+        return Ok(citation_message(language, "verify-select-one", input.text));
+    }
+    let mut review = result.picker_review(language, None, input.text);
+    for row in &mut review.rows {
+        row.fix.clear();
+    }
+    Ok(SystemActionResult::CitationReview { review })
+}
+
+fn verify_citations(
+    engine: &Engine,
+    language: Language,
+    text: String,
+    settings: &Path,
+    cancel: &Cancellation,
+) -> Result<SystemActionResult, EngineError> {
+    if text.trim().is_empty() {
+        return Ok(citation_message(language, "verify-empty-clipboard", text));
+    }
+    let engine = engine.clone().with_online_settings(settings.to_path_buf());
+    let input = crate::VerifyRequest {
+        text,
+        online: engine.online_actions_enabled(),
+        // A person asked to check this text, so titles are searched too.
+        search: engine.online_actions_enabled(),
+        related: None,
+    };
+    let result = engine.verify(&input, cancel)?;
+    Ok(SystemActionResult::CitationReview {
+        review: result
+            .value
+            .picker_review(language, engine.default_add_library(), input.text),
+    })
+}
+
+/// What only the Mac's Shortcuts actions send. The app itself never does.
+fn for_shortcuts(action: &SystemAction) -> bool {
+    matches!(
+        action,
+        SystemAction::Search { .. }
+            | SystemAction::References { .. }
+            | SystemAction::Cite { .. }
+            | SystemAction::DocumentBibliography { .. }
+            | SystemAction::Lookup { .. }
+            | SystemAction::ShortcutVerifyCitations { .. }
+    )
+}
+
+/// Names no library, and says the same of a reference that is gone.
+fn not_for_shortcuts() -> EngineError {
+    EngineError::because(ErrorCode::NotFound, ErrorReason::ShortcutsPermission)
+}
+
+/// What a shortcut has to work with: of the libraries Settings chose, those the
+/// person turned on for Shortcuts, opened apart from the app's own. A file opened
+/// for one session is never part of it.
+pub(crate) fn shortcuts_engine(
+    host: &Engine,
+    saved: &settings::Settings,
+    cancel: &Cancellation,
+) -> Result<Engine, EngineError> {
+    let chosen = saved
+        .chosen()
+        .ok_or_else(|| EngineError::because(ErrorCode::NotFound, ErrorReason::NoLibraryChosen))?;
+    let profile = saved.device.zotero_profile.as_deref();
+    host.open_granted(chosen, &saved.device.shortcuts_libraries, profile, cancel)
+}
+
+fn shortcut(
+    action: SystemAction,
+    language: Language,
+    host: &Engine,
+    saved: &settings::Settings,
+    settings: &Path,
+    cancel: &Cancellation,
+) -> Result<SystemActionResult, EngineError> {
+    let allowed = shortcuts_engine(host, saved, cancel);
+    if let SystemAction::Lookup { identifier } = action {
+        let text = shortcut_lookup(allowed, identifier, host, saved, settings, cancel)?;
+        return Ok(SystemActionResult::Text { text });
+    }
+    let engine = allowed?;
+    let snapshot = engine.snapshot()?;
+    let citation = match action {
         SystemAction::Search { query } => {
-            let hits = engine.search(&search_request(query, SEARCH_LIMIT), &cancel)?.hits;
+            let hits = engine.search(&search_request(query, SEARCH_LIMIT), cancel)?.hits;
             return Ok(SystemActionResult::References {
                 references: hits
                     .iter()
                     .filter_map(|hit| hit.item.object.as_record())
-                    .map(|record| reference(record, request.language))
+                    .map(|record| reference(record, language))
                     .collect(),
             });
         }
@@ -303,7 +416,7 @@ pub(crate) fn perform(
                 references: ids
                     .iter()
                     .filter_map(|id| resolve(&snapshot, id))
-                    .map(|record| reference(record, request.language))
+                    .map(|record| reference(record, language))
                     .collect(),
             });
         }
@@ -313,12 +426,12 @@ pub(crate) fn perform(
             bibliography,
         } => {
             let items = selection(&snapshot, &ids)?;
-            render(&engine, items, format.as_deref(), bibliography, saved, &cancel)?
+            render(&engine, items, format.as_deref(), bibliography, saved, cancel)?
         }
         SystemAction::DocumentBibliography { path, style } => {
             let output = format(style.as_deref(), true, saved)?;
             let document = local_path(path)?;
-            let own = engine.own_bibliography_engine(&document, &cancel)?;
+            let own = engine.own_bibliography_engine(&document, cancel)?;
             if !own.failed.is_empty() {
                 return Err(EngineError::because(
                     ErrorCode::BadInput,
@@ -332,7 +445,7 @@ pub(crate) fn perform(
                     output,
                     destination: None,
                 },
-                &cancel,
+                cancel,
             )?;
             match exported.value {
                 ExportResult::Exported {
@@ -351,70 +464,63 @@ pub(crate) fn perform(
                 }
             }
         }
-        SystemAction::Lookup { identifier } => {
-            let id = identifier::parse_lookup(&identifier).ok_or_else(crate::online::input)?;
-            let candidates = identifier_matches(&engine, &id, &cancel)?;
-            let text = match candidates.as_slice() {
-                [item] => render(&engine, vec![item.clone()], None, true, saved, &cancel)?.text,
-                [] => {
-                    crate::online::lookup(
-                        &engine.with_online_settings(settings.to_path_buf()),
-                        crate::online::LookupRequest {
-                            related: None,
-                            identifier,
-                            pdf: None,
-                            cff: None,
-                            style: None,
-                        },
-                        &cancel,
-                    )?
-                    .data
-                    .found
-                    .ok_or_else(crate::online::not_found)?
-                    .citation
-                }
-                _ => return Err(ErrorCode::BadInput.into()),
-            };
-            return Ok(SystemActionResult::Text { text });
+        SystemAction::ShortcutVerifyCitations { text } => {
+            return verify_citations(&engine, language, text, settings, cancel);
         }
-        SystemAction::SpotlightLibraries {} => {
-            return Ok(SystemActionResult::SpotlightLibraries {
-                libraries: engine
-                    .libraries()?
-                    .libraries
-                    .into_iter()
-                    .filter_map(|library| {
-                        let name = engine.picker_library_name(&library.id)?;
-                        Some(SpotlightLibrary {
-                            enabled: saved.device.spotlight_libraries.contains(&library.id),
-                            id: library.id,
-                            name,
-                        })
-                    })
-                    .collect(),
-            });
-        }
-        SystemAction::SpotlightOpen { id } => {
-            let record = resolve(&snapshot, &id).ok_or(ErrorCode::NotFound)?;
-            if !granted_libraries(&engine, &saved.device.spotlight_libraries)?.contains(&record.id.library) {
-                return Err(ErrorCode::NotFound.into());
-            }
-            return Ok(SystemActionResult::Text { text: id });
-        }
-        SystemAction::PickerLink { .. }
-        | SystemAction::DropFiles { .. }
-        | SystemAction::FixCitation { .. }
-        | SystemAction::Recent { .. }
-        | SystemAction::McpSetup { .. }
-        | SystemAction::McpClients {}
-        | SystemAction::AiStatus {}
-        | SystemAction::AiAdditions { .. }
-        | SystemAction::SpotlightPage { .. }
-        | SystemAction::DoiQuery { .. } => {
-            return Err(ErrorCode::Usage.into());
-        }
+        _ => return Err(ErrorCode::Usage.into()),
     };
     Ok(SystemActionResult::Citation { citation })
+}
+
+/// Without a library to look in, an identifier can still be looked up online:
+/// only what the shortcut was given is sent.
+fn shortcut_lookup(
+    allowed: Result<Engine, EngineError>,
+    identifier: String,
+    host: &Engine,
+    saved: &settings::Settings,
+    settings: &Path,
+    cancel: &Cancellation,
+) -> Result<String, EngineError> {
+    let id = identifier::parse_lookup(&identifier).ok_or_else(crate::online::input)?;
+    let (engine, refused) = match allowed {
+        Ok(engine) => {
+            match identifier_matches(&engine, &id, cancel)?.as_slice() {
+                [item] => return Ok(render(&engine, vec![item.clone()], None, true, saved, cancel)?.text),
+                [] => {}
+                _ => return Err(ErrorCode::BadInput.into()),
+            }
+            (engine, None)
+        }
+        Err(error)
+            if matches!(
+                error.reason,
+                Some(ErrorReason::ShortcutsPermission | ErrorReason::NoLibraryChosen)
+            ) =>
+        {
+            (host.without_libraries()?, Some(error))
+        }
+        Err(error) => return Err(error),
+    };
+    let engine = engine.with_online_settings(settings.to_path_buf());
+    if let Some(error) = refused.filter(|_| !engine.online_actions_enabled()) {
+        return Err(error);
+    }
+    Ok(crate::online::lookup(
+        &engine,
+        crate::online::LookupRequest {
+            related: None,
+            identifier,
+            pdf: None,
+            cff: None,
+            style: None,
+        },
+        cancel,
+    )?
+    .data
+    .found
+    .ok_or_else(crate::online::not_found)?
+    .citation)
 }
 
 pub(crate) fn citation_copy(language: Language, text: String, count: usize) -> CitationCopy {
@@ -582,7 +688,7 @@ fn selection(snapshot: &Snapshot, ids: &[String]) -> Result<Vec<ItemRef>, Engine
         .map(|id| {
             resolve(snapshot, id)
                 .map(|record| record.id.clone())
-                .ok_or(ErrorCode::NotFound.into())
+                .ok_or_else(not_for_shortcuts)
         })
         .collect()
 }
@@ -602,9 +708,9 @@ fn search_request(query: String, limit: usize) -> SearchRequest {
 
 fn identifier_matches(engine: &Engine, id: &Identifier, cancel: &Cancellation) -> Result<Vec<ItemRef>, EngineError> {
     let matches = |id: &Identifier| -> Result<Vec<ItemRef>, EngineError> {
-        let query = format!("{}:{}", id.kind, id.value);
+        let search = search_request(format!("{}:{}", id.kind, id.value), 2);
         Ok(engine
-            .search(&search_request(query, 2), cancel)?
+            .search(&search, cancel)?
             .hits
             .iter()
             .filter_map(|hit| hit.item.object.as_record())
@@ -801,11 +907,51 @@ pub(crate) fn change_spotlight(
     engine: impl FnOnce() -> Result<Engine, EngineError>,
 ) -> Result<SpotlightChangeResult, EngineError> {
     let SpotlightChangeRequest { library, enabled } = request;
+    let open = |engine: Engine, saved: &settings::Settings, _: &LibraryId| {
+        open(&engine, saved, None, &Cancellation::default())?;
+        Ok(engine)
+    };
+    change_grant(library, enabled, owner, engine, open, |device| {
+        &mut device.spotlight_libraries
+    })?;
+    Ok(SpotlightChangeResult { enabled })
+}
+
+/// A choice of its own: neither permission turns the other on or off.
+pub(crate) fn change_shortcuts(
+    request: ShortcutsChangeRequest,
+    owner: &settings::Owner,
+    engine: impl FnOnce() -> Result<Engine, EngineError>,
+) -> Result<ShortcutsChangeResult, EngineError> {
+    let ShortcutsChangeRequest { library, enabled } = request;
+    // Opened as a shortcut will, so one no shortcut could open is not turned on.
+    let open = |engine: Engine, saved: &settings::Settings, library: &LibraryId| {
+        let mut saved = saved.clone();
+        saved.device.shortcuts_libraries = BTreeSet::from([library.clone()]);
+        shortcuts_engine(&engine, &saved, &Cancellation::default()).map_err(|error| match error.reason {
+            // Its advice is to turn this on.
+            Some(ErrorReason::ShortcutsPermission) => ErrorCode::NotFound.into(),
+            _ => error,
+        })
+    };
+    change_grant(library, enabled, owner, engine, open, |device| {
+        &mut device.shortcuts_libraries
+    })?;
+    Ok(ShortcutsChangeResult { enabled })
+}
+
+fn change_grant(
+    library: LibraryId,
+    enabled: bool,
+    owner: &settings::Owner,
+    engine: impl FnOnce() -> Result<Engine, EngineError>,
+    open: impl FnOnce(Engine, &settings::Settings, &LibraryId) -> Result<Engine, EngineError>,
+    grants: fn(&mut settings::Device) -> &mut BTreeSet<LibraryId>,
+) -> Result<(), EngineError> {
     let loaded = owner.read();
     let saved = loaded.cites().map_err(crate::settings::SettingsError::code)?;
     if enabled {
-        let engine = engine()?;
-        open(&engine, saved, None, &Cancellation::default())?;
+        let engine = open(engine()?, saved, &library)?;
         if !engine
             .libraries()?
             .libraries
@@ -817,7 +963,7 @@ pub(crate) fn change_spotlight(
     }
     let source = saved.portable.library.clone();
     let profile = saved.device.zotero_profile.clone();
-    let (_, result) = owner
+    owner
         .change(|current| {
             if enabled {
                 if current.portable.library != source
@@ -826,18 +972,18 @@ pub(crate) fn change_spotlight(
                 {
                     return Err(settings::SettingsError::Changed);
                 }
-                let grants = &mut current.device.spotlight_libraries;
-                if grants.len() >= SPOTLIGHT_GRANTS && !grants.contains(&library) {
-                    return Err(settings::SettingsError::Invalid("too many Spotlight libraries".into()));
+                let grants = grants(&mut current.device);
+                if grants.len() >= GRANTS && !grants.contains(&library) {
+                    return Err(settings::SettingsError::Invalid("too many permitted libraries".into()));
                 }
                 grants.insert(library);
             } else {
-                current.device.spotlight_libraries.remove(&library);
+                grants(&mut current.device).remove(&library);
             }
-            Ok(SpotlightChangeResult { enabled })
+            Ok(())
         })
         .map_err(|error| error.code())?;
-    Ok(result)
+    Ok(())
 }
 
 pub(crate) mod destinations {
@@ -1200,17 +1346,32 @@ mod tests {
             }
         }
 
-        fn grant(&self) -> impl Fn(bool) -> SpotlightChangeResult + '_ {
+        fn listed(&self) -> SpotlightLibrary {
             let Ok(SystemActionResult::SpotlightLibraries { libraries }) =
                 self.call(SystemAction::SpotlightLibraries {})
             else {
                 panic!("expected libraries")
             };
-            let [library] = libraries.as_slice() else {
-                panic!("one library")
-            };
+            let [library] = <[_; 1]>::try_from(libraries).unwrap_or_else(|_| panic!("one library"));
+            library
+        }
+
+        /// Lets Shortcuts use the library, or stops them.
+        fn shortcuts(&self) -> impl Fn(bool) + '_ {
+            let library = self.listed();
+            assert!(!library.shortcuts);
+            move |enabled| {
+                let library = library.id.clone();
+                let request = ShortcutsChangeRequest { library, enabled };
+                let changed = change_shortcuts(request, &self.settings, test_engine).unwrap();
+                assert_eq!(changed.enabled, enabled);
+            }
+        }
+
+        fn grant(&self) -> impl Fn(bool) -> SpotlightChangeResult + '_ {
+            let library = self.listed();
             assert!(!library.enabled);
-            let id = library.id.clone();
+            let id = library.id;
             move |enabled| {
                 change_spotlight(
                     SpotlightChangeRequest {
@@ -1245,10 +1406,14 @@ mod tests {
         }
 
         fn call(&self, action: SystemAction) -> Result<SystemActionResult, EngineError> {
+            self.call_with(None, action)
+        }
+
+        fn call_with(&self, file: Option<&Path>, action: SystemAction) -> Result<SystemActionResult, EngineError> {
             let request = SystemActionRequest {
                 action,
                 language: Language::English,
-                file: None,
+                file: file.map(|file| file.to_str().unwrap().to_owned()),
             };
             perform(
                 request,
@@ -1435,6 +1600,7 @@ mod tests {
     #[test]
     fn finds_stable_entities_and_cites_the_selection_or_document() {
         let fixture = Library::new(REFERENCES);
+        fixture.shortcuts()(true);
         let Ok(SystemActionResult::References { references }) = fixture.call(SystemAction::Search {
             query: "lanterns".into(),
         }) else {
@@ -1492,21 +1658,312 @@ mod tests {
         assert_eq!(export().err().unwrap().reason, Some(ErrorReason::DocumentCitations));
         let own = "@book{lantern, title={The chapter's own lantern}, year={2020}}";
         fs::write(document.with_file_name("chapter.bib"), own).unwrap();
+        // A file a document names is no way round the permission.
+        assert_eq!(export().err().unwrap().reason, Some(ErrorReason::ShortcutsPermission));
+        fs::write(&document, named.replace("chapter.bib", "invented.bib")).unwrap();
         let Ok(SystemActionResult::Citation { citation }) = export() else {
-            panic!("expected the document's own bibliography")
+            panic!("expected the bibliography the document names")
         };
-        assert!(
-            citation.text.to_lowercase().contains("own lantern"),
-            "{}",
-            citation.text
-        );
+        assert!(citation.text.to_lowercase().contains("invented lanterns"));
         fs::write(document.clone(), "A missing reference [@missing].\n").unwrap();
         assert_eq!(export().err().unwrap().reason, Some(ErrorReason::DocumentCitations));
     }
 
     #[test]
+    fn shortcuts_find_and_cite_references_only_while_their_library_is_granted() {
+        let fixture = Library::new(REFERENCES);
+        let other = fixture.library.with_file_name("other.bib");
+        fs::write(&other, "@book{secret, title={Invented Secrets}, year={2026}}").unwrap();
+        // The file a person opened in the app for this session changes nothing here.
+        let ids = |file: Option<&Path>, action| match fixture.call_with(file, action) {
+            Ok(SystemActionResult::References { references }) => {
+                Ok(references.into_iter().map(|reference| reference.id).collect::<Vec<_>>())
+            }
+            Err(error) => Err(error.reason),
+            _ => panic!("expected references"),
+        };
+        let search = |file: Option<&Path>, query: &str| ids(file, SystemAction::Search { query: query.into() });
+        let saved = |file: Option<&Path>, id: &str| ids(file, SystemAction::References { ids: vec![id.into()] });
+        let cite = |file: Option<&Path>, id: &str| {
+            let action = SystemAction::Cite {
+                ids: vec![id.into()],
+                format: Some("pandoc".into()),
+                bibliography: false,
+            };
+            match fixture.call_with(file, action) {
+                Ok(SystemActionResult::Citation { citation }) => Ok(citation.text),
+                Err(error) => Err(error.reason),
+                _ => panic!("expected a citation"),
+            }
+        };
+        let id = {
+            let engine = test_engine().unwrap();
+            engine.open_file_id(&fixture.library, &Cancellation::default()).unwrap();
+            let snapshot = engine.snapshot().unwrap();
+            let records = snapshot.objects().iter().filter_map(|item| item.object.as_record());
+            let mut lanterns = records.filter(|record| record.summary().title.as_deref() == Some("Invented Lanterns"));
+            lanterns.next().unwrap().id.opaque_reference()
+        };
+        let files = [None, Some(fixture.library.as_path()), Some(other.as_path())];
+        let refused = Some(ErrorReason::ShortcutsPermission);
+        let hidden = || {
+            for file in files {
+                for query in ["lanterns", "", id.as_str()] {
+                    assert_eq!(search(file, query), Err(refused));
+                }
+                assert_eq!(saved(file, &id), Err(refused));
+                assert_eq!(cite(file, &id), Err(refused));
+            }
+        };
+        hidden();
+        let grant = fixture.shortcuts();
+        for _ in 0..2 {
+            grant(true);
+            for file in files {
+                assert_eq!(search(file, "lanterns"), Ok(vec![id.clone()]));
+                assert_eq!(search(file, "secrets"), Ok(Vec::new()));
+                assert_eq!(saved(file, &id), Ok(vec![id.clone()]));
+                assert_eq!(cite(file, "id:missing"), Err(refused));
+                assert_eq!(cite(file, &id).as_deref(), Ok("[@lantern]"));
+            }
+            grant(false);
+            hidden();
+        }
+    }
+
+    #[test]
+    fn an_engine_for_shortcuts_has_nothing_of_a_library_that_is_off() {
+        let fixture = Library::new(REFERENCES);
+        let other = fixture.library.with_file_name("other.bib");
+        fs::write(&other, "@book{secret, title={Invented Secrets}, year={2026}}").unwrap();
+        let cancel = Cancellation::default();
+        let whole = test_engine().unwrap();
+        let on = whole.open_file_id(&fixture.library, &cancel).unwrap();
+        let off = whole.open_file_id(&other, &cancel).unwrap();
+        let bib = |path: &Path| settings::LibrarySetting::Bibtex(path.to_owned());
+        let granted = BTreeSet::from([on.clone()]);
+        let engine = whole
+            .open_granted(&bib(&fixture.library), &granted, None, &cancel)
+            .unwrap();
+        let listed = engine.libraries().unwrap().libraries;
+        let open: Vec<_> = listed.into_iter().map(|open| open.id).collect();
+        assert_eq!(open, std::slice::from_ref(&on));
+        let snapshot = engine.snapshot().unwrap();
+        assert!(snapshot.objects().iter().all(|item| item.object.id().library == on));
+        let opaque = |library: &LibraryId| {
+            let whole = whole.snapshot().unwrap();
+            let mut items = whole.objects().iter().map(|item| item.object.id().clone());
+            items.find(|item| item.library == *library).unwrap().opaque_reference()
+        };
+        assert!(selection(&snapshot, &[opaque(&on)]).is_ok());
+        let refused = Some(ErrorReason::ShortcutsPermission);
+        assert_eq!(
+            selection(&snapshot, &[opaque(&on), opaque(&off)]).err().unwrap().reason,
+            refused
+        );
+        // It can't be opened later either, and the engine the app uses still has both.
+        assert_eq!(engine.open_file_id(&other, &cancel).err().unwrap().reason, refused);
+        assert!(!engine.is_same(&whole));
+        assert_eq!(whole.libraries().unwrap().libraries.len(), 2);
+
+        let check = |engine: &Engine| {
+            let text = "See [@lantern] and [@secret].".to_owned();
+            let Ok(SystemActionResult::CitationReview { review }) =
+                verify_citations(engine, Language::English, text, fixture.settings.path(), &cancel)
+            else {
+                panic!("expected a review")
+            };
+            let held = |row: &CitationReviewRow| matches!(row.status, CitationReviewStatus::InLibrary);
+            assert!(engine.is_same(&whole) || !review.report.contains("Invented Secrets"));
+            review.rows.iter().map(held).collect::<Vec<_>>()
+        };
+        assert_eq!(check(&whole), [true, true]);
+        assert_eq!(check(&engine), [true, false]);
+
+        // One that is off is refused by its name, before it is read or even found.
+        let open = |path: &Path, granted: &BTreeSet<_>| {
+            let engine = test_engine().unwrap();
+            let opened = engine.open_granted(&bib(path), granted, None, &cancel);
+            opened.err().unwrap().reason
+        };
+        assert_eq!(open(&fixture.library, &BTreeSet::new()), refused);
+        fs::remove_file(&other).unwrap();
+        assert_eq!(open(&other, &granted), refused);
+        assert_eq!(open(&other, &BTreeSet::from([off])), Some(ErrorReason::MissingFile));
+        let shared = settings::LibrarySetting::SharedBib("https://example.org/off.bib".parse().unwrap());
+        let opened = whole.open_granted(&shared, &granted, None, &cancel);
+        assert_eq!(opened.err().unwrap().reason, refused);
+    }
+
+    #[test]
+    fn shortcuts_are_not_let_in_to_a_zotero_profile_without_an_account() {
+        use crate::service::sources::tests::{invented_profiles, sign_in};
+        let fixture = Library::new(REFERENCES);
+        let home = crate::test_support::scratch().unwrap();
+        let new = invented_profiles(home.path(), 0);
+        let libraries = vec![ibis_core::zotero::Library::User];
+        let chosen = settings::LibrarySetting::Zotero(settings::ZoteroLibraries::new(libraries).unwrap());
+        let changed = fixture.settings.change(|saved| {
+            saved.portable.library = Some(chosen);
+            saved.device.zotero_profile = Some("Invented library".into());
+            Ok::<_, settings::SettingsError>(())
+        });
+        assert!(changed.is_ok());
+        let turn_on = || {
+            let engine = new().unwrap();
+            let loaded = fixture.settings.read();
+            open(&engine, loaded.cites().ok().unwrap(), None, &Cancellation::default()).unwrap();
+            let library = engine.libraries().unwrap().libraries[0].id.clone();
+            let request = ShortcutsChangeRequest { library, enabled: true };
+            let changed = change_shortcuts(request, &fixture.settings, &new);
+            let granted = fixture
+                .settings
+                .read()
+                .cites()
+                .ok()
+                .unwrap()
+                .device
+                .shortcuts_libraries
+                .len();
+            (
+                changed.map(|changed| changed.enabled).map_err(|error| error.code),
+                granted,
+            )
+        };
+        assert_eq!(turn_on(), (Err(ErrorCode::NotFound), 0));
+        sign_in(home.path(), "library", 4242);
+        assert_eq!(turn_on(), (Ok(true), 1));
+    }
+
+    #[test]
+    fn letting_the_system_search_titles_never_lets_a_shortcut_in() {
+        let fixture = Library::new(REFERENCES);
+        let document = fixture.library.with_extension("md");
+        fs::write(&document, "A citation [@lantern].\n").unwrap();
+        let shown = || {
+            let query = "lanterns".into();
+            let Ok(SystemActionResult::DesktopResults { rows }) = fixture.call(SystemAction::DesktopSearch { query })
+            else {
+                panic!("expected desktop results")
+            };
+            let page = SystemAction::SpotlightPage {
+                offset: 0,
+                revision: None,
+            };
+            let Ok(SystemActionResult::SpotlightPage { page }) = fixture.call(page) else {
+                panic!("expected an index page")
+            };
+            assert_eq!(rows.is_empty(), page.entries.is_empty());
+            rows.into_iter().next().map(|row| row.id)
+        };
+        let search = || {
+            fixture.call(SystemAction::Search {
+                query: "lanterns".into(),
+            })
+        };
+
+        let (spotlight, shortcuts) = (fixture.grant(), fixture.shortcuts());
+        spotlight(true);
+        let id = shown().unwrap();
+        let listed = fixture.listed();
+        assert!(listed.enabled && !listed.shortcuts);
+        // Settings saved when Spotlight had the only switch say no more than that.
+        let saved = fs::read_to_string(fixture.settings.path()).unwrap();
+        assert!(saved.contains("spotlight_libraries") && !saved.contains("shortcuts_libraries"));
+        for action in [
+            SystemAction::Search {
+                query: "lanterns".into(),
+            },
+            SystemAction::References { ids: vec![id.clone()] },
+            SystemAction::Cite {
+                ids: vec![id],
+                format: Some("pandoc".into()),
+                bibliography: false,
+            },
+            SystemAction::DocumentBibliography {
+                path: document.to_str().unwrap().into(),
+                style: None,
+            },
+            SystemAction::Lookup {
+                identifier: "10.98765/invented".into(),
+            },
+            SystemAction::ShortcutVerifyCitations {
+                text: "Read [@lantern].".into(),
+            },
+        ] {
+            assert!(for_shortcuts(&action));
+            let refused = fixture.call(action).err().unwrap();
+            assert_eq!(refused.reason, Some(ErrorReason::ShortcutsPermission));
+        }
+
+        shortcuts(true);
+        assert!(search().is_ok());
+        spotlight(false);
+        assert!(search().is_ok());
+        assert_eq!(shown(), None);
+        let listed = fixture.listed();
+        assert!(!listed.enabled && listed.shortcuts);
+        spotlight(true);
+        shortcuts(false);
+        assert!(shown().is_some());
+        assert!(search().is_err());
+    }
+
+    #[test]
+    fn shortcuts_check_and_look_up_only_while_the_library_is_granted() {
+        let fixture = Library::new(REFERENCES);
+        let document = fixture.library.with_extension("md");
+        fs::write(&document, "A citation [@lantern].\n").unwrap();
+        let path = document.to_str().unwrap();
+        let actions = || {
+            [
+                SystemAction::ShortcutVerifyCitations {
+                    text: "Read [@lantern].".into(),
+                },
+                SystemAction::DocumentBibliography {
+                    path: path.into(),
+                    style: None,
+                },
+                SystemAction::Lookup {
+                    identifier: "10.98765/invented".into(),
+                },
+            ]
+        };
+        let refused = |reason| {
+            for action in actions() {
+                assert_eq!(fixture.call(action).err().unwrap().reason, Some(reason));
+            }
+        };
+        refused(ErrorReason::ShortcutsPermission);
+        let grant = fixture.shortcuts();
+        grant(true);
+        for action in actions() {
+            assert!(fixture.call(action).is_ok());
+        }
+        grant(false);
+        refused(ErrorReason::ShortcutsPermission);
+        // The app's own check needs no permission for Shortcuts.
+        let own = SystemAction::VerifyCitations {
+            text: "Read [@lantern].".into(),
+        };
+        let Ok(SystemActionResult::CitationReview { review }) = fixture.call(own) else {
+            panic!("expected a review")
+        };
+        assert!(matches!(review.rows[0].status, CitationReviewStatus::InLibrary));
+        fixture
+            .settings
+            .change(|saved| {
+                saved.portable.library = None;
+                Ok::<_, settings::SettingsError>(())
+            })
+            .unwrap();
+        refused(ErrorReason::NoLibraryChosen);
+    }
+
+    #[test]
     fn identifier_lookup_prefers_local_matches_and_respects_the_online_switch() {
         let fixture = Library::new(REFERENCES);
+        fixture.shortcuts()(true);
         for (identifier, title) in [
             ("https://doi.org/10.98765/invented", "Invented lanterns"),
             ("ISBN 9780306406157", "Invented bridges"),

@@ -280,6 +280,7 @@ fn writes(work: &HomeWork) -> bool {
         | OpenDocument { .. }
         | CheckDocument { .. }
         | CheckDocumentLocal { .. }
+        | CheckDocumentForShortcut { .. }
         | CopyCitation { .. }
         | ReviewBibliography { .. }
         | OpenReference { .. }
@@ -432,7 +433,7 @@ impl Session {
         use HomeWork::*;
         let read = matches!(
             request.work,
-            CheckDocument { .. } | CheckDocumentLocal { .. } | OpenDocument { .. }
+            CheckDocument { .. } | CheckDocumentLocal { .. } | CheckDocumentForShortcut { .. } | OpenDocument { .. }
         );
         let replaceable = read || matches!(request.work, ChooseDocument { .. } | PrepareShare { .. });
         let share = matches!(request.work, PrepareShare { .. });
@@ -793,6 +794,12 @@ impl Work {
         let defaults = settings::Settings::default();
         let saved = loaded.cites().unwrap_or(&defaults);
         let mut work = request.work;
+        if let CheckDocumentForShortcut { path } = work {
+            self.phase("home-loading-library")?;
+            self.engine = crate::system_actions::shortcuts_engine(&self.engine, saved, &self.cancel)
+                .map_err(|error| self.words.error(error))?;
+            return self.check(self.document(path)?, false);
+        }
         let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
         // Save must protect the library used for this preview even if Settings changes.
         if matches!(work, PrepareShare { .. } | Share { .. })
@@ -815,6 +822,13 @@ impl Work {
         {
             self.phase("home-loading-library")?;
             let profile = saved.device.zotero_profile.as_deref();
+            // A document that names its own bibliography can be checked without the library.
+            let names_own = |path: &str| {
+                crate::chosen::file(Path::new(path))
+                    .ok()
+                    .and_then(|file| crate::bibliography_files(&file, &self.cancel).ok())
+                    .is_some_and(|(files, _)| !files.is_empty())
+            };
             let optional = match &work {
                 CheckDocument { path }
                 | CheckDocumentLocal { path }
@@ -828,10 +842,8 @@ impl Work {
                 | Share {
                     source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
                     ..
-                } => crate::chosen::file(Path::new(path))
-                    .ok()
-                    .and_then(|file| crate::bibliography_files(&file, &self.cancel).ok())
-                    .is_some_and(|(files, _)| !files.is_empty()),
+                } => names_own(path),
+                Offered { .. } => matches!(&target, Some(Target::CompareSet { path, .. }) if names_own(path)),
                 _ => false,
             };
             if let Err(error) = self.engine.open_chosen(source.as_ref(), profile, &self.cancel)
@@ -843,7 +855,8 @@ impl Work {
         if matches!(
             work,
             CheckDocument { .. } | CheckDocumentLocal { .. } | OpenDocument { .. }
-        ) {
+        ) || matches!(target, Some(Target::CompareSet { .. }))
+        {
             self.shown.library(source.as_ref());
         }
         self.verify(&mut work, source.as_ref())?;
@@ -866,6 +879,7 @@ impl Work {
                 Some(Target::ZoteroCollection {
                     path, library, confirm, ..
                 }) => self.collection(path, library, confirm),
+                Some(Target::CompareSet { path, set }) => self.check_against(self.standing(&path)?, false, Some(&set)),
                 Some(Target::Rename(rename)) => self.rename_key(rename),
                 Some(Target::Archive { url }) => self.archive(url),
                 Some(Target::NewWorks {
@@ -883,6 +897,7 @@ impl Work {
                 _ => Err(self.words.get("home-report-changed")),
             },
             CheckDocument { path } => self.check(self.document(path)?, true),
+            CheckDocumentForShortcut { .. } => Err(self.words.error(ErrorCode::Usage.into())),
             CheckDocumentLocal { path } | OpenDocument { path } => {
                 self.check(opened.map_or_else(|| self.document(path), Ok)?, false)
             }

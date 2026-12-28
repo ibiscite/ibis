@@ -1073,6 +1073,8 @@ rows! {
         SystemReferenceChange "system/reference-change": ibis_core::contract::system_actions::SystemReferenceChange => SystemReferenceChanged { action: SystemReferenceChange, turn: Change, deadline: Change }
         /// Grant or revoke local system indexing of a saved library.
         SpotlightChange "system/spotlight-change": SpotlightChangeRequest => SpotlightChangeResult { action: SpotlightChange, turn: Change, deadline: Change }
+        /// Let the Mac's Shortcuts use a saved library, or stop them.
+        ShortcutsChange "system/shortcuts-change": ShortcutsChangeRequest => ShortcutsChangeResult { action: ShortcutsChange, turn: Change, deadline: Change }
         /// Read or change a writing integration and return its localized controls.
         Integration "system/integration": IntegrationRequest => IntegrationResult { action: Integration, turn: Change, deadline: Install }
         /// Uninstall or repair what Ibis added to other apps: the plan, then that plan carried out.

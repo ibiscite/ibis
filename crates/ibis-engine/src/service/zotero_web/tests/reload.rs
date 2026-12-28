@@ -169,7 +169,7 @@ fn a_server_delay_stops_the_next_group_and_manual_reloads_until_expiry() {
         assert_eq!(second.refresh_reason, limited);
 
         // Only the server's delay remains, independent of the local sync interval.
-        engine.resources.web.recover_lock().pace(|pace| pace.tried = None);
+        engine.resources.web.recover_lock().pace(|pace| pace.tried.clear());
         reload(&engine, Some(second.id));
         let cancel = Cancellation::default();
         assert_eq!(engine.zotero_web_account(&cancel).unwrap_err().reason, limited);
@@ -327,4 +327,103 @@ fn a_document_keeps_its_details_when_zotero_org_cannot_be_read_now() {
     assert!(kept.outdated && kept.edits.is_empty(), "{:?}", kept.edits);
     let updated = refresh(&current(false), &request);
     assert!(!updated.outdated && updated.edits[0].code.contains("Invented"));
+}
+
+#[test]
+fn a_shortcut_reads_and_syncs_only_the_web_library_that_is_on() {
+    use crate::settings::{LibrarySetting, Owner, SettingsError, WebLibraries};
+    use crate::system_actions::{Spotlight, perform};
+    use ibis_core::contract::Language;
+    use ibis_core::contract::system_actions::{SystemAction, SystemActionRequest, SystemActionResult};
+
+    let place = tempfile::tempdir().unwrap();
+    let (host, fake) = groups_engine(place.path());
+    let settings = Owner::open(place.path().join("settings.json"));
+    let [on, off] = GROUPS.map(zotero_web::library_id);
+    let allow = |shortcuts: &[&LibraryId]| {
+        settings
+            .change(|saved| {
+                saved.portable.library = WebLibraries::new(GROUPS.to_vec()).map(LibrarySetting::ZoteroWeb);
+                saved.portable.online_actions = Some(false);
+                saved.device.spotlight_libraries = [on.clone(), off.clone()].into();
+                saved.device.shortcuts_libraries = shortcuts.iter().copied().cloned().collect();
+                Ok::<_, SettingsError>(())
+            })
+            .unwrap();
+    };
+    let run = |action| {
+        let request = SystemActionRequest {
+            language: Language::English,
+            file: None,
+            action,
+        };
+        perform(request, settings.path(), || Ok(host.clone()), &mut Spotlight::default())
+    };
+    let search = || match run(SystemAction::Search {
+        query: "harbour".into(),
+    }) {
+        Ok(SystemActionResult::References { references }) => Ok(references.len()),
+        Err(error) => Err(error.reason),
+        _ => panic!("expected references"),
+    };
+    let only_first = || {
+        let requests = std::mem::take(&mut fake.lock().unwrap().requests);
+        assert!(
+            requests.iter().all(|path| path.starts_with("groups/42/")),
+            "{requests:?}"
+        );
+        requests.len()
+    };
+
+    // Spotlight has both, which starts nothing for a shortcut.
+    allow(&[]);
+    assert_eq!(search(), Err(Some(ErrorReason::ShortcutsPermission)));
+    assert_eq!(only_first(), 0);
+
+    // The other group is gone from zotero.org. That stops only what uses it.
+    fake.lock().unwrap().missing_second = true;
+    allow(&[&on]);
+    assert_eq!(search(), Ok(1));
+    assert!(only_first() > 0);
+    let lookup = run(SystemAction::Lookup {
+        identifier: "10.98765/missing".into(),
+    });
+    assert_eq!(lookup.err().unwrap().reason, Some(ErrorReason::OnlineActionsOff));
+    only_first();
+    let kept = |name: &str| place.path().join("cache").join(name).exists();
+    assert!(kept("group-42.json") && !kept("group-73.json"));
+
+    // The app's own session still opens both, and a shortcut leaves it as it is.
+    assert!(host.libraries().unwrap().libraries.is_empty());
+    fake.lock().unwrap().missing_second = false;
+    host.open_zotero_web(Some(&GROUPS), false, &Cancellation::default())
+        .unwrap();
+    assert!(fake.lock().unwrap().requests.iter().any(|path| path == SECOND));
+    fake.lock().unwrap().requests.clear();
+    let before = host.state().unwrap();
+    assert_eq!(search(), Ok(1));
+    only_first();
+    assert!(before.same_publication(&host.state().unwrap()));
+    assert_eq!(host.resources.web.recover_lock().current.chosen, GROUPS);
+}
+
+#[test]
+fn a_sync_of_one_library_does_not_put_off_the_others() {
+    let place = tempfile::tempdir().unwrap();
+    let (first, _) = open_groups(place.path());
+    drop(first);
+    for (synced, due) in [(&GROUPS[..], false), (&GROUPS[..1], true)] {
+        let (engine, fake) = groups_engine(place.path());
+        let now = Instant::now();
+        engine
+            .resources
+            .web
+            .recover_lock()
+            .pace(|pace| pace.tried.extend(synced.iter().map(|library| (*library, now))));
+        engine
+            .open_zotero_web(Some(&GROUPS), false, &Cancellation::default())
+            .unwrap();
+        engine.wait_for_web();
+        assert_eq!(fake.lock().unwrap().requests.iter().any(|path| path == SECOND), due);
+    }
 }

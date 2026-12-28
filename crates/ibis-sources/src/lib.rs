@@ -64,7 +64,7 @@ pub use file::{
     attachment_files, attachment_files_named, attachment_locations, attachment_parents, file_kind, inspect_import,
     inspect_io, is_file, library_file_extensions, library_id, load_file, load_file_snapshot, load_shared_bib,
     load_text, named_library_id, names_a_library, openable_file, original_entry, plain_disk, plain_path, reload_file,
-    reload_file_snapshot,
+    reload_file_snapshot, shared_bib_id,
 };
 
 // Real bibliographies reach 100,000 entries (#1251). Memory follows file size

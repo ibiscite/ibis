@@ -58,6 +58,7 @@ reason-addition-changed = تغيّر المرجع أو المكتبة قبل أ�
 reason-zotero-add-authorization = لا يملك Ibis إذنًا لإضافة مراجع إلى Zotero. افتح Zotero 10 وحاول مجددًا واختر «السماح دائمًا».
 reason-online-bib = تعذّر على Ibis تغيير ملف BibTeX ذلك. اختر ملف ‎.bib قابلًا للكتابة وتحقّق من أن المدخل لم يتغيّر.
 reason-settings-read-timeout = انتهت مهلة قراءة إعدادات مكتبة تطبيق Ibis.
+reason-shortcuts-permission = هذه المكتبة أو هذا المرجع غير متاح للاختصارات. في Ibis، انتقل إلى الإعدادات › { settings-libraries } وفعّل الاختصارات للمكتبة.
 reason-no-library-chosen = لم تُختر مكتبة في Ibis على هذا الحاسوب.
     .app = اختر مكتبة.
 reason-zotero-update-needed = حدّث Zotero إلى الإصدار 10 لاستخدام مكتبتك في Ibis.
@@ -719,6 +720,9 @@ picker-desktop-search-library = عرض المراجع من { $name } في بحث
 picker-spotlight-library = اعرض المراجع في Spotlight
 picker-spotlight-named-library = اعرض { $name } في Spotlight
 picker-spotlight-explanation = يمكن لـ Spotlight العثور على هذه العناوين خارج Ibis على هذا الـ Mac.
+picker-shortcuts-library = اسمح للاختصارات باستخدام هذه المراجع
+picker-shortcuts-named-library = اسمح للاختصارات باستخدام { $name }
+picker-shortcuts-explanation = يمكن للاختصارات على هذا الـ Mac البحث في هذه المراجع والاستشهاد بها والتحقق باستخدامها. عند إيقاف ذلك، لا يمكن لأي اختصار استخدامها.
 picker-larger-picker = منتقٍ أكبر
 picker-sort = رتّب النتائج
 picker-sort-relevance = الصلة
@@ -4040,3 +4044,21 @@ home-export-short-dates = { $count ->
     [many] اختصر RIS تواريخ النشر أو حذفها في { $count } مرجعًا.
    *[other] اختصر RIS تواريخ النشر أو حذفها في { $count } مرجع.
 }
+
+home-check-changed = تغيّر { $key } منذ حفظ المراجع
+home-check-key-changed = قد يشير { $key } الآن إلى مرجع آخر
+home-check-not-in-set = لا يوجد { $key } في المراجع المحفوظة
+home-check-keyless-not-in-set = أحد المراجع المستشهد بها غير موجود في المراجع المحفوظة
+home-check-twice-in-set = يرد { $key } مرتين في المراجع المحفوظة
+home-check-uncompared = تعذّرت مقارنة { $key } بالمراجع المحفوظة
+revision-changed = عند الحفظ: { $saved }. في مكتبتك الآن: { $current }.
+revision-version = الإصدار { $value }
+revision-no-version = بلا إصدار
+revision-date = بتاريخ { $value }
+revision-no-date = بلا تاريخ
+revision-doi = DOI { $value }
+revision-no-doi = بلا DOI
+home-compare-set = قارن مع { $file }
+home-compare-set-help = اعرف أي المراجع المستشهد بها تغيّرت منذ حفظ { $file }. لن تتغيّر ملفاتك.
+home-compared-set = تمت المقارنة مع { $file }. لم تتغيّر ملفاتك.
+home-set-unreadable = تعذّر على Ibis قراءة المراجع المحفوظة. صدّرها مجددًا أو اختر «تحقّق من المستند».

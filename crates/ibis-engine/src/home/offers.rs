@@ -34,6 +34,11 @@ pub(crate) enum Target {
         name: String,
         confirm: Option<Fingerprint>,
     },
+    /// Check the document against a reference set saved beside it. Nothing is written.
+    CompareSet {
+        path: String,
+        set: PathBuf,
+    },
     Archive {
         url: String,
     },
@@ -92,12 +97,14 @@ impl Target {
                 extensions: vec!["bib".into()],
             },
             Self::CheckLibrary => HomeTarget::CheckLibrary {},
-            Self::ZoteroCollection { .. } | Self::Archive { .. } | Self::NewWorks { .. } | Self::Rename(_) => {
-                HomeTarget::Run {
-                    offer,
-                    clears_report: self.ends_report(),
-                }
-            }
+            Self::ZoteroCollection { .. }
+            | Self::CompareSet { .. }
+            | Self::Archive { .. }
+            | Self::NewWorks { .. }
+            | Self::Rename(_) => HomeTarget::Run {
+                offer,
+                clears_report: self.ends_report(),
+            },
             Self::Add { document, .. } => HomeTarget::Change {
                 offer,
                 recheck: Some(document.clone()),
