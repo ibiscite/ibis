@@ -382,6 +382,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `index-status` | — |
 | `quote` | `quote` |
 | `highlights` | `highlights` |
+| `reading-week` | — |
 | `page-image` | `page_image` |
 | `pack` | — |
 | `export-bib` | — |
@@ -604,6 +605,8 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--reply REPLY` | Compare double-quoted sentences and line references in a reviewer reply with the manuscript. Both must be local UTF-8 text or Markdown files. Skips citation checks. |
 | `--set SET_FILE` | A reference set (a CSL-JSON file `export` wrote) the cited records must still match: a lock file for co-authors and builds. |
 | `--quotes` | Check each quotation just before a citation against the text of the cited reference's attachments, and on the cited page. |
+| `--free-copy DOI` | Preview checking one quotation from stdin (up to 1,024 characters) against a free PDF |
+| `--confirm-free-copy TOKEN` | Send the previewed DOI and email to Unpaywall, then check the same quotation locally |
 | `--online CHECK` | Ask an online service: identifiers, retractions, links, open-access or names |
 | `--library` | With --online: check every open library |
 | `--item DOI_OR_URL` | With --online: check this one DOI, or link for links |
@@ -701,6 +704,8 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--id ID_JSON` | The reference's id, as the JSON that ibis search --json prints |
 | `--style STYLE` | The CSL style for each highlight's citation. Omitted uses APA. |
 | `--from N` | Where to start, as `next` in an earlier answer gave it. Omitted, the first. |
+
+**`ibis reading-week`**: Show up to 100 PDF highlights and underlines added in the last seven days across local Zotero libraries, with comments and links back to each mark
 
 **`ibis page-image`**: One page of a PDF attachment `attachments` listed, drawn as a PNG in base64
 
@@ -1279,9 +1284,41 @@ open library. A manuscript check includes identifiers and links written in
 the manuscript and in the references it cites from the open libraries.
 Crossref can list retractions, corrections, expressions of concern, and
 notices about other works. An empty Crossref update list means only that
-Crossref listed no updates. A link check reports whether a public link is
-alive, redirected, dead, or could not be checked. With `--json`, a Wayback
-result provides `data.snapshot_url` and `data.snapshot_date` when it has a
+Crossref listed no updates.
+
+The same check names a paper published after a work in its own reference list
+was withdrawn. In the window, Check Document shows it at the paper's first
+citation when it checks online with Crossref on. The result says whether the
+manuscript also cites the withdrawn work itself or only reaches it through
+that paper. It leaves this out when the manuscript cites a work whose DOI Ibis
+doesn't know, or has a DOI typed in its text that no cited record has.
+`--json` has both dates in `later_citations`. A paper can cite a
+withdrawn work on purpose, so read how it does.
+
+Ibis reads this from the Crossref answers the check already gets and sends
+nothing more. It names a paper only when all of this is known:
+
+- Crossref has the paper's reference list, and the publisher gave the withdrawn
+  work's DOI there. A DOI Crossref matched itself is left out.
+- Crossref passes on a Retraction Watch date for a retraction or withdrawal of
+  that work. Corrections, concerns, partial retractions, reinstated works and
+  dates only a publisher gave are left out.
+- Ibis asked Crossref about that work in this check or in the last 30 days. To
+  include works you have but the manuscript doesn't cite, first run
+  `ibis check --online retractions --library --file references.bib`. An AI app
+  gets only what its own request finds, never what you checked earlier.
+- The cited work came out before its withdrawal and the citing paper came
+  out afterward. If either date says only 2020 and the withdrawal was in
+  2020, or a date is unreadable, Ibis leaves out the finding.
+- Neither record at Crossref says the paper is a notice about that work.
+
+The date is when the paper came out, not when it was written. Ibis looks one
+step, at the works a checked paper cites, not at what those cite. No finding
+doesn't mean there is no such citation. Zotero's own retraction marks aren't
+used here, and `ibis check` without `--online` doesn't look for this.
+
+A link check reports whether a public link is alive, redirected, dead, or
+could not be checked. With `--json`, a Wayback result provides `data.snapshot_url` and `data.snapshot_date` when it has a
 snapshot. With Wayback on, a link check also looks up a snapshot for each
 dead link. Save asks Wayback to make a public snapshot only if the check
 finds none.
@@ -1544,7 +1581,9 @@ okafor2019tidal?") and references the key's own words name, such as the
 author and year in `smith2020deep` (`help` in `--json`). When the key is not
 a typo, the report names the `ibis bib add` command that adds the suggested
 reference under the cited key. Nothing is changed. With `--set`, it also names keys the [reference set](reference-set.md)
-lacks or holds twice, and records that changed since the set was written. The
+lacks or holds twice, and records that changed since the set was written. If a
+record's version, date or DOI differs, the report can show the saved and current
+values (`revision` in `--json`). The
 report offers to save missing references or forget changed keys. With
 `--quotes`, it looks for each quotation just before a citation in the cited
 reference's PDF text, from the first word to the last. If you cite just one
@@ -1554,7 +1593,24 @@ out one end is wrong. If Ibis can’t find the whole quotation and couldn’t
 read a page or file, it reports the check as incomplete and names the unread
 PDF pages when known. These findings give exit 1. A manuscript read only in part never
 passes. `--json` gives each finding's `problem`, `place` and `key`. The report
-holds keys and page numbers, never the manuscript's or the source's text.
+holds keys, page numbers and record details, never the manuscript's or the source's text.
+
+### Check a quotation against a free copy
+
+With online actions and Unpaywall enabled and your email set, read a quotation
+of up to 1,024 characters from standard input. The first command shows what
+would be sent. Replace TOKEN with the value from that preview to proceed.
+
+```sh
+ibis check --free-copy 10.5555/invented.1 < quotation.txt
+ibis check --free-copy 10.5555/invented.1 --confirm-free-copy TOKEN < quotation.txt
+```
+
+The preview is specific to the DOI, email address and quotation. Only the DOI
+and email go to Unpaywall. Ibis fetches an available PDF from its host,
+checks the quotation locally and discards the file. Compare page numbers
+with your edition. A partial match is inconclusive. The preview and a match
+exit with 0. A missing, ambiguous or unchecked quotation exits with 1.
 
 ### Checking papers cited in code
 
@@ -1956,12 +2012,26 @@ order, 100 at a time. Each line has the page Zotero shows, the marked words
 with a citation at that page ready to paste (APA unless `--style` names
 another), and your comment. Images and drawings are left out. While Zotero
 runs, Ibis asks Zotero; while it is closed, it reads its private copy of
-Zotero's database. Highlights are read only when asked, never during search.
+Zotero's database. This per-reference list loads only when asked.
 In `--json`, `zotero_uri` opens the attachment in Zotero at the highlight, and
 `next` gives `--from` for the rest. AI apps get the same list from the
 `highlights` tool, only once "Read your highlights and comments" is on for the
 app in Settings. It is off by default and needed as well as the library's
 Read files permission.
+
+### A week of reading
+
+`ibis reading-week --zotero` lists PDF highlights and underlines created in
+the past seven days across the selected local Zotero libraries. Leave out
+`--zotero` to use the app's library selection. Each line gives the UTC time,
+paper, printed page when known, marked words, comment and a link to that
+annotation in Zotero. Group libraries can include other readers' marks.
+
+The same list opens from the Library menu. It uses the local highlight
+inventory, skips missing or invalid creation times and ignores later edits
+when dating a mark. It shows the newest 100 entries that fit. In `--json`,
+`truncated` signals omitted marks and each `item` identifies its library and
+paper. There is no corresponding AI tool.
 
 ### A pack of references
 
@@ -2236,7 +2306,7 @@ across all libraries. AI apps cannot see this queue.
 | `search` | `query`, optional `limit` (1–25, default 10), `shorthand` for a signal and locator; short hits with checked `ref` values, `complete` and `source_health`; shorthand adds `cited_with` and `searched_for`. Read `closest_passages` as suggestions only. Never send `near_page` to `cite`. |
 | `show` | `ref`; bibliographic fields and `source_health`. |
 | `cite` | Items with `ref` and optional locator/affixes/author omission and `quotation` (which needs a locator), or caller [records](#records-you-send); a key or template `format` or any CSL `style`, locale, form, order, optional `for_app` and `strict`; citation text, notices, losses, warnings, `source_health` and the receipt. |
-| `check` | A manuscript's `text` and its `kind` (`markdown`, `quarto`, `latex` or `typst`), or the absolute `path` of a saved `.md`, `.qmd`, `.Rmd`, `.tex`, `.typ`, `.docx` or `.odt` file; optional `set` (a [reference set](reference-set.md)'s records); `settled`, citations and keys read, and each finding with its `place`, `key` and `problem`, at most 200. A path is read under the local-file rules and its text never comes back; words in a broken citation that no key could be are left out, leaving their place. Quotations cited without a locator are named; looking quotations up in PDFs is `ibis check --quotes`. |
+| `check` | A manuscript's `text` and its `kind` (`markdown`, `quarto`, `latex` or `typst`), or the absolute `path` of a saved `.md`, `.qmd`, `.Rmd`, `.tex`, `.typ`, `.docx` or `.odt` file; optional `set` (a [reference set](reference-set.md)'s records); `settled`, citations and keys read, and each finding with its `place`, `key` and `problem`, at most 200, and, when available for a changed record, the saved and current version, date and DOI in `revision`. A path is read under the local-file rules and its text never comes back; words in a broken citation that no key could be are left out, leaving their place. Quotations cited without a locator are named; looking quotations up in PDFs is `ibis check --quotes`. |
 | `bib_check` | The absolute `path` of a saved `.bib` file; at most 200 findings, each with its `code`, `line`, `key` and `field`, and `more`. The file is never changed. |
 | `styles` | Optional `query`, `limit` and `offset`; matching styles and total; without a `query` also the locales. |
 | `verify` | Citations or a reference list as `text`, optionally `online` to look up its DOI, arXiv number, PubMed ID or ISBN; each checked against the library, with a `message` and never an added reference. |

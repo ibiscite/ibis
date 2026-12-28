@@ -1335,6 +1335,35 @@ impl ZoteroReading {
         }
     }
 
+    /// The same marks as local search, restricted to PDFs of this library.
+    /// Missing holdings are different from a successful read with no marks.
+    pub fn pdf_highlights<'a>(
+        &'a self,
+        id: &LibraryId,
+    ) -> Option<impl Iterator<Item = (&'a str, &'a crate::zotero_local::HighlightText)> + 'a> {
+        let children = self.search_children.get(id)?;
+        children.pdfs.as_ref()?;
+        let marks = children.highlights.as_ref()?;
+        let closed = self.closed.as_ref().and_then(|libraries| libraries.get(id));
+        let live: BTreeSet<_> = children
+            .attachments
+            .iter()
+            .filter(|file| file.content_type.eq_ignore_ascii_case("application/pdf"))
+            .map(|file| (&file.parent, &file.key))
+            .collect();
+        Some(marks.iter().filter_map(move |(parent, mark)| {
+            let pdf = live.contains(&(parent, &mark.attachment))
+                || closed.and_then(|files| files.get(parent)).is_some_and(|files| {
+                    files.iter().any(|file| {
+                        !file.link_only
+                            && file.key == mark.attachment
+                            && file.content_type.eq_ignore_ascii_case("application/pdf")
+                    })
+                });
+            pdf.then_some((parent.as_str(), mark))
+        }))
+    }
+
     /// Feed a local search index with notes and highlights, which are read already.
     pub fn index_marks(&self, content: &mut ibis_core::search::SearchContent) {
         for (id, children) in self.search_children.iter() {

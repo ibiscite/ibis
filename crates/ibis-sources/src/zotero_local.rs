@@ -102,6 +102,9 @@ const MAX_ANNOTATION_RECTS: usize = 500;
 /// A highlight or underline in Zotero's reading order.
 #[derive(Clone, PartialEq, Eq)]
 pub struct HighlightText {
+    /// Creation time in UTC seconds. An edit does not make a mark new.
+    pub added: Option<i64>,
+    pub kind: AnnotationKind,
     pub attachment: String,
     pub key: String,
     pub text: String,
@@ -119,10 +122,9 @@ impl HighlightText {
         text: Option<&str>,
         comment: Option<&str>,
         label: &str,
+        added: Option<&str>,
     ) -> Option<Self> {
-        if !matches!(kind, Some(AnnotationKind::Highlight | AnnotationKind::Underline)) {
-            return None;
-        }
+        let kind = kind.filter(|kind| matches!(kind, AnnotationKind::Highlight | AnnotationKind::Underline))?;
         // SQLite can omit oversized fields before copying them into a row.
         let text = text.filter(|s| s.len() <= MAX_ANNOTATION_BYTES);
         let comment = comment.filter(|s| s.len() <= MAX_ANNOTATION_BYTES);
@@ -132,6 +134,11 @@ impl HighlightText {
             return None;
         }
         Some(Self {
+            added: added
+                .filter(|raw| (19..=32).contains(&raw.len()))
+                .and_then(ibis_core::contract::added_date)
+                .and_then(|utc| live::timestamp(&utc)),
+            kind,
             attachment: attachment.to_owned(),
             key: key.to_owned(),
             text: text.unwrap_or_default().to_owned(),
@@ -309,7 +316,8 @@ impl LocalZotero {
         }
     }
 
-    pub(crate) fn until(mut self, end: std::time::Instant) -> Self {
+    /// Every request must also end by `end`.
+    pub fn until(mut self, end: std::time::Instant) -> Self {
         self.until = Some(end);
         self
     }

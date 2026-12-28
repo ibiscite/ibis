@@ -239,6 +239,27 @@ fn a_reference_set_locks_the_cited_records_for_co_authors() {
          Read Pandoc citation markers such as [@key, p. 12].\nChecked against refs.bib.\n"
     );
 
+    // A new revision is shown beside the saved one, without saying which is newer.
+    project.library("Invented seas");
+    let library = std::fs::read_to_string(project.home.path().join("refs.bib")).unwrap();
+    project.write(
+        "refs.bib",
+        &library.replace(
+            "year = {2018}",
+            "date = {2019-02-03}, version = {2}, doi = {10.5555/seas.v2}",
+        ),
+    );
+    let (status, stdout, _) = project.run(&["check", "draft.md", "--set", "references.json"]);
+    assert_eq!(status, 1);
+    assert!(
+        stdout.starts_with(
+            "1:21\tokafor2018\tThe record changed since the reference set was written\n\
+             \t\tSaved: no version, dated 2018, no DOI. \
+             In your library now: version 2, dated 2019-02-03, DOI 10.5555/seas.v2.\n"
+        ),
+        "{stdout}"
+    );
+
     let (status, stdout, _) = project.run(&["check", "draft.md", "--set", "missing.json"]);
     assert_eq!(
         (status, stdout.as_str()),
@@ -506,6 +527,42 @@ fn typst_refuses_a_bibliography_when_no_file_opens() {
     // A library named by hand still checks it.
     let (status, stdout, stderr) = check(&["--file", "refs.bib"]);
     assert_eq!(status, Some(0), "{stdout}{stderr}");
+}
+
+#[test]
+fn free_copy_quote_cli_previews_stdin_and_never_echoes_it() {
+    let project = Project::new();
+    let settings = project.home.config_dir().join(ibis_engine::settings::PROFILE);
+    std::fs::create_dir_all(&settings).unwrap();
+    std::fs::write(
+        settings.join("settings.json"),
+        r#"{"online_actions":true,"online_services":["unpaywall"],"unpaywall_email":"reader@example.org"}"#,
+    )
+    .unwrap();
+    let check = |quote: &str, extra: &[&str]| {
+        project.write("quotation.txt", quote);
+        let output = project
+            .home
+            .command(env!("CARGO_BIN_EXE_ibis"))
+            .args(["check", "--free-copy", "10.5555/lanterns", "--json"])
+            .args(extra)
+            .stdin(std::fs::File::open(project.home.path().join("quotation.txt")).unwrap())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let response: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(response["data"]["outcome"], "preview");
+        assert!(!response.to_string().contains("private"));
+        response["data"].clone()
+    };
+    let preview = check("private invented words", &[]);
+    assert_eq!(preview["doi"], "10.5555/lanterns");
+    assert!(preview["message"].as_str().unwrap().contains("reader@example.org"));
+    let changed = check(
+        "changed private words",
+        &["--confirm-free-copy", preview["confirm"].as_str().unwrap()],
+    );
+    assert_ne!(changed["confirm"], preview["confirm"]);
 }
 
 #[test]

@@ -75,6 +75,9 @@ struct FindProgress {
     // Only the preceding searchable page of the same query and snapshot.
     // Its geometry lets a hit spanning batches open on its first page.
     previous: Option<PageText>,
+    // Native Find appends each batch and F3 follows that order. Stream exact
+    // hits immediately, then offer the closest wording after the last page.
+    approximate: Vec<PreviewHit>,
 }
 
 #[derive(Default)]
@@ -253,6 +256,13 @@ fn commands() -> Vec<PreviewCommand> {
             true,
         ),
         (Action::Cite, "preview-cite-selection", Needs::Selection, true),
+        (Action::UseOriginal, "preview-use-original", Needs::Text, false),
+        (
+            Action::CompareTranslation,
+            "preview-compare-translation",
+            Needs::Text,
+            false,
+        ),
         (Action::CiteThrough, "preview-cite-through-page", Needs::Page, true),
         (Action::ReadPage, "preview-page-text", Needs::Page, false),
         (Action::Print, "preview-print", Needs::Page, false),
@@ -273,6 +283,12 @@ fn commands() -> Vec<PreviewCommand> {
 fn words() -> Vec<PreviewCatalogueWord> {
     const WORDS: &[&str] = &[
         "preview-window",
+        "preview-two-languages",
+        "preview-original-ready",
+        "preview-original-needed",
+        "preview-different-pdf",
+        "preview-show-original",
+        "preview-show-translation",
         "preview-open",
         "preview-recent",
         "preview-contents",
@@ -591,7 +607,9 @@ impl Shell {
                             .and_then(|_| view.after_link.take())
                             .ok_or(ErrorCode::NotFound)?;
                     }
-                } else if act.preview != Some(true) {
+                } else if act.preview != Some(true)
+                    && !matches!(act.action, Action::UseOriginal | Action::CompareTranslation)
+                {
                     view.new_attempt();
                     // Edits on another page cannot answer a question about this passage.
                     if matches!(act.action, Action::Cite | Action::CopyWithCitation)
@@ -1609,9 +1627,10 @@ impl View {
                 if let Some(original) = quotation {
                     let prior = progress.previous.as_ref().zip(self.pages.get(&(n - 1)));
                     if let Some(current) = &text
-                        && find_quotation(original, prior, (&info, current), &mut hits)
+                        && let Some(reason) =
+                            find_quotation(original, prior, (&info, current), &mut hits, &mut progress.approximate)
                     {
-                        incomplete = Some(word("preview-quote-limited", &[]));
+                        incomplete = Some(word(reason, &[]));
                     }
                     progress.previous = text;
                 } else if let (Some(folded), Some(text)) = (&folded, &text) {
@@ -1635,7 +1654,10 @@ impl View {
             }
             self.keep(info);
         }
-        coverage.matched |= !hits.is_empty();
+        if end == count {
+            hits.append(&mut progress.approximate);
+        }
+        coverage.matched |= !hits.is_empty() || !progress.approximate.is_empty();
         let notice = if coverage.pages != end {
             Some(word("preview-find-incomplete", &[]))
         } else if end == count {
@@ -1881,6 +1903,53 @@ impl View {
         }
     }
 
+    // Never use the page in view, the edited citation field or a page from the other PDF.
+    fn parallel(&self, doc: &PreviewDocument, selected: &Selection, action: Action) -> Reply {
+        let role = if action == Action::UseOriginal {
+            "preview-original"
+        } else {
+            "preview-translation"
+        };
+        let file = doc.source.path.file_name().map(|name| name.to_string_lossy());
+        let mut source = Vec::new();
+        for part in [
+            doc.source.title.as_deref(),
+            doc.source.authors.as_deref(),
+            doc.source.year.as_deref(),
+            file.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if !part.trim().is_empty() && !source.contains(&part) {
+                source.push(part);
+            }
+        }
+        let pages = if selected.last == selected.first {
+            selected.first.to_string()
+        } else {
+            format!("{}–{}", selected.first, selected.last)
+        };
+        let count = doc.pages.to_string();
+        let page = match self.range(selected.first, selected.last) {
+            Some(label) => word(
+                "preview-page-indicator",
+                &[("label", &label), ("page", &pages), ("count", &count)],
+            ),
+            None => word("preview-pdf-page", &[("page", &pages)]),
+        };
+        source.push(&page);
+        let rects = selected.rects.iter().find(|p| p.page == selected.first);
+        Reply::Parallel {
+            value: contract::PreviewParallelPassage {
+                revision: doc.revision.clone(),
+                place: before(selected.first, rects.map_or(&[], |p| &p.rects)),
+                source: format!("{} · {}", word(role, &[]), source.join(" · ")),
+                text: selected.text.clone(),
+            },
+        }
+    }
+
     fn action(&mut self, act: Act, cx: &mut Context<'_>) -> Result<link::Turn, EngineError> {
         self.catch_up(cx);
         let ready = |reply| Ok(link::Turn::Ready(reply));
@@ -1906,6 +1975,21 @@ impl View {
             | Action::Print
             | Action::ReadPage => {
                 return Err(ErrorCode::BadInput.into());
+            }
+            Action::UseOriginal | Action::CompareTranslation => {
+                let Some(selected) = selection.filter(|s| !s.text.trim().is_empty()) else {
+                    return ready(failed_action("pdf-selection-required"));
+                };
+                let current = self.authorize(cx.engine)?;
+                if act.action == Action::CompareTranslation {
+                    let Some(original) = act.original else {
+                        return ready(failed_action("preview-original-needed"));
+                    };
+                    if original == current.revision {
+                        return ready(failed_action("preview-different-pdf"));
+                    }
+                }
+                return ready(self.parallel(&current, selected, act.action));
             }
             Action::Copy => {
                 return ready(effect(Effect::Copy {
@@ -2441,13 +2525,14 @@ fn quotation(query: &str) -> Option<&str> {
     Some(words.strip_suffix(close).unwrap_or(words).trim())
 }
 
-/// Return whether this page holds more candidates than the sidebar shows.
+/// Report any limit that kept candidates out of the sidebar.
 fn find_quotation(
     original: &str,
     previous: Option<(&PageText, &PageInfo)>,
     (info, text): (&PageInfo, &PageText),
     hits: &mut Vec<PreviewHit>,
-) -> bool {
+    approximate: &mut Vec<PreviewHit>,
+) -> Option<&'static str> {
     const LIMIT: usize = 100;
     let Ok(candidates) = crate::service::reading::quotation_hits(
         original,
@@ -2456,8 +2541,14 @@ fn find_quotation(
         LIMIT + 1,
         || Ok::<(), std::convert::Infallible>(()),
     );
-    let limited = candidates.len() > LIMIT;
+    let mut limited = (candidates.len() > LIMIT).then_some("preview-quote-limited");
     for candidate in candidates.into_iter().take(LIMIT) {
+        // Bound retained geometry across a whole book, without displacing
+        // any exact hit on a later page.
+        if !candidate.exact && approximate.len() >= LIMIT {
+            limited = Some("preview-find-incomplete");
+            continue;
+        }
         let (start, page) = previous.filter(|_| candidate.across).unwrap_or((text, info));
         let rects = text_rects(start, candidate.chars.start, candidate.chars.end);
         let label = if candidate.exact {
@@ -2474,7 +2565,8 @@ fn find_quotation(
         } else {
             word("preview-pdf-page", &[("page", &number)])
         };
-        hits.push(PreviewHit {
+        let output = if candidate.exact { &mut *hits } else { &mut *approximate };
+        output.push(PreviewHit {
             place: before(page.page, &rects),
             rects,
             snippet: format!("{mark} · {} · {}", word(label, &[]), candidate.context),
@@ -3005,8 +3097,10 @@ mod tests {
         let query = "“The ships reached port”";
         let first = view.find_batch(query.into(), 0, 1, 2, vec![sheet(1, "The boats reached port.")]);
         assert!(first.review && !first.done);
-        assert!(first.hits[0].snippet.contains("Approximate"));
-        assert!(first.hits[0].snippet.contains("The boats reached port"));
+        assert!(
+            first.hits.is_empty(),
+            "F3 must not take an approximate hit before later exact matches"
+        );
         let second = view.find_batch(
             query.into(),
             1,
@@ -3015,10 +3109,12 @@ mod tests {
             vec![sheet(2, "East. The ships reached port. West. The ships reached port.")],
         );
         assert!(second.done && second.review && second.notice.is_none());
-        assert_eq!(second.hits.len(), 2);
+        assert_eq!(second.hits.len(), 3);
+        assert_eq!(second.hits[2].place.page, 1);
+        assert!(second.hits[2].snippet.contains("Approximate"));
+        assert!(second.hits[2].snippet.contains("The boats reached port"));
         assert!(
-            second
-                .hits
+            second.hits[..2]
                 .iter()
                 .all(|hit| hit.snippet.contains("Exact") && hit.place.page == 2)
         );
@@ -3026,6 +3122,10 @@ mod tests {
         assert!(second.hits[0].rects != second.hits[1].rects);
         assert_eq!(view.place.unwrap().page, 1);
         assert!(view.selection.is_none());
+        let near = view.find_batch(query.into(), 0, 1, 1, vec![sheet(1, "The boats reached port.")]);
+        assert!(near.notice.is_none() && near.hits.len() == 1);
+        assert!(near.hits[0].snippet.contains("Approximate"));
+        view.find_batch(query.into(), 0, 1, 2, vec![sheet(1, "The boats reached port.")]);
         let missing = view.find_batch(query.into(), 0, 1, 1, vec![sheet(1, "No sign of land.")]);
         assert!(missing.hits.is_empty());
         assert_eq!(missing.notice, Some(word("quote-missing", &[])));
@@ -3330,9 +3430,20 @@ mod tests {
     }
 
     fn reader_with_printed_pages() -> (tempfile::TempDir, View, impl Fn(&mut View, Value) -> Reply) {
+        let (root, view, run) = reader_pdf(b"%PDF-1.7\ninvented");
+        (root, view, move |view: &mut View, act| run(view, act).unwrap())
+    }
+
+    fn reader_pdf(
+        bytes: &[u8],
+    ) -> (
+        tempfile::TempDir,
+        View,
+        impl Fn(&mut View, Value) -> Result<Reply, EngineError> + use<>,
+    ) {
         let root = crate::test_support::scratch().unwrap();
         let bib = root.path().join("voyage.bib");
-        std::fs::write(root.path().join("sea.pdf"), b"%PDF-1.7\ninvented").unwrap();
+        std::fs::write(root.path().join("sea.pdf"), bytes).unwrap();
         std::fs::write(
             &bib,
             "@book{tide,title={Wind},author={Vale, Ada},year={2026},file={:sea.pdf:PDF}}",
@@ -3376,9 +3487,86 @@ mod tests {
                 output_locale: None,
                 loaded: true,
             };
-            view.act(act, &mut cx).unwrap()
+            view.act(act, &mut cx)
         };
         (root, view, run)
+    }
+
+    #[test]
+    fn two_languages_uses_each_live_selection_and_its_own_pages() {
+        let (root, mut original, read) = reader_pdf(b"%PDF-1.7\nEnglish");
+        let (_other, mut translation, compare) = reader_pdf(b"%PDF-1.7\nFrench");
+        let select = |view: &mut View, page, text| {
+            let drag = Select {
+                doc: 1,
+                mode: Mode::Text,
+                from: Point { page, x: 0, y: 0 },
+                to: Point { page, x: 4000, y: 0 },
+            };
+            assert!(matches!(
+                view.selected(7, &drag, vec![sheet(page, text)]),
+                Reply::Selection { .. }
+            ));
+        };
+        select(&mut original, 3, "High tide");
+        select(&mut translation, 1, "Marée haute");
+        let line = &mut original.selection.as_mut().unwrap().rects[0].rects[0];
+        line.top = 180_000;
+        line.bottom = 192_000;
+        let pin = json!({"doc":1,"action":"use-original","page":2,"selection":7});
+        let Reply::Parallel { value: first } = read(&mut original, pin.clone()).unwrap() else {
+            panic!()
+        };
+        assert_eq!((first.text.as_str(), first.place.page), ("High tide", 3));
+        assert_eq!(first.place.y, 108_000);
+        for detail in ["Wind", "sea.pdf", "43", "PDF page 3"] {
+            assert!(first.source.contains(detail), "{}", first.source);
+        }
+        let mut ask = json!({"doc":1,"action":"compare-translation","page":2,"selection":7,"pages":{"text":"99"}});
+        assert!(matches!(
+            compare(&mut translation, ask.clone()),
+            Ok(Reply::Failure { .. })
+        ));
+        ask["original"] = json!(first.revision);
+        // Two handles or two copies of the same bytes cannot be the two sides.
+        assert!(matches!(read(&mut original, ask.clone()), Ok(Reply::Failure { .. })));
+        let Reply::Parallel { value: second } = compare(&mut translation, ask.clone()).unwrap() else {
+            panic!()
+        };
+        assert_eq!((second.text.as_str(), second.place.page), ("Marée haute", 1));
+        assert!(second.source.contains("41") && second.source.contains("PDF page 1"));
+        assert!(!second.source.contains("99"));
+        assert_eq!(translation.cited_from, None);
+        // The user replaced the selection, then the local file changed.
+        translation.selection.as_mut().unwrap().id = 8;
+        assert!(compare(&mut translation, ask).is_err());
+        std::fs::write(root.path().join("sea.pdf"), b"%PDF-1.7\nChanged edition").unwrap();
+        assert!(read(&mut original, pin).is_err());
+    }
+
+    #[test]
+    fn two_languages_requires_words_in_both_pdfs() {
+        let (_root, mut view, run) = reader_with_printed_pages();
+        let drag = Select {
+            doc: 1,
+            mode: Mode::Region,
+            from: Point { page: 1, x: 10, y: 10 },
+            to: Point {
+                page: 1,
+                x: 4000,
+                y: 4000,
+            },
+        };
+        assert!(matches!(
+            view.selected(7, &drag, vec![sheet(1, "Not selected")]),
+            Reply::Selection { .. }
+        ));
+        for action in ["use-original", "compare-translation"] {
+            assert!(matches!(
+                run(&mut view, json!({"doc":1,"action":action,"selection":7})),
+                Reply::Failure { .. }
+            ));
+        }
     }
 
     #[test]

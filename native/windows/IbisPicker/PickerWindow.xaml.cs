@@ -745,6 +745,11 @@ public sealed partial class PickerWindow : Window
                 if (state.Effect is { } effect and not PickerEffectRun)
                     await PerformEffect(effect);
             }
+            else if (state.Effect is PickerEffectReading { Value.Turned: false })
+            {
+                // Forget a stale opening before another queued Read can replace it.
+                await engine.PickerActAsync(new PickerIntentCloseReading(), closing.Token);
+            }
         }
         catch (PickerRequestException refusal)
         {
@@ -766,6 +771,10 @@ public sealed partial class PickerWindow : Window
                 break;
             case PickerEffectHighlights highlights:
                 await ShowHighlightsAsync(highlights.Value);
+                break;
+            case PickerEffectReading reading:
+                // The view asks for its next part through this same queue, so don't hold it.
+                _ = ShowReadingAsync(reading.Value);
                 break;
             case PickerEffectQuickLook preview:
                 await QuickLookPdfAsync(preview.Uris);
@@ -1224,7 +1233,8 @@ public sealed partial class PickerWindow : Window
         {
             if (shownState?.Revision != state.Revision)
                 foreach (var reader in previewWindows) reader.PickerChanged();
-            shownState = state;
+            // An effect is carried out once. It can hold a file's text, so the shown state never keeps it.
+            shownState = state with { Effect = null };
             shownInputRevision = input;
             applying = true;
             try
@@ -1510,7 +1520,7 @@ public sealed partial class PickerWindow : Window
             {
                 // A queued tick can outlive the picker's AppWindow.
                 if (!closing.IsCancellationRequested && notice is { } shown && pausedNotice != shown.Id && AppWindow.IsVisible)
-                    RefreshNotice(new PickerIntentRefreshNotice());
+                    SubmitPassive(new PickerIntentRefreshNotice());
             };
         }
         noticeTimer.Interval = TimeSpan.FromMilliseconds(Math.Max(1UL, ms));
@@ -1544,14 +1554,14 @@ public sealed partial class PickerWindow : Window
         if (next == pausedNotice)
             return;
         if (pausedNotice is { } previous)
-            RefreshNotice(new PickerIntentNoticeInteraction(previous, false));
+            SubmitPassive(new PickerIntentNoticeInteraction(previous, false));
         pausedNotice = next;
         if (next is { } current)
-            RefreshNotice(new PickerIntentNoticeInteraction(current, true));
+            SubmitPassive(new PickerIntentNoticeInteraction(current, true));
         SetNoticeTimer(notice);
     }
 
-    private void RefreshNotice(PickerIntent intent)
+    private void SubmitPassive(PickerIntent intent)
     {
         long source = libraryRevision;
         Enqueue(async client =>

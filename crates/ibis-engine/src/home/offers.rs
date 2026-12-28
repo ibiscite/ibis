@@ -44,6 +44,21 @@ pub(crate) enum Target {
         name: String,
         confirm: Option<Fingerprint>,
     },
+    /// Check the document against a reference set saved beside it. Nothing is written.
+    CompareSet {
+        path: String,
+        set: PathBuf,
+    },
+    /// The words stay behind an opaque offer. Only an answered preview can go online.
+    FreeQuote {
+        path: String,
+        doi: String,
+        quote: String,
+        confirm: Option<Fingerprint>,
+    },
+    BackToCheck {
+        path: String,
+    },
     Archive {
         url: String,
     },
@@ -113,12 +128,16 @@ impl Target {
                 extensions: vec!["bib".into()],
             },
             Self::CheckLibrary => HomeTarget::CheckLibrary {},
-            Self::ZoteroCollection { .. } | Self::Archive { .. } | Self::NewWorks { .. } | Self::Rename(_) => {
-                HomeTarget::Run {
-                    offer,
-                    clears_report: self.ends_report(),
-                }
-            }
+            Self::ZoteroCollection { .. }
+            | Self::CompareSet { .. }
+            | Self::FreeQuote { .. }
+            | Self::BackToCheck { .. }
+            | Self::Archive { .. }
+            | Self::NewWorks { .. }
+            | Self::Rename(_) => HomeTarget::Run {
+                offer,
+                clears_report: self.ends_report(),
+            },
             Self::Add { document, .. } => HomeTarget::Change {
                 offer,
                 recheck: Some(document.clone()),

@@ -832,6 +832,39 @@
                   },
                   "problem": {
                     "type": "string"
+                  },
+                  "revision": {
+                    "properties": {
+                      "current": {
+                        "properties": {
+                          "doi": {
+                            "type": "string"
+                          },
+                          "issued": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "saved": {
+                        "properties": {
+                          "doi": {
+                            "type": "string"
+                          },
+                          "issued": {
+                            "type": "string"
+                          },
+                          "version": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    },
+                    "type": "object"
                   }
                 },
                 "required": [
@@ -2173,6 +2206,9 @@
             },
             "guidance": {
               "type": "string"
+            },
+            "later_citations": {
+              "type": "array"
             },
             "unresolved_citations": {
               "type": "integer"

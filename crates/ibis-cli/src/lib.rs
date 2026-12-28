@@ -1200,6 +1200,11 @@ fn execute<R: BufRead, W: Write + Send, E: Write>(
         result.exit_code = ExitCode::from_check(report.settled());
         return Ok(Execution::Result(local(result), None));
     }
+    if name == Method::Check.as_str()
+        && let Some(doi) = args.get_one::<String>("free-copy")
+    {
+        return commands::documents::free_copy(engine, doi, args, input);
+    }
     // `check --online WHAT` is one of the engine's online checks.
     let name = if name == Method::Check.as_str() {
         args.get_one::<Method>("online").map_or(name, |method| method.as_str())

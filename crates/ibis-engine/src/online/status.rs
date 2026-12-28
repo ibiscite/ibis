@@ -29,6 +29,9 @@ pub struct DoiStatus {
     pub retraction: Option<RetractionStatus>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub updates: Vec<WorkUpdate>,
+    /// When Retraction Watch says the work was withdrawn, as Crossref gives it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub withdrawn: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_access_checked: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

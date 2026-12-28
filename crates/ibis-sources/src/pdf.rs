@@ -362,8 +362,13 @@ impl PdfReader {
 
     /// Extract exactly the bytes whose fingerprint search checked.
     pub fn snapshot_text(&self, bytes: Arc<Vec<u8>>, stop: &dyn Fn() -> bool) -> Result<Vec<String>, Refusal> {
+        self.snapshot_document(bytes, stop)?.text.ok_or(Refusal::NoText)
+    }
+
+    /// Read text and printed labels together, without consulting or populating the index.
+    pub fn snapshot_document(&self, bytes: Arc<Vec<u8>>, stop: &dyn Fn() -> bool) -> Result<PdfDocument, Refusal> {
         let reply = self.run(PdfInput::Snapshot(bytes), Ask::Text, Instant::now(), stop)?;
-        Self::checked_read(reply, "", false)?.text.ok_or(Refusal::NoText)
+        Self::checked_read(reply, "", false)
     }
 
     pub fn snapshot_labels(&self, bytes: Arc<Vec<u8>>, stop: &dyn Fn() -> bool) -> Result<PdfDocument, Refusal> {
@@ -728,6 +733,34 @@ impl LocalPdf {
         self.stamp
     }
 
+    /// The bytes of the file at `path` while it is still the one `expected`
+    /// names, else [`Refusal::Missing`]. Checking and reading share the bounded
+    /// worker that opens it, so they never fetch a cloud file.
+    pub fn bytes_at(
+        path: &Path,
+        expected: PdfStamp,
+        max_bytes: u64,
+        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<Vec<u8>, Refusal> {
+        use crate::zotero_local::closed::with_local_file;
+        if expected.bytes > max_bytes {
+            return Err(Refusal::TooLarge);
+        }
+        let stop = cancelled.clone();
+        let started = Instant::now();
+        with_local_file(path, cancelled, DEADLINE, move |mut file| {
+            if stamp_of(&mut file, false)? != expected {
+                return Err(Refusal::Missing);
+            }
+            let bytes = read_exact_size(&mut file, expected.bytes, &|| stop() || started.elapsed() >= DEADLINE)?;
+            if stamp_of(&mut file, false)? != expected {
+                return Err(Refusal::Missing);
+            }
+            Ok(bytes)
+        })?
+        .ok_or(Refusal::Missing)?
+    }
+
     /// Copy the bytes it held when opened to `out`; a file that changed
     /// meanwhile is refused, and `out` may then hold part of it.
     pub fn copy_to(mut self, out: &mut impl std::io::Write) -> Result<u64, Refusal> {
@@ -1028,6 +1061,23 @@ mod tests {
         for modified in [epoch - tick * 2, epoch, epoch + tick] {
             assert_ne!(stamp.fingerprint(), PdfStamp { modified, ..stamp }.fingerprint());
         }
+    }
+
+    #[test]
+    fn bytes_are_read_only_from_the_file_that_was_opened() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = crate::plain_path(&folder.path().canonicalize().unwrap()).join("notes.txt");
+        std::fs::write(&path, "Invented tides.").unwrap();
+        let go: Arc<dyn Fn() -> bool + Send + Sync> = Arc::new(|| false);
+        let stamp = LocalPdf::open_any(&path, go.clone()).unwrap().stamp();
+        let read = |max, stop| LocalPdf::bytes_at(&path, stamp, max, stop);
+        assert_eq!(read(15, go.clone()).unwrap(), b"Invented tides.");
+        assert_eq!(read(14, go.clone()).err(), Some(Refusal::TooLarge));
+        assert_eq!(read(15, Arc::new(|| true)).err(), Some(Refusal::TimedOut));
+        std::fs::write(&path, "Another edition of the tides.").unwrap();
+        assert_eq!(read(100, go.clone()).err(), Some(Refusal::Missing));
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(read(100, go).err(), Some(Refusal::Missing));
     }
 
     fn extracted(pages: u32, labels: Option<Vec<Option<&str>>>, text: Option<Vec<&str>>) -> Extracted {

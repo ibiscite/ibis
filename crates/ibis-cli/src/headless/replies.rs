@@ -50,6 +50,7 @@ fn every_reply_keeps_its_kind_and_contents() {
         Read => Read {"attachment":"one", "pages":[], "pages_known":true, "source_health":health}
         FindIn => FindIn {"attachment":"one", "passages":[], "complete":true, "pages_known":true, "source_health":health}
         Quote => Quote {"attachment":"one", "quote":"Lamps", "pdf_page":1, "notice":"", "source_health":health}
+        ReadingWeek => ReadingWeek {"marks":[], "truncated":false, "source_health":health}
         Highlights => Highlights {"highlights":[], "total":0, "source_health":health}
         PageImage => PageImage {"attachment":"one", "pdf_page":1, "width":1, "height":1,
             "png_base64":"", "source_health":health}

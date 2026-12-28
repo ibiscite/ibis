@@ -599,7 +599,7 @@ pub(crate) fn open_access(
 
 /// Unpaywall, switched on with its email, and the client to ask it with.
 pub(crate) struct UnpaywallReady {
-    http: Http,
+    pub(super) http: Http,
 }
 
 pub(crate) fn unpaywall_ready(engine: &Engine, cancel: &Cancellation) -> Result<UnpaywallReady, EngineError> {

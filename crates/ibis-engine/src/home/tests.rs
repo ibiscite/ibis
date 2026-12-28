@@ -156,6 +156,70 @@ fn fix(report: &HomeReport) -> &HomeAction {
 }
 
 #[test]
+fn reading_week_sees_a_mark_added_after_the_library_opened() {
+    let server = crate::service::sources::zotero_fixture::Server::new();
+    let mut fixture = Fixture::new();
+    fs::write(&fixture.settings, r#"{"library":{"zotero":"user"}}"#).unwrap();
+    let engine = || Engine::with_zotero_port(server.port);
+    let opened = engine().unwrap();
+    fixture
+        .jobs
+        .overview(
+            HomeOverviewRequest {
+                language: Language::English,
+                library_file: None,
+                again: false,
+            },
+            opened.clone(),
+            fixture.settings.clone(),
+        )
+        .unwrap();
+    let cancel = Cancellation::default();
+    assert!(opened.reading_week(&cancel).unwrap().value.marks.is_empty());
+
+    // Only the PDF annotations change. The paper and its title stay the same.
+    *server.highlight.lock().unwrap() = Some(serde_json::json!({
+        "key":"ANNO0007", "version":1, "itemType":"annotation", "parentItem":"PDFA0001",
+        "annotationType":"highlight", "annotationText":"A new observation", "annotationPageLabel":"iv",
+        "dateAdded":jiff::Timestamp::now().strftime("%Y-%m-%dT%H:%M:%SZ").to_string()
+    }));
+    let job = fixture
+        .jobs
+        .start(
+            HomeStartRequest {
+                language: Language::English,
+                library_file: None,
+                work: HomeWork::ReadingWeek {},
+            },
+            engine,
+            fixture.settings.clone(),
+            fixture.changes.clone(),
+        )
+        .unwrap();
+    let done = fixture.wait_for(job.id, |state| !state.running);
+    let Some(HomeResult::ReadingWeek { week }) = done.result else {
+        panic!("{}", done.status);
+    };
+    assert_eq!(week.marks.len(), 1);
+    assert_eq!(week.marks[0].text, "A new observation");
+    assert_eq!(
+        week.marks[0].uri,
+        "zotero://open-pdf/library/items/PDFA0001?annotation=ANNO0007"
+    );
+
+    // A long-lived CLI also checks Zotero again. A restarted Zotero can serve
+    // identical paper versions with different marks.
+    server.instance.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let reply = opened
+        .dispatch(crate::Method::ReadingWeek, &serde_json::json!({}), &cancel)
+        .unwrap();
+    assert_eq!(reply.data["marks"][0]["text"], "A new observation");
+
+    // A different source must not reuse the earlier Library's marks.
+    assert!(fixture.run(HomeWork::ReadingWeek {}).result.is_none());
+}
+
+#[test]
 fn cancelled_and_superseded_workers_cannot_publish_a_late_document() {
     let mut fixture = Fixture::new();
     let session = &mut fixture.jobs;
@@ -272,6 +336,7 @@ fn opening_keeps_the_selection_when_the_local_check_fails() {
 fn source_comments_open_locally_with_no_script_launch_or_edit() {
     let mut fixture = Fixture::new();
     fs::write(&fixture.settings, r#"{"online_actions":true}"#).unwrap();
+    fs::write(fixture.path("model.json"), r#"[{"citation-key":"lantern2026"}]"#).unwrap();
     for (name, code, prefix) in [
         ("model.PY", "label = \"NCT1234567 https://example.org/ [@string]\"", "#"),
         (
@@ -294,6 +359,12 @@ fn source_comments_open_locally_with_no_script_launch_or_edit() {
         let Some(HomeResult::Report { report }) = opened.result else {
             panic!("{}", opened.status)
         };
+        assert!(
+            !report
+                .actions
+                .iter()
+                .any(|action| action.label_id == "home-compare-set")
+        );
         assert_eq!(report.citations.len(), 2);
         assert_eq!(report.citations[0].works, ["An Invented Lantern"]);
         let [finding] = report.findings.as_slice() else {
@@ -1796,6 +1867,96 @@ fn a_check_uses_the_manuscripts_own_bibliography_and_names_it() {
 }
 
 #[test]
+fn a_check_offers_to_compare_each_distinct_set_even_with_identical_bytes() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("draft.md");
+    let saved = r#"[{"citation-key":"lantern2026","type":"book","title":"An Invented Lantern"}]"#;
+    for name in ["draft.json", "References.json"] {
+        fs::write(fixture.path(name), saved).unwrap();
+    }
+    for text in ["No citations.", "See [@lantern2026]."] {
+        fs::write(&path, text).unwrap();
+        let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+        let actions: Vec<_> = report
+            .actions
+            .iter()
+            .filter(|action| action.label_id == "home-compare-set")
+            .map(|action| crate::catalogue::unmarked(&action.label).to_string())
+            .collect();
+        if text.starts_with("No") {
+            assert!(actions.is_empty());
+        } else {
+            assert_eq!(actions, ["Compare with draft.json", "Compare with References.json"]);
+        }
+    }
+}
+
+#[test]
+fn a_check_offers_to_compare_with_the_references_saved_beside_the_document() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("draft.md");
+    fs::write(&path, "See [@lantern2026].\n").unwrap();
+    let compares = |report: &HomeReport| -> Vec<HomeAction> {
+        report
+            .actions
+            .iter()
+            .filter(|action| action.label_id == "home-compare-set")
+            .cloned()
+            .collect()
+    };
+    // Another JSON file of that name is not a set, and offers nothing.
+    let set = fixture.path("references.json");
+    fs::write(&set, r#"{"name": "invented"}"#).unwrap();
+    fs::write(fixture.path("draft.json"), "[]").unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    assert!(compares(&report).is_empty());
+
+    let saved = r#"[{"id": "lantern2026", "citation-key": "lantern2026", "type": "book",
+        "title": "An Invented Lantern", "author":[{"family":"Vale","given":"Ada"}], "version": "1", "issued": {"date-parts": [[2025, 3, 4]]}}]"#;
+    fs::write(&set, saved).unwrap();
+    let library = fs::read_to_string(&fixture.library).unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    // Until asked, the check says nothing about the set.
+    assert!(report.findings.iter().all(|finding| !finding.text.contains("saved")));
+    let offers = compares(&report);
+    let [compare] = offers.as_slice() else {
+        panic!("{offers:?}")
+    };
+    assert_eq!(
+        crate::catalogue::unmarked(&compare.label),
+        "Compare with references.json"
+    );
+
+    let compared = fixture.report(HomeWork::Offered { offer: offer(compare) });
+    let texts: Vec<_> = compared
+        .findings
+        .iter()
+        .map(|finding| crate::catalogue::unmarked(&finding.text).to_string())
+        .collect();
+    assert!(
+        texts.iter().any(|text| {
+            text.starts_with("lantern2026 changed since the references were saved. Saved: version 1, dated 2025-03-04")
+                && text.contains("In your library now: no version, dated 2026")
+        }),
+        "{texts:?}"
+    );
+    let note = compared.note.as_deref().map(crate::catalogue::unmarked).unwrap();
+    assert!(note.contains("Compared with references.json."), "{note}");
+    assert_eq!(fs::read_to_string(&set).unwrap(), saved);
+    assert_eq!(fs::read_to_string(&fixture.library).unwrap(), library);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "See [@lantern2026].\n");
+
+    // The set was damaged after it was offered.
+    let again = compares(&compared);
+    fs::write(&set, "{").unwrap();
+    let job = fixture.run(HomeWork::Offered {
+        offer: offer(&again[0]),
+    });
+    assert!(job.result.is_none());
+    assert_eq!(job.status, Words(Language::default()).get("home-set-unreadable"));
+}
+
+#[test]
 fn a_manuscript_the_person_opened_offers_additions_to_the_bib_it_names_wherever_that_is() {
     let mut fixture = Fixture::new();
     let folder = fixture.library.parent().unwrap().to_owned();
@@ -2173,6 +2334,66 @@ fn a_check_names_a_trial_number_of_the_wrong_length_where_it_is() {
 }
 
 #[test]
+fn free_copy_quote_is_an_explicit_action_on_a_local_document_finding() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("invented.md");
+    let manuscript = "Vale writes “a private silver lighthouse” [@lantern2026, p. 35].";
+    fs::write(&path, manuscript).unwrap();
+    let bib = LIBRARY.replace("not-a-doi", "10.5555/lanterns");
+    fs::write(&fixture.library, &bib).unwrap();
+    for off in [
+        r#"{"online_actions":false}"#,
+        r#"{"online_actions":true,"online_services":["unpaywall"]}"#,
+    ] {
+        fs::write(&fixture.settings, off).unwrap();
+        let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+        assert!(!report.findings.iter().any(|finding| {
+            finding
+                .action
+                .as_ref()
+                .is_some_and(|action| action.label_id == "home-check-free-copy")
+        }));
+    }
+    let settings = r#"{"online_actions":true,"online_services":["unpaywall"],"unpaywall_email":"reader@example.org"}"#;
+    fs::write(&fixture.settings, settings).unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    let action = fix(&report);
+    assert_eq!(action.label_id, "home-check-free-copy");
+    let ask = offer(action);
+    assert!(
+        fixture
+            .run(HomeWork::Answered {
+                offer: ask,
+                values: vec![]
+            })
+            .result
+            .is_none()
+    );
+    let preview = fixture.report(HomeWork::Offered { offer: ask });
+    assert!(preview.message.contains("10.5555/lanterns") && preview.message.contains("reader@example.org"));
+    assert!(!preview.message.contains("private"));
+    let form = preview.form.unwrap();
+    assert!(form.fields.is_empty());
+    // A change to the address requires a fresh disclosure. Back is always local.
+    fs::write(&fixture.settings, settings.replace("reader@", "another@")).unwrap();
+    let revised = fixture.report(HomeWork::Answered {
+        offer: form.offer,
+        values: vec![],
+    });
+    assert!(revised.message.contains("another@example.org"));
+    let back = offer(&revised.actions[0]);
+    let returned = fixture.report(HomeWork::Offered { offer: back });
+    assert_eq!(fix(&returned).label_id, "home-check-free-copy");
+    let stale = fixture.run(HomeWork::Answered {
+        offer: revised.form.unwrap().offer,
+        values: vec![],
+    });
+    assert!(stale.result.is_none());
+    assert_eq!(fs::read_to_string(path).unwrap(), manuscript);
+    assert_eq!(fs::read_to_string(fixture.library).unwrap(), bib);
+}
+
+#[test]
 fn a_document_report_shows_what_leaves_before_it_looks_for_new_works() {
     let mut fixture = Fixture::new();
     let path = fixture.path("private-draft.md");
@@ -2253,6 +2474,55 @@ fn a_document_report_shows_what_leaves_before_it_looks_for_new_works() {
         &first.action.as_ref().unwrap().target,
         HomeTarget::OpenLink { url } if url == "https://doi.org/10.5555/nw-both"
     ));
+}
+
+#[test]
+fn a_document_report_places_a_paper_that_cites_a_work_withdrawn_before_it() {
+    let fixture = Fixture::new();
+    let on = r#"{"online_actions":true,"online_services":["crossref"]}"#;
+    fs::write(&fixture.settings, on).unwrap();
+    fs::write(
+        &fixture.library,
+        "@article{vale2020, title={Invented tides}, year={2020}, doi={10.5555/later-citing}}\n\
+         @article{fen2015, title={Invented lamps}, year={2015}, doi={10.5555/later-withdrawn}}\n\
+         @book{moss2016, title={Invented moss}, year={2016}}\n",
+    )
+    .unwrap();
+    let path = fixture.path("draft.md");
+    let server = crate::online::tests::Server::new();
+    let mut engine = Fixture::engine().unwrap();
+    engine.online_test_http = Some(Arc::new(server.http()));
+    engine.open_file(&fixture.library, &Cancellation::default()).unwrap();
+    let direct = "Your document also cites 10.5555/later-withdrawn itself.";
+    let indirect = "Ibis found no citation of 10.5555/later-withdrawn in your document.";
+    // The first check keeps the withdrawal for the others.
+    for (others, says) in [
+        (" and [@fen2015]", Some(direct)),
+        ("", Some(indirect)),
+        (" and [@moss2016]", None),
+    ] {
+        fs::write(&path, format!("Invented.\n\nSee [@vale2020]{others}.\n")).unwrap();
+        let work = Work::local(&fixture.settings, Words(Language::English), engine.clone());
+        let HomeResult::Report { report } = work.check(work.standing(&path).unwrap(), true).unwrap() else {
+            panic!("expected a report")
+        };
+        // The interface sets names apart with invisible isolation marks.
+        let plain = |finding: &HomeFinding| finding.text.replace(['\u{2068}', '\u{2069}'], "");
+        let texts: Vec<_> = report.findings.iter().map(plain).collect();
+        let at = texts
+            .iter()
+            .position(|text| {
+                text.contains("10.5555/later-citing, published 2020-03-05, cites 10.5555/later-withdrawn.")
+            })
+            .unwrap_or_else(|| panic!("{texts:?}"));
+        let (later, text) = (&report.findings[at], &texts[at]);
+        assert!(matches!(later.kind, HomeFindingKind::Retraction));
+        assert!(text.contains("2018-01-02"), "{text}");
+        for wording in [direct, indirect] {
+            assert_eq!(text.contains(wording), says == Some(wording), "{text}");
+        }
+        assert_eq!(later.place.as_ref().map(|place| place.line), Some(3));
+    }
 }
 
 #[test]

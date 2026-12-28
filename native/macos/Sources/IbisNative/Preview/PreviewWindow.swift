@@ -564,6 +564,11 @@ final class PreviewReader: ObservableObject {
             actTask?.task.cancel()
             actTask = nil
         }
+        if Self.originalReader === self {
+            Self.originalReader = nil
+            Self.originalID = nil
+            if status == word("original-ready") { status = nil }
+        }
         if case .refused(let message) = passage, status == message { status = nil }
         passage = next
         pageTurn += 1
@@ -820,7 +825,8 @@ final class PreviewReader: ObservableObject {
     /// `asShown` cites the pages on a button, whatever the field says.
     func act(_ action: PreviewAction, asShown: Bool = false) {
         guard let document, actTask == nil, linking == nil else { return }
-        let usesSelection = [PreviewAction.copy, .copyWithCitation, .cite, .citePage, .share].contains(action)
+        let usesSelection = [PreviewAction.copy, .copyWithCitation, .cite, .citePage, .share,
+                             .useOriginal, .compareTranslation].contains(action)
         if usesSelection {
             if case .refused(let message) = passage { status = message; return }
             if case .dragging(let gesture, let waiting) = passage {
@@ -858,6 +864,11 @@ final class PreviewReader: ObservableObject {
                 }
                 if action == .copy || action == .copyWithCitation, !shown.canCopy {
                     shown.actTask = nil
+                    return
+                }
+                if action == .useOriginal || action == .compareTranslation {
+                    if let selectionID { try await shown.twoLanguages(action, id: selectionID) }
+                    if !Task.isCancelled { shown.actTask = nil }
                     return
                 }
                 if primary {
@@ -955,6 +966,65 @@ final class PreviewReader: ObservableObject {
         field.string = text
         field.setAccessibilityLabel(title)
         return (scroll, field)
+    }
+
+    // A Reader owns the selection. Keep neither its PDF nor its words alive.
+    private static weak var originalReader: PreviewReader?
+    private static var originalID: UInt64?
+
+    private func checkedPassage(_ id: UInt64, original: Fingerprint? = nil) async throws -> PreviewWireParallelPassage? {
+        guard let document, selection?.id == id, window != nil else { return nil }
+        let reply = try await client.act(original == nil ? .useOriginal : .compareTranslation,
+                                         page: current.page, selection: id, original: original, in: document.doc)
+        guard !Task.isCancelled, self.document?.doc == document.doc, selection?.id == id,
+              case .parallel(let value) = reply else { return nil }
+        return value
+    }
+
+    private func twoLanguages(_ action: PreviewAction, id: UInt64) async throws {
+        if action == .useOriginal {
+            guard try await checkedPassage(id) != nil else { return }
+            Self.originalReader = self
+            Self.originalID = id
+            status = word("original-ready")
+            announce(word("original-ready"))
+            return
+        }
+        guard let reader = Self.originalReader, let first = Self.originalID,
+              let original = try await reader.checkedPassage(first) else {
+            status = word("original-needed")
+            return
+        }
+        guard let translation = try await checkedPassage(id, original: original.revision), let window else { return }
+        guard reader.selection?.id == first else { status = word("original-needed"); return }
+
+        let alert = NSAlert()
+        alert.messageText = word("two-languages")
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        for part in [original, translation] {
+            let (scroll, _) = textView(part.source + "\n\n" + part.text, title: part.source)
+            scroll.translatesAutoresizingMaskIntoConstraints = false
+            scroll.widthAnchor.constraint(equalToConstant: 420).isActive = true
+            scroll.heightAnchor.constraint(equalToConstant: 145).isActive = true
+            stack.addArrangedSubview(scroll)
+        }
+        stack.frame.size = stack.fittingSize
+        alert.accessoryView = stack
+        alert.addButton(withTitle: word("show-original"))
+        alert.addButton(withTitle: word("show-translation"))
+        alert.addButton(withTitle: SettingsDeclaration.text("onboarding-card-close")).keyEquivalent = "\u{1b}"
+        let target: PreviewReader
+        let selected: UInt64
+        switch await alert.beginSheetModal(for: window) {
+        case .alertFirstButtonReturn: (target, selected) = (reader, first)
+        case .alertSecondButtonReturn: (target, selected) = (self, id)
+        default: return
+        }
+        guard !Task.isCancelled else { return }
+        guard let checked = try await target.checkedPassage(selected) else { status = word("original-needed"); return }
+        target.move(to: PreviewPlace(checked.place))
+        target.window?.makeKeyAndOrderFront(nil)
     }
 
     /// The page's words, to read and copy.

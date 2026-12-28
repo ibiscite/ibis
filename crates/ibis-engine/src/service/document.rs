@@ -266,6 +266,10 @@ pub struct Finding {
     /// words point to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub help: Option<missing::MissingHelp>,
+    /// The version, date and DOI saved in the reference set beside the
+    /// library's own, when they differ.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<RevisionChange>,
 }
 
 impl Finding {
@@ -335,6 +339,7 @@ impl Finding {
             pages: Vec::new(),
             files: Vec::new(),
             help: None,
+            revision: None,
         }
     }
 }
@@ -710,6 +715,7 @@ fn resolve(
                     pages: Vec::new(),
                     files: Vec::new(),
                     help: None,
+                    revision: None,
                 });
             }
         }
@@ -728,6 +734,7 @@ fn resolve(
                     pages: Vec::new(),
                     files: Vec::new(),
                     help: None,
+                    revision: None,
                 });
             }
         }
@@ -763,6 +770,8 @@ pub(super) struct Scanned {
 
 /// One citation the window lists, in document order.
 pub(crate) struct DocumentCitation {
+    /// For an explicit local comparison. Never included in the window's citation rows.
+    pub(crate) quote: Option<String>,
     pub(crate) place: Place,
     /// Word and OpenDocument places count paragraphs, not lines.
     pub(crate) paragraphs: bool,
@@ -841,6 +850,10 @@ impl Scanned {
                     .collect::<Vec<_>>()
                     .join("; ");
                 DocumentCitation {
+                    quote: match cited.cites.as_slice() {
+                        [_] => cited.quote.clone(),
+                        _ => None,
+                    },
                     place: cited.place,
                     paragraphs,
                     text: cited.live.clone().filter(|text| !text.is_empty()).unwrap_or(marker),
@@ -916,6 +929,8 @@ pub(crate) struct DocumentCheck {
     pub online: Option<OnlineDocument>,
     pub citations: Vec<DocumentCitation>,
     pub additions_file: Option<PathBuf>,
+    /// Reference sets saved beside the document, to offer a comparison with.
+    pub saved_sets: Vec<PathBuf>,
 }
 
 impl Scanned {
@@ -952,22 +967,43 @@ impl Engine {
     /// files the manuscript names (else the open library), and lists the
     /// citations it read in document order.
     pub(crate) fn check_with_links(&self, path: &Path, cancel: &Cancellation) -> Result<DocumentCheck, EngineError> {
+        self.check_with_links_against(path, None, cancel)
+    }
+
+    /// The same check, also against the reference set at `set`.
+    pub(crate) fn check_with_links_against(
+        &self,
+        path: &Path,
+        set: Option<&Path>,
+        cancel: &Cancellation,
+    ) -> Result<DocumentCheck, EngineError> {
         let own_bibliography::Bibliography {
             engine: own,
             first: additions_file,
             failed,
         } = self.bibliography_for_check(path, cancel)?;
         let checker = own.as_ref().unwrap_or(self);
-        let scanned = checker.scan_for_check(path, true, cancel)?;
-        let online = scanned
+        let mut scanned = checker.scan_for_check(path, true, cancel)?;
+        // A source comment check stays within the chosen file and library.
+        let manuscript = scanned
             .as_ref()
             .ok()
-            .filter(|scan| scan.kind != ManuscriptKind::Comments)
-            .map(Scanned::online);
+            .filter(|scan| scan.kind != ManuscriptKind::Comments);
+        let online = manuscript.map(Scanned::online);
+        let saved_sets = if manuscript.is_some_and(|scan| !scan.manuscript.citations.is_empty()) {
+            checker.sets_beside(path, set, cancel)?
+        } else {
+            Vec::new()
+        };
+        let set = match set {
+            Some(_) if manuscript.is_none() => return Err(error(ErrorCode::BadInput)),
+            Some(set) => Some(self.read_set(set, &mut scanned, cancel)?),
+            None => None,
+        };
         let citations = scanned.as_ref().map(Scanned::citations).unwrap_or_default();
         let help_from = (own.is_some() && failed.is_empty()).then(|| self.state()).transpose()?;
         let mut result = checker
-            .checked_with_help(scanned, None, true, false, None, help_from.as_deref(), cancel)?
+            .checked_with_help(scanned, set, true, false, None, help_from.as_deref(), cancel)?
             .value;
         result.note_unread_bibliography(&failed);
         Ok(DocumentCheck {
@@ -975,6 +1011,7 @@ impl Engine {
             online,
             citations,
             additions_file,
+            saved_sets,
         })
     }
 
@@ -1292,20 +1329,8 @@ impl Engine {
         }
         let set = match &request.set {
             None => None,
-            Some(set) => Some(match ibis_sources::document::read(set, MAX_SET_BYTES, stop(cancel)) {
-                Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
-                    Ok(Value::Array(records)) => Ok(records),
-                    _ => Err(Refusal::Damaged),
-                },
-                Err(reason) => {
-                    cancel.check()?;
-                    Err(reason)
-                }
-            }),
+            Some(set) => Some(self.read_set(set, &mut scanned, cancel)?),
         };
-        if let (Some(path), Some(Ok(_)), Ok(scanned)) = (&request.set, &set, &mut scanned) {
-            self.resolve_set_pins(path, scanned, cancel)?;
-        }
         let style = request
             .style
             .as_deref()
@@ -1820,7 +1845,14 @@ impl Engine {
                 };
                 // The set is fixed once per key, so each is named once, at its first citation.
                 if named.insert(name) {
-                    findings.push(Finding::new(Some(cited.place), Some(name.to_owned()), problem));
+                    let revision = match (in_set.get(name), current.get(name)) {
+                        (Some(then), Some(now)) if problem == Problem::Changed => RevisionChange::between(then, now),
+                        _ => None,
+                    };
+                    findings.push(Finding {
+                        revision,
+                        ..Finding::new(Some(cited.place), Some(name.to_owned()), problem)
+                    });
                 }
             }
         }
@@ -2028,8 +2060,10 @@ mod own_bibliography;
 pub(crate) use own_bibliography::sibling_bibliography;
 pub use own_bibliography::{BibliographyName, bibliography_files};
 mod reference_set;
+mod revision;
 mod written;
 pub use reference_set::{ReferenceSetEdit, ReferenceSetRequest, ReferenceSetResult, SetOffer};
+pub use revision::{Revision, RevisionChange};
 pub use written::Written;
 
 #[cfg(test)]

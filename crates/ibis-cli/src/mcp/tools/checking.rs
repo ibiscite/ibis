@@ -41,6 +41,9 @@ pub(super) fn check_input() -> Value {
 }
 
 pub(super) fn check_output() -> Value {
+    let revision = json!({"type": "object", "properties": {
+        "version": {"type": "string"}, "issued": {"type": "string"}, "doi": {"type": "string"}
+    }});
     json!({
         "type": "object",
         "properties": {
@@ -62,7 +65,12 @@ pub(super) fn check_output() -> Value {
                         "key": {"type": "string"},
                         "current": {"type": "string", "description": "For a renamed key, the key to use now."},
                         "line": {"type": "integer", "description": "For a bibliography problem, the 1-based line in the bibliography."},
-                        "problem": {"type": "string"}
+                        "problem": {"type": "string"},
+                        "revision": {
+                            "type": "object",
+                            "description": "For a changed record: the version, date and DOI in the set (saved) and in the library (current). Neither is known to be the newer one.",
+                            "properties": {"saved": revision, "current": revision}
+                        }
                     },
                     "required": ["problem"]
                 }

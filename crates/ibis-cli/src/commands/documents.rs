@@ -86,21 +86,27 @@ pub(super) fn declare_check(method: Method, subcommand: Command) -> Command {
          ibis check thesis.md --file library.bib\n  \
          ibis check model.py --file library.bib\n  \
          ibis check thesis.tex --set references.json --quotes --json\n  \
+         ibis check --free-copy 10.5555/invented.1 < quotation.txt\n  \
          ibis check --online retractions --item 10.5555/invented.1\n  \
          ibis check --online identifiers --library --file refs.bib",
     )
     .arg(
         Arg::new("document")
             .value_name("MANUSCRIPT")
-            .required_unless_present_any(["library", "item"])
+            .required_unless_present_any(["library", "item", "free-copy"])
             .value_parser(clap::value_parser!(PathBuf))
             .help("A Markdown, Quarto, R Markdown, LaTeX, Typst, Word, OpenDocument, Python or Rust file, or plain text with --reply. Ibis never changes it."),
     )
     .arg(Arg::new("reply").long("reply").value_name("REPLY")
-        .value_parser(clap::value_parser!(PathBuf)).conflicts_with_all(["online", "set", "quotes"])
+        .value_parser(clap::value_parser!(PathBuf)).conflicts_with_all(["online", "set", "quotes", "free-copy", "item", "library"])
         .help("Compare double-quoted sentences and line references in a reviewer reply with the manuscript. Both must be local UTF-8 text or Markdown files. Skips citation checks."))
     .arg(flag("set", "SET_FILE").conflicts_with("online").value_parser(clap::value_parser!(PathBuf)))
     .arg(flag("quotes", "").conflicts_with("online"))
+    .arg(Arg::new("free-copy").long("free-copy").value_name("DOI")
+        .conflicts_with_all(["document", "online", "quotes", "set", "item", "library"])
+        .help("Preview checking one quotation from stdin (up to 1,024 characters) against a free PDF"))
+    .arg(Arg::new("confirm-free-copy").long("confirm-free-copy").value_name("TOKEN").requires("free-copy")
+        .help("Send the previewed DOI and email to Unpaywall, then check the same quotation locally"))
     .arg(
         Arg::new("online")
             .long("online")
@@ -112,6 +118,44 @@ pub(super) fn declare_check(method: Method, subcommand: Command) -> Command {
         .conflicts_with_all(["document", "item"]).help("With --online: check every open library"))
     .arg(Arg::new("item").long("item").value_name("DOI_OR_URL").requires("online")
         .conflicts_with("document").help("With --online: check this one DOI, or link for links"))
+}
+
+/// Keep stdin out of both the shared daemon's requests and the process arguments.
+pub(crate) fn free_copy(
+    engine: &Engine,
+    doi: &str,
+    args: &ArgMatches,
+    input: &mut impl BufRead,
+) -> Result<Execution, Failure> {
+    use ibis_engine::online::FreeCopyOutcome;
+    // Allow four UTF-8 bytes per character and a trailing CRLF.
+    const MAX_BYTES: usize = ibis_engine::online::MAX_FREE_QUOTE_CHARS * 4 + 2;
+    let mut quote = String::new();
+    let size = input
+        .take(MAX_BYTES as u64 + 1)
+        .read_to_string(&mut quote)
+        .map_err(|_| EngineError::new(ErrorCode::BadInput))?;
+    if size > MAX_BYTES {
+        return Err(EngineError::new(ErrorCode::BadInput).into());
+    }
+    let answer = engine.check_free_copy(
+        doi,
+        quote.trim(),
+        args.get_one::<String>("confirm-free-copy").map(String::as_str),
+        None,
+        &Cancellation::default(),
+    )?;
+    let mut text = answer.message.clone();
+    if let FreeCopyOutcome::Preview { confirm } = &answer.outcome {
+        text.push('\n');
+        text.push_str(&cli("cli-free-copy-confirm", &[("token", confirm.as_str())]));
+    }
+    let mut result = success(json!(answer), Some(text));
+    result.exit_code = ExitCode::from_check(matches!(
+        answer.outcome,
+        FreeCopyOutcome::Preview { .. } | FreeCopyOutcome::Found { .. }
+    ));
+    Ok(Execution::Result(local(result), None))
 }
 
 pub(super) fn check<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {

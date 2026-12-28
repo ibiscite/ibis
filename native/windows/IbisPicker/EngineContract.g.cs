@@ -18,7 +18,7 @@ internal sealed class EngineMethod<TParams, TReply>(string name, bool resend, in
 }
 
 [JsonConverter(typeof(ActionIdConverter))]
-public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, NewWorks, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, PageImage, Pack, ExportBib, Fields, Placement, Clues, TypedCitations, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerPracticePaper, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewGoTo, PreviewSelect, PreviewAct, PreviewPlace, PreviewHighlights, PreviewClose, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, PickerProjectDecide, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemShortcutsChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeRecord, HomeBrowse, HomeOverview, HomeSaveShare, HomeStart }
+public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, NewWorks, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, ReadingWeek, PageImage, Pack, ExportBib, Fields, Placement, Clues, TypedCitations, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerPracticePaper, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewGoTo, PreviewSelect, PreviewAct, PreviewPlace, PreviewHighlights, PreviewClose, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, PickerProjectDecide, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemShortcutsChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeRecord, HomeBrowse, HomeOverview, HomeSaveShare, HomeStart }
 
 internal sealed class ActionIdConverter : JsonConverter<ActionId>
 {
@@ -57,6 +57,7 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         "index-status" => ActionId.IndexStatus,
         "quote" => ActionId.Quote,
         "highlights" => ActionId.Highlights,
+        "reading-week" => ActionId.ReadingWeek,
         "page-image" => ActionId.PageImage,
         "pack" => ActionId.Pack,
         "export-bib" => ActionId.ExportBib,
@@ -157,6 +158,7 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         ActionId.IndexStatus => "index-status",
         ActionId.Quote => "quote",
         ActionId.Highlights => "highlights",
+        ActionId.ReadingWeek => "reading-week",
         ActionId.PageImage => "page-image",
         ActionId.Pack => "pack",
         ActionId.ExportBib => "export-bib",
@@ -483,6 +485,7 @@ internal static class PublicDeadlines
     internal const int Project = 20000;
     internal const int Quote = 10000;
     internal const int Read = 10000;
+    internal const int ReadingWeek = 90000;
     internal const int Records = 10000;
     internal const int ReferenceSet = 20000;
     internal const int RetractionCheck = 900000;
@@ -2705,7 +2708,8 @@ public sealed partial record HomeLibraryWords(
     [property: JsonPropertyName("title"), JsonRequired] string Title,
     [property: JsonPropertyName("with_pdf"), JsonRequired] string WithPdf,
     [property: JsonPropertyName("without_pdf"), JsonRequired] string WithoutPdf,
-    [property: JsonPropertyName("year"), JsonRequired] string Year);
+    [property: JsonPropertyName("year"), JsonRequired] string Year,
+    [property: JsonPropertyName("reading_week")] string? ReadingWeek = null);
 
 public sealed partial record HomeLineChange(
     [property: JsonPropertyName("after"), JsonRequired] string After,
@@ -2832,6 +2836,19 @@ public sealed partial record HomePackSourceSelection(
 public sealed partial record HomeReadRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language);
 
+public sealed partial record HomeReadingMark(
+    [property: JsonPropertyName("reference"), JsonRequired] string Reference,
+    [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("uri"), JsonRequired] string Uri,
+    [property: JsonPropertyName("comment")] string? Comment = null);
+
+public sealed partial record HomeReadingWeek(
+    [property: JsonPropertyName("empty"), JsonRequired] string Empty,
+    [property: JsonPropertyName("filter"), JsonRequired] string Filter,
+    [property: JsonPropertyName("marks"), JsonRequired] HomeReadingMark[] Marks,
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("notice")] string? Notice = null);
+
 public sealed partial record HomeRecordRequest(
     [property: JsonPropertyName("language"), JsonRequired] Language Language,
     [property: JsonPropertyName("draft")] RecordDraft? Draft = null);
@@ -2852,6 +2869,7 @@ public sealed partial record HomeReport(
     [property: JsonPropertyName("undo")] HomeUndo? Undo = null);
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "outcome", UnknownDerivedTypeHandling = JsonUnknownDerivedTypeHandling.FailSerialization)]
+[JsonDerivedType(typeof(HomeResultReadingWeek), "reading-week")]
 [JsonDerivedType(typeof(HomeResultShare), "share")]
 [JsonDerivedType(typeof(HomeResultPack), "pack")]
 [JsonDerivedType(typeof(HomeResultDocument), "document")]
@@ -2865,6 +2883,8 @@ public sealed partial record HomeReport(
 [JsonDerivedType(typeof(HomeResultRecordProblems), "record-problems")]
 [JsonDerivedType(typeof(HomeResultLibraryChanged), "library-changed")]
 public abstract partial record HomeResult;
+public sealed partial record HomeResultReadingWeek(
+    [property: JsonPropertyName("week"), JsonRequired] HomeReadingWeek Week) : HomeResult;
 public sealed partial record HomeResultShare(
     [property: JsonPropertyName("share"), JsonRequired] HomeShare Share) : HomeResult;
 public sealed partial record HomeResultPack(
@@ -3202,6 +3222,7 @@ public sealed partial record HomeWords(
 [JsonDerivedType(typeof(HomeWorkOffered), "offered")]
 [JsonDerivedType(typeof(HomeWorkAnswered), "answered")]
 [JsonDerivedType(typeof(HomeWorkCheckLibrary), "check-library")]
+[JsonDerivedType(typeof(HomeWorkReadingWeek), "reading-week")]
 [JsonDerivedType(typeof(HomeWorkLibraryChange), "library-change")]
 [JsonDerivedType(typeof(HomeWorkUndoRename), "undo-rename")]
 public abstract partial record HomeWork;
@@ -3263,6 +3284,7 @@ public sealed partial record HomeWorkAnswered(
     [property: JsonPropertyName("offer"), JsonRequired] HomeOffer Offer,
     [property: JsonPropertyName("values"), JsonRequired] RecordValue[] Values) : HomeWork;
 public sealed partial record HomeWorkCheckLibrary : HomeWork;
+public sealed partial record HomeWorkReadingWeek : HomeWork;
 public sealed partial record HomeWorkLibraryChange(
     [property: JsonPropertyName("change"), JsonRequired] HomeLibraryChange Change) : HomeWork;
 public sealed partial record HomeWorkUndoRename(
@@ -4263,6 +4285,7 @@ public sealed partial record PickerAssistantOutput(
 
 public sealed partial record PickerAttachment(
     [property: JsonPropertyName("can_open"), JsonRequired] bool CanOpen,
+    [property: JsonPropertyName("can_read"), JsonRequired] bool CanRead,
     [property: JsonPropertyName("id"), JsonRequired] string Id,
     [property: JsonPropertyName("label"), JsonRequired] string Label,
     [property: JsonPropertyName("name"), JsonRequired] string Name);
@@ -4404,6 +4427,7 @@ public sealed partial record PickerEditorDelivery(
 [JsonDerivedType(typeof(PickerEffectPreview), "preview")]
 [JsonDerivedType(typeof(PickerEffectHighlights), "highlights")]
 [JsonDerivedType(typeof(PickerEffectQuickLook), "quick-look")]
+[JsonDerivedType(typeof(PickerEffectReading), "reading")]
 [JsonDerivedType(typeof(PickerEffectAttachments), "attachments")]
 [JsonDerivedType(typeof(PickerEffectReveal), "reveal")]
 [JsonDerivedType(typeof(PickerEffectSaveCopy), "save-copy")]
@@ -4426,10 +4450,13 @@ public sealed partial record PickerEffectHighlights(
     [property: JsonPropertyName("value"), JsonRequired] PickerHighlights Value) : PickerEffect;
 public sealed partial record PickerEffectQuickLook(
     [property: JsonPropertyName("uris"), JsonRequired] string[] Uris) : PickerEffect;
+public sealed partial record PickerEffectReading(
+    [property: JsonPropertyName("value"), JsonRequired] PickerReading Value) : PickerEffect;
 public sealed partial record PickerEffectAttachments(
     [property: JsonPropertyName("files"), JsonRequired] PickerAttachment[] Files,
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
     [property: JsonPropertyName("open"), JsonRequired] string Open,
+    [property: JsonPropertyName("read"), JsonRequired] string Read,
     [property: JsonPropertyName("save"), JsonRequired] string Save) : PickerEffect;
 public sealed partial record PickerEffectReveal(
     [property: JsonPropertyName("uri"), JsonRequired] string Uri) : PickerEffect;
@@ -4764,6 +4791,8 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentNoticeFeedback), "notice-feedback")]
 [JsonDerivedType(typeof(PickerIntentAssistantOutput), "assistant-output")]
 [JsonDerivedType(typeof(PickerIntentOpenAttachment), "open-attachment")]
+[JsonDerivedType(typeof(PickerIntentReadAttachment), "read-attachment")]
+[JsonDerivedType(typeof(PickerIntentCloseReading), "close-reading")]
 [JsonDerivedType(typeof(PickerIntentSaveAttachment), "save-attachment")]
 [JsonDerivedType(typeof(PickerIntentSavePdfCopy), "save-pdf-copy")]
 [JsonDerivedType(typeof(PickerIntentDismiss), "dismiss")]
@@ -4893,6 +4922,11 @@ public sealed partial record PickerIntentAssistantOutput(
 public sealed partial record PickerIntentOpenAttachment(
     [property: JsonPropertyName("attachment"), JsonRequired] string Attachment,
     [property: JsonPropertyName("item"), JsonRequired] ItemRef Item) : PickerIntent;
+public sealed partial record PickerIntentReadAttachment(
+    [property: JsonPropertyName("attachment"), JsonRequired] string Attachment,
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("part")] ulong? Part = null) : PickerIntent;
+public sealed partial record PickerIntentCloseReading : PickerIntent;
 public sealed partial record PickerIntentSaveAttachment(
     [property: JsonPropertyName("attachment"), JsonRequired] string Attachment,
     [property: JsonPropertyName("destination"), JsonRequired] string Destination,
@@ -5351,6 +5385,24 @@ internal sealed class PickerProblemKindConverter : JsonConverter<PickerProblemKi
 public sealed partial record PickerRange(
     [property: JsonPropertyName("end"), JsonRequired] ulong End,
     [property: JsonPropertyName("start"), JsonRequired] ulong Start);
+
+public sealed partial record PickerReading(
+    [property: JsonPropertyName("attachment"), JsonRequired] string Attachment,
+    [property: JsonPropertyName("item"), JsonRequired] ItemRef Item,
+    [property: JsonPropertyName("note"), JsonRequired] string Note,
+    [property: JsonPropertyName("reference"), JsonRequired] string Reference,
+    [property: JsonPropertyName("text"), JsonRequired] string Text,
+    [property: JsonPropertyName("title"), JsonRequired] string Title,
+    [property: JsonPropertyName("turned"), JsonRequired] bool Turned,
+    [property: JsonPropertyName("file")] string? File = null,
+    [property: JsonPropertyName("next")] PickerReadingTurn? Next = null,
+    [property: JsonPropertyName("open")] string? Open = null,
+    [property: JsonPropertyName("position")] string? Position = null,
+    [property: JsonPropertyName("previous")] PickerReadingTurn? Previous = null);
+
+public sealed partial record PickerReadingTurn(
+    [property: JsonPropertyName("label"), JsonRequired] string Label,
+    [property: JsonPropertyName("part"), JsonRequired] ulong Part);
 
 public sealed partial record PickerReferenceList(
     [property: JsonPropertyName("plan"), JsonRequired] DeliveryPlan Plan,
@@ -5952,6 +6004,7 @@ internal sealed class PreferenceValueConverter : JsonConverter<PreferenceValue>
 public sealed partial record PreviewWireActRequest(
     [property: JsonPropertyName("action"), JsonRequired] PreviewWireAction Action,
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
+    [property: JsonPropertyName("original")] string? Original = null,
     [property: JsonPropertyName("page")] ulong? Page = null,
     [property: JsonPropertyName("pages")] PreviewWirePageField? Pages = null,
     [property: JsonPropertyName("preview")] bool? Preview = null,
@@ -5960,7 +6013,7 @@ public sealed partial record PreviewWireActRequest(
     [property: JsonPropertyName("selection")] ulong? Selection = null);
 
 [JsonConverter(typeof(PreviewWireActionConverter))]
-public enum PreviewWireAction { RestoreLink, LinkReference, Copy, CopyWithCitation, Share, Print, ReadPage, Open, Zotero, Cite, CiteThrough, Resume, ClearSelection, CitePage }
+public enum PreviewWireAction { RestoreLink, LinkReference, Copy, CopyWithCitation, UseOriginal, CompareTranslation, Share, Print, ReadPage, Open, Zotero, Cite, CiteThrough, Resume, ClearSelection, CitePage }
 
 internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireAction>
 {
@@ -5970,6 +6023,8 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
         "link-reference" => PreviewWireAction.LinkReference,
         "copy" => PreviewWireAction.Copy,
         "copy-with-citation" => PreviewWireAction.CopyWithCitation,
+        "use-original" => PreviewWireAction.UseOriginal,
+        "compare-translation" => PreviewWireAction.CompareTranslation,
         "share" => PreviewWireAction.Share,
         "print" => PreviewWireAction.Print,
         "read-page" => PreviewWireAction.ReadPage,
@@ -5989,6 +6044,8 @@ internal sealed class PreviewWireActionConverter : JsonConverter<PreviewWireActi
         PreviewWireAction.LinkReference => "link-reference",
         PreviewWireAction.Copy => "copy",
         PreviewWireAction.CopyWithCitation => "copy-with-citation",
+        PreviewWireAction.UseOriginal => "use-original",
+        PreviewWireAction.CompareTranslation => "compare-translation",
         PreviewWireAction.Share => "share",
         PreviewWireAction.Print => "print",
         PreviewWireAction.ReadPage => "read-page",
@@ -6244,6 +6301,12 @@ public sealed partial record PreviewWirePageRequest(
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
     [property: JsonPropertyName("page"), JsonRequired] ulong Page);
 
+public sealed partial record PreviewWireParallelPassage(
+    [property: JsonPropertyName("place"), JsonRequired] PdfRenderPreviewPlace Place,
+    [property: JsonPropertyName("revision"), JsonRequired] string Revision,
+    [property: JsonPropertyName("source"), JsonRequired] string Source,
+    [property: JsonPropertyName("text"), JsonRequired] string Text);
+
 public sealed partial record PreviewWirePlaceRequest(
     [property: JsonPropertyName("doc"), JsonRequired] ulong Doc,
     [property: JsonPropertyName("page"), JsonRequired] ulong Page,
@@ -6278,6 +6341,7 @@ public sealed partial record PreviewWireReleaseRequest(
 [JsonDerivedType(typeof(PreviewWireReplyText), "text")]
 [JsonDerivedType(typeof(PreviewWireReplyHighlights), "highlights")]
 [JsonDerivedType(typeof(PreviewWireReplySelection), "selection")]
+[JsonDerivedType(typeof(PreviewWireReplyParallel), "parallel")]
 [JsonDerivedType(typeof(PreviewWireReplyCitation), "citation")]
 [JsonDerivedType(typeof(PreviewWireReplyEffect), "effect")]
 [JsonDerivedType(typeof(PreviewWireReplyKeys), "keys")]
@@ -6300,6 +6364,7 @@ public abstract partial record PreviewWireReply
         Func<PreviewWireReplyText, T> onText,
         Func<PreviewWireReplyHighlights, T> onHighlights,
         Func<PreviewWireReplySelection, T> onSelection,
+        Func<PreviewWireReplyParallel, T> onParallel,
         Func<PreviewWireReplyCitation, T> onCitation,
         Func<PreviewWireReplyEffect, T> onEffect,
         Func<PreviewWireReplyKeys, T> onKeys,
@@ -6320,6 +6385,7 @@ public abstract partial record PreviewWireReply
         PreviewWireReplyText value => onText(value),
         PreviewWireReplyHighlights value => onHighlights(value),
         PreviewWireReplySelection value => onSelection(value),
+        PreviewWireReplyParallel value => onParallel(value),
         PreviewWireReplyCitation value => onCitation(value),
         PreviewWireReplyEffect value => onEffect(value),
         PreviewWireReplyKeys value => onKeys(value),
@@ -6366,6 +6432,8 @@ public sealed partial record PreviewWireReplyHighlights(
     [property: JsonPropertyName("value"), JsonRequired] PreviewWireHighlights Value) : PreviewWireReply;
 public sealed partial record PreviewWireReplySelection(
     [property: JsonPropertyName("value"), JsonRequired] PreviewWireSelection Value) : PreviewWireReply;
+public sealed partial record PreviewWireReplyParallel(
+    [property: JsonPropertyName("value"), JsonRequired] PreviewWireParallelPassage Value) : PreviewWireReply;
 public sealed partial record PreviewWireReplyCitation(
     [property: JsonPropertyName("label"), JsonRequired] string Label,
     [property: JsonPropertyName("revision"), JsonRequired] string Revision,

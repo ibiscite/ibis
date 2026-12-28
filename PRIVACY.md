@@ -46,6 +46,11 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   this is off by default, separate for each library, kept only on this
   computer and excluded from settings backups. Replies are bounded to five
   pages or 32 KiB of text, or ten passages. Attachment IDs contain no path.
+  Read in the picker's Attachments menu shows you the text of one saved web page,
+  EPUB, Word, OpenDocument or plain text file. Ibis reads the file on this
+  computer, loads nothing it links to and saves no copy of the text. A long
+  text stays in memory only while its view is open. This gives AI apps no new
+  access.
 - **Your highlights and comments:** an AI app gets what you marked and wrote
   in your PDFs in Zotero's reader, only after you turn on "Read
   your highlights and comments" for that app in Settings. It is off by
@@ -295,7 +300,8 @@ document text, or library file, and no email address except to Unpaywall,
 which needs one and is off until you enter it. An explicitly submitted title
 or search phrase goes to OpenAlex unless you name a catalogue as described below.
 
-What the checks found (DOIs, links, Crossref's updates, Unpaywall's answer,
+What the checks found (DOIs, links, Crossref's updates with Retraction Watch's
+withdrawal date, Unpaywall's answer,
 Wayback snapshot links and dates, and when each was checked) is kept in
 `online-status.json` beside the settings, so search can flag a retracted work
 or a dead link and a source pack can list them without going online. Checks
@@ -331,6 +337,7 @@ from Microsoft separately from these local requests.
 | Retraction and correction checks | Each DOI goes to Crossref, when you ask and, while Crossref is switched on, once after adding a reference with a DOI. |
 | Identifier checks | `ibis check-identifiers` checks DOIs and ISBNs on this computer first. With Crossref on, each DOI goes to `doi.org` to see that it resolves, and the title and year of a work without a DOI go to Crossref to find one. Suggestions are returned, never written. |
 | Open access | With Unpaywall on and an email address entered, each DOI and that address go to `api.unpaywall.org`. |
+| Check a quotation against a free copy | After you confirm in Check Document or on the command line, Ibis sends the displayed DOI and email address to Unpaywall. It requests the PDF from the host Unpaywall names and may follow redirects. Each host receives the request URL and your IP address. The manuscript and quotation stay on this computer. Ibis checks the PDF in memory and discards it without adding it to your library or search index. |
 | Author names | With ORCID on, each DOI goes to ORCID's public search (`pub.orcid.org`) to find the people who list it. Suggestions are returned, never written. |
 | Link checks | Each public HTTP or HTTPS URL goes to its host. Ibis follows public redirects and reports the final URL, if reached. URL query parameters are part of the request. |
 | Wayback snapshots | The link goes to `archive.org` to check for a snapshot, also for each dead link a link check finds while Wayback is on. Only an explicit save request sends it to `web.archive.org` to create a public snapshot. |

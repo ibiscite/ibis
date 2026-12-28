@@ -23,12 +23,16 @@ mod staged_files;
 pub(crate) use owner::{Because, Said};
 pub(crate) use preview::pdf_changed;
 pub(crate) use staged_files::{stage_export, stage_share};
+mod clean;
+pub(crate) use clean::CleanReading;
 mod quote;
 pub use quote::{QuoteLocation, QuoteResult};
 mod image;
 pub use image::PageImageResult;
 mod file;
 pub use file::AttachmentFile;
+mod week;
+pub use week::{ReadingMark, ReadingWeekResult};
 mod highlights;
 pub use highlights::{HighlightEntry, HighlightKind, HighlightsResult, MAX_HIGHLIGHTS};
 mod index;
@@ -680,10 +684,21 @@ impl Engine {
         owner: &Owner,
         parent: &SnapshotObject,
     ) -> Result<Vec<SourceAttachment>, EngineError> {
+        self.listed_until(state, owner, parent, None)
+    }
+
+    /// [`Self::listed`], with every request to Zotero over by `end`.
+    fn listed_until(
+        &self,
+        state: &State,
+        owner: &Owner,
+        parent: &SnapshotObject,
+        end: Option<std::time::Instant>,
+    ) -> Result<Vec<SourceAttachment>, EngineError> {
         let id = parent.object.id();
         Ok(match owner {
             Owner::Zotero(reading, port, source) => reading
-                .attachments(&mut ibis_sources::zotero_source::LocalZotero::on_port(*port), source)
+                .attachments(&mut zotero_until(*port, end), source)
                 .map_err(sources::zotero_error)?,
             Owner::File(_) | Owner::Snapshot => Self::listed_files(state, Some(id))
                 .take(ibis_sources::reading::MAX_ATTACHMENTS)
@@ -859,6 +874,7 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<impl Fn(&SourceAttachment) -> Result<Option<std::path::PathBuf>, EngineError> + 'a, EngineError> {
         let outside = reach == Reach::Open || self.outside_library();
+        let end = cancel.deadline();
         let mut locations = std::collections::HashMap::new();
         if let Owner::File(library) = owner {
             let parents = [(parent.object.id(), &parent.fingerprints.full)];
@@ -877,12 +893,7 @@ impl Engine {
             match owner {
                 Owner::File(_) => locations.get(&listed.key).cloned().unwrap_or(Ok(None)),
                 Owner::Zotero(reading, port, source) => reading
-                    .file(
-                        &mut ibis_sources::zotero_source::LocalZotero::on_port(*port),
-                        source,
-                        listed,
-                        outside,
-                    )
+                    .file(&mut zotero_until(*port, end), source, listed, outside)
                     .map_err(sources::zotero_error),
                 Owner::Snapshot => Ok(None),
             }
@@ -892,6 +903,15 @@ impl Engine {
     /// Whether this engine can draw PDF pages as images.
     pub fn renders_pages(&self) -> bool {
         self.pdf.as_ref().is_some_and(PdfReader::renders_pages)
+    }
+}
+
+/// Zotero on this computer, with every request over by `end` when there is one.
+fn zotero_until(port: u16, end: Option<std::time::Instant>) -> ibis_sources::zotero_source::LocalZotero {
+    let zotero = ibis_sources::zotero_source::LocalZotero::on_port(port);
+    match end {
+        Some(end) => zotero.until(end),
+        None => zotero,
     }
 }
 
@@ -1043,6 +1063,32 @@ impl ReadableKind {
 }
 
 impl Engine {
+    /// The words in `bytes`, which only the document child parses unless they are
+    /// plain text. `None` without the child.
+    fn words_of(
+        &self,
+        kind: ReadableKind,
+        bytes: &[u8],
+        cancelled: &dyn Fn() -> bool,
+    ) -> Option<Result<String, ibis_sources::document::Refusal>> {
+        Some(match (kind, self.documents.as_ref()) {
+            (ReadableKind::Plain, _) => std::str::from_utf8(bytes)
+                .map(|text| text.trim_start_matches('\u{feff}').to_owned())
+                .map_err(|_| ibis_sources::document::Refusal::NotText),
+            (ReadableKind::Office, Some(reader)) => reader.office_text(bytes, cancelled).map(|text| {
+                text.paragraphs
+                    .into_iter()
+                    .map(|paragraph| paragraph.text)
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            }),
+            (ReadableKind::Markup(markup), Some(reader)) => reader
+                .markup_text(bytes, markup, cancelled)
+                .map(|sections| sections.join("\n\n")),
+            (_, None) => return None,
+        })
+    }
+
     /// The words of a plain text, Word, OpenDocument, web page or e-book
     /// attachment of a file library. Only the document child parses; plain
     /// text is read as it is. Without the child those wait, as before.
@@ -1055,8 +1101,7 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<TextState, EngineError> {
         use ibis_sources::document::{self, MAX_OFFICE_BYTES, Refusal as Why};
-        let reader = self.documents.as_ref();
-        if reader.is_none() && kind != ReadableKind::Plain {
+        if self.documents.is_none() && kind != ReadableKind::Plain {
             return Ok(TextState::NotYet);
         }
         let Some(path) = file_attachment(library, parent, attachment, self.outside_library(), cancel)? else {
@@ -1081,21 +1126,8 @@ impl Engine {
             Err(why) => return Ok(TextState::Refused(why)),
         };
         cancel.check()?;
-        let words = match (kind, reader) {
-            (ReadableKind::Plain, _) => String::from_utf8(bytes.clone())
-                .map(|text| text.trim_start_matches('\u{feff}').to_owned())
-                .map_err(|_| Why::NotText),
-            (ReadableKind::Office, Some(reader)) => reader.office_text(&bytes, &*cancelled).map(|text| {
-                text.paragraphs
-                    .into_iter()
-                    .map(|paragraph| paragraph.text)
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            }),
-            (ReadableKind::Markup(markup), Some(reader)) => reader
-                .markup_text(&bytes, markup, &*cancelled)
-                .map(|sections| sections.join("\n\n")),
-            (_, None) => return Ok(TextState::NotYet),
+        let Some(words) = self.words_of(kind, &bytes, &*cancelled) else {
+            return Ok(TextState::NotYet);
         };
         cancel.check()?;
         Ok(match words {
@@ -1801,6 +1833,38 @@ fn beginning(book: &PreparedText, quote: &str, cancel: &Cancellation) -> Result<
         }
     }
     Ok(None)
+}
+
+/// Use the manuscript check's normalization, omissions and page boundaries.
+/// Missing text rules out a negative verdict, even if other pages were readable.
+pub(crate) fn check_passage(
+    text: &DocumentText,
+    quote: &str,
+    cancel: &Cancellation,
+) -> Result<crate::online::FreeCopyOutcome, EngineError> {
+    use crate::online::FreeCopyOutcome::*;
+    let book = PreparedText::new(text, cancel)?;
+    let matches = quote_matches(&book, quote, cancel)?;
+    Ok(match matches.as_slice() {
+        [] if book.coverage.skipped > 0 || book.starts.is_empty() => Unchecked,
+        [] => {
+            // A running header can split a passage. The local check treats such
+            // fragments and close matches as leads, never as exact quotations.
+            let partial = beginning(&book, quote, cancel)?.is_some() || book.similar_pages(quote, cancel).is_some();
+            cancel.check()?;
+            if partial { Inconclusive } else { NotFound }
+        }
+        [span] => Found {
+            pages: span.first.as_ref().zip(span.last.as_ref()).map(|(first, last)| {
+                if first == last {
+                    first.clone()
+                } else {
+                    format!("{first}–{last}")
+                }
+            }),
+        },
+        _ => Multiple,
+    })
 }
 
 /// Both ends of each complete match, including the final phrase after an ellipsis.

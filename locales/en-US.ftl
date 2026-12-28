@@ -2111,6 +2111,12 @@ home-fix-renamed = { $document } now cites { $key }.
 home-check-ambiguous = { $key } matches more than one reference
 home-check-damaged = The entry for { $key } can’t be read
 home-check-renamed = { $key } is now { $current }
+home-check-changed = { $key } changed since the references were saved
+home-check-key-changed = { $key } may be a different reference now
+home-check-not-in-set = { $key } isn’t in the saved references
+home-check-keyless-not-in-set = A cited reference isn’t in the saved references
+home-check-twice-in-set = The saved references have { $key } twice
+home-check-uncompared = { $key } couldn’t be compared with the saved references
 home-check-everything = Cites the whole bibliography
 home-check-bib-case-duplicate = The bibliography has keys that differ only in letter case ({ $key } and { $current })
 home-check-bib-not-closed = The bibliography has an entry on line { $line } that never closes
@@ -2300,6 +2306,12 @@ online-doi-invalid = { $doi } — This isn’t a valid DOI.
 online-doi-updates = { $doi } — Crossref lists: { $updates }. Check the publisher’s notice before citing it.
 online-update-notice = notice of { $update }
 online-update-related = { $update } ({ $doi })
+# A paper published after a work it cites was withdrawn. $published and $withdrawn are dates such as 2026, 2026-03
+# or 2026-03-04. $doi and $cited are DOIs. Citing a withdrawn work can be deliberate: don't call it a mistake.
+later-citation = { $doi }, published { $published }, cites { $cited }. Retraction Watch dates that work’s withdrawal { $withdrawn }. Check how the paper uses it.
+# $finding is the sentence above.
+later-citation-direct = { $finding } Your document also cites { $cited } itself.
+later-citation-indirect = { $finding } Ibis found no citation of { $cited } in your document.
 # Lines of `ibis new-works` and its report in the window. $label is the person's name for the draft, $since a date
 # such as 2026-01-31, and $works titles separated by semicolons.
 new-works-found = { $count ->
@@ -2329,6 +2341,20 @@ new-works-unresolved = { $count ->
     [one] One citation isn’t in the library, so it wasn’t compared.
    *[other] { $count } citations aren’t in the library, so they weren’t compared.
 }
+home-check-free-copy = Check Against Free Copy…
+home-check-free-copy-help = Review what goes to Unpaywall before checking this quotation.
+home-free-copy-submit = Send DOI and Email
+home-back-to-check = Back to Document Check
+home-back-to-check-help = Check the document again on this computer.
+free-copy-disclosure = Ibis will send the DOI { $doi } and your email { $email } to Unpaywall. If a free PDF is available, Ibis will request it from its host, check the quotation on this computer and discard the PDF. Your quotation stays on this computer.
+free-copy-unchecked = Quotation not checked. Ibis couldn’t retrieve or read enough of the free copy.
+free-copy-unavailable = Quotation not checked. Unpaywall has no free PDF for this DOI.
+free-copy-inconclusive = Ibis found similar wording in the free copy but couldn’t verify the whole quotation. Compare it with the version you cite.
+free-copy-not-found = Ibis didn’t find this wording in the free copy. Check the version you cite.
+free-copy-multiple = The quotation appears on several pages in the free copy. Check which passage and version you cite.
+free-copy-unknown-page = Ibis found the quotation in the free copy but couldn’t verify the printed page. Check the version you cite.
+free-copy-found = Ibis found the quotation in the free copy (p. { $pages }). Check the page numbers in the version you cite.
+cli-free-copy-confirm = To agree, repeat the command with the same quotation and add --confirm-free-copy { $token }
 home-new-works = Find New Related Works…
 home-new-works-help = Choose a date and a label, and see what goes to OpenAlex before anything is sent.
 home-new-works-search = Send DOIs and Find Works
@@ -3100,6 +3126,15 @@ cli-check-cut-short = A library was too large to read whole, so the key may be t
 cli-check-invalid = Not a key Ibis can look up
 cli-check-not-in-set = The reference set has no record for this key
 cli-check-changed = The record changed since the reference set was written
+# What a reference set saved and what the library has now, each such as
+# “version 2, dated 2026-03-04, DOI 10.5555/tides”. Don’t say which is newer.
+revision-changed = Saved: { $saved }. In your library now: { $current }.
+revision-version = version { $value }
+revision-no-version = no version
+revision-date = dated { $value }
+revision-no-date = no date
+revision-doi = DOI { $value }
+revision-no-doi = no DOI
 cli-check-twice-in-set = The reference set holds this key twice
 cli-check-uncompared = The record couldn’t be compared with the reference set
 cli-check-renamed = An old key: the library now calls this reference { $current }
@@ -3245,10 +3280,22 @@ picker-reopen-last = Reuse Last Citation
 picker-row-menu = Reference Actions
 picker-row-files = Files
 picker-row-attachments = Attachments…
+picker-attachment-read = Read
 picker-attachment-open = Open
 picker-attachment-save = Save As…
 picker-attachment-saved = Saved a copy of the attachment.
 picker-no-local-attachments = This reference has no available local files.
+# A window with only the words of a saved web page, e-book or document.
+picker-reading-title = Reading View
+picker-reading-text-only = Text only. Open the original for its layout, images and anything left out.
+picker-reading-position = Part { $part } of { $count }
+picker-reading-previous = Previous Part
+picker-reading-next = Next Part
+picker-reading-open = Open Original
+picker-reading-changed = This file moved or changed. Choose it again from Attachments.
+picker-reading-empty = Ibis found no text in this file.
+picker-reading-too-large = This file is too large to read here.
+picker-reading-unavailable = Ibis couldn’t read the text of this file.
 picker-row-highlights = Highlights
 picker-highlights-empty = This reference has no saved highlights in Zotero.
 picker-highlights-unavailable = Ibis couldn’t read this reference’s highlights from Zotero.
@@ -4481,6 +4528,16 @@ pdf-last-action = Ibis will use only the last command for this passage.
 preview-cite-selection = Cite Selection
 preview-copy-selection = Copy
 preview-copy = Copy
+preview-two-languages = Two Languages
+preview-use-original = Use as Original
+preview-compare-translation = Compare Translation with Original
+preview-original = Original
+preview-translation = Translation
+preview-show-original = Show Original
+preview-show-translation = Show Translation
+preview-original-ready = Keep these words selected. In another PDF, select the translation and choose “{ preview-compare-translation }”.
+preview-original-needed = Select the original passage in another PDF and choose “{ preview-use-original }”.
+preview-different-pdf = Choose the translation in a different PDF.
 preview-copy-with-citation = Copy Quotation
 preview-review-scan = Review recognized text
 preview-recognized = Recognized text
@@ -4552,6 +4609,10 @@ home-local-sort = Sort
 home-local-show = Show
 home-local-details = Details
 home-check-results = Show Check Results
+reading-week-title = A Week of Reading
+reading-week-filter = Only marks with comments
+reading-week-empty = No matching PDF highlights or underlines from the last seven days.
+reading-week-limited = Some marks were left out. Ibis shows up to 100 of the newest marks that fit.
 home-local-last-cited = Last Cited
 home-local-date-added = Date Added
 home-local-relevance = Relevance
@@ -4569,6 +4630,10 @@ home-local-clear-filters = Clear Filters
 home-local-select-all = Select All (up to 1,000)
 home-local-pdf = PDF
 
+home-compare-set = Compare with { $file }
+home-compare-set-help = See which cited references changed since { $file } was saved. Your files stay unchanged.
+home-compared-set = Compared with { $file }. Your files are unchanged.
+home-set-unreadable = Ibis couldn’t read the saved references. Export them again or choose Check Document.
 collection-preview = Preview collection in { $library }
 collection-preview-help = See which cited items are in { $library } before creating a collection.
 collection-create = Create collection in { $library }

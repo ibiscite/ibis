@@ -110,6 +110,7 @@ final class PickerStore: ObservableObject {
     private var promotedEditingOccurrence: UInt64?
     var editing: ItemRef? { editingTarget?.item }
     @Published var savedHighlights: PickerHighlights?
+    @Published var reading: PickerReading?
     @Published private(set) var explainingFormat: FormatExplanation?
     private var explanationTask: Task<Void, Never>?
     @Published private(set) var peek: ItemRef?
@@ -867,8 +868,26 @@ final class PickerStore: ObservableObject {
         }
     }
 
+    /// The person closed the reading view, so the engine can forget its words.
+    func closeReading() {
+        guard reading != nil else { return }
+        reading = nil
+        send(.closeReading)
+    }
+
     func dismiss(forDelivery: Bool = false) {
         savedHighlights = nil
+        if forDelivery, reading != nil {
+            // Delivery skips Dismiss. Finish forgetting this view before the next opening.
+            let previous = dismissal
+            let pending = pump
+            dismissal = Task { [engine] in
+                await previous?.value
+                await pending?.value
+                _ = try? await engine.act(.closeReading)
+            }
+        }
+        reading = nil
         openDocument = nil
         announcer.cancel()
         cancelScreenSearch(dismissing: panel)
@@ -1421,6 +1440,14 @@ final class PickerStore: ObservableObject {
                     next = try await engine.act(intent)
                 }
                 guard !Task.isCancelled else { return }
+                // A file may finish opening after the picker has hidden or moved on.
+                // Release its text before processing any subsequent Read.
+                if case let .reading(value)? = next.effect, !value.turned,
+                   opening == nil || isOpening || panel?.pickerIsOpen != true ||
+                   next.query != query || next.revision < (state?.revision ?? 0) {
+                    _ = try await engine.act(.closeReading)
+                    continue
+                }
                 // Undo took a library switch back. What was typed since then is a search in that library.
                 if case .reopenLibrary? = next.effect, opening != nil {
                     useSavedLibrary()
@@ -1544,7 +1571,7 @@ final class PickerStore: ObservableObject {
                 promotedEditingOccurrence = promoted.occurrence
             }
         }
-        state = next
+        state = next.withoutEffect
         if openedOnlyForPractice, practicing, next.query == query, practiceResult?.completed == nil {
             // Keep the page number in sight while the name alone already matches.
             let typed = query.lowercased()
@@ -2440,6 +2467,21 @@ extension PickerEntry {
     var target: CitationTarget { CitationTarget(item: row.id, occurrence: occurrence) }
 }
 
+private extension PickerState {
+    /// An effect is carried out once. It can hold a file's text, so the shown state never keeps it.
+    var withoutEffect: PickerState {
+        guard effect != nil else { return self }
+        return PickerState(
+            addedLabel: addedLabel, announcement: announcement, canKeepOrder: canKeepOrder, canRedo: canRedo,
+            canUndo: canUndo, citation: citation, citationDecided: citationDecided, countLabel: countLabel,
+            deliver: deliver, effect: nil, format: format, formatHeld: formatHeld, formatScope: formatScope,
+            forms: forms, highlight: highlight, keepOrder: keepOrder, keptSeconds: keptSeconds, palette: palette,
+            query: query, querySelected: querySelected, querySet: querySet, readsAs: readsAs, resumed: resumed,
+            revision: revision, screen: screen, status: status, suggestion: suggestion,
+            suggestionPending: suggestionPending)
+    }
+}
+
 private extension PickerIntent {
     var opensPalette: Bool { if case .openPalette = self { true } else { false } }
 
@@ -2462,7 +2504,7 @@ private extension PickerIntent {
 
     var isNoticeFeedback: Bool {
         switch self {
-        case .noticeContext, .noticeFeedback, .presentation, .inputUsed, .refreshNotice, .noticeInteraction: true
+        case .noticeContext, .noticeFeedback, .presentation, .inputUsed, .refreshNotice, .noticeInteraction, .closeReading: true
         default: false
         }
     }

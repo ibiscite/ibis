@@ -68,8 +68,9 @@ pub use document::{
     FieldsResult, Finding, FormatIssue, FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult,
     KeptField, KeptReason, ManuscriptKind, MissingHelp, MoveStep, PlacementRequest, PlacementResult,
     Problem as DocumentProblem, QuotedFile, Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest,
-    ReferenceSetResult, ReviewRequest, SetOffer, SpacedCitation, Which, WordInsertion, WordParagraph, WordPlacement,
-    WordSelection, WordStep, bibliography_files, citation_spaces, missing_work, plan_placement, plan_word_placement,
+    ReferenceSetResult, ReviewRequest, Revision, RevisionChange, SetOffer, SpacedCitation, Which, WordInsertion,
+    WordParagraph, WordPlacement, WordSelection, WordStep, bibliography_files, citation_spaces, missing_work,
+    plan_placement, plan_word_placement,
 };
 pub(crate) use document::{CitedInField, bibliography_heading};
 pub(crate) use document::{DocumentCheck, OnlineDocument};
@@ -426,6 +427,7 @@ pub enum Reply {
     FindIn(health::Checked<FindInResult>),
     Quote(health::Checked<QuoteResult>),
     Highlights(health::Checked<HighlightsResult>),
+    ReadingWeek(health::Checked<ReadingWeekResult>),
     PageImage(health::Checked<PageImageResult>),
     Share(Box<health::Checked<ShareResult>>),
     ExportBib(health::Checked<ExportBibResult>),
@@ -744,6 +746,11 @@ impl Engine {
             engine.check_granted(library)?;
         }
         Ok(engine)
+    }
+
+    /// Whether this engine answers something the person let into some libraries only.
+    pub(crate) fn limited_to_granted(&self) -> bool {
+        self.granted.is_some()
     }
 
     /// Refused for a library this engine was not given.

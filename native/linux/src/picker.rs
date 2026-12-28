@@ -1111,6 +1111,68 @@ mod tests {
 
     #[gtk::test]
     #[ignore = "requires a disposable GTK display"]
+    fn the_reading_view_shows_inert_text_turns_in_place_and_stays_closed() {
+        use ibis_core::contract::picker::{PickerReading, PickerReadingTurn};
+        adw::init().unwrap();
+        let app = adw::Application::builder()
+            .application_id("org.ibiscite.Test.PickerReading")
+            .flags(gio::ApplicationFlags::NON_UNIQUE)
+            .build();
+        app.register(gio::Cancellable::NONE).unwrap();
+        let PickerWindow { window, picker } = Picker::new_window(&app, None);
+        window.present();
+        let show = |text: &str, turned| {
+            let value = PickerReading {
+                title: "Reading View".into(),
+                reference: "Alder".into(),
+                item: ItemRef {
+                    library: ibis_core::contract::LibraryId::digest(b"invented reading"),
+                    key: "alder".into(),
+                },
+                attachment: "invented".into(),
+                file: Some("1. page.html".into()),
+                note: "Text only.".into(),
+                text: text.into(),
+                position: Some("Part 1 of 2".into()),
+                previous: None,
+                next: Some(PickerReadingTurn {
+                    label: "Next Part".into(),
+                    part: 2,
+                }),
+                open: Some("Open Original".into()),
+                turned,
+            };
+            picker.perform_effect(PickerEffect::Reading { value }, None);
+        };
+        let shown = |dialog: &adw::Dialog| {
+            let view = dialog.child().unwrap().downcast::<adw::ToolbarView>().unwrap();
+            let scroll = view.content().unwrap().downcast::<gtk::ScrolledWindow>().unwrap();
+            let text = scroll.child().unwrap().downcast::<gtk::TextView>().unwrap();
+            assert!(!text.is_editable());
+            text.buffer()
+                .text(&text.buffer().start_iter(), &text.buffer().end_iter(), false)
+        };
+        show("<b>Gulls</b>", false);
+        let dialog = window.visible_dialog().unwrap();
+        assert_eq!(shown(&dialog), "Alder\n1. page.html\nText only.\n\n<b>Gulls</b>");
+        show("Terns", true);
+        assert_eq!(window.visible_dialog().as_ref(), Some(&dialog));
+        assert!(shown(&dialog).ends_with("Terns"));
+        dialog.force_close();
+        assert!(
+            picker
+                .pending
+                .borrow()
+                .iter()
+                .any(|input| matches!(input, Input::Edit(PickerIntent::CloseReading {})))
+        );
+        show("Late part", true);
+        assert!(window.visible_dialog().is_none());
+        window.destroy();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
     fn picker_highlights_show_only_the_current_reply_as_read_only_text() {
         use ibis_core::contract::picker::{PickerHighlight, PickerHighlights};
         adw::init().unwrap();

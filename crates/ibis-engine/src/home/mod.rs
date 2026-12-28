@@ -295,6 +295,7 @@ fn writes(work: &HomeWork) -> bool {
         | AcknowledgeShare { .. }
         | AcknowledgePack { .. }
         | Answered { .. }
+        | ReadingWeek {}
         | CheckLibrary {} => false,
     }
 }
@@ -467,7 +468,10 @@ impl Session {
         let offered = match &request.work {
             Offered { .. } => target.is_some(),
             // Only a form on screen can be answered, so nothing leaves that the person hasn't seen.
-            Answered { .. } => matches!(target, Some(Target::NewWorks { shown: true, .. })),
+            Answered { .. } => matches!(
+                target,
+                Some(Target::NewWorks { shown: true, .. } | Target::FreeQuote { confirm: Some(_), .. })
+            ),
             ExportDocument { path, .. } => saves.is_some_and(|(checked, _)| checked == path),
             FinishDocument { path, .. } => saves.is_some_and(|(checked, finish)| checked == path && *finish),
             _ => true,
@@ -816,6 +820,10 @@ impl Work {
             return self.check(self.document(path)?, false);
         }
         let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
+        // A library switch must never turn a local highlights request into an online read.
+        if matches!(work, ReadingWeek {}) && !matches!(source, Some(settings::LibrarySetting::Zotero(_))) {
+            return Err(self.words.get("home-report-changed"));
+        }
         // Save must protect the library used for this preview even if Settings changes.
         if matches!(work, PrepareShare { .. } | Share { .. })
             && let Some(settings::LibrarySetting::Bibtex(file)) = &source
@@ -833,10 +841,20 @@ impl Work {
             return Ok(answer);
         }
         if !matches!(work, ChooseDocument { .. } | CompareReply { .. })
-            && !matches!(target, Some(Target::Archive { .. } | Target::NewWorks { .. }))
+            && !matches!(
+                target,
+                Some(Target::Archive { .. } | Target::NewWorks { .. } | Target::FreeQuote { .. })
+            )
         {
             self.phase("home-loading-library")?;
             let profile = saved.device.zotero_profile.as_deref();
+            // A document that names its own bibliography can be checked without the library.
+            let names_own = |path: &str| {
+                crate::chosen::file(Path::new(path))
+                    .ok()
+                    .and_then(|file| crate::bibliography_files(&file, &self.cancel).ok())
+                    .is_some_and(|(files, _)| !files.is_empty())
+            };
             let optional = match &work {
                 CheckDocument { path }
                 | CheckDocumentLocal { path }
@@ -850,10 +868,10 @@ impl Work {
                 | Share {
                     source: HomePackSource::CheckedDocument { path } | HomePackSource::Document { path },
                     ..
-                } => crate::chosen::file(Path::new(path))
-                    .ok()
-                    .and_then(|file| crate::bibliography_files(&file, &self.cancel).ok())
-                    .is_some_and(|(files, _)| !files.is_empty()),
+                } => names_own(path),
+                Offered { .. } => {
+                    matches!(&target, Some(Target::CompareSet { path, .. } | Target::BackToCheck { path }) if names_own(path))
+                }
                 _ => false,
             };
             if let Err(error) = self.engine.open_chosen(source.as_ref(), profile, &self.cancel)
@@ -865,7 +883,8 @@ impl Work {
         if matches!(
             work,
             CheckDocument { .. } | CheckDocumentLocal { .. } | OpenDocument { .. }
-        ) {
+        ) || matches!(target, Some(Target::CompareSet { .. } | Target::BackToCheck { .. }))
+        {
             self.shown.library(source.as_ref());
         }
         self.verify(&mut work, source.as_ref())?;
@@ -880,6 +899,7 @@ impl Work {
             *items = self.listed()?;
         }
         match work {
+            ReadingWeek {} => self.reading_week(),
             LibraryChange { change } => self.change_library(change),
             ChooseDocument { path } => Ok(HomeResult::Document {
                 document: self.document(path)?,
@@ -888,7 +908,15 @@ impl Work {
                 Some(Target::ZoteroCollection {
                     path, library, confirm, ..
                 }) => self.collection(path, library, confirm),
+                Some(Target::CompareSet { path, set }) => self.check_against(self.standing(&path)?, false, Some(&set)),
                 Some(Target::Rename(rename)) => self.rename_key(rename),
+                Some(Target::FreeQuote {
+                    path,
+                    doi,
+                    quote,
+                    confirm: None,
+                }) => self.free_quote(path, doi, quote, None),
+                Some(Target::BackToCheck { path }) => self.check(self.standing(&path)?, false),
                 Some(Target::Archive { url }) => self.archive(url),
                 Some(Target::NewWorks {
                     path, dois, unresolved, ..
@@ -896,6 +924,12 @@ impl Work {
                 _ => Err(self.words.get("home-report-changed")),
             },
             Answered { values, .. } => match target {
+                Some(Target::FreeQuote {
+                    path,
+                    doi,
+                    quote,
+                    confirm: Some(confirm),
+                }) if values.is_empty() => self.free_quote(path, doi, quote, Some(confirm)),
                 Some(Target::NewWorks {
                     path,
                     dois,

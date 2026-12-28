@@ -4,8 +4,9 @@ use super::{
     Cancellation, CheckRequest, CheckResult, CluesRequest, CluesResult, DispatchResult, Engine, EntryResult,
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
     HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, PlacementRequest, PlacementResult,
-    ProjectResult, QuoteResult, ReadResult, ReferenceSetRequest, ReferenceSetResult, Reply, SearchResult, ShareResult,
-    Shown, StylesResult, TypedRequest, TypedResult, ZoteroLinkResult, error, health, plain_title, plan_placement,
+    ProjectResult, QuoteResult, ReadResult, ReadingWeekResult, ReferenceSetRequest, ReferenceSetResult, Reply,
+    SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult, ZoteroLinkResult, error, health,
+    plain_title, plan_placement,
 };
 use crate::Method;
 use crate::outputs::OutputsResult;
@@ -223,6 +224,16 @@ pub(crate) fn entry(engine: &Engine, request: EntryRequest, cancel: &Cancellatio
 
 pub(crate) fn outline(engine: &Engine, request: OutlineRequest, cancel: &Cancellation) -> Checked<OutlineResult> {
     checked(engine.outline(&request, cancel)?, ExitCode::Ok)
+}
+
+pub(crate) fn reading_week(engine: &Engine, _: OutputsRequest, cancel: &Cancellation) -> Checked<ReadingWeekResult> {
+    // A daemon may still have the papers it opened for an earlier command.
+    // Check Zotero's revision even when the reference list itself is unchanged.
+    if engine.state()?.libraries.values().any(|info| info.zotero.is_some()) {
+        let prepared = engine.prepare_zotero_reload(false, None, None, cancel)?;
+        engine.accept_zotero_reload(prepared)?;
+    }
+    checked(engine.reading_week(cancel)?, ExitCode::Ok)
 }
 
 pub(crate) fn highlights(

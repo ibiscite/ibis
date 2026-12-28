@@ -265,6 +265,8 @@ pub enum HomeWork {
     /// Check every DOI and ISBN of the open library, ask ORCID for fuller
     /// names and Unpaywall for free copies, as far as each is switched on.
     CheckLibrary {},
+    /// Reopen the selected local Zotero libraries on a cancellable worker.
+    ReadingWeek {},
     LibraryChange {
         change: HomeLibraryChange,
     },
@@ -478,6 +480,9 @@ pub struct HomeJobState {
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "kebab-case")]
 pub enum HomeResult {
+    ReadingWeek {
+        week: HomeReadingWeek,
+    },
     Share {
         share: HomeShare,
     },
@@ -712,6 +717,25 @@ pub struct HomeLibraryWords {
     pub details: String,
     /// Shows again what the last Check Library found.
     pub check_results: String,
+    /// Available only with a local Zotero library.
+    pub reading_week: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeReadingWeek {
+    pub title: String,
+    pub filter: String,
+    pub empty: String,
+    pub notice: Option<String>,
+    pub marks: Vec<HomeReadingMark>,
+}
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+pub struct HomeReadingMark {
+    pub reference: String,
+    pub text: String,
+    pub comment: Option<String>,
+    pub uri: String,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
