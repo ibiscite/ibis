@@ -1849,6 +1849,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case referenceGone = "reference-gone"
     case uploadSignIn = "upload-sign-in"
     case noLibraryChosen = "no-library-chosen"
+    case shortcutsPermission = "shortcuts-permission"
     case zoteroSharingOff = "zotero-sharing-off"
     case zoteroUpdateNeeded = "zotero-update-needed"
     case zoteroProfileNeeded = "zotero-profile-needed"
@@ -3383,6 +3384,7 @@ enum HomeWork: Codable, Hashable, Sendable {
     case openDocument(path: String)
     case checkDocument(path: String)
     case checkDocumentLocal(path: String)
+    case checkDocumentForShortcut(path: String)
     case exportDocument(destination: String, format: HomeExportFormat, path: String, replace: Bool, style: String?)
     case finishDocument(destination: String, path: String, replace: Bool, style: String?)
     case copyCitation(app: String?, items: [ItemRef])
@@ -3427,6 +3429,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         case "open-document": self = .openDocument(path: try container.decode(String.self, forKey: .path))
         case "check-document": self = .checkDocument(path: try container.decode(String.self, forKey: .path))
         case "check-document-local": self = .checkDocumentLocal(path: try container.decode(String.self, forKey: .path))
+        case "check-document-for-shortcut": self = .checkDocumentForShortcut(path: try container.decode(String.self, forKey: .path))
         case "export-document": self = .exportDocument(destination: try container.decode(String.self, forKey: .destination), format: try container.decode(HomeExportFormat.self, forKey: .format), path: try container.decode(String.self, forKey: .path), replace: try container.decode(Bool.self, forKey: .replace), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "finish-document": self = .finishDocument(destination: try container.decode(String.self, forKey: .destination), path: try container.decode(String.self, forKey: .path), replace: try container.decode(Bool.self, forKey: .replace), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "copy-citation": self = .copyCitation(app: try container.decodeIfPresent(String.self, forKey: .app), items: try container.decode([ItemRef].self, forKey: .items))
@@ -3460,6 +3463,9 @@ enum HomeWork: Codable, Hashable, Sendable {
             try container.encode(path, forKey: .path)
         case let .checkDocumentLocal(path):
             try container.encode("check-document-local", forKey: .action)
+            try container.encode(path, forKey: .path)
+        case let .checkDocumentForShortcut(path):
+            try container.encode("check-document-for-shortcut", forKey: .action)
             try container.encode(path, forKey: .path)
         case let .exportDocument(destination, format, path, replace, style):
             try container.encode("export-document", forKey: .action)
@@ -8611,6 +8617,7 @@ enum SystemAction: Codable, Hashable, Sendable {
     case lookup(identifier: String)
     case doiQuery(selection: String)
     case verifyCitations(text: String)
+    case shortcutVerifyCitations(text: String)
     case fixCitation(index: UInt64, review: CitationReview, text: String)
     case recent(copy: RecentAction)
     case aiStatus
@@ -8658,6 +8665,7 @@ enum SystemAction: Codable, Hashable, Sendable {
         case "lookup": self = .lookup(identifier: try container.decode(String.self, forKey: .identifier))
         case "doi-query": self = .doiQuery(selection: try container.decode(String.self, forKey: .selection))
         case "verify-citations": self = .verifyCitations(text: try container.decode(String.self, forKey: .text))
+        case "shortcut-verify-citations": self = .shortcutVerifyCitations(text: try container.decode(String.self, forKey: .text))
         case "fix-citation": self = .fixCitation(index: try container.decode(UInt64.self, forKey: .index), review: try container.decode(CitationReview.self, forKey: .review), text: try container.decode(String.self, forKey: .text))
         case "recent": self = .recent(copy: try container.decode(RecentAction.self, forKey: .copy))
         case "ai-status": self = .aiStatus
@@ -8706,6 +8714,9 @@ enum SystemAction: Codable, Hashable, Sendable {
             try container.encode(selection, forKey: .selection)
         case let .verifyCitations(text):
             try container.encode("verify-citations", forKey: .action)
+            try container.encode(text, forKey: .text)
+        case let .shortcutVerifyCitations(text):
+            try container.encode("shortcut-verify-citations", forKey: .action)
             try container.encode(text, forKey: .text)
         case let .fixCitation(index, review, text):
             try container.encode("fix-citation", forKey: .action)

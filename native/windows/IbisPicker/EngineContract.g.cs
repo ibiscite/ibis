@@ -1860,7 +1860,7 @@ internal sealed class ErrorCodeConverter : JsonConverter<ErrorCode>
 }
 
 [JsonConverter(typeof(ErrorReasonConverter))]
-public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineDoiRegistry, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StoreLocked, StoreUnavailable, StoreDenied, StoreAmbiguous, StoreFailed, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, PdfChanged, ProjectName, FilePermission, LinkRefused, AppMissing, NotIbis, NoAnswer, NotTaken, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, OnlineOffline, OnlineLimited, OnlinePath, OnlineUnknownPrefix, ReferenceGone, UploadSignIn, NoLibraryChosen, ZoteroSharingOff, ZoteroUpdateNeeded, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, NoPdfReader, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationInUse, DestinationChanged, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed, ZoteroWebKeyNeeded, ZoteroWebKeyRefused, ZoteroWebUnfinished, SettingsInvalid, SettingsUnavailable, SharedBibUnread, SharedBibAddress, SharedBibNotFound }
+public enum ErrorReason { OnlineActionsOff, OnlineService, OnlineNotFound, OnlineDoiRegistry, OnlineInput, OnlinePdf, OnlineZotero, OnlineBib, AiAddingDisabled, AdditionDuplicate, AdditionChanged, ZoteroAddAuthorization, PdfIndexing, ImportFormat, StoreLocked, StoreUnavailable, StoreDenied, StoreAmbiguous, StoreFailed, StrictCitation, UnknownStyle, UnknownOutput, UnknownLocale, DuplicateKey, DamagedEntry, AmbiguousKey, MissingKey, MissingFile, FileReadTimeout, OnlineOnlyFile, FileChanging, PdfChanged, ProjectName, FilePermission, LinkRefused, AppMissing, NotIbis, NoAnswer, NotTaken, SettingsReadTimeout, OnlineServiceOff, UnpaywallEmailMissing, OnlineOffline, OnlineLimited, OnlinePath, OnlineUnknownPrefix, ReferenceGone, UploadSignIn, NoLibraryChosen, ShortcutsPermission, ZoteroSharingOff, ZoteroUpdateNeeded, ZoteroProfileNeeded, ZoteroNeedsOpening, ZoteroNotFound, ZoteroNoSpace, ZoteroReferenceNeeded, ZoteroPdfMissing, ZoteroPdfChoiceNeeded, CsvTemplate, LibraryCutShort, UnknownFormat, DuplicateRecord, RejectedRecord, NoAttachmentText, NoPdfText, NoPdfReader, AttachmentOutsideLibrary, NoSuchPages, QuoteNotFound, QuoteNeedsPdf, QuoteMultiplePages, PageImagesUnavailable, DestinationExists, DestinationInUse, DestinationChanged, DestinationUnwritable, DocumentCitations, NoDocumentCitations, SourceNotFound, SourceManagerClosed, SourceLibraryNeeded, SourceLibraryNotFound, SourcePermission, SourceFailed, ZoteroWebKeyNeeded, ZoteroWebKeyRefused, ZoteroWebUnfinished, SettingsInvalid, SettingsUnavailable, SharedBibUnread, SharedBibAddress, SharedBibNotFound }
 
 internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
 {
@@ -1915,6 +1915,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         "reference-gone" => ErrorReason.ReferenceGone,
         "upload-sign-in" => ErrorReason.UploadSignIn,
         "no-library-chosen" => ErrorReason.NoLibraryChosen,
+        "shortcuts-permission" => ErrorReason.ShortcutsPermission,
         "zotero-sharing-off" => ErrorReason.ZoteroSharingOff,
         "zotero-update-needed" => ErrorReason.ZoteroUpdateNeeded,
         "zotero-profile-needed" => ErrorReason.ZoteroProfileNeeded,
@@ -2012,6 +2013,7 @@ internal sealed class ErrorReasonConverter : JsonConverter<ErrorReason>
         ErrorReason.ReferenceGone => "reference-gone",
         ErrorReason.UploadSignIn => "upload-sign-in",
         ErrorReason.NoLibraryChosen => "no-library-chosen",
+        ErrorReason.ShortcutsPermission => "shortcuts-permission",
         ErrorReason.ZoteroSharingOff => "zotero-sharing-off",
         ErrorReason.ZoteroUpdateNeeded => "zotero-update-needed",
         ErrorReason.ZoteroProfileNeeded => "zotero-profile-needed",
@@ -3153,6 +3155,7 @@ public sealed partial record HomeWords(
 [JsonDerivedType(typeof(HomeWorkOpenDocument), "open-document")]
 [JsonDerivedType(typeof(HomeWorkCheckDocument), "check-document")]
 [JsonDerivedType(typeof(HomeWorkCheckDocumentLocal), "check-document-local")]
+[JsonDerivedType(typeof(HomeWorkCheckDocumentForShortcut), "check-document-for-shortcut")]
 [JsonDerivedType(typeof(HomeWorkExportDocument), "export-document")]
 [JsonDerivedType(typeof(HomeWorkFinishDocument), "finish-document")]
 [JsonDerivedType(typeof(HomeWorkCopyCitation), "copy-citation")]
@@ -3176,6 +3179,8 @@ public sealed partial record HomeWorkOpenDocument(
 public sealed partial record HomeWorkCheckDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeWork;
 public sealed partial record HomeWorkCheckDocumentLocal(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeWork;
+public sealed partial record HomeWorkCheckDocumentForShortcut(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeWork;
 public sealed partial record HomeWorkExportDocument(
     [property: JsonPropertyName("destination"), JsonRequired] string Destination,
@@ -8097,6 +8102,7 @@ public sealed partial record Subscribe(
 [JsonDerivedType(typeof(SystemActionLookup), "lookup")]
 [JsonDerivedType(typeof(SystemActionDoiQuery), "doi-query")]
 [JsonDerivedType(typeof(SystemActionVerifyCitations), "verify-citations")]
+[JsonDerivedType(typeof(SystemActionShortcutVerifyCitations), "shortcut-verify-citations")]
 [JsonDerivedType(typeof(SystemActionFixCitation), "fix-citation")]
 [JsonDerivedType(typeof(SystemActionRecent), "recent")]
 [JsonDerivedType(typeof(SystemActionAiStatus), "ai-status")]
@@ -8130,6 +8136,8 @@ public sealed partial record SystemActionLookup(
 public sealed partial record SystemActionDoiQuery(
     [property: JsonPropertyName("selection"), JsonRequired] string Selection) : SystemAction;
 public sealed partial record SystemActionVerifyCitations(
+    [property: JsonPropertyName("text"), JsonRequired] string Text) : SystemAction;
+public sealed partial record SystemActionShortcutVerifyCitations(
     [property: JsonPropertyName("text"), JsonRequired] string Text) : SystemAction;
 public sealed partial record SystemActionFixCitation(
     [property: JsonPropertyName("index"), JsonRequired] ulong Index,
