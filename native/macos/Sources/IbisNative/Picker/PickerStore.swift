@@ -1762,12 +1762,8 @@ final class PickerStore: ObservableObject {
         waitingFor = nil
     }
 
-    private func current(_ mark: UInt64, ticket: String? = nil) -> Bool {
-        guard deliveryMark == mark, panel?.leavingPicker != true else { return false }
-        // A Word reservation has already hidden its own window.
-        if ticket == nil || opening == nil || state?.screen.preview?.ticket == ticket { return true }
-        // A plain-text placeholder has a delivery ticket but no citation preview.
-        return state?.deliver?.press == mark && state?.deliver?.ticket == ticket
+    private func current(_ mark: UInt64) -> Bool {
+        deliveryMark == mark && panel?.leavingPicker != true
     }
 
     private func endDelivery() {
@@ -1867,7 +1863,13 @@ final class PickerStore: ObservableObject {
             do {
                 var published: UInt32?
                 var result = try await engine.deliver(request, started: pressStarted, current: { [weak self] in
-                    self?.current(attempt, ticket: request.ticket) == true
+                    guard let self, self.current(attempt) else { return false }
+                    // A Word reservation has already hidden its own window.
+                    if self.opening == nil { return true }
+                    // A placeholder belongs to the accepted press. A passive search
+                    // reply can replace the rows before the grant arrives.
+                    let ticket = press.placeholder == true ? press.ticket : self.state?.screen.preview?.ticket
+                    return request.ticket == ticket
                 }, pasteCurrent: { [weak self] in
                     self?.deliveryMark == attempt
                 }, copyCurrent: copyCurrent, wordDestination: { [weak self] in

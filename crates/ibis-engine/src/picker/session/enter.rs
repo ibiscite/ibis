@@ -254,6 +254,7 @@ impl PickerSession {
         let mut state = self.state(engine);
         let (shown, shown_reason) = mark.plan;
         let order = PickerDelivery {
+            placeholder: true,
             press: press.id.unwrap_or_default(),
             ticket: format!(
                 "placeholder-{}",
@@ -923,6 +924,7 @@ impl PickerSession {
             && shown == DeliveryAction::Paste
             && self.app_takes_it();
         state.deliver = Some(PickerDelivery {
+            placeholder: false,
             waiting: waits.then(|| {
                 let app = self.delivery_target().unwrap_or_default();
                 crate::catalogue::say(self.language, "picker-delivery-waiting", &[("app", &app)])

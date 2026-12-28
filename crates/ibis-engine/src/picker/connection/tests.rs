@@ -1830,6 +1830,69 @@ fn coast(rig: &Switching, more: Value) {
 }
 
 #[test]
+fn a_late_word_sample_between_return_and_delivery_keeps_the_placeholder() {
+    let rig = Switching::new();
+    coast(&rig, json!({"paste":false}));
+    let mut picker = rig.picker();
+    picker.open(false);
+    type_in(&mut picker, "island zzqxv");
+    picker.act(PickerIntent::OpenPalette { target: None });
+    let mark = type_in(&mut picker, "placeholder");
+    assert_eq!(
+        mark.palette.as_ref().unwrap().action,
+        Some(PickerActionId::LeavePlaceholder)
+    );
+
+    // Only the search started by closing Commands should wake this listener.
+    let (wake, ready) = std::sync::mpsc::channel();
+    picker.picker.services.wake_changes = Arc::new(move || {
+        let _ = wake.send(());
+    });
+    picker.call(ShellMethod::ChangesSubscribe, json!({}));
+    let entered = picker.act(press(&mark, None));
+    assert!(entered.deliver.as_ref().unwrap().placeholder);
+    let request = delivery_request(&entered);
+    let connection = &mut picker.picker;
+    assert!(connection.session.sample_pending());
+    if let Some(due) = connection.session.passage_deadline() {
+        connection.session.start_passages(&connection.engine, due);
+    }
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        ready
+            .recv_timeout(until.saturating_duration_since(Instant::now()))
+            .unwrap();
+        if connection.drain_changes().into_iter().any(|change| {
+            matches!(change.event,
+                Event::Picker { state } if state.revision > entered.revision && state.deliver.is_none()
+                    && state.screen.sections.iter().any(|s| s.word.as_deref() == Some("island"))
+            )
+        }) {
+            break;
+        }
+    }
+    // A passive request from the shell can arrive before the grant too.
+    assert!(picker.act(PickerIntent::Preview).deliver.is_none());
+    let outcome = picker
+        .picker
+        .answer(
+            ShellMethod::Deliver,
+            &request,
+            Instant::now() + Duration::from_secs(5),
+            |grant| {
+                assert_eq!(grant.text, "[cite: island zzqxv]");
+                assert_eq!(grant.plan.action, DeliveryAction::Copy);
+                Ok(DeliveryAck::Written)
+            },
+        )
+        .unwrap();
+    assert!(matches!(outcome, Turned::Delivered));
+    let mut replay = request;
+    replay["delivery"] = json!("a".repeat(32));
+    assert!(picker.reply(ShellMethod::Deliver, replay).is_err());
+}
+
+#[test]
 fn a_placeholder_copies_the_source_search_once_and_never_becomes_a_recent_citation() {
     let rig = Switching::new();
     coast(&rig, json!({"paste":false}));

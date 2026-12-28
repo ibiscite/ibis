@@ -874,6 +874,9 @@ pub struct PickerDelivery {
     pub ticket: String,
     pub content_hash: String,
     pub intent: DeliveryIntent,
+    /// The ticket belongs to this press on a plain-text placeholder, independent of the citation preview.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub placeholder: bool,
     /// The app takes this citation itself, which can last a few seconds. Say this
     /// beside a sign that the picker is working if it isn't done at once.
     #[serde(default, skip_serializing_if = "Option::is_none")]

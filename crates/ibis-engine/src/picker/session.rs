@@ -324,7 +324,8 @@ pub struct PickerSession {
     /// When Return was pressed, until its delivery asks.
     entered: Option<Instant>,
     receipt_loss: Option<(String, String)>,
-    /// A single press on a displayed placeholder, valid until the next screen.
+    /// A single press on a displayed placeholder. Passive search results can
+    /// redraw the screen between Return and the shell asking for delivery.
     placeholder_order: Option<(PickerDelivery, String)>,
     /// The main button says Word or Writer gets an editable citation.
     promises_editable: bool,
@@ -1450,9 +1451,9 @@ impl PickerSession {
     }
 
     pub(super) fn observe_input(&mut self, intent: &PickerIntent) -> Option<String> {
-        self.placeholder_order = None;
         self.early = self.early.filter(|_| intent.is_passive());
         if !intent.is_passive() {
+            self.placeholder_order = None;
             self.passage_due = None;
             self.passages = None;
         }
@@ -3420,7 +3421,6 @@ impl PickerSession {
     }
 
     pub(super) fn state(&mut self, engine: &Engine) -> PickerState {
-        self.placeholder_order = None;
         if self
             .prepared_reference_list
             .as_ref()
