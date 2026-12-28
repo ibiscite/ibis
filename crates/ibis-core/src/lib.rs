@@ -47,6 +47,7 @@ pub mod diff;
 pub mod identifier;
 pub mod locator;
 pub mod model;
+pub mod printed_page;
 pub mod pseudo;
 pub mod ris;
 pub mod same_paper;

@@ -807,6 +807,15 @@ picker-native-text-smaller = نص أصغر
 picker-native-text-reset = حجم النص الافتراضي
 picker-native-density = حجم الصفوف
 # macOS and Windows: search the library for text recognized on screen.
+picker-native-read-page-photo = قراءة صفحة كتاب من صورة
+picker-native-photo-check = تحقّق من رقم الصفحة المقترح أو أدخل الرقم الظاهر في الصورة. صحّح النص ثم حدّد الكلمات التي تريد اقتباسها.
+picker-native-photo-page = الصفحة المطبوعة
+picker-native-photo-copy = نسخ التحديد مع رقم الصفحة
+picker-native-photo-invalid = أدخل رقم صفحة واحدة وحدّد الكلمات التي تريد نسخها.
+picker-native-photo-unreadable = تعذّرت على Ibis قراءة هذه الصفحة. اختر صورة واضحة لصفحة واحدة بتنسيق JPEG أو PNG.
+picker-native-photo-reader = لقراءة صفحة من صورة، ثبّت Tesseract (حزمة tesseract-ocr) وبيانات اللغة الإنجليزية الخاصة به.
+picker-native-photo-language = ثبّت ميزة التعرّف على النص بلغتك في إعدادات Windows، ثم أعد المحاولة.
+picker-native-photo-prefix = ص.
 picker-native-search-from-screen = ابحث من الشاشة
 picker-native-snip-no-text = لم يُعثر على نص في تلك المنطقة.
 # Windows: the snipping overlay would not open.

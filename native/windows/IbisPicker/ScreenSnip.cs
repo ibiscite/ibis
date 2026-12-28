@@ -69,7 +69,8 @@ internal static class ScreenSnip
         }
     }
 
-    private static async Task<string[]> RecognizeAsync(IRandomAccessStream stream, CancellationToken cancellation)
+    internal static async Task<string[]> RecognizeAsync(IRandomAccessStream stream, CancellationToken cancellation,
+        Func<SoftwareBitmap, Task>? preview = null)
     {
         try
         {
@@ -89,9 +90,12 @@ internal static class ScreenSnip
                 transform.ScaledHeight = Math.Max(1, (uint)(decoder.PixelHeight * scale));
             }
             using var bitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
-                transform, ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.DoNotColorManage).AsTask(cancellation);
+                transform, preview is null ? ExifOrientationMode.IgnoreExifOrientation : ExifOrientationMode.RespectExifOrientation,
+                ColorManagementMode.DoNotColorManage).AsTask(cancellation);
             var result = await recognizer.RecognizeAsync(bitmap).AsTask(cancellation);
             cancellation.ThrowIfCancellationRequested();
+            if (preview is not null)
+                await preview(bitmap);
             return [.. result.Lines.Select(line => line.Text)];
         }
         catch (Exception error) when (error is not UnavailableException && !cancellation.IsCancellationRequested)
