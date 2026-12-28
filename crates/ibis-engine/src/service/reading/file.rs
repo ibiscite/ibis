@@ -74,12 +74,14 @@ impl Engine {
 impl Engine {
     /// Resolve only on demand, never while projecting search results. The
     /// picker needs file identity, not extracted text or an AI read grant.
-    fn picker_files<T>(
+    /// With [`Reach::Read`], a wanted file Ibis may not read says why.
+    pub(super) fn picker_files<T>(
         &self,
         item: &ItemRef,
         wanted: Option<&str>,
+        reach: Reach,
         cancel: &Cancellation,
-        project: impl Fn(PickerAttachment, LocalPdf, Option<PathBuf>) -> T,
+        project: impl Fn(PickerAttachment, LocalPdf, Option<PathBuf>, Option<ReadableKind>, &Path) -> T,
     ) -> Result<Vec<T>, EngineError> {
         cancel.check()?;
         let state = self.state()?;
@@ -89,17 +91,25 @@ impl Engine {
         };
         let revision = library_revision(&state, &item.library)?;
         let owner = self.owner(&state, parent)?;
-        let locate = self.attachment_resolver(&owner, parent, Reach::Open, cancel)?;
+        let locate = self.attachment_resolver(&owner, parent, reach, cancel)?;
         let stopped = cancel.clone();
         let stop: Arc<dyn Fn() -> bool + Send + Sync> = Arc::new(move || stopped.is_cancelled());
         let mut files = Vec::new();
-        for (index, listed) in self.listed(&state, &owner, parent)?.into_iter().enumerate() {
+        for (index, listed) in self
+            .listed_until(&state, &owner, parent, cancel.deadline())?
+            .into_iter()
+            .enumerate()
+        {
             cancel.check()?;
             let slot = attachment_slot(parent, &listed, &revision);
             if listed.link_only || wanted.is_some_and(|id| !id.starts_with(&slot)) {
                 continue;
             }
-            let Ok(Some(path)) = locate(&listed) else { continue };
+            let path = match locate(&listed) {
+                Ok(Some(path)) => path,
+                Err(why) if reach == Reach::Read && wanted.is_some() => return Err(why),
+                _ => continue,
+            };
             // No symlinks, cloud fetches or text extraction. Drop each handle
             // after listing, but copy from the verified handle on selection.
             let Ok(file) = LocalPdf::open_any(&path, stop.clone()) else {
@@ -124,14 +134,16 @@ impl Engine {
                 // Do not let punctuation in the reference title supply a file type.
                 suggestion.push_str(".bin");
             }
+            let kind = self.readable_kind(&listed.media_type);
             let entry = PickerAttachment {
                 id,
                 // The library order distinguishes even two identical basenames.
                 label: format!("{}. {label}", index + 1),
                 can_open: open.is_some(),
+                can_read: kind.is_some(),
                 name: suggestion,
             };
-            files.push(project(entry, file, open));
+            files.push(project(entry, file, open, kind, &path));
         }
         cancel.check()?;
         if revision != library_revision(&*self.state()?, &item.library)? {
@@ -145,7 +157,7 @@ impl Engine {
         item: &ItemRef,
         cancel: &Cancellation,
     ) -> Result<Vec<PickerAttachment>, EngineError> {
-        self.picker_files(item, None, cancel, |entry, _, _| entry)
+        self.picker_files(item, None, Reach::Open, cancel, |entry, _, _, _, _| entry)
     }
 
     pub(crate) fn open_attachment(
@@ -154,7 +166,7 @@ impl Engine {
         id: &str,
         cancel: &Cancellation,
     ) -> Result<String, EngineError> {
-        self.picker_files(item, Some(id), cancel, |_, _, open| open)?
+        self.picker_files(item, Some(id), Reach::Open, cancel, |_, _, open, _, _| open)?
             .pop()
             .flatten()
             .and_then(|path| url::Url::from_file_path(path).ok())
@@ -177,7 +189,7 @@ impl Engine {
         };
         let there = replace.then(|| share::seen(&destination)).flatten();
         let file = self
-            .picker_files(item, Some(id), cancel, |_, file, _| file)?
+            .picker_files(item, Some(id), Reach::Open, cancel, |_, file, _, _, _| file)?
             .pop()
             .ok_or_else(|| error(ErrorCode::NotFound))?;
         if there.is_some() {

@@ -208,6 +208,17 @@ cause-value = un valor no se puede leer tal como está escrito
 
 app-window-picker = Selector de Ibis
 app-window-settings = Ajustes de Ibis
+picker-attachment-read = Leer
+picker-reading-title = Vista de lectura
+picker-reading-text-only = Solo texto. Abre el original para ver el diseño, las imágenes y el contenido omitido.
+picker-reading-position = Parte { $part } de { $count }
+picker-reading-previous = Parte anterior
+picker-reading-next = Parte siguiente
+picker-reading-open = Abrir original
+picker-reading-changed = El archivo se ha movido o ha cambiado. Vuelve a elegirlo en Adjuntos.
+picker-reading-empty = Ibis no encontró texto en este archivo.
+picker-reading-too-large = El archivo es demasiado grande para leerlo aquí.
+picker-reading-unavailable = Ibis no pudo leer el texto de este archivo.
 picker-native-settings-paste-access = Permiso para pegar
 picker-native-settings-give-back = Restaurar el portapapeles después de pegar
 picker-native-settings-give-back-description = Un segundo después de pegar, Ibis restaura lo que habías copiado{ $platform ->

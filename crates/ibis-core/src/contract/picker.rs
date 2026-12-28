@@ -1365,8 +1365,41 @@ pub struct PickerAttachment {
     pub id: String,
     pub label: String,
     pub can_open: bool,
+    /// Ibis can show this kind of file's words. PDFs open in the Reader instead.
+    pub can_read: bool,
     /// Suggested name for the save dialog.
     pub name: String,
+}
+
+/// One part of a saved web page, e-book or document as plain text, never markup.
+/// Sent once and never kept in the picker state.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerReading {
+    pub title: String,
+    pub reference: String,
+    pub item: ItemRef,
+    pub attachment: String,
+    /// The file's label from the chooser, when it is still there.
+    pub file: Option<String>,
+    /// Says that this is only the text, or why there is none.
+    pub note: String,
+    /// Paragraphs, with an empty line between them.
+    pub text: String,
+    /// "Part 2 of 9", for a text longer than one part.
+    pub position: Option<String>,
+    pub previous: Option<PickerReadingTurn>,
+    pub next: Option<PickerReadingTurn>,
+    /// The label of the button that sends [`PickerIntent::OpenAttachment`].
+    pub open: Option<String>,
+    /// Answers a turn inside an open view. Show nothing if the view has closed since.
+    pub turned: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerReadingTurn {
+    pub label: String,
+    /// Counted from 1.
+    pub part: u32,
 }
 
 /// A read-only view of just the requested row, sent once and never kept in the picker state.
@@ -1423,10 +1456,15 @@ pub enum PickerEffect {
     QuickLook {
         uris: Vec<String>,
     },
-    /// Present each file with its own Open and Save As commands.
+    /// Show an attachment's words in Ibis, or the next part of them.
+    Reading {
+        value: PickerReading,
+    },
+    /// Present each file with its own Read, Open and Save As commands.
     Attachments {
         item: ItemRef,
         files: Vec<PickerAttachment>,
+        read: String,
         open: String,
         save: String,
     },
@@ -1883,6 +1921,16 @@ pub enum PickerIntent {
         item: ItemRef,
         attachment: String,
     },
+    /// Show the words of a file whose `can_read` is true.
+    ReadAttachment {
+        item: ItemRef,
+        attachment: String,
+        /// Absent from the chooser. A part, counted from 1, when turning in the view.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        part: Option<u32>,
+    },
+    /// The reading view closed, so its words can be forgotten.
+    CloseReading {},
     SaveAttachment {
         item: ItemRef,
         attachment: String,
@@ -1958,6 +2006,7 @@ passive_picker_inputs! {
     InputUsed,
     NoticeInteraction,
     RefreshNotice,
+    CloseReading,
     NoticeFeedback { feedback: NoticeFeedback::Shown },
 }
 

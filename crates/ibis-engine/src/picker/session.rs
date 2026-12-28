@@ -287,6 +287,8 @@ pub struct PickerSession {
     suggestion_format: Option<Option<String>>,
     local_pdfs: Option<row_menu::LocalPdfs>,
     file_page: Option<row_menu::FilePage>,
+    /// The words of the file in the open reading view, when it has more than one part.
+    reading: Option<crate::service::CleanReading>,
     pdf_places: Option<super::PdfPlaces>,
     /// The explicitly chosen work. After Add it can be on the shelf with no result selected.
     chosen: Option<ItemRef>,
@@ -940,6 +942,7 @@ impl PickerSession {
     }
 
     pub(super) fn dismiss_at(&mut self, now: SystemTime) {
+        self.reading = None;
         self.held_return = None;
         self.refused = None;
         self.forget_shown();
@@ -1458,6 +1461,10 @@ impl PickerSession {
 
     pub(super) fn observe_input(&mut self, intent: &PickerIntent) -> Option<String> {
         self.early = self.early.filter(|_| intent.is_passive());
+        // The view covers Search. A shell drops a reading that answers after more typing.
+        if matches!(intent, PickerIntent::Type { .. }) {
+            self.reading = None;
+        }
         if !intent.is_passive() {
             self.placeholder_order = None;
             self.passage_due = None;
@@ -1590,6 +1597,9 @@ impl PickerSession {
             RowAction { item, action } => return self.run_row_action(engine, &item, action),
             OpenReference { item } => return self.open_reference(engine, item),
             OpenAttachment { item, attachment } => return self.use_attachment(engine, &item, &attachment, None),
+            ReadAttachment { item, attachment, part } => {
+                return self.read_attachment(engine, &item, &attachment, part);
+            }
             SaveAttachment {
                 item,
                 attachment,
@@ -2005,6 +2015,7 @@ impl PickerSession {
             SetKeepOpen { on } => self.surface.keep_open = on,
             ToggleLargerPicker {} => self.surface.larger = !self.surface.larger,
             RefreshNotice {} => {}
+            CloseReading {} => self.reading = None,
             NoticeInteraction { id, paused } => self.notices.interact(id, paused, Instant::now()),
         }
         // Toggle, details and history can change which rows are visible without a search.
