@@ -353,6 +353,58 @@ fn a_cancelled_format_stops_before_file_identity_preflight() {
 }
 
 #[test]
+fn a_set_keeps_the_cited_revision_and_shows_it_beside_the_librarys() {
+    let library = |title: &str, version: &str, date: &str, doi: &str| {
+        format!(
+            "@dataset{{tides, author = {{Vale, Avery}}, title = {{{title}}}, date = {{{date}}}, \
+             version = {{{version}}}, doi = {{{doi}}}, publisher = {{Imaginary Archive}}}}\n"
+        )
+    };
+    let first = Fixture::new(&library("Invented tides", "1.2", "2025-03-04", "10.5555/tides.v1"));
+    let draft = first.file("draft.md", "Tides [@tides].\n");
+    let ExportResult::Exported {
+        records: Some(records), ..
+    } = first.export(&draft, "csl-json")
+    else {
+        panic!()
+    };
+    let saved: Vec<Value> = serde_json::from_str(&records.text).unwrap();
+    assert_eq!(saved[0]["version"], "1.2");
+    assert_eq!(saved[0]["DOI"], "10.5555/tides.v1");
+    assert_eq!(saved[0]["issued"]["date-parts"], serde_json::json!([[2025, 3, 4]]));
+
+    let check = |library: &str| {
+        let later = Fixture::new(library);
+        let draft = later.file("draft.md", "Tides [@tides].\n");
+        let set = later.file("references.json", &records.text);
+        let read = read(later.check(&draft, Some(&set)));
+        assert_eq!(std::fs::read_to_string(set).unwrap(), records.text);
+        read
+    };
+    let changed = check(&library("Invented tides", "2.0", "2026-05-06", "10.5555/tides.v2"));
+    assert_eq!(problems(&changed), [(1, Some("tides"), Problem::Changed)]);
+    let change = changed.findings[0].revision.as_ref().unwrap();
+    assert_eq!(
+        change.saved.texts().collect::<Vec<_>>(),
+        ["1.2", "2025-03-04", "10.5555/tides.v1"]
+    );
+    assert_eq!(
+        change.current.texts().collect::<Vec<_>>(),
+        ["2.0", "2026-05-06", "10.5555/tides.v2"]
+    );
+
+    // Another title is a change, but not another revision.
+    let retitled = check(&library("Imagined tides", "1.2", "2025-03-04", "10.5555/tides.v1"));
+    assert_eq!(problems(&retitled), [(1, Some("tides"), Problem::Changed)]);
+    assert_eq!(retitled.findings[0].revision, None);
+    assert!(
+        check(&library("Invented tides", "1.2", "2025-03-04", "10.5555/tides.v1"))
+            .findings
+            .is_empty()
+    );
+}
+
+#[test]
 fn an_exported_set_locks_the_cited_records() {
     let fixture = Fixture::new(LIBRARY);
     let draft = fixture.file("draft.typ", "As @vale2024 says, #cite(<fen2023>) and @ghost.\n");

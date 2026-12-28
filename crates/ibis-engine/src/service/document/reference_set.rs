@@ -440,9 +440,89 @@ impl Engine {
         Ok(self.write_set_records(vec![before.clone()], cancel)? == self.write_set_records(vec![after], cancel)?)
     }
 
-    pub(super) fn resolve_set_pins(
+    /// The records of the set at `path`, with its pinned keys resolved in `scanned`.
+    pub(super) fn read_set(
         &self,
         path: &Path,
+        scanned: &mut Result<Scanned, Refusal>,
+        cancel: &Cancellation,
+    ) -> Result<Result<Vec<Value>, Refusal>, EngineError> {
+        let bytes = match ibis_sources::document::read(path, MAX_SET_BYTES, stop(cancel)) {
+            Ok(bytes) => bytes,
+            Err(reason) => {
+                cancel.check()?;
+                return Ok(Err(reason));
+            }
+        };
+        let Ok(Value::Array(records)) = serde_json::from_slice(&bytes) else {
+            return Ok(Err(Refusal::Damaged));
+        };
+        if let Ok(scanned) = scanned {
+            self.resolve_set_pins(path, &records, scanned, cancel)?;
+        }
+        Ok(Ok(records))
+    }
+
+    /// The reference sets beside `document` under the names Ibis saves them
+    /// by: the document's own from an export, or a pack's or project's. An
+    /// open library is left out, since it would be compared with itself.
+    pub(super) fn sets_beside(&self, document: &Path, cancel: &Cancellation) -> Result<Vec<PathBuf>, EngineError> {
+        let mut open = Vec::new();
+        for library in self.state()?.libraries.keys() {
+            open.extend(self.file_path(library)?);
+        }
+        let mut found: Vec<(PathBuf, Vec<u8>)> = Vec::new();
+        for path in [
+            document.with_extension("json"),
+            document.with_file_name("references.json"),
+            document.with_file_name("References.json"),
+        ] {
+            let bytes = read_optional(&path, MAX_SET_BYTES, cancel);
+            cancel.check()?;
+            let Ok(Some(bytes)) = bytes else { continue };
+            let is_set = serde_json::from_slice::<Vec<Value>>(&bytes)
+                .is_ok_and(|records| !records.is_empty() && records.iter().all(|record| key(record).is_some()));
+            if is_set
+                && !open.iter().any(|other| crate::service::same_file(other, &path))
+                // Two spellings can name one file, and equal sets compare alike.
+                && !found.iter().any(|(_, other)| *other == bytes)
+            {
+                found.push((path, bytes));
+            }
+        }
+        Ok(found.into_iter().map(|(path, _)| path).collect())
+    }
+
+    /// How the revision details of one saved record differ from `now`. A
+    /// record that cannot be written out has nothing to show.
+    fn revision_change(
+        &self,
+        records: &[Value],
+        name: &str,
+        now: Value,
+        cancel: &Cancellation,
+    ) -> Result<Option<RevisionChange>, EngineError> {
+        let mut saved = records.iter().filter(|record| key(record) == Some(name));
+        let (Some(then), None) = (saved.next(), saved.next()) else {
+            return Ok(None);
+        };
+        let written = |record: Value| -> Result<Option<Value>, EngineError> {
+            match self.write_set_records(vec![record], cancel) {
+                Ok(text) => Ok(by_key(&text).remove(name)),
+                Err(failure) if failure.code == ErrorCode::Cancelled => Err(failure),
+                Err(_) => Ok(None),
+            }
+        };
+        let (then, now) = (written(then.clone())?, written(now)?);
+        Ok(then
+            .zip(now)
+            .and_then(|(then, now)| RevisionChange::between(&then, &now)))
+    }
+
+    fn resolve_set_pins(
+        &self,
+        path: &Path,
+        records: &[Value],
         scanned: &mut Scanned,
         cancel: &Cancellation,
     ) -> Result<(), EngineError> {
@@ -490,11 +570,14 @@ impl Engine {
                 || !matches!(current, Ok(native) if native.is_none_or(|key| key == pin.key))
                 || collision
             {
+                // A new DOI or year is a new identity, and often a new revision.
+                let revision = self.revision_change(records, &pin.key, keyed(record, &pin.key), cancel)?;
                 *found = Err(Problem::ProjectKeyChanged);
                 changed.insert(
                     key.clone(),
                     Finding {
                         current: current.ok().flatten().map(str::to_owned),
+                        revision,
                         ..Finding::new(None, Some(pin.key.clone()), Problem::ProjectKeyChanged)
                     },
                 );

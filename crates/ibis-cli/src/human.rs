@@ -1025,6 +1025,9 @@ fn check_finding(finding: &Finding) -> String {
         },
     );
     let mut line = format!("{place}\t{key}\t{problem}");
+    if let Some(revision) = &finding.revision {
+        line.push_str(&format!("\n\t\t{}", revision.message(field, cli)));
+    }
     if let Some(help) = &finding.help {
         if !help.near_keys.is_empty() {
             let keys: Vec<_> = help.near_keys.iter().map(|key| field(key)).collect();

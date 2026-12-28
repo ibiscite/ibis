@@ -14,6 +14,8 @@ use std::path::PathBuf;
 pub const MAX_FINDINGS: usize = 200;
 /// The longest citation key a finding names; longer ones are manuscript text.
 const MAX_KEY: usize = 100;
+/// The longest version, date or DOI a finding gives.
+const MAX_REVISION: usize = 200;
 
 pub(super) fn check_input() -> Value {
     json!({
@@ -41,6 +43,9 @@ pub(super) fn check_input() -> Value {
 }
 
 pub(super) fn check_output() -> Value {
+    let revision = json!({"type": "object", "properties": {
+        "version": {"type": "string"}, "issued": {"type": "string"}, "doi": {"type": "string"}
+    }});
     json!({
         "type": "object",
         "properties": {
@@ -62,7 +67,12 @@ pub(super) fn check_output() -> Value {
                         "key": {"type": "string"},
                         "current": {"type": "string", "description": "For a renamed key, the key to use now."},
                         "line": {"type": "integer", "description": "For a bibliography problem, the 1-based line in the bibliography."},
-                        "problem": {"type": "string"}
+                        "problem": {"type": "string"},
+                        "revision": {
+                            "type": "object",
+                            "description": "For a changed record: the version, date and DOI in the set (saved) and in the library (current). Neither is known to be the newer one.",
+                            "properties": {"saved": revision, "current": revision}
+                        }
                     },
                     "required": ["problem"]
                 }
@@ -267,7 +277,18 @@ fn finding(finding: &Finding) -> Value {
     {
         fields.remove("key");
     }
+    if let Some(change) = &finding.revision
+        && !change.saved.texts().chain(change.current.texts()).all(presentable)
+        && let Some(fields) = value.as_object_mut()
+    {
+        fields.remove("revision");
+    }
     value
+}
+
+/// A version, date or DOI short enough to be one, with nothing hidden in it.
+fn presentable(text: &str) -> bool {
+    text.chars().count() <= MAX_REVISION && !text.chars().any(|c| c.is_control() || ibis_core::model::is_hidden(c))
 }
 
 fn keylike(key: &str) -> bool {

@@ -13,6 +13,7 @@ impl Words {
             OpenLink { .. } => ("app-open-link-title", "home-open-link-help"),
             ZoteroCollection { confirm: None, .. } => ("collection-preview", "collection-preview-help"),
             ZoteroCollection { .. } => ("collection-create", "collection-create-help"),
+            CompareSet { .. } => ("home-compare-set", "home-compare-set-help"),
             Archive { .. } => ("home-archive-snapshot", "picker-online-archive"),
             NewWorks { shown: false, .. } => ("home-new-works", "home-new-works-help"),
             NewWorks { .. } => ("home-new-works-search", "home-new-works-search-help"),
@@ -29,6 +30,7 @@ impl Words {
         let filename = |file: &Path| file.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let text = |key| match target {
             ZoteroCollection { name, .. } => self.with(key, &[("library", name)]),
+            CompareSet { set, .. } => self.with(key, &[("file", &filename(set))]),
             Add { file, .. } if key == "home-fix-add" => self.with(key, &[("file", &filename(file))]),
             Rename(rename) => self.with(key, &[("from", &rename.from), ("to", &rename.to), ("key", &rename.to)]),
             _ => self.get(key),

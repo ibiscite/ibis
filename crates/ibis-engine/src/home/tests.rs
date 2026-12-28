@@ -1717,6 +1717,71 @@ fn a_check_uses_the_manuscripts_own_bibliography_and_names_it() {
 }
 
 #[test]
+fn a_check_offers_to_compare_with_the_references_saved_beside_the_document() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("draft.md");
+    fs::write(&path, "See [@lantern2026].\n").unwrap();
+    let compares = |report: &HomeReport| -> Vec<HomeAction> {
+        report
+            .actions
+            .iter()
+            .filter(|action| action.label_id == "home-compare-set")
+            .cloned()
+            .collect()
+    };
+    // Another JSON file of that name is not a set, and offers nothing.
+    let set = fixture.path("references.json");
+    fs::write(&set, r#"{"name": "invented"}"#).unwrap();
+    fs::write(fixture.path("draft.json"), "[]").unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    assert!(compares(&report).is_empty());
+
+    let saved = r#"[{"id": "lantern2026", "citation-key": "lantern2026", "type": "book",
+        "title": "An Invented Lantern", "version": "1", "issued": {"date-parts": [[2025, 3, 4]]}}]"#;
+    fs::write(&set, saved).unwrap();
+    let library = fs::read_to_string(&fixture.library).unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    // Until asked, the check says nothing about the set.
+    assert!(report.findings.iter().all(|finding| !finding.text.contains("saved")));
+    let offers = compares(&report);
+    let [compare] = offers.as_slice() else {
+        panic!("{offers:?}")
+    };
+    assert_eq!(
+        crate::catalogue::unmarked(&compare.label),
+        "Compare with references.json"
+    );
+
+    let compared = fixture.report(HomeWork::Offered { offer: offer(compare) });
+    let texts: Vec<_> = compared
+        .findings
+        .iter()
+        .map(|finding| crate::catalogue::unmarked(&finding.text).to_string())
+        .collect();
+    assert!(
+        texts.iter().any(|text| {
+            text.starts_with("lantern2026 changed since the references were saved. Saved: version 1, dated 2025-03-04")
+                && text.contains("In your library now: no version, dated 2026")
+        }),
+        "{texts:?}"
+    );
+    let note = compared.note.as_deref().map(crate::catalogue::unmarked).unwrap();
+    assert!(note.contains("Compared with references.json."), "{note}");
+    assert_eq!(fs::read_to_string(&set).unwrap(), saved);
+    assert_eq!(fs::read_to_string(&fixture.library).unwrap(), library);
+    assert_eq!(fs::read_to_string(&path).unwrap(), "See [@lantern2026].\n");
+
+    // The set was damaged after it was offered.
+    let again = compares(&compared);
+    fs::write(&set, "{").unwrap();
+    let job = fixture.run(HomeWork::Offered {
+        offer: offer(&again[0]),
+    });
+    assert!(job.result.is_none());
+    assert_eq!(job.status, Words(Language::default()).get("home-set-unreadable"));
+}
+
+#[test]
 fn a_manuscript_the_person_opened_offers_additions_to_the_bib_it_names_wherever_that_is() {
     let mut fixture = Fixture::new();
     let folder = fixture.library.parent().unwrap().to_owned();
