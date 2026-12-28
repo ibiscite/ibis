@@ -997,13 +997,9 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             finished?.Invoke(problem is null);
             ShowProblem(problem);
         }
-        else if (request is SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetAppDelivery
-            or SettingsChangeRequestUseRecommended)
+        else if (request is SettingsChangeRequestSet or SettingsChangeRequestSetEditorEndpoint or SettingsChangeRequestSetUnpaywallEmail or SettingsChangeRequestSetAppDelivery)
         {
             pendingPreferences = Math.Max(0, pendingPreferences - 1);
-            // Windows holds Open at Login, so the engine's answer about it goes there.
-            if (request is SettingsChangeRequestUseRecommended && problem is null && saved?.RecommendedLogin is { } login)
-                _ = WindowsLoginItem.UpdateAsync(login);
             bool close = false;
             if (request is SettingsChangeRequestSetUnpaywallEmail)
             {

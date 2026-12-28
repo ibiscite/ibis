@@ -123,37 +123,17 @@ struct HelpItem: Hashable, Sendable {
 }
 struct Onboarding: Hashable, Sendable {
     let back: String
-    let choicesTitle: String
     let choose: String
-    let cite: String
-    let citeUnset: String
     let demo: Demo
     let foundLimit: Int
-    let home: String
-    let libraryLater: String
-    let libraryNone: String
-    let libraryTitle: String
     let moments: [OnboardingMoment]
     let moreSources: String
-    let moves: [OnboardingTip]
-    let movesTitle: String
     let opening: OnboardingOpening
     let places: [OnboardingPlace]
-    let previewTitle: String
     let ready: [SettingsRow]
-    let recommended: SettingsRecommended
     let references: String
     let secondarySources: [SettingsLibrarySourceId]
-    let shortcut: SettingsRow
     let title: String
-    let tryAgain: String
-    let tryDone: String
-    let tryDoneTitle: String
-    let tryOpen: String
-    let trySentence: String
-    let trySteps: [OnboardingTryStep]
-    let writing: [OnboardingWriting]
-    let writingSetUp: String
 }
 struct OnboardingInstruction: Hashable, Sendable {
     let event: PracticeProgress
@@ -213,23 +193,6 @@ struct OnboardingPlace: Hashable, Sendable {
 }
 struct OnboardingStyle: Hashable, Sendable {
     let output: String
-    let title: String
-}
-struct OnboardingTip: Hashable, Sendable {
-    let command: PickerActionId
-    let keys: String?
-    let line: String
-    let title: String
-}
-struct OnboardingTryStep: Hashable, Sendable {
-    let key: String?
-    let title: String
-}
-struct OnboardingWriting: Hashable, Sendable {
-    let example: String
-    let id: WritingPlace
-    let line: String
-    let setup: [SettingsRow]
     let title: String
 }
 enum SettingsAction: String, Hashable, Sendable {
@@ -312,13 +275,6 @@ enum SettingsNative: String, Hashable, Sendable {
 struct SettingsOption: Hashable, Sendable {
     let id: String
     let label: String
-}
-struct SettingsRecommended: Hashable, Sendable {
-    let allOn: String
-    let except: String
-    let rows: [SettingsRow]
-    let title: String
-    let turnsOn: String
 }
 struct SettingsRow: Hashable, Sendable {
     let binding: SettingsBinding
@@ -2883,10 +2839,7 @@ enum SettingsDeclaration {
 
     static let onboarding = Onboarding(
         back: "onboarding-back",
-        choicesTitle: "settings-welcome-choices-title",
         choose: "settings-welcome-choose",
-        cite: "settings-welcome-cite",
-        citeUnset: "settings-welcome-cite-unset",
         demo: Demo(
             chooseLibraryCopy: "demo-choose-library-copy",
             cite: "demo-cite",
@@ -3141,10 +3094,6 @@ enum SettingsDeclaration {
             wordUnavailable: "demo-word-unavailable"
         ),
         foundLimit: 2,
-        home: "settings-welcome-home-mac",
-        libraryLater: "settings-welcome-library-later",
-        libraryNone: "settings-welcome-library-none",
-        libraryTitle: "settings-welcome-library-title",
         moments: [
             OnboardingMoment(
                 id: .cite,
@@ -3236,33 +3185,6 @@ enum SettingsDeclaration {
             )
         ],
         moreSources: "welcome-more-sources",
-        moves: [
-            OnboardingTip(
-                command: .toggle,
-                keys: "⇧↩",
-                line: "settings-welcome-tip-several-line",
-                title: "settings-welcome-tip-several"
-            ),
-            OnboardingTip(
-                command: .peek,
-                keys: "⌘Y",
-                line: "settings-welcome-tip-peek-line",
-                title: "settings-welcome-tip-peek"
-            ),
-            OnboardingTip(
-                command: .format,
-                keys: "⇧⌘F",
-                line: "settings-welcome-tip-format-line",
-                title: "settings-welcome-tip-format"
-            ),
-            OnboardingTip(
-                command: .actions,
-                keys: "⌘K",
-                line: "settings-welcome-tip-commands-line",
-                title: "settings-welcome-tip-commands"
-            )
-        ],
-        movesTitle: "settings-welcome-moves-title",
         opening: OnboardingOpening(
             everywhere: "welcome-everywhere",
             found: "welcome-found",
@@ -3479,7 +3401,6 @@ enum SettingsDeclaration {
                 writing: .libreOffice
             )
         ],
-        previewTitle: "settings-welcome-preview-title",
         ready: [
             SettingsRow(
                 binding: .native(key: .openingShortcut),
@@ -3521,179 +3442,9 @@ enum SettingsDeclaration {
                 target: nil
             )
         ],
-        recommended: SettingsRecommended(
-            allOn: "recommended-all-on",
-            except: "recommended-except",
-            rows: [
-                SettingsRow(
-                    binding: .preference(key: .onlineActions),
-                    capability: .always,
-                    control: .toggle(default: true),
-                    enabledWhen: nil,
-                    help: "settings-online-actions-help",
-                    helpLine: "recommended-why-online",
-                    id: .onlineActions,
-                    label: "settings-online-actions",
-                    searchWords: ["settings-online-actions-words"],
-                    settingsKey: "online_actions",
-                    target: nil
-                ),
-                SettingsRow(
-                    binding: .preference(key: .recentCitations),
-                    capability: .always,
-                    control: .toggle(default: true),
-                    enabledWhen: nil,
-                    help: "settings-recent-citations-line",
-                    helpLine: "recommended-why-recent",
-                    id: .recentCitations,
-                    label: "settings-recent-citations",
-                    searchWords: [],
-                    settingsKey: "recent_citations",
-                    target: nil
-                ),
-                SettingsRow(
-                    binding: .preference(key: .learnSearch),
-                    capability: .always,
-                    control: .toggle(default: true),
-                    enabledWhen: nil,
-                    help: "settings-learn-search-line",
-                    helpLine: "recommended-why-learn",
-                    id: .learnSearch,
-                    label: "settings-learn-search",
-                    searchWords: [],
-                    settingsKey: "learn_search",
-                    target: nil
-                ),
-                SettingsRow(
-                    binding: .native(key: .loginItem),
-                    capability: .loginItem,
-                    control: .toggle(default: false),
-                    enabledWhen: nil,
-                    help: "general-login-description",
-                    helpLine: "recommended-why-login",
-                    id: .loginItem,
-                    label: "general-login-label",
-                    searchWords: ["settings-startup-words"],
-                    settingsKey: nil,
-                    target: nil
-                )
-            ],
-            title: "recommended-title",
-            turnsOn: "recommended-turns-on"
-        ),
         references: "picker-references",
         secondarySources: [.previousZotero, .zoteroWeb],
-        shortcut: SettingsRow(
-            binding: .native(key: .openingShortcut),
-            capability: .always,
-            control: .shortcut(recordable: true, unavailable: nil),
-            enabledWhen: nil,
-            help: "shortcuts-description",
-            helpLine: "settings-shortcut-line",
-            id: .shortcut,
-            label: "picker-native-open",
-            searchWords: ["settings-shortcut-words", "shortcuts-use-default"],
-            settingsKey: nil,
-            target: nil
-        ),
-        title: "onboarding-title",
-        tryAgain: "settings-welcome-try-again",
-        tryDone: "settings-welcome-try-done",
-        tryDoneTitle: "settings-welcome-try-done-title",
-        tryOpen: "settings-welcome-try-open",
-        trySentence: "settings-welcome-paste-sentence",
-        trySteps: [
-            OnboardingTryStep(key: nil, title: "settings-welcome-try-step-open"),
-            OnboardingTryStep(key: nil, title: "settings-welcome-try-step-type"),
-            OnboardingTryStep(key: "↩", title: "settings-welcome-try-step-cite")
-        ],
-        writing: [
-            OnboardingWriting(
-                example: "\\cite{shannon1948}",
-                id: .latex,
-                line: "settings-welcome-writing-latex-line",
-                setup: [],
-                title: "settings-welcome-writing-latex"
-            ),
-            OnboardingWriting(
-                example: "[@shannon1948]",
-                id: .markdown,
-                line: "settings-welcome-writing-markdown-line",
-                setup: [
-                    SettingsRow(
-                        binding: .control,
-                        capability: .always,
-                        control: .integration(app: .obsidian),
-                        enabledWhen: nil,
-                        help: "settings-obsidian-help",
-                        helpLine: "settings-obsidian-footer",
-                        id: .obsidianVaults,
-                        label: "settings-obsidian",
-                        searchWords: ["settings-obsidian-words"],
-                        settingsKey: nil,
-                        target: nil
-                    )
-                ],
-                title: "settings-welcome-writing-markdown"
-            ),
-            OnboardingWriting(
-                example: "(Shannon, 1948)",
-                id: .word,
-                line: "settings-welcome-writing-word-line",
-                setup: [
-                    SettingsRow(
-                        binding: .control,
-                        capability: .wordPane,
-                        control: .integration(app: .word),
-                        enabledWhen: nil,
-                        help: "settings-word-help",
-                        helpLine: "settings-word-line",
-                        id: .wordPane,
-                        label: "settings-word",
-                        searchWords: ["settings-word-words"],
-                        settingsKey: nil,
-                        target: nil
-                    )
-                ],
-                title: "settings-welcome-writing-word"
-            ),
-            OnboardingWriting(
-                example: "(Shannon, 1948)",
-                id: .libreOffice,
-                line: "settings-welcome-writing-writer-line",
-                setup: [
-                    SettingsRow(
-                        binding: .control,
-                        capability: .always,
-                        control: .integration(app: .libreOffice),
-                        enabledWhen: nil,
-                        help: "settings-libreoffice-help",
-                        helpLine: "settings-libreoffice-line",
-                        id: .connectionLibreOffice,
-                        label: "settings-libreoffice",
-                        searchWords: ["settings-libreoffice-words"],
-                        settingsKey: nil,
-                        target: nil
-                    )
-                ],
-                title: "settings-welcome-writing-writer"
-            ),
-            OnboardingWriting(
-                example: "(Shannon, 1948)",
-                id: .googleDocs,
-                line: "settings-welcome-writing-anywhere-line",
-                setup: [],
-                title: "settings-welcome-writing-google-docs"
-            ),
-            OnboardingWriting(
-                example: "(Shannon, 1948)",
-                id: .anywhere,
-                line: "settings-welcome-writing-anywhere-line",
-                setup: [],
-                title: "settings-welcome-writing-anywhere"
-            )
-        ],
-        writingSetUp: "settings-welcome-writing-set-up"
+        title: "onboarding-title"
     )
 
     static let help: [HelpItem] = [
@@ -4024,14 +3775,6 @@ enum SettingsDeclaration {
         "preview-zoom-in": .previewZoomIn,
         "preview-zoom-out": .previewZoomOut,
         "preview-zoom-reset": .previewZoomReset,
-        "recommended-all-on": .recommendedAllOn,
-        "recommended-except": .recommendedExcept,
-        "recommended-title": .recommendedTitle,
-        "recommended-turns-on": .recommendedTurnsOn,
-        "recommended-why-learn": .recommendedWhyLearn,
-        "recommended-why-login": .recommendedWhyLogin,
-        "recommended-why-online": .recommendedWhyOnline,
-        "recommended-why-recent": .recommendedWhyRecent,
         "settings-about-app-name": .settingsAboutAppName,
         "settings-about-licence": .settingsAboutLicence,
         "settings-about-licence-line": .settingsAboutLicenceLine,
@@ -4290,43 +4033,14 @@ enum SettingsDeclaration {
         "settings-view-licences": .settingsViewLicences,
         "settings-welcome-choices-title": .settingsWelcomeChoicesTitle,
         "settings-welcome-choose": .settingsWelcomeChoose,
-        "settings-welcome-cite": .settingsWelcomeCite,
-        "settings-welcome-cite-unset": .settingsWelcomeCiteUnset,
         "settings-welcome-finish": .settingsWelcomeFinish,
-        "settings-welcome-home-mac": .settingsWelcomeHomeMac,
-        "settings-welcome-library-later": .settingsWelcomeLibraryLater,
-        "settings-welcome-library-none": .settingsWelcomeLibraryNone,
-        "settings-welcome-library-title": .settingsWelcomeLibraryTitle,
-        "settings-welcome-moves-title": .settingsWelcomeMovesTitle,
-        "settings-welcome-paste-sentence": .settingsWelcomePasteSentence,
-        "settings-welcome-preview-title": .settingsWelcomePreviewTitle,
-        "settings-welcome-tip-commands": .settingsWelcomeTipCommands,
-        "settings-welcome-tip-commands-line": .settingsWelcomeTipCommandsLine,
-        "settings-welcome-tip-format": .settingsWelcomeTipFormat,
-        "settings-welcome-tip-format-line": .settingsWelcomeTipFormatLine,
-        "settings-welcome-tip-peek": .settingsWelcomeTipPeek,
-        "settings-welcome-tip-peek-line": .settingsWelcomeTipPeekLine,
-        "settings-welcome-tip-several": .settingsWelcomeTipSeveral,
-        "settings-welcome-tip-several-line": .settingsWelcomeTipSeveralLine,
-        "settings-welcome-try-again": .settingsWelcomeTryAgain,
-        "settings-welcome-try-done": .settingsWelcomeTryDone,
-        "settings-welcome-try-done-title": .settingsWelcomeTryDoneTitle,
-        "settings-welcome-try-open": .settingsWelcomeTryOpen,
-        "settings-welcome-try-step-cite": .settingsWelcomeTryStepCite,
-        "settings-welcome-try-step-open": .settingsWelcomeTryStepOpen,
-        "settings-welcome-try-step-type": .settingsWelcomeTryStepType,
-        "settings-welcome-writing-anywhere": .settingsWelcomeWritingAnywhere,
         "settings-welcome-writing-anywhere-line": .settingsWelcomeWritingAnywhereLine,
         "settings-welcome-writing-google-docs": .settingsWelcomeWritingGoogleDocs,
-        "settings-welcome-writing-latex": .settingsWelcomeWritingLatex,
         "settings-welcome-writing-latex-line": .settingsWelcomeWritingLatexLine,
-        "settings-welcome-writing-markdown": .settingsWelcomeWritingMarkdown,
         "settings-welcome-writing-markdown-line": .settingsWelcomeWritingMarkdownLine,
-        "settings-welcome-writing-set-up": .settingsWelcomeWritingSetUp,
         "settings-welcome-writing-title": .settingsWelcomeWritingTitle,
         "settings-welcome-writing-word": .settingsWelcomeWritingWord,
         "settings-welcome-writing-word-line": .settingsWelcomeWritingWordLine,
-        "settings-welcome-writing-writer": .settingsWelcomeWritingWriter,
         "settings-welcome-writing-writer-line": .settingsWelcomeWritingWriterLine,
         "settings-word": .settingsWord,
         "settings-word-fields": .settingsWordFields,
