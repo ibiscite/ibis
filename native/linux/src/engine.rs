@@ -447,6 +447,14 @@ impl Stream {
         }
     }
 
+    pub fn ai_status(&mut self) -> io::Result<SystemActionResult> {
+        self.request_system_action(&SystemActionRequest {
+            action: SystemAction::AiStatus {},
+            file: None,
+            language: catalogue::language(),
+        })
+    }
+
     pub fn citation_review(&mut self, file: Option<String>, action: SystemAction) -> io::Result<CitationReview> {
         match self.request_system_action(&SystemActionRequest {
             file,
