@@ -1036,6 +1036,49 @@ fn leaving_out_one_paper_cannot_collapse_two_citations_into_one_key() {
     assert_eq!(pair.read("draft.md"), "[@x]\n[@y]");
 }
 
+/// Kill the merge while its second text waits for the disk.
+fn stopped_after_the_first_text(pair: &Pair, command: &[&str], docs: [&str; 2]) {
+    let mut child = pair
+        .0
+        .command(env!("CARGO_BIN_EXE_ibis"))
+        .current_dir(pair.0.path())
+        .arg("bib")
+        .args(command)
+        .env("IBIS_TEST_SLOW_DISK", docs[1])
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    while pair.read(docs[0]) == "[@fen]" && child.try_wait().unwrap().is_none() {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    child.kill().unwrap();
+    assert!(!child.wait().unwrap().success());
+}
+
+#[test]
+#[cfg(debug_assertions)]
+fn texts_changed_for_a_list_that_was_merged_before_are_put_back_too() {
+    let docs = ["first.md", "second.md"];
+    let args = ["--document", docs[0], "--document", docs[1], "--change-text", "--yes"];
+    let command = [&["merge", "ours.bib", "theirs.bib", "--json"], args.as_slice()].concat();
+    let before = Pair::new(CLOUDS, MIST);
+    before.merge(&["--yes"]);
+    let list = before.read("ours.bib");
+    assert!(list.contains("@book{fena,"));
+    // A home of its own, where no running Ibis does the work without the slow disk.
+    let pair = Pair::new(&list, MIST);
+    for name in docs {
+        pair.write(name, "[@fen]");
+    }
+    stopped_after_the_first_text(&pair, &command, docs);
+    assert_eq!(pair.read(docs[0]), "[@fena]");
+    pair.run(&["check", "theirs.bib"]);
+    assert_eq!(docs.map(|name| pair.read(name)), ["[@fen]", "[@fen]"]);
+    assert_eq!(pair.read("ours.bib"), list);
+    pair.json(&args);
+    assert_eq!(docs.map(|name| pair.read(name)), ["[@fena]", "[@fena]"]);
+}
+
 #[test]
 fn a_merge_that_fails_or_stops_between_its_files_is_put_back() {
     let docs = ["first.md", "second.md"];
@@ -1053,22 +1096,7 @@ fn a_merge_that_fails_or_stops_between_its_files_is_put_back() {
         };
         if stops {
             for edited in [Some("[@fen] and more"), None] {
-                // Stop after the first document, while the second replacement waits for disk.
-                let mut child = pair
-                    .0
-                    .command(env!("CARGO_BIN_EXE_ibis"))
-                    .current_dir(pair.0.path())
-                    .arg("bib")
-                    .args(&command)
-                    .env("IBIS_TEST_SLOW_DISK", docs[1])
-                    .stdout(Stdio::null())
-                    .spawn()
-                    .unwrap();
-                while pair.read(docs[0]) == "[@fen]" && child.try_wait().unwrap().is_none() {
-                    std::thread::sleep(std::time::Duration::from_millis(5));
-                }
-                child.kill().unwrap();
-                assert!(!child.wait().unwrap().success());
+                stopped_after_the_first_text(&pair, &command, docs);
                 if let Some(edited) = edited {
                     pair.write(docs[1], edited);
                 }
