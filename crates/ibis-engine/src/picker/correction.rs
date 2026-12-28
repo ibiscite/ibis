@@ -22,11 +22,16 @@ use std::sync::Arc;
 pub struct Asked {
     /// The open document it is in.
     pub document: String,
-    /// Its place among the document's citations, for two that are alike.
+    /// Its place among the document's citations.
     pub id: String,
     pub code: String,
+    /// What the document shows for it.
+    pub text: String,
     /// The document's style.
     pub style: Option<String>,
+    /// Where others cite the same: all citations as they stood, which `id` counts in.
+    #[serde(default)]
+    pub among: Option<String>,
 }
 
 /// What a citation of the document becomes.
@@ -47,6 +52,13 @@ pub(super) enum Source {
     Text { over: PickerOver, format: String },
 }
 
+/// What the app in front has at its cursor.
+pub(super) enum Here {
+    Citation(Asked),
+    /// The line in a text, on either side of the cursor.
+    Line(String, String),
+}
+
 /// What the picker holds of the citation while it is changed.
 pub(super) struct Correction {
     source: Source,
@@ -54,6 +66,8 @@ pub(super) struct Correction {
     references: Vec<(ItemRef, PickerDetails)>,
     /// Which of them each on the shelf is.
     places: BTreeMap<u64, usize>,
+    /// The words after a citation in text are a page that its format can't name.
+    page_in_words: bool,
     /// The ones shown as the document holds them.
     outside: Option<Arc<Snapshot>>,
 }
@@ -122,25 +136,54 @@ impl PickerSession {
         }
     }
 
+    /// What the document shows where the citation will stand, unless it stays as it is.
+    pub(super) fn replaces(&self, preview: &str) -> Option<String> {
+        const SHOWN: usize = 80;
+        let old = match &self.correction.as_ref()?.source {
+            Source::Field(asked) => &asked.text,
+            Source::Text { over, .. } => &over.text,
+        };
+        let mut old = old.split_whitespace().collect::<Vec<_>>().join(" ");
+        if old.is_empty() || old == preview {
+            return None;
+        }
+        if let Some((end, _)) = old.char_indices().nth(SHOWN) {
+            old.truncate(end);
+            old.push('…');
+        }
+        Some(crate::catalogue::say(
+            self.language(),
+            "picker-replaces",
+            &[("citation", &old)],
+        ))
+    }
+
     /// A paper chosen while the document's only one is untouched takes its place,
-    /// with the words before it and the form. Its page was the old paper's.
+    /// with the form and the writer's words around it. Its page was the old paper's.
+    /// One that the search names, or gives a page or words, stays beside the others.
     pub(super) fn stand_in(&self, entries: &mut Vec<PickerEntry>) {
         let Some(correction) = &self.correction else { return };
-        let ([(_, was)], [first, chosen, ..]) = (&correction.references[..], &entries[..]) else {
+        let ([(item, was)], [first, chosen, ..]) = (&correction.references[..], &entries[..]) else {
             return;
         };
         let untouched = first
             .edit_target
             .occurrence
             .is_some_and(|id| correction.places.contains_key(&id))
+            && first.details == *was
             && self.added().map(|(_, details)| details).eq([was]);
-        if !untouched || chosen.added {
+        if !untouched || chosen.added || self.names(item) {
             return;
         }
         entries.remove(0);
         let details = &mut entries[0].details;
         details.prefix = details.prefix.take().or_else(|| was.prefix.clone());
         details.form = details.form.or(was.form);
+        if !correction.page_in_words {
+            let last = entries.len() - 1;
+            let details = &mut entries[last].details;
+            details.suffix = details.suffix.take().or_else(|| was.suffix.clone());
+        }
         for (index, entry) in entries.iter_mut().enumerate() {
             entry.edit_target.index = index;
         }
@@ -191,8 +234,10 @@ impl PickerSession {
         if let Some(correction) = &mut self.correction {
             correction.places = places;
         }
-        // A form the style does not have was never the person's change.
         if new {
+            // A Return kept while the library was read was not meant for this.
+            self.shelf_changed();
+            // A form the style does not have was never the person's change.
             let shown: Vec<_> = self.added().map(|(_, details)| details.clone()).collect();
             if let Some(correction) = &mut self.correction {
                 for ((_, details), shown) in correction.references.iter_mut().zip(shown) {
@@ -206,11 +251,12 @@ impl PickerSession {
         let asked = match &source {
             Source::Field(asked) => asked,
             Source::Text { over, format } => {
-                let written = self.read_written(engine, &over.text, format)?;
+                let (written, page_in_words) = self.read_written(engine, &over.text, format)?;
                 let correction = Correction {
                     source,
                     references: (written.iter().map(|(row, details)| (row.id.clone(), details.clone()))).collect(),
                     places: BTreeMap::new(),
+                    page_in_words,
                     outside: None,
                 };
                 let shown = written
@@ -239,6 +285,7 @@ impl PickerSession {
             source,
             references,
             places: BTreeMap::new(),
+            page_in_words: false,
             outside: Some(Arc::new(outside)),
         };
         Some((correction, shown))
@@ -281,6 +328,13 @@ impl PickerSession {
                 .collect()
         });
         Some(Correcting::Shown(Box::new(correction), shown, self.keeps_order()))
+    }
+
+    pub(super) fn cursor_at(&mut self, engine: &Engine, here: Here) {
+        match here {
+            Here::Citation(asked) => self.citation_here(engine, asked),
+            Here::Line(before, after) => self.text_here(engine, &before, &after),
+        }
     }
 
     /// Take up the citation at the cursor of the app in front, if a new one could go
@@ -330,7 +384,6 @@ impl PickerSession {
     fn take_up(&mut self, engine: &Engine, source: Source) {
         self.correct(engine, Correcting::Asked(source));
         self.opening.corrects = true;
-        self.shelf_changed();
     }
 
     /// The whole citation for the document it came from. `new` holds each

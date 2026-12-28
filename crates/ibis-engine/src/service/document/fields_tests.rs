@@ -557,6 +557,49 @@ fn a_citation_edited_by_hand_or_marked_dont_update_is_kept() {
     assert!(answer.edits.iter().all(|edit| edit.id == "bib" || edit.code_only));
 }
 
+#[test]
+fn another_paper_never_goes_under_wording_that_stays() {
+    let (engine, _folder) = open(Some(LIBRARY));
+    let new = CorrectedCite::Cite(cite("vale2024", None));
+    let own = |index| CorrectedCite::Kept {
+        index,
+        was: PickerDetails::default(),
+        now: PickerDetails::default(),
+    };
+    let ask = |change: fn(&mut Field), set: &FieldSet| {
+        let mut request = word_fixture("apa");
+        change(&mut request.fields[0]);
+        request.fields[0].set = Some(set.clone());
+        engine.document_fields(&request, &Cancellation::default()).unwrap()
+    };
+    let correct = |cites| FieldSet::Correct { cites, unsorted: false };
+    let reworded: fn(&mut Field) = |field| field.text = "(QUILL, 2019)".into();
+    let held: fn(&mut Field) = |field| field.held = true;
+    let locked: fn(&mut Field) = |field| {
+        field.code = field
+            .code
+            .replace("\"noteIndex\":", "\"dontUpdate\":true,\"noteIndex\":")
+    };
+    for (change, refusal) in [
+        (reworded, FieldsRefusal::KeptEdited("c1".into())),
+        (held, FieldsRefusal::KeptHeld("c1".into())),
+        (locked, FieldsRefusal::KeptEdited("c1".into())),
+    ] {
+        for cites in [vec![new.clone()], vec![own(0), new.clone()]] {
+            match ask(change, &correct(cites)) {
+                FieldsResult::Refused(said) => assert_eq!(said, refusal),
+                FieldsResult::Refreshed(answer) => panic!("{refusal:?}: {answer:?}"),
+            }
+        }
+        // The same paper keeps its place under the person's words.
+        assert!(matches!(
+            ask(change, &correct(vec![own(0)])),
+            FieldsResult::Refreshed(_)
+        ));
+    }
+    assert!(matches!(ask(|_| {}, &correct(vec![new])), FieldsResult::Refreshed(_)));
+}
+
 /// Astra: "[1] (see also)" stayed "[1]" after a new citation went before it.
 #[test]
 fn a_citation_edited_by_hand_is_named_once_its_number_moved() {

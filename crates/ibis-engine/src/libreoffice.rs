@@ -1264,7 +1264,9 @@ mod tests {
             document: "invented".into(),
             id: id.into(),
             code: String::new(),
+            text: String::new(),
             style: None,
+            among: None,
         };
         assert_eq!(asked_in(folder.path()), None);
         // The latest question is the one that counts.

@@ -24,24 +24,16 @@ impl<'a> Connection<'a> {
         Ok(state)
     }
 
-    /// The citation at the cursor of Word. It is read while the picker opens, so it can
-    /// arrive before the library does.
-    fn citation_here(&mut self, citation: &str) -> Result<PickerState, EngineError> {
-        let asked = serde_json::from_str(citation).map_err(|_| ErrorCode::BadInput)?;
-        if self.loading.as_ref().is_some_and(|loading| loading.opening.is_some()) {
-            self.here = Some(Here::Citation(asked));
-        } else {
-            self.session.citation_here(&self.engine, asked);
-        }
-        Ok(self.session.state(&self.engine))
-    }
-
-    /// The same for the line around the cursor of another app.
-    fn text_here(&mut self, before: String, after: String) -> PickerState {
-        if self.loading.as_ref().is_some_and(|loading| loading.opening.is_some()) {
-            self.here = Some(Here::Line(before, after));
-        } else {
-            self.session.text_here(&self.engine, &before, &after);
+    /// What the app in front has at its cursor. It is read while the picker opens, so it
+    /// can arrive before the library does, or after the picker opened somewhere else.
+    fn cursor_at(&mut self, opening: u64, here: Here) -> PickerState {
+        if self.asks_here.is_some_and(|from| opening >= from) {
+            self.asks_here = None;
+            if self.loading.as_ref().is_some_and(|loading| loading.opening.is_some()) {
+                self.here = Some(here);
+            } else {
+                self.session.cursor_at(&self.engine, here);
+            }
         }
         self.session.state(&self.engine)
     }
@@ -78,8 +70,13 @@ impl<'a> Connection<'a> {
         }
         let intent = match intent {
             PickerIntent::SuggestDocument { path } => return Ok(self.offer_document(Path::new(&path))),
-            PickerIntent::CitationHere { citation } => return self.citation_here(&citation),
-            PickerIntent::TextHere { before, after } => return Ok(self.text_here(before, after)),
+            PickerIntent::CitationHere { opening, citation } => {
+                let asked = serde_json::from_str(&citation).map_err(|_| ErrorCode::BadInput)?;
+                return Ok(self.cursor_at(opening, Here::Citation(asked)));
+            }
+            PickerIntent::TextHere { opening, before, after } => {
+                return Ok(self.cursor_at(opening, Here::Line(before, after)));
+            }
             PickerIntent::UseDocumentLibrary { shown } => return Ok(self.use_document_library(shown)),
             PickerIntent::AssistantOutput { id, decision, file } => {
                 return self.decide_assistant_output(id, decision, file);
@@ -87,6 +84,10 @@ impl<'a> Connection<'a> {
             intent => intent,
         };
         let dismissing = matches!(intent, PickerIntent::Dismiss);
+        if dismissing {
+            self.asks_here = None;
+            self.here = None;
+        }
         if dismissing {
             self.preview_picker_open = false;
             self.leave_editor();

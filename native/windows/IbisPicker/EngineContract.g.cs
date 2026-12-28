@@ -4874,10 +4874,12 @@ public sealed partial record PickerIntentSort(
 public sealed partial record PickerIntentSelected(
     [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerIntent;
 public sealed partial record PickerIntentCitationHere(
-    [property: JsonPropertyName("citation"), JsonRequired] string Citation) : PickerIntent;
+    [property: JsonPropertyName("citation"), JsonRequired] string Citation,
+    [property: JsonPropertyName("opening"), JsonRequired] ulong Opening) : PickerIntent;
 public sealed partial record PickerIntentTextHere(
     [property: JsonPropertyName("after"), JsonRequired] string After,
-    [property: JsonPropertyName("before"), JsonRequired] string Before) : PickerIntent;
+    [property: JsonPropertyName("before"), JsonRequired] string Before,
+    [property: JsonPropertyName("opening"), JsonRequired] ulong Opening) : PickerIntent;
 public sealed partial record PickerIntentSuggest(
     [property: JsonPropertyName("source"), JsonRequired] PickerSuggestionKind Source,
     [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerIntent;
@@ -5727,6 +5729,7 @@ public sealed partial record PickerScreen(
     [property: JsonPropertyName("reference_list")] PickerReferenceList? ReferenceList = null,
     [property: JsonPropertyName("remembered_format_owner")] string? RememberedFormatOwner = null,
     [property: JsonPropertyName("repeat_reference")] string? RepeatReference = null,
+    [property: JsonPropertyName("replaces")] string? Replaces = null,
     [property: JsonPropertyName("row_menu_target")] ItemRef? RowMenuTarget = null,
     [property: JsonPropertyName("scope_suggestions")] PickerScopeSuggestion[]? ScopeSuggestions = null,
     [property: JsonPropertyName("search_prompt")] string? SearchPrompt = null,
@@ -8868,7 +8871,7 @@ public sealed partial record WordInsertionUnconfirmed : WordInsertion;
 public sealed partial record WordInsertionTrackingOff : WordInsertion;
 
 [JsonConverter(typeof(WordRefusalConverter))]
-public enum WordRefusal { NoDocument, Automation, NotInFront, NoAnswer, Changed, Selection, Protected, Zotero, Unreadable, Reference, AnotherWork, Citation, Locator, Style, TooLarge, Failed }
+public enum WordRefusal { NoDocument, Automation, NotInFront, NoAnswer, Changed, Selection, Protected, Zotero, Unreadable, Reference, AnotherWork, Citation, Locator, Edited, Held, Style, TooLarge, Failed }
 
 internal sealed class WordRefusalConverter : JsonConverter<WordRefusal>
 {
@@ -8887,6 +8890,8 @@ internal sealed class WordRefusalConverter : JsonConverter<WordRefusal>
         "another-work" => WordRefusal.AnotherWork,
         "citation" => WordRefusal.Citation,
         "locator" => WordRefusal.Locator,
+        "edited" => WordRefusal.Edited,
+        "held" => WordRefusal.Held,
         "style" => WordRefusal.Style,
         "too-large" => WordRefusal.TooLarge,
         "failed" => WordRefusal.Failed,
@@ -8908,6 +8913,8 @@ internal sealed class WordRefusalConverter : JsonConverter<WordRefusal>
         WordRefusal.AnotherWork => "another-work",
         WordRefusal.Citation => "citation",
         WordRefusal.Locator => "locator",
+        WordRefusal.Edited => "edited",
+        WordRefusal.Held => "held",
         WordRefusal.Style => "style",
         WordRefusal.TooLarge => "too-large",
         WordRefusal.Failed => "failed",

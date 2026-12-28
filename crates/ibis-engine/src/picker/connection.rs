@@ -11,7 +11,7 @@ mod opening;
 
 use super::LibraryRead as Library;
 use super::announcements::Change;
-use super::correction::Correcting;
+use super::correction::{Correcting, Here};
 pub use super::delivery::held_effect;
 use super::editors::{self, Attached, Editors};
 use super::watches;
@@ -101,12 +101,6 @@ pub enum Turned {
     Draining,
 }
 
-/// What the app in front has at its cursor.
-enum Here {
-    Citation(crate::Asked),
-    Line(String, String),
-}
-
 /// One shell's picker session and the settings profile it reads.
 pub struct Connection<'a> {
     services: Services<'a>,
@@ -136,6 +130,8 @@ pub struct Connection<'a> {
     session: PickerSession,
     /// The citation at the cursor, until the library is there to open it with.
     here: Option<Here>,
+    /// The first revision of the opening that may still hear what is at the cursor.
+    asks_here: Option<u64>,
     pending: Option<(Instant, Delivered)>,
     /// Typing and moving answer with the rows; the citation follows (`rows_first`).
     rows_first: bool,
@@ -255,6 +251,7 @@ impl<'a> Connection<'a> {
             next_full: None,
             found: Arc::default(),
             here: None,
+            asks_here: None,
             loading: None,
             editor: None,
             editor_listener: None,
@@ -1239,7 +1236,8 @@ impl<'a> Connection<'a> {
         }
         self.editor = editor.clone();
         self.session.clear_suggestion();
-        if request.summoned.unwrap_or(!request.resume) {
+        let summoned = request.summoned.unwrap_or(!request.resume);
+        if summoned {
             self.here = None;
         }
         let _speaking = self.speak_as(request.language)?;
@@ -1434,6 +1432,9 @@ impl<'a> Connection<'a> {
         let loading = matches!(library, Library::Loading);
         let source = selection.as_ref().map(|selection| &selection.source);
         let result = self.finish_open(source, library, &mut opening, None);
+        if summoned {
+            self.asks_here = Some(result.revision);
+        }
         if let Some(pending) = self.loading.as_mut().filter(|_| join) {
             pending.opening = Some(opening);
             pending.revision = result.revision;

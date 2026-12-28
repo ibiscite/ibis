@@ -2850,6 +2850,16 @@ impl PickerSession {
             .filter(|item| self.typed.last().is_none_or(|typing| typing.details_for(item)))
     }
 
+    /// Whether the search names this paper, finished or as the row it is at.
+    pub(super) fn names(&self, item: &ItemRef) -> bool {
+        self.found.iter().flat_map(|found| &found.segments).any(|segment| {
+            let list = segment.list.iter().flatten();
+            let row = segment.row.as_ref().filter(|_| segment.complete);
+            list.chain(row).any(|row| &row.id == item)
+                || !segment.complete && segment.list.is_none() && self.typed_highlight() == Some(item)
+        })
+    }
+
     fn typed_details(&self, item: &ItemRef) -> PickerDetails {
         if self.typed_highlight() != Some(item) {
             return PickerDetails::default();
@@ -4250,6 +4260,7 @@ impl PickerSession {
             });
         screen.preview = (can_deliver && screen.show_action_row).then_some(preview).flatten();
         screen.preview_pending = pending && screen.show_action_row;
+        screen.replaces = (screen.preview.as_ref()).and_then(|preview| self.replaces(&preview.text));
         if let Some(preview) = &screen.preview
             && self
                 .receipt_loss

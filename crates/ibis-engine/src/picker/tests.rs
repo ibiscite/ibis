@@ -7572,7 +7572,9 @@ fn cited_in_word(items: &serde_json::Value) -> crate::Asked {
         document: "Invented.docx".into(),
         id: "b1".into(),
         code: format!(" ADDIN ZOTERO_ITEM CSL_CITATION {code} "),
+        text: "(see Fen, 1999, p. 17)".into(),
         style: Some("apa".into()),
+        among: None,
     }
 }
 
@@ -7583,7 +7585,8 @@ fn the_citation_at_the_cursor_of_word_is_replaced_by_the_paper_chosen() {
     std::fs::write(&settings, r#"{"paste":true,"word_fields":true}"#).unwrap();
     let lost =
         json!({"type":"book","title":"Lost Lanterns","author":[{"family":"Fen"}],"issued":{"date-parts":[[1999]]}});
-    let items = json!([{"uris":["urn:ibis:gone"],"itemData":lost,"locator":"17","label":"page","prefix":"see "}]);
+    let items = json!([{"uris":["urn:ibis:gone"],"itemData":lost,"locator":"17","label":"page","prefix":"see ",
+        "suffix":", emphasis added"}]);
     let asked = cited_in_word(&items);
     let whole = |state: &PickerState| {
         state
@@ -7599,7 +7602,14 @@ fn the_citation_at_the_cursor_of_word_is_replaced_by_the_paper_chosen() {
     picker.citation_here(&engine, asked.clone());
     let state = picker.state(&engine);
     assert_eq!((state.query.as_str(), whole(&state)), ("lanterns p. 42", before));
-    assert_eq!(state.screen.preview.as_ref().unwrap().text, "(see Vale, 2024, p. 42)");
+    assert_eq!(
+        state.screen.preview.as_ref().unwrap().text,
+        "(see Vale, 2024, p. 42, emphasis added)"
+    );
+    assert_eq!(
+        state.screen.replaces.as_deref(),
+        Some("\u{2068}(see Fen, 1999, p. 17)\u{2069} becomes")
+    );
     // A press on the screen before it shows this one first.
     assert!(returns_on(&engine, &mut picker, &typed).deliver.is_none());
     let state = picker.state(&engine);
@@ -7636,7 +7646,9 @@ fn the_citation_at_the_cursor_of_word_is_replaced_by_the_paper_chosen() {
     .unwrap();
     let change: crate::Corrected = serde_json::from_str(&word.unwrap().change.unwrap()).unwrap();
     assert_eq!(change.asked, asked);
-    assert!(matches!(&change.cites[..], [crate::CorrectedCite::New(new)] if new.prefix == "see "));
+    assert!(
+        matches!(&change.cites[..], [crate::CorrectedCite::New(new)] if new.prefix == "see " && new.suffix == ", emphasis added")
+    );
 
     // One being made stays, another app has no such citation, and what can't be read is said.
     let (mut picker, _) = pending_over(&engine, "winword.exe", "apa", None, "lanterns");
@@ -7684,6 +7696,14 @@ fn a_citation_written_in_text_is_replaced_in_its_own_form() {
             "d2020, p. 3]",
             "[see @new2024]",
             "[see @old2020, p. 3]",
+        ),
+        // The writer's words stay on both sides, and only the page goes.
+        (
+            "pandoc",
+            "Tides [see @ol",
+            "d2020, {p. 3}, emphasis added]",
+            "[see @new2024, {}emphasis added]",
+            "[see @old2020, {p. 3}, emphasis added]",
         ),
         ("pandoc", "As @ol", "d2020 says", "@new2024", "@old2020"),
         ("pandoc-bare", "Tides @ol", "d2020", "@new2024", "@old2020"),
@@ -7742,11 +7762,33 @@ fn a_citation_written_in_text_is_replaced_in_its_own_form() {
         assert!(returns_on(&engine, &mut picker, &typed).deliver.is_none());
         let state = picker.state(&engine);
         assert_eq!(state.screen.preview.as_ref().unwrap().text, expected);
+        assert_eq!(state.screen.replaces, Some(format!("\u{2068}{over}\u{2069} becomes")));
         assert!(returns_on(&engine, &mut picker, &state).deliver.is_some());
         // Nothing chosen writes the same again.
         let (_dir, engine, mut picker, _) = over_text(&["old2020", "new2024"], format, "");
         picker.text_here(&engine, before, after);
-        assert_eq!(picker.state(&engine).screen.preview.unwrap().text, over);
+        let screen = picker.state(&engine).screen;
+        assert_eq!((screen.preview.unwrap().text.as_str(), screen.replaces), (over, None));
+    }
+}
+
+#[test]
+fn the_old_paper_stays_when_the_search_names_it() {
+    for (query, expected) in [
+        ("old2020; new2024", "[see @old2020, p. 3; @new2024]"),
+        ("new2024; old2020", "[see @old2020, p. 3; @new2024]"),
+        ("new2024", "[see @new2024]"),
+    ] {
+        let (_dir, engine, mut picker, _) = over_text(&["old2020", "new2024"], "pandoc", query);
+        picker.text_here(&engine, "Tides [see @old", "2020, p. 3] rise");
+        assert_eq!(picker.state(&engine).screen.preview.unwrap().text, expected, "{query}");
+    }
+    // A page typed for it is one more reason to stay.
+    for query in ["new2024; old2020 12", "old2020 12; new2024"] {
+        let (_dir, engine, mut picker, _) = over_text(&["old2020", "new2024"], "pandoc", query);
+        picker.text_here(&engine, "Tides [@old", "2020] rise");
+        let text = picker.state(&engine).screen.preview.unwrap().text;
+        assert_eq!(text, "[@old2020, p. 12; @new2024]", "{query}");
     }
 }
 
@@ -7780,6 +7822,8 @@ fn text_that_ibis_would_not_write_the_same_is_left_alone() {
         ("Tides rise", " here", false),
         ("Write to fen@ol", "d2020.org", false),
         ("Tides [@gone", "2020] rise", true),
+        // The key inside is no citation of its own.
+        ("Tides [@old", "2020, p. 3, emphasis added] rise", true),
         ("Ask @some", "one", false),
         ("Tides [@old2020 with  its", " own words] rise", true),
         ("Tides \\cite[a", " {b} c][d]{old2020,gone2020}", true),

@@ -643,10 +643,7 @@ impl<'a> Connection<'a> {
         let library = self.take_up(selection, completion.read, whole);
         let mut result = self.finish_open(Some(&source), library, &mut opening, Some(revision));
         if let Some(here) = self.here.take() {
-            match here {
-                super::Here::Citation(asked) => self.session.citation_here(&self.engine, asked),
-                super::Here::Line(before, after) => self.session.text_here(&self.engine, &before, &after),
-            }
+            self.session.cursor_at(&self.engine, here);
             result.state = self.session.state(&self.engine);
         }
         if let Some(changes) = &self.changes {

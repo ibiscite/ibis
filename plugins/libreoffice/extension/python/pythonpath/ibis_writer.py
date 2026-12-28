@@ -686,7 +686,8 @@ class Writer:
         cursor.gotoRange(end, True)
         for field, obj in self.fields():
             anchor = obj.getAnchor()
-            if not field["code"].startswith(CITATION) or not self.holds(text, anchor, cursor):
+            # One pasted from Word is still a field of Word, which Edit Citation turns into a mark.
+            if not bare(field["code"]).startswith(CITATION) or not self.holds(text, anchor, cursor):
                 continue
             # A mark grows over words typed at its end. Looking it over takes longer, so only here.
             with self.still():

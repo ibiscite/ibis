@@ -54,6 +54,8 @@ public sealed partial class PickerWindow
 
     private void ShowPreview(PickerState? state)
     {
+        Replaces.Text = state?.Screen.Replaces ?? "";
+        Replaces.Visibility = Replaces.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         LeftOut.Text = state?.Screen.LeftOut ?? "";
         LeftOut.Visibility = LeftOut.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         LookupLine.Text = state?.Screen.LookupLine ?? "";
@@ -103,6 +105,8 @@ public sealed partial class PickerWindow
         ShowStatusLine();
         // The card says what it holds and, with several references, how many; the badge itself stays silent.
         string name = SettingsDeclaration.Text("token", text);
+        if (state.Screen.Replaces is { } old)
+            name = old + " " + name;
         if (state.Screen.LeftOut is { } loss)
             name += " " + loss;
         AutomationProperties.SetName(CitationPreviewButton, label is null ? name : $"{name}, {label}");
