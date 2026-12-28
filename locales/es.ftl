@@ -2294,7 +2294,9 @@ ai-add-keep-all = Conservar todas las verificadas
 ai-add-review-previous = Anterior
 ai-add-review-next = Siguiente
 ai-add-confirm-title = { $app } quiere añadir una referencia
-ai-add-confirm-message = ¿Añadir “{ $reference }” a { $library }? { $reason }
+ai-add-confirm-message = Esta solicitud no ha modificado { $library }.
+    Si eliges Añadir, se creará una entrada para «{ $reference }».
+    { $reason }
 ai-add-confirm-yes = Añadir
 ai-add-confirm-no = No añadir
 ai-add-no-identifier = La app no dio ningún DOI, ISBN u otro número, así que Ibis no pudo comprobar esta referencia.

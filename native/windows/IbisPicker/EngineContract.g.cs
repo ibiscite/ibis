@@ -851,10 +851,10 @@ public sealed partial record AiAdditionReceipt(
 
 public sealed partial record AiAdditionState(
     [property: JsonPropertyName("authorize_zotero"), JsonRequired] bool AuthorizeZotero,
+    [property: JsonPropertyName("confirmations"), JsonRequired] AiAdditionConfirmation[] Confirmations,
     [property: JsonPropertyName("count"), JsonRequired] ulong Count,
     [property: JsonPropertyName("label"), JsonRequired] string Label,
     [property: JsonPropertyName("unreviewed"), JsonRequired] AiAddition[] Unreviewed,
-    [property: JsonPropertyName("confirmation")] AiAdditionConfirmation? Confirmation = null,
     [property: JsonPropertyName("keep_all")] AiAdditionDecision? KeepAll = null,
     [property: JsonPropertyName("next")] ulong? Next = null,
     [property: JsonPropertyName("previous")] ulong? Previous = null,

@@ -152,7 +152,7 @@ fn unverified_ai_addition_confirms_once_and_undo_preserves_crlf_and_later_entrie
     assert_eq!(fixture.add("codex", "Quiet signals").unwrap().id, proposal.id);
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
     let state = fixture.state();
-    let confirmation = state.confirmation.unwrap();
+    let confirmation = state.confirmations.into_iter().next().unwrap();
     assert_eq!(confirmation.id, proposal.id);
     assert!(confirmation.title.contains("Codex"));
     for text in ["Quiet signals", "Çelik 2024", "couldn’t check", "lanterns.bib"] {
@@ -171,7 +171,7 @@ fn unverified_ai_addition_confirms_once_and_undo_preserves_crlf_and_later_entrie
         "{written}"
     );
     let state = fixture.state();
-    assert!(state.confirmation.is_none());
+    assert!(state.confirmations.is_empty());
     assert_eq!(state.count, 1);
     let receipt = state.receipt.unwrap();
     assert_eq!(receipt.id, proposal.id);
@@ -194,6 +194,51 @@ fn unverified_ai_addition_confirms_once_and_undo_preserves_crlf_and_later_entrie
 }
 
 #[test]
+fn two_ai_requests_can_be_reviewed_together_and_decided_out_of_order() {
+    use AiAdditionDecision::*;
+    let fixture = Fixture::new();
+    let first = fixture.add("codex", "Invented river charts").unwrap();
+    let second = fixture.add("codex", "Invented mountain maps").unwrap();
+    let store = Proposals::beside(&fixture.settings);
+    let status = |id| store.get(id).unwrap().status;
+
+    // Opening and reopening the list must neither accept nor dismiss anything.
+    for _ in 0..2 {
+        let state = fixture.state();
+        assert_eq!(state.count, 2);
+        assert_eq!(state.confirmations.len(), 2);
+        assert!(state.unreviewed.is_empty() && state.keep_all.is_none());
+        for proposal in [&first, &second] {
+            let row = state.confirmations.iter().find(|r| r.id == proposal.id).unwrap();
+            assert!(row.explanation.contains("lanterns.bib"));
+            assert!(row.explanation.contains(proposal.title()));
+            assert_eq!(status(&proposal.id), Status::Pending);
+        }
+        assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
+    }
+
+    fixture.decide(DontAdd { id: second.id.clone() }).unwrap();
+    let remaining = fixture.state();
+    assert_eq!(remaining.confirmations.len(), 1);
+    assert_eq!(remaining.confirmations[0].id, first.id);
+    assert_eq!(status(&second.id), Status::Rejected);
+    assert_eq!(status(&first.id), Status::Pending);
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
+
+    fixture.decide(Add { id: first.id.clone() }).unwrap();
+    let written = fs::read_to_string(&fixture.bib).unwrap();
+    assert!(written.starts_with(BIB) && written.contains(first.title()) && !written.contains(second.title()));
+    let state = fixture.state();
+    assert!(state.confirmations.is_empty());
+    assert_eq!(state.unreviewed.len(), 1);
+    assert_eq!(state.unreviewed[0].id, first.id);
+    fixture.decide(Remove { id: first.id.clone() }).unwrap();
+    assert_eq!(status(&first.id), Status::Undone);
+    assert_eq!(status(&second.id), Status::Rejected);
+    assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
+}
+
+#[test]
 fn disabled_apps_cannot_submit_or_commit_and_declining_never_writes() {
     use AiAdditionDecision::*;
     let fixture = Fixture::new();
@@ -208,9 +253,9 @@ fn disabled_apps_cannot_submit_or_commit_and_declining_never_writes() {
         WriteProblem::AddingDisabled
     );
     let other = fixture.add("cursor", "Other signals").unwrap();
-    assert_eq!(fixture.state().confirmation.unwrap().id, other.id);
+    assert_eq!(fixture.state().confirmations.into_iter().next().unwrap().id, other.id);
     fixture.decide(DontAdd { id: other.id }).unwrap();
-    assert!(fixture.state().confirmation.is_none());
+    assert!(fixture.state().confirmations.is_empty());
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
 }
 
@@ -228,7 +273,7 @@ fn a_duplicate_written_while_confirmation_waits_is_refused() {
             .kind,
         WriteProblem::AlreadyInLibrary
     );
-    assert!(fixture.state().confirmation.is_none());
+    assert!(fixture.state().confirmations.is_empty());
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), external);
 }
 
@@ -248,7 +293,7 @@ fn an_addition_that_could_not_be_written_still_waits() {
     fs::write(&backups, "in the way").unwrap();
     assert_eq!(add().unwrap_err().kind, WriteProblem::BackupFailed);
     fs::remove_file(&backups).unwrap();
-    assert_eq!(fixture.state().confirmation.unwrap().id, id);
+    assert_eq!(fixture.state().confirmations.into_iter().next().unwrap().id, id);
     add().unwrap();
     assert!(fs::read_to_string(&fixture.bib).unwrap().contains("Quiet signals"));
 }
@@ -268,7 +313,10 @@ fn an_addition_stopped_before_it_was_written_still_waits() {
         pdf: None,
     });
     Proposals::beside(&fixture.settings).save(&proposal).unwrap();
-    assert_eq!(fixture.state().confirmation.unwrap().id, proposal.id);
+    assert_eq!(
+        fixture.state().confirmations.into_iter().next().unwrap().id,
+        proposal.id
+    );
     fixture.decide(AiAdditionDecision::Add { id: proposal.id }).unwrap();
     assert!(fs::read_to_string(&fixture.bib).unwrap().contains("Quiet signals"));
 }
@@ -327,7 +375,7 @@ fn verified_agent_retries_share_one_review_and_commit_only_once() {
     });
     assert_eq!(a.id, b.id);
     assert_eq!(a.status, Status::Pending);
-    assert_eq!(fixture.state().confirmation.unwrap().id, a.id);
+    assert_eq!(fixture.state().confirmations.into_iter().next().unwrap().id, a.id);
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
     let confirm = || fixture.decide(AiAdditionDecision::Add { id: a.id.clone() });
     confirm().unwrap();

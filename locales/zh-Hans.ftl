@@ -2132,7 +2132,9 @@ ai-add-keep-all = 保留所有已验证的条目
 ai-add-review-previous = 上一个
 ai-add-review-next = 下一个
 ai-add-confirm-title = { $app } 想要添加一条参考文献
-ai-add-confirm-message = 要将“{ $reference }”添加到 { $library } 吗？{ $reason }
+ai-add-confirm-message = 此请求尚未更改 { $library }。
+    选择“添加”会为“{ $reference }”新建一条记录。
+    { $reason }
 ai-add-confirm-yes = 添加
 ai-add-confirm-no = 不添加
 ai-add-no-identifier = 该应用没有提供 DOI、ISBN 或其他编号，因此 Ibis 无法核对这条文献。

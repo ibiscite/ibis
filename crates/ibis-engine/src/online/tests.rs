@@ -2283,7 +2283,9 @@ fn verified_ai_additions_wait_for_explicit_review_before_becoming_citable() {
         assert!(pending.unverified.is_none() && pending.receipt.is_none());
         let confirmation = review_state(&settings, Language::English, 0)
             .unwrap()
-            .confirmation
+            .confirmations
+            .into_iter()
+            .next()
             .unwrap();
         assert_eq!(confirmation.id, pending.id);
         assert!(confirmation.explanation.contains(pending.title()));
@@ -2304,7 +2306,7 @@ fn verified_ai_additions_wait_for_explicit_review_before_becoming_citable() {
     assert_eq!(before.matches("Added by AI").count(), 4);
     let state = review_state(&settings, Language::default(), 0).unwrap();
     assert_eq!(state.count, 4);
-    assert!(state.confirmation.is_none());
+    assert!(state.confirmations.is_empty());
     assert_eq!(
         add("doi:10.5555/LANTERNS", serde_json::Map::new())
             .unwrap_err()
