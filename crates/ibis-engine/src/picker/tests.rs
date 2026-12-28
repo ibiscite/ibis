@@ -2774,6 +2774,24 @@ fn a_pasted_list_cites_every_key_in_order() {
 }
 
 #[test]
+fn partial_pdf_coverage_keeps_the_duplicate_and_ignored_filter_warnings() {
+    let fog = |id: &str| json!({"id":id,"type":"article-journal","title":"Study of fog","DOI":"10.5555/fog.1"});
+    let (_dir, engine) = library(vec![fog("one"), fog("two")]);
+    for (query, warning) in [
+        ("10.5555/fog.1", "in this library more than once"),
+        ("fog sort:sideways", "sort:sideways"),
+    ] {
+        let request = serde_json::from_value(json!({"query":query})).unwrap();
+        let mut result = engine.command_search(&request, &Cancellation::default()).unwrap();
+        assert!(!result.hits.is_empty());
+        let coverage = "1 PDF (only partly read)";
+        result.hint = Some(coverage.into());
+        let hint = search_hint(&mut result, Language::English).unwrap();
+        assert!(hint.contains(warning) && hint.ends_with(coverage), "{query}: {hint}");
+    }
+}
+
+#[test]
 fn one_identifier_gives_one_citation_when_a_library_has_the_paper_twice() {
     let fog = |id: &str, given: &str, title: &str| {
         json!({"id":id, "citation-key":id, "type":"article-journal", "title":title,
@@ -4629,7 +4647,17 @@ fn power_search_agrees_with_the_picker_and_discovers_fields_and_actions() {
         ("y:2021 a:", "Ari Åström (1)"),
     ] {
         let found = find(&engine, query, &[], Language::English);
-        assert!(found.hint.unwrap_or_default().contains(expected), "{query}");
+        let hint = found.hint.unwrap_or_default();
+        assert!(hint.contains(expected), "{query}");
+        assert!(!hint.contains("Filter needs a value"), "{query}: {hint}");
+        let mut with_scan = search(query, 50);
+        let completion = with_scan.hint.take().unwrap();
+        with_scan.hint = Some(format!("{completion} · 1 PDF (only partly read)"));
+        let combined = search_hint(&mut with_scan, Language::English).unwrap();
+        assert!(
+            combined.starts_with(&completion) && combined.ends_with("(only partly read)"),
+            "{combined}"
+        );
     }
 
     let mut picker = session(&engine, "pandoc");

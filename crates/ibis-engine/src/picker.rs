@@ -1287,6 +1287,29 @@ fn pieces(typed: &str) -> Vec<&str> {
     }
 }
 
+/// A coverage note can last as long as a scanned page is in the library.
+/// Keep the warning about this particular query in front of it.
+fn search_hint(result: &mut crate::service::SearchResult, language: Language) -> Option<String> {
+    let warning = held_twice(result, language).or_else(|| {
+        let issue = result.ignored.first()?;
+        if result.has_completions
+            && result.ignored.len() == 1
+            && matches!(issue.reason, ibis_core::search::query::QueryIssueKind::MissingValue)
+        {
+            return None;
+        }
+        Some(format!(
+            "{} “{}”",
+            issue.message(),
+            issue.token.chars().take(80).collect::<String>()
+        ))
+    });
+    match (warning, result.hint.take()) {
+        (Some(warning), Some(line)) => Some(format!("{warning} · {line}")),
+        (warning, line) => warning.or(line),
+    }
+}
+
 /// That a library holds twice what a pasted DOI or key names. The same paper in
 /// two libraries, such as Zotero and a project's file, is no fault.
 fn held_twice(result: &crate::service::SearchResult, language: Language) -> Option<String> {
@@ -1546,18 +1569,7 @@ pub(crate) fn search(
         if result.hits.is_empty() {
             empty_search = crate::no_matches_unread(&result.unread, language);
         }
-        hint = result
-            .hint
-            .clone()
-            .or_else(|| held_twice(&result, language))
-            .or_else(|| {
-                let issue = result.ignored.first()?;
-                Some(format!(
-                    "{} “{}”",
-                    issue.message(),
-                    issue.token.chars().take(80).collect::<String>()
-                ))
-            });
+        hint = search_hint(&mut result, language);
         // Sorting changes the list order, not the evidence used to decide
         // whether Return can cite a result the person has yet to choose.
         let current = if sort == PickerSort::Relevance || result.list.is_some() {
