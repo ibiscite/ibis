@@ -1,6 +1,11 @@
 //! Read-only catalogue requests. The caller owns disclosure, consent and transport.
 //! A response only offers choices, even when the server found exactly one work.
+mod configuration;
 mod sru;
+
+use configuration::CKAN_SEARCH;
+pub(crate) use configuration::{LAB, validate_endpoint};
+pub use configuration::{LabCatalogue, Standard};
 
 use super::{
     EngineError, LookupChoice, LookupResult, OnlineService, input, lookup_websites::date, normalize_record, not_found,
@@ -23,7 +28,7 @@ enum Protocol {
 /// A known service description. These are not network grants.
 #[derive(Clone, Copy)]
 pub struct Source {
-    service: OnlineService,
+    pub(super) service: OnlineService,
     name: &'static str,
     endpoint: &'static str,
     protocol: Protocol,
@@ -69,10 +74,11 @@ pub const CANADA: Source = Source {
     protocol: Protocol::Ckan,
 };
 
-pub const SOURCES: [Source; 4] = [DNB, BNF, SWISSCOVERY, CANADA];
+pub const SOURCES: [Source; 5] = [DNB, BNF, SWISSCOVERY, CANADA, LAB];
 
 pub struct Search {
     source: Source,
+    configuration: Option<LabCatalogue>,
     url: Url,
     limit: usize,
 }
@@ -88,6 +94,10 @@ impl Source {
 
     /// Search literal text. Never accept raw CQL, Solr syntax or additional URL parameters.
     pub fn search(self, text: &str, limit: usize) -> Result<Search, EngineError> {
+        self.search_at(text, limit, None)
+    }
+
+    pub(super) fn validate(text: &str, limit: usize) -> Result<(), EngineError> {
         if !(1..=super::find::OFFERED).contains(&limit)
             || text.len() > 512
             || text.trim().is_empty()
@@ -95,8 +105,26 @@ impl Source {
         {
             return Err(input());
         }
-        super::may_leave(text)?;
-        let mut url = Url::parse(self.endpoint).map_err(|_| service())?;
+        super::may_leave(text)
+    }
+
+    pub(super) fn search_at(
+        mut self,
+        text: &str,
+        limit: usize,
+        configuration: Option<LabCatalogue>,
+    ) -> Result<Search, EngineError> {
+        Self::validate(text, limit)?;
+        let endpoint = match &configuration {
+            Some(config) => {
+                if config.standard == Standard::Ckan {
+                    self.protocol = Protocol::Ckan;
+                }
+                &config.address
+            }
+            None => self.endpoint,
+        };
+        let mut url = Url::parse(endpoint).map_err(|_| service())?;
         let mut term = String::from("\"");
         for c in text.trim().chars() {
             if matches!(c, '\\' | '"') || matches!(self.protocol, Protocol::Sru { .. }) && matches!(c, '*' | '?' | '^')
@@ -119,14 +147,17 @@ impl Source {
                 url.set_query(url.query().map(|q| q.replace('+', "%20")).as_deref());
             }
             Protocol::Ckan => {
-                url.query_pairs_mut()
-                    .append_pair("q", &term)
-                    .append_pair("fq", "dataset_type:dataset")
-                    .append_pair("rows", &limit.to_string());
+                let mut query = url.query_pairs_mut();
+                query.append_pair("q", &term);
+                if self.service == OnlineService::Canada {
+                    query.append_pair("fq", "dataset_type:dataset");
+                }
+                query.append_pair("rows", &limit.to_string());
             }
         }
         Ok(Search {
             source: self,
+            configuration,
             url,
             limit,
         })
@@ -138,6 +169,18 @@ type Records = Vec<(String, Value)>;
 impl Search {
     pub(super) fn service(&self) -> OnlineService {
         self.source.service
+    }
+
+    pub(super) fn configured_label(&self) -> Option<String> {
+        self.configuration.as_ref().map(LabCatalogue::label)
+    }
+
+    /// Compare the whole saved destination again at the network boundary.
+    pub(super) fn check_destination(&self, device: &crate::settings::Device) -> Result<bool, EngineError> {
+        if self.source.configured(device)? != self.configuration {
+            return Err(input());
+        }
+        Ok(self.configuration.is_some())
     }
 
     pub fn url(&self) -> &Url {
@@ -163,7 +206,17 @@ impl Search {
         let accessed = date(retrieved_on).ok_or_else(input)?;
         let (count, records) = match self.source.protocol {
             Protocol::Sru { .. } => sru::read(body, self.limit)?,
-            Protocol::Ckan => ckan(body, self.limit)?,
+            Protocol::Ckan => {
+                let endpoint = self
+                    .configuration
+                    .as_ref()
+                    .map_or(self.source.endpoint, |config| &config.address);
+                ckan(
+                    body,
+                    self.limit,
+                    endpoint.strip_suffix(CKAN_SEARCH).ok_or_else(service)?,
+                )?
+            }
         };
         if count == 0 {
             return Err(not_found());
@@ -174,8 +227,15 @@ impl Search {
             if key.len() > 512 || key.chars().any(char::is_control) {
                 continue;
             }
-            let id = format!("{}:{key}", self.source.id());
-            item["source"] = json!(self.source.name);
+            let id = match &self.configuration {
+                Some(config) => format!("{}:{}:{key}", self.source.id(), config.address),
+                None => format!("{}:{key}", self.source.id()),
+            };
+            item["source"] = json!(
+                self.configuration
+                    .as_ref()
+                    .map_or(self.source.name, |config| &config.name)
+            );
             item["accessed"] = accessed.clone();
             if let Ok(record) = normalize_record(item, &id)
                 && seen.insert(id)
@@ -211,7 +271,7 @@ pub fn select<'a>(result: &'a LookupResult, id: &str) -> Result<&'a Value, Engin
     Ok(record)
 }
 
-fn ckan(body: &[u8], limit: usize) -> Result<(u64, Records), EngineError> {
+fn ckan(body: &[u8], limit: usize, base: &str) -> Result<(u64, Records), EngineError> {
     let reply: Value = serde_json::from_slice(body).map_err(|_| service())?;
     if reply["success"] != true {
         return Err(service());
@@ -222,7 +282,14 @@ fn ckan(body: &[u8], limit: usize) -> Result<(u64, Records), EngineError> {
     if count < packages.len() as u64 {
         return Err(service());
     }
-    Ok((count, packages.iter().take(limit).filter_map(dataset).collect()))
+    Ok((
+        count,
+        packages
+            .iter()
+            .take(limit)
+            .filter_map(|package| dataset(package, base))
+            .collect(),
+    ))
 }
 
 fn text(value: &Value) -> Option<&str> {
@@ -237,7 +304,7 @@ fn title(value: &Value) -> Option<&str> {
 }
 
 // https://github.com/open-data/ckanext-canada/tree/master/ckanext/canada/schemas
-fn dataset(package: &Value) -> Option<(String, Value)> {
+fn dataset(package: &Value, base: &str) -> Option<(String, Value)> {
     let id = text(&package["id"])?;
     if !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
         || text(&package["type"]).is_some_and(|t| t != "dataset")
@@ -246,7 +313,7 @@ fn dataset(package: &Value) -> Option<(String, Value)> {
     }
     let mut record = json!({
         "type":"dataset", "title":title(package)?,
-        "URL":format!("https://open.canada.ca/data/en/dataset/{id}")
+        "URL":format!("{base}/dataset/{id}")
     });
     if let Some(publisher) = title(&package["organization"]) {
         record["publisher"] = json!(publisher);

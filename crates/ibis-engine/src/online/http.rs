@@ -244,6 +244,10 @@ impl Http {
     }
 
     pub(super) fn link(&self, value: &str) -> Result<Url, EngineError> {
+        self.public_link(value, false)
+    }
+
+    fn public_link(&self, value: &str, configured_catalogue: bool) -> Result<Url, EngineError> {
         let url = link(value)?;
         #[cfg(test)]
         if self.local.as_ref().is_some_and(|local| url.origin() == local.origin()) {
@@ -263,10 +267,15 @@ impl Http {
             after: CONNECT.into(),
             ..NextTimeout::default()
         };
-        if let Ok(addresses) = DefaultResolver::default().resolve(&uri, self.agent.config(), timeout)
-            && !addresses.iter().any(|addr| is_global_address(addr.ip()))
-        {
-            return Err(input());
+        match DefaultResolver::default().resolve(&uri, self.agent.config(), timeout) {
+            Ok(addresses)
+                if !addresses.iter().any(|addr| is_global_address(addr.ip()))
+                    || configured_catalogue && addresses.iter().any(|addr| !is_global_address(addr.ip())) =>
+            {
+                return Err(input());
+            }
+            Err(_) if configured_catalogue => return Err(offline()),
+            _ => {}
         }
         self.cancel.check()?;
         Ok(url)
@@ -332,12 +341,33 @@ impl Http {
     }
 
     /// Search checks the literal terms before CQL adds its own backslashes.
-    /// Require the registered owner of the host to match the disclosed switch.
+    /// A private configuration authorizes only this typed search, never
+    /// ordinary catalogue GETs, page loads, authentication or redirects.
     pub(super) fn search(&self, query: &super::catalogue_search::Search) -> Result<Vec<u8>, EngineError> {
-        if self.check_catalogue(query.url())? != Some(query.service()) {
-            return Err(service());
-        }
-        let response = self.catalogue_get(query.url(), query.accept())?;
+        let owner = query.service();
+        self.require(owner)?;
+        let check_destination = || {
+            let saved = crate::settings::load(self.settings.as_deref().ok_or_else(super::off)?);
+            let settings = saved.cites().map_err(|_| super::off())?;
+            query.check_destination(&settings.device)
+        };
+        let response = if matches!(owner, OnlineService::Lab | OnlineService::Bnf) && check_destination()? {
+            self.permission(Some(owner))?;
+            let url = self.public_link(query.url().as_str(), true)?;
+            let target = self.target(&url, Some(owner))?;
+            // Proxy DNS can take seconds. The same switch could now name a different lab.
+            check_destination()?;
+            self.agent
+                .get(target.as_str())
+                .header("Accept", query.accept())
+                .call()
+                .map_err(unreached)?
+        } else {
+            if self.check_catalogue(query.url())? != Some(owner) {
+                return Err(service());
+            }
+            self.catalogue_get(query.url(), query.accept())?
+        };
         if !response.status().is_success() {
             return Err(service());
         }

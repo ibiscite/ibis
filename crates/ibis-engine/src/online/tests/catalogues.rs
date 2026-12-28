@@ -9,10 +9,12 @@ pub(super) fn reply(path: &str, target: &str) -> Option<&'static str> {
         "/sru/dnb" if target.contains("nohits") => {
             r#"<searchRetrieveResponse xmlns="http://www.loc.gov/zing/srw/"><numberOfRecords>0</numberOfRecords></searchRetrieveResponse>"#
         }
-        "/sru/dnb" => include_str!("../catalogue_search/dnb.xml"),
-        "/api/SRU" => include_str!("../catalogue_search/bnf.xml"),
+        "/sru/dnb" | "/lab/sru" => include_str!("../catalogue_search/dnb.xml"),
+        "/api/SRU" | "/alternate/SRU" => include_str!("../catalogue_search/bnf.xml"),
         "/view/sru/41SLSP_NETWORK" => include_str!("../catalogue_search/swisscovery.xml"),
-        "/data/en/api/3/action/package_search" => include_str!("../catalogue_search/canada.json"),
+        "/data/en/api/3/action/package_search" | "/tides/api/3/action/package_search" => {
+            include_str!("../catalogue_search/canada.json")
+        }
         "/api/v2/studies/NCT01234567" if target.contains("?fields=NCTId") => {
             r#"{"protocolSection":{"identificationModule":{"nctId":"NCT01234567","briefTitle":"Invented lantern study","organization":{"fullName":"Vale Institute"}},"statusModule":{"studyFirstPostDateStruct":{"date":"2025-01-06"}}}}"#
         }
@@ -404,4 +406,210 @@ fn the_picker_discloses_a_catalogue_before_sending_and_waits_for_a_choice() {
     assert!(result.deliver.is_none());
     assert_eq!(result.screen.sections[0].rows.len(), 2);
     assert_eq!(std::fs::read_to_string(path).unwrap(), contents);
+}
+
+#[test]
+fn configured_catalogues_require_separate_consent_and_only_send_public_words() {
+    use crate::settings::{
+        Owner,
+        native::{get_key, set_key},
+    };
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let owner = Owner::open(folder.path().join("settings.json"));
+    let cancel = Cancellation::default();
+    let lookup = |engine: &Engine, text: &str| engine.dispatch(Method::Lookup, &json!({"identifier":text}), &cancel);
+    let lab = json!({"name":"Tide Survey","standard":"ckan","address":"https://data.example.org/tides/api/3/action/package_search"});
+    let bnf = json!("https://books.example.org/alternate/SRU");
+    set_key(&owner, "lab_catalogue", lab.clone()).unwrap();
+    set_key(&owner, "bnf_endpoint", bnf.clone()).unwrap();
+    assert_eq!(get_key(&owner, "lab_catalogue").unwrap(), lab);
+    assert_eq!(get_key(&owner, "bnf_endpoint").unwrap(), bnf);
+    let backup = crate::settings::backup::export(&owner.read().settings, "0.0.0").unwrap();
+    assert!(!backup.contains("example.org") && !backup.contains("Tide Survey"));
+    let text = "lab:in:Secret Copper tides #Private k:Hidden";
+    for query in [text, "bnf: Copper tides"] {
+        assert_eq!(
+            lookup(&engine, query).unwrap_err().reason,
+            Some(ErrorReason::OnlineServiceOff)
+        );
+    }
+    set_key(&owner, "online_services", json!(["lab", "bnf", "unpaywall"])).unwrap();
+    set_key(&owner, "online_actions", json!(false)).unwrap();
+    assert_eq!(
+        lookup(&engine, text).unwrap_err().reason,
+        Some(ErrorReason::OnlineActionsOff)
+    );
+    set_key(&owner, "online_actions", json!(true)).unwrap();
+    assert!(
+        engine
+            .online_http(&cancel)
+            .unwrap()
+            .endpoint("https://data.example.org/anything")
+            .is_err()
+    );
+    assert!(lookup(&engine.for_ai_app(), text).is_err());
+    assert!(lookup(&engine, "lab: /Users/example/private.pdf").is_err());
+    assert!(lookup(&engine, "lab: https://example.org").is_err());
+    assert!(lookup(&engine, "lab: in:Secret").is_err());
+    assert!(server.requests.lock().unwrap().is_empty());
+    let response = lookup(&engine, text).unwrap();
+    let data: LookupResult = serde_json::from_value(response.data).unwrap();
+    let id = "lab:https://data.example.org/tides/api/3/action/package_search:invented-coves";
+    let chosen = catalogue_search::select(&data, id).unwrap();
+    assert_eq!(chosen["title"], "Les criques");
+    assert_eq!(chosen["source"], "Tide Survey");
+    assert_eq!(chosen["URL"], "https://data.example.org/tides/dataset/invented-coves");
+    assert!(chosen["accessed"]["date-parts"][0].is_array());
+    assert!(catalogue_search::select(&data, "canada:invented-coves").is_err());
+    lookup_snapshot(chosen).unwrap();
+    let response = lookup(&engine, "bnf: Copper tides").unwrap();
+    assert!(
+        response.data["choices"][0]["record"]["id"]
+            .as_str()
+            .unwrap()
+            .starts_with("bnf:https://books.example.org/alternate/SRU:")
+    );
+    let requests = std::mem::take(&mut *server.requests.lock().unwrap());
+    assert_eq!(requests.len(), 2);
+    assert!(
+        requests[0]
+            .line
+            .starts_with("GET /tides/api/3/action/package_search?q=%22Copper+tides%22&rows=5 ")
+    );
+    assert!(requests[1].line.starts_with("GET /alternate/SRU?"));
+    assert!(requests[1].line.contains("bib.anywhere") && requests[1].line.contains("recordSchema=dublincore"));
+    for request in requests {
+        for private in ["Secret", "Private", "Hidden", "reader", "Tide Survey"] {
+            assert!(!request.line.contains(private));
+        }
+        assert!(request.body.is_empty());
+        assert!(!request.headers.contains("authorization") && !request.headers.contains("cookie"));
+    }
+    set_key(&owner, "lab_catalogue", Value::Null).unwrap();
+    set_key(&owner, "bnf_endpoint", Value::Null).unwrap();
+    assert_eq!(get_key(&owner, "online_services").unwrap(), json!(["unpaywall"]));
+    set_key(&owner, "online_services", json!(["lab"])).unwrap();
+    assert!(lookup(&engine, text).is_err());
+    assert!(server.requests.lock().unwrap().is_empty());
+}
+
+#[test]
+fn lab_picker_binds_the_displayed_destination_even_if_the_service_is_enabled_again() {
+    use crate::settings::{Owner, native::set_key};
+    use ibis_core::contract::picker::PickerIntent;
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let owner = Owner::open(folder.path().join("settings.json"));
+    let configure = |address: &str| {
+        set_key(
+            &owner,
+            "lab_catalogue",
+            json!({"name":"Lantern Lab","standard":"sru","address":address}),
+        )
+        .unwrap();
+        assert!(!owner.read().settings.portable.online_service(OnlineService::Lab));
+        set_key(&owner, "online_services", json!(["lab"])).unwrap();
+    };
+    configure("https://first.example.org/lab/sru");
+    let path = folder.path().join("invented.bib");
+    let contents = "@book{mirrors, title={Invented mirrors}}\n";
+    std::fs::write(&path, contents).unwrap();
+    engine.open_file(&path, &Cancellation::default()).unwrap();
+    let mut picker = over_a_file(&path, |_| {}, &engine);
+    let shown = picker
+        .act(
+            &engine,
+            PickerIntent::LookupText {
+                text: "lab: Copper tides in:Secret".into(),
+            },
+        )
+        .unwrap();
+    let line = crate::catalogue::unmarked(shown.screen.lookup_line.as_ref().unwrap());
+    assert!(line.contains("Lantern Lab") && line.contains("first.example.org") && !line.contains("Secret"));
+    let http = engine.online_http(&Cancellation::default()).unwrap();
+    let source = catalogue_search::LAB;
+    let old = source
+        .search_at("Copper tides", 5, source.destination(&engine).unwrap())
+        .unwrap();
+    configure("https://second.example.org/lab/sru");
+    assert!(http.search(&old).is_err());
+    let next = picker.act(&engine, press_lookup(&shown)).unwrap();
+    assert!(server.requests.lock().unwrap().is_empty());
+    assert!(next.screen.lookup_line.as_ref().unwrap().contains("second.example.org"));
+    let result = picker.act(&engine, press_lookup(&next)).unwrap();
+    assert!(result.deliver.is_none());
+    assert_eq!(result.screen.sections[0].rows.len(), 1);
+    assert!(result.screen.addition.is_none());
+    let choose = json!({"intent":"enter","run_action":false,"shown":result.revision,"clicked":result.screen.sections[0].rows[0].id});
+    let selected = picker.act(&engine, serde_json::from_value(choose).unwrap()).unwrap();
+    let preview = selected.screen.addition.unwrap().review.unwrap();
+    assert!(preview.contents.contains("Lantern Lab") && preview.contents.contains("Wellen"));
+    assert_eq!(std::fs::read_to_string(path).unwrap(), contents);
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].line.starts_with("GET /lab/sru?version=1.2"));
+    assert!(requests[0].line.contains("cql.serverChoice") && requests[0].line.contains("recordSchema=dc&"));
+}
+
+#[test]
+fn catalogue_settings_reject_credentials_private_hosts_and_other_services() {
+    use crate::settings::{Owner, native::set_key};
+    let folder = tempfile::tempdir().unwrap();
+    let owner = Owner::open(folder.path().join("settings.json"));
+    for address in [
+        "http://data.example.org/sru",
+        "https://user:secret@data.example.org/sru",
+        "https://data.example.org/sru?key=secret",
+        "https://data.example.org/sru#secret",
+        "https://data.example.org:8080/sru",
+        "https://data.example.org/a%2Fb",
+        "https://library.local/sru",
+        "https://127.0.0.1/sru",
+        "https://[::1]/sru",
+        "https://10.0.0.8/sru",
+        "https://api.crossref.org/works",
+    ] {
+        assert!(set_key(&owner, "bnf_endpoint", json!(address)).is_err(), "{address}");
+        let lab = json!({"name":"Tides","standard":"sru","address":address});
+        assert!(set_key(&owner, "lab_catalogue", lab).is_err(), "{address}");
+    }
+    for (name, standard) in [
+        ("", "sru"),
+        ("Tides\nLab", "sru"),
+        ("Tides", "other"),
+        ("Tides", "ckan"),
+    ] {
+        let lab = json!({"name":name,"standard":standard,"address":"https://data.example.org/sru"});
+        assert!(set_key(&owner, "lab_catalogue", lab).is_err());
+    }
+    assert!(!owner.path().exists());
+}
+
+#[test]
+fn a_saved_bnf_override_is_revalidated_and_never_redirected_or_retried_at_the_default() {
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let lookup = |address: &str| {
+        std::fs::write(
+            folder.path().join("settings.json"),
+            json!({"online_actions":true, "online_services":["bnf"], "bnf_endpoint":address}).to_string(),
+        )
+        .unwrap();
+        engine.dispatch(
+            Method::Lookup,
+            &json!({"identifier":"bnf: Lanterns"}),
+            &Cancellation::default(),
+        )
+    };
+    assert!(lookup("https://reader:secret@books.example.org/SRU").is_err());
+    assert!(server.requests.lock().unwrap().is_empty());
+    // This fixture replies with a 302 to another host.
+    assert!(lookup("https://books.example.org/10.5555/other-registry").is_err());
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert!(requests[0].line.starts_with("GET /10.5555/other-registry?"));
 }

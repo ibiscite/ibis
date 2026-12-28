@@ -236,7 +236,7 @@ pub(crate) fn read(
                 ],
             )
         }
-        Target::OnlineServices {} => online_services(&saved),
+        Target::OnlineServices {} => online_services(&saved, engine),
         Target::ClearHistory {} => Page::new(
             "settings-clear-history",
             vec![
@@ -300,7 +300,7 @@ fn secret_entry(purpose: SettingsEntryPurpose, saved: Result<bool, EngineError>)
 }
 
 /// One switch per online service, each with a line on what it sends.
-fn online_services(saved: &SettingsResult) -> Page {
+fn online_services(saved: &SettingsResult, engine: &crate::Engine) -> Page {
     // Each service waits on Online actions: while it is off, the switches are
     // dimmed, as every row that depends on another switch is.
     let master = saved.preferences.online_actions;
@@ -317,6 +317,18 @@ fn online_services(saved: &SettingsResult) -> Page {
                 );
             if service == ibis_core::contract::settings::OnlineService::Unpaywall && saved.unpaywall_email.is_none() {
                 row.value = Some(crate::catalogue::say(None, "settings-online-service-needs-email", &[]));
+            }
+            use crate::online::catalogue_search::{BNF, LAB};
+            use ibis_core::contract::settings::OnlineService;
+            let source = match service {
+                OnlineService::Lab => Some(LAB),
+                OnlineService::Bnf => Some(BNF),
+                _ => None,
+            };
+            if let Some(source) = source
+                && let Ok(Some(config)) = source.destination(engine)
+            {
+                row.value = Some(config.label());
             }
             row
         })
@@ -1992,8 +2004,11 @@ mod online_services_tests {
             )
             .unwrap()
         };
+        let engine = crate::Engine::new()
+            .unwrap()
+            .with_online_settings(owner.path().to_owned());
         let usable = |on| {
-            let page = super::online_services(&set(on));
+            let page = super::online_services(&set(on), &engine);
             let purposes = page.groups[1]
                 .rows
                 .iter()

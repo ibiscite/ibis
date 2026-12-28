@@ -1499,6 +1499,31 @@ pub fn set_key(owner: &Owner, key: &str, value: serde_json::Value) -> Result<(),
             "editor_endpoint" => SettingsChangeRequest::SetEditorEndpoint { on: boolean()? },
             "unpaywall_email" => SettingsChangeRequest::SetUnpaywallEmail { email: choice()? },
             "backup_folder" => SettingsChangeRequest::SetBackupFolder { folder: choice()? },
+            "lab_catalogue" => {
+                let lab: Option<crate::online::catalogue_search::LabCatalogue> =
+                    serde_json::from_value(value).map_err(|_| ErrorCode::BadInput)?;
+                if let Some(catalogue) = &lab {
+                    catalogue.validate()?;
+                }
+                return change_device(owner, |settings| {
+                    if settings.device.lab_catalogue != lab {
+                        settings.portable.edit_online_services().remove(&OnlineService::Lab);
+                        settings.device.lab_catalogue = lab;
+                    }
+                });
+            }
+            "bnf_endpoint" => {
+                let address = choice()?;
+                if let Some(url) = &address {
+                    crate::online::catalogue_search::validate_endpoint(url, OnlineService::Bnf)?;
+                }
+                return change_device(owner, |settings| {
+                    if settings.device.bnf_endpoint != address {
+                        settings.portable.edit_online_services().remove(&OnlineService::Bnf);
+                        settings.device.bnf_endpoint = address;
+                    }
+                });
+            }
             "online_services" => {
                 let services: std::collections::BTreeSet<OnlineService> =
                     serde_json::from_value(value).map_err(|_| ErrorCode::BadInput)?;
@@ -1640,6 +1665,8 @@ fn structured_key(key: &str) -> bool {
             | "ai_log_queries"
             | "attachment_text"
             | "attachment_text_once"
+            | "lab_catalogue"
+            | "bnf_endpoint"
             | "online_services"
             | "unpaywall_email"
     ) || attachment_key(key).is_some()

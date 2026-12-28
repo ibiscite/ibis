@@ -25,6 +25,7 @@ pub(super) struct ScreenInput<'a> {
     pub query: &'a str,
     /// What Look Up Online would send, when it is offered.
     pub sends: Option<&'a str>,
+    pub disclosure: Option<&'a crate::online::Disclosure>,
     /// What the question to go online says it would send.
     pub question: Option<String>,
     pub has_rows: bool,
@@ -408,7 +409,8 @@ impl ScreenInput<'_> {
                         match self.sends.and_then(|_| {
                             let name = display_name(library);
                             let name = [("name", &*name)];
-                            crate::online::say_sent(lang, "picker-no-matches-sends", self.query, &name)
+                            self.disclosure
+                                .map(|line| line.say(lang, "picker-no-matches-sends", &name))
                         }) {
                             Some(line) => line,
                             None => crate::catalogue::say(
@@ -440,7 +442,8 @@ impl ScreenInput<'_> {
                 Some(hidden) => {
                     let sends = self
                         .sends
-                        .and_then(|_| crate::online::say_sent(lang, "picker-online-sends", self.query, &[]));
+                        .and(self.disclosure)
+                        .map(|line| line.say(lang, "picker-online-sends", &[]));
                     let detail = [Some(hidden.detail.clone()), sends].into_iter().flatten();
                     (hidden.title.clone(), Some(detail.collect::<Vec<_>>().join(" ")))
                 }

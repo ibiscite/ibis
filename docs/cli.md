@@ -1371,6 +1371,40 @@ ibis add --choice canada:example-id --bib references.bib --json < results.json
 ibis add --choice canada:example-id --bib references.bib --confirm TOKEN < results.json
 ```
 
+### A lab catalogue or another BnF address
+
+Set one lab catalogue on this computer. Replace the example with your
+catalogue’s public HTTPS search endpoint. Use one of these commands.
+
+```sh
+ibis settings set lab_catalogue '{"name":"Lantern Lab","standard":"sru","address":"https://library.example.org/sru"}'
+ibis settings set lab_catalogue '{"name":"Tide Survey","standard":"ckan","address":"https://data.example.org/api/3/action/package_search"}'
+```
+
+SRU needs version 1.2, the `cql.serverChoice` index and Dublin Core
+records in XML (`dc`). CKAN needs the full `/api/3/action/package_search`
+endpoint. For a different BnF endpoint, use
+`ibis settings set bnf_endpoint https://library.example.org/bnf/SRU`.
+It must support BnF’s `bib.anywhere` index and `dublincore` schema.
+Use a public address without credentials, query parameters or a fragment.
+
+After changing a destination, enable **Online actions** and the corresponding
+**Lab catalogue** or **National Library of France (BnF)** switch under
+**Settings › Libraries › Online services**. In the picker, type
+`lab: Copper tides` or `bnf: Les lanternes`, check the destination and choose
+**Look Up Online**. Choose one of the returned records. The CLI uses the
+same prefixes and saved result selection as above.
+
+```sh
+ibis lookup 'lab: Copper tides' --json > results.json
+ibis settings get lab_catalogue
+ibis settings set lab_catalogue null
+ibis settings set bnf_endpoint null
+```
+
+The last two commands remove the lab catalogue and restore the default
+BnF address. Each change switches that service off.
+
 ### Software
 
 `lookup` also cites software as a CSL `software` item, with its version, its
