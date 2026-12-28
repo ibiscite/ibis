@@ -1337,6 +1337,8 @@ pub enum PickerRowAction {
     CopyAtTimestamp,
     /// A question to paste into an AI app, with just this work's bibliographic details.
     CopyAiQuestion,
+    /// Just the highlighted work, using the person's selection.txt template.
+    CopySelection,
     /// The DOI or web page in the browser.
     OpenLink,
     /// The recording at the single timestamp on this citation.

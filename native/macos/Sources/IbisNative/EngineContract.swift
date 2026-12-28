@@ -5812,6 +5812,7 @@ enum PickerRowAction: String, Codable, Hashable, Sendable {
     case copyCitation = "copy-citation"
     case copyAtTimestamp = "copy-at-timestamp"
     case copyAiQuestion = "copy-ai-question"
+    case copySelection = "copy-selection"
     case openLink = "open-link"
     case openAtTimestamp = "open-at-timestamp"
     case attachments = "attachments"
