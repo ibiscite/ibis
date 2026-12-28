@@ -2318,6 +2318,43 @@ fn a_document_report_shows_what_leaves_before_it_looks_for_new_works() {
 }
 
 #[test]
+fn a_document_report_places_a_paper_that_cites_a_work_withdrawn_before_it() {
+    let fixture = Fixture::new();
+    let on = r#"{"online_actions":true,"online_services":["crossref"]}"#;
+    fs::write(&fixture.settings, on).unwrap();
+    fs::write(
+        &fixture.library,
+        "@article{vale2020, title={Invented tides}, year={2020}, doi={10.5555/later-citing}}\n\
+         @article{fen2015, title={Invented lamps}, year={2015}, doi={10.5555/later-withdrawn}}\n",
+    )
+    .unwrap();
+    let path = fixture.path("draft.md");
+    fs::write(&path, "Invented.\n\nSee [@vale2020] and [@fen2015].\n").unwrap();
+    let server = crate::online::tests::Server::new();
+    let mut engine = Fixture::engine().unwrap();
+    engine.online_test_http = Some(Arc::new(server.http()));
+    engine.open_file(&fixture.library, &Cancellation::default()).unwrap();
+    let work = Work::local(&fixture.settings, Words(Language::English), engine);
+    let HomeResult::Report { report } = work.check(work.standing(&path).unwrap(), true).unwrap() else {
+        panic!("expected a report")
+    };
+    let texts: Vec<_> = report.findings.iter().map(|finding| &finding.text).collect();
+    let later = report
+        .findings
+        .iter()
+        .find(|finding| finding.text.contains("2020-03-05"))
+        .unwrap_or_else(|| panic!("{texts:?}"));
+    assert!(matches!(later.kind, HomeFindingKind::Retraction));
+    assert!(later.text.contains("2018-01-02"), "{}", later.text);
+    assert!(
+        later.text.contains("also cites 10.5555/later-withdrawn"),
+        "{}",
+        later.text
+    );
+    assert_eq!(later.place.as_ref().map(|place| place.line), Some(3));
+}
+
+#[test]
 fn citations_preserve_reverse_library_order_and_repetitions() {
     let mut fixture = Fixture::new();
     fs::write(

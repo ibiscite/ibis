@@ -2287,6 +2287,12 @@ online-doi-invalid = { $doi } — This isn’t a valid DOI.
 online-doi-updates = { $doi } — Crossref lists: { $updates }. Check the publisher’s notice before citing it.
 online-update-notice = notice of { $update }
 online-update-related = { $update } ({ $doi })
+# A paper published after a work it cites was withdrawn. $published and $withdrawn are dates such as 2026, 2026-03
+# or 2026-03-04. $doi and $cited are DOIs. Citing a withdrawn work can be deliberate: don't call it a mistake.
+later-citation = { $doi }, published { $published }, cites { $cited }. Retraction Watch dates that work’s withdrawal { $withdrawn }. Check how the paper uses it.
+# $finding is the sentence above.
+later-citation-direct = { $finding } Your document also cites { $cited } itself.
+later-citation-indirect = { $finding } Ibis found no citation of { $cited } in your document.
 # Lines of `ibis new-works` and its report in the window. $label is the person's name for the draft, $since a date
 # such as 2026-01-31, and $works titles separated by semicolons.
 new-works-found = { $count ->

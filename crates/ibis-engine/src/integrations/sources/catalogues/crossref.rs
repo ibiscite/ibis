@@ -123,10 +123,14 @@ fn calm(name: &str, initials: usize) -> String {
     calmed.collect()
 }
 
-pub(super) fn updates(http: &Http, doi: &str) -> Result<(RetractionStatus, Vec<WorkUpdate>), Limited> {
+pub(super) fn updates(
+    http: &Http,
+    doi: &str,
+) -> Result<(RetractionStatus, Vec<WorkUpdate>, later_citations::Facts), Limited> {
     use RetractionStatus::*;
+    use later_citations::Facts;
     if public_doi(doi).is_none() {
-        return Ok((InvalidDoi, Vec::new()));
+        return Ok((InvalidDoi, Vec::new(), Facts::default()));
     }
     let result = (|| {
         let mut endpoint = http.endpoint("https://api.crossref.org/works/")?;
@@ -136,16 +140,19 @@ pub(super) fn updates(http: &Http, doi: &str) -> Result<(RetractionStatus, Vec<W
     // Transport errors are per-DOI findings. Only a 429 stops the batch.
     match result {
         Ok(response) if response.status().as_u16() == 429 => Err(Limited),
-        Ok(response) if response.status().as_u16() == 404 => Ok((NoCrossrefRecord, Vec::new())),
+        Ok(response) if response.status().as_u16() == 404 => Ok((NoCrossrefRecord, Vec::new(), Facts::default())),
         Ok(response) => Ok(match metadata_response(response) {
-            Ok(body) if body["message"].is_object() => project(&body["message"], doi),
-            _ => (CouldNotCheck, Vec::new()),
+            Ok(body) if body["message"].is_object() => {
+                let (status, updates) = project(&body["message"], doi);
+                (status, updates, Facts::read(&body["message"], doi))
+            }
+            _ => (CouldNotCheck, Vec::new(), Facts::default()),
         }),
-        _ => Ok((CouldNotCheck, Vec::new())),
+        _ => Ok((CouldNotCheck, Vec::new(), Facts::default())),
     }
 }
 
-fn project(message: &Value, doi: &str) -> (RetractionStatus, Vec<WorkUpdate>) {
+pub(super) fn project(message: &Value, doi: &str) -> (RetractionStatus, Vec<WorkUpdate>) {
     let mut updates = BTreeSet::new();
     for (field, is_notice) in [("updated-by", false), ("update-to", true)] {
         for update in array(&message[field]) {
@@ -188,7 +195,7 @@ fn project(message: &Value, doi: &str) -> (RetractionStatus, Vec<WorkUpdate>) {
     (RetractionStatus::listed(&updates), updates)
 }
 
-fn update_kind(kind: &str) -> Option<UpdateKind> {
+pub(super) fn update_kind(kind: &str) -> Option<UpdateKind> {
     let kind = kind.to_ascii_lowercase().replace([' ', '_'], "-");
     match kind.as_str() {
         "retraction" => Some(UpdateKind::Retracted),
