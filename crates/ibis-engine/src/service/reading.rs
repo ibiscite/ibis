@@ -29,6 +29,8 @@ mod image;
 pub use image::PageImageResult;
 mod file;
 pub use file::AttachmentFile;
+mod week;
+pub use week::{ReadingMark, ReadingWeekResult};
 mod highlights;
 pub use highlights::{HighlightEntry, HighlightKind, HighlightsResult, MAX_HIGHLIGHTS};
 mod index;

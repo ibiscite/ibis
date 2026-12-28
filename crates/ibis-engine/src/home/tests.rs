@@ -156,6 +156,70 @@ fn fix(report: &HomeReport) -> &HomeAction {
 }
 
 #[test]
+fn reading_week_sees_a_mark_added_after_the_library_opened() {
+    let server = crate::service::sources::zotero_fixture::Server::new();
+    let mut fixture = Fixture::new();
+    fs::write(&fixture.settings, r#"{"library":{"zotero":"user"}}"#).unwrap();
+    let engine = || Engine::with_zotero_port(server.port);
+    let opened = engine().unwrap();
+    fixture
+        .jobs
+        .overview(
+            HomeOverviewRequest {
+                language: Language::English,
+                library_file: None,
+                again: false,
+            },
+            opened.clone(),
+            fixture.settings.clone(),
+        )
+        .unwrap();
+    let cancel = Cancellation::default();
+    assert!(opened.reading_week(&cancel).unwrap().value.marks.is_empty());
+
+    // Only the PDF annotations change. The paper and its title stay the same.
+    *server.highlight.lock().unwrap() = Some(serde_json::json!({
+        "key":"ANNO0007", "version":1, "itemType":"annotation", "parentItem":"PDFA0001",
+        "annotationType":"highlight", "annotationText":"A new observation", "annotationPageLabel":"iv",
+        "dateAdded":jiff::Timestamp::now().strftime("%Y-%m-%dT%H:%M:%SZ").to_string()
+    }));
+    let job = fixture
+        .jobs
+        .start(
+            HomeStartRequest {
+                language: Language::English,
+                library_file: None,
+                work: HomeWork::ReadingWeek {},
+            },
+            engine,
+            fixture.settings.clone(),
+            fixture.changes.clone(),
+        )
+        .unwrap();
+    let done = fixture.wait_for(job.id, |state| !state.running);
+    let Some(HomeResult::ReadingWeek { week }) = done.result else {
+        panic!("{}", done.status);
+    };
+    assert_eq!(week.marks.len(), 1);
+    assert_eq!(week.marks[0].text, "A new observation");
+    assert_eq!(
+        week.marks[0].uri,
+        "zotero://open-pdf/library/items/PDFA0001?annotation=ANNO0007"
+    );
+
+    // A long-lived CLI also checks Zotero again. A restarted Zotero can serve
+    // identical paper versions with different marks.
+    server.instance.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let reply = opened
+        .dispatch(crate::Method::ReadingWeek, &serde_json::json!({}), &cancel)
+        .unwrap();
+    assert_eq!(reply.data["marks"][0]["text"], "A new observation");
+
+    // A different source must not reuse the earlier Library's marks.
+    assert!(fixture.run(HomeWork::ReadingWeek {}).result.is_none());
+}
+
+#[test]
 fn cancelled_and_superseded_workers_cannot_publish_a_late_document() {
     let mut fixture = Fixture::new();
     let session = &mut fixture.jobs;

@@ -222,7 +222,7 @@ fn open_and_closed_highlights_match_by_library() {
         let id = i as i64 + 30;
         let library = if pdf == 22 { 2 } else { 1 };
         db.execute(
-            "INSERT INTO items VALUES(?1,?2,?3,1,5,'2020-01-01','2020-01-01')",
+            "INSERT INTO items VALUES(?1,?2,?3,1,5,'2020-01-01 00:00:00','2020-01-02 00:00:00')",
             rusqlite::params![id, library, key],
         )
         .unwrap();
@@ -236,6 +236,8 @@ fn open_and_closed_highlights_match_by_library() {
         }
         let mut row = mark(&key, 1, words);
         let data = &mut row["data"];
+        data["dateAdded"] = json!("2020-01-01T00:00:00Z");
+        data["dateModified"] = json!("2020-01-02T00:00:00Z");
         data["parentItem"] = json!(match pdf {
             21 => "FILE0002",
             24 => "FILE0004",
@@ -287,6 +289,11 @@ fn open_and_closed_highlights_match_by_library() {
     for (id, library) in &live.libraries {
         let rows = live.search_children[id].highlights.as_ref().unwrap();
         assert!(closed.search_children[id].highlights.as_ref() == Some(rows));
+        for reading in [&live, &closed] {
+            let pdfs = reading.pdf_highlights(id).unwrap().collect::<Vec<_>>();
+            assert_eq!(pdfs.len(), rows.len());
+            assert!(pdfs.iter().all(|(_, mark)| mark.added == Some(1_577_836_800)));
+        }
         if *library == Library::User {
             assert_eq!(rows.len(), 6);
             assert_eq!(rows[0].1.page_label.as_deref(), Some("xxiv"));

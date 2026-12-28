@@ -298,6 +298,51 @@ public sealed partial class IbisWindow
 
     }
 
+    private Task ReadingWeekAsync() => RunAsync(async client =>
+    {
+        if (await JobAsync(client, new HomeWorkReadingWeek()) is not HomeResultReadingWeek result) return;
+        var week = result.Week;
+        var panel = new StackPanel { Spacing = DesignTokens.GapRelated };
+        var comments = new CheckBox { Content = week.Filter };
+        panel.Children.Add(comments);
+        if (week.Notice is { } notice) panel.Children.Add(ReviewText(notice));
+        var empty = ReviewText(week.Empty);
+        panel.Children.Add(empty);
+        var rows = new List<(StackPanel Row, bool Commented)>();
+        foreach (var mark in week.Marks)
+        {
+            var row = new StackPanel { Spacing = DesignTokens.GapRelated };
+            var jump = new HyperlinkButton
+            {
+                Content = new TextBlock { Text = mark.Reference, TextWrapping = TextWrapping.Wrap },
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+            };
+            AutomationProperties.SetName(jump, mark.Reference);
+            jump.Click += async (_, _) => await OpenLinkAsync(mark.Uri);
+            row.Children.Add(jump);
+            if (mark.Text.Length > 0) row.Children.Add(ReviewText(mark.Text));
+            if (mark.Comment is { } comment) row.Children.Add(ReviewText(comment));
+            panel.Children.Add(row);
+            rows.Add((row, mark.Comment is not null));
+        }
+        void Filter()
+        {
+            var any = false;
+            foreach (var (row, commented) in rows)
+            {
+                var show = comments.IsChecked != true || commented;
+                row.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+                any |= show;
+            }
+            empty.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
+        }
+        comments.Click += (_, _) => Filter();
+        Filter();
+        var dialog = ReferenceDialog(week.Title, panel);
+        dialog.CloseButtonText = SettingsDeclaration.Text("onboarding-card-close");
+        await dialog.ShowAsync();
+    });
+
     private void DrawLibraryMenus(HomeLibraryView view)
     {
         var w = view.Words;
@@ -440,6 +485,8 @@ public sealed partial class IbisWindow
                 });
             more.Add(new AppBarButton { Label = source.Checked, IsEnabled = false });
         }
+        if (w.ReadingWeek is { } weekTitle)
+            Command("LibraryReadingWeek", weekTitle, Symbol.Calendar, ReadingWeekAsync);
         Command("LibraryRefresh", loaded.Words.Refresh, Symbol.Refresh, () => RunAsync(ReadLibraryAsync), "F5");
 
         AppBarButton Command(string id, string label, Symbol symbol, Func<Task> action, string keys = "", bool list = false,

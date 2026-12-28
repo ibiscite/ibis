@@ -334,6 +334,7 @@ pub(crate) fn annotations(
                     Some(field("annotationText")?),
                     Some(field("annotationComment")?),
                     field("annotationPageLabel")?,
+                    data["dateAdded"].as_str(),
                 );
                 list.rows.insert(
                     key.to_owned(),
