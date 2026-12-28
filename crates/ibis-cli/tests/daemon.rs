@@ -4003,6 +4003,19 @@ fn shell_replies_are_captured_for_the_shells() {
     window_engine.close();
     transcripts.push(("home-model.document", window));
 
+    let libraries = engine.call(
+        shell_action(ActionId::SystemAction),
+        system_action(json!({"action":"spotlight-libraries"})),
+    );
+    assert_eq!(libraries["libraries"][0]["enabled"], false);
+    let library_id = &libraries["libraries"][0]["id"];
+    let grant = shell_turn(
+        engine,
+        "system/spotlight-change",
+        json!({"library":library_id,"enabled":true}),
+    );
+    assert_eq!(reply(&grant)["result"]["enabled"], true);
+    transcripts.push(("system-spotlight-change", grant));
     let search = shell_turn(
         engine,
         shell_action(ActionId::SystemAction),
@@ -4031,19 +4044,6 @@ fn shell_replies_are_captured_for_the_shells() {
     );
     assert_eq!(reply(&keep)["result"]["completed"], true);
     transcripts.push(("system-reference-change", keep));
-    let libraries = engine.call(
-        shell_action(ActionId::SystemAction),
-        system_action(json!({"action":"spotlight-libraries"})),
-    );
-    assert_eq!(libraries["libraries"][0]["enabled"], false);
-    let library_id = &libraries["libraries"][0]["id"];
-    let grant = shell_turn(
-        engine,
-        "system/spotlight-change",
-        json!({"library":library_id,"enabled":true}),
-    );
-    assert_eq!(reply(&grant)["result"]["enabled"], true);
-    transcripts.push(("system-spotlight-change", grant));
     let integrations = shell_turn(
         engine,
         shell_action(ActionId::Integration),

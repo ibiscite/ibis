@@ -95,9 +95,10 @@ bibliographic fields only. **End Demo** returns to your regular Ibis setup.
 
 Search, citation, bibliography, lookup, document checks, and library additions
 are available as Ibis actions in Shortcuts and Spotlight. Add to Library opens
-the picker for review. Enable **Show references in Spotlight** in Settings › Libraries
-to find the selected library’s titles in Spotlight. **Open Ibis** is also
-available in the Control Center controls gallery.
+the picker for review. Enable **Show references in Spotlight and Shortcuts** in
+Settings › Libraries to find the selected library’s titles in Spotlight and to
+search and cite its references in Shortcuts. **Open Ibis** is also available in
+the Control Center controls gallery.
 
 Choose **Check Citations** in the picker or menu bar to check clipboard text.
 The picker shows each citation with its status. Fix the mismatches Ibis can

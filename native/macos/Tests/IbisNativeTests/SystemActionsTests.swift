@@ -9,9 +9,11 @@ final class SystemActionsTests: XCTestCase {
     func testShortcutActionsUseTheSameInventedLibraryAndFormatCatalogue() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
+        let client = fixture.client()
+        _ = try await client.chooseLibrary(fixture.library)
         let previous = MacSystemActions.current
         var openings: [String] = []
-        MacSystemActions.current = MacSystemActions(engine: fixture.client(), libraryFile: { fixture.library }, open: {
+        MacSystemActions.current = MacSystemActions(engine: client, libraryFile: { fixture.library }, open: {
             switch $0 {
             case let .picker(query): openings.append(query ?? "")
             case let .reviewReference(entry): openings.append(entry)
@@ -22,6 +24,15 @@ final class SystemActionsTests: XCTestCase {
 
         let search = SearchReferencesIntent()
         search.query = "lanterns"
+        let hidden = try await search.perform()
+        XCTAssertEqual(hidden.value?.count, 0)
+        let system = try MacSystemActions.running()
+        guard case let .spotlightLibraries(libraries) = try await system.call(.spotlightLibraries) else {
+            return XCTFail("Expected the libraries Settings can grant.")
+        }
+        let library = try XCTUnwrap(libraries.first)
+        XCTAssertFalse(library.enabled)
+        try await system.setSpotlight(library.id, enabled: true)
         let found = try await search.perform()
         let reference = try XCTUnwrap(found.value?.first)
         XCTAssertEqual(reference.title, "Invented lanterns of North Quay")
@@ -70,6 +81,15 @@ final class SystemActionsTests: XCTestCase {
         add.reference = "@book{invented,title={Invented Book}}"
         _ = try await add.perform()
         XCTAssertEqual(openings, ["lanterns", add.reference])
+
+        // Turning the library off stops the reference a shortcut saved.
+        try await system.setSpotlight(library.id, enabled: false)
+        let revoked = try await ReferenceEntityQuery().entities(for: [reference.id])
+        XCTAssertTrue(revoked.isEmpty)
+        do {
+            _ = try await cite.perform()
+            XCTFail("A saved reference was cited after its library was turned off.")
+        } catch {}
     }
 
     @MainActor

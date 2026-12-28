@@ -3177,9 +3177,9 @@ picker-tray-last-ai-request = Last AI request { $time }
 picker-command-palette = PowerToys Command Palette
 picker-command-palette-help = Choose which libraries Command Palette can search on this PC. Results show titles, authors and years.
 picker-desktop-search-library = Show references from { $name } in desktop search
-picker-spotlight-library = Show references in Spotlight
-picker-spotlight-named-library = Show { $name } in Spotlight
-picker-spotlight-explanation = Spotlight can find these titles outside Ibis on this Mac.
+picker-spotlight-library = Show references in Spotlight and Shortcuts
+picker-spotlight-named-library = Show { $name } in Spotlight and Shortcuts
+picker-spotlight-explanation = Spotlight and Shortcuts can find these references outside Ibis on this Mac. When off, shortcuts that saved them can’t cite them.
 picker-larger-picker = Larger Picker
 picker-sort = Sort Results
 # Each sort as a command, in Commands, menus and Settings > Shortcuts alike.

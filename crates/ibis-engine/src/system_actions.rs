@@ -188,17 +188,24 @@ pub(crate) fn perform(
         SystemAction::DesktopReferences { .. } if !desktop_enabled(saved) => {
             return Ok(SystemActionResult::DesktopResults { rows: Vec::new() });
         }
-        SystemAction::SpotlightOpen { .. } if !desktop_enabled(saved) => {
+        SystemAction::Search { .. } | SystemAction::References { .. } if !desktop_enabled(saved) => {
+            return Ok(SystemActionResult::References { references: Vec::new() });
+        }
+        SystemAction::SpotlightOpen { .. } | SystemAction::Cite { .. } if !desktop_enabled(saved) => {
             return Err(ErrorCode::NotFound.into());
         }
         _ => {}
     }
+    // A grant names a library Settings chose, never a file opened for one session.
     let desktop = matches!(
         action,
         SystemAction::SpotlightLibraries {}
             | SystemAction::SpotlightOpen { .. }
             | SystemAction::DesktopSearch { .. }
             | SystemAction::DesktopReferences { .. }
+            | SystemAction::Search { .. }
+            | SystemAction::References { .. }
+            | SystemAction::Cite { .. }
     );
     let engine = engine()?;
     let file = if desktop { None } else { request.file };
@@ -260,7 +267,10 @@ pub(crate) fn perform(
             return Ok(SystemActionResult::DesktopResults { rows });
         }
         SystemAction::Search { query } => {
-            let hits = engine.search(&search_request(query, SEARCH_LIMIT), &cancel)?.hits;
+            let libraries = granted_libraries(&engine, &saved.device.spotlight_libraries)?;
+            let mut search = search_request(query, SEARCH_LIMIT);
+            search.libraries = Some(libraries.into_iter().collect());
+            let hits = engine.search(&search, &cancel)?.hits;
             return Ok(SystemActionResult::References {
                 references: hits
                     .iter()
@@ -273,10 +283,12 @@ pub(crate) fn perform(
             if ids.len() > SELECTION_LIMIT {
                 return Err(ErrorCode::ResourceLimit.into());
             }
+            let libraries = granted_libraries(&engine, &saved.device.spotlight_libraries)?;
             return Ok(SystemActionResult::References {
                 references: ids
                     .iter()
                     .filter_map(|id| resolve(&snapshot, id))
+                    .filter(|record| libraries.contains(&record.id.library))
                     .map(|record| reference(record, request.language))
                     .collect(),
             });
@@ -286,7 +298,8 @@ pub(crate) fn perform(
             format,
             bibliography,
         } => {
-            let items = selection(&snapshot, &ids)?;
+            let libraries = granted_libraries(&engine, &saved.device.spotlight_libraries)?;
+            let items = selection(&snapshot, &libraries, &ids)?;
             render(&engine, items, format.as_deref(), bibliography, saved, &cancel)?
         }
         SystemAction::DocumentBibliography { path, style } => {
@@ -548,13 +561,19 @@ fn reference(record: &Record, language: Language) -> SystemReference {
     }
 }
 
-fn selection(snapshot: &Snapshot, ids: &[String]) -> Result<Vec<ItemRef>, EngineError> {
+/// A reference outside the granted libraries reads the same as a missing one.
+fn selection(
+    snapshot: &Snapshot,
+    libraries: &BTreeSet<LibraryId>,
+    ids: &[String],
+) -> Result<Vec<ItemRef>, EngineError> {
     if ids.is_empty() || ids.len() > SELECTION_LIMIT {
         return Err(ErrorCode::BadInput.into());
     }
     ids.iter()
         .map(|id| {
             resolve(snapshot, id)
+                .filter(|record| libraries.contains(&record.id.library))
                 .map(|record| record.id.clone())
                 .ok_or(ErrorCode::NotFound.into())
         })
@@ -1200,10 +1219,14 @@ mod tests {
         }
 
         fn call(&self, action: SystemAction) -> Result<SystemActionResult, EngineError> {
+            self.call_with(None, action)
+        }
+
+        fn call_with(&self, file: Option<&Path>, action: SystemAction) -> Result<SystemActionResult, EngineError> {
             let request = SystemActionRequest {
                 action,
                 language: Language::English,
-                file: None,
+                file: file.map(|file| file.to_str().unwrap().to_owned()),
             };
             perform(
                 request,
@@ -1336,6 +1359,7 @@ mod tests {
     #[test]
     fn finds_stable_entities_and_cites_the_selection_or_document() {
         let fixture = Library::new(REFERENCES);
+        fixture.grant()(true);
         let Ok(SystemActionResult::References { references }) = fixture.call(SystemAction::Search {
             query: "lanterns".into(),
         }) else {
@@ -1403,6 +1427,95 @@ mod tests {
         );
         fs::write(document.clone(), "A missing reference [@missing].\n").unwrap();
         assert_eq!(export().err().unwrap().reason, Some(ErrorReason::DocumentCitations));
+    }
+
+    #[test]
+    fn shortcuts_find_and_cite_references_only_while_their_library_is_granted() {
+        let fixture = Library::new(REFERENCES);
+        let other = fixture.library.with_file_name("other.bib");
+        fs::write(&other, "@book{secret, title={Invented Secrets}, year={2026}}").unwrap();
+        // The file a person opened in the app for this session changes nothing here.
+        let ids = |file: Option<&Path>, action| {
+            let Ok(SystemActionResult::References { references }) = fixture.call_with(file, action) else {
+                panic!("expected references")
+            };
+            references.into_iter().map(|reference| reference.id).collect::<Vec<_>>()
+        };
+        let search = |file: Option<&Path>, query: &str| ids(file, SystemAction::Search { query: query.into() });
+        let saved = |file: Option<&Path>, id: &str| ids(file, SystemAction::References { ids: vec![id.into()] });
+        let cite = |file: Option<&Path>, id: &str| {
+            let action = SystemAction::Cite {
+                ids: vec![id.into()],
+                format: Some("pandoc".into()),
+                bibliography: false,
+            };
+            match fixture.call_with(file, action) {
+                Ok(SystemActionResult::Citation { citation }) => Ok(citation.text),
+                Err(error) => Err(error.code),
+                _ => panic!("expected a citation"),
+            }
+        };
+        let id = {
+            let engine = test_engine().unwrap();
+            engine.open_file_id(&fixture.library, &Cancellation::default()).unwrap();
+            let snapshot = engine.snapshot().unwrap();
+            let records = snapshot.objects().iter().filter_map(|item| item.object.as_record());
+            let mut lanterns = records.filter(|record| record.summary().title.as_deref() == Some("Invented Lanterns"));
+            lanterns.next().unwrap().id.opaque_reference()
+        };
+        let files = [None, Some(fixture.library.as_path()), Some(other.as_path())];
+        let hidden = || {
+            for file in files {
+                assert!(search(file, "lanterns").is_empty());
+                assert!(search(file, "").is_empty());
+                assert!(search(file, &id).is_empty());
+                assert!(saved(file, &id).is_empty());
+                assert_eq!(cite(file, &id), Err(ErrorCode::NotFound));
+            }
+        };
+        hidden();
+        let grant = fixture.grant();
+        for _ in 0..2 {
+            grant(true);
+            for file in files {
+                assert_eq!(search(file, "lanterns"), [id.clone()]);
+                assert!(search(file, "secrets").is_empty());
+                assert_eq!(saved(file, &id), [id.clone()]);
+                assert_eq!(cite(file, &id).as_deref(), Ok("[@lantern]"));
+            }
+            grant(false);
+            hidden();
+        }
+    }
+
+    #[test]
+    fn a_selection_leaves_out_libraries_that_are_open_but_not_granted() {
+        let fixture = Library::new(REFERENCES);
+        let other = fixture.library.with_file_name("other.bib");
+        fs::write(&other, "@book{secret, title={Invented Secrets}, year={2026}}").unwrap();
+        let engine = test_engine().unwrap();
+        for file in [&fixture.library, &other] {
+            engine.open_file_id(file, &Cancellation::default()).unwrap();
+        }
+        let snapshot = engine.snapshot().unwrap();
+        let record = |title: &str| {
+            let mut records = snapshot.objects().iter().filter_map(|item| item.object.as_record());
+            records
+                .find(|record| record.summary().title.as_deref() == Some(title))
+                .unwrap()
+                .id
+                .clone()
+        };
+        let (open, secret) = (record("Invented Lanterns"), record("Invented Secrets"));
+        assert_ne!(open.library, secret.library);
+        let grants = BTreeSet::from([open.library.clone()]);
+        let granted = granted_libraries(&engine, &grants).unwrap();
+        let ids = [open.opaque_reference(), secret.opaque_reference()];
+        assert_eq!(selection(&snapshot, &granted, &ids[..1]).unwrap(), [open]);
+        assert_eq!(
+            selection(&snapshot, &granted, &ids).err().unwrap().code,
+            ErrorCode::NotFound
+        );
     }
 
     #[test]

@@ -99,9 +99,14 @@ device. Ibis uses Screen Recording only to capture the box you draw.
 - **Clipboard:** copying replaces its contents. Clipboard managers, cloud
   clipboard and other apps may retain them. Copy Entry preserves original
   BibTeX fields, including `file` and `note`; inspect it before sharing.
-- **Spotlight on macOS** starts with indexing off. Enable it for a library in
-  Settings to give this Mac’s Spotlight the reference titles and opaque
-  identifiers. Turning off the setting removes the titles from the index.
+- **Spotlight and Shortcuts on macOS** start with every library off. Turn a
+  library on in Settings › Libraries to give this Mac’s Spotlight the reference
+  titles and opaque identifiers, and to let shortcuts search its references,
+  read their titles, authors and years, and cite them. Turning it off removes
+  the titles from the index, and references a shortcut saved stop working.
+  Text a shortcut already received stays where it went. Shortcuts that look up
+  an identifier or check or list the citations in a document or text you give
+  them use your library whether or not it is on.
 - **macOS paste:** reads app/process and opaque Accessibility document/surface
   identities, plus secure-input state and elapsed time since keyboard/button
   input. It does not read document titles, field values, key contents or click

@@ -110,7 +110,18 @@ impl People {
         let daemon = Process(spawn_copy(home.command().arg("daemon")));
         home.connect(Path::new(IBIS));
         let mut window = PrivateEngine::start_with_mode(&home, "__picker_daemon");
-        window.call("settings/change", json!({"operation":"choose-file","file":files[0]}));
+        // The launcher shows only libraries the person let the system search. End on the first file.
+        for file in files.iter().rev() {
+            window.call("settings/change", json!({"operation":"choose-file","file":file}));
+            let libraries = window.call(
+                shell_action(ActionId::SystemAction),
+                system_action(json!({"action":"spotlight-libraries"})),
+            );
+            window.call(
+                "system/spotlight-change",
+                json!({"library":libraries["libraries"][0]["id"],"enabled":true}),
+            );
+        }
         window.call("changes/subscribe", json!({}));
         let picker = PrivateEngine::start_with_mode(&home, "__picker_daemon");
         let mut agent = Process(spawn_copy(
