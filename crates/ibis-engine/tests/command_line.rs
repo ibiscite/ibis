@@ -46,7 +46,7 @@ const COMMANDS: &[(&str, &str)] = &[
     (
         "check",
         "retraction-check find-free-copy dead-link-check document:open-document document:check-document \
-         document:check-document-local document:compare-reply check-library document:check-library home/overview",
+         document:check-document-local document:check-document-for-shortcut document:compare-reply check-library document:check-library home/overview",
     ),
     ("verify", "verify-citations check-copied-citation"),
     ("new-works", "document:answered"),
@@ -119,7 +119,7 @@ const WINDOW: &str = "focus-footer toggle citation-details why-format undo redo 
     picker/practice picker/practice-paper welcome/step picker/act picker/format picker/why-format picker/drag picker/delivery-receipt write/lookup \
     preview/page preview/outline preview/release preview/go-to preview/select preview/place preview/close \
     preview/cancel preview/keys preview/words settings/watch settings/licences system/action \
-    system/spotlight-change app/updates home/model home/start home/cancel";
+    system/spotlight-change system/shortcuts-change app/updates home/model home/start home/cancel";
 
 /// Every name a contract enum has on the wire.
 fn names<T: schemars::JsonSchema>(kind: &str) -> Vec<String> {

@@ -125,7 +125,7 @@ pub(crate) fn zotero_error(failure: ZoteroError) -> EngineError {
         ErrorCode::NewerFormat
     } else if failure == ZoteroError::InvalidData || failure == ZoteroError::Selection {
         ErrorCode::BadInput
-    } else if failure == ZoteroError::LibraryNotFound {
+    } else if matches!(failure, ZoteroError::LibraryNotFound | ZoteroError::NotPermitted) {
         ErrorCode::NotFound
     } else {
         ErrorCode::SourceUnavailable

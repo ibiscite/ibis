@@ -106,7 +106,7 @@ struct CheckDocumentIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
         let system = try MacSystemActions.running()
-        let report = try await withManuscript(document) { try await system.checkDocument($0) }
+        let report = try await withManuscript(document) { try await system.shortcutCheckDocument($0) }
         return .result(value: ([report.message] + report.findings.map(\.text)).joined(separator: "\n"))
     }
 }
@@ -118,7 +118,7 @@ struct CheckCitationsIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        .result(value: try await MacSystemActions.running().verification(text).report)
+        .result(value: try await MacSystemActions.running().shortcutVerification(text).report)
     }
 }
 

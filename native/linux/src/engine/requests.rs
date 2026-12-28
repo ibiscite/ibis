@@ -97,6 +97,9 @@ impl Stream {
     pub fn request_system_spotlight_change(&mut self, params: &<SpotlightChange as ShellRow>::Params) -> io::Result<<SpotlightChange as ShellRow>::Result> {
         self.call::<SpotlightChange>(params)
     }
+    pub fn request_system_shortcuts_change(&mut self, params: &<ShortcutsChange as ShellRow>::Params) -> io::Result<<ShortcutsChange as ShellRow>::Result> {
+        self.call::<ShortcutsChange>(params)
+    }
     pub fn request_system_integration(&mut self, params: &<Integration as ShellRow>::Params) -> io::Result<<Integration as ShellRow>::Result> {
         self.call::<Integration>(params)
     }

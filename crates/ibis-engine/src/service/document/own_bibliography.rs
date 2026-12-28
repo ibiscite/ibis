@@ -173,6 +173,9 @@ impl crate::Engine {
                 failed,
             });
         }
+        for file in &files {
+            self.check_granted_file(file)?;
+        }
         let engine = self.isolated()?;
         let first = files
             .first()

@@ -252,6 +252,15 @@ fn system_actions(s: &mut Session<'_>, item: &Value, file: &str) {
         json!({"library":item["library"],"enabled":false}),
     );
     assert_eq!(s.run(ShellMethod::SystemAction, metas)["rows"], json!([]));
+    let find = json!({"language":language,"action":{"action":"search","query":"lantern"}});
+    let refused = s.turn(ShellMethod::SystemAction, find.clone()).unwrap_err();
+    assert_eq!(refused.code, ErrorCode::NotFound);
+    let allowed = s
+        .request::<ShortcutsChange>(json!({"library":item["library"],"enabled":true}))
+        .unwrap();
+    assert_eq!(allowed, json!({"enabled":true}));
+    let found = s.run(ShellMethod::SystemAction, find);
+    assert_eq!(found["references"][0]["id"], id);
     let vaults = s
         .request::<Integration>(json!({"language":language,"action":{"action":"obsidian-status"}}))
         .unwrap();
