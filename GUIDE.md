@@ -105,8 +105,9 @@ Quick check, Test CLI and Test daemon share the Rust tests on Linux. A pull
 request also builds Windows and GNOME, and runs the Mac tests when it changes
 the Mac app or the core. A draft runs the full Rust suite in Quick check alone.
 Its `Checks` stays red until it is marked ready and all has run.
-GitHub may have no free Mac: `Checks` then passes with a warning. A cancelled
-Mac fails it. The "Mac" status on main's last commit stays yellow until one has
+GitHub may have no free Mac: `Checks` then passes with a warning, unless the pull
+request changes `native/macos`. That one must build there, so Retry Mac asks again,
+twice; after that, re-run the failed jobs. A cancelled Mac fails `Checks`. The "Mac" status on main's last commit stays yellow until one has
 passed it; every merge asks GitHub for one again, or run `scripts/dev.sh check main`
 on a Mac. Main checks one merge at a time and then the newest, so a merge in between
 is cancelled: not tested, not passed. Fix a red main before anything else. On Mac,
