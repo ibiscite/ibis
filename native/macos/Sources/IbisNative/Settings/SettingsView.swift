@@ -115,7 +115,6 @@ struct SettingsRoot: View {
             switch value {
             case .pane(let pane):
                 if model.pane != pane || !model.details.isEmpty { model.choose(pane) }
-                if narrow { columns = .detailOnly }
             case .match(let id): model.highlighted = id
             case nil: break
             }
@@ -157,6 +156,7 @@ struct SettingsRoot: View {
         }
         .contextMenu(forSelectionType: SidebarRow.self, menu: { _ in }) { _ in
             if searchingSettings { model.revealHighlighted() }
+            else if narrow { columns = .detailOnly }
         }
         .accessibilityLabel(Text(PickerWords.text(searchingSettings ? .settingsSearchResults : .settings)))
     }
@@ -202,7 +202,12 @@ struct SettingsRoot: View {
                 .frame(width: DesignTokens.iconLead)
                 .anchor(.sidebarIcon(pane.rawValue), if: ReviewState.requested != nil)
         }
-        .frame(minHeight: DesignTokens.control)
+        .frame(maxWidth: .infinity, minHeight: DesignTokens.control, alignment: .leading)
+        .contentShape(Rectangle())
+        // Arrow keys move the selection without hiding the next destination.
+        .simultaneousGesture(TapGesture().onEnded {
+            if narrow { columns = .detailOnly }
+        })
         .anchor(.systemSelection, if: ReviewState.requested != nil && model.pane == pane)
         .tag(SidebarRow.pane(pane))
     }

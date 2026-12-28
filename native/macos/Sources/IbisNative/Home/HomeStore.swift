@@ -253,7 +253,10 @@ final class HomeStore: ObservableObject {
 
     /// Returning from Documents restores a search. Switching lists starts with the whole new list.
     func visitLibrary(_ list: HomeLibraryListId?) {
-        if libraryFilters.list == list {
+        // A document-specific filter belongs to Library, with no separate sidebar row.
+        if section == .thisDocument, list == nil, case .citedIn = libraryFilters.list {
+            select(.library)
+        } else if libraryFilters.list == list {
             select(.library)
         } else if let list {
             show(list)

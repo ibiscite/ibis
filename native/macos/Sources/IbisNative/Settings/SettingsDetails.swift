@@ -139,7 +139,7 @@ struct SettingsDetailContents: View {
     // in every list instead of a column of identical Select buttons.
     private var isChoiceList: Bool {
         switch target {
-        case .defaultFormat, .defaultKeyFormat, .citationLocale, .appFormat, .projectFormat: true
+        case .defaultFormat, .defaultKeyFormat, .citationLocale, .appFormat, .projectFormat, .zoteroProfile: true
         default: false
         }
     }

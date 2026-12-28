@@ -154,8 +154,8 @@ private struct HomeRoot: View {
             + (store.section == .library && store.libraryPane != nil ? MacLayout.homeDetailsMinimum : 0))
         .dynamicTypeSize(store.readingSize.dynamicTypeSize)
         .toolbar { toolbar }
-        .onChange(of: subtitle) {
-            if store.section == .library, !subtitle.isEmpty { NoticeHUD.announce(subtitle) }
+        .onChange(of: resultAnnouncement) {
+            if !resultAnnouncement.isEmpty { NoticeHUD.announce(resultAnnouncement) }
         }
         .onChange(of: store.libraryAnnouncement) {
             if store.section == .library, let message = store.libraryAnnouncement { NoticeHUD.announce(message) }
@@ -171,6 +171,12 @@ private struct HomeRoot: View {
         }
         if let name = store.overview?.name, store.overview?.kind.isEmpty == false { return name }
         return store.model?.sections.first { $0.section == store.section }?.title ?? PickerWords.text(.app)
+    }
+
+    /// Empty results are shown in the body, but focus stays in the search field.
+    private var resultAnnouncement: String {
+        guard store.section == .library, let library = store.library else { return "" }
+        return store.libraryRows.isEmpty ? library.matches : subtitle
     }
 
     private var subtitle: String {
