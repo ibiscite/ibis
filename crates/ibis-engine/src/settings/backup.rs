@@ -280,7 +280,11 @@ fn value_words(setting: &str, value: Option<&Value>) -> String {
             .map_or_else(|| tag.clone(), |locale| locale.native),
         (_, Value::String(text)) if per_system(setting).is_some() => {
             let system = per_system(setting).map_or(crate::SYSTEM, |(_, system)| system);
-            crate::keys::Binding::parse(text).map_or_else(|| text.clone(), |binding| binding.label(system))
+            if text.is_empty() {
+                say("settings-key-none")
+            } else {
+                crate::keys::Binding::parse(text).map_or_else(|| text.clone(), |binding| binding.label(system))
+            }
         }
         (_, Value::Bool(on)) => say(if *on {
             "settings-backup-on"

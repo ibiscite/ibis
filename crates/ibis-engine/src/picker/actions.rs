@@ -58,6 +58,7 @@ pub(super) struct ScreenInput<'a> {
     pub notice: Option<&'a PickerNotice>,
     pub citation_problem: Option<&'a PickerStatus>,
     pub keys: &'a std::collections::BTreeMap<PickerActionId, Vec<crate::keys::Binding>>,
+    pub reader_keys: &'a [crate::preview::contract::PreviewShortcut],
     pub online: &'a [PickerActionId],
     /// The citation keys the message asks about.
     pub key_offer: Option<&'a ibis_core::contract::Fingerprint>,
@@ -573,12 +574,12 @@ impl ScreenInput<'_> {
             )
             .chain(
                 (!self.practice && !self.presentation.word_pane)
-                    .then(crate::keys::preview_shortcuts)
+                    .then_some(self.reader_keys)
                     .into_iter()
                     .flatten()
                     .map(|shortcut| PickerKey {
-                        label: shortcut.title,
-                        keys: vec![shortcut.key],
+                        label: shortcut.title.clone(),
+                        keys: vec![shortcut.key.clone()],
                         group: Some(w("preview-shortcuts")),
                     }),
             )
