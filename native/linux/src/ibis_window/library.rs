@@ -240,6 +240,8 @@ impl Home {
         use ibis_core::contract::system_actions::{DropPlace, DroppedFiles};
         let (place, used) = (Rc::downgrade(self), Rc::downgrade(self));
         let target = item.map(|item| item.downgrade());
+        let hovered = Rc::new(RefCell::new(None));
+        let at_drop = hovered.clone();
         let drop = crate::drops::accept(
             widget,
             move || {
@@ -252,7 +254,12 @@ impl Home {
                     let line = item.item().and_downcast::<glib::BoxedAnyObject>()?;
                     let view = home.library.view.borrow();
                     let row = view.as_ref()?.rows.get(item.position() as usize)?;
-                    if page != HomeSection::Library || row.item != line.borrow::<Line>().item {
+                    if page != HomeSection::Library
+                        || row.item != line.borrow::<Line>().item
+                        || !at_drop.borrow().as_ref().is_some_and(|(generation, id)| {
+                            *generation == home.library.source_generation.get() && id == &row.item
+                        })
+                    {
                         return None;
                     }
                     Some(row.clone())
@@ -299,12 +306,22 @@ impl Home {
             },
         );
         if let Some(item) = item {
-            // GTK can still be fetching the files when this widget is rebound.
-            item.connect_item_notify(move |_| {
-                if drop.current_drop().is_some() {
-                    drop.reject();
-                }
-            });
+            // A refresh can rebind a stationary target before GTK delivers its files.
+            // Keep the row target active: rejecting it here sends the PDF to window import.
+            let item = item.downgrade();
+            let home = Rc::downgrade(self);
+            let remember = move |_: &gtk::DropTarget, _: f64, _: f64| {
+                *hovered.borrow_mut() = (|| {
+                    let line = item.upgrade()?.item().and_downcast::<glib::BoxedAnyObject>()?;
+                    Some((
+                        home.upgrade()?.library.source_generation.get(),
+                        line.borrow::<Line>().item.clone(),
+                    ))
+                })();
+                gdk::DragAction::COPY
+            };
+            drop.connect_enter(remember.clone());
+            drop.connect_motion(remember);
         }
     }
 
