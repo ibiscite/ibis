@@ -34,6 +34,7 @@ let publicDeadlines: [String: Int] = [
     "index-status": 10000,
     "libraries": 200000,
     "lookup": 10000,
+    "new-works": 900000,
     "open-access": 900000,
     "outputs": 10000,
     "pack": 20000,
@@ -69,6 +70,7 @@ enum ActionId: String, Codable, Hashable, Sendable {
     case retractionCheck = "retraction-check"
     case deadLinkCheck = "dead-link-check"
     case archiveLink = "archive-link"
+    case newWorks = "new-works"
     case openAccess = "open-access"
     case checkIdentifiers = "check-identifiers"
     case suggestNames = "suggest-names"
@@ -2296,6 +2298,14 @@ enum HomeFindingKind: String, Codable, Hashable, Sendable {
     case name = "name"
     case freeCopy = "free-copy"
     case duplicate = "duplicate"
+    case newWork = "new-work"
+}
+
+struct HomeForm: Codable, Hashable, Sendable {
+    let fields: [RecordField]
+    let help: String
+    let offer: HomeOffer
+    let submit: String
 }
 
 struct HomeHandoff: Codable, Hashable, Sendable {
@@ -2890,6 +2900,7 @@ struct HomeReport: Codable, Hashable, Sendable {
     let files: [String]
     let findings: [HomeFinding]
     let fixes: HomeOffer?
+    let form: HomeForm?
     let link: String?
     let message: String
     let note: String?
@@ -3412,6 +3423,7 @@ enum HomeWork: Codable, Hashable, Sendable {
     case acknowledgePack(revision: UInt64)
     case upload(confirmation: String)
     case offered(offer: HomeOffer)
+    case answered(offer: HomeOffer, values: [RecordValue])
     case checkLibrary
     case libraryChange(change: HomeLibraryChange)
     case undoRename(path: String, token: Fingerprint)
@@ -3433,6 +3445,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         case options = "options"
         case confirmation = "confirmation"
         case offer = "offer"
+        case values = "values"
         case change = "change"
         case token = "token"
     }
@@ -3457,6 +3470,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         case "acknowledge-pack": self = .acknowledgePack(revision: try container.decode(UInt64.self, forKey: .revision))
         case "upload": self = .upload(confirmation: try container.decode(String.self, forKey: .confirmation))
         case "offered": self = .offered(offer: try container.decode(HomeOffer.self, forKey: .offer))
+        case "answered": self = .answered(offer: try container.decode(HomeOffer.self, forKey: .offer), values: try container.decode([RecordValue].self, forKey: .values))
         case "check-library": self = .checkLibrary
         case "library-change": self = .libraryChange(change: try container.decode(HomeLibraryChange.self, forKey: .change))
         case "undo-rename": self = .undoRename(path: try container.decode(String.self, forKey: .path), token: try container.decode(Fingerprint.self, forKey: .token))
@@ -3535,6 +3549,10 @@ enum HomeWork: Codable, Hashable, Sendable {
         case let .offered(offer):
             try container.encode("offered", forKey: .action)
             try container.encode(offer, forKey: .offer)
+        case let .answered(offer, values):
+            try container.encode("answered", forKey: .action)
+            try container.encode(offer, forKey: .offer)
+            try container.encode(values, forKey: .values)
         case .checkLibrary:
             try container.encode("check-library", forKey: .action)
         case let .libraryChange(change):

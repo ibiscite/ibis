@@ -6,20 +6,21 @@ use std::sync::{Arc, Mutex, Weak};
 use ureq::unversioned::transport::{Buffers, ConnectionDetails, Connector, LazyBuffers, NextTimeout, Transport};
 
 mod catalogues;
+mod new_works;
 mod shared_bib;
 mod web_legal;
 mod wikidata;
 
 #[derive(Debug)]
-struct Request {
-    line: String,
-    headers: String,
+pub(crate) struct Request {
+    pub(crate) line: String,
+    pub(crate) headers: String,
     body: Vec<u8>,
 }
 
 pub(crate) struct Server {
     url: Url,
-    requests: Arc<Mutex<Vec<Request>>>,
+    pub(crate) requests: Arc<Mutex<Vec<Request>>>,
 }
 
 // Exercise ureq's HTTP framing, headers and response readers without TCP,
@@ -190,6 +191,10 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
     }
     if let Some(reply) = wikidata::reply(path, target) {
         send_reply(socket, "200 OK", "", &reply);
+        return request;
+    }
+    if let Some((status, reply)) = new_works::reply(path, target) {
+        send_reply(socket, status, "", &reply);
         return request;
     }
     if let Some((status, extra, reply)) = shared_bib::reply(path) {
@@ -1274,6 +1279,10 @@ fn every_online_action_refuses_before_contacting_a_server_when_online_actions_ar
             json!({"target":{"scope":"one","value":"10.5555/lanterns"}}),
         ),
         (Method::SuggestNames, json!({"target":{"scope":"library"}})),
+        (
+            Method::NewWorks,
+            json!({"document":folder.path().join("draft.md"),"since":"2026-01-31"}),
+        ),
     ] {
         let error = engine.dispatch(method, &params, &Cancellation::default()).unwrap_err();
         assert_eq!(error.reason, Some(ErrorReason::OnlineActionsOff), "{method:?}");
@@ -1375,6 +1384,10 @@ fn a_service_switched_off_is_never_contacted_while_online_actions_is_on() {
             json!({"identifier":"https://web.archive.org/web/20240229010203/https://atlas.example/10.5555/a+b"}),
         ),
         (Method::SuggestNames, json!({"target":{"scope":"library"}})),
+        (
+            Method::NewWorks,
+            json!({"document":folder.path().join("draft.md"),"since":"2026-01-31"}),
+        ),
     ] {
         let error = engine.dispatch(method, &params, &Cancellation::default()).unwrap_err();
         assert_eq!(error.reason, Some(ErrorReason::OnlineServiceOff), "{method:?}");

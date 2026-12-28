@@ -18,7 +18,7 @@ internal sealed class EngineMethod<TParams, TReply>(string name, bool resend, in
 }
 
 [JsonConverter(typeof(ActionIdConverter))]
-public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, PageImage, Pack, ExportBib, Fields, Placement, Clues, TypedCitations, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerPracticePaper, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewGoTo, PreviewSelect, PreviewAct, PreviewPlace, PreviewHighlights, PreviewClose, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, PickerProjectDecide, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemShortcutsChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeRecord, HomeBrowse, HomeOverview, HomeSaveShare, HomeStart }
+public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, NewWorks, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, PageImage, Pack, ExportBib, Fields, Placement, Clues, TypedCitations, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerPracticePaper, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewGoTo, PreviewSelect, PreviewAct, PreviewPlace, PreviewHighlights, PreviewClose, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, PickerProjectDecide, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemShortcutsChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeRecord, HomeBrowse, HomeOverview, HomeSaveShare, HomeStart }
 
 internal sealed class ActionIdConverter : JsonConverter<ActionId>
 {
@@ -35,6 +35,7 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         "retraction-check" => ActionId.RetractionCheck,
         "dead-link-check" => ActionId.DeadLinkCheck,
         "archive-link" => ActionId.ArchiveLink,
+        "new-works" => ActionId.NewWorks,
         "open-access" => ActionId.OpenAccess,
         "check-identifiers" => ActionId.CheckIdentifiers,
         "suggest-names" => ActionId.SuggestNames,
@@ -134,6 +135,7 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         ActionId.RetractionCheck => "retraction-check",
         ActionId.DeadLinkCheck => "dead-link-check",
         ActionId.ArchiveLink => "archive-link",
+        ActionId.NewWorks => "new-works",
         ActionId.OpenAccess => "open-access",
         ActionId.CheckIdentifiers => "check-identifiers",
         ActionId.SuggestNames => "suggest-names",
@@ -472,6 +474,7 @@ internal static class PublicDeadlines
     internal const int IndexStatus = 10000;
     internal const int Libraries = 200000;
     internal const int Lookup = 10000;
+    internal const int NewWorks = 900000;
     internal const int OpenAccess = 900000;
     internal const int Outputs = 10000;
     internal const int Pack = 20000;
@@ -2403,7 +2406,7 @@ public sealed partial record HomeFinding(
     [property: JsonPropertyName("place")] Place? Place = null);
 
 [JsonConverter(typeof(HomeFindingKindConverter))]
-public enum HomeFindingKind { Citation, Document, Quote, Link, Retraction, Identifier, Name, FreeCopy, Duplicate }
+public enum HomeFindingKind { Citation, Document, Quote, Link, Retraction, Identifier, Name, FreeCopy, Duplicate, NewWork }
 
 internal sealed class HomeFindingKindConverter : JsonConverter<HomeFindingKind>
 {
@@ -2418,6 +2421,7 @@ internal sealed class HomeFindingKindConverter : JsonConverter<HomeFindingKind>
         "name" => HomeFindingKind.Name,
         "free-copy" => HomeFindingKind.FreeCopy,
         "duplicate" => HomeFindingKind.Duplicate,
+        "new-work" => HomeFindingKind.NewWork,
         _ => null,
     };
 
@@ -2432,6 +2436,7 @@ internal sealed class HomeFindingKindConverter : JsonConverter<HomeFindingKind>
         HomeFindingKind.Name => "name",
         HomeFindingKind.FreeCopy => "free-copy",
         HomeFindingKind.Duplicate => "duplicate",
+        HomeFindingKind.NewWork => "new-work",
         _ => throw new JsonException($"Unknown HomeFindingKind {value}"),
     };
 
@@ -2441,6 +2446,12 @@ internal sealed class HomeFindingKindConverter : JsonConverter<HomeFindingKind>
     public override void Write(Utf8JsonWriter writer, HomeFindingKind value, JsonSerializerOptions options) =>
         writer.WriteStringValue(Wire(value));
 }
+
+public sealed partial record HomeForm(
+    [property: JsonPropertyName("fields"), JsonRequired] RecordField[] Fields,
+    [property: JsonPropertyName("help"), JsonRequired] string Help,
+    [property: JsonPropertyName("offer"), JsonRequired] HomeOffer Offer,
+    [property: JsonPropertyName("submit"), JsonRequired] string Submit);
 
 public sealed partial record HomeHandoff(
     [property: JsonPropertyName("filename"), JsonRequired] string Filename,
@@ -2833,6 +2844,7 @@ public sealed partial record HomeReport(
     [property: JsonPropertyName("batch")] HomeAction? Batch = null,
     [property: JsonPropertyName("citations")] HomeCitation[]? Citations = null,
     [property: JsonPropertyName("fixes")] HomeOffer? Fixes = null,
+    [property: JsonPropertyName("form")] HomeForm? Form = null,
     [property: JsonPropertyName("link")] string? Link = null,
     [property: JsonPropertyName("note")] string? Note = null,
     [property: JsonPropertyName("saved")] string? Saved = null,
@@ -3179,6 +3191,7 @@ public sealed partial record HomeWords(
 [JsonDerivedType(typeof(HomeWorkAcknowledgePack), "acknowledge-pack")]
 [JsonDerivedType(typeof(HomeWorkUpload), "upload")]
 [JsonDerivedType(typeof(HomeWorkOffered), "offered")]
+[JsonDerivedType(typeof(HomeWorkAnswered), "answered")]
 [JsonDerivedType(typeof(HomeWorkCheckLibrary), "check-library")]
 [JsonDerivedType(typeof(HomeWorkLibraryChange), "library-change")]
 [JsonDerivedType(typeof(HomeWorkUndoRename), "undo-rename")]
@@ -3234,6 +3247,9 @@ public sealed partial record HomeWorkUpload(
     [property: JsonPropertyName("confirmation"), JsonRequired] string Confirmation) : HomeWork;
 public sealed partial record HomeWorkOffered(
     [property: JsonPropertyName("offer"), JsonRequired] HomeOffer Offer) : HomeWork;
+public sealed partial record HomeWorkAnswered(
+    [property: JsonPropertyName("offer"), JsonRequired] HomeOffer Offer,
+    [property: JsonPropertyName("values"), JsonRequired] RecordValue[] Values) : HomeWork;
 public sealed partial record HomeWorkCheckLibrary : HomeWork;
 public sealed partial record HomeWorkLibraryChange(
     [property: JsonPropertyName("change"), JsonRequired] HomeLibraryChange Change) : HomeWork;

@@ -586,6 +586,17 @@ rows! {
             facts: [],
             rests: LinkChecks,
         }
+        /// Works published since a date that share references with a draft, the largest overlap first.
+        NewWorks "new-works": NewWorksRequest => NewWorksResult {
+            action: NewWorks,
+            deadline: Document,
+            answer: online::new_works,
+            reply: Reply::NewWorks,
+            needs: Records,
+            network: OptIn,
+            palette: [],
+            facts: [ReadsApp],
+        }
         /// Where Unpaywall finds a free copy of a DOI, library or manuscript's works.
         OpenAccess "open-access": CheckOnlineRequest => OpenAccessResult {
             action: OpenAccess,
@@ -1268,6 +1279,7 @@ mod tests {
                         | RetractionCheck
                         | DeadLinkCheck
                         | ArchiveLink
+                        | NewWorks
                         | OpenAccess
                         | CheckIdentifiers
                         | SuggestNames

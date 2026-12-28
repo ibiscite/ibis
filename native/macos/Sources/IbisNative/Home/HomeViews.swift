@@ -272,6 +272,7 @@ private struct HomeDocumentView: View {
                             }
                         }
                     }
+                    if let form = report.form { HomeReportForm(store: store, form: form).id(form) }
                     if !report.findings.isEmpty {
                         Section {
                             if let action = report.batch, let batch = action.batch {
@@ -293,7 +294,8 @@ private struct HomeDocumentView: View {
                             }
                         } header: {
                             HStack {
-                                Text(words.needsAttention)
+                                // New works are results, not problems.
+                                if report.findings.contains(where: { $0.kind != .newWork }) { Text(words.needsAttention) }
                                 Spacer()
                                 if let tools = report.tools { reviewControls(tools) }
                             }
@@ -316,6 +318,39 @@ private struct HomeDocumentView: View {
             .formStyle(.grouped)
             .disabled(store.busy && store.job == nil)
         }
+    }
+}
+
+/// The fields a report asks for. A newer report's form starts from its own values.
+private struct HomeReportForm: View {
+    @ObservedObject var store: HomeStore
+    let form: HomeForm
+    @State private var values: [String: String] = [:]
+    @FocusState private var focus: String?
+
+    var body: some View {
+        Section {
+            ForEach(form.fields.filter(\.visible), id: \.id) { field in
+                TextField(field.label, text: Binding(get: { values[field.id] ?? field.value }, set: { values[field.id] = $0 }))
+                    .focused($focus, equals: field.id)
+                    .accessibilityIdentifier("home-form-\(field.id)")
+                    .onSubmit(submit)
+                if let problem = field.problem { Text(problem).foregroundStyle(.red) }
+            }
+            Button(form.submit, action: submit)
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("home-form-submit")
+                .accessibilityHint(form.help)
+                .help(form.help)
+        }
+        .disabled(store.busy)
+        .onAppear { focus = form.fields.first { $0.problem != nil }?.id }
+    }
+
+    private func submit() {
+        store.run(.answered(offer: form.offer, values: form.fields.map {
+            RecordValue(id: $0.id, value: values[$0.id] ?? $0.value)
+        }))
     }
 }
 

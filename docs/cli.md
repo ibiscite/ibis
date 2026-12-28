@@ -345,6 +345,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `add` | — |
 | `undo` | — |
 | `retraction-check` | `retraction_check` |
+| `new-works` | — |
 | `open-access` | `open_access` |
 | `check-identifiers` | `check_identifiers` |
 | `suggest-names` | `suggest_names` |
@@ -472,6 +473,14 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | --- | --- |
 | `ADDITION` | The addition to undo, as ibis add printed it |
 | `--yes` | Remove the addition without asking |
+
+**`ibis new-works`**: Works published since a date that share references with a draft, the largest overlap first
+
+| Option | Does |
+| --- | --- |
+| `MANUSCRIPT` | The draft in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed |
+| `--since DATE` | The first day of publication to include, as YYYY-MM-DD. |
+| `--label NAME` | Your name for this draft in the result. The file's name without one. Never sent. |
 
 **`ibis project`**: Check keys, append missing references or undo an append in one project's own `.bib`
 
@@ -1281,6 +1290,19 @@ only initials. Both return `changes` (each a proposal-shaped change, its
 `item`, and the changed fields `before` and `after`), a unified `diff`, and
 `not_checked`, the works not checked online; they write nothing. Use
 `--library` for the open libraries or `--bib FILE` for a file.
+
+`ibis new-works chapter.docx --since 2026-01-31 --label "Chapter 2"` lists works
+published since that day that cite at least one reference of the draft. The most
+shared references come first, then the newest, and each work names the
+references it shares. OpenAlex gets the DOIs of up to 100 references and the
+dates; the draft, its path and the label stay on this computer. The date is the
+day of publication OpenAlex lists, so a work it added late can be missed. With
+`--json`, `complete` is false when OpenAlex had more works than Ibis read or
+stopped answering, `not_checked` counts the DOIs left out and `unknown` names
+those OpenAlex doesn't have. In the window, choose **Find New Related Works…**
+after checking a document. It lists the DOIs and asks for a label and a date
+before anything is sent. The date can’t be later than today, and works dated
+later than today are never listed.
 
 `verify --online` reads the text on this computer and sends only what it finds
 there of references your library lacks, each to a service you have on:

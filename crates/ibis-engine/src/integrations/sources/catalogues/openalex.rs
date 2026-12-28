@@ -1,6 +1,7 @@
 use super::*;
 use crate::online::find::{self, Work};
 use ibis_core::citable::PublicUrl;
+use jiff::civil::Date;
 
 pub(super) const SOURCE: Catalogue = Catalogue {
     id: ID,
@@ -190,6 +191,98 @@ impl Http {
         }
         Ok((works, more))
     }
+}
+
+/// The works OpenAlex has under these DOIs, each as its digits, DOI and title,
+/// and whether it has more than one reply holds.
+/// The caller bounds the batch and leaves out DOIs with filter syntax in them.
+pub(super) fn by_dois(http: &Http, dois: &[&str]) -> Result<(Vec<(String, SharedReference)>, bool), EngineError> {
+    let links: Vec<_> = dois.iter().map(|doi| format!("https://doi.org/{doi}")).collect();
+    let mut endpoint = http.endpoint("https://api.openalex.org/works")?;
+    endpoint
+        .query_pairs_mut()
+        .append_pair("filter", &format!("doi:{}", links.join("|")))
+        .append_pair("per_page", &PAGE.to_string())
+        .append_pair("select", "id,doi,title");
+    let reply = metadata(http, &endpoint, JSON)?;
+    let works = reply["results"].as_array().ok_or_else(service)?;
+    let more = more(&reply, works.len(), 1);
+    let found = works
+        .iter()
+        .filter_map(|work| {
+            let doi = work["doi"].as_str().and_then(public_doi)?;
+            let title = work["title"].as_str().map(str::to_owned);
+            let digits = work["id"].as_str().and_then(id)?;
+            dois.contains(&doi.as_str())
+                .then(|| (digits.to_owned(), SharedReference { doi, title }))
+        })
+        .collect();
+    Ok((found, more))
+}
+
+/// The most works OpenAlex puts in one reply.
+const PAGE: usize = 100;
+
+/// Whether OpenAlex has works after this page of `listed`.
+fn more(reply: &Value, listed: usize, page: usize) -> bool {
+    reply["meta"]["count"]
+        .as_u64()
+        .map_or(listed >= PAGE, |count| count > (page * PAGE) as u64)
+}
+
+/// A work that cites one of those asked about, with everything it cites.
+pub(super) struct Citing {
+    pub digits: String,
+    pub doi: Option<String>,
+    pub title: String,
+    pub container: Option<String>,
+    pub date: Date,
+    /// The digits of each work it cites.
+    pub references: Vec<String>,
+}
+
+/// One page of the works published in these days that cite any of `digits`, the
+/// newest first, and whether there are more pages.
+pub(super) fn citing(
+    http: &Http,
+    digits: &[&str],
+    (since, until): (Date, Date),
+    page: usize,
+) -> Result<(Vec<Citing>, bool), EngineError> {
+    let ids: Vec<_> = digits.iter().map(|digits| format!("W{digits}")).collect();
+    let filter = format!(
+        "cites:{},from_publication_date:{since},to_publication_date:{until}",
+        ids.join("|")
+    );
+    let mut endpoint = http.endpoint("https://api.openalex.org/works")?;
+    endpoint
+        .query_pairs_mut()
+        .append_pair("filter", &filter)
+        .append_pair("sort", "publication_date:desc")
+        .append_pair("per_page", &PAGE.to_string())
+        .append_pair("page", &page.to_string())
+        .append_pair(
+            "select",
+            "id,doi,title,publication_date,primary_location,referenced_works",
+        );
+    let reply = metadata(http, &endpoint, JSON)?;
+    let works = reply["results"].as_array().ok_or_else(service)?;
+    let more = more(&reply, works.len(), page);
+    let read = |work: &Value| {
+        Some(Citing {
+            digits: work["id"].as_str().and_then(id)?.to_owned(),
+            doi: work["doi"].as_str().and_then(public_doi),
+            title: work["title"].as_str()?.to_owned(),
+            container: work["primary_location"]["source"]["display_name"]
+                .as_str()
+                .map(str::to_owned),
+            date: work["publication_date"].as_str()?.parse().ok()?,
+            references: array(&work["referenced_works"])
+                .filter_map(|cited| cited.as_str().and_then(id).map(str::to_owned))
+                .collect(),
+        })
+    };
+    Ok((works.iter().filter_map(read).collect(), more))
 }
 
 fn project(work: &Value) -> Result<(Value, Option<String>), EngineError> {

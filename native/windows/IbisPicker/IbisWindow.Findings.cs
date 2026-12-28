@@ -75,11 +75,42 @@ public sealed partial class IbisWindow
         }
     });
 
+    /// <summary>A report's form. It stays as typed until a newer report takes its place.</summary>
+    private void DrawForm(HomeForm form)
+    {
+        var fields = form.Fields.Where(field => field.Visible).ToArray();
+        var boxes = new Dictionary<string, TextBox>();
+        foreach (var field in fields)
+        {
+            var box = new TextBox { Header = field.Label, Text = field.Value };
+            AutomationProperties.SetAutomationId(box, "HomeForm-" + field.Id);
+            boxes.Add(field.Id, box);
+            Citations.Children.Add(box);
+            if (field.Problem is not { } problem) continue;
+            AutomationProperties.SetHelpText(box, problem);
+            var text = ReviewText(problem);
+            text.Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"];
+            Citations.Children.Add(text);
+            box.DispatcherQueue.TryEnqueue(() => box.Focus(FocusState.Programmatic));
+        }
+        var submit = new Button { Content = form.Submit, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        AutomationProperties.SetAutomationId(submit, "HomeForm-submit");
+        AutomationProperties.SetHelpText(submit, form.Help);
+        ToolTipService.SetToolTip(submit, form.Help);
+        submit.Click += async (_, _) => await WhenFreeAsync(() => RunAsync(async client =>
+        {
+            var values = form.Fields.Select(field =>
+                new RecordValue(field.Id, boxes.TryGetValue(field.Id, out var box) ? box.Text : field.Value)).ToArray();
+            DrawReport(await JobAsync(client, new HomeWorkAnswered(form.Offer, values)));
+        }));
+        Citations.Children.Add(submit);
+    }
+
     private void ShowEvidence(HomeReport report, int? index)
     {
         ClearPreview();
         ReviewControls.Children.Clear();
-        AttentionTitle.Text = report.Findings.Length > 0 ? model!.Words.NeedsAttention : "";
+        AttentionTitle.Text = report.Findings.Any(finding => finding.Kind != HomeFindingKind.NewWork) ? model!.Words.NeedsAttention : "";
         var plan = report.Tools?.Review;
         var step = index is int i ? plan?.Evidence[i] : null;
         var primary = step?.Primary ?? plan?.Primary;

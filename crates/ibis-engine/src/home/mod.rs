@@ -288,6 +288,7 @@ fn writes(work: &HomeWork) -> bool {
         | PrepareShare { .. }
         | AcknowledgeShare { .. }
         | AcknowledgePack { .. }
+        | Answered { .. }
         | CheckLibrary {} => false,
     }
 }
@@ -436,7 +437,7 @@ impl Session {
         );
         let replaceable = read || matches!(request.work, ChooseDocument { .. } | PrepareShare { .. });
         let share = matches!(request.work, PrepareShare { .. });
-        let checks_document = read || matches!(request.work, UndoRename { .. } | Offered { .. });
+        let checks_document = read || matches!(request.work, UndoRename { .. } | Offered { .. } | Answered { .. });
         let checks_library = matches!(request.work, CheckLibrary {});
         let mut state = self.state.recover_lock();
         if state
@@ -449,12 +450,14 @@ impl Session {
         let id = self.next.checked_add(1).ok_or(ErrorCode::ResourceLimit)?;
         let words = Words(request.language);
         let target = match &request.work {
-            Offered { offer } => state.memory.find(*offer).map(|(_, target)| target.clone()),
+            Offered { offer } | Answered { offer, .. } => state.memory.find(*offer).map(|(_, target)| target.clone()),
             _ => None,
         };
         let saves = state.memory.document.as_ref().and_then(|doc| doc.saves.as_ref());
         let offered = match &request.work {
             Offered { .. } => target.is_some(),
+            // Only a form on screen can be answered, so nothing leaves that the person hasn't seen.
+            Answered { .. } => matches!(target, Some(Target::NewWorks { shown: true, .. })),
             ExportDocument { path, .. } => saves.is_some_and(|(checked, _)| checked == path),
             FinishDocument { path, .. } => saves.is_some_and(|(checked, finish)| checked == path && *finish),
             _ => true,
@@ -814,7 +817,9 @@ impl Work {
         {
             return Ok(answer);
         }
-        if !matches!(work, ChooseDocument { .. }) && !matches!(target, Some(Target::Archive { .. })) {
+        if !matches!(work, ChooseDocument { .. })
+            && !matches!(target, Some(Target::Archive { .. } | Target::NewWorks { .. }))
+        {
             self.phase("home-loading-library")?;
             let profile = saved.device.zotero_profile.as_deref();
             let optional = match &work {
@@ -870,6 +875,18 @@ impl Work {
                 }) => self.collection(path, library, confirm),
                 Some(Target::Rename(rename)) => self.rename_key(rename),
                 Some(Target::Archive { url }) => self.archive(url),
+                Some(Target::NewWorks {
+                    path, dois, unresolved, ..
+                }) => self.ask_new_works(path, dois, unresolved, None),
+                _ => Err(self.words.get("home-report-changed")),
+            },
+            Answered { values, .. } => match target {
+                Some(Target::NewWorks {
+                    path,
+                    dois,
+                    unresolved,
+                    shown: true,
+                }) => self.new_works(path, dois, unresolved, &values),
                 _ => Err(self.words.get("home-report-changed")),
             },
             CheckDocument { path } => self.check(self.document(path)?, true),
