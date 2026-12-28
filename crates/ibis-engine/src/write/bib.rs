@@ -220,10 +220,8 @@ pub(super) fn put_back(
     backup: &Path,
     before: &str,
     cancel: &Cancellation,
-    stands: &dyn Fn() -> Result<(), WriteProblem>,
 ) -> Result<(), WriteError> {
     store.replace_library(target, current.as_bytes(), before.as_bytes(), Some(backup), |_| {
-        stands()?;
         Ok(check_write(target, current, cancel)?)
     })?;
     Ok(())
@@ -239,29 +237,10 @@ pub(crate) fn undo(
     expected: &Fingerprint,
     cancel: &Cancellation,
 ) -> Result<Vec<String>, WriteError> {
-    undo_while(store, path, expected, cancel, &|| Ok(()))
-}
-
-/// Check the list before Undo restores a companion manuscript. The actual
-/// replacement checks again, since either file could change in between.
-pub(crate) fn check_merge_undo(store: &Proposals, path: &Path, expected: &Fingerprint) -> Result<(), WriteError> {
     let _lock = store.lock()?;
-    let target = target(Chosen::saved(path))?;
-    let current = read(path)?;
-    store.replaced_by(&target, |backup, before| {
-        (token(backup, before, &current) == *expected).then_some(())
-    })?;
-    Ok(())
-}
-
-pub(crate) fn undo_while(
-    store: &Proposals,
-    path: &Path,
-    expected: &Fingerprint,
-    cancel: &Cancellation,
-    stands: &dyn Fn() -> Result<(), WriteProblem>,
-) -> Result<Vec<String>, WriteError> {
-    let _lock = store.lock()?;
+    if let Some(undone) = super::merge_text::undo(store, expected) {
+        return undone.map(|()| Vec::new());
+    }
     #[cfg(windows)]
     let current = {
         let name = path.to_owned();
@@ -297,7 +276,6 @@ pub(crate) fn undo_while(
         if created(path, path, &current)? != *expected {
             return Err(WriteProblem::Changed.into());
         }
-        stands()?;
         std::fs::remove_file(path).map_err(|_| WriteProblem::NotWritten)?;
         ibis_os::atomic_file::sync_directory(path);
         return Ok(Vec::new());
@@ -315,7 +293,7 @@ pub(crate) fn undo_while(
     } else {
         Vec::new()
     };
-    let write = || put_back(store, &target, &current, &backup, &before, cancel, stands);
+    let write = || put_back(store, &target, &current, &backup, &before, cancel);
     super::files::rename_and(store, path, renamed, write, |()| None)?;
     Ok(if files_too {
         Vec::new()

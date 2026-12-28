@@ -36,12 +36,6 @@ enum TakeBack {
         path: PathBuf,
         text: String,
     },
-    /// In the order the command returned, their text before our list.
-    Merge {
-        library: PathBuf,
-        files: std::collections::VecDeque<write::bibtools::FileUndo>,
-        restored: Option<(PathBuf, Fingerprint)>,
-    },
 }
 
 // A chosen Windows file has a drive path, but the library reader identifies
@@ -138,33 +132,22 @@ pub(in crate::home) fn taken_back(last: &Last, token: &Fingerprint) {
     last.recover_lock().retain(|added| added.offer.change != *token);
 }
 
-/// The newest repair of a key in `document`, unless a merge changed it since.
+/// The newest repair of a key in `document`.
 pub(in crate::home) fn repaired(last: &Last, document: &Path) -> Option<HomeUndo> {
     let last = last.recover_lock();
     last.iter().rev().find_map(|added| match &added.undo {
-        TakeBack::Manuscript { path, text } if path == document => Some(Some(HomeUndo {
+        TakeBack::Manuscript { path, text } if path == document => Some(HomeUndo {
             path: path.to_string_lossy().into_owned(),
             token: added.offer.change.clone(),
             text: text.clone(),
-        })),
-        TakeBack::Merge { files, .. } if files.iter().any(|file| file.file == document) => Some(None),
+        }),
         _ => None,
-    })?
+    })
 }
 
 impl Added {
     fn belongs_to(&self, engine: Option<&crate::Engine>) -> bool {
-        let current = engine.and_then(crate::Engine::add_library);
-        if self.library.is_some() && self.library != current {
-            return false;
-        }
-        let TakeBack::Merge { library, .. } = &self.undo else {
-            return true;
-        };
-        current
-            .and_then(|id| engine?.proposal_path(&id))
-            .and_then(|path| Chosen::file(&path).ok())
-            .is_some_and(|file| file.as_os_str() == library.as_os_str())
+        self.library.is_none() || self.library == engine.and_then(crate::Engine::add_library)
     }
 }
 
@@ -359,22 +342,19 @@ impl Work {
         offer
     }
 
-    pub(super) fn merged(&self, library: PathBuf, files: Vec<write::bibtools::FileUndo>) -> HomeLibraryUndo {
+    /// Undo of a merge takes the list and the texts back together.
+    pub(super) fn merged(&self, path: PathBuf, token: Fingerprint) -> HomeLibraryUndo {
         let offer = HomeLibraryUndo {
-            change: Fingerprint::of_bytes(format!("{library:?}{files:?}").as_bytes()),
+            change: token.clone(),
             label: self.words.with(
                 "home-merge-undo",
-                &[("file", &library.file_name().unwrap_or_default().to_string_lossy())],
+                &[("file", &path.file_name().unwrap_or_default().to_string_lossy())],
             ),
         };
         let added = Added {
-            library: self.engine.add_library(),
+            library: Some(changed_library(&path)),
             offer: offer.clone(),
-            undo: TakeBack::Merge {
-                library,
-                files: files.into(),
-                restored: None,
-            },
+            undo: TakeBack::Works(write::BatchUndo::File { path, token }),
             kept: None,
         };
         keep(&self.last, added);
@@ -391,68 +371,19 @@ impl Work {
                 .map(|at| (at, last.remove(at)))
         }
         .ok_or_else(|| self.words.error(stale()))?;
-        let retrying_list = matches!(&added.undo, TakeBack::Merge { restored: Some(_), .. });
         let undone = match added.undo {
             TakeBack::Works(undo) => self
                 .engine
                 .undo_works(&self.settings, undo, &self.cancel)
-                .map_err(|(error, left)| (error, TakeBack::Works(left))),
-            TakeBack::Merge {
-                library,
-                mut files,
-                mut restored,
-            } => {
-                let store = write::Proposals::beside(&self.settings);
-                let mut result = Ok(Vec::new());
-                while let Some(file) = files.front() {
-                    let undo = if file.file == library {
-                        // Keep the stamp from the backup, even across a failed
-                        // list Undo. Check it inside the final replacement guard.
-                        write::bib::undo_while(&store, &library, &file.token, &self.cancel, &|| {
-                            if let Some((path, stamp)) = &restored {
-                                write::manuscript::target(path).map_err(|_| WriteProblem::Changed)?;
-                                let text = write::bib::read(path).map_err(|_| WriteProblem::Changed)?;
-                                if Fingerprint::of_bytes(text.as_bytes()) != *stamp {
-                                    return Err(WriteProblem::Changed);
-                                }
-                            }
-                            Ok(())
-                        })
-                        .map(|_| ())
-                    } else {
-                        // The manuscript checks its own token before writing.
-                        // Preflight the list first so both must still match.
-                        files
-                            .iter()
-                            .find(|next| next.file == library)
-                            .map_or(Ok(()), |list| {
-                                write::bib::check_merge_undo(&store, &library, &list.token)
-                            })
-                            .and_then(|()| {
-                                write::manuscript::undo_and_stamp(&store, &file.file, &file.token, &self.cancel)
-                            })
-                            .map(|stamp| restored = Some((file.file.clone(), stamp)))
-                    };
-                    if let Err(error) = undo {
-                        result = Err((
-                            error,
-                            TakeBack::Merge {
-                                library,
-                                files,
-                                restored,
-                            },
-                        ));
-                        break;
-                    }
-                    files.pop_front();
-                }
-                result
-            }
+                .map_err(|(error, left)| (error, left.map(TakeBack::Works))),
             TakeBack::Manuscript { path, text } => {
                 let store = write::Proposals::beside(&self.settings);
                 write::manuscript::undo(&store, &path, change, &self.cancel)
                     .map(|()| Vec::new())
-                    .map_err(|error| (error, TakeBack::Manuscript { path, text }))
+                    .map_err(|error| {
+                        let again = error.kind().can_pass() && path.exists();
+                        (error, again.then_some(TakeBack::Manuscript { path, text }))
+                    })
             }
         };
         match undone {
@@ -470,22 +401,14 @@ impl Work {
                     undo: None,
                 })
             }
-            Err((error, undo)) => {
-                let message = match &undo {
-                    TakeBack::Merge {
-                        library,
-                        restored: Some((text, _)),
-                        ..
-                    } if !retrying_list => self.words.with(
-                        "home-merge-undo-partial",
-                        &[("text", &write::place(text)), ("list", &write::place(library))],
-                    ),
-                    _ => self.words.problem(error.into()),
-                };
-                let mut last = self.last.recover_lock();
-                let at = at.min(last.len());
-                last.insert(at, Added { undo, ..added });
-                Err(message)
+            Err((error, left)) => {
+                // What can never be taken back leaves the way to the one before.
+                if let Some(undo) = left {
+                    let mut last = self.last.recover_lock();
+                    let at = at.min(last.len());
+                    last.insert(at, Added { undo, ..added });
+                }
+                Err(self.words.problem(error.into()))
             }
         }
     }

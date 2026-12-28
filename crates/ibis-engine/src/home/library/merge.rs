@@ -4,7 +4,7 @@ use super::*;
 use crate::request::{BibRequest, MergeChoice};
 use crate::write::{
     Destination,
-    bibtools::{BibChange, BibResult, FileUndo, ReviewNote},
+    bibtools::{BibChange, BibResult, ReviewNote},
 };
 use ibis_core::contract::{Fingerprint, TextKind};
 use ibis_os::sync::MutexExt;
@@ -324,14 +324,8 @@ impl Work {
         }
     }
 
-    fn merge_receipt(&self, selection: Selection, mut change: BibChange) -> HomeResult {
+    fn merge_receipt(&self, selection: Selection, change: BibChange) -> HomeResult {
         *self.merge.recover_lock() = None;
-        if let Some(token) = change.undo {
-            change.undos.push(FileUndo {
-                file: selection.path.clone(),
-                token,
-            });
-        }
         let message = if selection.document.is_some() && !change.changes.diff.is_empty() {
             self.words
                 .with("home-merge-done-text", &[("summary", &change.changes.summary)])
@@ -342,7 +336,7 @@ impl Work {
             message,
             items: vec![],
             problem: false,
-            undo: (!change.undos.is_empty()).then(|| self.merged(selection.path, change.undos)),
+            undo: change.undo.map(|token| self.merged(selection.path, token)),
         }
     }
 

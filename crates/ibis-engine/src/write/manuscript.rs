@@ -197,21 +197,14 @@ pub(crate) fn undo(
     token: &Fingerprint,
     cancel: &Cancellation,
 ) -> Result<(), WriteError> {
-    undo_and_stamp(store, path, token, cancel).map(|_| ())
-}
-
-pub(crate) fn undo_and_stamp(
-    store: &Proposals,
-    path: &Path,
-    token: &Fingerprint,
-    cancel: &Cancellation,
-) -> Result<Fingerprint, WriteError> {
-    let target = target(path)?;
     let _lock = store.lock()?;
+    if let Some(undone) = super::merge_text::undo(store, token) {
+        return undone;
+    }
+    let target = target(path)?;
     let current = bib::read(path)?;
     let (backup, before) = replaced(store, &target, &current, token)?;
-    bib::put_back(store, &target, &current, &backup, &before, cancel, &|| Ok(()))?;
-    Ok(Fingerprint::of_bytes(before.as_bytes()))
+    bib::put_back(store, &target, &current, &backup, &before, cancel)
 }
 
 /// The text the change `token` names put `current` in place of, with its backup.

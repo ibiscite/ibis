@@ -2030,6 +2030,7 @@ fn a_dropped_pdf_is_reviewed_saved_citable_and_undone_in_one_picker_connection()
     std::fs::write(&pdf, contents).unwrap();
 
     let mut engine = PrivateEngine::start(&home);
+    engine.call("settings/change", json!({"operation":"choose-file","file":file}));
     engine.call("library/open", json!({"file":file,"language":"en-US"}));
     let looked_up = engine.call("picker/act", json!({"intent":"lookup-pdf","path":pdf}));
     assert_ne!(looked_up["screen"]["notice"]["command"], "enable-online-lookup");
@@ -2068,8 +2069,19 @@ fn a_dropped_pdf_is_reviewed_saved_citable_and_undone_in_one_picker_connection()
     assert!(saved["screen"]["preview"]["text"].as_str().unwrap().contains("Vale"));
     assert_ne!(saved["highlight"]["library"], looked_up["highlight"]["library"]);
     assert_eq!(saved["highlight"], saved["screen"]["sections"][0]["rows"][0]["id"]);
+    // The Library offers to take it back as well, until the picker has.
+    let offered = |engine: &mut PrivateEngine| {
+        engine.call("home/overview", json!({"language":"en-US"}));
+        engine.call(
+            "home/browse",
+            json!({"language":"en-US","query":{"query":"","offset":0}}),
+        )["undo"]
+            .clone()
+    };
+    assert!(offered(&mut engine)["label"].is_string());
     let undone = engine.call("picker/act", json!({"intent":"online","command":"undo-lookup"}));
     assert_eq!(std::fs::read(&file).unwrap(), original);
+    assert!(offered(&mut engine).is_null());
     // Something else may name the copy by now, so it stays, and Undo says where.
     let text = undone["screen"]["notice"]["text"].as_str().unwrap();
     assert!(text.contains(copy.file_name().to_str().unwrap()), "{text}");

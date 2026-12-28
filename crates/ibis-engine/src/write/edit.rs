@@ -224,7 +224,7 @@ impl Engine {
                     after: Fingerprint::of_bytes(original.as_bytes()),
                 });
                 store.save(&begun)?;
-                bib::put_back(store, file, &before, &backup, &original, cancel, &|| Ok(())).inspect_err(|_| {
+                bib::put_back(store, file, &before, &backup, &original, cancel).inspect_err(|_| {
                     let _ = store.save(&row);
                 })
             })

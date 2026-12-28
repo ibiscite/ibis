@@ -295,21 +295,6 @@ pub(super) fn rename_and<T>(
     written
 }
 
-/// Put right every change a crash cut short.
-pub(super) fn settle_all(store: &Proposals) {
-    let merges = super::merge_text::UNFINISHED;
-    if !(store.notes(UNFINISHED).is_empty() && store.notes(merges).is_empty())
-        && let Ok(_lock) = store.lock()
-    {
-        for note in store.notes(UNFINISHED) {
-            settle(store, &note, None);
-        }
-        for note in store.notes(merges) {
-            super::merge_text::settle(store, &note, None);
-        }
-    }
-}
-
 pub(super) fn settle(
     store: &Proposals,
     note: &Path,
@@ -711,7 +696,7 @@ mod tests {
             drop(lock);
             let text = with_full_path(text, linked);
             std::fs::write(&bib, &text).unwrap();
-            settle_all(&store);
+            store.settle();
             assert_eq!(std::fs::read(linked).unwrap(), b"atlas");
             assert_eq!(std::fs::read(missing).unwrap(), b"atlas");
             assert_eq!(std::fs::read_to_string(&bib).unwrap(), text);
@@ -914,7 +899,7 @@ mod tests {
             let path = store.note(prefix, &()).unwrap();
             std::fs::write(&path, "{").unwrap();
             drop(lock);
-            settle_all(&store);
+            store.settle();
             let restart = || store.interrupted(ibis_core::contract::Language::English);
             assert!(restart().is_some());
             assert!(store.notes(prefix).is_empty());
@@ -946,7 +931,7 @@ mod tests {
         assert!(restart().unwrap().contains("maps.bib"));
         assert!(restart().is_none());
         std::fs::write(&bib, LEE).unwrap();
-        settle_all(&store);
+        store.settle();
         assert!(base.join("scan.pdf").exists());
         assert!(restart().unwrap().contains("maps.bib"));
         assert!(restart().is_none());
