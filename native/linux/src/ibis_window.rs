@@ -154,6 +154,7 @@ struct Home {
     bibliographies: RefCell<[Option<Bibliography>; SECTIONS.len()]>,
     styles: RefCell<[Option<String>; SECTIONS.len()]>,
     pending_add: Cell<bool>,
+    checking_for: Cell<Option<glib::WeakRef<adw::ApplicationWindow>>>,
     library: library::Browser,
     reports: RefCell<[Option<HomeReport>; SECTIONS.len()]>,
     output_reports: RefCell<[Option<HomeReport>; SECTIONS.len()]>,
@@ -371,6 +372,7 @@ impl IbisWindow {
             receipt: RefCell::default(),
             pending_document: RefCell::default(),
             pending_add: Cell::new(false),
+            checking_for: Cell::default(),
             process: RefCell::default(),
             stream: Cell::new(None),
             generation: Cell::new(0),
@@ -408,6 +410,39 @@ impl IbisWindow {
     pub fn show_list(&self, list: HomeLibraryListId) {
         self.0.select(HomeSection::Library);
         self.0.show_list(list);
+    }
+
+    /// Present starts the first read even when the window still needs its model.
+    pub fn check_library_from_picker(&self, picker: &adw::ApplicationWindow) {
+        let home = &self.0;
+        home.checking_for.set(Some(picker.downgrade()));
+        let source = home.library.source_generation.get();
+        home.next.replace(Some(Box::new(move |home| {
+            if source != home.library.source_generation.get() || home.section.get() != HomeSection::Library {
+                return;
+            }
+            let check = home.overview.borrow().as_ref().and_then(|overview| {
+                overview
+                    .actions
+                    .iter()
+                    .find(|action| matches!(action.target, HomeTarget::CheckLibrary {}))
+                    .cloned()
+            });
+            if let Some(check) = check {
+                home.activate_home_action(check, None);
+            }
+        })));
+    }
+
+    pub fn return_from_library_check(&self, token: Option<&str>) -> bool {
+        let Some(picker) = self.0.checking_for.take().and_then(|window| window.upgrade()) else {
+            return false;
+        };
+        if let Some(token) = token {
+            picker.set_startup_id(token);
+        }
+        picker.present();
+        true
     }
 
     pub fn open_document(&self, path: String) {
@@ -566,6 +601,12 @@ impl Home {
                 let _ = cancel.send(());
             }
             home.cancel.set_sensitive(false);
+        });
+        let home = Rc::downgrade(self);
+        self.window.connect_hide(move |_| {
+            if let Some(home) = home.upgrade() {
+                IbisWindow(home).return_from_library_check(None);
+            }
         });
         // Closing ends the window's connection, which stops its job.
         let home = Rc::downgrade(self);
@@ -2087,6 +2128,14 @@ mod tests {
             assert!(buttons.iter().all(|button| button.is_visible()));
             assert!(!home.details.is_sensitive());
         }
+        // A close hands back the same window exactly once.
+        let picker = adw::ApplicationWindow::builder().application(&app).build();
+        let library = IbisWindow(home.clone());
+        library.check_library_from_picker(&picker);
+        home.window.close();
+        assert!(picker.is_visible());
+        assert!(!library.return_from_library_check(None));
+        picker.destroy();
         home.window.destroy();
     }
 

@@ -341,6 +341,31 @@ impl PickerApplication {
             move |_, _| state.show_ibis_window(&app, Vec::new(), None)
         ));
         app.add_action(&window);
+        let check = gio::SimpleAction::new("check-library", None);
+        check.connect_activate(glib::clone!(
+            #[weak]
+            app,
+            #[weak(rename_to = state)]
+            self,
+            move |_, _| {
+                let Some(shown) = state.window.borrow().clone() else {
+                    return;
+                };
+                if !shown.window.is_visible()
+                    || shown.picker.notice.borrow().as_ref().and_then(|notice| notice.command)
+                        != Some(PickerActionId::CheckLibrary)
+                {
+                    return;
+                }
+                // Keep the picker connection, its editor and the captured destination alive.
+                shown.window.set_visible(false);
+                state.show_ibis_window(&app, Vec::new(), Some(HomeSection::Library));
+                if let Some(home) = state.ibis_window.borrow().as_ref() {
+                    home.check_library_from_picker(&shown.window);
+                }
+            }
+        ));
+        app.add_action(&check);
         let document = gio::SimpleAction::new("open-document", Some(glib::VariantTy::STRING));
         document.connect_activate(glib::clone!(
             #[weak]
@@ -946,6 +971,17 @@ impl PickerApplication {
         editor: Option<String>,
         desktop_query: Option<String>,
     ) {
+        if file.is_none()
+            && editor.is_none()
+            && desktop_query.is_none()
+            && self
+                .ibis_window
+                .borrow()
+                .as_ref()
+                .is_some_and(|home| home.return_from_library_check(token))
+        {
+            return;
+        }
         let current = self.window.borrow().clone();
         if let Some(window) = &current {
             window.picker.cancel_delivery();

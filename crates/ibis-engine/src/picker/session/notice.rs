@@ -348,7 +348,7 @@ pub(super) fn problem(status: PickerStatus) -> PickerNotice {
         kind: PickerNoticeKind::Problem,
         action: status.fix.is_some().then_some(PickerNoticeAction::Fix),
         action_label: None,
-        command: None,
+        command: (status.cause == PickerProblemKind::LibraryWarnings).then_some(PickerActionId::CheckLibrary),
         status: Some(status),
         dismissible: false,
         prompt: None,

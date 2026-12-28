@@ -230,6 +230,60 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
+    func testCheckLibraryReturnsToTheSameCitationEditor() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        let library = fixture.root.appendingPathComponent("Islands.bib")
+        try Data("""
+            @book{atlas, title={Island Atlas}, author={Vale, Ann}, year={2022}}
+            @book{tide, title={Tide Tables}, author={Moss, Cy}, year={2020}}
+            @book{broken, title={Unclosed
+            """.utf8).write(to: library)
+        try FileManager.default.createDirectory(at: fixture.settings.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try Data(#"{"online_actions":false,"show_tips":false}"#.utf8).write(to: fixture.settings)
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: library, nativePasteDecision: { _, _ in IbisCopyOnly })
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
+        let home = HomeStore(engine: fixture.client(), libraryFile: library, openPicker: {},
+                             useLibrary: { _ in }, dropPDF: { _ in })
+        let window = HomeWindow(store: home, additions: nil) { panel.returnFromLibraryCheck() }
+        panel.checkLibrary = { [weak panel] in
+            panel?.stepAsideForLibraryCheck()
+            home.checkLibraryFromPicker()
+            window.showWindow(nil)
+        }
+        panel.pinned = ("com.apple.TextEdit", "TextEdit", NSScreen.main)
+        panel.summon()
+        defer {
+            panel.checkLibrary = nil
+            if window.window?.isVisible == true { window.close() }
+            panel.dismiss()
+        }
+        try await eventually { panel.isVisible && store.libraryReady && store.settled }
+        store.type("vale 17")
+        store.add()
+        store.type("moss 32")
+        store.add()
+        try await eventually { store.settled && store.added.count == 2 && store.canRun(.checkLibrary) }
+        let target = try XCTUnwrap(store.added.last?.target)
+        store.edit(target)
+        let opening = store.openingGeneration
+        let details = store.added.map(\.details)
+        XCTAssertTrue(store.run(.checkLibrary))
+        try await eventually { home.libraryPane == .check && !home.busy }
+        XCTAssertFalse(panel.isVisible)
+        window.close()
+        try await eventually { panel.isVisible }
+        XCTAssertEqual(store.openingGeneration, opening)
+        XCTAssertEqual(store.added.map(\.details), details)
+        XCTAssertEqual(store.editingTarget, target)
+        XCTAssertTrue(store.citationDetailsOpen)
+        XCTAssertFalse(panel.returnFromLibraryCheck())
+    }
+
+    @MainActor
     func testTheShortcutOverAnotherAppTakesThatAppAndKeepsTheCitation() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared

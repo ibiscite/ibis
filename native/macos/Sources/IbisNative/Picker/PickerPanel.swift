@@ -44,6 +44,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     private var placed: PickerPlaceRequest?
     private var paperRoom: CGRect?
     private var shown = false
+    private var checkingLibrary = false
     private var awaitingStayRules = false
     private var verificationOnly = false
     private var opening: Task<Void, Never>?
@@ -55,6 +56,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     var openList: ((HomeLibraryListId) -> Void)?
     var addReference: (() -> Void)?
     var openHome: (([ItemRef]) -> Void)?
+    var checkLibrary: (() -> Void)?
     var openHomeDraft: (([ItemRef]) -> Void)?
     var openPreview: ((PreviewOpenRequest) -> Void)?
     /// The text the picker is open for, while its app is in front.
@@ -403,6 +405,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     /// The opening shortcut. A picker standing behind another app opens anew for the window in front;
     /// one with the keyboard closes.
     func shortcutPressed(overAnotherApp: Bool = ibis_native_press_takes_target()) {
+        if returnFromLibraryCheck() { return }
         if !pickerIsOpen {
             summon()
         } else if overAnotherApp, shown, !choosingLibrary {
@@ -418,6 +421,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
     }
 
     func summon(takeFocus: Bool = true) {
+        if returnFromLibraryCheck() { return }
         guard opening == nil, positioning == nil else { return }
         store.retireReturn()
         if let pinned {
@@ -533,7 +537,22 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         }
     }
 
+    // Leave the session, destination and first responder in place until the Library closes.
+    func stepAsideForLibraryCheck() {
+        checkingLibrary = true
+        orderOut(nil)
+    }
+
+    @discardableResult
+    func returnFromLibraryCheck() -> Bool {
+        guard checkingLibrary else { return false }
+        checkingLibrary = false
+        makeKeyAndOrderFront(nil)
+        return true
+    }
+
     func dismiss(forDelivery: Bool = false) {
+        checkingLibrary = false
         opening?.cancel()
         opening = nil
         guard shown || positioning != nil else { return }
@@ -598,7 +617,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
 
     func windowDidResignKey(_ notification: Notification) {
         store.panelKeyChanged(false)
-        guard shown else { return }
+        guard shown, !checkingLibrary else { return }
         resigning = true
         commandHold?.cancel()
         commandHold = nil
