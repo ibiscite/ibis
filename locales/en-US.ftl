@@ -1932,7 +1932,7 @@ drop-unsupported = Ibis can’t use this file. Drop a document, a PDF or a libra
 drop-on-library = To add these references, open the Library and drop the file there.
 home-report-changed = This report is out of date. Check the document again.
 home-bib-damaged-at = The entry at line { $line } can’t be read, so Ibis leaves the file alone. Fix it, then try again.
-home-check-document-help = Check citations and look for problems in this document.
+home-check-document-help = Check citations in a document or in Python and Rust comments.
 home-reveal-file-help = Select the document in its folder.
 home-open-link-help = Open the link in your browser.
 home-fix-rename-help = Replace { $from } with { $to } on the line shown.
@@ -2051,7 +2051,7 @@ home-saving = Saving…
 home-cancelling = Canceling…
 home-cancelled = Canceled.
 home-done = Done.
-home-unsupported-document = Choose a Word, OpenDocument, Markdown, Quarto, R Markdown, LaTeX, or Typst document.
+home-unsupported-document = Choose a Word, OpenDocument, Markdown, Quarto, R Markdown, LaTeX, or Typst document, or a Python or Rust source file.
 home-unreadable-document = Ibis couldn’t read this document.
 # The Ibis window's subtitle for a checked document.
 home-checked =
@@ -2073,6 +2073,7 @@ check-unread-files =
        *[other] Included files weren’t read: { $files }.
     }
 home-check-marker = Unreadable citation marker
+home-check-page-range = The cited page falls outside the recorded range for { $key }.
 home-check-field = Citation with damaged details. Insert it again
 home-check-missing = { $key } isn’t in your library
 home-check-hint = { $finding }. { $hint }
@@ -2961,6 +2962,7 @@ document-unmatched =
     }
 cli-check-aside = note
 cli-check-markers-pandoc = Read Pandoc citation markers such as [@key, p. 12].
+check-comment-markers = Checked bracketed citations such as [@key, p. 12] in comments only.
 cli-check-markers-office = Read live citations, and Pandoc citation markers such as [@key, p. 12].
 cli-check-markers-latex = Read LaTeX citation commands such as \cite.
 cli-check-markers-typst = Read Typst citation markers such as @key.

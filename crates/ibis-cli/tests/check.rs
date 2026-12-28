@@ -74,6 +74,45 @@ Okafor writes \u{201c}invented seas\u{201d} [@okafor2018], as [@ghost] does.
 ";
 
 #[test]
+fn source_comments_check_each_page_and_unknown_keys_through_the_document_child() {
+    let project = Project::new();
+    project.write(
+        "refs.bib",
+        "@article{fen2023, title={Clouds over invented hills}, author={Fen, Ada}, year={2023}, pages={1--9}}\n",
+    );
+    let valid = "name = \"# [@ghost]\"\r\nscore = 2  # [@fen2023, pp. 3-5]\r\n";
+    project.write("model.py", valid);
+    let (status, stdout, stderr) = project.run(&["check", "model.py"]);
+    assert_eq!(status, 0, "{stdout}{stderr}");
+    assert!(stdout.contains("Citations read: 1. Keys: 1. Problems: 0."), "{stdout}");
+
+    let text = format!("{valid}# [@ghost]\n# [@fen2023, p. 12]\n# [@fen2023, {{here}}]\n# [@fen2023, ch. 12]\n");
+    project.write("model.py", &text);
+    let (status, stdout, stderr) = project.run(&["check", "model.py", "--json"]);
+    assert_eq!(status, 1, "{stdout}{stderr}");
+    let data = &serde_json::from_str::<Value>(&stdout).unwrap()["data"];
+    assert_eq!(data["kind"], "comments");
+    assert_eq!(data["citations"], 4);
+    assert_eq!(data["keys"], 2);
+    let findings = data["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 3, "{data}");
+    for (finding, (line, problem)) in findings
+        .iter()
+        .zip([(3, "missing"), (4, "page-out-of-range"), (5, "locator")])
+    {
+        assert_eq!(finding["place"]["line"], line);
+        assert_eq!(finding["place"]["column"], 3);
+        assert_eq!(finding["problem"], problem);
+    }
+    assert_eq!(findings[0]["key"], "ghost");
+    assert_eq!(findings[1]["key"], "fen2023");
+    assert_eq!(
+        std::fs::read_to_string(project.home.path().join("model.py")).unwrap(),
+        text
+    );
+}
+
+#[test]
 fn a_manuscript_is_checked_line_by_line_and_fails_the_build_on_findings() {
     let project = Project::new();
     project.write("draft.md", DRAFT);

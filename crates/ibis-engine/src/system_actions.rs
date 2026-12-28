@@ -1055,10 +1055,9 @@ mod tests {
         let one = |path: &str| path.to_owned();
         let drop = |place, paths: &[&str]| dropped(Language::English, place, paths.iter().copied().map(one).collect());
         for place in [Picker, Window, Library] {
-            assert_eq!(
-                drop(place, &["Notes.QMD"]),
-                DroppedFiles::OpenDocument { path: one("Notes.QMD") }
-            );
+            for name in ["Notes.QMD", "model.py", "model.rs"] {
+                assert_eq!(drop(place, &[name]), DroppedFiles::OpenDocument { path: one(name) });
+            }
             for refused in [&["A.docx", "B.docx"][..], &["photo.png"], &[]] {
                 assert!(
                     matches!(drop(place, refused), DroppedFiles::Refused { .. }),

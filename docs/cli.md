@@ -1457,6 +1457,17 @@ PDF pages when known. These findings give exit 1. A manuscript read only in part
 passes. `--json` gives each finding's `problem`, `place` and `key`. The report
 holds keys and page numbers, never the manuscript's or the source's text.
 
+### Checking papers cited in code
+
+Write a bracketed Pandoc citation in a Python `#` comment or a Rust `//` or
+`/* … */` comment, for example `score = 2  # See [@fen2023, p. 4]`.
+Run `ibis check model.py --file library.bib`, or choose the `.py` or `.rs`
+file in **Check Document**. Ibis reads the saved UTF-8 file locally and
+leaves it unchanged. It skips code, strings (including docstrings), and
+bare tags such as `@param`. It checks each citation against your library
+and reports `page-out-of-range` when the recorded numeric range rules out
+the cited page. A missing page range leaves the page unverified.
+
 ### A reference set
 
 A [reference set](reference-set.md) is a document's records as one CSL-JSON

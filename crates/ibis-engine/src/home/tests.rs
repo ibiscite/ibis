@@ -269,6 +269,50 @@ fn opening_keeps_the_selection_when_the_local_check_fails() {
 }
 
 #[test]
+fn source_comments_open_locally_with_no_script_launch_or_edit() {
+    let mut fixture = Fixture::new();
+    fs::write(&fixture.settings, r#"{"online_actions":true}"#).unwrap();
+    for (name, code, prefix) in [
+        ("model.PY", "label = \"NCT1234567 https://example.org/ [@string]\"", "#"),
+        (
+            "model.rs",
+            "const LABEL: &str = \"NCT1234567 https://example.org/ [@string]\";",
+            "//",
+        ),
+    ] {
+        let path = fixture.path(name);
+        let text = format!("{code}\n{prefix} [@lantern2026, p. 9]\n{prefix} [@unknown]\n");
+        fs::write(&path, &text).unwrap();
+        let opened = fixture.run(HomeWork::OpenDocument { path: path.clone() });
+        let document = opened.opened_document.unwrap();
+        assert!(
+            !document
+                .actions
+                .iter()
+                .any(|action| matches!(action.target, HomeTarget::OpenDocument { .. }))
+        );
+        let Some(HomeResult::Report { report }) = opened.result else {
+            panic!("{}", opened.status)
+        };
+        assert_eq!(report.citations.len(), 2);
+        assert_eq!(report.citations[0].works, ["An Invented Lantern"]);
+        let [finding] = report.findings.as_slice() else {
+            panic!("{}", report.message)
+        };
+        assert_eq!(finding.place.unwrap().line, 3);
+        assert!(matches!(
+            finding.action.as_ref().map(|action| &action.target),
+            Some(HomeTarget::Reveal { .. })
+        ));
+        let tools = report.tools.unwrap();
+        assert!(tools.pack.is_none() && tools.finish.is_none() && tools.exports.is_empty());
+        let checked = fixture.report(HomeWork::CheckDocument { path: path.clone() });
+        assert_eq!(checked.findings.len(), 1);
+        assert_eq!(fs::read_to_string(path).unwrap(), text);
+    }
+}
+
+#[test]
 fn opening_checks_offline_even_when_online_actions_are_enabled() {
     let mut fixture = Fixture::new();
     fs::write(&fixture.settings, r#"{"online_actions":true}"#).unwrap();
