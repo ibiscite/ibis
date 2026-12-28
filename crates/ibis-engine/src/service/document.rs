@@ -647,6 +647,8 @@ fn resolve(
                     .get(&found.item)
                     .and_then(|r| r.object.as_record())
                 && let Some(pages) = record.csl.get("page")
+                // A lone page may be only the first page of an article.
+                && pages.as_str().is_some_and(|s| s.contains(['-', '–', '—', ',']))
                 && super::verification::outside(&page.value, pages)
             {
                 findings.push(Finding::new(

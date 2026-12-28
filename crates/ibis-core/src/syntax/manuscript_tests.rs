@@ -63,6 +63,31 @@ text = r'# [@string]'
 }
 
 #[test]
+fn source_comments_after_formatted_strings_operators_and_escapes() {
+    use comments::Source::*;
+    for (source, code) in [
+        (Python, r##"pattern = rf"{n}\s*\{{""##),
+        (Python, r##"value = f"{s[1:].lstrip('{')}""##),
+        (Python, r##"if"{" in s: pass"##),
+        (Python, "# out = [W @ x + b]"),
+        (Rust, r##"let pair = ('\u{41}','"');"##),
+        (Rust, r##"let pair = ('\x41','"');"##),
+        (Rust, "// [first @ .., last]"),
+    ] {
+        let mark = if source == Python { "#" } else { "//" };
+        let text = format!("{code}\n{mark} [@ghost]");
+        let read = comments::scan(source, &text, &|| false);
+        assert!(read.problems.is_empty(), "{code}: {:?}", read.problems);
+        assert_eq!(read.citations.len(), 1, "{code}");
+        assert_eq!(read.citations[0].cites[0].key, "ghost");
+        assert_eq!(read.citations[0].place.line, 2);
+    }
+    for (source, text) in [(Python, "x = \"\"\"\n# [@ghost]"), (Rust, "r#\"\n// [@ghost]")] {
+        assert!(!comments::scan(source, text, &|| false).complete());
+    }
+}
+
+#[test]
 fn source_comments_do_not_change_markdown_or_enable_manuscript_edits() {
     for name in ["example.py", "example.rs"] {
         assert!(TextKind::of(Path::new(name)).is_none());

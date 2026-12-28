@@ -52,10 +52,19 @@ pub fn scan(source: Source, text: &str, stop: &dyn Fn() -> bool) -> Manuscript {
             at = end;
             (start, if text[start..end].ends_with("*/") { end - 2 } else { end })
         } else {
-            at = match source {
+            let next = match source {
                 Source::Python => python_string(text, at, &mut work, 0),
                 Source::Rust => rust_token(text, at, &mut work),
             };
+            let Some(next) = next else {
+                // Falling off the end of a literal leaves later comments unread.
+                out.problems.push(ScanFinding {
+                    place: places.at(at),
+                    kind: ScanProblem::TooLong,
+                });
+                break;
+            };
+            at = next;
             continue;
         };
 
@@ -66,6 +75,13 @@ pub fn scan(source: Source, text: &str, stop: &dyn Fn() -> bool) -> Manuscript {
             continue;
         }
         let mut bytes = comment.as_bytes().to_vec();
+        // Matrix multiplication and Rust binding patterns are not citations.
+        // Mask the operator without moving any subsequent citation offsets.
+        for (idx, _) in comment.match_indices('@') {
+            if comment[idx + 1..].starts_with(char::is_whitespace) {
+                bytes[idx] = b' ';
+            }
+        }
         super::inline(comment, &mut bytes, &mut work);
         let body = super::into_text(bytes);
         for found in marker::read(&body, &mut work) {
@@ -100,19 +116,33 @@ fn escaped(text: &str, slash: usize) -> usize {
     slash + 1 + text[slash + 1..].chars().next().map_or(0, char::len_utf8)
 }
 
-fn rust_token(text: &str, at: usize, work: &mut Work<'_>) -> usize {
+fn rust_token(text: &str, at: usize, work: &mut Work<'_>) -> Option<usize> {
     let rest = &text[at..];
     if rest.starts_with('/') {
-        return at + 1;
+        return Some(at + 1);
     }
     if let Some(after) = rest.strip_prefix('\'') {
         // A lifetime is not a string. Skip a single character only if closed.
-        let end = if after.starts_with('\\') {
+        let end = if let Some(digits) = after.strip_prefix("\\u{") {
+            // Rust allows at most six hexadecimal digits, with underscores.
+            let len = digits
+                .bytes()
+                .take_while(|c| c.is_ascii_hexdigit() || *c == b'_')
+                .count();
+            at + 4 + len + usize::from(digits[len..].starts_with('}'))
+        } else if after.starts_with("\\x")
+            && after
+                .as_bytes()
+                .get(2..4)
+                .is_some_and(|hex| hex.iter().all(u8::is_ascii_hexdigit))
+        {
+            at + 5
+        } else if after.starts_with('\\') {
             escaped(text, at + 1)
         } else {
             at + 1 + after.chars().next().map_or(0, char::len_utf8)
         };
-        return if text[end..].starts_with('\'') { end + 1 } else { at + 1 };
+        return Some(if text[end..].starts_with('\'') { end + 1 } else { at + 1 });
     }
     // Raw, byte-raw and C-raw strings end with the opening hash count.
     let prefix = text[..at].trim_end_matches('#');
@@ -128,15 +158,18 @@ fn rust_token(text: &str, at: usize, work: &mut Work<'_>) -> usize {
         if text[i..].starts_with('\\') {
             i = escaped(text, i);
         } else if !raw || text[i + 1..].starts_with(hashes) {
-            return i + 1 + if raw { hashes.len() } else { 0 };
+            return Some(i + 1 + if raw { hashes.len() } else { 0 });
         } else {
             i += 1;
         }
     }
-    text.len()
+    None
 }
 
-fn python_string(text: &str, at: usize, work: &mut Work<'_>, depth: usize) -> usize {
+fn python_string(text: &str, at: usize, work: &mut Work<'_>, depth: usize) -> Option<usize> {
+    if depth >= 32 {
+        return None;
+    }
     let quote = text.as_bytes()[at];
     let width = if text.as_bytes()[at..].starts_with(&[quote; 3]) {
         3
@@ -144,22 +177,33 @@ fn python_string(text: &str, at: usize, work: &mut Work<'_>, depth: usize) -> us
         1
     };
     let delimiter = &text[at..at + width];
-    let prefix = text[..at].trim_end_matches(['r', 'R']);
-    let formatted = prefix.ends_with(['f', 'F', 't', 'T']);
+    let before = &text[..at];
+    let prefix = before.trim_end_matches(|c: char| c.is_ascii_alphabetic());
+    let formatted = !prefix.ends_with(|c: char| c.is_alphanumeric() || c == '_')
+        && ["f", "fr", "rf", "t", "tr", "rt"]
+            .iter()
+            .any(|s| before[prefix.len()..].eq_ignore_ascii_case(s));
     let mut i = at + width;
     // A replacement field may reuse the outer quotes. A '#' in its format
     // specifier (e.g. {n:#x}) is literal, not the start of a line comment.
     let mut braces = 0;
+    let mut groups = 0usize;
     let mut format = false;
     while let Some(offset) = work.find(&text[i..], |c| {
-        c == char::from(quote) || c == '\\' || formatted && matches!(c, '{' | '}' | '\'' | '"' | '#' | ':')
+        c == char::from(quote)
+            || c == '\\'
+            || formatted && matches!(c, '{' | '}' | '\'' | '"' | '#' | ':' | '(' | ')' | '[' | ']')
     }) {
         i += offset;
         let rest = &text[i..];
         if rest.starts_with('\\') {
-            i = escaped(text, i);
+            i = if formatted && rest[1..].starts_with(['{', '}']) {
+                i + 1
+            } else {
+                escaped(text, i)
+            };
         } else if braces == 0 && rest.starts_with(delimiter) {
-            return i + width;
+            return Some(i + width);
         } else if formatted && braces == 0 && rest.starts_with("{{") {
             i += 2;
         } else if formatted && rest.starts_with('{') {
@@ -171,16 +215,22 @@ fn python_string(text: &str, at: usize, work: &mut Work<'_>, depth: usize) -> us
                 format = false;
             }
             i += 1;
-        } else if braces == 1 && rest.starts_with(':') {
+        } else if braces > 0 && !format && rest.starts_with(['[', '(']) {
+            groups += 1;
+            i += 1;
+        } else if braces > 0 && !format && rest.starts_with([']', ')']) {
+            groups = groups.saturating_sub(1);
+            i += 1;
+        } else if braces == 1 && groups == 0 && rest.starts_with(':') {
             format = true;
             i += 1;
         } else if braces > 0 && !format && rest.starts_with('#') {
             i = work.find(rest, |c| c == '\n').map_or(text.len(), |end| i + end);
-        } else if braces > 0 && !format && rest.starts_with(['\'', '"']) && depth < 32 {
-            i = python_string(text, i, work, depth + 1);
+        } else if braces > 0 && !format && rest.starts_with(['\'', '"']) {
+            i = python_string(text, i, work, depth + 1)?;
         } else {
             i += 1;
         }
     }
-    text.len()
+    None
 }

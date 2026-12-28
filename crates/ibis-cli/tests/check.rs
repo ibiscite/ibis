@@ -74,6 +74,19 @@ Okafor writes \u{201c}invented seas\u{201d} [@okafor2018], as [@ghost] does.
 ";
 
 #[test]
+fn source_comments_do_not_infer_an_end_page_from_a_single_number() {
+    let project = Project::new();
+    project.write(
+        "refs.bib",
+        "@article{fen2023, title={Invented hills}, author={Fen, Ada}, year={2023}, pages={100}}\n",
+    );
+    project.write("model.rs", "// [@fen2023, p. 103]\n");
+    let (status, stdout, stderr) = project.run(&["check", "model.rs"]);
+    assert_eq!(status, 0, "{stdout}{stderr}");
+    assert!(stdout.contains("Citations read: 1. Keys: 1. Problems: 0."), "{stdout}");
+}
+
+#[test]
 fn source_comments_check_each_page_and_unknown_keys_through_the_document_child() {
     let project = Project::new();
     project.write(

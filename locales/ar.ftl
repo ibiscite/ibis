@@ -1930,7 +1930,7 @@ drop-unsupported = لا يستطيع Ibis استخدام هذا الملف. أف
 drop-on-library = لإضافة هذه المراجع، افتح المكتبة وأفلت الملف هناك.
 home-report-changed = هذا التقرير قديم. تحقّق من المستند مرة أخرى.
 home-bib-damaged-at = تعذّرت قراءة مدخل السطر { $line } فترك Ibis الملف كما هو. أصلحه ثم أعد المحاولة.
-home-check-document-help = تحقّق من الاستشهادات وابحث عن مشكلات في هذا المستند.
+home-check-document-help = تحقّق من الاستشهادات في مستند أو في تعليقات Python وRust.
 home-reveal-file-help = حدّد المستند في مجلده.
 home-open-link-help = افتح الرابط في متصفحك.
 home-fix-rename-help = استبدل { $from } بـ { $to } في السطر المعروض.
@@ -2019,7 +2019,7 @@ home-saving = يجري الحفظ…
 home-cancelling = يجري الإلغاء…
 home-cancelled = أُلغي.
 home-done = تم.
-home-unsupported-document = اختر مستند Word أو OpenDocument أو Markdown أو Quarto أو R Markdown أو LaTeX أو Typst.
+home-unsupported-document = اختر مستند Word أو OpenDocument أو Markdown أو Quarto أو R Markdown أو LaTeX أو Typst، أو ملف شفرة مصدرية بلغة Python أو Rust.
 home-unreadable-document = تعذّر على Ibis قراءة هذا المستند.
 # The Ibis window's subtitle for a checked document.
 home-checked =
@@ -3586,6 +3586,8 @@ document-unmatched =
         [0] تعذّرت مطابقة هذه المراجع. احتفظنا ببياناتها المحفوظة: { $titles }.
        *[other] تعذّرت مطابقة هذه المراجع. احتفظنا ببياناتها المحفوظة: { $titles } و{ $more } غيرها.
     }
+home-check-page-range = تقع الصفحة المستشهد بها خارج نطاق الصفحات المسجّل للمرجع { $key }.
+check-comment-markers = اقتصر التحقّق على الاستشهادات بين معقوفين مثل ‎[@key, p. 12] في التعليقات.
 cli-check-markers-pandoc = اقرأ علامات استشهاد Pandoc مثل ‎[@key, p. 12].
 cli-check-markers-office = اقرأ الاستشهادات الحية وعلامات استشهاد Pandoc مثل ‎[@key, p. 12].
 cli-check-markers-latex = اقرأ أوامر استشهاد LaTeX مثل ‎\cite.

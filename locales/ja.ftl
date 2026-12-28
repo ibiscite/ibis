@@ -1358,7 +1358,7 @@ drop-unsupported = Ibisはこのファイルを使用できません。文書、
 drop-on-library = これらの文献を追加するには、ライブラリを開いてファイルをそこにドロップしてください。
 home-report-changed = このレポートは古くなっています。文書をもう一度確認してください。
 home-bib-damaged-at = { $line } 行目の項目を読み取れないため、ファイルは変更しません。修正してからもう一度お試しください。
-home-check-document-help = この文書の引用を確認し、問題を探します。
+home-check-document-help = 文書内または Python や Rust のコメント内の引用を確認します。
 home-reveal-file-help = 文書があるフォルダで文書を選択します。
 home-open-link-help = ブラウザでリンクを開きます。
 home-fix-rename-help = 表示された行の { $from } を { $to } に置き換えます。
@@ -1437,7 +1437,7 @@ home-saving = 保存中…
 home-cancelling = キャンセル中…
 home-cancelled = キャンセルしました。
 home-done = 完了しました。
-home-unsupported-document = Word、OpenDocument、Markdown、Quarto、R Markdown、LaTeX、Typstのいずれかの書類を選んでください。
+home-unsupported-document = Word、OpenDocument、Markdown、Quarto、R Markdown、LaTeX、Typst の文書、または Python か Rust のソースファイルを選んでください。
 home-unreadable-document = この書類を読み込めませんでした。
 # The Ibis window's subtitle for a checked document.
 home-checked =
@@ -3410,6 +3410,8 @@ document-unmatched =
         [0] 次の文献は一致するものが見つからなかったため、保存済みの情報を残しました：{ $titles }
        *[other] 次の文献は一致するものが見つからなかったため、保存済みの情報を残しました：{ $titles }、ほか{ $more }件
     }
+home-check-page-range = 引用したページは { $key } に記録されたページ範囲外です。
+check-comment-markers = コメント内の [@key, p. 12] など、角括弧で囲まれた引用だけを確認しました。
 cli-check-markers-pandoc = [@key, p. 12] などのPandoc引用マーカーを読み取ります。
 cli-check-markers-office = 更新できる引用と、[@key, p. 12] などのPandoc引用マーカーを読み取ります。
 cli-check-markers-latex = \cite などのLaTeX引用コマンドを読み取ります。
