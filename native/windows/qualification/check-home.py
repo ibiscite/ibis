@@ -593,6 +593,10 @@ def journey(app, env, step):
                                     if key in ("focus", "other", "query", "libraryReady")}
                             raise AssertionError(f"Escape left the picker open: {left}")
                     show_window(driver, process, "Ibis")
+                    # The old library still shows the previous query until
+                    # LibrarySourcesChanged commits the picker's choice.
+                    self.wait(lambda: self.field(say("picker-search-label")).get("text") == "",
+                              "the new library to clear the previous search")
 
                 def leave_library(self):
                     if self.home in driver.windows():
