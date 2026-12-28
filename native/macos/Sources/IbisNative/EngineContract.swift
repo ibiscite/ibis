@@ -1842,6 +1842,7 @@ enum ErrorReason: String, Codable, Hashable, Sendable {
     case settingsReadTimeout = "settings-read-timeout"
     case onlineServiceOff = "online-service-off"
     case unpaywallEmailMissing = "unpaywall-email-missing"
+    case labCatalogueMissing = "lab-catalogue-missing"
     case onlineOffline = "online-offline"
     case onlineLimited = "online-limited"
     case onlinePath = "online-path"
@@ -3910,6 +3911,7 @@ enum OnlineService: String, Codable, Hashable, Sendable {
     case bnf = "bnf"
     case swisscovery = "swisscovery"
     case canada = "canada"
+    case lab = "lab"
     case crossref = "crossref"
     case pubmed = "pubmed"
     case arxiv = "arxiv"
@@ -4092,6 +4094,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case wordBibliography = "word-bibliography"
     case wordRefresh = "word-refresh"
     case wordRestyle = "word-restyle"
+    case leavePlaceholder = "leave-placeholder"
     case checkLibrary = "check-library"
     case reviewAiAdditions = "review-ai-additions"
     case allowPaste = "allow-paste"
@@ -4309,6 +4312,7 @@ struct PickerDeliverResult: Codable, Hashable, Sendable {
 struct PickerDelivery: Codable, Hashable, Sendable {
     let contentHash: String
     let intent: DeliveryIntent
+    let placeholder: Bool?
     let press: UInt64
     let ticket: String
     let waiting: String?
@@ -4316,6 +4320,7 @@ struct PickerDelivery: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case contentHash = "content_hash"
         case intent = "intent"
+        case placeholder = "placeholder"
         case press = "press"
         case ticket = "ticket"
         case waiting = "waiting"

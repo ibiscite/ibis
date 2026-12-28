@@ -200,6 +200,7 @@ pub enum OnlineService {
     Bnf,
     Swisscovery,
     Canada,
+    Lab,
     /// The Internet Archive's Wayback Machine: snapshots of links.
     Wayback,
     /// The websites references link to: link checks.
@@ -211,7 +212,7 @@ pub enum OnlineService {
 }
 
 impl OnlineService {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Crossref,
         Self::Pubmed,
         Self::Arxiv,
@@ -225,6 +226,7 @@ impl OnlineService {
         Self::Bnf,
         Self::Swisscovery,
         Self::Canada,
+        Self::Lab,
         Self::Wayback,
         Self::Websites,
         Self::Unpaywall,
@@ -260,6 +262,7 @@ impl OnlineService {
             Self::Bnf => "bnf",
             Self::Swisscovery => "swisscovery",
             Self::Canada => "canada",
+            Self::Lab => "lab",
             Self::Wayback => "wayback",
             Self::Websites => "websites",
             Self::Unpaywall => "unpaywall",

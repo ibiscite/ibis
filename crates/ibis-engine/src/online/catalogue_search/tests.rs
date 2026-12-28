@@ -196,3 +196,31 @@ fn a_saved_lookup_must_have_one_unambiguous_choice() -> Result<(), EngineError> 
     assert!(select(&saved, "canada:invented-coves").is_err());
     Ok(())
 }
+
+#[test]
+fn configured_sru_pages_identify_the_record_but_are_not_the_work_url() -> Result<(), EngineError> {
+    for (source, host) in [(LAB, "books.example.org"), (BNF, "invented.bnf.fr")] {
+        let config = LabCatalogue {
+            name: source.name.into(),
+            standard: Standard::Sru,
+            address: format!("https://{host}/sru"),
+        };
+        let search = source.search_at("map", 1, Some(config))?;
+        for (target, external) in [(host, false), ("maps.example.org", true)] {
+            let url = format!("https://{target}/chart/45");
+            let xml = format!(
+                r#"<searchRetrieveResponse xmlns="http://www.loc.gov/zing/srw/">
+              <numberOfRecords>1</numberOfRecords><records><record><recordData>
+                <dc xmlns="http://purl.org/dc/elements/1.1/">
+                  <title>Lantern Bay</title><type>map</type><identifier>{url}</identifier>
+                </dc>
+              </recordData></record></records></searchRetrieveResponse>"#
+            );
+            let reply = search.read(xml.as_bytes(), DAY)?;
+            let record = &reply.choices[0].record;
+            assert!(record["id"].as_str().unwrap().ends_with(&url));
+            assert_eq!(record["URL"].as_str(), external.then_some(url.as_str()));
+        }
+    }
+    Ok(())
+}

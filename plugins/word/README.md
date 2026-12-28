@@ -178,7 +178,13 @@ in another language, kept in the document as Zotero keeps it. **Unlink Citations
 turns every citation and the bibliography into plain text for a final copy; Word's
 Undo brings them back. It needs a Word with WordApiDesktop 1.4.
 
-In your document, type a placeholder such as
+If you can’t find a source yet, type what you remember in the desktop picker,
+such as `Rivera, marsh maps, p. 42`. Select **Paste Placeholder** below the
+results and press Return. If the row says **Copy Placeholder**, paste it
+yourself. You can also find the action in Commands (⌘K or Ctrl+K) by
+searching for “placeholder”. Keep writing, then add the source to your library.
+
+You can also type a placeholder directly in your document, such as
 `[cite: Rivera, marsh maps, p. 42]`, `[cite: 10.1234/abcd]` or
 `[cite: Rivera p42; Vale lanterns, pp. 7-9]`. In **Placeholders**, **Find Placeholders** previews the
 matches and locators. Clear a placeholder's checkbox to skip it, or choose a

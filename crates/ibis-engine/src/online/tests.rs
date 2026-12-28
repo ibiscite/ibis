@@ -207,6 +207,7 @@ fn serve(mut read: &[u8], socket: &mut Vec<u8>) -> Request {
             r#"{"type":"journal-article","title":["Reading 12 U.S.C. § 345"],"author":[{"family":"Fen","given":"Rui"}],"issued":{"date-parts":[[2025]]},"DOI":"10.5555/statute"}"#,
         ),
 
+        "/lab/paused" => ("503 Service Unavailable", "Retry-After: 120\r\n", ""),
         "/10.5555/other-registry" => ("302 Found", "Location: https://registry.example/private\r\n", ""),
         "/works/https://doi.org/10.5555/other-registry" => (
             "200 OK",

@@ -179,6 +179,9 @@ macro_rules! picker_commands {
         shown: |c| c.in_word }
 
     @buttons
+    LeavePlaceholder => { "picker-leave-placeholder", symbol("text.badge.plus", "\u{E70F}", "insert-text-symbolic"), "palette-citation", 56,
+        |_| true, Select,
+        shown: |c| c.input.placeholder.is_some(), target: Target::Search, keywords: Keywords::Words("picker-leave-placeholder"), run: Run::Placeholder }
     CheckLibrary => { "home-check-library", symbol("checklist", "\u{E9D5}", "object-select-symbolic"), "", 73,
         |_| false, NoNotice,
         palette: false, shown: |c| c.input.notice.is_some_and(|notice| notice.command == Some(PickerActionId::CheckLibrary)) }

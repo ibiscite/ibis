@@ -106,6 +106,8 @@ fn setting_value(args: &ArgMatches) -> Result<DispatchResult, Failure> {
         set_key(&owner, key, value).map_err(|error| {
             if key == "recent_citations" && text == "false" && get_key(&owner, key).is_ok_and(|value| value == false) {
                 Failure::explained(error, ibis_engine::recents::clear_failure(true))
+            } else if error.reason == Some(ibis_core::contract::ErrorReason::LabCatalogueMissing) {
+                Failure::from(error)
             } else if key.starts_with("ai_grants.") || get_key(&owner, key).is_ok() {
                 Failure::explained(
                     error,

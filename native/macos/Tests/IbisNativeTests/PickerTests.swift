@@ -955,8 +955,8 @@ final class PickerTests: XCTestCase {
         }
 
         @MainActor
-        func press(_ store: PickerStore, whileHeld: () async throws -> Void) async throws {
-            store.deliver()
+        func press(_ store: PickerStore, runAction: Bool = false, whileHeld: () async throws -> Void) async throws {
+            store.deliver(runAction: runAction)
             try await eventually { self.arrived.wait(timeout: .now()) == .success }
             let task = try XCTUnwrap(store.deliveryTask)
             do {
@@ -1077,6 +1077,41 @@ final class PickerTests: XCTestCase {
         XCTAssertTrue(PickerPanel.companion(pdf, quickLook: false))
         XCTAssertTrue(PickerPanel.companion(nil, quickLook: true))
         XCTAssertFalse(PickerPanel.companion(nil, quickLook: false))
+    }
+
+    @MainActor
+    func testPushedSearchResultsWhileTheGrantWaitsKeepTheAcceptedPlaceholder() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let grant = Grant()
+        let engine = EngineClient(binary: fixture.binary, configuration: fixture.configuration, beforeGrant: { grant.hold() })
+        var written: [String] = []
+        let store = PickerStore(engine: engine, file: fixture.library, writeCitation: { content in
+            written.append(content.text)
+            return 1
+        }, nativePasteDecision: { _, _ in IbisCopied })
+        store.present(app: fixture.opening.app)
+        defer { store.dismiss() }
+        try await eventually { store.libraryReady && store.settled }
+        store.type("lanterns zzqxv")
+        try await eventually { store.settled }
+        XCTAssertTrue(store.run(.actions))
+        try await eventually { store.settled && store.inPalette }
+        store.type("placeholder")
+        try await eventually { store.settled && store.state?.palette?.action == .leavePlaceholder }
+        try await grant.press(store, runAction: true) {
+            // Reproduce the next passive reply while the writer is waiting for approval.
+            let state = try XCTUnwrap(store.state)
+            let data = try JSONEncoder().encode(state)
+            var reply = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            reply["deliver"] = nil
+            reply["revision"] = state.revision + 1
+            let next = try JSONDecoder().decode(PickerState.self, from: JSONSerialization.data(withJSONObject: reply))
+            engine.pickerChanges.continuation.yield(Change(epoch: 1, event: .picker(state: next),
+                                                          revision: next.revision, sequence: 1, session: nil))
+            try await eventually { store.state?.revision == next.revision && store.state?.deliver == nil }
+        }
+        XCTAssertEqual(written, ["[cite: lanterns zzqxv]"])
     }
 
     @MainActor
