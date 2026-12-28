@@ -74,6 +74,7 @@ impl Process {
             grant_until: None,
             id: 0,
             editor: None,
+            writer_token: None,
             zotero: None,
             previous_zotero: false,
             app: None,
@@ -105,6 +106,7 @@ pub struct Stream {
     pub changes: Option<relay::Changes>,
     id: u64,
     editor: Option<String>,
+    writer_token: Option<String>,
     zotero: Option<ZoteroPresence>,
     previous_zotero: bool,
     app: Option<crate::desktop_focus::App>,
@@ -113,6 +115,7 @@ pub struct Stream {
 pub enum Turn {
     /// Open the picker, continuing any unfinished citation.
     Open {
+        writer_token: Option<String>,
         editor: Option<String>,
         file: Option<String>,
         reload: bool,
@@ -205,6 +208,7 @@ impl Stream {
     pub fn turn(&mut self, turn: Turn) -> io::Result<Reply> {
         match turn {
             Turn::Open {
+                writer_token,
                 editor,
                 file,
                 reload,
@@ -213,6 +217,7 @@ impl Stream {
                 app,
             } => {
                 self.app = app;
+                self.writer_token = writer_token;
                 self.open(editor, file, reload, summoned, paste_ready)
                     .map(|opened| Reply::Opened(Box::new(opened), None))
             }
@@ -349,6 +354,7 @@ impl Stream {
         let opened = self.request_library_open(&PickerOpenRequest {
             app_run: editor.is_none().then(|| app_run().to_owned()),
             history_document: None,
+            writer_token: self.writer_token.clone(),
             editor: editor.clone(),
             file,
             app: editor

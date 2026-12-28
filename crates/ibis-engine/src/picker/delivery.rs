@@ -1,5 +1,5 @@
 //! One plan for the footer and the held write, and one vocabulary for its outcome.
-use super::Bibliography;
+use super::{Bibliography, WriterBinding};
 use crate::citations::{SessionError, SessionId};
 use crate::grants::Grants;
 use crate::{Engine, settings};
@@ -38,6 +38,7 @@ pub(super) struct Context<'a> {
     pub refusal: Option<CopyReason>,
     /// The button said Word or Writer would get an editable citation.
     pub promised_editable: bool,
+    pub writer_binding: &'a WriterBinding,
     /// The document's own citation this changes. It goes there and nowhere else.
     pub corrected: Option<Corrects<'a>>,
     /// When Return was pressed, if the engine saw it.
@@ -69,6 +70,7 @@ impl Default for Context<'_> {
             target_label: None,
             refusal: None,
             promised_editable: false,
+            writer_binding: &WriterBinding::Ordinary,
             corrected: None,
             entered: None,
             shares_references: false,
@@ -819,6 +821,14 @@ pub(super) fn deliver(
         );
         let enabled = saved.is_some_and(|settings| settings.portable.paste());
         let mut lease = None;
+        // Only Writer can recheck the model and saved location. Keep the
+        // clipboard available for plain formats and older add-ons, but never
+        // send paste keys to a window that might contain another document.
+        let writer_copy = match context.writer_binding {
+            WriterBinding::Ordinary => false,
+            WriterBinding::Unverified => true,
+            WriterBinding::Verified(_) => !context.promised_editable || request.intent.bibliography(),
+        };
         let (copy, reason) = match request.intent {
             _ if context.editor.is_some() || context.word_pane => (true, None),
             DeliveryIntent::Copy {} | DeliveryIntent::CopyBibliography {} => (true, None),
@@ -835,6 +845,7 @@ pub(super) fn deliver(
                     .find(|reason| !enabled || *reason != CopyReason::PasteOff);
                 (true, reason)
             }
+            _ if writer_copy => (true, None),
             DeliveryIntent::Return { .. } | DeliveryIntent::ReturnBibliography { .. } => {
                 let reason = request.refusal.or(context.refusal).or_else(|| {
                     policy(
@@ -871,13 +882,15 @@ pub(super) fn deliver(
         // Claim before even an engine-side effect (LyX, Writer).
         let word_fields = saved.is_none_or(|settings| settings.portable.word_fields());
         // The button offered the insert, and the add-on can do it without a paste.
-        let inserts = matches!(
-            request.intent,
-            DeliveryIntent::Return {
-                shown: DeliveryAction::Paste,
-                ..
-            }
-        ) && only_keys_refused(reason)
+        let inserts = !writer_copy
+            && matches!(
+                request.intent,
+                DeliveryIntent::Return {
+                    shown: DeliveryAction::Paste,
+                    ..
+                }
+            )
+            && only_keys_refused(reason)
             && (context.corrected.is_some()
                 || context.destination.is_some_and(|(app, _)| {
                     inserts_in_writer(app, saved.and_then(|settings| settings.portable.paste))
@@ -960,6 +973,7 @@ pub(super) fn deliver(
                 crate::libreoffice::cite(
                     &citation,
                     corrected.as_ref(),
+                    context.writer_binding.token(),
                     pressed.unwrap_or(until),
                     until,
                     &mut authorize,
