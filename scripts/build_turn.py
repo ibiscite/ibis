@@ -10,7 +10,7 @@ from time import monotonic, sleep, time
 
 QUEUE = Path(os.environ.get("HOME") or Path.home()) / ".cache/ibis-build"
 TURN_WAIT = 60 * 60
-MEMORY_WAIT = 2 * 60
+MEMORY_WAIT = 60
 GIB = 1 << 30
 
 
@@ -89,10 +89,11 @@ def turn():
         yield dict(os.environ)
         return
     QUEUE.mkdir(parents=True, exist_ok=True)
+    # Before taking the turn, so that nobody else is held up by it.
+    wait_until(lambda: available() >= 5 * GIB, MEMORY_WAIT, "Waiting up to a minute for more free memory.")
     with (QUEUE / "turn.lock").open("a") as lock:
         if not wait_until(lambda: take(lock), TURN_WAIT, "Waiting for another build to finish."):
             sys.exit("Build stopped after waiting 60 minutes for a turn.")
-        wait_until(lambda: available() >= 5 * GIB, MEMORY_WAIT, "Waiting two minutes for more free memory.")
         free = available()
         if free < 2 * GIB:
             sys.exit("Build stopped. Less than 2 GiB of memory is available.")
