@@ -511,8 +511,9 @@ enum ReviewState: String, CaseIterable {
         }
         if self == .permission {
             let guide = PermissionHelper.shared.showForReview()
+            backdrop(behind: guide)
             _ = await readyWindows { [guide] }
-            report("\(guide.windowNumber)")
+            report(area(captureFrame(of: [guide])))
             return
         }
         showIntegrationsForReview()

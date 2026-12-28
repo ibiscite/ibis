@@ -160,32 +160,38 @@ final class PermissionGuide: NSPanel {
     let instructions = NSTextField(wrappingLabelWithString: PermissionHelper.instructions())
     let open = NSButton(title: PickerWords.text(.openSystemSettings), target: nil, action: nil)
     let access = NSTextField(wrappingLabelWithString: PickerWords.text(.pickerNativeSettingsPasteAccessNeeded))
-    let done = NSButton(title: PickerWords.text(.done), target: nil, action: #selector(performClose(_:)))
+    let done = NSButton(title: PickerWords.text(.onboardingCardClose), target: nil, action: #selector(performClose(_:)))
 
     init() {
         super.init(contentRect: .zero, styleMask: [.titled, .closable, .nonactivatingPanel, .utilityWindow],
                    backing: .buffered, defer: false)
         title = PickerWords.text(.accessTitle, PermissionHelper.appName)
+        // An inactive utility window dims its title while Settings has focus.
+        titleVisibility = .hidden
+        titlebarAppearsTransparent = true
+        let heading = NSTextField(wrappingLabelWithString: title)
+        heading.font = .preferredFont(forTextStyle: .headline)
         isReleasedWhenClosed = false
         hidesOnDeactivate = false
         becomesKeyOnlyIfNeeded = true
         isMovableByWindowBackground = true
         level = .floating
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        instructions.isSelectable = false
-        access.isSelectable = false
-        instructions.preferredMaxLayoutWidth = MacLayout.popoverWidth
-        access.preferredMaxLayoutWidth = MacLayout.popoverWidth
-        access.textColor = .secondaryLabelColor
+        for label in [heading, instructions, access] {
+            label.isSelectable = false
+            label.preferredMaxLayoutWidth = MacLayout.popoverWidth
+            label.widthAnchor.constraint(equalToConstant: MacLayout.popoverWidth).isActive = true
+        }
+        access.font = .preferredFont(forTextStyle: .callout)
         done.target = self
         done.keyEquivalent = "\u{1b}"
         let buttons = NSStackView(views: [done, open])
-        let stack = NSStackView(views: [instructions, access, buttons])
+        let stack = NSStackView(views: [heading, instructions, access, buttons])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = DesignTokens.gapGroup
         let inset = DesignTokens.gapSection
-        stack.edgeInsets = NSEdgeInsets(top: inset, left: inset, bottom: inset, right: inset)
+        stack.edgeInsets = NSEdgeInsets(top: DesignTokens.gapRelated, left: inset, bottom: inset, right: inset)
         contentView = stack
         defaultButtonCell = open.cell as? NSButtonCell
         setContentSize(stack.fittingSize)
