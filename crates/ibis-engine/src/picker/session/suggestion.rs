@@ -25,41 +25,49 @@ impl SuggestionRead {
         let language = session.language;
         let details = session.choices.details;
         let selection_titles = (!session.word_pane()).then_some(titles);
+        let engine = engine.clone();
+        Self::spawn(session, change, move |worker| {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            let (reading, port) = engine.zotero_reading().ok()?;
+            let stopped = worker.clone();
+            let zotero = LocalZotero::on_port(port).with_deadline(Duration::from_secs(1));
+            let highlight = reading
+                .newest_highlight(
+                    zotero,
+                    Arc::new(move || stopped.is_cancelled() || Instant::now() >= deadline),
+                )
+                .ok()
+                .flatten();
+            worker.check().ok()?;
+            let now = SystemTime::now();
+            if let Some(card) = highlight.and_then(|highlight| {
+                SuggestionCard::highlight(&engine, highlight, now, format.clone(), language, details, worker)
+            }) {
+                return Some(card);
+            }
+            let titles = selection_titles?;
+            // Without Better BibTeX, the titles the shell read name the selection.
+            let selected = reading
+                .selected_items(port, Duration::from_secs(1))
+                .or_else(|| titled(&engine, &reading, &titles))?;
+            worker.check().ok()?;
+            SuggestionCard::selection(&engine, selected, format, language, details, worker)
+        })
+    }
+
+    fn spawn(
+        session: &PickerSession,
+        change: Option<Completion>,
+        read: impl FnOnce(&Cancellation) -> Option<SuggestionCard> + Send + 'static,
+    ) -> Option<Self> {
         let wake = session.wake.clone();
         let (send, received) = mpsc::sync_channel(1);
-        let engine = engine.clone();
         let cancel = Cancellation::default();
         let worker = cancel.clone();
         std::thread::Builder::new()
             .name("ibis-picker-suggestion".into())
             .spawn(crate::catalogue::carried(move || {
-                let deadline = Instant::now() + Duration::from_secs(3);
-                let found = (|| {
-                    let (reading, port) = engine.zotero_reading().ok()?;
-                    let stopped = worker.clone();
-                    let zotero = LocalZotero::on_port(port).with_deadline(Duration::from_secs(1));
-                    let highlight = reading
-                        .newest_highlight(
-                            zotero,
-                            Arc::new(move || stopped.is_cancelled() || Instant::now() >= deadline),
-                        )
-                        .ok()
-                        .flatten();
-                    worker.check().ok()?;
-                    let now = SystemTime::now();
-                    if let Some(card) = highlight.and_then(|highlight| {
-                        SuggestionCard::highlight(&engine, highlight, now, format.clone(), language, details, &worker)
-                    }) {
-                        return Some(card);
-                    }
-                    let titles = selection_titles?;
-                    // Without Better BibTeX, the titles the shell read name the selection.
-                    let selected = reading
-                        .selected_items(port, Duration::from_secs(1))
-                        .or_else(|| titled(&engine, &reading, &titles))?;
-                    worker.check().ok()?;
-                    SuggestionCard::selection(&engine, selected, format, language, details, &worker)
-                })();
+                let found = read(&worker);
                 if send.send(found).is_ok() && !worker.is_cancelled() {
                     if let Some(wake) = wake {
                         wake();
@@ -224,14 +232,35 @@ impl PickerSession {
             && self.revision > self.closed_at
     }
 
-    pub(in crate::picker) fn offer_document(&mut self, document: ManuscriptOffer, shown: PickerSuggestion) {
-        self.suggestion_card = Some(SuggestionCard {
-            shown,
-            document: Some(document),
-            expires: None,
-            entries: Vec::new(),
-            format: None,
+    pub(in crate::picker) fn read_document(
+        &mut self,
+        read: impl FnOnce(&Cancellation) -> Option<(ManuscriptOffer, PickerSuggestion)> + Send + 'static,
+    ) -> bool {
+        self.suggestion_read = SuggestionRead::spawn(self, None, move |cancel| {
+            let (offer, shown) = read(cancel)?;
+            Some(SuggestionCard::document(offer, shown))
         });
+        self.suggestion_read.is_some()
+    }
+
+    pub(in crate::picker) fn offer_document(&mut self, document: ManuscriptOffer, shown: PickerSuggestion) {
+        self.suggestion_card = Some(SuggestionCard::document(document, shown));
+    }
+
+    /// History can be cleared while the disk is answering, even in an opening
+    /// without a library. Only Zotero reads carry a suggestion format.
+    pub(super) fn forget_foreground(&mut self) -> bool {
+        let pending = self.suggestion_read.is_some() && self.suggestion_format.is_none();
+        let shown = self.suggestion_card.as_ref().and_then(|card| card.document.as_ref());
+        if pending || shown.is_some_and(|offer| offer.foreground) {
+            self.clear_suggestion();
+            return true;
+        }
+        false
+    }
+
+    pub(super) fn still_wanted(&self, card: &SuggestionCard) -> bool {
+        card.document.is_none() || (!self.has_draft() && self.can_offer_document())
     }
 
     pub(in crate::picker) fn take_document(&mut self, shown: u64) -> Option<ManuscriptOffer> {
@@ -350,6 +379,16 @@ impl PickerSession {
 }
 
 impl SuggestionCard {
+    fn document(document: ManuscriptOffer, shown: PickerSuggestion) -> Self {
+        Self {
+            shown,
+            document: Some(document),
+            expires: None,
+            entries: Vec::new(),
+            format: None,
+        }
+    }
+
     fn highlight(
         engine: &Engine,
         (library, highlight): (LibraryId, Highlight),

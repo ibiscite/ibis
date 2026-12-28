@@ -1375,6 +1375,8 @@ pub struct SettingsRowState {
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsResult {
+    /// Whether an explicit shortcut may recheck a remembered local manuscript.
+    pub can_suggest_manuscript: bool,
     /// A private announcement after a native copy without a delivery ticket.
     pub copy_confirmation: Option<String>,
     /// An invented reference rendered with the current picker fields.

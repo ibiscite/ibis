@@ -130,7 +130,7 @@ public sealed partial class PickerWindow
     }
 
     private void ShowPopup(bool forceForeground = false, bool openLibrary = true, nint? pressedIn = null,
-        PopupFrame? frame = null, string? writerToken = null)
+        PopupFrame? frame = null, string? writerToken = null, bool fromShortcut = false)
     {
         if (closing.IsCancellationRequested || ReturnFromLibraryCheck())
             return;
@@ -149,7 +149,9 @@ public sealed partial class PickerWindow
             editorRequest = null;
             nint foreground = GetForegroundWindow();
             TakeTarget(foreground, pressedIn);
-            PresentPopup(foreground, openLibrary: openLibrary, frame: frame, writerToken: writerToken);
+            var shortcut = fromShortcut && pressedIn is { } pressed && pressed != 0 && capture?.Window == foreground &&
+                MainWindow(foreground) == pressed && !OwnWindowActive(pressed) ? capture : null;
+            PresentPopup(foreground, openLibrary: openLibrary, frame: frame, writerToken: writerToken, shortcut: shortcut);
         }
         else
             Activate();
@@ -177,7 +179,7 @@ public sealed partial class PickerWindow
     }
 
     private void PresentPopup(nint foreground, string[]? screenLines = null, bool openLibrary = true,
-        PopupFrame? frame = null, string? writerToken = null)
+        PopupFrame? frame = null, string? writerToken = null, NativeCapture? shortcut = null)
     {
         pendingScreenLines = screenLines;
         // NativePaste retains the previous capture when the picker itself is in front.
@@ -192,7 +194,7 @@ public sealed partial class PickerWindow
         if (savedSettings is { } saved && welcomeWindow is null)
             UseOpeningShortcut(saved.Shortcut ?? OpeningShortcut.Default);
         if (openLibrary && EnsureEngine())
-            OpenForTarget(writerToken: writerToken);
+            OpenForTarget(writerToken: writerToken, shortcut: shortcut);
     }
 
     private async void SearchFromScreen(nint previous)

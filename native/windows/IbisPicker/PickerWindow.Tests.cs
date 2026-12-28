@@ -65,7 +65,11 @@ public sealed partial class PickerWindow
             WordHistory.CanRead(captured, 17, true, "editor") ||
             WordHistory.CanRead(captured with { Target = winword with { Refusal = CopyReason.SecureField } }, 17, true, null) ||
             WordHistory.CanRead(captured with { Target = winword with { App = "other.exe" } }, 17, true, null))
-            throw new InvalidOperationException("Only the captured Word window with citation history on can name a document.");
+            throw new InvalidOperationException("Only an enabled capture of the matching Word window can name a document.");
+        if (WordHistory.SavedFile(17, 17, @"C:\Invented\First draft.tex")?.Url != "file:///C:/Invented/First%20draft.tex" ||
+            WordHistory.SavedFile(17, 18, @"C:\Invented\Draft.tex") is not null ||
+            WordHistory.SavedFile(17, 17, @"\\example.invalid\papers\Draft.tex") is not null)
+            throw new InvalidOperationException("Only the matching Word window can supply a local document URL.");
         const string northFile = @"C:\Invented\North\Draft.docx";
         var north = WordHistory.Identify(17, 17, northFile);
         if (north is not { Name: "Draft.docx", Identity.Length: 64 } || !north.Identity.All(char.IsAsciiHexDigit) ||

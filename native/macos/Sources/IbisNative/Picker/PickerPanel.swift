@@ -405,15 +405,16 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
 
     /// The opening shortcut. A picker standing behind another app opens anew for the window in front;
     /// one with the keyboard closes.
-    func shortcutPressed(overAnotherApp: Bool = ibis_native_press_takes_target(), writerToken: String? = nil) {
+    func shortcutPressed(overAnotherApp: Bool = ibis_native_press_takes_target(), writerToken: String? = nil,
+                         shortcut: Bool = false) {
         if returnFromLibraryCheck() { return }
         if !pickerIsOpen {
-            summon(writerToken: writerToken)
+            summon(writerToken: writerToken, shortcut: shortcut)
         } else if overAnotherApp, shown, !choosingLibrary {
             // A paper under review stays, and Return only copies.
             guard store.screen?.addition == nil else { return focusSearch() }
             dismiss()
-            summon(writerToken: writerToken)
+            summon(writerToken: writerToken, shortcut: shortcut)
         } else if store.keepOpen, !isKeyWindow {
             focusSearch()
         } else {
@@ -421,7 +422,7 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         }
     }
 
-    func summon(takeFocus: Bool = true, writerToken: String? = nil) {
+    func summon(takeFocus: Bool = true, writerToken: String? = nil, shortcut: Bool = false) {
         if returnFromLibraryCheck() { return }
         guard opening == nil, positioning == nil else { return }
         store.retireReturn()
@@ -442,6 +443,9 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
         }
         let pid = app.processIdentifier
         let focus = ibis_native_opening_focus(pid)
+        // Capture before the policy request. Two windows in the same app share a PID.
+        let manuscript = shortcut && writerToken == nil && store.historyEnabled && store.canSuggestManuscript
+            ? AccessibilityWindow.reportedDocument(app)?.absoluteString : nil
         let wordDestination = AccessibilityWindow.WordDestination(app)
         var bytes = [UInt8](repeating: 0, count: 64)
         let length = ibis_native_capture_identity(pid, &bytes, bytes.count)
@@ -456,12 +460,13 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             let sameApp = !app.isTerminated && current?.processIdentifier == pid
             present(sameApp ? app : nil, focus: focus, identity: sameApp ? identity : nil,
                     choice: sameApp ? choice : nil, wordDestination: sameApp ? wordDestination : nil,
-                    takeFocus: takeFocus, writerToken: sameApp ? writerToken : nil)
+                    takeFocus: takeFocus, writerToken: sameApp ? writerToken : nil, manuscript: manuscript)
         }
     }
 
     private func present(_ app: NSRunningApplication?, focus: UInt32, identity: String?, choice: PasteChoice?,
-                         wordDestination: AccessibilityWindow.WordDestination? = nil, takeFocus: Bool, writerToken: String? = nil) {
+                         wordDestination: AccessibilityWindow.WordDestination? = nil, takeFocus: Bool, writerToken: String? = nil,
+                         manuscript: String? = nil) {
         let writes = choice?.enabled == true || wordDestination != nil
         let writing = writes && store.pickerPlacement == .sentence ? PickerPlacement.writing(in: app) : nil
         let screen = writing.flatMap { writing in
@@ -478,10 +483,14 @@ final class PickerPanel: NSPanel, NSWindowDelegate {
             case .none: IbisCaptureDefault
         }
         }
-        let file = app.flatMap(AccessibilityWindow.documentURL)
+        let reported = app.flatMap(AccessibilityWindow.reportedDocument)
+        let file = reported?.standardizedFileURL
+        let foreground = store.historyEnabled && manuscript == reported?.absoluteString
+            && app?.processIdentifier == NSWorkspace.shared.frontmostApplication?.processIdentifier ? manuscript : nil
         let document = store.historyEnabled ? file.map(AccessibilityWindow.historyDocument) : nil
         store.present(app: appID, name: app?.localizedName, pid: app?.processIdentifier,
-                      identity: identity, historyDocument: document, writerToken: writerToken, wordDestination: wordDestination) {
+                      identity: identity, historyDocument: document, foregroundDocument: foreground,
+                      writerToken: writerToken, wordDestination: wordDestination) {
             let site = withUtf8(appID) { id in
                 withUtf8(identity) { identity in
                     ibis_native_capture(windowNumber, app?.processIdentifier ?? 0, focus, id, identity, policy)
