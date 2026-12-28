@@ -2370,6 +2370,7 @@ picker-word-bibliography = Insert Bibliography
 picker-word-refresh = Update Citations
 picker-word-restyle = Restyle Document
 picker-word-done = Done in Word.
+picker-word-restore-style = Restore previous style
 picker-word-not-done = Word didn’t do it.
 picker-word-restyle-named = Restyle Document as { $format }
 palette-actions-title = { -commands-name }
