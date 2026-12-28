@@ -329,15 +329,6 @@ impl Reader {
         }
     }
 
-    pub(super) fn citation_action(&self) -> Action {
-        let passage = self.selection.borrow();
-        if passage.value().is_some() && !passage.on_page(self.place.get().page) {
-            Action::CitePage
-        } else {
-            Action::Cite
-        }
-    }
-
     pub(super) fn page_context(&self) -> (u64, u64) {
         (self.page_revision.get(), self.selection.borrow().turn)
     }

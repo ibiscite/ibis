@@ -6,9 +6,9 @@ use super::contract::{
     PreviewActRequest as Act, PreviewAction as Action, PreviewAnchor, PreviewCatalogueWord, PreviewCommand,
     PreviewCommandNeeds, PreviewDocument as Opened, PreviewEffect as Effect, PreviewFindRequest as Find, PreviewGoTo,
     PreviewGoToRequest as GoToRequest, PreviewHighlight, PreviewHighlights, PreviewHit, PreviewHits,
-    PreviewOpenRequest as Open, PreviewOutline, PreviewPageChoice, PreviewPageChoices, PreviewPageField,
-    PreviewPageReply, PreviewPageRequest as PageRequest, PreviewPlaceRequest as Place, PreviewPoint as Point,
-    PreviewRecovery, PreviewReply as Reply, PreviewSelectRequest as Select, PreviewSelection,
+    PreviewNext as Next, PreviewOpenRequest as Open, PreviewOutline, PreviewPageChoice, PreviewPageChoices,
+    PreviewPageField, PreviewPageReply, PreviewPageRequest as PageRequest, PreviewPlaceRequest as Place,
+    PreviewPoint as Point, PreviewRecovery, PreviewReply as Reply, PreviewSelectRequest as Select, PreviewSelection,
     PreviewSelectionMode as Mode, PreviewSelectionPage, PreviewTargetRequest as Target, PreviewTile,
     PreviewTileRequest as TileRequest, PreviewWords,
 };
@@ -255,7 +255,8 @@ fn commands() -> Vec<PreviewCommand> {
             Needs::Text,
             true,
         ),
-        (Action::Cite, "preview-cite-selection", Needs::Selection, true),
+        (Action::CiteSelection, "preview-cite-selection", Needs::Selection, true),
+        (Action::Add, "key-add-to-citation", Needs::Picker, true),
         (Action::UseOriginal, "preview-use-original", Needs::Text, false),
         (
             Action::CompareTranslation,
@@ -586,7 +587,7 @@ impl Shell {
             ShellMethod::PreviewAct => {
                 let mut act: Act = decode(params)?;
                 if (act.preview == Some(true) || act.revision.is_some())
-                    && (!matches!(act.action, Action::Cite | Action::CitePage) || info.source.reference.is_none())
+                    && (!matches!(act.action, Action::Cite | Action::Add) || info.source.reference.is_none())
                 {
                     return Err(ErrorCode::BadInput.into());
                 }
@@ -612,7 +613,7 @@ impl Shell {
                 {
                     view.new_attempt();
                     // Edits on another page cannot answer a question about this passage.
-                    if matches!(act.action, Action::Cite | Action::CopyWithCitation)
+                    if matches!(act.action, Action::CiteSelection | Action::CopyWithCitation)
                         && let (Some(page), Some(selection)) = (act.page, &view.selection)
                         && !(selection.first..=selection.last).contains(&page)
                     {
@@ -629,9 +630,6 @@ impl Shell {
                     view.selection_unresolved = false;
                     self.cancel_selection(doc);
                     return Ok(Reply::Empty {});
-                }
-                if matches!(act.action, Action::CitePage) && act.page.is_none() {
-                    return Err(ErrorCode::BadInput.into());
                 }
                 let citing = act.action.cites();
                 if act.page.is_some_and(|page| !(1..=count).contains(&page)) {
@@ -1466,7 +1464,12 @@ impl View {
         (self.selection.is_some() || self.selection_unresolved)
             && matches!(
                 action,
-                Action::Copy | Action::CopyWithCitation | Action::Cite | Action::CitePage | Action::Share
+                Action::Copy
+                    | Action::CopyWithCitation
+                    | Action::Cite
+                    | Action::Add
+                    | Action::CiteSelection
+                    | Action::Share
             )
     }
 
@@ -1772,6 +1775,7 @@ impl View {
         };
         PreviewPageReply {
             cite_label: cite_label(self.adds_to_picker),
+            adds: self.adds_to_picker,
             reader: self
                 .info
                 .as_ref()
@@ -1934,7 +1938,8 @@ impl View {
             });
         }
         let selected = self.selection.as_ref().filter(|s| {
-            matches!(act.action, Action::Cite | Action::CopyWithCitation) && !(s.first..=s.last).contains(&page)
+            matches!(act.action, Action::CiteSelection | Action::CopyWithCitation)
+                && !(s.first..=s.last).contains(&page)
         });
         Reply::Effect {
             value: Effect::Page {
@@ -2005,7 +2010,8 @@ impl View {
             .selection
             .map(|id| self.require_selection(id))
             .transpose()?
-            .filter(|_| act.action != Action::CitePage);
+            // Return cites what is in view. A passage left behind has its own command.
+            .filter(|s| !matches!(act.action, Action::Cite | Action::Add) || (s.first..=s.last).contains(&page));
         if selection.is_some() && matches!(act.action, Action::Copy | Action::Share) {
             self.authorize(cx.engine)?;
         }
@@ -2079,7 +2085,7 @@ impl View {
                 };
                 return ready(effect(uri.map_or(Effect::None {}, |uri| Effect::Uri { uri })));
             }
-            Action::Cite | Action::CitePage | Action::CiteThrough | Action::CopyWithCitation => {}
+            Action::Cite | Action::Add | Action::CiteSelection | Action::CiteThrough | Action::CopyWithCitation => {}
         }
         let item = info.source.reference.clone().ok_or(ErrorCode::BadInput)?;
         let (first, last) = selection.map_or((page, page), |selection| (selection.first, selection.last));
@@ -2099,7 +2105,10 @@ impl View {
         if self.similar
             && (matches!(act.action, Action::CiteThrough)
                 || (selection.is_none_or(|s| s.text.trim().is_empty())
-                    && !matches!((&act.action, &typed), (Action::Cite, Some(None)))))
+                    && !matches!(
+                        (&act.action, &typed),
+                        (Action::Cite | Action::Add | Action::CiteSelection, Some(None))
+                    )))
         {
             return ready(self.ask_page(&act, page, "preview-similar-passage"));
         }
@@ -2125,7 +2134,8 @@ impl View {
             (first, typed.clone().unwrap_or_else(known))
         };
         // Only a person can say that a citation has no page, and a quotation needs one.
-        let alone = matches!(act.action, Action::Cite | Action::CitePage) && matches!(typed, Some(None));
+        let alone =
+            matches!(act.action, Action::Cite | Action::Add | Action::CiteSelection) && matches!(typed, Some(None));
         if locator.is_none() && !alone {
             return ready(self.ask_page(&act, page, "reader-printed-tip"));
         }
@@ -2142,6 +2152,11 @@ impl View {
             start: (!quotes).then_some(start),
             learned,
         };
+        let next = if act.action == Action::Add {
+            Next::Search
+        } else {
+            Next::Deliver
+        };
         if self.adds_to_picker
             && !quotes
             && let Some(picker) = &mut cx.picker
@@ -2152,9 +2167,13 @@ impl View {
                     return ready(reply);
                 }
             }
-            picker.stage_preview(cx.engine, &item, locator)?;
+            picker.stage_preview(cx.engine, &item, locator, next)?;
             self.cited(made, cx);
-            return ready(effect(Effect::Added { notice }));
+            return ready(effect(Effect::Added { next, notice }));
+        }
+        // The picker closed after the window offered to add to it.
+        if act.action == Action::Add {
+            return Err(ErrorCode::Cancelled.into());
         }
         let request = CitationRequest {
             // Library-wide warnings do not decide whether this reference rendered.
@@ -2190,7 +2209,7 @@ impl View {
 fn cite_label(adds: bool) -> String {
     word(
         if adds {
-            "key-add-to-citation"
+            "preview-cite"
         } else {
             "picker-native-copy-citation"
         },
@@ -2202,7 +2221,7 @@ fn proposal(act: &Act, request: &CitationRequest, text: &str, adds: bool) -> Res
     if act.preview != Some(true) && act.revision.is_none() {
         return Ok(None);
     }
-    let bytes = serde_json::to_vec(&(act.doc, act.action, act.page, act.selection, adds, request, text))
+    let bytes = serde_json::to_vec(&(act.doc, act.page, act.selection, adds, request, text))
         .map_err(|_| ErrorCode::Internal)?;
     let revision = Fingerprint::of_bytes(&bytes).as_str().to_owned();
     Ok(
@@ -3375,7 +3394,7 @@ mod tests {
             rotation: 0,
             label: Some("xiv".into()),
         });
-        assert_eq!(view.serve(3, 3, &cx).unwrap().cite_label, "Add to Citation");
+        assert_eq!(view.serve(3, 3, &cx).unwrap().cite_label, "Cite");
         cx.picker = None;
         assert_eq!(view.serve(3, 3, &cx).unwrap().cite_label, "Copy Citation");
         let mut ask = Act::new(1, Action::Cite);
@@ -3413,14 +3432,14 @@ mod tests {
         // On page 2 the field cites that page, but Cite Selection still cites the passage on page 3.
         let act = |name| decode(serde_json::json!({"doc":1,"action":name,"page":2,"selection":4})).unwrap();
         assert!(matches!(
-            view.act(act("cite-page"), &mut cx).unwrap(),
+            view.act(act("cite"), &mut cx).unwrap(),
             Reply::Effect {
                 value: Effect::Page { .. },
                 ..
             }
         ));
         view.confirmed.insert(2, "xiii".into());
-        for (action, expected) in [("cite-page", "xiii"), ("cite", "xiv")] {
+        for (action, expected) in [("cite", "xiii"), ("cite-selection", "xiv")] {
             let mut request = act(action);
             request.preview = Some(true);
             let Reply::Citation {
@@ -3491,6 +3510,35 @@ mod tests {
         View,
         impl Fn(&mut View, Value) -> Result<Reply, EngineError> + use<>,
     ) {
+        let (root, view, engine) = open_reader(bytes);
+        let settings = root.path().join("settings.json");
+        let run = move |view: &mut View, act: Value| press_in(view, &engine, &settings, None, act);
+        (root, view, run)
+    }
+
+    fn press_in(
+        view: &mut View,
+        engine: &Engine,
+        settings: &std::path::Path,
+        picker: Option<&mut crate::picker::PickerSession>,
+        act: Value,
+    ) -> Result<Reply, EngineError> {
+        let mut cx = Context {
+            engine,
+            settings,
+            picker,
+            places: None,
+            library: None,
+            links: Default::default(),
+            profile: None,
+            output: crate::outputs::find("chicago-notes-bibliography").map(|found| found.output.clone()),
+            output_locale: None,
+            loaded: true,
+        };
+        view.act(decode(act).unwrap(), &mut cx)
+    }
+
+    fn open_reader(bytes: &[u8]) -> (tempfile::TempDir, View, Engine) {
         let root = crate::test_support::scratch().unwrap();
         let bib = root.path().join("voyage.bib");
         std::fs::write(root.path().join("sea.pdf"), bytes).unwrap();
@@ -3499,7 +3547,6 @@ mod tests {
             "@book{tide,title={Wind},author={Vale, Ada},year={2026},file={:sea.pdf:PDF}}",
         )
         .unwrap();
-        let settings = root.path().join("settings.json");
         let cancel = Cancellation::default();
         let engine = Engine::new().unwrap().without_file_watches();
         engine.open_file_id(&bib, &cancel).unwrap();
@@ -3523,23 +3570,49 @@ mod tests {
             unplaced: Some(1),
             ..View::default()
         };
-        let run = move |view: &mut View, act: Value| {
-            let act = decode(act).unwrap();
-            let mut cx = Context {
-                engine: &engine,
-                settings: &settings,
-                picker: None,
-                places: None,
-                library: None,
-                links: Default::default(),
-                profile: None,
-                output: crate::outputs::find("chicago-notes-bibliography").map(|found| found.output.clone()),
-                output_locale: None,
-                loaded: true,
-            };
-            view.act(act, &mut cx)
+        (root, view, engine)
+    }
+
+    #[test]
+    fn return_cites_the_page_through_the_picker_and_shift_return_goes_back_to_search() {
+        use crate::picker::tests::{act, session};
+        let (root, mut view, engine) = open_reader(b"%PDF-1.7\ninvented");
+        view.unplaced = None;
+        let settings = root.path().join("settings.json");
+        let mut picker = session(&engine, "pandoc");
+        act(&mut picker, &engine, json!({"intent":"type","query":"wind"}));
+        let mut press = |picker: &mut crate::picker::PickerSession, action: &str, page: u32| {
+            let act = json!({"doc":1,"action":action,"page":page});
+            match press_in(&mut view, &engine, &settings, Some(picker), act).unwrap() {
+                Reply::Effect {
+                    value: Effect::Added { next, notice: None },
+                    ..
+                } => next,
+                _ => panic!("the picker takes {action}"),
+            }
         };
-        (root, view, run)
+        assert_eq!(press(&mut picker, "add", 1), Next::Search);
+        let state = act(&mut picker, &engine, json!({"intent":"preview"}));
+        assert_eq!((state.query.as_str(), state.citation.len()), ("", 1));
+        // Through starts at the page that was added, and Return in the picker delivers it.
+        assert_eq!(press(&mut picker, "cite-through", 2), Next::Deliver);
+        let cited = |picker: &mut crate::picker::PickerSession| {
+            let shown = act(picker, &engine, json!({"intent":"preview"})).revision;
+            let state = act(
+                picker,
+                &engine,
+                json!({"intent":"enter","shown":shown,"run_action":true}),
+            );
+            assert!(state.deliver.is_some(), "Return in the picker delivers it");
+            state.screen.preview.unwrap().text
+        };
+        assert_eq!(cited(&mut picker), "[@tide, pp. 41-42]");
+        act(&mut picker, &engine, json!({"intent":"type","query":"wind"}));
+        assert_eq!(press(&mut picker, "cite", 3), Next::Deliver);
+        assert_eq!(cited(&mut picker), "[@tide, p. 43]");
+        // Without a picker there is nothing to add to, and nothing is copied instead.
+        let act = json!({"doc":1,"action":"add","page":1});
+        assert!(press_in(&mut view, &engine, &settings, None, act).is_err());
     }
 
     #[test]
@@ -3696,9 +3769,12 @@ mod tests {
             region: None,
         });
         assert!(
-            act(&mut view, json!({"doc":1,"action":"cite","page":1,"selection":5}))
-                .unwrap()
-                .contains("42")
+            act(
+                &mut view,
+                json!({"doc":1,"action":"cite-selection","page":1,"selection":5})
+            )
+            .unwrap()
+            .contains("42")
         );
         // A page-only action is refused while the previous selection is live.
         assert!(view.missing_selection(Action::Cite));
