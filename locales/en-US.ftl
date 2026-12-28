@@ -3597,6 +3597,7 @@ picker-native-move-earlier = Move Earlier
 picker-native-repeat-reference = Cite This Reference Again
 picker-reference-has-page = This work is already in the citation with its own page. Change it there.
 picker-reference-already-added = This work is already in the citation. Choose { picker-native-repeat-reference } to add it again.
+picker-citation-not-read = Ibis can’t change the citation at the cursor. Return adds another one after it.
 picker-only-in-document = Your library doesn’t have this work, so Ibis can’t cite it again.
 picker-native-move-later = Move Later
 picker-native-reference-count = { $count } chosen

@@ -230,7 +230,7 @@ pub struct PickerSession {
     editor_has_it: bool,
     /// The citation that was waiting when an editor asked, for as long as Undo brings it back.
     waiting: Option<PickerDraft>,
-    practice: bool,
+    pub(super) practice: bool,
     /// What the practice asks for, when the introduction chose it.
     practice_words: Option<String>,
     presentation: PickerPresentation,
@@ -997,7 +997,7 @@ impl PickerSession {
         &self.missing
     }
 
-    fn has_citation(&self) -> bool {
+    pub(super) fn has_citation(&self) -> bool {
         !self.added.is_empty() || !self.missing.is_empty()
     }
 
@@ -1037,7 +1037,7 @@ impl PickerSession {
         entries
             .iter()
             .map(|entry| {
-                if let Some(added) = self.added.get(entry.edit_target.index) {
+                if let Some(added) = self.added.get(entry.edit_target.index).filter(|_| entry.added) {
                     let mut origin = added.origin.clone();
                     origin.read |= self.read_query && filled.iter().any(|(id, _)| id == &entry.row.id);
                     origin
@@ -1070,7 +1070,8 @@ impl PickerSession {
                 .zip(origins)
                 .map(|(entry, origin)| {
                     let proposed = self.proposed_in(&entry).is_some();
-                    (entry.row, entry.details, proposed, origin)
+                    let place = self.place_in_document(&entry);
+                    ((entry.row, entry.details, proposed, origin), place)
                 })
                 .collect();
             return PickerResume {
@@ -1633,6 +1634,8 @@ impl PickerSession {
                 }
             }
             Selected { text } => self.search_selected(engine, &text)?,
+            // The connection reads it, once the library is there.
+            CitationHere { .. } => return Err(ErrorCode::BadInput.into()),
             Suggest { source, text } => self.suggest(engine, source, &text),
             SuggestReaderPage { reader } => self.suggest_reader(engine, reader),
             DismissSuggestion => self.clear_suggestion(),
@@ -1809,7 +1812,7 @@ impl PickerSession {
                                 || self.queued_move_for_add(shown, id)
                         }))
                 {
-                    self.add_pending(engine, false)?;
+                    self.add_pending(engine, false, false)?;
                 }
             }
             CiteSuggestion { offer } => {
@@ -1920,7 +1923,7 @@ impl PickerSession {
             } => {
                 let occurrence = if self.current_target(&target) {
                     if target.occurrence.is_none() {
-                        self.add_pending(engine, keep_search == Some(true))?;
+                        self.add_pending(engine, keep_search == Some(true), true)?;
                     }
                     self.added
                         .get(target.index)
@@ -2713,13 +2716,19 @@ impl PickerSession {
     }
 
     /// Moves the pending references onto the shelf in a single undoable edit.
-    fn add_pending(&mut self, engine: &Engine, keep_search: bool) -> Result<(), EngineError> {
+    /// `replaces` stages what Return would send, where a paper takes the place of the
+    /// document's. Adding keeps both.
+    fn add_pending(&mut self, engine: &Engine, keep_search: bool, replaces: bool) -> Result<(), EngineError> {
         if self.blocked() || self.chooses_first(engine, None)? {
             return Ok(());
         }
         let filled = self.filled_on_shelf();
         let keep_order = self.pending_order();
-        let entries = self.pending();
+        let entries = if replaces {
+            self.pending()
+        } else {
+            self.pending_with(&self.added).0
+        };
         let origins = self.pending_origins(&entries, &filled);
         let (added, pending): (Vec<_>, Vec<_>) = entries.into_iter().partition(|entry| entry.added);
         let pending: Vec<_> = pending.into_iter().map(|entry| (entry.row, entry.details)).collect();
@@ -2747,6 +2756,11 @@ impl PickerSession {
             self.save_undo();
             self.keep_order = keep_order;
         }
+        self.added.retain(|entry| {
+            added
+                .iter()
+                .any(|shown| shown.edit_target.occurrence == Some(entry.occurrence))
+        });
         for (entry, shown) in self.added.iter_mut().zip(added) {
             if filled.iter().any(|(id, page)| id == &entry.row.id && *page) {
                 entry.proposed = None;
@@ -3013,7 +3027,9 @@ impl PickerSession {
     /// The count is how many pending references come from finished searches
     /// and pasted lists, independent of the row the person moves to.
     fn pending_decided(&self) -> (Vec<PickerEntry>, bool, usize) {
-        self.pending_with(&self.added)
+        let mut pending = self.pending_with(&self.added);
+        self.stand_in(&mut pending.0);
+        pending
     }
 
     fn pending_with(&self, added: &[Added]) -> (Vec<PickerEntry>, bool, usize) {

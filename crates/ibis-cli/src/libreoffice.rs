@@ -165,17 +165,7 @@ fn change(
             let (citation, corrected) = libreoffice::take(token).ok_or_else(missing)?;
             if let Some(corrected) = corrected {
                 writer.corrects = true;
-                let Some(field) = writer.read().ok().and_then(|now| asked_field(&now, &corrected.asked)) else {
-                    libreoffice::answer(token, libreoffice::Answer::Refused(libreoffice::Refusal::Changed));
-                    return Err(Problem::Refused("citation-changed".into()));
-                };
-                Edit::Revise(
-                    field,
-                    ibis_engine::FieldSet::Correct {
-                        cites: corrected.cites,
-                        unsorted: corrected.unsorted,
-                    },
-                )
+                Edit::Correct(corrected)
             } else {
                 // An Ibis format id, as the picker sends it, names its CSL style.
                 style = Some(
@@ -226,33 +216,13 @@ fn change(
             Err(Problem::Damaged(message)) => Answer::Refused(Refusal::Damaged(message.clone())),
             Err(Problem::MissingStyle(style)) => Answer::Refused(Refusal::Damaged(libreoffice::missing_style(style))),
             Err(Problem::Changed | Problem::Switched) => Answer::Refused(Refusal::Changed),
+            Err(Problem::Refused(reason)) if reason == "citation-changed" => Answer::Refused(Refusal::Changed),
             Err(Problem::Refused(_)) => Answer::Refused(Refusal::Failed),
             Err(_) => Answer::Unknown,
         };
         libreoffice::answer(token, answer);
     }
     result
-}
-
-/// The citation the picker was opened on, where the document has it now.
-/// Another one like it, or one changed since, is not it.
-fn asked_field(now: &Snapshot, asked: &libreoffice::Asked) -> Option<document::DocField> {
-    if now.name != asked.document {
-        return None;
-    }
-    let same = |field: &&document::DocField| field.code == asked.code;
-    if let Some(field) = now.fields.iter().filter(same).find(|field| field.id == asked.id) {
-        return Some(field.clone());
-    }
-    let only = |found: Vec<&document::DocField>| match found[..] {
-        [field] => Some(field.clone()),
-        _ => None,
-    };
-    // Text before it moves it, and a refresh writes its numbers again.
-    only(now.fields.iter().filter(same).collect()).or_else(|| {
-        let alike = |field: &&document::DocField| ibis_engine::Field::same_citation(&field.code, &asked.code);
-        only(now.fields.iter().filter(alike).collect())
-    })
 }
 
 /// The open Writer document, through the add-on on the other end of the pipes.
@@ -365,7 +335,7 @@ impl<R: BufRead, W: Write> Writer<'_, R, W> {
         let snapshot = self.read()?;
         let codes = snapshot.fields.iter().map(|field| field.code.as_str());
         let style = ibis_engine::Field::document_style(FieldsApp::Libreoffice, snapshot.prefs.as_deref(), codes);
-        let asked = libreoffice::Asked {
+        let asked = ibis_engine::Asked {
             document: snapshot.name,
             id: field.id,
             code: field.code,

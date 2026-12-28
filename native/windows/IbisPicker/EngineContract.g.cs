@@ -4800,6 +4800,7 @@ public sealed partial record PickerHistoryDocument(
 [JsonDerivedType(typeof(PickerIntentRemoveFilter), "remove-filter")]
 [JsonDerivedType(typeof(PickerIntentSort), "sort")]
 [JsonDerivedType(typeof(PickerIntentSelected), "selected")]
+[JsonDerivedType(typeof(PickerIntentCitationHere), "citation-here")]
 [JsonDerivedType(typeof(PickerIntentSuggest), "suggest")]
 [JsonDerivedType(typeof(PickerIntentSuggestReaderPage), "suggest-reader-page")]
 [JsonDerivedType(typeof(PickerIntentSuggestDocument), "suggest-document")]
@@ -4870,6 +4871,8 @@ public sealed partial record PickerIntentSort(
     [property: JsonPropertyName("sort"), JsonRequired] PickerSort Sort) : PickerIntent;
 public sealed partial record PickerIntentSelected(
     [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerIntent;
+public sealed partial record PickerIntentCitationHere(
+    [property: JsonPropertyName("citation"), JsonRequired] string Citation) : PickerIntent;
 public sealed partial record PickerIntentSuggest(
     [property: JsonPropertyName("source"), JsonRequired] PickerSuggestionKind Source,
     [property: JsonPropertyName("text"), JsonRequired] string Text) : PickerIntent;
@@ -6009,7 +6012,8 @@ public sealed partial record PickerWhyOption(
 
 public sealed partial record PickerWordCitation(
     [property: JsonPropertyName("references"), JsonRequired] PickerWordReference[] References,
-    [property: JsonPropertyName("style"), JsonRequired] string Style);
+    [property: JsonPropertyName("style"), JsonRequired] string Style,
+    [property: JsonPropertyName("change")] string? Change = null);
 
 public sealed partial record PickerWordReference(
     [property: JsonPropertyName("identity"), JsonRequired] string Identity,

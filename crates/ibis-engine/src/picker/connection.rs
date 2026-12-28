@@ -128,6 +128,8 @@ pub struct Connection<'a> {
     _history_files: Option<watches::Files>,
     site: Option<AppId>,
     session: PickerSession,
+    /// The citation at the cursor, until the library is there to open it with.
+    here: Option<crate::Asked>,
     pending: Option<(Instant, Delivered)>,
     /// Typing and moving answer with the rows; the citation follows (`rows_first`).
     rows_first: bool,
@@ -246,6 +248,7 @@ impl<'a> Connection<'a> {
             check: None,
             next_full: None,
             found: Arc::default(),
+            here: None,
             loading: None,
             editor: None,
             editor_listener: None,
@@ -1159,7 +1162,7 @@ impl<'a> Connection<'a> {
     fn open_on(
         &mut self,
         mut request: PickerOpenRequest,
-        asked: Option<crate::libreoffice::Asked>,
+        asked: Option<crate::Asked>,
     ) -> Result<PickerOpenResult, EngineError> {
         let saved = settings::load(&self.settings);
         let choice = saved.cites().ok();
@@ -1230,6 +1233,9 @@ impl<'a> Connection<'a> {
         }
         self.editor = editor.clone();
         self.session.clear_suggestion();
+        if request.summoned.unwrap_or(!request.resume) {
+            self.here = None;
+        }
         let _speaking = self.speak_as(request.language)?;
         self.practice = None;
         self.engine.citations().invalidate(SessionId::PICKER);

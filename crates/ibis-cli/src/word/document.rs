@@ -63,6 +63,21 @@ fn is_citation(code: &str) -> bool {
 }
 
 impl Snapshot {
+    /// The citation of the text that starts here, for the picker to open on.
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn citation_at(self, start: i64) -> Option<ibis_engine::Asked> {
+        let codes = self.fields.iter().map(|field| field.code.as_str());
+        let style = Field::document_style(FieldsApp::Word, self.prefs.as_deref(), codes);
+        let here = |field: &DocField| field.note == 0 && field.at == start && !field.code.contains("ZOTERO_BIBL ");
+        let field = self.fields.into_iter().find(here)?;
+        Some(ibis_engine::Asked {
+            document: self.name,
+            id: field.id,
+            code: field.code,
+            style,
+        })
+    }
+
     /// Orders fields as the document does and joins the preference pieces.
     pub(crate) fn new(name: String, mut pieces: Vec<(String, String)>, mut fields: Vec<DocField>) -> Self {
         // Fields in one note share its position and arrive in Word's order.
@@ -420,6 +435,7 @@ impl Problem {
             Self::Refused(reason) => match reason.as_str() {
                 "zotero-confirmation" => WordRefusal::Zotero,
                 "unreadable-prefs" | "unreadable-field" | "same-id" => WordRefusal::Unreadable,
+                "citation-changed" => WordRefusal::Changed,
                 "reference" => WordRefusal::Reference,
                 "another-work" => WordRefusal::AnotherWork,
                 "citation" => WordRefusal::Citation,
@@ -546,6 +562,8 @@ pub(crate) enum Command {
     Insert(Vec<FieldCite>),
     InsertResolved(Vec<ibis_core::contract::picker::PickerWordReference>),
     Revise(DocField, FieldSet),
+    /// What the picker made of the citation it was opened on.
+    Correct(ibis_engine::Corrected),
     Bibliography,
     /// From the records the document carries.
     Refresh,
@@ -557,6 +575,27 @@ impl Command {
     fn refreshes(&self) -> bool {
         matches!(self, Self::Refresh | Self::RefreshFromLibrary)
     }
+}
+
+/// The citation the picker was opened on, where the document has it now.
+/// Another one like it, or one changed since, is not it.
+pub(crate) fn asked_field(now: &Snapshot, asked: &ibis_engine::Asked) -> Option<DocField> {
+    if now.name != asked.document {
+        return None;
+    }
+    let same = |field: &&DocField| field.code == asked.code;
+    if let Some(field) = now.fields.iter().filter(same).find(|field| field.id == asked.id) {
+        return Some(field.clone());
+    }
+    let only = |found: Vec<&DocField>| match found[..] {
+        [field] => Some(field.clone()),
+        _ => None,
+    };
+    // Text before it moves it, and a refresh writes its numbers again.
+    only(now.fields.iter().filter(same).collect()).or_else(|| {
+        let alike = |field: &&DocField| Field::same_citation(&field.code, &asked.code);
+        only(now.fields.iter().filter(alike).collect())
+    })
 }
 
 /// What happened to the document.
@@ -724,7 +763,7 @@ fn run_steps(
         return Err(Problem::Refused("no-citations".into()));
     }
     let current_library = matches!(command, Command::RefreshFromLibrary);
-    if !command.refreshes() && !matches!(command, Command::Revise(..)) {
+    if !command.refreshes() && !matches!(command, Command::Revise(..) | Command::Correct(_)) {
         document.capture_placement(matches!(command, Command::Bibliography))?;
     }
     let mut ask_with =
@@ -761,6 +800,14 @@ fn run_steps(
             if lost { "citations-lost" } else { "no-citations" }.into(),
         ));
     }
+    let command = match command {
+        Command::Correct(corrected) => {
+            let field = asked_field(&snapshot, &corrected.asked).ok_or(Problem::Refused("citation-changed".into()))?;
+            let (cites, unsorted) = (corrected.cites, corrected.unsorted);
+            Command::Revise(field, FieldSet::Correct { cites, unsorted })
+        }
+        command => command,
+    };
     let (code, set) = match command {
         Command::Revise(original, set) => {
             if !snapshot.fields.contains(&original) {
@@ -827,6 +874,7 @@ fn run_steps(
             };
             return written.map_err(|problem| stopped(document, &snapshot, problem));
         }
+        Command::Correct(_) => return Err(Problem::Changed),
         Command::Insert(references) => (PLACEHOLDER, FieldSet::Citation(references)),
         Command::InsertResolved(references) => (PLACEHOLDER, FieldSet::ResolvedCitation(references)),
         Command::Bibliography => (BIBLIOGRAPHY, FieldSet::Bibliography),

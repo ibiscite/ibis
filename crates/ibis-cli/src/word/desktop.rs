@@ -45,6 +45,55 @@ impl Selection {
     }
 }
 
+#[cfg(any(target_os = "macos", test))]
+impl Selection {
+    /// Where the citation begins that this stands in, or selects whole. At its edge a
+    /// new one goes beside it, as after any other word.
+    fn citation(&self) -> Option<i64> {
+        let field = self.field.as_ref().filter(|_| self.enclosing == 1)?;
+        let last = field.after - 1;
+        let within = self.start > field.first && self.end < last;
+        let whole = self.start >= field.before && self.start <= field.first && self.end >= last;
+        (within || whole && self.start < self.end).then_some(field.before)
+    }
+}
+
+#[test]
+fn only_a_cursor_in_a_citation_or_one_selected_whole_opens_it() {
+    let at = |start, end, enclosing| Selection {
+        start,
+        end,
+        enclosing,
+        field: Some(Citation {
+            before: 10,
+            first: 80,
+            after: 94,
+            through: String::new(),
+        }),
+    };
+    for (start, end) in [(81, 81), (92, 92), (81, 90), (80, 93), (10, 94)] {
+        assert_eq!(at(start, end, 1).citation(), Some(10), "{start} to {end}");
+    }
+    // At its edges, from the words before it, and inside another field.
+    for (start, end, enclosing) in [
+        (80, 80, 1),
+        (93, 93, 1),
+        (94, 94, 1),
+        (3, 90, 1),
+        (3, 94, 1),
+        (81, 81, 2),
+    ] {
+        assert_eq!(at(start, end, enclosing).citation(), None, "{start} to {end}");
+    }
+    let none = Selection {
+        start: 5,
+        end: 5,
+        enclosing: 0,
+        field: None,
+    };
+    assert_eq!(none.citation(), None);
+}
+
 #[test]
 fn word_spaces_the_new_citation_at_the_edge_where_it_will_land() {
     let place = |start, end, before: &str, through: &str| {

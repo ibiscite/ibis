@@ -575,10 +575,10 @@ fn a_citation_waits_in_the_library_it_was_collected_in() {
 }
 
 /// A citation as a Writer document holds it, of these addresses and details.
-fn held(items: &Value) -> crate::libreoffice::Asked {
+fn held(items: &Value) -> crate::Asked {
     let json =
         json!({"citationID":"invented1", "properties":{"noteIndex":0}, "citationItems":items, "ibisManaged":true});
-    crate::libreoffice::Asked {
+    crate::Asked {
         document: "invented document".into(),
         id: "b1".into(),
         code: format!("ZOTERO_ITEM CSL_CITATION {json} RNDinvented1"),
@@ -587,7 +587,7 @@ fn held(items: &Value) -> crate::libreoffice::Asked {
 }
 
 impl Switcher<'_> {
-    fn edit(&mut self, asked: &crate::libreoffice::Asked) -> PickerState {
+    fn edit(&mut self, asked: &crate::Asked) -> PickerState {
         let request = json!({"language":"en-US","resume":true,"summoned":true});
         let request = serde_json::from_value(request).unwrap();
         let opening = self.picker.open_on(request, Some(asked.clone())).unwrap();
@@ -1265,6 +1265,79 @@ fn return_sends_a_changed_citation_whole() {
     // The next citation the document asks for takes the place of this one.
     let next = held(&json!([{"uris":[atlas], "itemData":atlas_data}]));
     assert_eq!(titles(&picker.edit(&next)), ["Island Atlas"]);
+}
+
+#[test]
+fn return_puts_the_chosen_paper_in_place_of_the_only_one() {
+    use crate::CorrectedCite::{Kept, New};
+    let rig = Switching::new();
+    let harbour = rig.file("harbour.bib", HARBOUR);
+    std::fs::write(&rig.settings, json!({"library":{"bibtex":harbour}}).to_string()).unwrap();
+    let mut picker = rig.picker();
+    picker.open(false);
+    let (atlas, data) = cited_as(&mut picker, "atlas");
+    let one = held(&json!([{"uris":[atlas], "itemData":data, "locator":"17", "prefix":"see "}]));
+    let kept = |cites: Vec<crate::CorrectedCite>| matches!(&cites[..], [Kept { index: 0, was, now }] if was == now);
+
+    // Opened and nothing chosen, it is the document's own.
+    picker.edit(&one);
+    assert!(kept(picker.answer_to()));
+    // The page was the old paper's. The words before it are the sentence's.
+    let state = picker.act(PickerIntent::Type { query: "moss".into() });
+    assert_eq!(whole(&state), ["Tide Tables"]);
+    assert_eq!(state.citation[0].details.prefix.as_deref(), Some("see "));
+    assert!(state.citation[0].details.locator.is_none());
+    assert!(matches!(&picker.answer_to()[..], [New(new)] if new.identity == "Tide Tables"));
+    // A page typed for the new one is its own.
+    let state = picker.act(PickerIntent::Type {
+        query: "moss 12".into(),
+    });
+    assert_eq!(state.citation[0].details.locator.as_ref().unwrap().value, "12");
+    // Its details stay with it, and Undo brings the document's back.
+    let state = picker.act(PickerIntent::Details {
+        target: state.citation[0].edit_target.clone(),
+        details: PickerDetails {
+            suffix: Some(" and after".into()),
+            ..state.citation[0].details.clone()
+        },
+        keep_search: None,
+    });
+    assert_eq!(whole(&state), ["Tide Tables"]);
+    assert!(matches!(&picker.answer_to()[..], [New(_)]));
+    let state = picker.act(PickerIntent::Undo);
+    assert_eq!(whole(&state), ["Island Atlas"]);
+    assert!(kept(picker.answer_to()));
+    // The search emptied, nothing is replaced. The paper itself is no other one.
+    picker.act(PickerIntent::Type { query: "moss".into() });
+    picker.act(PickerIntent::ClearSearch);
+    assert!(kept(picker.answer_to()));
+    picker.act(PickerIntent::Type { query: "atlas".into() });
+    assert!(kept(picker.answer_to()));
+
+    // Adding keeps both, and so does a match for a citation of several.
+    picker.act(PickerIntent::Type { query: "moss".into() });
+    let state = picker.act(PickerIntent::Add {
+        shown: None,
+        details: None,
+    });
+    assert_eq!(whole(&state), ["Tide Tables", "Island Atlas"]);
+    let lost = json!({"type":"book","title":"Lost Lanterns","author":[{"family":"Fen"}]});
+    let two = held(&json!([{"uris":[atlas], "itemData":data}, {"uris":["urn:ibis:gone"], "itemData":lost}]));
+    picker.edit(&two);
+    let state = picker.act(PickerIntent::Type { query: "moss".into() });
+    assert_eq!(whole(&state), ["Lost Lanterns", "Tide Tables", "Island Atlas"]);
+}
+
+#[test]
+fn a_paper_in_place_of_the_documents_stays_new_after_a_replaced_copy() {
+    let rig = coast_library();
+    let mut picker = rig.picker();
+    picker.open(false);
+    let (atlas, data) = cited_as(&mut picker, "atlas");
+    picker.edit(&held(&json!([{"uris":[atlas], "itemData":data}])));
+    let shown = picker.act(PickerIntent::Type { query: "moss".into() });
+    replace_copy(&mut picker, &shown);
+    assert!(matches!(picker.answer_to().as_slice(), [crate::CorrectedCite::New(_)]));
 }
 
 #[test]
