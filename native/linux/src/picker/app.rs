@@ -653,6 +653,7 @@ impl PickerApplication {
                                 Event::Editor { request } => owner.editor_changed(&app, request, &mut shown),
                                 Event::AiAdditions { state } => {
                                     owner.set_ai_additions(tray::ai_additions_label(&state));
+                                    tray::refresh_ai();
                                     if let Some(window) = owner.ibis_window.borrow().as_ref() {
                                         window.lists_changed();
                                     }

@@ -489,6 +489,9 @@ impl Content {
         let dialog = gtk::FileDialog::builder().modal(true).title(word(title)).build();
         if matches!(purpose, KeptBib) {
             dialog.set_initial_name(Some("Library.bib"));
+        } else if matches!(purpose, ExportSettings) {
+            let today = glib::DateTime::now_local().and_then(|now| now.format("%Y-%m-%d"));
+            dialog.set_initial_name(today.ok().map(|day| format!("ibis-settings-{day}.json")).as_deref());
         }
         dialog.set_default_filter(Some(&super::files_named(suffixes)));
         let content = Rc::downgrade(self);
