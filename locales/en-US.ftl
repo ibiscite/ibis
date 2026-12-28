@@ -4888,8 +4888,8 @@ search-unread-could-not-open = { $count ->
    *[other] { $count } PDFs (couldn’t be opened)
 }
 search-unread-outside-library = { $count ->
-    [one] 1 PDF (outside the library’s folder)
-   *[other] { $count } PDFs (outside the library’s folder)
+    [one] 1 PDF (outside the library’s folder; Settings › Libraries can allow it)
+   *[other] { $count } PDFs (outside the library’s folder; Settings › Libraries can allow them)
 }
 search-unread-switched-off = { $count ->
     [one] 1 PDF (reading switched off)

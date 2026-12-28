@@ -15,6 +15,7 @@ const STEPS: usize = 20;
 
 fn keep(last: &Last, added: Added) {
     let mut last = last.recover_lock();
+    last.retain(|one| one.offer.change != added.offer.change);
     last.push(added);
     let excess = last.len().saturating_sub(STEPS);
     last.drain(..excess);
