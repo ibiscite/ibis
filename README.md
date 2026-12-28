@@ -106,6 +106,13 @@ AI apps' `highlights` tool list what you highlighted and noted in Zotero's
 reader, each passage with a citation at its page, loaded only when asked. An
 AI app gets them only after you turn that on for it in Settings.
 
+Choose **A Week of Reading** in the Library menu to see PDF highlights and
+underlines added in the last seven days across your selected local Zotero
+libraries. Filter to marks with comments, or follow a paper’s title back to
+the exact mark in Zotero. `ibis reading-week` prints the same list with links.
+Both show up to 100 marks, newest first, with creation times in UTC. A shared
+group library can include marks from other readers. AI apps have no weekly view.
+
 Keys come from Zotero's Citation Key field, Extra or Better BibTeX. Conflicts
 block key output until resolved in Zotero. You can also choose a `.bib` export;
 Ibis reads local changes automatically where file notifications work.

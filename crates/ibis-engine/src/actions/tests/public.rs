@@ -227,6 +227,12 @@ pub(super) fn case(id: ActionId, engine: &Engine, dir: &Path, file: &str) -> boo
             let error = word(json!({"attachment": missing_attachment, "quote": "An invented lantern"})).unwrap_err();
             assert_eq!(error.code, ErrorCode::NotFound);
         }
+        ActionId::ReadingWeek => {
+            assert!(id.spec().agent.is_none());
+            let empty = answer(public(json!({}))).data;
+            assert_eq!(empty["marks"], json!([]));
+            assert_eq!(empty["truncated"], false);
+        }
         ActionId::Highlights => {
             let empty = answer(word(json!({"item":item}))).data;
             assert_eq!(empty["highlights"], json!([]));

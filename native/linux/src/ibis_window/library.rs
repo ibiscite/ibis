@@ -1593,6 +1593,98 @@ impl Home {
         w.pane_page.append(&details);
     }
 
+    fn reading_week(self: &Rc<Self>) {
+        if self.after_reading(|| Box::new(Self::reading_week)) {
+            return;
+        }
+        let home = self.clone();
+        let source = self.library.source_generation.get();
+        let generation = self.generation.get();
+        glib::spawn_future_local(async move {
+            let result = home
+                .call(|stream| {
+                    stream.request_home_week(&ibis_core::contract::home::HomeReadRequest {
+                        language: ibis_engine::catalogue::language(),
+                    })
+                })
+                .await;
+            if generation != home.generation.get() || source != home.library.source_generation.get() {
+                return;
+            }
+            match result {
+                Ok(week) => home.show_week(week),
+                Err(error) => {
+                    home.messages.borrow_mut()[slot(HomeSection::Library)] = Some(problem(&error));
+                    home.render();
+                }
+            }
+        });
+    }
+
+    fn show_week(self: &Rc<Self>, week: ibis_core::contract::home::HomeReadingWeek) {
+        let view = adw::ToolbarView::new();
+        view.add_top_bar(&adw::HeaderBar::new());
+        let body = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_GROUP);
+        body.set_margin_start(design::GAP_GROUP);
+        body.set_margin_end(design::GAP_GROUP);
+        body.set_margin_bottom(design::GAP_GROUP);
+        let comments = gtk::CheckButton::with_label(&week.filter);
+        body.append(&comments);
+        if let Some(notice) = week.notice {
+            body.append(&label(&notice));
+        }
+        let empty = label(&week.empty);
+        empty.set_visible(week.marks.is_empty());
+        body.append(&empty);
+        let mut rows = Vec::new();
+        for mark in week.marks {
+            let row = gtk::Box::new(gtk::Orientation::Vertical, design::GAP_RELATED);
+            let title = label(&mark.reference);
+            title.set_selectable(false);
+            let jump = gtk::Button::builder().child(&title).css_classes(["flat"]).build();
+            let home = self.clone();
+            jump.connect_clicked(move |_| {
+                gtk::UriLauncher::new(&mark.uri).launch(
+                    Some(&home.window),
+                    gio::Cancellable::NONE,
+                    home.launch_result(),
+                );
+            });
+            row.append(&jump);
+            if !mark.text.is_empty() {
+                row.append(&label(&mark.text));
+            }
+            if let Some(comment) = &mark.comment {
+                let note = label(comment);
+                note.add_css_class("dim-label");
+                row.append(&note);
+            }
+            body.append(&row);
+            rows.push((row, mark.comment.is_some()));
+        }
+        comments.connect_toggled(move |toggle| {
+            let mut any = false;
+            for (row, commented) in &rows {
+                let show = !toggle.is_active() || *commented;
+                row.set_visible(show);
+                any |= show;
+            }
+            empty.set_visible(!any);
+        });
+        let scroll = gtk::ScrolledWindow::builder()
+            .child(&body)
+            .hscrollbar_policy(gtk::PolicyType::Never)
+            .build();
+        view.set_content(Some(&scroll));
+        let dialog = adw::Dialog::builder()
+            .title(&week.title)
+            .content_width(560)
+            .content_height(520)
+            .child(&view)
+            .build();
+        dialog.present(Some(&self.window));
+    }
+
     /// The window's menu while the Library shows: what can be done with all of it, then Ibis's own.
     pub(super) fn library_menu(self: &Rc<Self>, menu: &gio::Menu) {
         let state = self.library.view.borrow();
@@ -1632,6 +1724,9 @@ impl Home {
                 command(&tools, "results", &words.check_results, true, results);
             }
             menu.append_section(Some(&plain(&overview.checked)), &tools);
+        }
+        if let Some(title) = &words.reading_week {
+            command(menu, "week", title, true, Box::new(Self::reading_week));
         }
         command(menu, "refresh", &word("home-refresh"), true, Box::new(Self::refresh));
         self.menu.insert_action_group("library", Some(&actions));

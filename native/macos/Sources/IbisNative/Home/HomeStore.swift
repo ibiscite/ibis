@@ -25,6 +25,7 @@ final class HomeStore: ObservableObject {
     /// Beside the list, or over it in a narrow window: one reference, or what Check Library found.
     enum LibraryPane { case reference, check }
     @Published var libraryPane: LibraryPane?
+    @Published var showingReadingWeek = false
     private var libraryTask: Task<Void, Never>?
     private var selectingAll = false
     private var pendingLibraryFiles: [HomeLibraryChange] = []

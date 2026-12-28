@@ -1006,6 +1006,9 @@ impl<'a> Connection<'a> {
                 };
                 self.home.browse.read(request, beside)
             }),
+            ShellMethod::HomeWeek => {
+                answer::<shell_methods::HomeWeek>(params, |request| self.home.browse.reading_week(request))
+            }
             ShellMethod::HomeOverview => {
                 answer::<shell_methods::HomeOverview>(params, |request| self.home_overview(request))
             }

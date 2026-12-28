@@ -699,6 +699,25 @@ pub struct HomeLibraryWords {
     pub details: String,
     /// Shows again what the last Check Library found.
     pub check_results: String,
+    /// Available only with a local Zotero library.
+    pub reading_week: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct HomeReadingWeek {
+    pub title: String,
+    pub filter: String,
+    pub empty: String,
+    pub notice: Option<String>,
+    pub marks: Vec<HomeReadingMark>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+pub struct HomeReadingMark {
+    pub reference: String,
+    pub text: String,
+    pub comment: Option<String>,
+    pub uri: String,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]

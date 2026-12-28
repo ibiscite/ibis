@@ -14,8 +14,8 @@ use crate::service::{
     Cancellation, CheckRequest, CheckResult, CluesRequest, CluesResult, DispatchResult, Engine, EntryResult,
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
     HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, PlacementRequest, PlacementResult,
-    ProjectResult, QuoteResult, ReadResult, ReferenceSetRequest, ReferenceSetResult, Reply, SearchResult, ShareResult,
-    Shown, StylesResult, TypedRequest, TypedResult, ZoteroLinkResult, answers, parameters,
+    ProjectResult, QuoteResult, ReadResult, ReadingWeekResult, ReferenceSetRequest, ReferenceSetResult, Reply,
+    SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult, ZoteroLinkResult, answers, parameters,
 };
 use ibis_core::contract::diagnostics::{DiagnosticsReport, DiagnosticsRequest};
 use ibis_core::contract::events::{ChangeSnapshot, Subscribe};
@@ -830,6 +830,17 @@ rows! {
             palette: [Reference],
             facts: [ReadsApp, Repeatable, WordPane],
         }
+        /// Show up to 100 PDF highlights and underlines added in the last seven days across local Zotero libraries, with comments and links back to each mark.
+        ReadingWeek "reading-week": OutputsRequest => Checked<ReadingWeekResult> {
+            action: ReadingWeek,
+            deadline: Read,
+            answer: answers::reading_week,
+            reply: Reply::ReadingWeek,
+            needs: AttachmentText,
+            network: Offline,
+            palette: [],
+            facts: [ReadsApp, Repeatable],
+        }
         /// One page of a PDF attachment `attachments` listed, drawn as a PNG in base64.
         PageImage "page-image": PageImageRequest => Checked<PageImageResult> {
             action: PageImage,
@@ -1096,6 +1107,8 @@ rows! {
         HomeRecord "home/record": ibis_core::contract::home::HomeRecordRequest => ibis_core::contract::home::RecordForm { action: HomeRecord, turn: Read, deadline: Read }
         /// Browse committed local references and resolve the selected item.
         HomeBrowse "home/browse": ibis_core::contract::home::HomeBrowseRequest => ibis_core::contract::home::HomeLibraryView { action: HomeBrowse, turn: Read, deadline: Read }
+        /// The last seven days of local PDF highlights in the open Library.
+        HomeWeek "home/week": HomeReadRequest => ibis_core::contract::home::HomeReadingWeek { action: HomeWeek, turn: Read, deadline: Read }
         /// The Library page the window starts on with no document.
         HomeOverview "home/overview": ibis_core::contract::home::HomeOverviewRequest => ibis_core::contract::home::HomeLibraryOverview { action: HomeOverview, turn: Read, deadline: Read }
 
