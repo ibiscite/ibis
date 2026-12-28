@@ -182,6 +182,28 @@ for key in sys.argv[1:]:
         for ids in ([], check.STEPS[:-1], check.STEPS[1:], check.STEPS + ("quit",)):
             self.assertEqual(run(ids), 1)
 
+    def test_windows_page_text_picture_follows_the_reader(self):
+        folder = check.ROOT / "native/windows/qualification"
+        spec = importlib.util.spec_from_file_location("check_home", folder / "check-home.py")
+        home = importlib.util.module_from_spec(spec)
+        with patch.object(sys, "path", [str(folder), *sys.path]), patch.dict(sys.modules):
+            spec.loader.exec_module(home)
+        driver = MagicMock()
+        driver.windows.return_value = [1, 2]
+        process = MagicMock(pid=42)
+        process.poll.return_value = None
+        page = home.LibraryPage(self.root, driver, process, MagicMock(), 1, None)
+        page.reader = 2
+        with patch.object(home, "capture_window") as capture:
+            page.picture(self.root / "reader-text.png")
+            capture.assert_called_once_with(2, 42, self.root / "reader-text.png")
+            driver.windows.return_value = [1]
+            page.keys = MagicMock()
+            page.page_words = lambda: {}
+            page.leave_reader()
+            page.picture(self.root / "library.png")
+            capture.assert_called_with(1, 42, self.root / "library.png")
+
     def test_windows_keys_stay_in_our_windows(self):
         """No key leaves the helper while a window the check did not open is in front, or while Return would cite into one."""
         spec = importlib.util.spec_from_file_location("win32", check.ROOT / "native/windows/qualification/win32.py")
