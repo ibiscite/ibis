@@ -6211,6 +6211,32 @@ fn opening_a_recording_at_a_timestamp_needs_an_explicit_current_row_action() {
 }
 
 #[test]
+fn a_playlist_can_open_but_has_no_shareable_recording_time() {
+    let (_dir, engine) = library(vec![json!({
+        "id":"series","title":"Coastcast","type":"broadcast",
+        "URL":"https://www.youtube.com/embed/videoseries?list=private"
+    })]);
+    let mut picker = session(&engine, "apa");
+    let shown = typed(&mut picker, &engine, "Coastcast 12:34");
+    let offered = |action| {
+        shown
+            .screen
+            .row_menus
+            .iter()
+            .flat_map(|menu| &menu.groups)
+            .flat_map(|group| &group.commands)
+            .any(|command| command.id == action)
+    };
+    assert!(offered(PickerRowAction::OpenAtTimestamp));
+    assert!(!offered(PickerRowAction::CopyAtTimestamp));
+    let copy = PickerIntent::RowAction {
+        item: shown.highlight.unwrap(),
+        action: PickerRowAction::CopyAtTimestamp,
+    };
+    assert!(picker.act(&engine, copy).is_err());
+}
+
+#[test]
 fn recording_menu_rejects_repeated_and_changed_recordings() {
     let film =
         |id: &str| json!({"id":"film","type":"broadcast","title":"Coastcast","URL":format!("https://youtu.be/{id}")});

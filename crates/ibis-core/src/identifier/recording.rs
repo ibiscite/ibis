@@ -22,6 +22,10 @@ pub fn shared_recording_link(record: &Record, locator: &Locator) -> Option<Strin
         let time = url.fragment()?.split('&').next()?.to_owned();
         url.set_fragment(Some(&time));
     } else {
+        // A playlist embed has no individual video once its list is removed.
+        if url.path() == "/embed/videoseries" {
+            return None;
+        }
         url.set_fragment(None);
         let watch = url.path() == "/watch" && url.host_str()? != "youtu.be";
         let query: Vec<_> = url

@@ -430,7 +430,7 @@ static async Task CheckDeliveryPresses()
 
     if (DeliveryPresses.Copies(PickerRowAction.QuickLookPdf))
         throw new Exception("Quick Look replaced a delivery.");
-    foreach (var action in new[] { PickerRowAction.CopyCitation, PickerRowAction.CopyEntry })
+    foreach (var action in new[] { PickerRowAction.CopyCitation, PickerRowAction.CopyEntry, PickerRowAction.CopyAtTimestamp })
     {
         if (!DeliveryPresses.Copies(action)) throw new Exception($"Missing protection for {action}.");
         var press = presses.Begin(input, null);

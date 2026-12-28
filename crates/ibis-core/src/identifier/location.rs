@@ -15,15 +15,17 @@ fn hidden(c: char) -> bool {
 fn source(record: &Record) -> Option<Url> {
     let raw = record.csl.get("URL")?.as_str()?;
     let url = Url::parse(raw).ok()?;
+    let host = url.host_str()?.trim_end_matches('.');
     // A query can be a signed access grant or part of the identity. Neither
     // copying it nor silently removing it is safe for an arbitrary website.
     if url.scheme() != "https"
         || url.port().is_some()
         || url.query().is_some()
-        || matches!(
-            url.host_str()?.trim_end_matches('.'),
-            "doi.org" | "dx.doi.org" | "www.doi.org"
-        )
+        || matches!(host, "doi.org" | "dx.doi.org" | "www.doi.org")
+        // Vimeo can put an unlisted video's access hash in its path.
+        // Only share Vimeo through the recording-specific allowlist.
+        || host == "vimeo.com"
+        || host.ends_with(".vimeo.com")
         || super::PublicUrl::new(raw).is_none()
         || raw.chars().any(hidden)
     {
@@ -46,11 +48,15 @@ fn pdf(url: &Url) -> bool {
 /// exact match, never a range or another directive embedded in the words.
 pub fn text_link(record: &Record, words: &str) -> Option<String> {
     let mut url = source(record)?;
-    if !matches!(record.csl.get("type")?.as_str()?, "webpage" | "post" | "post-weblog")
-        || pdf(&url)
+    if !matches!(
+        record.csl.get("type")?.as_str()?,
+        "webpage" | "post" | "post-weblog" | "article-newspaper" | "article-magazine"
+    ) || pdf(&url)
         || url.fragment().is_some()
         || words.len() > 2048
-        || words.chars().any(hidden)
+        || words
+            .chars()
+            .any(|c| hidden(c) && !matches!(c, '\u{200c}' | '\u{200d}'))
         || !words.chars().any(char::is_alphanumeric)
         || words.contains("://")
         || crate::citable::points_to_device(words)
@@ -103,12 +109,19 @@ mod tests {
             "https://example.org/tides#private",
             "https://example.org/tides%E2%80%AE",
             "https://doi.org/10.5555/tides",
+            "https://www.vimeo.com./42/private",
+            "https://player.vimeo.com/video/42/private",
         ] {
             assert!(text_link(&item("webpage", address), "tides").is_none(), "{address}");
             assert!(
                 pdf_page_link(&item("report", &format!("{address}.pdf")), NonZeroU32::MIN).is_none(),
                 "{address}"
             );
+        }
+        for kind in ["article-newspaper", "article-magazine"] {
+            let article = item(kind, "https://example.org/story");
+            assert!(text_link(&article, "می\u{200c}خواهد").is_some());
+            assert!(text_link(&article, "Sea 👩\u{200d}🔬").is_some());
         }
         let web = item("webpage", "https://example.org/tides");
         for text in [
