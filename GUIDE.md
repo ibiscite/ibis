@@ -40,9 +40,10 @@ style (`feat:`, `fix:`, `chore:`), because release notes come from the titles.
 1. Declare it once in the engine: a method row in `crates/ibis-engine/src/method.rs`,
    a setting or action in `crates/ibis-engine/src/settings/declaration.rs`, words
    in `locales/en-US.ftl`.
-2. `bash scripts/serial.sh node scripts/gen.mjs` regenerates the Swift, C# and Rust bindings, the CLI
-   reference and the settings pages. If you push stale files, Quick check
-   fails and attaches the right ones as `generated-files`, even on drafts.
+2. `bash scripts/serial.sh node scripts/gen.mjs` regenerates the schemas, the CLI reference
+   and the small bindings kept in Git. If you push stale ones, Quick check fails and
+   attaches the right ones as `generated-files`, even on drafts. The large Swift and C#
+   bindings are made by each app's build and ignored by Git.
 3. Build each app: the compiler names every place that must handle the new case.
    Keep platform code to what only that system can do ([patterns](docs/patterns.md)).
 4. `scripts/dev.sh verify` checks what the change touches and lists what still

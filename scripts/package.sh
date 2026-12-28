@@ -67,8 +67,9 @@ case "$system" in
     sums=(shasum -a 256) ;;
   windows)
     target=x86_64-pc-windows-msvc platform=Windows renderer=win-x64 binary=ibis.exe
-    bash scripts/serial.sh cargo build --locked --release -p ibis -p ibis-native-ffi --target "$target"
+    bash scripts/serial.sh cargo build --locked --release -p ibis -p ibis-native-ffi -p ibis-gen --target "$target"
     bin=${CARGO_TARGET_DIR:-target}/$target/release
+    node scripts/gen.mjs --native "$bin/ibis-gen.exe"
     zip=$dist/Ibis-Windows-x64.zip
     packager=native/windows/package/package.py
     verify_flags=()
