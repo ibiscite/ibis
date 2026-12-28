@@ -44,7 +44,7 @@ impl<'a> Connection<'a> {
     pub(super) fn open(&mut self, request: PickerOpenRequest) -> Result<PickerOpenResult, EngineError> {
         // Writer asks for its citations in the picker itself, never in a pane or for an editor.
         let pane = request.presentation.as_ref().is_some_and(|shown| shown.word_pane);
-        let asked = (request.editor.is_none() && !pane && !self.memory_only_draft)
+        let asked = (request.writer_token.is_none() && request.editor.is_none() && !pane && !self.memory_only_draft)
             .then(crate::libreoffice::asked)
             .flatten();
         self.open_on(request, asked)
@@ -151,6 +151,7 @@ impl<'a> Connection<'a> {
             |scope, mut pending| {
                 pending.paste_refusal = refusal;
                 pending.writer_ready = writer_ready;
+                pending.writer_binding = self.writer_binding.clone();
                 pending.corrects = corrects;
                 pending.history_document = history_document;
                 pending.document_format = document_format;

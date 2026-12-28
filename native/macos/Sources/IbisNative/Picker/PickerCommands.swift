@@ -160,8 +160,12 @@ extension PickerStore {
             panel?.openPreview?(PreviewOpenRequest(target: .item(reference), printed: printed, words: words))
             return
         }
+        if case .highlights(let value) = effect {
+            if panel?.pickerIsOpen == true, state?.query == query { savedHighlights = value }
+            return
+        }
         let succeeded = switch effect {
-        case .run, .preview, .reopenLibrary: true
+        case .run, .preview, .highlights, .reopenLibrary: true
         case .copy(let text): copy?(PickerDragResult(html: nil, rtf: nil, text: text)) == true
         case .copyCitation(let content): copy?(content) == true
         case let .open(page, uri): openPickerLink(uri, at: page)

@@ -316,6 +316,7 @@ public partial class App : Application
             switch (request?.Kind)
             {
                 case null: window.Summon(); break;
+                case LaunchKind.Writer: window.Summon(fromShortcut: true, writerToken: request.Target); break;
                 case LaunchKind.Reference: window.OpenDesktopReference(request.Target); break;
                 case LaunchKind.PickerLink: window.Summon(pickerLink: request.Target); break;
                 case LaunchKind.File: window.OpenManuscript(request); break;
@@ -335,7 +336,7 @@ public partial class App : Application
         if (activationPipe is not null)
             _ = Task.Run(() => PickerLaunch.Listen(activationPipe, request =>
             {
-                if (request is null or { Kind: LaunchKind.PickerLink })
+                if (request is null or { Kind: LaunchKind.PickerLink or LaunchKind.Writer })
                     picker?.CancelDelivery();
                 return dispatcher.TryEnqueue(() => Dispatch(request));
             }, lifetime));
