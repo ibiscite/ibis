@@ -338,6 +338,8 @@ mod mac {
         name: Option<String>,
         expected_path: String,
         expected_title: String,
+        /// Armed only by the live range check for a return to a style.
+        restore_prefs: Option<String>,
         window: Option<String>,
         /// A reading made while the person still chooses.
         ahead: Option<Vec<String>>,
@@ -358,6 +360,7 @@ mod mac {
             Ok(Self {
                 name: None,
                 expected_path,
+                restore_prefs: None,
                 expected_title: title.unwrap_or_default().into(),
                 window: None,
                 ahead: None,
@@ -1098,8 +1101,9 @@ on noteState(holder)
     end repeat
     return out
   end tell
-end noteState
+end noteState"#;
 
+    const BOOKMARK_ACCESS: &str = r#"
 on includeHidden(r, wanted)
   tell application "Microsoft Word"
     if wanted is not missing value then set show hidden bookmarks of r to wanted
@@ -1113,8 +1117,9 @@ end enclosingBookmark
 
 on bookmarkCount(r)
   tell application "Microsoft Word" to return count of bookmarks of r
-end bookmarkCount
+end bookmarkCount"#;
 
+    const PLAIN_RANGES: &str = r#"
 on plainRange(r)
   tell application "Microsoft Word"
     return my noBookmarks(r) and (my revisionCount(r)) is 0 and (count of comments of r) is 0
@@ -1140,6 +1145,188 @@ on plainField(d, f)
     return my plainRange(r) and (count of inline shapes of r) is 0
   end tell
 end plainField"#;
+
+    // Word exposes tracked changes, not an edit generation. Check the
+    // complete main story and the actual ranges, including hidden anchors.
+    const RESTORE_GUARDS: &str = r#"
+on styleDocument(argv)
+  my editableDocument(argv)
+  tell application "Microsoft Word"
+    -- Keep subsequent field references bound to this document, even if
+    -- another window comes forward between two Apple events.
+    set d to document (item 1 of argv)
+    if item 2 of argv is "" then error number -128
+    my checkBoundDocument(d, item 2 of argv)
+    -- Word can return missing value for window ID. The picker checks the
+    -- original accessibility window at the click. Require exactly one view
+    -- of this saved file and check the active view again for every write.
+    if (count of windows of d) is not 1 then error number -128
+    my checkBoundDocument(document of active window, item 2 of argv)
+    if (track revisions of d) is not false then error number -128
+    if (read only of d) is not false or (protection type of d) is not no document protection then error number 9002
+    return d
+  end tell
+end styleDocument
+
+on guardStory(argv, fieldTotal)
+  set d to my styleDocument(argv)
+  tell application "Microsoft Word"
+    if (count of footnotes of d) is not 0 or (count of endnotes of d) is not 0 then error number -128
+    if (count of fields of d) is not fieldTotal then error number -128
+    if (my revisionCount(text object of d)) is not 0 then error number -128
+  end tell
+  return d
+end guardStory
+
+on guardField(argv, fieldNo)
+  set d to my styleDocument(argv)
+  tell application "Microsoft Word"
+    set f to field fieldNo of d
+    if (locked of f) is not false then error number -128
+    set r to create range d start ((start of content of field code of f) - 1) end ((end of content of result range of f) + 1)
+    if (my noBookmarks(r)) is not true or (my revisionCount(r)) is not 0 then error number -128
+    if (count of Word comments of r) is not 0 or (count of inline shapes of r) is not 0 then error number -128
+    if (count of fields of r) is not 1 or (count of hyperlink objects of r) is not 0 then error number -128
+    if (count of fields of result range of f) is not 0 or (count of fields of field code of f) is not 0 then error number -128
+    -- A mixed or unreadable attribute cannot establish a plain result.
+    set p to properties of font object of result range of f
+    -- Word reports mixed faces as an empty name and mixed sizes or
+    -- colours as missing values. Replacing the result would flatten them.
+    if (class of (name of p)) is not text or (name of p) is "" then error number -128
+    if (class of (font size of p)) is not real or (font size of p) is less than or equal to 0 then error number -128
+    -- In the properties record Word calls automatic font colour “no highlight”.
+    if (color index of p) is not no highlight then error number -128
+    if (underline of p) is not underline none or (highlight color index of result range of f) is not no highlight then error number -128
+    set styleFlags to {italic of p, bold of p, small caps of p, superscript of p, subscript of p, hidden of p, strike through of p, double strike through of p, all caps of p}
+    repeat with markValue in styleFlags
+      set flagValue to contents of markValue
+      if (class of flagValue) is not boolean or flagValue is not false then error number -128
+    end repeat
+    return f
+  end tell
+end guardField"#;
+
+    const RESTORE_CHECKS: &str = r#"
+on checkedField(argv, fieldNo, expectedCode, expectedText)
+  set f to my guardField(argv, fieldNo)
+  tell application "Microsoft Word"
+    set liveCode to content of field code of f
+    set liveText to content of result range of f
+  end tell
+  considering case, diacriticals, hyphens, punctuation and white space
+    if liveCode is not expectedCode or liveText is not expectedText then error number -128
+  end considering
+  return f
+end checkedField
+
+on currentPreferences(d)
+  -- Word keeps empty trailing properties. Count the nonempty pieces and
+  -- read them by number, never in the order Word returns its properties.
+  tell application "Microsoft Word"
+    set pieceCount to 0
+    repeat with k from 1 to (count of custom document properties of d)
+      set p to custom document property k of d
+      if name of p starts with "ZOTERO_PREF_" and value of p is not "" then set pieceCount to pieceCount + 1
+    end repeat
+    set nowPrefs to ""
+    repeat with k from 1 to pieceCount
+      set partName to "ZOTERO_PREF_" & k
+      set partValue to value of custom document property partName of d
+      if (class of partValue) is not text or partValue is "" then error number -128
+      set nowPrefs to nowPrefs & partValue
+    end repeat
+  end tell
+  return nowPrefs
+end currentPreferences
+
+on checkedStory(argv, fieldTotal, expectedPrefs)
+  set d to my guardStory(argv, fieldTotal)
+  set nowPrefs to my currentPreferences(d)
+  considering case, diacriticals, hyphens, punctuation and white space
+    if nowPrefs is not expectedPrefs then error number -128
+  end considering
+  return d
+end checkedStory"#;
+
+    // This path cannot select anything, reset a font or change a paragraph.
+    // Check the live target immediately before each of the two field writes.
+    const RESTORE_WRITE: &str = r#"
+on restoreFields(argv)
+  set prefEnd to 4 + (item 4 of argv as integer)
+  set expectedPrefs to item (prefEnd + 1) of argv
+  set fieldTotal to ((count of argv) - prefEnd - 1) div 4
+  repeat with k from 1 to fieldTotal
+    set dataAt to prefEnd + 2 + (k - 1) * 4
+    my checkedField(argv, k, item dataAt of argv, item (dataAt + 1) of argv)
+  end repeat
+  my checkedStory(argv, fieldTotal, expectedPrefs)
+  set beganWriting to false
+  try
+    repeat with k from 1 to fieldTotal
+      set dataAt to prefEnd + 2 + (k - 1) * 4
+      set {oldCode, oldText, newCode, newText} to items dataAt thru (dataAt + 3) of argv
+      set f to my checkedField(argv, k, oldCode, oldText)
+      set beganWriting to true
+      my writeResult(f, newText)
+      set f to my checkedField(argv, k, oldCode, newText)
+      my writeCode(f, newCode)
+    end repeat
+    set d to my checkedStory(argv, fieldTotal, expectedPrefs)
+    my writePreferences(d, items 5 thru prefEnd of argv)
+  on error number failureNumber
+    if beganWriting then error number 9003
+    error number failureNumber
+  end try
+end restoreFields"#;
+
+    const RESTORE_WRITERS: &str = r#"
+on writeResult(f, newText)
+  tell application "Microsoft Word" to set content of result range of f to newText
+end writeResult
+
+on writeCode(f, newCode)
+  tell application "Microsoft Word" to set content of field code of f to newCode
+end writeCode"#;
+
+    fn restore_script() -> String {
+        format!(
+            "{BOUND_DOCUMENT}{EDITABLE}{BOOKMARKS}{BOOKMARK_ACCESS}{REVISION_COUNT}{RESTORE_GUARDS}\
+                 {RESTORE_CHECKS}{RESTORE_WRITE}{RESTORE_WRITERS}{WRITE_PREFS}{WRITE_INPUT}\n  my restoreFields(argv)\n  return \"\"\nend run"
+        )
+    }
+
+    impl crate::word::document::restore::StyleDocument for Word {
+        fn bind_style_window(&mut self, path: &Path) -> Result<(), Problem> {
+            if !path.is_absolute() || self.window.as_deref().is_none_or(str::is_empty) {
+                return Err(Problem::Switched);
+            }
+            self.expected_path = path.to_str().ok_or(Problem::Switched)?.to_owned();
+            self.check_foreground()
+        }
+
+        fn guard_style_ranges(&mut self, snapshot: &Snapshot, writing: bool) -> Result<(), Problem> {
+            self.check_foreground()?;
+            let count = snapshot.fields.len();
+            let source = format!(
+                r#"{BOUND_DOCUMENT}{EDITABLE}{BOOKMARKS}{BOOKMARK_ACCESS}{REVISION_COUNT}{RESTORE_GUARDS}{RESTORE_CHECKS}
+on run argv
+  set d to my guardStory(argv, {count})
+  repeat with i from 1 to {count}
+    my guardField(argv, i)
+  end repeat
+  return my currentPreferences(d)
+end run"#
+            );
+            let prefs = self.on_document(time_for(count), &source, &[], ScriptKind::Read)?;
+            if snapshot.prefs.as_ref() != Some(&prefs) {
+                return Err(Problem::Changed);
+            }
+            if writing {
+                self.restore_prefs = Some(prefs);
+            }
+            Ok(())
+        }
+    }
 
     // Each place is a kind, a number and its fields: `b`, a field of the text
     // and nothing, or a note and the fields that would leave it.
@@ -1434,16 +1621,16 @@ on resetFont(r)
 on checkField{index}(d, expect, oldText, codeOnly)
   tell application "Microsoft Word"
     try
-      set nowCode to content of field code of {field}
-      set nowText to my shownText(content of result range of {field})
       -- Accepting part of an insertion can leave both strings unchanged.
       set revisionState to my rangeState({field})
       if revisionState is "deleted" or (codeOnly is not "1" and revisionState is not "") then error number -128
+      set nowCode to content of field code of {field}
+      set nowText to my shownText(content of result range of {field})
     on error number -1728
       error number -128
     end try
   end tell
-  considering case, diacriticals, hyphens and punctuation
+  considering case, diacriticals, hyphens, punctuation and white space
     if nowCode is not expect or nowText is not oldText then error number -128
   end considering
 end checkField{index}
@@ -1453,10 +1640,10 @@ on writeField{index}(d, args)
   -- Other fields may have changed while this batch was being written.
   try
     my checkField{index}(d, expect, oldText, codeOnly)
-  on error number -128
-    -- Only a refusal at the first field leaves the whole batch untouched.
+  on error number failureNumber
+    -- Protection, a closed document and a changed field can all interrupt a batch.
     if {index} > 0 then error number 9003
-    error number -128
+    error number failureNumber
   end try
   tell application "Microsoft Word"
     if codeOnly is "1" then
@@ -1475,7 +1662,9 @@ on writeField{index}(d, args)
         set content of field code of {field} to code
       on error whyNot number whyNumber
         -- Only Ibis's own text goes back, never words typed meanwhile.
-        if (content of result range of {field}) is txt then set content of result range of {field} to oldText
+        considering case, diacriticals, hyphens, punctuation and white space
+          if (content of result range of {field}) is txt then set content of result range of {field} to oldText
+        end considering
         error whyNot number whyNumber
       end try
     end if
@@ -1510,6 +1699,27 @@ on writeField{index}(d, args)
   end tell
 end writeField{index}"#
         ))
+    }
+
+    const WRITE_INPUT: &str = r#"
+on run argv
+  set argsFile to POSIX file (item 1 of argv)
+  set body to read argsFile as «class utf8»
+  set AppleScript's text item delimiters to ASCII character 0
+  set argv to text items of body
+"#;
+
+    fn write_args(args: &[String]) -> Result<tempfile::NamedTempFile, Problem> {
+        // Larger bibliographies can exceed the system's argv limit.
+        use std::io::Write as _;
+        if args.iter().any(|arg| arg.contains('\0')) {
+            return Err(Problem::Changed);
+        }
+        let mut input = tempfile::NamedTempFile::new().map_err(|_| Problem::Engine)?;
+        input
+            .write_all(args.join("\0").as_bytes())
+            .map_err(|_| Problem::Engine)?;
+        Ok(input)
     }
 
     fn edit_arguments(edit: &Edit) -> [String; 8] {
@@ -1872,6 +2082,28 @@ end writeField{index}"#
             for (key, value) in pieces {
                 args.extend([key.clone(), value.clone()]);
             }
+            if let Some(expected) = self.restore_prefs.take() {
+                if edits.is_empty() || pieces.is_empty() {
+                    return Err(Problem::Changed);
+                }
+                args.push(expected);
+                for (index, edit) in edits.iter().enumerate() {
+                    if !edit.plain_citation(index) {
+                        return Err(Problem::Changed);
+                    }
+                    args.extend([
+                        edit.expect.clone(),
+                        edit.old_text.clone(),
+                        edit.code.clone(),
+                        edit.text.clone(),
+                    ]);
+                }
+                let input = write_args(&args)?;
+                let path = input.path().to_str().ok_or(Problem::Engine)?;
+                self.check_foreground()?;
+                return osascript_within(time_for(edits.len()), &restore_script(), &[path], ScriptKind::Change)
+                    .map(drop);
+            }
             let mut source = format!(
                 "{PLAIN}{BOUND_DOCUMENT}{EDITABLE}{REVISION_COUNT}{TRACKED_AS}{WRITE_PREFS}{}",
                 font_handler()?
@@ -1906,15 +2138,10 @@ end writeField{index}"#
                     .iter()
                     .map(|edit| (edit.id.as_str(), edit.expect.as_str(), !edit.spans.is_empty())),
             )?);
+            source.push_str("\nend applyFields");
+            source.push_str(WRITE_INPUT);
             source.push_str(
                 r#"
-end applyFields
-
-on run argv
-  set argsFile to POSIX file (item 1 of argv)
-  set body to read argsFile as «class utf8»
-  set AppleScript's text item delimiters to ASCII character 0
-  set argv to text items of body
   set d to my editableDocument(argv)
   set prefCount to item 4 of argv
   my applyFields(d, argv)
@@ -1923,15 +2150,7 @@ on run argv
   return ""
 end run"#,
             );
-            // Larger bibliographies can exceed the system's argv limit.
-            use std::io::Write as _;
-            if args.iter().any(|arg| arg.contains('\0')) {
-                return Err(Problem::Changed);
-            }
-            let mut input = tempfile::NamedTempFile::new().map_err(|_| Problem::Engine)?;
-            input
-                .write_all(args.join("\0").as_bytes())
-                .map_err(|_| Problem::Engine)?;
+            let input = write_args(&args)?;
             let path = input.path().to_str().ok_or(Problem::Engine)?;
             let time = time_for(edits.iter().map(|edit| 1 + edit.spans.len()).sum());
             self.untracked(|_| osascript_within(time, &source, &[path], ScriptKind::Change))
@@ -1946,7 +2165,7 @@ end run"#,
                 args.extend(ids.iter().flat_map(|ids| moves::asked(ids)));
                 let reply = self.on_document(
                     SCRIPT_TIMEOUT,
-                    &format!("{PLAIN}{BOUND_DOCUMENT}{BOOKMARKS}{EDITABLE}{REVISION_COUNT}{MOVE_HELPERS}{PLACES}"),
+                    &format!("{PLAIN}{BOUND_DOCUMENT}{BOOKMARKS}{EDITABLE}{REVISION_COUNT}{MOVE_HELPERS}{BOOKMARK_ACCESS}{PLAIN_RANGES}{PLACES}"),
                     &args,
                     ScriptKind::Read,
                 )?;
@@ -1971,7 +2190,7 @@ end run"#,
                         word.on_document(
                             time_for(citations.sum()),
                             &format!(
-                                "{PLAIN}{BOUND_DOCUMENT}{BOOKMARKS}{EDITABLE}{REVISION_COUNT}{MOVE_HELPERS}\
+                                "{PLAIN}{BOUND_DOCUMENT}{BOOKMARKS}{EDITABLE}{REVISION_COUNT}{MOVE_HELPERS}{BOOKMARK_ACCESS}{PLAIN_RANGES}\
                                  {CONVERT}{CHECK_COPIES}{INSERT_FIELD}"
                             ),
                             &args,
@@ -2101,6 +2320,104 @@ end run"#;
             ("9002", Problem::Protected),
         ] {
             assert_eq!(osascript(script, &["", number], ScriptKind::Change), Err(expected));
+        }
+    }
+
+    #[test]
+    fn restore_style_has_no_selection_or_formatting_writes() {
+        let source = restore_script();
+        for forbidden in [
+            "select ",
+            "selection",
+            "resetFont",
+            "paragraph format",
+            "set track revisions",
+            "delete ",
+        ] {
+            assert!(!source.contains(forbidden), "{forbidden}");
+        }
+        for property in [
+            "name",
+            "font size",
+            "color index",
+            "italic",
+            "bold",
+            "small caps",
+            "superscript",
+            "subscript",
+            "underline",
+        ] {
+            assert!(RESTORE_GUARDS.contains(&format!("{property} of p")));
+        }
+        // Compile the actual entry point, without sending an event to Word.
+        let compile = source.replacen("on run argv", "on run argv\n  return \"\"", 1);
+        osascript(&compile, &[], ScriptKind::Read).unwrap();
+    }
+
+    #[test]
+    fn restore_style_rechecks_each_write_and_reports_late_refusals_as_partial() {
+        // Run the real batch with a stand-in that records exactly how far it got.
+        let script = format!(
+            r#"
+property eventsSeen : ""
+property failAt : ""
+property failNumber : 0
+
+on recordStep(letter)
+  set eventsSeen to eventsSeen & letter
+  if eventsSeen is failAt then error number failNumber
+end recordStep
+
+on checkedStory(argv, fieldTotal, expectedPrefs)
+  if fieldTotal is not 2 or expectedPrefs is not "current" then error number -1700
+  my recordStep("P")
+  return "paper"
+end checkedStory
+
+on checkedField(argv, fieldNo, expectedCode, expectedText)
+  if expectedCode is not ("code" & fieldNo) then error number -1700
+  if expectedText is ("old" & fieldNo) then
+    my recordStep("F")
+  else if expectedText is ("new" & fieldNo) then
+    my recordStep("T")
+  else
+    error number -1700
+  end if
+  return fieldNo
+end checkedField
+
+on writeResult(f, newText)
+  my recordStep("R")
+end writeResult
+
+on writeCode(f, newCode)
+  my recordStep("C")
+end writeCode
+
+on writePreferences(d, pieces)
+  if pieces is not {{"key", "updated"}} then error number -1700
+  my recordStep("W")
+end writePreferences
+{RESTORE_WRITE}
+on run argv
+  set failAt to item 1 of argv
+  set failNumber to item 2 of argv as integer
+  my restoreFields({{"doc", "path", "1", "2", "key", "updated", "current", "code1", "old1", "a", "new1", "code2", "old2", "b", "new2"}})
+  return eventsSeen
+end run"#
+        );
+        let run = |step, code| osascript(&script, &[step, code], ScriptKind::Change);
+        assert_eq!(run("", "0").unwrap(), "FFPFRTCFRTCPW");
+        assert_eq!(run("FFP", "-128"), Err(Problem::Changed));
+        assert_eq!(run("FFPF", "9002"), Err(Problem::Protected));
+        for (step, code) in [
+            ("FFPFRT", "-128"),
+            ("FFPFRTCF", "9002"),
+            ("FFPFRTCF", "-600"),
+            ("FFPFRTCFRTCP", "-128"),
+            ("FFPFRTCFRTCPW", "-600"),
+        ] {
+            assert_eq!(run(step, code), Err(Problem::Halfway));
         }
     }
 

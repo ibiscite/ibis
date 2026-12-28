@@ -95,15 +95,21 @@ fn permitted(
     session: &Session,
     library: &ibis_core::contract::LibraryId,
     reads_text: bool,
-    read: impl FnOnce(&Engine) -> Result<Value, Refusal>,
+    read: impl FnOnce(&Engine, &mut Option<ibis_engine::QuoteLocation>) -> Result<Value, Refusal>,
 ) -> Result<Value, Refusal> {
     let app = session.settings_client.as_deref();
     if let Some(path) = session.access_path()
         && let Ok(settings) = ibis_engine::settings::load(path).cites()
         && engine.attachment_text_allowed(settings, app, library)?
     {
-        let reply = read(engine);
-        if ibis_engine::settings::agent_access::finish_attachment(path, settings, app, library, reads_text)? {
+        let mut location = None;
+        let reply = read(engine, &mut location);
+        if let Some(location) = location.filter(|_| reply.is_ok() && session.quotes.has_owner()) {
+            if let Some(guard) = agent_access::finish_verified_quote(path, settings, app, library)? {
+                session.quotes.stage(location, guard);
+                return reply;
+            }
+        } else if agent_access::finish_attachment(path, settings, app, library, reads_text)? {
             return reply;
         }
     }
@@ -361,7 +367,7 @@ fn outline(
         return Err(EngineError::new(ErrorCode::NotFound).into());
     }
     let id = found.object.id().clone();
-    permitted(engine, session, &id.library, false, |engine| {
+    permitted(engine, session, &id.library, false, |engine, _| {
         let outlined = engine.call::<methods::Outline>(
             OutlineRequest {
                 item: ItemSelector::Id(id.clone()),
@@ -384,7 +390,7 @@ fn with_attachment<T: serde::Serialize>(
         session,
         &engine.attachment_library(attachment)?,
         true,
-        |engine| answered(engine, read(engine)?, ATTACHMENT_PROVENANCE, None),
+        |engine, _| answered(engine, read(engine)?, ATTACHMENT_PROVENANCE, None),
     )
 }
 
@@ -425,7 +431,7 @@ fn index_pdfs(
 ) -> Result<Value, Refusal> {
     let found = selected(engine, arguments, cancel)?.value;
     let id = found.object.id().clone();
-    permitted(engine, session, &id.library, false, |engine| {
+    permitted(engine, session, &id.library, false, |engine, _| {
         let answer = engine.call::<methods::IndexPdfs>(
             OutlineRequest {
                 item: ItemSelector::Id(id.clone()),
@@ -481,9 +487,20 @@ fn quote(
         style: optional_text("style")?,
         expected_cite: None,
     };
-    with_attachment(engine, session, attachment, |engine| {
-        engine.call::<methods::Quote>(request, cancel).map(|reply| reply.data)
-    })
+    permitted(
+        engine,
+        session,
+        &engine.attachment_library(attachment)?,
+        true,
+        |engine, location| {
+            let mut reply = engine.call::<methods::Quote>(request, cancel)?.data;
+            *location = reply.value.location.take().map(|location| *location);
+            if location.is_none() {
+                session.quotes.withdraw_on_success();
+            }
+            answered(engine, reply, ATTACHMENT_PROVENANCE, None)
+        },
+    )
 }
 
 fn page_image(
@@ -537,7 +554,7 @@ fn highlights(
         style,
         from: page_argument(arguments, "from")?,
     };
-    let reply = permitted(engine, session, &id.library, true, |engine| {
+    let reply = permitted(engine, session, &id.library, true, |engine, _| {
         let listed = engine.call::<methods::Highlights>(request, cancel)?.data;
         let reference = arguments.get("ref").and_then(Value::as_str);
         answered(engine, listed, ATTACHMENT_PROVENANCE, reference)

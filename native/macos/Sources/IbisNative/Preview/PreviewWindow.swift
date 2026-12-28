@@ -107,7 +107,7 @@ final class PreviewReader: ObservableObject {
     @Published private(set) var goChoices: PreviewWirePageChoices?
 
     let client: PreviewClient
-    private(set) var request: PreviewOpenRequest
+    private(set) var request: PreviewOpenRequest?
     let initialQuery: String?
     let titleHint: String
     private let connectedPicker: () -> Bool
@@ -164,7 +164,7 @@ final class PreviewReader: ObservableObject {
         return document?.citeEnabled == true
     }
     var canSubmit: Bool { canCite && (revision != nil || document?.reference == nil) }
-    var canRetry: Bool { openFailure?.retry == true }
+    var canRetry: Bool { request != nil && openFailure?.retry == true }
     var marks: [Int: [PreviewCanvasMark]] {
         var result = Dictionary(grouping: matches, by: { Int($0.place.page) })
             .mapValues { $0.flatMap { $0.rects.map { PreviewCanvasMark(rect: $0.canvas) } } }
@@ -185,7 +185,9 @@ final class PreviewReader: ObservableObject {
     }
 
     func open(compact: Bool = false) {
-        guard openTask == nil, !isReady else { return }
+        guard openTask == nil, !isReady, let request else { return }
+        // The live offer belongs only to this opening, never to Retry.
+        if case .quote = request.target { self.request = nil }
         compactOpening = compact
         openFailure = nil
         error = nil
@@ -209,7 +211,7 @@ final class PreviewReader: ObservableObject {
                     if compact {
                         self.status = choose.message
                     } else {
-                        self.printed = self.request.printed ?? ""
+                        self.printed = request.printed ?? ""
                         self.goChoices = choose
                         self.showGo = true
                     }
@@ -218,7 +220,7 @@ final class PreviewReader: ObservableObject {
                     self.loadOutline()
                 }
                 self.loadMarks()
-                self.applyOpen(self.request, find: self.initialQuery, reopening: false)
+                self.applyOpen(request, find: self.initialQuery, reopening: false)
                 if document.linkLabel != nil {
                     self.restoreTask = Task { [weak self] in
                         guard let reply = try? await client.act(.restoreLink, page: document.openAt.page,
@@ -280,7 +282,7 @@ final class PreviewReader: ObservableObject {
         citeLabel = document.first?.citeLabel
         if let first = document.first { pageInfo[first.page] = first }
         if !compact { move(to: document.openAt, rememberFrom: false) }
-        if compact, pageInfo[current.page] == nil, request.peek != nil {
+        if compact, pageInfo[current.page] == nil, request?.peek != nil {
             let number = current.page
             pageTask = Task { [weak self] in
                 _ = try? await self?.page(number, in: document.doc)
@@ -1166,7 +1168,7 @@ final class PreviewWindow: NSWindowController, NSWindowDelegate {
 
     func reuse(from candidate: PreviewWindow, fromPicker: Bool) {
         let incoming = candidate.reader
-        guard let document = incoming.document else { return }
+        guard let document = incoming.document, let request = incoming.request else { return }
         if reader.needsDocument(document, fromPicker: fromPicker) {
             // A document handle belongs to the engine connection that opened it.
             reader.close(rememberPlace: false)
@@ -1177,7 +1179,7 @@ final class PreviewWindow: NSWindowController, NSWindowDelegate {
             candidate.window?.contentViewController = nil
             window?.keepSize(showing: Self.content(incoming))
         } else {
-            reader.applyOpen(incoming.request, find: incoming.initialQuery, reopening: true)
+            reader.applyOpen(request, find: incoming.initialQuery, reopening: true)
             incoming.close(rememberPlace: false)
             incoming.window = nil
         }

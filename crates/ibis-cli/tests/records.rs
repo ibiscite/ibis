@@ -99,6 +99,23 @@ fn records_cite_the_same_through_every_front_end() -> Result {
 }
 
 #[test]
+fn wikipedia_cite_q_uses_only_the_explicit_wikidata_field() -> Result {
+    let mut input = json!([{
+        "id": "Q999900002", "citation-key": "Q999900003", "type": "book", "title": "Invented tides",
+        "URL": "https://example.org/Q999900004", "note": "wikidata: Q999900004"
+    }]);
+    let args = ["ibis", "cite", "--records", "--format", "wikipedia-cite-q"];
+    let (code, output, errors) = run(&args, &serde_json::to_vec(&input)?)?;
+    assert_eq!((code, output.is_empty()), (1, true), "{errors}");
+
+    input[0]["wikidata"] = json!("Q999900001");
+    let (code, output, errors) = run(&args, &serde_json::to_vec(&input)?)?;
+    assert_eq!(code, 0, "{errors}");
+    assert_eq!(String::from_utf8(output)?, "{{Cite Q|Q999900001}}\n");
+    Ok(())
+}
+
+#[test]
 fn refused_records_say_which_and_print_nothing_on_stdout() -> Result {
     let input = br#"[{"id":"r1","type":"book","title":"Invented"},{"id":"r2","title":"No type"}]"#;
     let (code, output, errors) = run(&["ibis", "cite", "--records"], input)?;

@@ -751,6 +751,10 @@ public sealed partial class PickerWindow
             case NotificationArea.Command.ChoosePreviewFile:
                 ChoosePreviewFile();
                 break;
+            case NotificationArea.Command.OpenQuote when selection.Quote is { } choice:
+                if (notificationArea?.Quotes?.Take(choice) is { } claim)
+                    OpenPreviewWindow(new("quote", Quote: claim));
+                break;
             case NotificationArea.Command.OpenLibrary:
                 OpenSource(selection.Library?.File);
                 break;

@@ -2061,6 +2061,53 @@ mod tests {
     }
 
     #[test]
+    fn undoing_an_edit_then_an_extraction_restores_the_previous_list() {
+        let folder = tempfile::tempdir().unwrap();
+        let dir = real(&folder);
+        let path = dir.join("library.bib");
+        let document = dir.join("draft.tex");
+        let to = dir.join("references.bib");
+        let original = "@book{fen,title={Invented Beacon}}\n";
+        std::fs::write(&path, FILE).unwrap();
+        std::fs::write(&document, "\\cite{vale2024}\n").unwrap();
+        std::fs::write(&to, original).unwrap();
+        let engine = engine(&dir);
+        let cancel = Cancellation::default();
+        let apply = |request: &dyn Fn(Option<Fingerprint>) -> BibRequest| {
+            let preview = change(engine.bib(&request(None), &cancel).unwrap());
+            let applied = change(engine.bib(&request(Some(preview.changes.confirm)), &cancel).unwrap());
+            BibRequest::Undo {
+                path: to.clone(),
+                token: applied.undo.unwrap(),
+            }
+        };
+        let extract = apply(&|apply| BibRequest::Extract {
+            path: path.clone(),
+            document: document.clone(),
+            to: to.clone(),
+            apply,
+        });
+        let extracted = std::fs::read_to_string(&to).unwrap();
+        let edit = apply(&|apply| BibRequest::Fix {
+            path: to.clone(),
+            keys: None,
+            documents: Vec::new(),
+            journals: false,
+            capitals: true,
+            sort: false,
+            files: false,
+            pdfs: false,
+            set: Vec::new(),
+            apply,
+        });
+        assert_ne!(std::fs::read_to_string(&to).unwrap(), extracted);
+        assert!(matches!(engine.bib(&edit, &cancel), Ok(BibResult::Undone { .. })));
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), extracted);
+        assert!(matches!(engine.bib(&extract, &cancel), Ok(BibResult::Undone { .. })));
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), original);
+    }
+
+    #[test]
     fn extract_writes_the_same_cited_file_each_time_and_undo_removes_it() {
         let folder = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
         // macOS reaches its temporary folder through a link; documents are read without following one.

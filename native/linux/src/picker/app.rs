@@ -13,6 +13,7 @@ pub(crate) struct PickerApplication {
     tray_available: Cell<bool>,
     tray_session: RefCell<Option<Process>>,
     ibis_window: RefCell<Option<ibis_window::IbisWindow>>,
+    quote: OnceCell<ibis_window::QuoteBar>,
 }
 
 pub(crate) fn is_picker_scheme(value: &str) -> bool {
@@ -583,6 +584,8 @@ impl PickerApplication {
                     let Some(mut changes) = stream.changes.take() else {
                         return;
                     };
+                    let stream = std::sync::Arc::new(tokio::sync::Mutex::new(stream));
+                    let reader = preview_client::Client::desktop(&stream);
                     'subscription: while let Some(notices) = changes.recv().await {
                         for notice in notices {
                             let change = match notice {
@@ -594,6 +597,7 @@ impl PickerApplication {
                                 return;
                             };
                             match change.event {
+                                Event::QuoteOffer { offer, label } => owner.quote_changed(&app, &reader, offer, &label),
                                 Event::Editor { request } => owner.editor_changed(&app, request, &mut shown),
                                 Event::AiAdditions { state } => {
                                     tray::set_ai_additions(&state);
@@ -617,9 +621,40 @@ impl PickerApplication {
                     }
                 }
                 if let (Some(owner), Some(app)) = (owner.upgrade(), app.upgrade()) {
+                    if let Some(bar) = owner.quote.get() {
+                        bar.clear();
+                    }
                     owner.editor_changed(&app, None, &mut shown);
                 }
                 glib::timeout_future(Duration::from_secs(2)).await;
+            }
+        });
+    }
+
+    fn quote_changed(
+        &self,
+        app: &adw::Application,
+        reader: &preview_client::Client,
+        offer: Option<String>,
+        label: &str,
+    ) {
+        let bar = self.quote.get_or_init(Default::default);
+        let Some(offer) = offer else {
+            bar.clear();
+            return;
+        };
+        let app = app.downgrade();
+        let client = reader.clone();
+        bar.show(offer, label, move |offer| {
+            if let Some(app) = app.upgrade().filter(|_| client.current()) {
+                preview_window::open(
+                    &app,
+                    client.clone(),
+                    ibis_engine::preview::contract::PreviewTargetRequest::Quote { offer },
+                    None,
+                    preview_window::Location::default(),
+                    || {},
+                );
             }
         });
     }
@@ -706,7 +741,9 @@ impl PickerApplication {
             None => (Vec::new(), None, references),
         };
         let mut shown = self.ibis_window.borrow_mut();
-        let window = shown.get_or_insert_with(|| ibis_window::IbisWindow::new(app, self.home_hooks(app)));
+        let window = shown.get_or_insert_with(|| {
+            ibis_window::IbisWindow::new(app, self.home_hooks(app), self.quote.get_or_init(Default::default))
+        });
         window.set_library_file(file, false);
         window.present(draft, references, section);
     }

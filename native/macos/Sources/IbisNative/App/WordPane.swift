@@ -13,6 +13,8 @@ final class WordPane {
     private var serverReady = false
     private var serverTask: Task<Void, Never>?
 
+    private nonisolated static let writer = WordWriter()
+
     /// The receipt the picker gives for a paste held for Word: nothing was
     /// written yet, and the citation goes in as a live field after delivery.
     nonisolated static let held = UInt32.max
@@ -87,34 +89,39 @@ final class WordPane {
         let finished = DispatchSemaphore(value: 0)
         let said = Said()
         DispatchQueue.global(qos: .userInitiated).async {
-            guard DispatchQueue.main.sync(execute: authorize), ContinuousClock.now < deadline else {
+            defer { finished.signal() }
+            let allowed = DispatchQueue.main.sync {
+                guard authorize(), ContinuousClock.now < deadline else { return false }
+                guard writer.begin(process) else {
+                    said.result = .refused(reason: .changed)
+                    return false
+                }
+                return true
+            }
+            guard allowed else {
                 try? request.fileHandleForWriting.close()
-                finished.signal()
                 return
             }
-            try? request.fileHandleForWriting.write(contentsOf: input)
+            defer { writer.finish(process) }
+            let inTime = ContinuousClock.now < deadline
+            if inTime { try? request.fileHandleForWriting.write(contentsOf: input) }
             try? request.fileHandleForWriting.close()
-            said.output = answer.fileHandleForReading.readDataToEndOfFile()
+            let output = answer.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
-            finished.signal()
+            if inTime { said.result = process.terminationReason == .exit ? insertion(output) : .unconfirmed }
         }
         let left = ContinuousClock.now.duration(to: deadline) / .seconds(1)
         guard finished.wait(timeout: .now() + max(0, left)) == .success else {
-            unfinished.withLock { $0 = process }
             return .unconfirmed
         }
-        guard let output = said.output else { return nil }
-        guard process.terminationReason == .exit else { return .unconfirmed }
-        return insertion(output)
+        return said.result
     }
 
-    /// The helper Ibis stopped waiting for, which can still be writing.
-    private nonisolated static let unfinished = Mutex<Process?>(nil)
-    nonisolated static var writing: Bool { unfinished.withLock { $0?.isRunning == true } }
+    nonisolated static var writing: Bool { writer.writing }
 
     /// Written before the semaphore says so, and read after.
     private final class Said: @unchecked Sendable {
-        var output: Data?
+        var result: WordInsertion?
     }
 
     /// What the helper answered. Without an answer Word may or may not have written it.
@@ -194,10 +201,18 @@ final class WordPane {
     /// A picker command on the front Word document, as on Windows. A bibliography in a
     /// document with no style yet, and a restyle, use the picker's format. Answers with
     /// the command's own report, or its sentence when it fails.
-    func document(_ command: PickerActionId, format: String?, report: @escaping @MainActor (String) -> Void) {
+    func document(_ command: PickerActionId, format: String?, destination: AccessibilityWindow.WordDestination?,
+                  report: @escaping @MainActor (String) -> Void) {
+        let process = Process()
+        guard let binary, Self.writer.begin(process) else {
+            report(SettingsDeclaration.text("picker-word-not-done"))
+            return
+        }
         var arguments = ["word", command == .wordBibliography ? "bibliography" : "refresh"]
         if command != .wordRefresh, let format { arguments += ["--style", format] }
-        run(arguments) { outcome in
+        let restore = command == .wordRestyle && format != nil && destination?.savedPath != nil ? destination : nil
+        if let path = restore?.savedPath { arguments += ["--style-window", path] }
+        run(process, binary: binary, arguments: arguments, restore: restore) { outcome in
             if outcome.status != 0 {
                 report(Self.message(outcome.errors) ?? SettingsDeclaration.text("picker-word-not-done"))
                 return
@@ -209,30 +224,132 @@ final class WordPane {
         }
     }
 
+    /// The helper waits on this pipe only after verifying the conversion.
+    /// Closing it dismisses the offer without changing anything in Word.
+    private static func offerRestore(in destination: AccessibilityWindow.WordDestination, request: FileHandle, process: Process) {
+        let done = SettingsDeclaration.text("picker-word-done")
+        guard destination.active != nil, process.isRunning else {
+            if process.isRunning { NoticeHUD.shared.show(done) }
+            try? request.close()
+            return
+        }
+        let hud = NoticeHUD.shared
+        let expires = ContinuousClock.now + .seconds(NoticeHUD.actionSeconds)
+        DispatchQueue.main.asyncAfter(deadline: .now() + NoticeHUD.actionSeconds) {
+            writer.dismiss(process)
+        }
+        hud.show(done, actionTitle: SettingsDeclaration.text("picker-word-restore-style")) {
+            guard writer.restore(process) else { return }
+            defer { try? request.close() }
+            guard destination.active != nil, process.isRunning, ContinuousClock.now < expires,
+                  (try? request.write(contentsOf: Data("R".utf8))) != nil else {
+                hud.show(SettingsDeclaration.text("picker-word-not-done"))
+                return
+            }
+        }
+        writer.offer(process) { [receipt = hud.receipt] in
+            try? request.close()
+            hud.dismiss(receipt)
+        }
+    }
+
     /// Runs the bundled command off the main thread and answers on it.
-    private func run(_ arguments: [String], answer: @escaping @MainActor (Outcome) -> Void) {
-        guard let binary else { return }
+    private func run(_ process: Process, binary: URL, arguments: [String], restore: AccessibilityWindow.WordDestination?,
+                     answer: @escaping @MainActor (Outcome) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
-            let process = Process()
             let output = Pipe()
             let errors = Pipe()
             process.executableURL = binary
             process.arguments = arguments
-            process.standardInput = FileHandle.nullDevice
+            let request = restore.map { _ in Pipe() }
+            if let request { process.standardInput = request }
+            else { process.standardInput = FileHandle.nullDevice }
+            let safe = request.map { fcntl($0.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1) == 0 } ?? true
             process.standardOutput = output
             process.standardError = errors
             var result = Outcome(status: -1, output: Data(), errors: Data())
-            if (try? process.run()) != nil {
+            var offered = false
+            if safe, (try? process.run()) != nil {
                 // It ends by itself: each script it runs in Word has a limit. Ended
                 // from here, it would leave half a change and Track Changes off.
-                let written = output.fileHandleForReading.readDataToEndOfFile()
+                let reader = output.fileHandleForReading
+                var written = Data()
+                if let restore, let request {
+                    let first = reader.readData(ofLength: 1)
+                    if first == Data([0x1e]) {
+                        offered = true
+                        DispatchQueue.main.sync {
+                            Self.offerRestore(in: restore, request: request.fileHandleForWriting, process: process)
+                        }
+                    } else {
+                        written.append(first)
+                    }
+                }
+                written.append(reader.readDataToEndOfFile())
                 let said = errors.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
                 result = Outcome(status: process.terminationStatus, output: written, errors: said)
             }
             let finished = result
-            Task { @MainActor in answer(finished) }
+            let dismissed = offered && finished.status == 0 && finished.output.isEmpty
+            DispatchQueue.main.async {
+                guard Self.writer.finish(process) || Self.writer.dismiss(process) else { return }
+                if dismissed { return }
+                answer(finished)
+            }
         }
+    }
+}
+
+/// Only the main actor grants writes. A worker keeps its reservation through
+/// waitUntilExit, even when the picker has already stopped waiting for it.
+@MainActor
+final class WordWriter {
+    private nonisolated let active = Mutex<Process?>(nil)
+    private var pending: (process: Process, dismiss: () -> Void)?
+
+    nonisolated init() {}
+
+    nonisolated var writing: Bool { active.withLock { $0 != nil } }
+
+    func begin(_ process: Process) -> Bool {
+        let reserved = active.withLock { owner in
+            guard owner == nil else { return false }
+            owner = process
+            return true
+        }
+        guard reserved else { return false }
+        if let pending { dismiss(pending.process) }
+        return true
+    }
+
+    @discardableResult
+    nonisolated func finish(_ process: Process) -> Bool {
+        active.withLock { owner in
+            guard owner === process else { return false }
+            owner = nil
+            return true
+        }
+    }
+
+    /// After the helper's marker it can only write again on an explicit Restore.
+    func offer(_ process: Process, dismiss: @escaping () -> Void) {
+        guard finish(process) else { dismiss(); return }
+        pending = (process, dismiss)
+    }
+
+    func restore(_ process: Process) -> Bool {
+        guard pending?.process === process else { return false }
+        pending = nil
+        return begin(process)
+    }
+
+    @discardableResult
+    func dismiss(_ process: Process) -> Bool {
+        guard let pending, pending.process === process else { return false }
+        self.pending = nil
+        pending.dismiss()
+        return true
     }
 }
 

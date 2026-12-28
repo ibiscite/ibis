@@ -426,6 +426,7 @@ mod tests {
                 use_library: Box::new(|_| unreachable!()),
                 choose_library: Box::new(|_| unreachable!()),
             },
+            &QuoteBar::default(),
         )
         .0;
         home.window.present();

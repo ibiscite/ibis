@@ -1,6 +1,7 @@
 use super::*;
 use ibis_core::citable::PublicUrl;
 use ibis_core::contract::EngineError;
+use ibis_core::identifier::wikidata_qid;
 use jiff::civil::Date;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -10,14 +11,13 @@ pub(super) const SOURCE: Catalogue = Catalogue::service(ID, OnlineService::Wikid
 const ITEM: &str = "https://www.wikidata.org/wiki/";
 
 pub(super) fn parse(text: &str) -> Option<String> {
-    if let Some(id) = text.strip_prefix(['Q', 'q']).and_then(digits) {
-        return Some(format!("Q{id}"));
+    if text.starts_with(['Q', 'q']) {
+        return input_id(text);
     }
     if let Some((prefix, id)) = text.split_once(':')
         && prefix.eq_ignore_ascii_case("wikidata")
     {
-        let id = digits(id.trim().strip_prefix(['Q', 'q'])?)?;
-        return Some(format!("Q{id}"));
+        return input_id(id.trim());
     }
     let url = http::link(text).ok()?;
     if !matches!(url.host_str(), Some("www.wikidata.org" | "wikidata.org")) || url.port().is_some() {
@@ -25,12 +25,13 @@ pub(super) fn parse(text: &str) -> Option<String> {
     }
     let path = url.path();
     let id = path.strip_prefix("/entity/").or_else(|| path.strip_prefix("/wiki/"))?;
-    let id = digits(id.strip_prefix(['Q', 'q'])?)?;
-    Some(format!("Q{id}"))
+    input_id(id)
 }
 
-fn digits(id: &str) -> Option<&str> {
-    (!id.starts_with('0') && id.parse::<u64>().is_ok() && id.bytes().all(|b| b.is_ascii_digit())).then_some(id)
+fn input_id(text: &str) -> Option<String> {
+    let id = text.to_ascii_uppercase();
+    wikidata_qid(&id)?;
+    Some(id)
 }
 
 fn entities(http: &Http, ids: &str, props: &str) -> Result<Value, EngineError> {
@@ -83,7 +84,7 @@ pub(super) fn record(http: &Http, qid: &str, cancel: &Cancellation) -> Result<Va
                 "webpage"
             }
         });
-    let mut record = json!({"title": title, "type": kind, "URL": format!("{ITEM}{id}")});
+    let mut record = json!({"title": title, "type": kind, "wikidata": id, "URL": format!("{ITEM}{id}")});
     for (property, field) in [
         ("P356", "DOI"),
         ("P698", "PMID"),
@@ -193,9 +194,7 @@ fn text(value: &Value) -> Option<&str> {
 }
 
 fn entity_id(value: &Value) -> Option<&str> {
-    let id = value["id"].as_str()?;
-    digits(id.strip_prefix('Q')?)?;
-    Some(id)
+    wikidata_qid(value["id"].as_str()?)
 }
 
 fn label(item: &Value) -> Option<&str> {

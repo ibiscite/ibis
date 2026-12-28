@@ -201,7 +201,12 @@ fn evidence(proposal: &Proposal) -> String {
         .iter()
         .find_map(|key| proposal.fields.get(*key)?.as_str())
         .map(clean_label);
-    [author, year.map(|year| year.to_string()), identifier]
+    let wikidata = fields
+        .plain()
+        .get("wikidata")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    [author, year.map(|year| year.to_string()), identifier, wikidata]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()

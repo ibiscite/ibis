@@ -19,13 +19,13 @@ internal sealed partial class NotificationArea : IDisposable
     {
         Open = 1, ChooseLibrary, Settings, Quit, LocateLibrary, ScreenSearch, OpenLibrary, ReloadLibrary,
         AllowFileAccess, IbisWindow, AddReference, ReviewAiAdditions, UndoProjectAppend, DecideProject,
-        PausePaste, ResumePaste, PauseAi, ResumeAi, Help, Recent, ChoosePreviewFile, Preview,
+        PausePaste, ResumePaste, PauseAi, ResumeAi, Help, Recent, ChoosePreviewFile, Preview, OpenQuote,
     }
 
     internal sealed record RecentPreview(WinPreviewTarget Target, string Title, string? LibraryFile);
     internal sealed record Selection(Command Command, ProjectAppendUndo? Append = null,
         RecentAction? Copy = null, TrayLibrary? Library = null, HelpItem? Help = null, RecentPreview? Preview = null,
-        ProjectDecideRequest? Decide = null);
+        ProjectDecideRequest? Decide = null, DesktopQuotes.Choice? Quote = null);
 
     private const uint Callback = 0x8001;
     private const uint ContextMenu = 0x007B, Select = 0x0400, KeySelect = 0x0401;
@@ -54,6 +54,7 @@ internal sealed partial class NotificationArea : IDisposable
     internal ProjectOpenReference[] ProjectReferences { get; set; } = [];
     internal RecentCopy[] Recent { get; set; } = [];
     internal RecentPreview[] Previews { get; set; } = [];
+    internal DesktopQuotes? Quotes { get; set; }
 
     internal NotificationArea(nint window, Func<string?> openingLabel, Action<Selection, nint> invoke) : this(window, openingLabel, invoke, register: true) { }
 
@@ -167,9 +168,10 @@ internal sealed partial class NotificationArea : IDisposable
         // The menu as the engine declares it for every system: each place in its order, with a
         // separator before each group that shows anything.
         bool any = false, separated = false;
-        void Item(Command id, string label, RecentAction? copy = null, TrayLibrary? library = null)
+        void Item(Command id, string label, RecentAction? copy = null, TrayLibrary? library = null,
+            DesktopQuotes.Choice? quote = null)
         {
-            var selection = new Selection(id, id == Command.UndoProjectAppend ? ProjectAppend : null, copy, library);
+            var selection = new Selection(id, id == Command.UndoProjectAppend ? ProjectAppend : null, copy, library, Quote: quote);
             AppendMenu(menu, 0, Bind(selection), label.Replace("&", "&&"));
             any = true;
             separated = false;
@@ -215,6 +217,8 @@ internal sealed partial class NotificationArea : IDisposable
                     Item(Command.IbisWindow, Text("openIbisWindow"));
                     break;
                 case StatusCommand.OpenPreview:
+                    if (Quotes?.Current is { } quote)
+                        Item(Command.OpenQuote, quote.Label, quote: quote);
                     if (Previews.Length == 0)
                     {
                         Item(Command.ChoosePreviewFile, Text("preview-open"));

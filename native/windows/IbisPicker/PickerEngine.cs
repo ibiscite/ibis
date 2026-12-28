@@ -78,6 +78,37 @@ internal sealed class PickerRequestException(int code, ShellError error, bool in
     public CitationError? CitationError => Error.CitationError;
 }
 
+// The relay can replace or withdraw a quote while Explorer is tracking a menu.
+// Only the label and a fresh object identity go into the menu's snapshot.
+internal sealed class DesktopQuotes
+{
+    internal sealed class Choice(string label)
+    {
+        internal string Label { get; } = label;
+    }
+
+    internal sealed class Claim(string label, string offer)
+    {
+        internal Choice Choice { get; } = new(label);
+        private PreviewWireOpenRequest? request = new(new PreviewWireTargetRequestQuote(offer));
+        internal PreviewWireOpenRequest? TakeRequest() => Interlocked.Exchange(ref request, null);
+    }
+
+    private Claim? pending;
+    internal Choice? Current => Volatile.Read(ref pending)?.Choice;
+
+    internal void Update(EventQuoteOffer? change) =>
+        Volatile.Write(ref pending, change is { Offer: { Length: > 0 } offer, Label.Length: > 0 }
+            ? new Claim(change.Label, offer) : null);
+
+    internal Claim? Take(Choice choice)
+    {
+        var shown = Volatile.Read(ref pending);
+        return shown?.Choice == choice && Interlocked.CompareExchange(ref pending, null, shown) == shown
+            ? shown : null;
+    }
+}
+
 // Each client holds one ordered channel on the shared relay. Rust keeps
 // peer authentication and the build handshake in Rust on both pipe and socket.
 internal sealed class PickerEngine : IDisposable
@@ -346,6 +377,7 @@ internal sealed class PickerEngine : IDisposable
     }
 
     private volatile bool desktopSubscribed;
+    internal DesktopQuotes Quotes { get; } = new();
     private readonly Channel<Change> changes = Channel.CreateBounded<Change>(16);
 
     public async IAsyncEnumerable<Event> DesktopChanges([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellation)
@@ -800,6 +832,14 @@ internal sealed class PickerEngine : IDisposable
             return;
         }
         if (change.Sequence <= sequence) return;
+        // Keep offers out of the queued events, even while the UI awaits a tray refresh.
+        if (change.Event is EventQuoteOffer quote)
+        {
+            if (live && desktopSubscribed) Quotes.Update(quote);
+            sequence = change.Sequence;
+            return;
+        }
+        if (change.Event is EventResync) Quotes.Update(null);
         if (live && desktopSubscribed && change.Event is EventEditor editor)
             EditorChanged?.Invoke(editor.Request);
         if (live && desktopSubscribed && !changes.Writer.TryWrite(change))
@@ -882,6 +922,7 @@ internal sealed class PickerEngine : IDisposable
         {
             if (closed) return;
             closed = true;
+            Quotes.Update(null);
             relay.Detach(channel);
             var error = new IOException(SettingsDeclaration.Text("disconnected"));
             loading?.TrySetException(error);

@@ -30,6 +30,7 @@ use ibis_core::contract::system_actions::{RecentAction, SystemAction, SystemActi
 use ibis_core::contract::{EngineError, ErrorCode, ErrorReason, Fingerprint, ItemRef, Language};
 use ibis_core::destination::{AppId, CopyReason, System};
 use ibis_os::file_io::{Admission, Error as WorkerError};
+use ibis_os::sync::MutexExt;
 pub use library::{Checks, LibraryCompletion, current_library};
 use library::{Found, Loading};
 pub(crate) use library::{LibrarySession, Publication, Selection};
@@ -176,6 +177,9 @@ pub struct Connection<'a> {
 
 impl Drop for Connection<'_> {
     fn drop(&mut self) {
+        if let Some((changes, owner)) = self.quote_desktop() {
+            owner.quotes.recover_lock().detach(changes);
+        }
         self.stop_check();
         self.stop_loading();
         self.leave_editor();
@@ -256,13 +260,22 @@ impl<'a> Connection<'a> {
         self.pushed = self.act_announced(PickerIntent::Preview).ok();
     }
 
-    /// The next idle turn to withdraw a clue or look for a passage.
+    fn quote_desktop(&self) -> Option<(&Arc<crate::events::Subscription>, &Owner)> {
+        self.editor_listener.as_ref()?;
+        Some((self.changes.as_ref()?, self.preview.quote_owner.as_deref()?))
+    }
+
+    /// The next idle turn to withdraw a clue, expire an offer or look for a passage.
     pub fn suggestion_deadline(&self) -> Option<Instant> {
         self.changes.as_ref()?;
+        let quote = self
+            .quote_desktop()
+            .and_then(|(changes, owner)| owner.quotes.recover_lock().deadline(changes));
         self.session
             .suggestion_deadline()
             .into_iter()
             .chain(self.session.passage_deadline())
+            .chain(quote)
             .min()
     }
 
@@ -323,6 +336,11 @@ impl<'a> Connection<'a> {
                     reply: Arc::new(reply),
                 },
             ));
+        }
+        if let Some((changes, owner)) = self.quote_desktop()
+            && let Some(event) = owner.quotes.recover_lock().change(changes, owner)
+        {
+            events.push((0, event));
         }
         let mut pending = self
             .changes
@@ -456,6 +474,9 @@ impl<'a> Connection<'a> {
                             wake();
                         }
                     }));
+                    if matches!(self.access, Access::Warm { .. }) {
+                        owner.quotes.recover_lock().attach(&changes);
+                    }
                     self.editor_listener = Some(self.editors.attach(&changes));
                     owner.updates.listen(&owner, &changes);
                     owner.additions.listen(&changes, self.language);
@@ -470,6 +491,9 @@ impl<'a> Connection<'a> {
                     self._history_files = Some(files);
                 }
                 self.session.wake = Some(self.services.wake_changes.clone());
+                if matches!(self.access, Access::Warm { .. }) {
+                    self.preview.quote_owner = Some(owner);
+                }
                 self.preview.subscribe(self.services.wake_changes.clone());
                 self.changes = Some(changes.clone());
                 self.refresh_additions();
