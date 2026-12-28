@@ -27,7 +27,7 @@ final class EngineClientTests: XCTestCase {
                                               wordPane: nil, zoteroPresence: nil)
         let opening = PickerOpenRequest(app: "com.microsoft.Word", appRun: nil, editor: nil, file: fixture.library.path,
                                         historyDocument: nil, identity: nil, language: .enUS, presentation: presentation,
-                                        reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil)
+                                        reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil, writerToken: nil)
         _ = try await client.openWhenRead(opening)
         _ = try await client.act(.useFormat(id: "apa"))
         let state = try await client.typed("north")
@@ -805,7 +805,7 @@ final class EngineClientTests: XCTestCase {
         let picker = fixture.client()
         let settings = fixture.client()
         let opening = PickerOpenRequest(app: nil, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
-                                        presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: false)
+                                        presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: false, writerToken: nil)
         let regular = try await picker.openWhenRead(opening)
         XCTAssertEqual(regular.libraries.map(\.kind), [], "Nothing is chosen for the person.")
         let practice = try await picker.openPractice(.enUS)
@@ -837,7 +837,7 @@ final class EngineClientTests: XCTestCase {
         try await picker.leavePractice()
         _ = try await picker.requestPickerCapturePolicy(capture)
         let resuming = PickerOpenRequest(app: capture.app, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
-                                         presentation: nil, reload: nil, resume: true, rowsFirst: nil, site: nil, summoned: false)
+                                         presentation: nil, reload: nil, resume: true, rowsFirst: nil, site: nil, summoned: false, writerToken: nil)
         let empty = try await picker.openWhenRead(resuming)
         XCTAssertEqual(empty.libraries.map(\.kind), [], "Nothing is chosen for the person.")
         _ = try await settings.chooseLibrary(fixture.library)
@@ -855,7 +855,7 @@ final class EngineClientTests: XCTestCase {
         try fixture.identifyDaemon()
         let settings = fixture.client()
         let opening = PickerOpenRequest(app: nil, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: .enUS,
-                                        presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil)
+                                        presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: nil, summoned: nil, writerToken: nil)
         let empty = try await settings.openWhenRead(opening)
         XCTAssertEqual(empty.libraries.map(\.kind), [], "Nothing is chosen for the person.")
         let saved = try await settings.chooseLibrary(fixture.library)
@@ -1163,7 +1163,7 @@ final class EngineClientTests: XCTestCase {
 
         func browser(_ site: String) -> PickerOpenRequest {
             PickerOpenRequest(app: "com.apple.Safari", appRun: nil, editor: nil, file: fixture.library.path, historyDocument: nil, identity: nil, language: .enUS,
-                              presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: site, summoned: nil)
+                              presentation: nil, reload: nil, resume: nil, rowsFirst: nil, site: site, summoned: nil, writerToken: nil)
         }
         let overleaf = browser("overleaf.com")
         let googleDocs = browser("docs.google.com")

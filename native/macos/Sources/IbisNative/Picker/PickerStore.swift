@@ -678,7 +678,7 @@ final class PickerStore: ObservableObject {
     /// Opens for the app in front. `capture` reads its site and, once, the
     /// short text selected there, which becomes the search (K5).
     func present(app: String?, name: String? = nil, pid: Int32? = nil, identity: String? = nil,
-                 historyDocument: PickerHistoryDocument? = nil,
+                 historyDocument: PickerHistoryDocument? = nil, writerToken: String? = nil,
                  wordDestination: AccessibilityWindow.WordDestination? = nil,
                  capture: () -> (site: String?, selection: String?, clue: PickerIntent?) = { (nil, nil, nil) }) {
         dismiss()
@@ -699,7 +699,7 @@ final class PickerStore: ObservableObject {
         pasteDecision = nil
         open(PickerOpenRequest(app: app, appRun: Self.appRun, editor: nil, file: file?.path, historyDocument: historyDocument, identity: identity, language: PickerWords.language,
                                presentation: initialPresentation(),
-                               reload: nil, resume: true, rowsFirst: true, site: site, summoned: true))
+                               reload: nil, resume: true, rowsFirst: true, site: site, summoned: true, writerToken: writerToken))
     }
 
     var editorRequest: String? { opening?.editor }
@@ -717,7 +717,7 @@ final class PickerStore: ObservableObject {
         pasteDecision = nil
         open(PickerOpenRequest(app: nil, appRun: nil, editor: request, file: file?.path, historyDocument: nil, identity: nil,
                                language: PickerWords.language, presentation: nil,
-                               reload: nil, resume: false, rowsFirst: true, site: nil, summoned: true))
+                               reload: nil, resume: false, rowsFirst: true, site: nil, summoned: true, writerToken: nil))
     }
 
     func reload() {
@@ -725,7 +725,7 @@ final class PickerStore: ObservableObject {
         open(PickerOpenRequest(app: opening.app, appRun: opening.appRun, editor: opening.editor, file: file?.path,
                                historyDocument: opening.historyDocument, identity: opening.identity, language: opening.language,
                                presentation: opening.editor == nil ? initialPresentation() : nil,
-                               reload: true, resume: true, rowsFirst: opening.rowsFirst, site: opening.site, summoned: false))
+                               reload: true, resume: true, rowsFirst: opening.rowsFirst, site: opening.site, summoned: false, writerToken: opening.writerToken))
         reconcileKeyboardFocus()
     }
 
@@ -741,7 +741,7 @@ final class PickerStore: ObservableObject {
         open(PickerOpenRequest(app: opening.app, appRun: opening.appRun, editor: opening.editor, file: nil,
                                historyDocument: opening.historyDocument, identity: opening.identity, language: opening.language,
                                presentation: opening.editor == nil ? initialPresentation() : nil,
-                               reload: nil, resume: true, rowsFirst: opening.rowsFirst, site: opening.site, summoned: false))
+                               reload: nil, resume: true, rowsFirst: opening.rowsFirst, site: opening.site, summoned: false, writerToken: opening.writerToken))
         editedDuringOpen = typed
     }
 
@@ -1007,7 +1007,7 @@ final class PickerStore: ObservableObject {
         pasteTargetChanged = false
         pasteDecision = nil
         opening = PickerOpenRequest(app: nil, appRun: nil, editor: nil, file: nil, historyDocument: nil, identity: nil, language: PickerWords.language,
-                                    presentation: nil, reload: nil, resume: false, rowsFirst: true, site: nil, summoned: nil)
+                                    presentation: nil, reload: nil, resume: false, rowsFirst: true, site: nil, summoned: nil, writerToken: nil)
         openedOnlyForPractice = true
         beginPractice(words, output: output)
     }
@@ -1442,7 +1442,7 @@ final class PickerStore: ObservableObject {
                     }
                     open(PickerOpenRequest(app: opening.app, appRun: opening.appRun, editor: nil, file: opening.file, historyDocument: opening.historyDocument, identity: opening.identity,
                                            language: opening.language, presentation: initialPresentation(),
-                                           reload: nil, resume: true, rowsFirst: opening.rowsFirst, site: opening.site, summoned: false))
+                                           reload: nil, resume: true, rowsFirst: opening.rowsFirst, site: opening.site, summoned: false, writerToken: opening.writerToken))
                     return
                 }
                 // The engine refuses what was typed ahead too. After the last of it, show what it kept.
@@ -1993,7 +1993,7 @@ final class PickerStore: ObservableObject {
                                            file: opening.file, historyDocument: opening.historyDocument,
                                            identity: opening.identity, language: opening.language,
                                            presentation: initialPresentation(), reload: nil, resume: true,
-                                           rowsFirst: opening.rowsFirst, site: opening.site, summoned: false))
+                                           rowsFirst: opening.rowsFirst, site: opening.site, summoned: false, writerToken: opening.writerToken))
                     panel?.show(takeFocus: retry)
                 }
             }

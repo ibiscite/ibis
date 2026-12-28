@@ -630,7 +630,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
     }
 
     private func answerToggle(_ receipt: OpeningToggle) -> Bool {
-        receipt.answer(when: !updates.restarting, toggle: toggle)
+        receipt.answer(when: !updates.restarting) { togglePicker(writerToken: receipt.writerToken) }
     }
 
     private func answerPreview(_ receipt: PreviewReceipt) -> Bool {
@@ -805,7 +805,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 let refreshed = try await connection.openWhenRead(PickerOpenRequest(
                     app: nil, appRun: nil, editor: nil, file: file?.path, historyDocument: nil, identity: nil,
                     language: PickerWords.language, presentation: nil, reload: true, resume: false, rowsFirst: nil, site: nil,
-                    summoned: false
+                    summoned: false, writerToken: nil
                 ))
                 guard !panel.pickerIsOpen, !libraries.isReplacing,
                       store.file == file, libraries.saved == source else { return }
@@ -1098,7 +1098,9 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
         return item
     }
 
-    @objc private func toggle() {
+    @objc private func toggle() { togglePicker(writerToken: nil) }
+
+    private func togglePicker(writerToken: String?) {
         guard !updates.restarting else { return }
         toggleCount += 1
         // While Welcome asks for a citation, the shortcut opens the isolated sample picker.
@@ -1112,7 +1114,7 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             demoWindow.togglePicker()
             return
         }
-        panel.shortcutPressed()
+        panel.shortcutPressed(writerToken: writerToken)
     }
 
     private func chooseLibrary(missing: URL?, in window: NSWindow? = nil, fromPicker: Bool = false) {

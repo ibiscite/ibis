@@ -11,6 +11,11 @@ pub fn run(app: Option<&Path>) -> Result<(), EngineError> {
 }
 
 #[cfg(not(target_os = "macos"))]
+pub(crate) fn writer(token: &str) -> Result<(), EngineError> {
+    launch_with(None, &["--writer", token])
+}
+
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn launch_with(app: Option<&Path>, arguments: &[&str]) -> Result<(), EngineError> {
     let name = if cfg!(windows) { "IbisPicker.exe" } else { "ibis-gtk" };
     let beside = || {
@@ -41,9 +46,9 @@ pub(crate) fn launch_with(app: Option<&Path>, arguments: &[&str]) -> Result<(), 
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) use macos::preview;
-#[cfg(target_os = "macos")]
 pub use macos::run;
+#[cfg(target_os = "macos")]
+pub(crate) use macos::{preview, writer};
 
 #[cfg(target_os = "macos")]
 mod macos {
@@ -55,7 +60,11 @@ mod macos {
     const ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
 
     pub fn run(app: Option<&Path>) -> Result<(), EngineError> {
-        launch_native(&bundle(app)?)
+        launch_native(&bundle(app)?, None)
+    }
+
+    pub(crate) fn writer(token: &str) -> Result<(), EngineError> {
+        launch_native(&bundle(None)?, Some(token))
     }
 
     fn bundle(app: Option<&Path>) -> Result<PathBuf, EngineError> {
@@ -130,8 +139,10 @@ mod macos {
         })
     }
 
-    fn launch_native(bundle: &Path) -> Result<(), EngineError> {
-        let receipt = Receipt::create_native().map_err(|_| EngineError::new(ErrorCode::Internal))?;
+    fn launch_native(bundle: &Path, writer: Option<&str>) -> Result<(), EngineError> {
+        let receipt = writer
+            .map_or_else(Receipt::create_native, Receipt::create_writer)
+            .map_err(|_| EngineError::new(ErrorCode::Internal))?;
         let mut command = std::process::Command::new("open");
         // A file-open event reaches the existing process and leaves the current
         // app in front until Ibis opens the picker and captures its paste target.

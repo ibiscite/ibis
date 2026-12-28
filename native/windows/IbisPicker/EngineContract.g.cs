@@ -4998,7 +4998,8 @@ public sealed partial record PickerOpenRequest(
     [property: JsonPropertyName("resume")] bool? Resume = null,
     [property: JsonPropertyName("rows_first")] bool? RowsFirst = null,
     [property: JsonPropertyName("site")] string? Site = null,
-    [property: JsonPropertyName("summoned")] bool? Summoned = null);
+    [property: JsonPropertyName("summoned")] bool? Summoned = null,
+    [property: JsonPropertyName("writer_token")] string? WriterToken = null);
 
 public sealed partial record PickerOpenResult(
     [property: JsonPropertyName("accent"), JsonRequired] Accent Accent,
