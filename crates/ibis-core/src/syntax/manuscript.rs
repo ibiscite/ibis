@@ -852,6 +852,42 @@ fn tex_argument<'a>(mut rest: &'a str, work: &mut Work<'_>) -> Option<&'a str> {
     }
 }
 
+/// Commands whose first argument is a web address or a path, where `%` is an ordinary character.
+const TEX_ADDRESSES: [&str; 4] = ["url", "href", "nolinkurl", "path"];
+
+/// Where the address of the command that starts `rest`, after its backslash, ends.
+fn tex_address(rest: &str, work: &mut Work<'_>) -> Option<usize> {
+    let name = rest.find(|c: char| !c.is_ascii_alphabetic())?;
+    if !TEX_ADDRESSES.contains(&&rest[..name]) {
+        return None;
+    }
+    let mut after = work.trim_start(&rest[name..]);
+    if rest[..name] == *"href" && after.starts_with('[') {
+        let end = work.find(after, |c| c == ']')?;
+        after = work.trim_start(&after[end + 1..]);
+    }
+    let start = rest.len() - after.len();
+    let mut depth = 0;
+    let mut line = false;
+    for (at, c) in after.char_indices() {
+        if !work.spend(c.len_utf8()) {
+            return None;
+        }
+        match c {
+            '{' => depth += 1,
+            '}' => depth -= 1,
+            // A paragraph ends inside no address: the brace is missing.
+            '\n' if line => return None,
+            _ => {}
+        }
+        line = c == '\n' || line && c.is_whitespace();
+        if depth <= 0 {
+            return (at > 0).then_some(start + at + c.len_utf8());
+        }
+    }
+    None
+}
+
 fn mask_latex(text: &str, work: &mut Work<'_>, mut joins: Option<&mut Vec<(usize, usize)>>) -> Option<String> {
     let mut joined = Vec::new();
     let mut from = 0;
@@ -915,6 +951,8 @@ fn mask_latex(text: &str, work: &mut Work<'_>, mut joins: Option<&mut Vec<(usize
             let len = bytes.len();
             blank(&mut bytes, i..len);
             break;
+        } else if let Some(end) = tex_address(rest, work) {
+            at = i + 1 + end;
         } else {
             // An escaped character, `\%` included, is literal text.
             at = i + 1 + rest.chars().next().map_or(0, char::len_utf8);

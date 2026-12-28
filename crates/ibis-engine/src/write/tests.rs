@@ -155,7 +155,14 @@ fn unverified_ai_addition_confirms_once_and_undo_preserves_crlf_and_later_entrie
     let confirmation = state.confirmations.into_iter().next().unwrap();
     assert_eq!(confirmation.id, proposal.id);
     assert!(confirmation.title.contains("Codex"));
-    for text in ["Quiet signals", "Çelik 2024", "couldn’t check", "lanterns.bib"] {
+    for text in [
+        "Quiet signals",
+        "Çelik 2024",
+        "couldn’t check",
+        "lanterns.bib",
+        "author: Defne Çelik",
+        "keyword: invented signals",
+    ] {
         assert!(confirmation.explanation.contains(text), "{}", confirmation.explanation);
     }
     assert_eq!(state.count, 1);
@@ -253,8 +260,13 @@ fn disabled_apps_cannot_submit_or_commit_and_declining_never_writes() {
         WriteProblem::AddingDisabled
     );
     let other = fixture.add("cursor", "Other signals").unwrap();
-    assert_eq!(fixture.state().confirmations.into_iter().next().unwrap().id, other.id);
+    // What the app asked before stays in the list, to say no to.
+    let waiting = fixture.state().confirmations;
+    assert_eq!(waiting.len(), Proposals::beside(&fixture.settings).to_confirm());
+    let choices = |id: &str| waiting.iter().find(|row| row.id == id).unwrap().choices.len();
+    assert_eq!((choices(&other.id), choices(&pending.id)), (2, 1));
     fixture.decide(DontAdd { id: other.id }).unwrap();
+    fixture.decide(DontAdd { id: pending.id }).unwrap();
     assert!(fixture.state().confirmations.is_empty());
     assert_eq!(fs::read_to_string(&fixture.bib).unwrap(), BIB);
 }

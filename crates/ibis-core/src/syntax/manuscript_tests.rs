@@ -582,6 +582,23 @@ fn a_key_is_placed_where_it_is_cited_and_nowhere_else() {
 }
 
 #[test]
+fn a_percent_sign_in_a_latex_address_hides_no_citation() {
+    for address in [
+        r"\url{https://example.org/a%20b}",
+        r"\url {https://example.org/{a}%20b}",
+        r"\href[pdfnewwindow]{https://example.org/a%20b}{here}",
+        r"\path{a%b}",
+    ] {
+        let text = format!("See {address} and\n\\cite{{vale}}. % \\cite{{fen}}");
+        assert_eq!(keys(TextKind::Latex, &text), of(&[(2, 1, &["vale"])]), "{address}");
+    }
+    // Without its closing brace, a comment stays a comment.
+    let open = "\\url{https://example.org/ % \\cite{vale}\n\n\\cite{fen}";
+    assert_eq!(keys(TextKind::Latex, open), of(&[(3, 1, &["fen"])]));
+    assert!(keys(TextKind::Latex, r"\urldef % \cite{vale}").is_empty());
+}
+
+#[test]
 fn quarto_capitalizes_cross_references() {
     assert!(keys(TextKind::Quarto, "@Fig-map @Tbl-counts @Sec-methods").is_empty());
     assert_eq!(keys(TextKind::Quarto, "@FIG-map"), of(&[(1, 1, &["FIG-map"])]));

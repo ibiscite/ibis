@@ -1362,7 +1362,7 @@ impl<'a> Connection<'a> {
                 .unwrap_or_default();
             owner
                 .additions
-                .set_awaiting_confirmation(entries.iter().filter(|entry| entry.awaits_confirmation(choice)).count());
+                .set_awaiting_confirmation(entries.iter().filter(|entry| entry.awaits_confirmation()).count());
         }
         self.session.additions = Some(owner.additions.clone());
         if fresh {

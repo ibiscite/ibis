@@ -184,6 +184,43 @@ test("a citation that takes too long says that nothing went in, and the next try
   assert.deepEqual(await texts(page), ["(Vale, 2024)"]);
 });
 
+/** Only the PDF's own answers are invented; this build has no PDF reader. */
+async function inventedPdf(page, citePage) {
+  await page.route("**/rpc", async (route) => {
+    const answers = {
+      attachments: { attachments: [{ id: "a", media_type: "application/pdf", text: "available" }] },
+      find: { passages: [{ text: "The harbour was charted.", quote: "harbour", cite_page: citePage, pdf_page: 1 }] },
+      quote: { quote: "The harbour was charted.", cite_page: citePage },
+    };
+    const data = answers[route.request().postDataJSON().method];
+    return data ? route.fulfill({ json: { ok: true, data } }) : route.continue();
+  });
+}
+
+test("a quotation is cited to its own paper, whatever the search and the citation hold", { skip }, async () => {
+  const page = await pane();
+  await inventedPdf(page, "7");
+  const passages = async () => {
+    await page.locator("#find-pdf").click();
+    await page.locator("#pdf-query input").fill("harbour");
+    await page.locator(".passage-actions").waitFor();
+  };
+  await search(page, "vale lanterns");
+  await passages();
+  // The search still answers behind the passages: they close with their paper.
+  await page.locator("#query input").fill("fen clouds");
+  await page.locator("#pdf").waitFor({ state: "hidden" });
+  await page.locator("#add").click();
+  await idle(page);
+  // Two papers fit equally well, so the first is only shown as current.
+  await search(page, "moss 2020");
+  await passages();
+  await page.locator(".passage-actions fluent-button").nth(1).click();
+  await page.waitForTimeout(300);
+  await idle(page);
+  assert.match((await texts(page)).join("\n"), /harbour was charted[^]*Fen, 2023; Moss, 2020, p. 7/);
+});
+
 test("a quotation refused in a Zotero document names Zotero", { skip }, async () => {
   const page = await pane();
   await cite(page, "fen clouds");
@@ -192,16 +229,7 @@ test("a quotation refused in a Zotero document names Zotero", { skip }, async ()
     field.code = field.code.replace(/urn:ibis:\w+/g, "http://zotero.org/users/1/items/INVENTED").replace(/"ibisManaged":true,?/, "");
     word.caret = 1;
   });
-  // Only the PDF's own answers are invented; this build has no PDF reader.
-  await page.route("**/rpc", async (route) => {
-    const answers = {
-      attachments: { attachments: [{ id: "a", media_type: "application/pdf", text: "available" }] },
-      find: { passages: [{ text: "The harbour was charted.", quote: "harbour", cite_page: "1", pdf_page: 1 }] },
-      quote: { quote: "The harbour was charted.", cite_page: "1" },
-    };
-    const data = answers[route.request().postDataJSON().method];
-    return data ? route.fulfill({ json: { ok: true, data } }) : route.continue();
-  });
+  await inventedPdf(page, "1");
   await search(page, "vale lanterns");
   await page.locator("#find-pdf").click();
   await page.locator("#pdf-query input").fill("harbour");

@@ -746,8 +746,26 @@ fn a_new_paper_is_saved_and_cited_by_one_return_as_the_card_showed_it() {
             command: PickerActionId::UndoLookup,
             sends: None,
         };
+        // The paper leaves the library, and no earlier step puts it back in the citation.
+        let words = PickerIntent::Type {
+            query: "fen 2025".into(),
+        };
+        session.act(&engine, words).unwrap();
+        let add = PickerIntent::Add {
+            shown: None,
+            details: None,
+        };
+        let staged = session.act(&engine, add).unwrap();
+        assert!(staged.citation[0].added);
+        let remove = PickerIntent::Remove {
+            item: staged.citation[0].row.id.clone(),
+            occurrence: None,
+        };
+        assert!(session.act(&engine, remove).unwrap().can_undo);
         session.act(&engine, undo).unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        let state = session.act(&engine, PickerIntent::Undo).unwrap();
+        assert!(state.citation.iter().all(|entry| !entry.added));
     }
 }
 
@@ -3445,7 +3463,9 @@ fn free_pdfs_are_saved_beside_the_library_attached_and_removed_by_undo_while_unc
     let engine = server.engine(folder.path(), true);
     let bib = "@article{lee2026,\n  title = {Lantern Use},\n  author = {Lee, Ana},\n  year = 2026,\n  doi = {10.5555/lanterns},\n}\n\n\
         @article{fen2023,\n  title = {Gated},\n  author = {Fen, Tavi},\n  year = 2023,\n  doi = {10.5555/gated},\n}\n\n\
-        @article{kai2021,\n  title = {Kept},\n  author = {Kai, Rho},\n  year = 2021,\n  doi = {10.5555/kept},\n  file = {papers/kai.pdf},\n}\n";
+        @article{kai2021,\n  title = {Kept},\n  author = {Kai, Rho},\n  year = 2021,\n  doi = {10.5555/kept},\n  file = {papers/kai.pdf},\n}\n\n\
+        @article{own2020,\n  title = {Lantern Use},\n  author = {Lee, Ana},\n  year = 2026,\n  doi = {10.5555/lanterns},\n  bdsk-file-1 = {aW52ZW50ZWQ=},\n}\n\n\
+        @article{part2020,\n  title = {Lantern Use},\n  author = {Lee, Ana},\n  year = 2026,\n  doi = {10.5555/lanterns},\n  crossref = {kai2021},\n}\n";
     let path = folder.path().canonicalize().unwrap().join("refs.bib");
     std::fs::write(&path, bib).unwrap();
     std::fs::create_dir(folder.path().join("papers")).unwrap();

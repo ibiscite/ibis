@@ -1157,7 +1157,11 @@ export function mountPane(page, office, word, host, platform) {
   let pdfSearch;
   function offerPdf(row) {
     clearTimeout(pdfCheck);
-    if (!sameItem(pdf?.item, row?.id)) pdf = null;
+    // The passages belong to one paper, so they close when the search moves to another.
+    if (!sameItem(pdf?.item, row?.id)) {
+      pdf = null;
+      pdfPanel.hidden = true;
+    }
     findPdf.hidden = !pdf;
     if (!row || pdf) return;
     pdfCheck = setTimeout(async () => {
@@ -1207,6 +1211,7 @@ export function mountPane(page, office, word, host, platform) {
     return found.endsWith("…") ? `${found.slice(0, found.lastIndexOf(" ", found.length - 2)).trim()}…` : found;
   }
   function passageRow({ text, quote, cite_page: printed, pdf_page: physical }) {
+    const { item, attachment } = pdf;
     const row = element("li", "passage");
     row.append(element("span", "row-meta", printed ? words.printedPage(printed) : words.pdfPage(physical)));
     // The sentence that holds the words, with them marked; the whole passage on hover.
@@ -1222,14 +1227,16 @@ export function mountPane(page, office, word, host, platform) {
     // written, and says when the printed page is unknown.
     const use = (quoting) => () => void perform(insert, async () => {
       const found = await rpc("quote", {
-        attachment: pdf.attachment,
+        attachment,
         quote: quoting ? shown.replace(/^…|…$/g, "") : quote,
         pdf_page: physical,
       });
       // Only a printed page is cited. Without one, a page the person typed stands.
       if (found.cite_page) citeLocator.set({ term: "page", value: found.cite_page });
       pdfPanel.hidden = true;
-      await insertCitation(quoting ? `“${shown.startsWith("…") ? "…" : ""}${found.quote}${shown.endsWith("…") ? "…" : ""}”` : null);
+      // The words are this paper's, whatever else the citation holds: choose it as a click would.
+      await library.act({ intent: "highlight", item });
+      await insertCitation(quoting ? `“${shown.startsWith("…") ? "…" : ""}${found.quote}${shown.endsWith("…") ? "…" : ""}”` : null, item);
       if (found.notice) tell(found.notice, "warning");
     });
     // The whole page as text, to read around the words without opening the PDF.
@@ -1245,7 +1252,7 @@ export function mountPane(page, office, word, host, platform) {
         // The page as the PDF draws it where Ibis can, else as text. Papers
         // set notes, captions and tables small, so the page is drawn wide
         // enough to read at full size, and a click zooms in and out.
-        const image = await rpc("page-image", { attachment: pdf.attachment, pdf_page: physical, width: 1600 }).catch(() => null);
+        const image = await rpc("page-image", { attachment, pdf_page: physical, width: 1600 }).catch(() => null);
         if (image?.png_base64) {
           const picture = element("img", "page-image");
           picture.src = `data:image/png;base64,${image.png_base64}`;
@@ -1265,7 +1272,7 @@ export function mountPane(page, office, word, host, platform) {
       }
       if (!preview.childNodes.length) {
         try {
-          const { pages } = await rpc("read", { attachment: pdf.attachment, first_page: physical, last_page: physical });
+          const { pages } = await rpc("read", { attachment, first_page: physical, last_page: physical });
           const lines = (pages[0]?.text ?? "").split("\n").map((line) => line.trim()).filter(Boolean);
           preview.append(...lines.map((line) => {
             const paragraph = element("p");
