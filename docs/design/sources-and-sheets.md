@@ -42,15 +42,6 @@ picker: in the library, different from the record, found online, or not found.
 In [Preview](inspector-and-reader.md#preview) a person can copy a selected
 passage with its citation. Highlights are made in Zotero.
 
-Planned, for passages across the library:
-
-- Agents need per-library permission for notes and annotations, and never receive private links.
-- **Find a passage** in Zotero highlights, notes and comments, labelled as what it is. A note is never treated as a quotation from a guessed reference.
-- **Open passage** opens a verified Zotero annotation, or says it only knows the page. Physical and printed pages show apart.
-- **Copy quote with reference**: the stored text, printed page, reference and link. Comments stay separate, and nothing is summarised or shortened.
-- **Export evidence brief**: chosen passages in order, an optional question, one new Markdown file, no private paths.
-- **Changed copied key**: say when a key you copied has since been renamed, only for sources whose identity survives a rename.
-
 ## Cited since opening
 
 **Cited Since Opening** in Commands opens **Cited** in the Ibis window, narrowed

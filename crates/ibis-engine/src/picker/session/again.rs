@@ -339,7 +339,9 @@ fn reader_preview_excludes_a_highlighted_history_group_after_add() {
     });
     assert_eq!(picker.pending().len(), 2);
     let (request, shown) = picker.preview_citation(&engine, &vale.id, None).unwrap();
-    picker.stage_preview(&engine, &vale.id, None).unwrap();
+    picker
+        .stage_preview(&engine, &vale.id, None, PreviewNext::Deliver)
+        .unwrap();
     assert_eq!(request.items.len(), picker.pending().len());
     assert_eq!(request.items.len(), 1);
     assert!(!request.keep_order);

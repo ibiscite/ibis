@@ -66,7 +66,7 @@ Mac it can open beside the writing with the sidebar closed.
   citation and the controls at the current text size. Otherwise it uses two.
   The quotation action has space even before selection. On the Mac the minimum
   heights are 52 and 68 points. The result comes first, then space for a secondary action, then
-  **Page** and the prominent **Copy Citation** or **Add to Citation**. A loose
+  **Page** and the prominent **Copy Citation**, or **Cite** when a picker is open. A loose
   PDF offers **Cite**, which continues after linking, and **Link to Reference**
   for linking alone. The Mac citation opens as selectable text.
 - **Review before delivery.** The engine formats the proposed copy or the
@@ -139,7 +139,7 @@ rest stay.
 | Bottom strip | Citation footer under the paper |
 | Printed number and physical count | Formatted citation below, position above, details in Go to Page |
 | Number field and border | Visible Page field |
-| Copy Citation or Add to Citation | Prominent primary button |
+| Copy Citation, or Cite with a picker | Prominent primary button |
 | Range link, Link to Reference and status | Contextual actions and feedback, with Copy Quotation for selected words |
 | Go to Page field, button, explanation and choices | Mac popover or native page prompt |
 | Loading, failure, recovery and failed sheet | Local progress, opening recovery and per-sheet errors |
@@ -148,9 +148,3 @@ No command was removed. GNOME keeps Copy, Cite Selection and Share beside
 a selection as well as in the actions and context menus. The reader announces
 the settled page, search result, selection, citation and outcome. Returning
 to an unchanged window leaves the citation quiet.
-
-## Planned
-
-- **A window for evidence** ([#2116](https://github.com/ibiscite/ibis/issues/2116)): open a passage from search. A suggested passage takes you near the words. Select text in the PDF to cite its page.
-- **Choosing pages by thumbnail**: a click cites that page, ⇧-click a range, ⌘-click adds or removes one.
-- **A page outside the reference's own pages** is cited only after the person says so.

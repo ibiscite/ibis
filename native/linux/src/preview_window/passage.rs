@@ -35,7 +35,7 @@ impl Intent {
     /// while the page identifies the field that will answer a printed-page prompt.
     pub fn at_page(mut self, page: u32) -> Self {
         if self.params.selection.is_some()
-            && matches!(self.params.action, Action::CopyWithCitation | Action::Cite)
+            && matches!(self.params.action, Action::CopyWithCitation | Action::CiteSelection)
             && self.params.page != Some(page)
         {
             self.params.page = Some(page);
@@ -97,7 +97,7 @@ impl Passage {
     pub fn allows(&self, command: &Command, citable: bool) -> bool {
         (citable || !command.cites)
             && match command.needs {
-                Needs::Page | Needs::Zotero => true,
+                Needs::Page | Needs::Zotero | Needs::Picker => true,
                 Needs::Selection => self.pending() || self.value().is_some(),
                 Needs::Text => self.pending() || self.value().is_some_and(|s| !s.text.trim().is_empty()),
             }
@@ -161,7 +161,12 @@ impl Passage {
         let selected = origin == Origin::Selection
             || matches!(
                 action,
-                Action::Copy | Action::CopyWithCitation | Action::Cite | Action::Share
+                Action::Copy
+                    | Action::CopyWithCitation
+                    | Action::Cite
+                    | Action::Add
+                    | Action::CiteSelection
+                    | Action::Share
             );
         let needs = origin == Origin::Selection || matches!(action, Action::Copy | Action::CopyWithCitation);
         if selected && let State::Refused(reason) = &self.state {
@@ -174,9 +179,8 @@ impl Passage {
             // The field can belong to another page by the time the drag ends.
             params.pages = None;
         } else if selected && self.value().is_some() && !self.on_page(params.page.unwrap_or_default()) {
-            if action == Action::Cite && !needs {
-                params.action = Action::CitePage;
-            } else {
+            // The field shows the page in view, which these two cite.
+            if !matches!(action, Action::Cite | Action::Add) {
                 params.pages = None;
             }
         }
@@ -443,7 +447,7 @@ mod tests {
             (Action::Share, Origin::SaveAs),
             (Action::Copy, Origin::Selection),
             (Action::CopyWithCitation, Origin::Selection),
-            (Action::Cite, Origin::Selection),
+            (Action::CiteSelection, Origin::Selection),
             (Action::Cite, Origin::Bar),
         ] {
             for during_drag in [true, false] {
@@ -495,10 +499,10 @@ mod tests {
         let page = run(press(&mut state, Action::Cite, Origin::Bar, 2)).params;
         assert_eq!(
             (page.action, page.selection, page.page),
-            (Action::CitePage, Some(3), Some(2))
+            (Action::Cite, Some(3), Some(2))
         );
         assert_eq!(page.pages.unwrap().text, "xvi");
-        for action in [Action::Cite, Action::CopyWithCitation, Action::Share] {
+        for action in [Action::CiteSelection, Action::CopyWithCitation, Action::Share] {
             let selected = run(press(&mut state, action, Origin::Selection, 2)).params;
             assert_eq!((selected.action, selected.selection), (action, Some(3)));
             assert!(selected.pages.is_none());
@@ -549,7 +553,7 @@ mod tests {
                 .is_none()
         );
         assert!(matches!(
-            press(&mut state, Action::Cite, Origin::Selection, 2),
+            press(&mut state, Action::CiteSelection, Origin::Selection, 2),
             Outcome::Say(_)
         ));
         let point = || SelectionInput::Drag((5, 6), (5, 6));

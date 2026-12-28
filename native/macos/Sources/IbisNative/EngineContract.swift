@@ -6295,10 +6295,11 @@ enum PreviewWireAction: String, Codable, Hashable, Sendable {
     case open = "open"
     case zotero = "zotero"
     case cite = "cite"
+    case add = "add"
+    case citeSelection = "cite-selection"
     case citeThrough = "cite-through"
     case resume = "resume"
     case clearSelection = "clear-selection"
-    case citePage = "cite-page"
 }
 
 struct PreviewWireAnchor: Codable, Hashable, Sendable {
@@ -6328,6 +6329,7 @@ enum PreviewWireCommandNeeds: String, Codable, Hashable, Sendable {
     case selection = "selection"
     case text = "text"
     case zotero = "zotero"
+    case picker = "picker"
 }
 
 struct PreviewWireDocRequest: Codable, Hashable, Sendable {
@@ -6374,7 +6376,7 @@ struct PreviewWireDocument: Codable, Hashable, Sendable {
 
 enum PreviewWireEffect: Codable, Hashable, Sendable {
     case copy(html: String?, notice: String?, rtf: String?, text: String)
-    case added(notice: String?)
+    case added(next: PreviewWireNext, notice: String?)
     case print(lease: UInt64, path: String)
     case pageText(scanned: Bool, text: String)
     case file(name: String, path: String)
@@ -6388,6 +6390,7 @@ enum PreviewWireEffect: Codable, Hashable, Sendable {
         case notice = "notice"
         case rtf = "rtf"
         case text = "text"
+        case next = "next"
         case lease = "lease"
         case path = "path"
         case scanned = "scanned"
@@ -6400,7 +6403,7 @@ enum PreviewWireEffect: Codable, Hashable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .kind) {
         case "copy": self = .copy(html: try container.decodeIfPresent(String.self, forKey: .html), notice: try container.decodeIfPresent(String.self, forKey: .notice), rtf: try container.decodeIfPresent(String.self, forKey: .rtf), text: try container.decode(String.self, forKey: .text))
-        case "added": self = .added(notice: try container.decodeIfPresent(String.self, forKey: .notice))
+        case "added": self = .added(next: try container.decode(PreviewWireNext.self, forKey: .next), notice: try container.decodeIfPresent(String.self, forKey: .notice))
         case "print": self = .print(lease: try container.decode(UInt64.self, forKey: .lease), path: try container.decode(String.self, forKey: .path))
         case "page-text": self = .pageText(scanned: try container.decode(Bool.self, forKey: .scanned), text: try container.decode(String.self, forKey: .text))
         case "file": self = .file(name: try container.decode(String.self, forKey: .name), path: try container.decode(String.self, forKey: .path))
@@ -6420,8 +6423,9 @@ enum PreviewWireEffect: Codable, Hashable, Sendable {
             try container.encodeIfPresent(notice, forKey: .notice)
             try container.encodeIfPresent(rtf, forKey: .rtf)
             try container.encode(text, forKey: .text)
-        case let .added(notice):
+        case let .added(next, notice):
             try container.encode("added", forKey: .kind)
+            try container.encode(next, forKey: .next)
             try container.encodeIfPresent(notice, forKey: .notice)
         case let .print(lease, path):
             try container.encode("print", forKey: .kind)
@@ -6451,6 +6455,7 @@ struct PreviewWireFindRequest: Codable, Hashable, Sendable {
     let doc: UInt64
     let from: UInt64?
     let query: String
+    let recognize: Bool?
 }
 
 enum PreviewWireGoTo: Codable, Hashable, Sendable {
@@ -6515,7 +6520,9 @@ struct PreviewWireHits: Codable, Hashable, Sendable {
     let hits: [PreviewWireHit]
     let incomplete: String?
     let notice: String?
+    let reading: String?
     let review: Bool
+    let scans: String?
     let searchedPages: UInt64
 
     enum CodingKeys: String, CodingKey {
@@ -6523,7 +6530,9 @@ struct PreviewWireHits: Codable, Hashable, Sendable {
         case hits = "hits"
         case incomplete = "incomplete"
         case notice = "notice"
+        case reading = "reading"
         case review = "review"
+        case scans = "scans"
         case searchedPages = "searched_pages"
     }
 }
@@ -6635,6 +6644,11 @@ struct PreviewWireLinkRow: Codable, Hashable, Sendable {
     let title: String
 }
 
+enum PreviewWireNext: String, Codable, Hashable, Sendable {
+    case deliver = "deliver"
+    case search = "search"
+}
+
 struct PreviewWireOpenRequest: Codable, Hashable, Sendable {
     let handoff: PreviewWireAnchor?
     let libraryFile: String?
@@ -6674,6 +6688,7 @@ struct PreviewWirePageField: Codable, Hashable, Sendable {
 }
 
 struct PreviewWirePageReply: Codable, Hashable, Sendable {
+    let adds: Bool
     let citeLabel: String
     let description: String
     let height: Int64
@@ -6687,6 +6702,7 @@ struct PreviewWirePageReply: Codable, Hashable, Sendable {
     let width: Int64
 
     enum CodingKeys: String, CodingKey {
+        case adds = "adds"
         case citeLabel = "cite_label"
         case description = "description"
         case height = "height"
@@ -7511,7 +7527,6 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case setDefaultFormat(format: String?)
     case setDefaultKeyFormat(format: String?)
     case finishWelcome(place: WritingPlace, practiced: Bool)
-    case useRecommended(login: Bool, on: Bool)
     case setCitationLocale(locale: String?)
     case setAppFormat(app: AppId, format: String?)
     case forgetApp(app: AppId)
@@ -7558,7 +7573,6 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case directory = "directory"
         case place = "place"
         case practiced = "practiced"
-        case login = "login"
         case locale = "locale"
         case profile = "profile"
         case group = "group"
@@ -7614,7 +7628,6 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "set-default-format": self = .setDefaultFormat(format: try container.decodeIfPresent(String.self, forKey: .format))
         case "set-default-key-format": self = .setDefaultKeyFormat(format: try container.decodeIfPresent(String.self, forKey: .format))
         case "finish-welcome": self = .finishWelcome(place: try container.decode(WritingPlace.self, forKey: .place), practiced: try container.decode(Bool.self, forKey: .practiced))
-        case "use-recommended": self = .useRecommended(login: try container.decode(Bool.self, forKey: .login), on: try container.decode(Bool.self, forKey: .on))
         case "set-citation-locale": self = .setCitationLocale(locale: try container.decodeIfPresent(String.self, forKey: .locale))
         case "set-app-format": self = .setAppFormat(app: try container.decode(AppId.self, forKey: .app), format: try container.decodeIfPresent(String.self, forKey: .format))
         case "forget-app": self = .forgetApp(app: try container.decode(AppId.self, forKey: .app))
@@ -7773,10 +7786,6 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
             try container.encode("finish-welcome", forKey: .operation)
             try container.encode(place, forKey: .place)
             try container.encode(practiced, forKey: .practiced)
-        case let .useRecommended(login, on):
-            try container.encode("use-recommended", forKey: .operation)
-            try container.encode(login, forKey: .login)
-            try container.encode(on, forKey: .on)
         case let .setCitationLocale(locale):
             try container.encode("set-citation-locale", forKey: .operation)
             try container.encodeIfPresent(locale, forKey: .locale)
@@ -8574,7 +8583,6 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let previousNightlyZotero: PreviousNightlyZotero?
     let projects: [SettingsProject]?
     let recentCopies: [RecentCopy]?
-    let recommendedLogin: Bool?
     let resetUndo: SettingsUndo?
     let rowStates: [SettingsRowState]?
     let shortcut: String?
@@ -8624,7 +8632,6 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case previousNightlyZotero = "previous_nightly_zotero"
         case projects = "projects"
         case recentCopies = "recent_copies"
-        case recommendedLogin = "recommended_login"
         case resetUndo = "reset_undo"
         case rowStates = "row_states"
         case shortcut = "shortcut"
