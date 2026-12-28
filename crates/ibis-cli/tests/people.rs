@@ -118,6 +118,43 @@ fn show_at_prints_only_a_supported_recording_link() {
 }
 
 #[test]
+fn show_links_only_the_chosen_words_or_physical_page() {
+    let lab = Lab::new();
+    let file = lab.file("sources.csl.json", r#"[
+        {"id":"web","citation-key":"marsh","title":"Marsh","type":"webpage","URL":"https://example.org/marsh","note":"private notes"},
+        {"id":"file","citation-key":"coast","title":"Coast","type":"report","URL":"https://example.org/coast.PDF#page=2","page":"300-400"},
+        {"id":"paid","citation-key":"signed","title":"Paid","type":"report","URL":"https://example.org/coast.pdf?token=private"}
+    ]"#);
+    let run = |args: &[&str]| lab.run(&[&["show", "--file", &file][..], args].concat());
+    let (code, text, error) = run(&["marsh", "--text", "High-tide, café & sea"]);
+    assert_eq!(code, 0, "{error}");
+    assert_eq!(
+        text.trim(),
+        "https://example.org/marsh#:~:text=High%2Dtide%2C%20caf%C3%A9%20%26%20sea"
+    );
+    let (code, json, error) = run(&["coast", "--page", "5", "--json"]);
+    assert_eq!(code, 0, "{error}");
+    let response: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(
+        response["data"],
+        serde_json::json!({"uri":"https://example.org/coast.PDF#page=5"})
+    );
+    for args in [
+        &["marsh", "--page", "5"][..],
+        &["coast", "--text", "words"],
+        &["coast", "--page", "0"],
+        &["signed", "--page", "1"],
+        &["marsh", "--text", "a\u{202e}b"],
+        &["marsh", "--text", "   "],
+        &["marsh", "--text", "words", "--page", "1"],
+    ] {
+        let (code, text, error) = run(args);
+        assert_ne!(code, 0, "{args:?}");
+        assert!(text.is_empty() && !error.contains("private"), "{text} {error}");
+    }
+}
+
+#[test]
 fn show_prints_a_reference_for_reading_and_json_keeps_everything() {
     let lab = Lab::new();
     let file = lab.file("refs.bib", BIB);

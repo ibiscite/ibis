@@ -1,0 +1,145 @@
+//! Public locations come from an explicit choice and the record's own URL.
+//! Never infer one from a printed locator, a local file, a note or a search hit.
+use crate::contract::Record;
+use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
+use std::num::NonZeroU32;
+use url::Url;
+
+fn hidden(c: char) -> bool {
+    c.is_control()
+        || crate::model::is_hidden(c)
+        || crate::citable::text::bidi_control(c)
+        || matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}')
+}
+
+fn source(record: &Record) -> Option<Url> {
+    let raw = record.csl.get("URL")?.as_str()?;
+    let url = Url::parse(raw).ok()?;
+    // A query can be a signed access grant or part of the identity. Neither
+    // copying it nor silently removing it is safe for an arbitrary website.
+    if url.scheme() != "https"
+        || url.port().is_some()
+        || url.query().is_some()
+        || matches!(
+            url.host_str()?.trim_end_matches('.'),
+            "doi.org" | "dx.doi.org" | "www.doi.org"
+        )
+        || super::PublicUrl::new(raw).is_none()
+        || raw.chars().any(hidden)
+    {
+        return None;
+    }
+    let path = percent_decode_str(url.path()).decode_utf8().ok()?;
+    if path.chars().any(hidden) || path.contains(['%', ';', '=', '@', '\\']) {
+        return None;
+    }
+    Some(url)
+}
+
+fn pdf(url: &Url) -> bool {
+    url.path()
+        .rsplit_once('.')
+        .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("pdf"))
+}
+
+/// The user supplies just the words to include. A text directive is one
+/// exact match, never a range or another directive embedded in the words.
+pub fn text_link(record: &Record, words: &str) -> Option<String> {
+    let mut url = source(record)?;
+    if !matches!(record.csl.get("type")?.as_str()?, "webpage" | "post" | "post-weblog")
+        || pdf(&url)
+        || url.fragment().is_some()
+        || words.len() > 2048
+        || words.chars().any(hidden)
+        || !words.chars().any(char::is_alphanumeric)
+        || words.contains("://")
+        || crate::citable::points_to_device(words)
+    {
+        return None;
+    }
+    let text = utf8_percent_encode(words.trim(), NON_ALPHANUMERIC);
+    url.set_fragment(Some(&format!(":~:text={text}")));
+    Some(url.into())
+}
+
+/// The file's one-based physical page, supplied specifically for this PDF.
+pub fn pdf_page_link(record: &Record, page: NonZeroU32) -> Option<String> {
+    let mut url = source(record)?;
+    if !pdf(&url)
+        || url.fragment().is_some_and(|old| {
+            old.strip_prefix("page=")
+                .and_then(|p| p.parse::<NonZeroU32>().ok())
+                .is_none()
+        })
+    {
+        return None;
+    }
+    url.set_fragment(Some(&format!("page={page}")));
+    Some(url.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::identifier::shared_recording_link;
+    use serde_json::json;
+
+    fn item(kind: &str, url: &str) -> Record {
+        serde_json::from_value(json!({
+            "id":{"library":"invented","key":"private"},
+            "csl":{"type":kind,"URL":url,"note":"URL: https://example.org/private.pdf"}
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn location_requires_a_public_source_and_visible_text() {
+        for address in [
+            "file:///home/reader/tides",
+            "https://example.local/tides",
+            "https://127.0.0.1/tides",
+            "https://a:secret@example.org/tides",
+            "https://example.org/tides?token=secret",
+            "https://example.org/tides#private",
+            "https://example.org/tides%E2%80%AE",
+            "https://doi.org/10.5555/tides",
+        ] {
+            assert!(text_link(&item("webpage", address), "tides").is_none(), "{address}");
+            assert!(
+                pdf_page_link(&item("report", &format!("{address}.pdf")), NonZeroU32::MIN).is_none(),
+                "{address}"
+            );
+        }
+        let web = item("webpage", "https://example.org/tides");
+        for text in [
+            "/home/reader/tides.pdf",
+            "file:///secret",
+            "hidden\u{200b}text",
+            "line\nbreak",
+            &"a".repeat(2049),
+        ] {
+            assert!(text_link(&web, text).is_none());
+        }
+        assert!(text_link(&item("book", "https://example.org/book"), "a passage").is_none());
+        assert!(text_link(&item("webpage", "https://example.org/book.pdf"), "a passage").is_none());
+        assert_eq!(
+            text_link(&web, "a&text=b").as_deref(),
+            Some("https://example.org/tides#:~:text=a%26text%3Db")
+        );
+    }
+
+    #[test]
+    fn sharing_a_recording_drops_unrelated_parameters_and_refuses_unlisted_vimeo() {
+        let time = crate::locator::read_time("1:02").unwrap();
+        let share = |url| shared_recording_link(&item("broadcast", url), &time);
+        assert_eq!(
+            share("https://vimeo.com/42?token=secret#private").as_deref(),
+            Some("https://vimeo.com/42#t=1m2s")
+        );
+        assert_eq!(
+            share("https://youtu.be/film?si=secret&t=4#notes").as_deref(),
+            Some("https://youtu.be/film?t=62s")
+        );
+        assert!(share("https://player.vimeo.com/video/42?h=secret").is_none());
+    }
+}

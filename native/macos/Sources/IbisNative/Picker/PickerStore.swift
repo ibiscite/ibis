@@ -1446,7 +1446,7 @@ final class PickerStore: ObservableObject {
         let copy: RowCopy?
         if case let .rowAction(action, _) = intent,
            [.copyCitation, .copyEntry, .copyKey, .copyDoi, .copyBibtex, .copyRis, .copyCslJson,
-            .copyLink, .copyAiQuestion, .copyPdfPath].contains(action) {
+            .copyLink, .copyAtTimestamp, .copyAiQuestion, .copyPdfPath].contains(action) {
             copy = (beginCopyPress(), beginRowCopy())
         } else {
             copy = nil
