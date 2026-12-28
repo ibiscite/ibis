@@ -10,7 +10,7 @@ pub(crate) const ZOTERO: Account = Account {
 };
 
 #[derive(Clone, Copy)]
-pub(crate) struct UploadAccount {
+pub(crate) struct ServiceAccount {
     pub purpose: Purpose,
     pub store: Account<'static>,
     pub label: &'static str,
@@ -19,8 +19,21 @@ pub(crate) struct UploadAccount {
     pub dashboard: &'static str,
 }
 
-pub(crate) const UPLOADS: [UploadAccount; 3] = [
-    UploadAccount {
+/// Looks reported cases up.
+pub(crate) const COURTS: ServiceAccount = ServiceAccount {
+    purpose: Purpose::CourtListenerToken,
+    store: Account {
+        service: "com.ibiscite.ibis",
+        name: "courtlistener.com",
+    },
+    label: "settings-online-service-court-listener",
+    help: "account-courts-help",
+    manage: "https://www.courtlistener.com/profile/api-token/",
+    dashboard: "https://www.courtlistener.com/profile/",
+};
+
+pub(crate) const UPLOADS: [ServiceAccount; 3] = [
+    ServiceAccount {
         purpose: Purpose::ZenodoToken,
         // Preserve the Mac Keychain identity, including capitalization.
         store: Account {
@@ -32,7 +45,7 @@ pub(crate) const UPLOADS: [UploadAccount; 3] = [
         manage: "https://zenodo.org/account/settings/applications",
         dashboard: "https://zenodo.org/me/uploads",
     },
-    UploadAccount {
+    ServiceAccount {
         purpose: Purpose::ZenodoSandboxToken,
         store: Account {
             service: "com.ibiscite.ibis.native",
@@ -43,7 +56,7 @@ pub(crate) const UPLOADS: [UploadAccount; 3] = [
         manage: "https://sandbox.zenodo.org/account/settings/applications",
         dashboard: "https://sandbox.zenodo.org/me/uploads",
     },
-    UploadAccount {
+    ServiceAccount {
         purpose: Purpose::GistToken,
         store: Account {
             service: "com.ibiscite.ibis",
@@ -55,6 +68,14 @@ pub(crate) const UPLOADS: [UploadAccount; 3] = [
         dashboard: "https://gist.github.com/",
     },
 ];
+
+/// The accounts of the services people are offered.
+pub(crate) fn offered() -> impl Iterator<Item = ServiceAccount> {
+    use crate::resting::{Resting, offered};
+    let courts = offered(Resting::CaseChecks).then_some(COURTS);
+    let uploads = offered(Resting::Uploads).then_some(UPLOADS);
+    courts.into_iter().chain(uploads.into_iter().flatten())
+}
 
 pub(crate) fn store_error(error: SecretError) -> EngineError {
     EngineError::because(
@@ -101,6 +122,38 @@ pub(crate) fn change(account: Account, value: Option<&str>) -> Result<(), Engine
     .map_err(store_error)
 }
 
+/// Where a token comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kept {
+    PasswordStore,
+    /// The environment variable a server without a password store can use.
+    Environment,
+}
+
+/// The token a request to this service carries, and where it is kept. The one
+/// saved wins; the environment counts only where nothing can be saved.
+pub(crate) fn token(account: &ServiceAccount) -> Result<Option<(String, Kept)>, EngineError> {
+    let environment = (account.purpose == Purpose::CourtListenerToken)
+        .then(|| std::env::var("COURTLISTENER_API_TOKEN").ok())
+        .flatten();
+    chosen(read(account.store), environment)
+}
+
+fn chosen(
+    saved: Result<Option<String>, EngineError>,
+    environment: Option<String>,
+) -> Result<Option<(String, Kept)>, EngineError> {
+    match saved {
+        Ok(token) => Ok(token.map(|token| (token, Kept::PasswordStore))),
+        Err(error) if error.reason == Some(ErrorReason::StoreUnavailable) => environment
+            .map(|token| token.trim().to_owned())
+            .filter(|token| valid_token(token))
+            .map(|token| Some((token, Kept::Environment)))
+            .ok_or(error),
+        Err(error) => Err(error),
+    }
+}
+
 /// A short local key ID distinguishes accounts even when a provider does
 /// not expose a username offline. Never display any part of the token.
 pub(crate) fn key_id(token: &str) -> String {
@@ -109,6 +162,15 @@ pub(crate) fn key_id(token: &str) -> String {
 
 pub(crate) fn valid_token(token: &str) -> bool {
     !token.is_empty() && token.len() <= 1024 && token.bytes().all(|b| b.is_ascii_graphic())
+}
+
+/// Keep a token, or with none forget the one kept.
+pub(crate) fn save(account: &ServiceAccount, token: Option<&str>) -> Result<(), EngineError> {
+    let token = token.map(str::trim);
+    if token.is_some_and(|token| !valid_token(token)) {
+        return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::UploadSignIn));
+    }
+    change(account.store, token)
 }
 
 impl Engine {
@@ -121,19 +183,35 @@ impl Engine {
         }
         let account = UPLOADS
             .iter()
+            .chain([&COURTS])
             .find(|a| a.purpose == purpose)
             .ok_or(ErrorCode::BadInput)?;
-        let token = value.map(str::trim);
-        if token.is_some_and(|token| !valid_token(token)) {
-            return Err(EngineError::because(ErrorCode::BadInput, ErrorReason::UploadSignIn));
-        }
-        change(account.store, token)
+        save(account, value)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_saved_token_wins_and_the_environment_counts_only_without_a_password_store() {
+        let environment = || Some(" from-server ".to_owned());
+        let saved = |token: &str| Ok(Some(token.to_owned()));
+        assert_eq!(
+            chosen(saved("from-settings"), environment()).unwrap(),
+            Some(("from-settings".into(), Kept::PasswordStore))
+        );
+        // Forgotten in Settings means forgotten.
+        assert_eq!(chosen(Ok(None), environment()).unwrap(), None);
+        assert!(chosen(Err(store_error(SecretError::Locked)), environment()).is_err());
+        let nowhere = || Err(store_error(SecretError::Unavailable));
+        assert_eq!(
+            chosen(nowhere(), environment()).unwrap(),
+            Some(("from-server".into(), Kept::Environment))
+        );
+        assert!(chosen(nowhere(), None).is_err());
+    }
 
     #[test]
     fn account_status_does_not_collapse_a_store_problem_into_sign_out() {
@@ -147,10 +225,11 @@ mod tests {
         ] {
             assert!(states.insert(status(Err(store_error(error)))));
         }
-        for (i, entry) in UPLOADS.iter().enumerate() {
+        let all: Vec<_> = UPLOADS.iter().chain([&COURTS]).collect();
+        for (i, entry) in all.iter().enumerate() {
             assert_ne!(entry.store, ZOTERO);
             assert!(
-                UPLOADS[..i]
+                all[..i]
                     .iter()
                     .all(|a| a.store != entry.store && a.purpose != entry.purpose)
             );

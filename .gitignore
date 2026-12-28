@@ -25,3 +25,10 @@ __pycache__/
 
 # Local package builds
 /dist-local/
+
+# Bindings made with each app by scripts/gen.mjs
+/native/macos/Sources/IbisNative/EngineContract.swift
+/native/macos/Sources/IbisNative/PickerWords.swift
+/native/macos/Sources/IbisNative/Settings/SettingsDeclaration.swift
+/native/windows/IbisPicker/EngineContract.g.cs
+/native/windows/IbisPicker/SettingsContract.g.cs

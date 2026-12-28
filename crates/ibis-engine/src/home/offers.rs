@@ -254,6 +254,8 @@ pub(super) fn revision() -> Result<u64, EngineError> {
 /// at once, and each ends only when a newer one of its kind arrives.
 #[derive(Default)]
 pub(super) struct Memory {
+    /// The document last checked with Check Document, which may ask online services.
+    pub online: Option<String>,
     pub document: Option<Offers>,
     pub library: Option<Offers>,
     pub overview: Option<Offers>,

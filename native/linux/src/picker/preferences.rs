@@ -23,8 +23,8 @@ impl Picker {
                 glib::clone!(
                     #[weak(rename_to = picker)]
                     self,
-                    move |command, binding| picker
-                        .enqueue(Input::Ask(Turn::ChangeSettings(Change::SetKey { command, binding })))
+                    move |row, binding| picker
+                        .enqueue(Input::Ask(Turn::ChangeSettings(Change::SetKey { row, binding })))
                 ),
                 glib::clone!(
                     #[weak(rename_to = picker)]
@@ -182,6 +182,8 @@ impl Picker {
         self.delivery.configured(state);
         self.copy_confirmation.replace(state.copy_confirmation.clone());
         tray::settings(state);
+        crate::keys::set_home(&state.home_shortcuts);
+        crate::preview_window::forget_keys();
         let saved = &state.preferences;
         let resize = self.picker_size.get() != saved.picker_size && self.screen_size.get().is_some();
         self.placement.preference.set(Some(saved.picker_placement));
