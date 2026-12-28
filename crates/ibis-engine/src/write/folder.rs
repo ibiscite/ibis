@@ -6,11 +6,12 @@
 //! the proposal writer: its cross-process lock, a refusal if the file changed
 //! since it was read, and backups before replacing an existing bibliography.
 
+use super::change::{Edit, Plan};
 use super::bib;
 use super::{Proposals, Target, WriteError, WriteProblem};
 use crate::{Cancellation, Engine};
 use ibis_core::citable::CitableFields;
-use ibis_os::atomic_file::AtomicFile;
+use ibis_core::contract::Fingerprint;
 use ibis_sources::bibtex_edit::BibFile;
 use ibis_sources::folder::{LIBRARY_FILE, file_value, list, unkept};
 use ibis_sources::pdf::{PdfDetails, PdfReader, Refusal};
@@ -18,7 +19,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
-use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -174,25 +174,25 @@ fn publish_library(
     after: &str,
     check: impl FnOnce() -> Result<(), WriteProblem>,
 ) -> Result<(), WriteError> {
-    let Some(before) = before else {
-        let staged = AtomicFile::new(path, after.as_bytes()).map_err(|_| WriteProblem::NotWritten)?;
-        check()?;
-        // An external writer can take the name after the recheck.
-        return staged.create().map_err(|error| {
-            if error.kind() == ErrorKind::AlreadyExists {
-                WriteProblem::FolderChanged.into()
-            } else {
-                WriteProblem::NotWritten.into()
-            }
-        });
+    let edit = Edit {
+        target: Target {
+            library: ibis_sources::folder::library_id(path),
+            path: path.to_path_buf(),
+            resolved: path.to_path_buf(),
+        },
+        before: before.map(str::to_owned),
+        after: after.to_owned(),
     };
-    let target = Target {
-        library: ibis_sources::folder::library_id(path),
-        path: path.to_path_buf(),
-        resolved: path.to_path_buf(),
+    let plan = Plan {
+        edits: vec![edit],
+        ..Plan::default()
     };
-    store.replace_library(&target, before.as_bytes(), after.as_bytes(), None, |_| Ok(check()?))?;
-    Ok(())
+    let written = super::change::write(store, plan, |_| Ok(()), || Ok(check()?), &Cancellation::default());
+    written.map(drop).map_err(|error| match error.kind() {
+        // Another program can save the file after that check.
+        WriteProblem::Changed => WriteProblem::FolderChanged.into(),
+        _ => error,
+    })
 }
 
 /// The library file's text, or `None` when there is none; any other failure
@@ -210,6 +210,10 @@ fn state(path: &Path) -> Result<Option<String>, WriteError> {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct FileIdentity(pub u64, pub u128, pub u128);
 impl FileIdentity {
+    pub(super) fn named(&self) -> Fingerprint {
+        Fingerprint::of_bytes(format!("{self:?}").as_bytes())
+    }
+
     #[cfg(windows)]
     pub(super) fn opened(file: &std::fs::File) -> Option<Self> {
         let (volume, index) = ibis_os::checked_file::windows_identity(file)?;

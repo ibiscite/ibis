@@ -143,7 +143,13 @@ impl Engine {
             }
         }
         let after = pdfs.attached(after)?;
-        let token = pdfs.save(&store, file, &before, &after, bib::Adding::Batch(&named), cancel)?;
+        let plan = change::Plan {
+            keys: keys.clone(),
+            ..pdfs.plan(file, &before, &after)?
+        };
+        let lock = store.lock()?;
+        let token = change::write(&store, plan, |_| Ok(()), || Ok(()), cancel)?;
+        drop(lock);
         let _ = self.reload_libraries(Some(&file.library), &Cancellation::default());
         let items = self
             .snapshot()
@@ -272,7 +278,7 @@ impl Engine {
         let store = Proposals::beside(settings);
         let ids = match undo {
             BatchUndo::File { path, token } => {
-                let result = bib::undo(&store, &path, &token, cancel);
+                let result = change::undo(&store, &path, &token, cancel);
                 let _ = self.reload_libraries(None, &Cancellation::default());
                 return result.map_err(|error| {
                     let again = error.kind().can_pass();

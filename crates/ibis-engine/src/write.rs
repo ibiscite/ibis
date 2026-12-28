@@ -3,13 +3,13 @@
 mod batch;
 pub(crate) mod bib;
 pub mod bibtools;
+pub(crate) mod change;
 mod citation_keys;
 mod edit;
 mod files;
 mod folder;
 mod key;
 pub(crate) mod manuscript;
-mod merge_text;
 pub(crate) mod project;
 mod review;
 mod saved;
@@ -205,13 +205,10 @@ impl Unverified {
 pub enum Receipt {
     Bibtex {
         key: String,
-        entry: Fingerprint,
-        offset: usize,
-        length: usize,
-        appended: Fingerprint,
         /// The PDF saved with it, from the library's folder.
-        #[serde(default)]
         pdf: Option<String>,
+        /// The change to the file, which its Undo asks for. None once that is over.
+        change: Option<Fingerprint>,
     },
     Zotero {
         key: String,
@@ -247,15 +244,7 @@ pub struct Proposal {
     pub status: Status,
     pub decided_ms: Option<u64>,
     pub receipt: Option<Receipt>,
-    pub undoing: Option<PendingUndo>,
     pub notified: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct PendingUndo {
-    /// Only this file can be tried again. An equal entry in another may be new.
-    before: Option<Fingerprint>,
-    after: Fingerprint,
 }
 
 impl Proposal {
@@ -274,7 +263,6 @@ impl Proposal {
             status: Status::Pending,
             decided_ms: None,
             receipt: None,
-            undoing: None,
             notified: true,
         }
     }
@@ -299,8 +287,7 @@ impl Proposal {
             target,
             status,
             effect: None,
-            undo: (status == WriteStatus::Committed && (target == WriteTarget::Zotero || self.receipt.is_some()))
-                .then(|| self.id.clone()),
+            undo: (status == WriteStatus::Committed && self.can_undo()).then(|| self.id.clone()),
         })
     }
 
@@ -310,9 +297,32 @@ impl Proposal {
         matches!(self.status, Status::Pending | Status::Writing) && matches!(self.receipt, Some(Receipt::Zotero { .. }))
     }
 
-    /// Whether an undo of it began and nobody noted how it ended.
-    fn undo_broke_off(&self) -> bool {
-        self.undoing.is_some() && matches!(self.status, Status::Applied | Status::Kept)
+    /// Whether what it changed can be taken back, as far as the journal knows.
+    fn can_undo(&self) -> bool {
+        match &self.receipt {
+            Some(Receipt::Bibtex { change, .. }) => self.edit.is_none() && change.is_some(),
+            Some(Receipt::Zotero { .. }) => true,
+            None => matches!(self.target, Destination::Zotero { .. }),
+        }
+    }
+
+    /// The change to the library's file, while that can be taken back.
+    fn change(&self) -> Option<&Fingerprint> {
+        match &self.receipt {
+            Some(Receipt::Bibtex { change, .. }) => change.as_ref(),
+            _ => None,
+        }
+    }
+
+    fn changed(&mut self, made: &Fingerprint) {
+        if let Some(Receipt::Bibtex { change, .. }) = &mut self.receipt {
+            *change = Some(made.clone());
+        }
+    }
+
+    /// Its status once it is in the library: what an app added is looked at.
+    fn written(&self) -> Status {
+        if self.source.is_some() { Status::Applied } else { Status::Kept }
     }
 
     /// Nothing was written. A request from an AI app waits again, so a passing
@@ -657,7 +667,6 @@ impl Engine {
             status: Status::Pending,
             decided_ms: None,
             receipt: None,
-            undoing: None,
             notified: false,
         };
         self.submit_add(settings_path, proposal, cancel)
@@ -932,19 +941,10 @@ impl Engine {
                     pdfs.add(&key, &fields, pdf)?;
                 }
                 let after = pdfs.attached(after)?;
-                let appended = &after[before.len()..];
-                let receipt = Receipt::Bibtex {
-                    key,
-                    entry: Fingerprint::of_bytes(appended.trim().as_bytes()),
-                    offset: before.len(),
-                    length: appended.len(),
-                    appended: Fingerprint::of_bytes(appended.as_bytes()),
-                    pdf: pdfs.first(),
-                };
                 Ok(Planned::New(Box::new(Plan::Bibtex {
                     before,
                     after,
-                    receipt,
+                    key,
                     pdfs,
                 })))
             }
@@ -990,29 +990,43 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<Option<bool>, WriteError> {
         cancelled(cancel)?;
-        let status = if proposal.source.is_some() {
-            Status::Applied
-        } else {
-            Status::Kept
-        };
+        let status = proposal.written();
         let again = proposal.broke_off();
         let receipt = match &plan {
-            Plan::Bibtex { receipt, .. } => receipt.clone(),
+            Plan::Bibtex { key, pdfs, .. } => Receipt::Bibtex {
+                key: key.clone(),
+                pdf: pdfs.first(),
+                change: None,
+            },
             Plan::Zotero { client, plan } => plan.receipt(client, proposal.receipt.take())?,
         };
         proposal.status = Status::Writing;
         proposal.receipt = Some(receipt);
         store.save(proposal)?;
+        let mut made = None;
         let published = permit_commit(settings_path, proposal, |proposal| {
             cancelled(cancel)?;
             match (&proposal.target, plan) {
                 (
                     Destination::Bibtex { file, .. },
                     Plan::Bibtex {
-                        before, after, pdfs, ..
+                        before,
+                        after,
+                        key,
+                        pdfs,
                     },
                 ) => {
-                    pdfs.save(store, file, &before, &after, bib::Adding::One(proposal), cancel)?;
+                    let plan = change::Plan {
+                        entry: Some(change::Entry::new(&key, &before, &after)),
+                        keys: vec![key],
+                        ..pdfs.plan(file, &before, &after)?
+                    };
+                    let noted = |change: &Fingerprint| {
+                        let mut writing = proposal.clone();
+                        writing.changed(change);
+                        store.save(&writing)
+                    };
+                    made = Some(change::write(store, plan, noted, || Ok(()), cancel)?);
                     Ok(None)
                 }
                 (Destination::Zotero { route, zotero, .. }, Plan::Zotero { plan, .. }) => {
@@ -1026,6 +1040,9 @@ impl Engine {
                 _ => Err(WriteProblem::Invalid.into()),
             }
         });
+        if let Some(change) = &made {
+            proposal.changed(change);
+        }
         let mut attachment_saved = None;
         match published {
             Ok(Some(made)) => {
@@ -1184,7 +1201,7 @@ enum Plan {
     Bibtex {
         before: String,
         after: String,
-        receipt: Receipt,
+        key: String,
         pdfs: saved::Copies,
     },
     Zotero {

@@ -378,9 +378,7 @@ impl Work {
                 .map_err(|(error, left)| (error, left.map(TakeBack::Works))),
             TakeBack::Manuscript { path, text } => {
                 let store = write::Proposals::beside(&self.settings);
-                write::manuscript::undo(&store, &path, change, &self.cancel)
-                    .map(|()| Vec::new())
-                    .map_err(|error| {
+                write::change::undo(&store, &path, change, &self.cancel).map_err(|error| {
                         let again = error.kind().can_pass() && path.exists();
                         (error, again.then_some(TakeBack::Manuscript { path, text }))
                     })
