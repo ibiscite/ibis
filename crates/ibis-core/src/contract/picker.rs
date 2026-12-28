@@ -1052,6 +1052,10 @@ pub enum WordRefusal {
     Citation,
     /// The style prints the citation without its page or section.
     Locator,
+    /// The citation to replace has text the person changed by hand.
+    Edited,
+    /// The citation to replace holds a change to accept or reject, a note or a picture.
+    Held,
     /// The document's style is unknown or cannot write its citations.
     Style,
     /// The document cites more than Ibis can write at once.
@@ -1126,6 +1130,10 @@ pub struct PickerScreen {
     pub scope_suggestions: Option<Vec<PickerScopeSuggestion>>,
     pub sort: PickerSort,
     pub sort_options: Vec<PickerSortOption>,
+    /// The citation that Return replaces, as it stands in the document, for the line
+    /// above the preview: "(Vale, 2021) becomes".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaces: Option<String>,
     /// What the finished citation leaves out, beside the preview.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub left_out: Option<String>,
@@ -1748,12 +1756,16 @@ pub enum PickerIntent {
     /// The citation at the cursor, as `ibis word insert --offer-citation` gave it. It
     /// opens in the picker unless a citation is already being made there.
     CitationHere {
+        /// `revision` of the opening it was read for. One for an earlier opening is dropped.
+        opening: u64,
         citation: String,
     },
     /// The line the cursor is in, on either side of it, from an app that can also select
     /// in it. A citation the cursor stands in opens in the picker, unless one is already
     /// being made there. Read for this alone: Ibis keeps no more than that citation.
     TextHere {
+        /// `revision` of the opening it was read for. One for an earlier opening is dropped.
+        opening: u64,
         before: String,
         after: String,
     },

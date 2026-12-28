@@ -97,9 +97,21 @@ pub(super) fn run(
                     Ok(outcome) => json!({ "done": outcome, "corrected": writer.corrects }),
                     Err(problem) => json!({ "failed": refusal(problem) }),
                 };
-                protocol::write_frame(*output.borrow_mut(), &line)
-                    .map_err(|_| EngineError::new(ErrorCode::Internal))?;
-                if answer.is_err() {
+                let written = protocol::write_frame(*output.borrow_mut(), &line)
+                    .map_err(|_| EngineError::new(ErrorCode::Internal));
+                let mut told = told(&answer);
+                // The add-on can still take the whole step back, so it has the last word.
+                let closed = (token.is_some() && answer.is_ok()).then(|| closed(written.is_ok(), input));
+                match closed {
+                    Some(Some(true)) | None => {}
+                    Some(Some(false)) => told = libreoffice::Answer::Refused(libreoffice::Refusal::Failed),
+                    Some(None) => told = libreoffice::Answer::Unknown,
+                }
+                if let Some(token) = token {
+                    libreoffice::answer(token, told);
+                }
+                written?;
+                if answer.is_err() || closed == Some(None) {
                     return Ok(ExitCode::Internal);
                 }
                 if file_event.is_some() {
@@ -201,28 +213,40 @@ fn change(
         "refresh" | "restore" => Edit::Refresh,
         _ => return Err(Problem::Word(None)),
     };
-    let result = document::run_in(
+    document::run_in(
         writer,
         FieldsApp::Libreoffice,
         command,
         style.as_deref(),
         false,
         &mut fields,
-    );
-    if let Some(token) = token {
-        use libreoffice::{Answer, Refusal};
-        let answer = match &result {
-            Ok(_) => Answer::Arrived,
-            Err(Problem::Damaged(message)) => Answer::Refused(Refusal::Damaged(message.clone())),
-            Err(Problem::MissingStyle(style)) => Answer::Refused(Refusal::Damaged(libreoffice::missing_style(style))),
-            Err(Problem::Changed | Problem::Switched) => Answer::Refused(Refusal::Changed),
-            Err(Problem::Refused(reason)) if reason == "citation-changed" => Answer::Refused(Refusal::Changed),
-            Err(Problem::Refused(_)) => Answer::Refused(Refusal::Failed),
-            Err(_) => Answer::Unknown,
-        };
-        libreoffice::answer(token, answer);
+    )
+}
+
+/// Whether the add-on closed the Undo step with the citation in it, if it says.
+fn closed(told: bool, input: &mut impl BufRead) -> Option<bool> {
+    if !told {
+        return None;
     }
-    result
+    protocol::read_response_frame(input).ok().flatten()?["closed"].as_bool()
+}
+
+/// What to tell the picker about the citation it left.
+fn told(result: &Result<document::Outcome, Problem>) -> libreoffice::Answer {
+    use libreoffice::{Answer, Refusal};
+    match result {
+        Ok(_) => Answer::Arrived,
+        Err(Problem::Damaged(message)) => Answer::Refused(Refusal::Damaged(message.clone())),
+        Err(Problem::MissingStyle(style)) => Answer::Refused(Refusal::Damaged(libreoffice::missing_style(style))),
+        Err(Problem::Changed | Problem::Switched) => Answer::Refused(Refusal::Changed),
+        Err(Problem::Refused(reason)) if reason == "citation-changed" => Answer::Refused(Refusal::Changed),
+        Err(Problem::Refused(reason)) if matches!(reason.as_str(), "kept-edited" | "kept-held") => {
+            let said = ibis_engine::catalogue::text(&format!("word-pane-refusal-{reason}"), None, &[]);
+            Answer::Refused(said.map_or(Refusal::Failed, Refusal::Damaged))
+        }
+        Err(Problem::Refused(_)) => Answer::Refused(Refusal::Failed),
+        Err(_) => Answer::Unknown,
+    }
 }
 
 /// The open Writer document, through the add-on on the other end of the pipes.
@@ -333,14 +357,7 @@ impl<R: BufRead, W: Write> Writer<'_, R, W> {
         let field: document::DocField =
             serde_json::from_value(self.ask(json!({"action":"selected"}))?).map_err(|_| Problem::Changed)?;
         let snapshot = self.read()?;
-        let codes = snapshot.fields.iter().map(|field| field.code.as_str());
-        let style = ibis_engine::Field::document_style(FieldsApp::Libreoffice, snapshot.prefs.as_deref(), codes);
-        let asked = ibis_engine::Asked {
-            document: snapshot.name,
-            id: field.id,
-            code: field.code,
-            style,
-        };
+        let asked = snapshot.asked(FieldsApp::Libreoffice, &field).ok_or(Problem::Changed)?;
         libreoffice::ask(asked).map_err(|code| match code {
             ErrorCode::BadInput => Problem::Refused("unreadable-field".into()),
             _ => Problem::Engine,

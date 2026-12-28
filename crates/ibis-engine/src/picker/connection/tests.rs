@@ -582,6 +582,8 @@ fn held(items: &Value) -> crate::Asked {
         document: "invented document".into(),
         id: "b1".into(),
         code: format!("ZOTERO_ITEM CSL_CITATION {json} RNDinvented1"),
+        text: String::new(),
+        among: None,
         style: Some("apa".into()),
     }
 }
@@ -3420,4 +3422,44 @@ fn proposed_edits_use_the_desktop_grant_and_only_the_reviewed_row_changes() {
         );
     }
     assert_eq!(std::fs::read_to_string(file).unwrap(), before.replace("1999", "{2001}"));
+}
+
+#[test]
+fn what_was_at_the_cursor_reaches_only_the_opening_it_was_read_for() {
+    let rig = coast_library();
+    let mut picker = rig.picker();
+    let app = if cfg!(target_os = "macos") {
+        "com.apple.textedit"
+    } else if cfg!(windows) {
+        "notepad.exe"
+    } else {
+        "gedit"
+    };
+    let open = |picker: &mut Switcher<'_>| {
+        let request = json!({"language":"en-US","resume":true,"summoned":true,"app":app});
+        let opened = picker
+            .picker
+            .open_on(serde_json::from_value(request).unwrap(), None)
+            .unwrap();
+        if picker.picker.loading.is_some() {
+            let read = picker.loaded.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+            picker.picker.complete_library(read).unwrap();
+        }
+        opened.revision
+    };
+    let first = open(&mut picker);
+    assert_eq!(picker.picker.asks_here, Some(first));
+    picker.act(PickerIntent::Dismiss);
+    assert_eq!(picker.picker.asks_here, None);
+    let second = open(&mut picker);
+    let here = |opening| PickerIntent::TextHere {
+        opening,
+        before: "Tides [@".into(),
+        after: "gone2020] rise".into(),
+    };
+    // A late answer for the first leaves the question of the second open.
+    picker.act(here(first));
+    assert_eq!(picker.picker.asks_here, Some(second), "{first} came for {second}");
+    picker.act(here(second));
+    assert_eq!(picker.picker.asks_here, None);
 }

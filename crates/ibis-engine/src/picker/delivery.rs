@@ -607,6 +607,12 @@ pub(super) fn receipt(
         DeliveryEffect::Stopped {} => crate::catalogue::say(language, "picker-delivery-stopped", &[]),
         DeliveryEffect::WriteFailed {} => match &word {
             Some(WordInsertion::Damaged { message }) => message.clone(),
+            Some(WordInsertion::Refused {
+                reason: WordRefusal::Edited,
+            }) => crate::catalogue::say(language, "word-pane-refusal-kept-edited", &[]),
+            Some(WordInsertion::Refused {
+                reason: WordRefusal::Held,
+            }) => crate::catalogue::say(language, "word-pane-refusal-kept-held", &[]),
             Some(WordInsertion::Refused { reason }) => {
                 fix = (*reason == WordRefusal::Automation && system == System::Macos)
                     .then_some(PickerFix::AllowAutomation);

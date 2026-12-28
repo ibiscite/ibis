@@ -341,6 +341,10 @@ def run(writer, command, token=None, *, title="", moved=None, **asked):
         watchdog.cancel()
         if step:
             failed = step.end(failed)
+        if done and command == "insert":
+            # Only now is the citation there to stay, and the picker may say so.
+            with suppress(Exception):
+                send(process, {"closed": not failed})
         if failed or not park(key, process):
             finish(process)
     return done, failed

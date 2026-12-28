@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # Run with a Python that imports UNO.
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from copy import deepcopy
 import faulthandler
 import hashlib
@@ -155,9 +155,9 @@ class WriterAdapterTest(unittest.TestCase):
         self.writer.trim.assert_called_once_with({"id": "b2", "code": "new"}, new)
 
     def test_only_a_cursor_in_a_citation_or_one_selected_whole_is_on_it(self):
-        code = "ZOTERO_ITEM CSL_CITATION {} RND1"
+        field = {"id": "b1", "code": "ZOTERO_ITEM CSL_CITATION {} RND1"}
         mark = SimpleNamespace(getAnchor=lambda: SimpleNamespace(start=10, end=20))
-        self.writer.fields = Mock(return_value=[({"id": "b1", "code": code}, mark)])
+        self.writer.fields = Mock(return_value=[(field, mark)])
         self.writer.look_over = Mock()
         self.writer.still = MagicMock()
         order = lambda left, right: (left < right) - (left > right)  # noqa: E731
@@ -182,6 +182,11 @@ class WriterAdapterTest(unittest.TestCase):
         for place in ((10, 10), (20, 20), (5, 15), (10, 15), (30, 30)):
             self.assertFalse(on(*place), place)
         self.assertFalse(on(18, 18, own=16))
+        # Pasted from Word it is still a field of Word, and another field is none.
+        field["code"] = " ADDIN ZOTERO_ITEM CSL_CITATION {} "
+        self.assertTrue(on(12, 15))
+        field["code"] = " ADDIN ZOTERO_BIBL {} CSL_BIBLIOGRAPHY "
+        self.assertFalse(on(12, 15))
         self.writer.cursor = Mock(side_effect=WriterError("selection"))
         self.assertFalse(self.writer.on_citation())
 
@@ -324,8 +329,9 @@ class HelperTest(unittest.TestCase):
         self.assertEqual(self.start.call_args.args[0], [str(self.program), "libreoffice", "edit"])
         writes = self.helper.stdin.write.call_args_list
         requests = list(self.frames(BytesIO(b"".join(call.args[0] for call in writes))))
-        self.assertEqual(requests, [{"command": "insert", "token": "a" * 32}, {"command": "refresh"},
-                                    {"command": "restore"}, {"command": "insert", "token": "b" * 32}])
+        # The picker hears that a citation arrived only once its Undo step is closed.
+        self.assertEqual(requests, [{"command": "insert", "token": "a" * 32}, {"closed": True}, {"command": "refresh"},
+                                    {"command": "restore"}, {"command": "insert", "token": "b" * 32}, {"closed": True}])
 
     def test_failed_refresh_retires_the_helper_before_the_next_insert(self):
         fresh = self.start.return_value = Mock()
@@ -347,8 +353,8 @@ class HelperTest(unittest.TestCase):
         self.assertIsNone(self.session["run"](self.writer, "refresh")[1])
         self.assertEqual(self.start.call_count, 2)
         self.helper.wait.assert_called_once()
-        self.helper.stdin.write.assert_called_once()
         fresh.stdin.write.assert_called_once()
+        self.assertNotIn(b"refresh", b"".join(call.args[0] for call in self.helper.stdin.write.call_args_list))
 
     def test_removed_executable_leaves_no_idle_process(self):
         self.program.unlink()
@@ -460,11 +466,13 @@ class HelperTest(unittest.TestCase):
         self.assertEqual(self.session["told"], {("first", "copied")})
 
     def test_close_during_write_does_not_raise_or_park(self):
+        self.writer.apply.return_value = None
         self.session["frames"] = lambda stream: iter([{"action": "write"}, {"done": {}}])
         manager = self.writer.document.getUndoManager()
         manager.leaveUndoContext.side_effect = RuntimeError("closed")
         manager.removeUndoManagerListener.side_effect = RuntimeError("closed")
         self.assertEqual(self.session["run"](self.writer, "insert", "a" * 32)[1], "unfinished")
+        self.assertIn(b'{"closed": false}', self.helper.stdin.write.call_args.args[0])
         self.assertFalse(self.session["idle"])
 
 
@@ -597,7 +605,13 @@ class StoppedEditTest(unittest.TestCase):
         path.write_text(json.dumps({"token": token, "until_ms": int(time.time() * 1000) + 4900,
                                     "citation": {"style": style, "references": [reference]}, "corrected": corrected}))
         _, failed = self.addon["run"](writer, "insert", token)
-        answer = json.loads(path.read_text())
+        # Ibis answers the picker after the add-on has closed the Undo step.
+        until = time.monotonic() + 5
+        answer = None
+        while time.monotonic() < until and (answer is None or "token" in answer):
+            time.sleep(0.01)
+            with suppress(OSError, ValueError):
+                answer = json.loads(path.read_text())
         if refused:
             self.assertIn("Refused", answer)
             return failed
@@ -607,7 +621,7 @@ class StoppedEditTest(unittest.TestCase):
     def test_deleted_citation_returns_a_refusal_to_the_picker(self):
         paper = Paper()
         code, _, _ = paper.fields.pop()
-        asked = {"document": "writer", "id": "b2", "code": code}
+        asked = {"document": "writer", "id": "b2", "code": code, "text": ""}
         corrected = {"asked": asked, "cites": [], "unsorted": False}
         before = paper.state()
         self.assertEqual(self.insert(paper, "Island", refused=True, corrected=corrected), "citation-changed")

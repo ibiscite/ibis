@@ -765,7 +765,14 @@ on run argv
       set codeStart to start of content of field code of f
       if codeStart > selectionEnd then exit repeat
       set resultEnd to end of content of result range of f
-      if selectionEnd ≤ resultEnd then
+      if selectionEnd = resultEnd + 1 and selectionStart < selectionEnd and selectionStart ≥ codeStart - 1 and includeOutline is "0" and codeStart > hereStart then
+        -- A citation selected whole, with its closing mark, is still that citation.
+        set c to content of field code of f
+        set whole to c starts with " ADDIN ZOTERO_ITEM " or c starts with "ADDIN ZOTERO_ITEM " or c starts with " ZOTERO_ITEM " or c starts with "ZOTERO_ITEM "
+      else
+        set whole to false
+      end if
+      if selectionEnd ≤ resultEnd or whole then
         set enclosing to enclosing + 1
         if includeOutline is "0" and codeStart > hereStart then
           set c to content of field code of f

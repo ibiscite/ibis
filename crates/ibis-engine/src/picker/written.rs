@@ -42,12 +42,20 @@ impl PickerSession {
         let now = self.format().filter(|format| kind(format).is_some());
         let others = FORMATS.iter().map(|(id, _)| (*id).to_owned());
         let mut found = Found::Nothing;
+        let mut unread: Vec<std::ops::Range<usize>> = Vec::new();
         for format in now.into_iter().chain(others) {
             let Some((range, cited)) = kind(&format).and_then(|kind| manuscript::around(kind, &line, before.len()))
             else {
                 continue;
             };
             let text = &line[range.clone()];
+            // Part of a citation that Ibis can't write again is no citation of its own.
+            if unread
+                .iter()
+                .any(|whole| whole.start < range.start || range.end < whole.end)
+            {
+                continue;
+            }
             if self.read_written(engine, text, &format).is_some() {
                 let units = |text: &str| text.encode_utf16().count();
                 let over = PickerOver {
@@ -63,18 +71,20 @@ impl PickerSession {
                 .is_ok_and(|library| cited.cites.iter().any(|cite| named(&library, &cite.key).is_some()));
             if known || !text.starts_with('@') {
                 found = Found::Unread;
+                unread.push(range);
             }
         }
         found
     }
 
-    /// Its references, if this format writes them as this same text.
+    /// Its references, if this format writes them as this same text, and whether a page
+    /// stands among its words.
     pub(super) fn read_written(
         &self,
         engine: &Engine,
         text: &str,
         format: &str,
-    ) -> Option<Vec<(PickerRow, PickerDetails)>> {
+    ) -> Option<(Vec<(PickerRow, PickerDetails)>, bool)> {
         let first = text.chars().next()?.len_utf8();
         let (range, cited) = manuscript::around(kind(format)?, text, first)?;
         if range != (0..text.len()) {
@@ -98,10 +108,11 @@ impl PickerSession {
                 continue;
             };
             if again == text {
-                return Some(entries);
+                let page = plain && cited.cites.iter().any(|cite| cite.locator.is_some());
+                return Some((entries, page));
             }
             if close.is_none() && same_page(text, &again) {
-                close = Some(entries);
+                close = Some((entries, false));
             }
         }
         close

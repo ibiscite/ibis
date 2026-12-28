@@ -342,6 +342,24 @@ impl Field {
         self.review().issues.contains(&"manual")
     }
 
+    /// Whether what is asked of this citation gives it other papers than it has.
+    /// `now` is the citation as it would be written.
+    fn changes_papers(&self, now: &Map<String, Value>) -> bool {
+        // A new citation's field has none yet.
+        let Some(cited) = self.set.as_ref().and_then(|_| Field::cited(&self.code)) else {
+            return false;
+        };
+        let now = now.get("citationItems").and_then(Value::as_array);
+        now.is_none_or(|now| {
+            now.len() != cited.len()
+                || now.iter().zip(&cited).any(|(item, was)| {
+                    let uris = item.get("uris").and_then(Value::as_array);
+                    let mut uris = uris.into_iter().flatten().filter_map(Value::as_str);
+                    !uris.any(|uri| was.addresses.iter().any(|address| address == uri))
+                })
+        })
+    }
+
     fn damaged(&self) -> bool {
         self.code.contains(CITATION) && self.review().issues.contains(&"missing")
     }
@@ -568,6 +586,10 @@ pub enum FieldsRefusal {
     SecondBibliography,
     /// Two fields share one id.
     SameId(String),
+    /// This field was asked to cite other papers, and its text is the person's.
+    KeptEdited(String),
+    /// The same, and its text holds more than Ibis can write again.
+    KeptHeld(String),
     /// A reference the libraries cannot give.
     Reference {
         field: String,
@@ -1245,6 +1267,17 @@ fn refresh(
                 } else {
                     kept_reason(&old, &field.text, new)
                 };
+                // Wording that stays must not come to stand over another paper.
+                if let Some(reason) = kept_as
+                    && field.changes_papers(&json)
+                {
+                    let id = field.id.clone();
+                    return Ok(Err(if reason == KeptReason::Held {
+                        FieldsRefusal::KeptHeld(id)
+                    } else {
+                        FieldsRefusal::KeptEdited(id)
+                    }));
+                }
                 if defer || kept_as.is_some() {
                     if let Some(reason) = kept_as {
                         let mut entry = keep(reason);

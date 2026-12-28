@@ -4902,8 +4902,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
     case removeFilter(query: String, start: UInt64)
     case sort(sort: PickerSort)
     case selected(text: String)
-    case citationHere(citation: String)
-    case textHere(after: String, before: String)
+    case citationHere(citation: String, opening: UInt64)
+    case textHere(after: String, before: String, opening: UInt64)
     case suggest(source: PickerSuggestionKind, text: String)
     case suggestReaderPage(reader: PickerReaderPage)
     case suggestDocument(path: String)
@@ -4969,6 +4969,7 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case sort = "sort"
         case text = "text"
         case citation = "citation"
+        case opening = "opening"
         case after = "after"
         case before = "before"
         case source = "source"
@@ -5002,7 +5003,6 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case mouse = "mouse"
         case presentation = "presentation"
         case feedback = "feedback"
-        case opening = "opening"
         case prompt = "prompt"
         case decision = "decision"
         case file = "file"
@@ -5022,8 +5022,8 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case "remove-filter": self = .removeFilter(query: try container.decode(String.self, forKey: .query), start: try container.decode(UInt64.self, forKey: .start))
         case "sort": self = .sort(sort: try container.decode(PickerSort.self, forKey: .sort))
         case "selected": self = .selected(text: try container.decode(String.self, forKey: .text))
-        case "citation-here": self = .citationHere(citation: try container.decode(String.self, forKey: .citation))
-        case "text-here": self = .textHere(after: try container.decode(String.self, forKey: .after), before: try container.decode(String.self, forKey: .before))
+        case "citation-here": self = .citationHere(citation: try container.decode(String.self, forKey: .citation), opening: try container.decode(UInt64.self, forKey: .opening))
+        case "text-here": self = .textHere(after: try container.decode(String.self, forKey: .after), before: try container.decode(String.self, forKey: .before), opening: try container.decode(UInt64.self, forKey: .opening))
         case "suggest": self = .suggest(source: try container.decode(PickerSuggestionKind.self, forKey: .source), text: try container.decode(String.self, forKey: .text))
         case "suggest-reader-page": self = .suggestReaderPage(reader: try container.decode(PickerReaderPage.self, forKey: .reader))
         case "suggest-document": self = .suggestDocument(path: try container.decode(String.self, forKey: .path))
@@ -5107,13 +5107,15 @@ enum PickerIntent: Codable, Hashable, Sendable {
         case let .selected(text):
             try container.encode("selected", forKey: .intent)
             try container.encode(text, forKey: .text)
-        case let .citationHere(citation):
+        case let .citationHere(citation, opening):
             try container.encode("citation-here", forKey: .intent)
             try container.encode(citation, forKey: .citation)
-        case let .textHere(after, before):
+            try container.encode(opening, forKey: .opening)
+        case let .textHere(after, before, opening):
             try container.encode("text-here", forKey: .intent)
             try container.encode(after, forKey: .after)
             try container.encode(before, forKey: .before)
+            try container.encode(opening, forKey: .opening)
         case let .suggest(source, text):
             try container.encode("suggest", forKey: .intent)
             try container.encode(source, forKey: .source)
@@ -5932,6 +5934,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
     let referenceList: PickerReferenceList?
     let rememberedFormatOwner: String?
     let repeatReference: String?
+    let replaces: String?
     let rowMenuTarget: ItemRef?
     let rowMenus: [PickerRowMenu]
     let scopeSuggestions: [PickerScopeSuggestion]?
@@ -5976,6 +5979,7 @@ struct PickerScreen: Codable, Hashable, Sendable {
         case referenceList = "reference_list"
         case rememberedFormatOwner = "remembered_format_owner"
         case repeatReference = "repeat_reference"
+        case replaces = "replaces"
         case rowMenuTarget = "row_menu_target"
         case rowMenus = "row_menus"
         case scopeSuggestions = "scope_suggestions"
@@ -9655,6 +9659,8 @@ enum WordRefusal: String, Codable, Hashable, Sendable {
     case anotherWork = "another-work"
     case citation = "citation"
     case locator = "locator"
+    case edited = "edited"
+    case held = "held"
     case style = "style"
     case tooLarge = "too-large"
     case failed = "failed"
