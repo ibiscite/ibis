@@ -200,9 +200,15 @@ such as “12:34” or “1:02:03”. Add the time after the title in
 `search --shorthand` to find the recording and pick up its timestamp.
 If the selected format cannot include the timestamp, the citation is refused.
 
+For a recording with an HTTPS YouTube watch, youtu.be, YouTube embed or
+Vimeo video link, choose **Open at Timestamp** in the picker's row menu.
+`show --at` prints the same link without opening it. Both need one timestamp.
+Lists and ranges can still be cited.
+
 ```sh
 ibis search "Coastal Field Film 12:34" --shorthand --file media.csl.json
 ibis cite coastal-video --locator 12:34 --style apa --file media.csl.json
+ibis show coastal-video --at 12:34 --file media.csl.json
 ```
 
 The picker, CLI and MCP use the same query. Combine words and quoted phrases
@@ -427,6 +433,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | --- | --- |
 | `KEY` | The citation key of the reference |
 | `--id ID_JSON` | The reference's id, as the JSON that ibis search --json prints |
+| `--at TIME` | Print the recording link at one timestamp (12:34 or 1:02:03) |
 
 **`ibis zotero-link`**: Print a link to a reference or PDF in Zotero
 

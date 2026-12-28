@@ -50,6 +50,7 @@ struct Offers {
     pdf: bool,
     attachments: bool,
     page: Option<NonZeroU32>,
+    timestamp: bool,
     quick_look: bool,
     /// macOS, and the library is a `.bib` file BibDesk can open.
     bibdesk: bool,
@@ -71,6 +72,7 @@ fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<I
         pdf,
         attachments,
         page,
+        timestamp,
         quick_look,
         bibdesk,
     } = offers;
@@ -83,6 +85,7 @@ fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<I
             command(PickerActionId::OpenAtPage).label,
             pdf && page.is_some(),
         ),
+        (OpenAtTimestamp, "picker-row-open-at-timestamp", timestamp),
         (OpenLink, "picker-row-open-link", has_link),
         (CopyCitation, crate::keys::label_id(PickerActionId::Copy), copy_citation),
         (CopyEntry, "picker-copy-entry", true),
@@ -123,8 +126,8 @@ fn submenu(id: PickerRowAction) -> Option<&'static str> {
         Attachments | OpenPdf | OpenPdfInZotero | QuickLookPdf | SavePdfCopy | RevealPdf | CopyPdfPath => {
             Some("picker-row-files")
         }
-        OpenPreview | Highlights | OpenAtPage | OpenLink | RevealInZotero | ShowInBibdesk | AddLookupBibtex
-        | AddLookupZotero | OpenFlagged => None,
+        OpenPreview | Highlights | OpenAtPage | OpenAtTimestamp | OpenLink | RevealInZotero | ShowInBibdesk
+        | AddLookupBibtex | AddLookupZotero | OpenFlagged => None,
     }
 }
 
@@ -301,9 +304,21 @@ impl PickerSession {
                 && matches!(action, PickerRowAction::CopyCitation | PickerRowAction::OpenPdf))
     }
 
-    fn row_page(&self, item: &ItemRef) -> Option<NonZeroU32> {
-        self.pending().into_iter().find_map(|entry| {
-            let locator = entry.details.locator?;
+    // A row command names an item, not an occurrence. Never guess which of
+    // two citations to follow, or open a link changed since the row was shown.
+    fn row_recording(entries: &[PickerEntry], object: &SnapshotObject) -> Option<String> {
+        let record = object.object.as_record()?;
+        let mut matches = entries.iter().filter(|entry| entry.row.id == record.id);
+        let entry = matches.next()?;
+        if matches.next().is_some() || entry.row.cite != object.fingerprints.cite {
+            return None;
+        }
+        ibis_core::identifier::recording_link(record, entry.details.locator.as_ref()?)
+    }
+
+    fn row_page(entries: &[PickerEntry], item: &ItemRef) -> Option<NonZeroU32> {
+        entries.iter().find_map(|entry| {
+            let locator = entry.details.locator.as_ref()?;
             (&entry.row.id == item && locator.term == LocatorTerm::Page)
                 .then(|| locator.value.parse().ok())
                 .flatten()
@@ -315,6 +330,7 @@ impl PickerSession {
         engine: &Engine,
         sections: &[PickerSection],
         actions: &[PickerAction],
+        entries: &[PickerEntry],
     ) -> Vec<PickerRowMenu> {
         let Ok(snapshot) = engine.snapshot() else {
             return Vec::new();
@@ -327,7 +343,7 @@ impl PickerSession {
                 }
             }
         }
-        self.row_menus_with_files(engine, &snapshot, sections, actions, |item| {
+        self.row_menus_with_files(engine, &snapshot, sections, actions, entries, |item| {
             files.get(item).copied().unwrap_or_default()
         })
     }
@@ -338,6 +354,7 @@ impl PickerSession {
         snapshot: &Snapshot,
         sections: &[PickerSection],
         actions: &[PickerAction],
+        entries: &[PickerEntry],
         files: impl Fn(&ItemRef) -> RowFiles,
     ) -> Vec<PickerRowMenu> {
         let zotero = self.zotero_rows();
@@ -357,7 +374,8 @@ impl PickerSession {
             .chain(selected_on_shelf)
             .filter_map(|row| {
                 let lookup = self.online.lookup().and_then(|snapshot| snapshot.get(&row.id));
-                let LibraryObject::Record(record) = &lookup.or_else(|| snapshot.get(&row.id))?.object else {
+                let object = lookup.or_else(|| snapshot.get(&row.id))?;
+                let LibraryObject::Record(record) = &object.object else {
                     return None;
                 };
                 let local = self.local_pdfs.as_ref().is_some_and(|pdfs| {
@@ -380,7 +398,8 @@ impl PickerSession {
                             zotero: zotero && lookup.is_none(),
                             pdf,
                             attachments: lookup.is_none() && (zotero || files.choose),
-                            page: pdf.then(|| self.row_page(&row.id)).flatten(),
+                            page: pdf.then(|| Self::row_page(entries, &row.id)).flatten(),
+                            timestamp: Self::row_recording(entries, object).is_some(),
                             quick_look: local,
                             bibdesk: bibdesk && lookup.is_none(),
                         },
@@ -534,8 +553,8 @@ impl PickerSession {
             self.run_online(engine, command, None)?;
             return Ok(self.state(engine));
         }
-        let LibraryObject::Record(record) = &lookup.or_else(|| snapshot.get(item)).ok_or(ErrorCode::NotFound)?.object
-        else {
+        let object = lookup.or_else(|| snapshot.get(item)).ok_or(ErrorCode::NotFound)?;
+        let LibraryObject::Record(record) = &object.object else {
             return Err(ErrorCode::NotFound.into());
         };
         let zotero = self.zotero_rows() && lookup.is_none();
@@ -548,11 +567,13 @@ impl PickerSession {
             }
         }
         let pdf = zotero || files.pdf;
-        let page = self.row_page(item);
+        let entries = self.pending();
+        let page = Self::row_page(&entries, item);
         let quick_look = self
             .local_pdfs
             .as_ref()
             .is_some_and(|pdfs| pdfs.available && &pdfs.item == item && Arc::ptr_eq(&pdfs.snapshot, &snapshot));
+        let recording = Self::row_recording(&entries, object);
         let offers = Offers {
             copy_citation: !self.is_editor() && self.format().is_some(),
             copy_ai_question: question.is_some(),
@@ -560,6 +581,7 @@ impl PickerSession {
             pdf,
             attachments: zotero || files.choose,
             page,
+            timestamp: recording.is_some(),
             quick_look,
             bibdesk: self.bibdesk_rows() && lookup.is_none(),
         };
@@ -658,6 +680,10 @@ impl PickerSession {
             }
             OpenPdfInZotero => PickerEffect::Open {
                 uri: super::palette::pdf_link(engine, item, true, None, &cancel)?.0,
+                page: None,
+            },
+            OpenAtTimestamp => PickerEffect::Open {
+                uri: recording.ok_or(ErrorCode::BadInput)?,
                 page: None,
             },
             OpenLink => PickerEffect::Open {
@@ -768,8 +794,8 @@ impl PickerSession {
                         return Ok(state);
                     }
                     Attachments | CopyCitation | OpenPreview | Highlights | OpenPdf | OpenPdfInZotero | OpenAtPage
-                    | OpenLink | QuickLookPdf | RevealPdf | CopyPdfPath | SavePdfCopy | RevealInZotero
-                    | ShowInBibdesk | AddLookupBibtex | AddLookupZotero | OpenFlagged => {
+                    | OpenAtTimestamp | OpenLink | QuickLookPdf | RevealPdf | CopyPdfPath | SavePdfCopy
+                    | RevealInZotero | ShowInBibdesk | AddLookupBibtex | AddLookupZotero | OpenFlagged => {
                         unreachable!()
                     }
                 }

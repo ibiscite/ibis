@@ -3,7 +3,12 @@ use super::*;
 pub(super) fn declare_show(method: Method, subcommand: Command) -> Command {
     let command = subcommand.args(reference_args());
     if method == Method::Show {
-        command.about("Show one reference")
+        command.about("Show one reference").arg(
+            Arg::new("at")
+                .long("at")
+                .value_name("TIME")
+                .help("Print the recording link at one timestamp (12:34 or 1:02:03)"),
+        )
     } else {
         command
             .about("Print a link to a reference or PDF in Zotero")
@@ -59,7 +64,7 @@ pub(super) fn show<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
             json!({"kind":"reveal"})
         };
     }
-    let result = dispatch(engine, method, &params, cancel).map_err(|error| match &key {
+    let mut result = dispatch(engine, method, &params, cancel).map_err(|error| match &key {
         _ if matches!(
             error.reason,
             Some(
@@ -74,6 +79,19 @@ pub(super) fn show<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         None if error.code == ErrorCode::BadInput => Failure::explained(error, cli("cli-id-help", &[])),
         None => Failure::from(error),
     })?;
+    if let Response::Engine(Reply::Show(shown)) = &result.data
+        && let Some(time) = args.get_one::<String>("at")
+    {
+        let uri = shown
+            .value
+            .item
+            .object
+            .as_record()
+            .and_then(|record| ibis_core::identifier::recording_link(record, &ibis_core::locator::read_time(time)?))
+            .ok_or_else(|| Failure::explained(EngineError::new(ErrorCode::BadInput), cli("cli-recording-time", &[])))?;
+        result.data = Response::Local(json!({"uri":uri}));
+        result.text = Some(uri);
+    }
     Ok(Step::Done(Box::new(Execution::Result(
         human::with_summary(result, matches.get_flag("json"), holdings(engine), names, out),
         None,
