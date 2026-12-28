@@ -54,7 +54,7 @@ internal sealed partial class NotificationArea
                     Paste = new TrayPaste(Enabled: populated, Label: populated ? "Pause" : "Resume", Allow: null),
                     ProjectAppend = populated ? undo : null,
                     ProjectReferences = populated
-                        ? [new([new(ProjectReferenceDecision.Add, "Add")], undo.Token, "Invented reason", "Invented reference")]
+                        ? [new([new(ProjectReferenceDecision.Add, "Add")], undo.Change, "Invented reason", "Invented reference")]
                         : [],
                     PendingAdditions = populated ? "Invented addition" : null,
                     AiStatus = new(CanPause: populated, HistoryEnabled: true, Paused: false),
@@ -66,7 +66,7 @@ internal sealed partial class NotificationArea
                 {
                     var choices = tray.PopulateMenu(menu, language);
                     // A delivery while the native menu tracks cannot retarget an earlier choice.
-                    tray.ProjectAppend = undo with { Token = new string('b', 64) };
+                    tray.ProjectAppend = undo with { Change = new string('b', 64) };
                     tray.Recent = [];
                     tray.Previews = [];
                     if (populated)
