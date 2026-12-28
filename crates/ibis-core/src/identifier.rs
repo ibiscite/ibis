@@ -224,6 +224,25 @@ pub fn parse_query(query: &str) -> Option<Identifier> {
     })
 }
 
+/// Open the complete input, keeping an explicitly requested preprint version.
+/// A bare number can name a PMID here, without changing ordinary library searches.
+pub fn open_link(query: &str) -> Option<String> {
+    let query = query.trim();
+    let id = if query.bytes().all(|b| b.is_ascii_digit()) {
+        parse_asked(query)?
+    } else {
+        parse_query(query)?
+    };
+    if id.kind == "arxiv" {
+        // A www host with a seven-digit path can resemble archive.subject/YYMMNNN.
+        if strip_prefix_ci(query, "www.").is_some() && strip_link(query, ARXIV.hosts).is_none() {
+            return public_url(query);
+        }
+        return Some(ARXIV.link.replace("{id}", &id.version_in(query)?));
+    }
+    id.public_link()
+}
+
 pub(crate) fn is_bare_isbn(query: &str) -> bool {
     isbn(trim_wrapping(query.trim())).is_some()
 }

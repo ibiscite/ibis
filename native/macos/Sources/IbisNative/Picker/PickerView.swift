@@ -1,6 +1,43 @@
 import AppKit
 import SwiftUI
 
+private struct SavedHighlights: View {
+    let value: PickerHighlights
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.gapGroup) {
+            Text(verbatim: value.title).macTextStyle(.title3).accessibilityAddTraits(.isHeader)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: DesignTokens.gapSection) {
+                    Text(verbatim: value.reference).macTextStyle(.headline)
+                    if let message = value.message {
+                        Text(verbatim: message).macTextStyle(.body)
+                    }
+                    ForEach(value.marks.indices, id: \.self) { index in
+                        let mark = value.marks[index]
+                        VStack(alignment: .leading, spacing: DesignTokens.gapRelated) {
+                            if let page = mark.page {
+                                Text(verbatim: page).macTextStyle(.subheadline).foregroundStyle(.secondary)
+                            }
+                            Text(verbatim: mark.quote).macTextStyle(.body)
+                            if let comment = mark.comment {
+                                Text(verbatim: comment).macTextStyle(.subheadline).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                .textSelection(.enabled)
+            }
+            Button(PickerWords.text(.closeWindow)) { dismiss() }
+                .keyboardShortcut(.cancelAction)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .padding(DesignTokens.gapPage)
+        .frame(width: CGFloat(LayoutTokens.pickerCompactMacWidth), height: CGFloat(LayoutTokens.sheetHeight))
+    }
+}
+
 struct PickerView: View {
     @ObservedObject var store: PickerStore
     @FocusState private var focusedControl: PickerControl?
@@ -27,6 +64,15 @@ struct PickerView: View {
             .tint(store.accent.pickerColor(contrast))
         } else {
             picker
+                .sheet(isPresented: Binding(
+                    get: { store.savedHighlights != nil },
+                    set: { if !$0 { store.savedHighlights = nil } }
+                ), onDismiss: { store.restoreSearchFocus() }) {
+                    if let value = store.savedHighlights {
+                        SavedHighlights(value: value)
+                            .environment(\.pickerScale, scale)
+                    }
+                }
         }
     }
 

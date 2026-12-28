@@ -77,6 +77,7 @@ fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<I
     let has_link = link(record).is_some();
     [
         (OpenPreview, "preview-open", pdf),
+        (Highlights, "picker-row-highlights", zotero),
         (
             OpenAtPage,
             command(PickerActionId::OpenAtPage).label,
@@ -122,8 +123,8 @@ fn submenu(id: PickerRowAction) -> Option<&'static str> {
         Attachments | OpenPdf | OpenPdfInZotero | QuickLookPdf | SavePdfCopy | RevealPdf | CopyPdfPath => {
             Some("picker-row-files")
         }
-        OpenPreview | OpenAtPage | OpenLink | RevealInZotero | ShowInBibdesk | AddLookupBibtex | AddLookupZotero
-        | OpenFlagged => None,
+        OpenPreview | Highlights | OpenAtPage | OpenLink | RevealInZotero | ShowInBibdesk | AddLookupBibtex
+        | AddLookupZotero | OpenFlagged => None,
     }
 }
 
@@ -443,7 +444,11 @@ impl PickerSession {
 
     /// Where a typed or pasted identifier leads when the library has no row for it.
     pub(super) fn typed_link(&self) -> Option<String> {
-        ibis_core::identifier::parse_query(self.reference_query())?.public_link()
+        let query = self.reference_query().trim();
+        if query.len() > 512 || query.chars().any(|c| c.is_control() || ibis_core::model::is_hidden(c)) {
+            return None;
+        }
+        ibis_core::identifier::open_link(query).or_else(|| crate::online::legal::case_link(query))
     }
 
     /// Opens the paper: its PDF in Ibis's Reader, else its page on the web or in Zotero.
@@ -468,7 +473,9 @@ impl PickerSession {
                 }
                 let found = self.online.lookup().and_then(|snapshot| snapshot.get(item));
                 match found.map(|found| &found.object) {
-                    Some(LibraryObject::Record(record)) => link(record),
+                    Some(LibraryObject::Record(record)) => {
+                        link(record).or_else(|| crate::online::legal::record_case_link(&record.csl))
+                    }
                     _ => super::palette::Links::for_reference(engine, Some(item), None, &cancel).open,
                 }
             }
@@ -673,6 +680,9 @@ impl PickerSession {
                 }
                 PickerEffect::QuickLook { uris }
             }
+            Highlights => PickerEffect::Highlights {
+                value: engine.picker_highlights(row, self.language, &cancel),
+            },
             OpenPreview => PickerEffect::Preview {
                 item: item.clone(),
                 printed: page.map(|page| page.to_string()),
@@ -756,9 +766,9 @@ impl PickerSession {
                         });
                         return Ok(state);
                     }
-                    Attachments | CopyCitation | OpenPreview | OpenPdf | OpenPdfInZotero | OpenAtPage | OpenLink
-                    | QuickLookPdf | RevealPdf | CopyPdfPath | SavePdfCopy | RevealInZotero | ShowInBibdesk
-                    | AddLookupBibtex | AddLookupZotero | OpenFlagged => {
+                    Attachments | CopyCitation | OpenPreview | Highlights | OpenPdf | OpenPdfInZotero | OpenAtPage
+                    | OpenLink | QuickLookPdf | RevealPdf | CopyPdfPath | SavePdfCopy | RevealInZotero
+                    | ShowInBibdesk | AddLookupBibtex | AddLookupZotero | OpenFlagged => {
                         unreachable!()
                     }
                 }

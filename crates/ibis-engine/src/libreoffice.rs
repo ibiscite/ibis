@@ -8,7 +8,10 @@
 //! running LibreOffice runs in place. The citation waits in a file only this
 //! person can read, which the add-on's `insert` takes once.
 use crate::service::now_ms as now;
-use ibis_core::contract::{ErrorCode, picker::PickerWordCitation};
+use ibis_core::contract::{
+    ErrorCode,
+    picker::{PickerHistoryDocument, PickerWordCitation},
+};
 use ibis_os::atomic_file::{AtomicFile, create_private};
 use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
@@ -581,6 +584,97 @@ fn requests() -> Option<PathBuf> {
     Some(folder)
 }
 
+/// Add Citation passes only these values through the CLI's standard input.
+/// A launch that closes the picker must never scope the next shortcut.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Opening {
+    token: String,
+    document: PickerHistoryDocument,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Waiting {
+    opening: Opening,
+    until_ms: u64,
+}
+
+impl Opening {
+    /// Writer runs the menu command synchronously. Never wait here for the
+    /// picker to read the offer: it may need Writer to answer a selection query,
+    /// or another window may handle the launch without opening the picker.
+    pub fn launch(
+        &self,
+        toggle: impl FnOnce(Option<&str>) -> Result<(), ibis_core::contract::EngineError>,
+    ) -> Result<(), ibis_core::contract::EngineError> {
+        let Some(settings) = ibis_os::paths::settings_file() else {
+            return toggle(None);
+        };
+        self.launch_beside(&settings, toggle)
+    }
+
+    fn launch_beside(
+        &self,
+        settings: &Path,
+        toggle: impl FnOnce(Option<&str>) -> Result<(), ibis_core::contract::EngineError>,
+    ) -> Result<(), ibis_core::contract::EngineError> {
+        let token = self.offer_beside(settings);
+        let launched = toggle(token.as_deref());
+        if launched.is_err()
+            && let Some(token) = token
+        {
+            let _ = std::fs::remove_file(settings.with_file_name("libreoffice").join(format!("{token}.opening")));
+        }
+        launched
+    }
+
+    pub(crate) fn offer_beside(&self, settings: &Path) -> Option<String> {
+        let folder = settings.parent()?.join("libreoffice");
+        let settings = crate::settings::load(settings);
+        let saved = settings.cites().ok()?;
+        if !saved.portable.recent_citations() || !saved.portable.word_fields() {
+            return None;
+        }
+        ibis_os::paths::private_folder(&folder).ok()?;
+        sweep(&folder);
+        self.offer_in(&folder, now())
+    }
+
+    fn offer_in(&self, folder: &Path, at: u64) -> Option<String> {
+        let path = Handoff::new(folder, &self.token)?.request.with_extension("opening");
+        if !crate::recents::valid_document(&self.document) {
+            return None;
+        }
+        let mut file = create_private(&path).ok()?;
+        serde_json::to_writer(
+            &mut file,
+            &Waiting {
+                opening: self.clone(),
+                until_ms: at + OPENS_WITHIN.as_millis() as u64,
+            },
+        )
+        .ok()?;
+        Some(self.token.clone())
+    }
+}
+
+pub(crate) fn opened(settings: &Path, token: &str) -> Option<PickerHistoryDocument> {
+    let folder = settings.parent()?.join("libreoffice");
+    ibis_os::paths::private_folder(&folder).ok()?;
+    opening_in(&folder, token, now())
+}
+
+fn opening_in(folder: &Path, token: &str, at: u64) -> Option<PickerHistoryDocument> {
+    let path = Handoff::new(folder, token)?.request.with_extension("opening");
+    let waiting: Waiting = read(&path).ok()?;
+    std::fs::remove_file(path).ok()?;
+    let left = waiting.until_ms.checked_sub(at)?;
+    (left <= OPENS_WITHIN.as_millis() as u64
+        && waiting.opening.token == token
+        && crate::recents::valid_document(&waiting.opening.document))
+    .then_some(waiting.opening.document)
+}
+
 /// A citation of the open document that the person asked to change.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -749,7 +843,9 @@ fn sweep(folder: &Path) {
         let ours = path
             .file_stem()
             .and_then(|token| Handoff::new(folder, token.to_str()?))
-            .is_some_and(|handoff| path == handoff.request || path == handoff.taken);
+            .is_some_and(|handoff| {
+                path == handoff.request || path == handoff.taken || path == handoff.request.with_extension("opening")
+            });
         let old = entry
             .metadata()
             .and_then(|meta| meta.modified())
@@ -837,6 +933,7 @@ pub fn answer(token: &str, result: Answer) {
 pub fn cite(
     citation: &PickerWordCitation,
     corrected: Option<&Corrected>,
+    opening: Option<&str>,
     pressed: Instant,
     until: Instant,
     authorize: impl FnOnce() -> bool,
@@ -848,10 +945,11 @@ pub fn cite(
     let windows = ibis_os::windows::libreoffice().unwrap_or(0);
     let pressed = now() - pressed.elapsed().as_millis() as u64;
     send(&requests()?, (citation, corrected), until, authorize, |token| {
-        run(
-            &program,
-            &[script(&format!("insert({token},{pressed},{windows})")).as_str()],
-        )
+        let call = match opening {
+            Some(opening) => format!("insert_for({token},{pressed},{windows},{opening})"),
+            None => format!("insert({token},{pressed},{windows})"),
+        };
+        run(&program, &[&script(&call)])
     })
 }
 
@@ -1126,6 +1224,58 @@ mod tests {
         );
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
         assert!(!run(&folder.path().join("missing"), &[]));
+    }
+
+    #[test]
+    fn writer_launch_returns_before_the_picker_reads_the_offer() {
+        let folder = tempfile::tempdir().unwrap();
+        let settings = folder.path().join("settings.json");
+        std::fs::write(&settings, r#"{"recent_citations":true,"word_fields":true}"#).unwrap();
+        let opening = Opening {
+            token: "a".repeat(32),
+            document: PickerHistoryDocument {
+                identity: "b".repeat(64),
+                name: "Invented.odt".into(),
+            },
+        };
+        opening
+            .launch_beside(&settings, |token| {
+                assert_eq!(token, Some(opening.token.as_str()));
+                Ok(())
+            })
+            .unwrap();
+        // Asynchronous launch: the menu is already free to answer Writer queries.
+        assert_eq!(opened(&settings, &opening.token), Some(opening.document.clone()));
+        let failure = opening.launch_beside(&settings, |_| Err(ErrorCode::Internal.into()));
+        assert!(failure.is_err());
+        assert!(opened(&settings, &opening.token).is_none());
+    }
+
+    #[test]
+    fn writer_opening_is_private_to_one_launch_and_expires() {
+        let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path();
+        let mut opening = Opening {
+            token: "a".repeat(32),
+            document: PickerHistoryDocument {
+                identity: "b".repeat(64),
+                name: "Invented.odt".into(),
+            },
+        };
+        let token = opening.offer_in(folder, 100).unwrap();
+        assert!(opening.offer_in(folder, 101).is_none());
+        assert!(opening_in(folder, &"c".repeat(32), 102).is_none());
+        assert_eq!(opening_in(folder, &token, 102), Some(opening.document.clone()));
+        assert!(opening_in(folder, &token, 103).is_none());
+        for at in [99, 100 + OPENS_WITHIN.as_millis() as u64 + 1] {
+            opening.offer_in(folder, 100).unwrap();
+            assert!(opening_in(folder, &token, at).is_none());
+        }
+        opening.document.name = "folder/Invented.odt".into();
+        assert!(opening.offer_in(folder, 100).is_none());
+        opening.document.name = "Invented.odt".into();
+        opening.token = "../invented".into();
+        assert!(opening.offer_in(folder, 100).is_none());
     }
 
     #[test]
