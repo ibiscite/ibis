@@ -615,6 +615,20 @@ person's decision. MCP has no edit, delete, approve or Undo method. Citation
 verification also uses the system contract: the engine supplies statuses and
 precise correction spans, and the picker copies the corrected text.
 
+Shortcuts on the Mac sends its own actions: `for_shortcuts` in
+`system_actions.rs` lists them, and a document check is
+`check-document-for-shortcut`. They run on `Engine::open_granted`, an engine
+of its own that finds which chosen libraries are in `shortcuts_libraries`
+before it reads any, opens only those, and refuses any other file. Libraries
+that are off are never read or synced, and the app's own session stays as it
+was. With several Zotero profiles only the signed-in account tells them apart,
+so one without an account, or with an empty personal library, is refused, and
+each read checks the account in the selected local database before reading
+items. The live API would return a personal item just to identify the account. The Spotlight switch,
+`spotlight_libraries`, grants only titles.
+Suggestions and online checks made from it can't draw on the rest. A new
+intent that reads a library belongs there too.
+
 ## Engine model
 
 ```

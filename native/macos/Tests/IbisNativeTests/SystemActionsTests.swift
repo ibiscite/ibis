@@ -9,9 +9,11 @@ final class SystemActionsTests: XCTestCase {
     func testShortcutActionsUseTheSameInventedLibraryAndFormatCatalogue() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()
+        let client = fixture.client()
+        _ = try await client.chooseLibrary(fixture.library)
         let previous = MacSystemActions.current
         var openings: [String] = []
-        MacSystemActions.current = MacSystemActions(engine: fixture.client(), libraryFile: { fixture.library }, open: {
+        MacSystemActions.current = MacSystemActions(engine: client, libraryFile: { fixture.library }, open: {
             switch $0 {
             case let .picker(query): openings.append(query ?? "")
             case let .reviewReference(entry): openings.append(entry)
@@ -22,6 +24,36 @@ final class SystemActionsTests: XCTestCase {
 
         let search = SearchReferencesIntent()
         search.query = "lanterns"
+        let checkText = CheckCitationsIntent()
+        checkText.text = "See [@vale2024lanterns]."
+        let ownDocument = CheckDocumentIntent()
+        ownDocument.document = IntentFile(data: Data("[@vale2024lanterns]\n".utf8), filename: "Invented.md")
+        func assertRefused(_ name: String, line: UInt = #line, _ perform: () async throws -> Void) async {
+            do {
+                try await perform()
+                XCTFail("\(name) used a library that is off.", line: line)
+            } catch {
+                let words = String(localized: (error as? any CustomLocalizedStringResourceConvertible)?
+                    .localizedStringResource ?? "")
+                XCTAssertTrue(words.contains("Shortcuts") && words.contains("Settings"), "\(name): \(words)", line: line)
+                XCTAssertFalse(words.contains("Invented"), line: line)
+            }
+        }
+        await assertRefused("Search") { _ = try await search.perform() }
+        await assertRefused("Check Citations") { _ = try await checkText.perform() }
+        await assertRefused("Check Document") { _ = try await ownDocument.perform() }
+        let system = try MacSystemActions.running()
+        guard case let .spotlightLibraries(libraries) = try await system.call(.spotlightLibraries) else {
+            return XCTFail("Expected the libraries Settings can grant.")
+        }
+        let library = try XCTUnwrap(libraries.first)
+        XCTAssertFalse(library.enabled)
+        XCTAssertFalse(library.shortcuts)
+        // Letting Spotlight show titles lets no shortcut in.
+        try await system.setSpotlight(library.id, enabled: true)
+        await assertRefused("Search with Spotlight on") { _ = try await search.perform() }
+        await assertRefused("Check Document with Spotlight on") { _ = try await ownDocument.perform() }
+        try await system.setShortcuts(library.id, enabled: true)
         let found = try await search.perform()
         let reference = try XCTUnwrap(found.value?.first)
         XCTAssertEqual(reference.title, "Invented lanterns of North Quay")
@@ -70,6 +102,17 @@ final class SystemActionsTests: XCTestCase {
         add.reference = "@book{invented,title={Invented Book}}"
         _ = try await add.perform()
         XCTAssertEqual(openings, ["lanterns", add.reference])
+
+        // Turning the library off stops the reference a shortcut saved.
+        try await system.setShortcuts(library.id, enabled: false)
+        await assertRefused("Saved reference") { _ = try await ReferenceEntityQuery().entities(for: [reference.id]) }
+        await assertRefused("Cite") { _ = try await cite.perform() }
+        await assertRefused("Bibliography of a Document") { _ = try await documentBibliography.perform() }
+        await assertRefused("Check Citations") { _ = try await checkText.perform() }
+        await assertRefused("Check Document") { _ = try await ownDocument.perform() }
+        // The app's own check still uses the library.
+        let own = try await system.verification(checkText.text)
+        XCTAssertEqual(own.rows.map(\.status), [.inLibrary])
     }
 
     @MainActor

@@ -298,7 +298,7 @@ impl EngineError {
                 | ErrorReason::NoPdfText
                 | ErrorReason::NoPdfReader
                 | ErrorReason::PdfIndexing => R::ReviewLibrary,
-                ErrorReason::AttachmentOutsideLibrary => R::ReviewSettings,
+                ErrorReason::AttachmentOutsideLibrary | ErrorReason::ShortcutsPermission => R::ReviewSettings,
                 ErrorReason::NoSuchPages
                 | ErrorReason::QuoteNotFound
                 | ErrorReason::QuoteMultiplePages
