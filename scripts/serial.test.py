@@ -27,7 +27,8 @@ class Builds(unittest.TestCase):
         env = mock.patch.dict(os.environ, HOME=str(self.home), CARGO_TARGET_DIR=str(self.target))
         env.start()
         self.addCleanup(env.stop)
-        for name in ("CI", "IBIS_BUILD_TURN", "CARGO_BUILD_JOBS", "CARGO_BUILD_TARGET", "CARGO_BUILD_BUILD_DIR"):
+        for name in ("CI", "IBIS_BUILD_TURN", "CARGO_BUILD_JOBS", "CARGO_BUILD_TARGET", "CARGO_BUILD_BUILD_DIR",
+                     "RUSTC_WORKSPACE_WRAPPER", "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER"):
             os.environ.pop(name, None)
         queue = mock.patch.multiple(build_turn, QUEUE=self.home / ".cache/ibis-build",
                                     available=lambda: 8 * build_turn.GIB, _one_worker_until=0)
@@ -167,6 +168,35 @@ with build_turn.keep_target(), build_turn.turn():
         with self.assertRaises(TimeoutError):
             build_turn.run(["cargo", "nextest", "run"], finish)
         self.assertFalse(self.needed(self.target))
+
+    @unittest.skipIf(os.name == "nt", "The workspace wrapper is a POSIX executable")
+    def test_shared_target_keeps_the_checkout_wrapper_after_releasing_the_turn(self):
+        calls = []
+
+        def finish(command, env=None):
+            env = os.environ if env is None else env
+            calls.append((env.get("RUSTC_WORKSPACE_WRAPPER"), "IBIS_BUILD_TURN" in env))
+            return 0
+
+        wrapper = str(HERE / "workspace-rustc.sh")
+        for command in (["cargo", "test"], ["cargo", "nextest", "run", "--locked"]):
+            calls.clear()
+            build_turn.run(command, finish)
+            self.assertEqual(calls, [(wrapper, True), (wrapper, False)])
+            self.assertNotIn("RUSTC_WORKSPACE_WRAPPER", os.environ)
+        self.assertEqual(subprocess.check_output([wrapper, sys.executable, "-c",
+                                                  "import sys; print(sys.argv[1])", "two words"]), b"two words\n")
+
+    def test_leave_private_targets_ci_and_custom_wrappers_alone(self):
+        for settings in ({"CARGO_TARGET_DIR": str(Path.cwd() / "target")}, {"CI": "1"},
+                         {"RUSTC_WORKSPACE_WRAPPER": "custom"}, {"CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER": "custom"}):
+            with self.subTest(settings=settings), mock.patch.dict(os.environ, settings):
+                def finish(command, env=None):
+                    self.assertEqual((env or os.environ).get("RUSTC_WORKSPACE_WRAPPER"),
+                                     settings.get("RUSTC_WORKSPACE_WRAPPER"))
+                    return 0
+
+                build_turn.run(["cargo", "build"], finish)
 
     def test_nextest_runs_the_built_selection_without_a_second_cargo_build(self):
         calls = []

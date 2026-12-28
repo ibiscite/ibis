@@ -1042,9 +1042,10 @@ final class EngineClientTests: XCTestCase {
             "read": [:],
             "discover": ["zotero_presence": "available"],
             "set": ["preferences": ["paste": false]],
-            "choose-file": ["libraries": [["name": "invented.bib", "file": "/invented.bib",
-                                          "missing": false, "status": "Opens with the picker"]]],
-            "choose-zotero": ["libraries": [["name": "Zotero", "missing": false, "status": "Opens with the picker"]]],
+            "choose-file": ["libraries": [["name": "invented.bib", "file": "/invented.bib", "missing": false,
+                                          "reload_after_settings": true, "status": "Opens with the picker"]]],
+            "choose-zotero": ["libraries": [["name": "Zotero", "missing": false,
+                                            "reload_after_settings": true, "status": "Opens with the picker"]]],
         ], in: fixture)
         try (relayFixture + #"""
         read_request || exit 1
@@ -1142,7 +1143,10 @@ final class EngineClientTests: XCTestCase {
                 }
                 return replacement
             }
-            try JSONSerialization.data(withJSONObject: result).write(to: fixture.root.appendingPathComponent(name))
+            let data = try JSONSerialization.data(withJSONObject: result)
+            // A failed confirmation read rethrows the original disconnect, hiding a malformed fixture.
+            _ = try JSONDecoder().decode(SettingsResult.self, from: data)
+            try data.write(to: fixture.root.appendingPathComponent(name))
         }
     }
 
