@@ -5508,7 +5508,7 @@ public sealed partial record PickerRow(
     [property: JsonPropertyName("year")] string? Year = null);
 
 [JsonConverter(typeof(PickerRowActionConverter))]
-public enum PickerRowAction { CopyKey, CopyDoi, CopyBibtex, CopyRis, CopyCslJson, CopyEntry, CopyLink, OpenPreview, Highlights, OpenAtPage, QuickLookPdf, AddLookupBibtex, AddLookupZotero, CopyCitation, CopyAtTimestamp, CopyAiQuestion, OpenLink, OpenAtTimestamp, Attachments, OpenPdf, OpenPdfInZotero, RevealPdf, CopyPdfPath, SavePdfCopy, RevealInZotero, ShowInBibdesk, OpenFlagged }
+public enum PickerRowAction { CopyKey, CopyDoi, CopyBibtex, CopyRis, CopyCslJson, CopyEntry, CopyLink, OpenPreview, Highlights, OpenAtPage, QuickLookPdf, AddLookupBibtex, AddLookupZotero, CopyCitation, CopyAtTimestamp, CopyAiQuestion, CopySelection, OpenLink, OpenAtTimestamp, Attachments, OpenPdf, OpenPdfInZotero, RevealPdf, CopyPdfPath, SavePdfCopy, RevealInZotero, ShowInBibdesk, OpenFlagged }
 
 internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
 {
@@ -5530,6 +5530,7 @@ internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
         "copy-citation" => PickerRowAction.CopyCitation,
         "copy-at-timestamp" => PickerRowAction.CopyAtTimestamp,
         "copy-ai-question" => PickerRowAction.CopyAiQuestion,
+        "copy-selection" => PickerRowAction.CopySelection,
         "open-link" => PickerRowAction.OpenLink,
         "open-at-timestamp" => PickerRowAction.OpenAtTimestamp,
         "attachments" => PickerRowAction.Attachments,
@@ -5562,6 +5563,7 @@ internal sealed class PickerRowActionConverter : JsonConverter<PickerRowAction>
         PickerRowAction.CopyCitation => "copy-citation",
         PickerRowAction.CopyAtTimestamp => "copy-at-timestamp",
         PickerRowAction.CopyAiQuestion => "copy-ai-question",
+        PickerRowAction.CopySelection => "copy-selection",
         PickerRowAction.OpenLink => "open-link",
         PickerRowAction.OpenAtTimestamp => "open-at-timestamp",
         PickerRowAction.Attachments => "attachments",

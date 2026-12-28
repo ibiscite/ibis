@@ -759,7 +759,11 @@ mod tests {
     fn a_row_copy_keeps_its_own_clipboard_count_and_permission() {
         let presses = Presses::default();
         assert!(!Presses::copies(PickerRowAction::QuickLookPdf));
-        for action in [PickerRowAction::CopyCitation, PickerRowAction::CopyEntry] {
+        for action in [
+            PickerRowAction::CopyCitation,
+            PickerRowAction::CopyEntry,
+            PickerRowAction::CopySelection,
+        ] {
             assert!(Presses::copies(action));
             let row = presses.begin(12, 4);
             assert!(presses.current(row, Some(12)));
