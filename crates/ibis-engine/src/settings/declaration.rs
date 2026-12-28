@@ -8,9 +8,7 @@ use crate::resting::{Resting, offered};
 use crate::system_actions::destinations;
 use ibis_core::contract::Language;
 use ibis_core::contract::diagnostics::FeedbackKind;
-use ibis_core::contract::picker::{
-    PickerActionId, PickerFix, TrayLibrary, TrayLibraryAction, TrayLibraryCommand, TrayPaste,
-};
+use ibis_core::contract::picker::{PickerFix, TrayLibrary, TrayLibraryAction, TrayLibraryCommand, TrayPaste};
 use ibis_core::contract::settings::{
     Accent, Appearance, BibliographyFormat, Density, InterfaceLanguage, OpeningPlacement, OptionLabel, PickerSize,
     Preference, SearchIcon, SettingsDetailTarget as Detail, SettingsLibrarySourceId, TextSize, WritingPlace,
