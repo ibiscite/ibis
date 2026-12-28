@@ -60,23 +60,12 @@ fn choices_keep_attribution_and_require_an_explicit_id() -> Result<(), EngineErr
 
 #[test]
 fn default_namespace_and_dc_prefixes_are_interchangeable() -> Result<(), EngineError> {
-    let feed =
-        br#"<searchRetrieveResponse xmlns="http://www.loc.gov/zing/srw/" xmlns:d="http://purl.org/dc/elements/1.1/">
-      <numberOfRecords>1</numberOfRecords><records><record><recordData>
-      <dc xmlns="http://www.openarchives.org/OAI/2.0/oai_dc/"><d:title>Wellen &#38; Licht</d:title>
-      <d:creator>Vale, Pat</d:creator><d:creator>Brook, Jo</d:creator>
-      <d:identifier>https://d-nb.info/invented</d:identifier></dc>
-      </recordData></record></records></searchRetrieveResponse>"#;
+    let feed = include_bytes!("dnb.xml");
     let reply = DNB.search("Wellen", 2)?.read(feed, DAY)?;
     let record = select(&reply, "dnb:https://d-nb.info/invented")?;
     assert_eq!(record["title"], "Wellen & Licht");
     assert_eq!(record["author"][1]["family"], "Brook");
-    let alma = br#"<searchRetrieveResponse xmlns="http://www.loc.gov/zing/srw/">
-      <numberOfRecords>1</numberOfRecords><records><record><recordData>
-      <srw_dc:dc xmlns:srw_dc="info:srw/schema/1/dc-schema" xmlns:dc="http://purl.org/dc/elements/1.1/">
-      <dc:identifier>edition</dc:identifier><dc:title>Wellen</dc:title>
-      <dc:identifier>alma:41SLSP_NETWORK/bibs/123</dc:identifier></srw_dc:dc>
-      </recordData></record></records></searchRetrieveResponse>"#;
+    let alma = include_bytes!("swisscovery.xml");
     let reply = SWISSCOVERY.search("Wellen", 1)?.read(alma, DAY)?;
     assert_eq!(
         select(&reply, "swisscovery:alma:41SLSP_NETWORK/bibs/123")?["source"],
@@ -145,5 +134,18 @@ fn untrusted_input_and_unusable_replies_are_not_empty_results() -> Result<(), En
             .err(),
         Some(not_found())
     );
+    Ok(())
+}
+
+#[test]
+fn a_saved_lookup_must_have_one_unambiguous_choice() -> Result<(), EngineError> {
+    let mut saved = CANADA.search("ice", 2)?.read(DATASETS, DAY)?;
+    assert!(super::super::offered(&saved.choices).contains("canada:invented-tides"));
+    saved.choices[0].record["id"] = json!("  ");
+    assert!(select(&saved, "  ").is_err());
+    saved.choices[0].record["id"] = json!("");
+    assert!(select(&saved, "").is_err());
+    saved.choices[0].record["id"] = json!("canada:invented-coves");
+    assert!(select(&saved, "canada:invented-coves").is_err());
     Ok(())
 }

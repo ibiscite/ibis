@@ -1,0 +1,6 @@
+<searchRetrieveResponse xmlns="http://www.loc.gov/zing/srw/">
+      <numberOfRecords>1</numberOfRecords><records><record><recordData>
+      <srw_dc:dc xmlns:srw_dc="info:srw/schema/1/dc-schema" xmlns:dc="http://purl.org/dc/elements/1.1/">
+      <dc:identifier>edition</dc:identifier><dc:title>Wellen</dc:title>
+      <dc:identifier>alma:41SLSP_NETWORK/bibs/123</dc:identifier></srw_dc:dc>
+      </recordData></record></records></searchRetrieveResponse>

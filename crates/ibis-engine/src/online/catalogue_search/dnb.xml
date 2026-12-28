@@ -1,0 +1,6 @@
+<searchRetrieveResponse xmlns="http://www.loc.gov/zing/srw/" xmlns:d="http://purl.org/dc/elements/1.1/">
+      <numberOfRecords>1</numberOfRecords><records><record><recordData>
+      <dc xmlns="http://www.openarchives.org/OAI/2.0/oai_dc/"><d:title>Wellen &#38; Licht</d:title>
+      <d:creator>Vale, Pat</d:creator><d:creator>Brook, Jo</d:creator>
+      <d:identifier>https://d-nb.info/invented</d:identifier></dc>
+      </recordData></record></records></searchRetrieveResponse>

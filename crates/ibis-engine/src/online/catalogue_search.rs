@@ -3,7 +3,8 @@
 mod sru;
 
 use super::{
-    EngineError, LookupChoice, LookupResult, input, lookup_websites::date, normalize_record, not_found, service,
+    EngineError, LookupChoice, LookupResult, OnlineService, input, lookup_websites::date, normalize_record, not_found,
+    service,
 };
 use ibis_core::identifier::public_doi;
 use serde_json::{Value, json};
@@ -22,7 +23,7 @@ enum Protocol {
 /// A known service description. These are not network grants.
 #[derive(Clone, Copy)]
 pub struct Source {
-    id: &'static str,
+    service: OnlineService,
     name: &'static str,
     endpoint: &'static str,
     protocol: Protocol,
@@ -30,7 +31,7 @@ pub struct Source {
 
 // Each SRU endpoint's operation=explain advertises its own index and Dublin Core schema.
 pub const DNB: Source = Source {
-    id: "dnb",
+    service: OnlineService::Dnb,
     name: "Deutsche Nationalbibliothek",
     endpoint: "https://services.dnb.de/sru/dnb",
     protocol: Protocol::Sru {
@@ -40,7 +41,7 @@ pub const DNB: Source = Source {
     },
 };
 pub const BNF: Source = Source {
-    id: "bnf",
+    service: OnlineService::Bnf,
     name: "Bibliothèque nationale de France",
     endpoint: "https://catalogue.bnf.fr/api/SRU",
     protocol: Protocol::Sru {
@@ -51,7 +52,7 @@ pub const BNF: Source = Source {
 };
 // https://slsp.ch/en/metadata/ — the Swiss Library Service Platform, not Helveticat.
 pub const SWISSCOVERY: Source = Source {
-    id: "swisscovery",
+    service: OnlineService::Swisscovery,
     name: "swisscovery (Swiss Library Service Platform)",
     endpoint: "https://swisscovery.slsp.ch/view/sru/41SLSP_NETWORK",
     protocol: Protocol::Sru {
@@ -62,7 +63,7 @@ pub const SWISSCOVERY: Source = Source {
 };
 // https://open.canada.ca/en/access-our-application-programming-interface-api
 pub const CANADA: Source = Source {
-    id: "canada",
+    service: OnlineService::Canada,
     name: "Government of Canada Open Government Portal",
     endpoint: "https://open.canada.ca/data/en/api/3/action/package_search",
     protocol: Protocol::Ckan,
@@ -78,7 +79,7 @@ pub struct Search {
 
 impl Source {
     pub fn id(self) -> &'static str {
-        self.id
+        self.service.id()
     }
 
     pub fn name(self) -> &'static str {
@@ -135,6 +136,10 @@ impl Source {
 type Records = Vec<(String, Value)>;
 
 impl Search {
+    pub(super) fn service(&self) -> OnlineService {
+        self.source.service
+    }
+
     pub fn url(&self) -> &Url {
         &self.url
     }
@@ -169,7 +174,7 @@ impl Search {
             if key.len() > 512 || key.chars().any(char::is_control) {
                 continue;
             }
-            let id = format!("{}:{key}", self.source.id);
+            let id = format!("{}:{key}", self.source.id());
             item["source"] = json!(self.source.name);
             item["accessed"] = accessed.clone();
             if let Ok(record) = normalize_record(item, &id)
@@ -191,12 +196,19 @@ impl Search {
 
 /// Select the exact catalogue ID from the displayed response, without another search.
 pub fn select<'a>(result: &'a LookupResult, id: &str) -> Result<&'a Value, EngineError> {
-    result
+    if id.trim().is_empty() || result.found.is_some() || result.related.is_some() {
+        return Err(input());
+    }
+    let mut matches = result
         .choices
         .iter()
         .map(|c| &c.record)
-        .find(|record| record["id"] == id)
-        .ok_or_else(input)
+        .filter(|record| record["id"] == id);
+    let record = matches.next().ok_or_else(input)?;
+    if matches.next().is_some() {
+        return Err(input());
+    }
+    Ok(record)
 }
 
 fn ckan(body: &[u8], limit: usize) -> Result<(u64, Records), EngineError> {

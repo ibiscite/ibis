@@ -386,6 +386,25 @@ fn answer<T: Serialize>(data: T, text: String, findings: bool) -> Answer<T> {
 
 pub(crate) fn lookup(engine: &Engine, request: LookupRequest, cancel: &Cancellation) -> Answer<LookupResult> {
     cancel.check()?;
+    if let Some(search) = lookup_input::requested_search(&request.identifier) {
+        if engine.for_ai_app || request.related.is_some() || request.pdf.is_some() || request.cff.is_some() {
+            return Err(input());
+        }
+        let search = search?;
+        let bytes = engine.online_http(cancel)?.search(&search)?;
+        cancel.check()?;
+        let today = jiff::Timestamp::now().strftime("%Y-%m-%d").to_string();
+        let result = search.read(&bytes, &today)?;
+        let language = crate::catalogue::language();
+        let name = format!("settings-online-service-{}", search.service().id());
+        let source = crate::catalogue::say(language, &name, &[]);
+        let text = crate::catalogue::say(
+            language,
+            "online-catalogue-choices",
+            &[("source", &source), ("works", &offered(&result.choices))],
+        );
+        return answer(result, text, false);
+    }
     let related = request
         .related
         .map(|direction| {
@@ -442,10 +461,12 @@ pub fn offered(choices: &[LookupChoice]) -> String {
             .as_u64()
             .map(|year| year.to_string());
         let about: Vec<&str> = author.into_iter().chain(year.as_deref()).collect();
-        let id = choice.record["DOI"]
-            .as_str()
-            .or(choice.record["id"].as_str())
-            .unwrap_or_default();
+        let key = choice.record["id"].as_str().unwrap_or_default();
+        let id = if lookup_input::prefix(key).is_some() {
+            key
+        } else {
+            choice.record["DOI"].as_str().unwrap_or(key)
+        };
         lines.push(format!("{}. {short} ({}) {id}", at + 1, about.join(", ")));
     }
     lines.join("\n")

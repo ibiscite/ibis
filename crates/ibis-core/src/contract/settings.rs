@@ -193,6 +193,11 @@ pub enum OnlineService {
     ClinicalTrials,
     FederalRegister,
     CourtListener,
+    /// Explicit catalogue searches only. Each prefix needs its own grant.
+    Dnb,
+    Bnf,
+    Swisscovery,
+    Canada,
     /// The Internet Archive's Wayback Machine: snapshots of links.
     Wayback,
     /// The websites references link to: link checks.
@@ -204,7 +209,7 @@ pub enum OnlineService {
 }
 
 impl OnlineService {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 17] = [
         Self::Crossref,
         Self::Pubmed,
         Self::Arxiv,
@@ -214,6 +219,10 @@ impl OnlineService {
         Self::ClinicalTrials,
         Self::FederalRegister,
         Self::CourtListener,
+        Self::Dnb,
+        Self::Bnf,
+        Self::Swisscovery,
+        Self::Canada,
         Self::Wayback,
         Self::Websites,
         Self::Unpaywall,
@@ -245,6 +254,10 @@ impl OnlineService {
             Self::ClinicalTrials => "clinical-trials",
             Self::FederalRegister => "federal-register",
             Self::CourtListener => "court-listener",
+            Self::Dnb => "dnb",
+            Self::Bnf => "bnf",
+            Self::Swisscovery => "swisscovery",
+            Self::Canada => "canada",
             Self::Wayback => "wayback",
             Self::Websites => "websites",
             Self::Unpaywall => "unpaywall",
