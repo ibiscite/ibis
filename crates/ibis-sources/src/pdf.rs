@@ -728,6 +728,20 @@ impl LocalPdf {
         self.stamp
     }
 
+    /// The bytes it held when opened, at most `max_bytes` of them; a file that
+    /// changed meanwhile is refused.
+    pub fn into_bytes(mut self, max_bytes: u64, stop: &dyn Fn() -> bool) -> Result<Vec<u8>, Refusal> {
+        if self.stamp.bytes > max_bytes {
+            return Err(Refusal::TooLarge);
+        }
+        self.file.rewind().map_err(|_| Refusal::NotLocal)?;
+        let bytes = read_exact_size(&mut self.file, self.stamp.bytes, stop)?;
+        if stamp_of(&mut self.file, self.pdf)? != self.stamp {
+            return Err(Refusal::NotLocal);
+        }
+        Ok(bytes)
+    }
+
     /// Copy the bytes it held when opened to `out`; a file that changed
     /// meanwhile is refused, and `out` may then hold part of it.
     pub fn copy_to(mut self, out: &mut impl std::io::Write) -> Result<u64, Refusal> {

@@ -13,6 +13,8 @@ namespace IbisPicker;
 public sealed partial class PickerWindow
 {
     private ContentDialog? pickerDialog;
+    // Puts another part in the reading view while it is open.
+    private Action<PickerReading>? fillReading;
 
     private async Task ShowReviewAsync(ContentDialog dialog)
     {
@@ -67,6 +69,92 @@ public sealed partial class PickerWindow
         var scroll = new ScrollViewer { Content = body, HorizontalScrollMode = ScrollMode.Disabled };
         AutomationProperties.SetName(scroll, value.Reference);
         return ShowReviewAsync(new ContentDialog { Title = value.Title, Content = scroll });
+    }
+
+    /// <summary>The words of a saved web page, e-book or document, as plain text only.</summary>
+    private async Task ShowReadingAsync(PickerReading value)
+    {
+        if (value.Turned)
+        {
+            fillReading?.Invoke(value); // Nothing when the view closed while the part was being read.
+            return;
+        }
+        if (pickerDialog is not null)
+            return;
+        static TextBlock Line(string style) => new()
+        {
+            Style = (Style)Application.Current.Resources[style],
+            IsTextSelectionEnabled = true,
+            TextWrapping = TextWrapping.Wrap,
+        };
+
+        var reference = Line("BodyStrongTextBlockStyle");
+        var file = Line("SecondaryCaptionTextBlockStyle");
+        var note = Line("SecondaryCaptionTextBlockStyle");
+        var words = Line("BodyTextBlockStyle");
+        var heading = new StackPanel { Spacing = DesignTokens.GapRelated, Children = { reference, file, note } };
+        var body = new StackPanel { Spacing = DesignTokens.GapSection, Children = { heading, words } };
+        var scroll = new ScrollViewer { Content = body, MaxHeight = 310, HorizontalScrollMode = ScrollMode.Disabled };
+        var previous = new Button();
+        var next = new Button { HorizontalAlignment = HorizontalAlignment.Right };
+        var position = new TextBlock
+        {
+            Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var turns = new Grid { Children = { previous, position, next } };
+        var layout = new Grid { RowSpacing = DesignTokens.GapGroup, Children = { scroll, turns } };
+        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        Grid.SetRow(turns, 1);
+        var dialog = new ContentDialog { Title = value.Title, Content = layout };
+        var shown = value;
+        bool original = false;
+
+        void Fill(PickerReading part)
+        {
+            shown = part;
+            reference.Text = part.Reference;
+            file.Text = part.File ?? "";
+            file.Visibility = part.File is null ? Visibility.Collapsed : Visibility.Visible;
+            note.Text = part.Note;
+            words.Text = part.Text;
+            words.Visibility = part.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            position.Text = part.Position ?? "";
+            turns.Visibility = part.Position is null ? Visibility.Collapsed : Visibility.Visible;
+            previous.Content = part.Previous?.Label;
+            previous.Visibility = part.Previous is null ? Visibility.Collapsed : Visibility.Visible;
+            next.Content = part.Next?.Label;
+            next.Visibility = part.Next is null ? Visibility.Collapsed : Visibility.Visible;
+            dialog.PrimaryButtonText = part.Open ?? "";
+            AutomationProperties.SetName(scroll, part.Reference);
+            scroll.ChangeView(null, 0, null, true);
+        }
+
+        void Turn(PickerReadingTurn? turn)
+        {
+            if (turn is not null)
+                SubmitAct(new PickerIntentReadAttachment(shown.Attachment, shown.Item, turn.Part));
+        }
+
+        previous.Click += (_, _) => Turn(shown.Previous);
+        next.Click += (_, _) => Turn(shown.Next);
+        dialog.PrimaryButtonClick += (_, _) => original = true;
+        Fill(value);
+        Action<PickerReading> fill = Fill;
+        fillReading = fill;
+        try
+        {
+            await ShowReviewAsync(dialog);
+        }
+        finally
+        {
+            if (ReferenceEquals(fillReading, fill))
+                fillReading = null;
+        }
+        if (original && AppWindow.IsVisible)
+            SubmitAct(new PickerIntentOpenAttachment(shown.Attachment, shown.Item));
     }
 
     // Quick Look previews the actual attachments returned by the row action, independently of Peek.

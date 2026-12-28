@@ -1590,6 +1590,9 @@ impl PickerSession {
             RowAction { item, action } => return self.run_row_action(engine, &item, action),
             OpenReference { item } => return self.open_reference(engine, item),
             OpenAttachment { item, attachment } => return self.use_attachment(engine, &item, &attachment, None),
+            ReadAttachment { item, attachment, part } => {
+                return self.read_attachment(engine, &item, &attachment, part);
+            }
             SaveAttachment {
                 item,
                 attachment,

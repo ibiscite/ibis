@@ -106,6 +106,11 @@ AI apps' `highlights` tool list what you highlighted and noted in Zotero's
 reader, each passage with a citation at its page, loaded only when asked. An
 AI app gets them only after you turn that on for it in Settings.
 
+To read a saved web page, EPUB, Word (`.docx`), OpenDocument text or plain text
+file without leaving Ibis, open the reference's menu, choose Files ›
+Attachments… and then Read. Ibis shows only the text. Open Original opens the
+file in its own app.
+
 Keys come from Zotero's Citation Key field, Extra or Better BibTeX. Conflicts
 block key output until resolved in Zotero. You can also choose a `.bib` export;
 Ibis reads local changes automatically where file notifications work.

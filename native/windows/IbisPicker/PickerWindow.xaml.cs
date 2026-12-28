@@ -767,6 +767,10 @@ public sealed partial class PickerWindow : Window
             case PickerEffectHighlights highlights:
                 await ShowHighlightsAsync(highlights.Value);
                 break;
+            case PickerEffectReading reading:
+                // The view asks for its next part through this same queue, so don't hold it.
+                _ = ShowReadingAsync(reading.Value);
+                break;
             case PickerEffectQuickLook preview:
                 await QuickLookPdfAsync(preview.Uris);
                 break;

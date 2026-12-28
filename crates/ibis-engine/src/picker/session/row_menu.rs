@@ -617,6 +617,7 @@ impl PickerSession {
                 PickerEffect::Attachments {
                     item: item.clone(),
                     files,
+                    read: words("picker-attachment-read"),
                     open: words("picker-attachment-open"),
                     save: words("picker-attachment-save"),
                 }
@@ -781,6 +782,38 @@ impl PickerSession {
         Ok(state)
     }
 
+    /// The row whose files may be used now: a library's own, still on screen.
+    fn attachment_row(&self, item: &ItemRef) -> Result<&PickerRow, EngineError> {
+        if self.practice
+            || !self.opening.ready()
+            || self.palette_input().is_some()
+            || !self.row_allowed(item, PickerRowAction::Attachments)
+            || self.online.lookup().is_some_and(|lookup| lookup.get(item).is_some())
+        {
+            return Err(ErrorCode::Usage.into());
+        }
+        self.rows()
+            .chain(self.added().map(|(row, _)| row))
+            .find(|row| &row.id == item)
+            .ok_or_else(|| ErrorCode::Usage.into())
+    }
+
+    /// Show an attachment's words in Ibis. The original opens only by its own command.
+    pub(super) fn read_attachment(
+        &mut self,
+        engine: &Engine,
+        item: &ItemRef,
+        attachment: &str,
+        part: Option<u32>,
+    ) -> Result<PickerState, EngineError> {
+        let row = self.attachment_row(item)?;
+        let cancel = Cancellation::default();
+        let value = engine.picker_reading(item, &row.title, attachment, part, self.language, &cancel);
+        let mut state = self.state(engine);
+        state.effect = Some(PickerEffect::Reading { value });
+        Ok(state)
+    }
+
     pub(super) fn use_attachment(
         &mut self,
         engine: &Engine,
@@ -788,18 +821,7 @@ impl PickerSession {
         attachment: &str,
         save: Option<(&str, bool)>,
     ) -> Result<PickerState, EngineError> {
-        if self.practice
-            || !self.opening.ready()
-            || self.palette_input().is_some()
-            || !self.row_allowed(item, PickerRowAction::Attachments)
-            || self.online.lookup().is_some_and(|lookup| lookup.get(item).is_some())
-            || !self
-                .rows()
-                .chain(self.added().map(|(row, _)| row))
-                .any(|row| &row.id == item)
-        {
-            return Err(ErrorCode::Usage.into());
-        }
+        self.attachment_row(item)?;
         let cancel = Cancellation::default();
         if let Some((destination, replace)) = save {
             engine.save_attachment_copy(item, attachment, std::path::Path::new(destination), replace, &cancel)?;

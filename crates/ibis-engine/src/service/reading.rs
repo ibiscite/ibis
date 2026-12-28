@@ -23,6 +23,7 @@ mod staged_files;
 pub(crate) use owner::{Because, Said};
 pub(crate) use preview::pdf_changed;
 pub(crate) use staged_files::{stage_export, stage_share};
+mod clean;
 mod quote;
 pub use quote::{QuoteLocation, QuoteResult};
 mod image;
@@ -1043,6 +1044,32 @@ impl ReadableKind {
 }
 
 impl Engine {
+    /// The words in `bytes`, which only the document child parses unless they are
+    /// plain text. `None` without the child.
+    fn words_of(
+        &self,
+        kind: ReadableKind,
+        bytes: &[u8],
+        cancelled: &dyn Fn() -> bool,
+    ) -> Option<Result<String, ibis_sources::document::Refusal>> {
+        Some(match (kind, self.documents.as_ref()) {
+            (ReadableKind::Plain, _) => std::str::from_utf8(bytes)
+                .map(|text| text.trim_start_matches('\u{feff}').to_owned())
+                .map_err(|_| ibis_sources::document::Refusal::NotText),
+            (ReadableKind::Office, Some(reader)) => reader.office_text(bytes, cancelled).map(|text| {
+                text.paragraphs
+                    .into_iter()
+                    .map(|paragraph| paragraph.text)
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            }),
+            (ReadableKind::Markup(markup), Some(reader)) => reader
+                .markup_text(bytes, markup, cancelled)
+                .map(|sections| sections.join("\n\n")),
+            (_, None) => return None,
+        })
+    }
+
     /// The words of a plain text, Word, OpenDocument, web page or e-book
     /// attachment of a file library. Only the document child parses; plain
     /// text is read as it is. Without the child those wait, as before.
@@ -1055,8 +1082,7 @@ impl Engine {
         cancel: &Cancellation,
     ) -> Result<TextState, EngineError> {
         use ibis_sources::document::{self, MAX_OFFICE_BYTES, Refusal as Why};
-        let reader = self.documents.as_ref();
-        if reader.is_none() && kind != ReadableKind::Plain {
+        if self.documents.is_none() && kind != ReadableKind::Plain {
             return Ok(TextState::NotYet);
         }
         let Some(path) = file_attachment(library, parent, attachment, self.outside_library(), cancel)? else {
@@ -1081,21 +1107,8 @@ impl Engine {
             Err(why) => return Ok(TextState::Refused(why)),
         };
         cancel.check()?;
-        let words = match (kind, reader) {
-            (ReadableKind::Plain, _) => String::from_utf8(bytes.clone())
-                .map(|text| text.trim_start_matches('\u{feff}').to_owned())
-                .map_err(|_| Why::NotText),
-            (ReadableKind::Office, Some(reader)) => reader.office_text(&bytes, &*cancelled).map(|text| {
-                text.paragraphs
-                    .into_iter()
-                    .map(|paragraph| paragraph.text)
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            }),
-            (ReadableKind::Markup(markup), Some(reader)) => reader
-                .markup_text(&bytes, markup, &*cancelled)
-                .map(|sections| sections.join("\n\n")),
-            (_, None) => return Ok(TextState::NotYet),
+        let Some(words) = self.words_of(kind, &bytes, &*cancelled) else {
+            return Ok(TextState::NotYet);
         };
         cancel.check()?;
         Ok(match words {

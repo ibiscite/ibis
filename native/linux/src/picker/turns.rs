@@ -1100,7 +1100,11 @@ impl Picker {
                         || !current
                             && matches!(
                                 state.effect,
-                                Some(PickerEffect::Run { .. } | PickerEffect::Highlights { .. })
+                                Some(
+                                    PickerEffect::Run { .. }
+                                        | PickerEffect::Highlights { .. }
+                                        | PickerEffect::Reading { .. }
+                                )
                             )
                     {
                         state.effect = None;
