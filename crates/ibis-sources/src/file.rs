@@ -1123,6 +1123,12 @@ const DOCUMENT_EXTENSIONS: &[&str] = &[
     "m4v", "mov", "webm",
 ];
 
+pub(crate) fn document_extension(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| DOCUMENT_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str()))
+}
+
 /// Where a file the person asked to open or reveal really is, when it is a
 /// document file that exists: links are followed, and the file may be
 /// anywhere, including a network folder or an online-only placeholder that
@@ -1142,11 +1148,7 @@ pub fn openable_file(path: &Path) -> Option<PathBuf> {
         });
         #[cfg(not(windows))]
         let file = std::fs::metadata(&resolved).is_ok_and(|found| found.is_file());
-        let document = file
-            && resolved
-                .extension()
-                .and_then(|extension| extension.to_str())
-                .is_some_and(|extension| DOCUMENT_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str()));
+        let document = file && document_extension(&resolved);
         Ok(document.then(|| plain_path(&resolved)))
     })
     .ok()

@@ -171,6 +171,8 @@ extension PickerStore {
                 NSWorkspace.shared.activateFileViewerSelecting([file])
                 return true
             } ?? false
+        case let .attachments(files, item, open, save):
+            showAttachments(files, for: item, open: open, save: save)
         case .saveCopy(let item, let name): saveCopy(of: item, suggesting: name)
         }
         if !succeeded { reportFailedAction() }
@@ -186,8 +188,30 @@ extension PickerStore {
         return openExternal(url)
     }
 
+    private func showAttachments(_ files: [PickerAttachment], for item: ItemRef, open: String, save: String) -> Bool {
+        guard let panel, let revision = state?.revision else { return false }
+        let menu = NSMenu()
+        for file in files {
+            let actions = NSMenu(title: file.label)
+            menu.addItem(withTitle: file.label, action: nil, keyEquivalent: "").submenu = actions
+            if file.canOpen {
+                actions.addItem(PickerMenuItem(open) { [weak self] in
+                    guard let self, state?.revision == revision else { return }
+                    send(.openAttachment(attachment: file.id, item: item))
+                })
+            }
+            actions.addItem(PickerMenuItem(save) { [weak self] in
+                guard let self, state?.revision == revision else { return }
+                _ = saveCopy(of: item, suggesting: file.name, attachment: file.id)
+            })
+        }
+        panel.popUp(menu, at: highlight == item ? anchors[.selectedRow] : anchors[.citation])
+        restoreSearchFocus()
+        return true
+    }
+
     /// The save panel asks before replacing a file; the engine then copies.
-    private func saveCopy(of item: ItemRef, suggesting name: String) -> Bool {
+    private func saveCopy(of item: ItemRef, suggesting name: String, attachment: String? = nil) -> Bool {
         guard let panel else { return false }
         let save = NSSavePanel()
         save.nameFieldStringValue = name
@@ -195,7 +219,11 @@ extension PickerStore {
         save.beginSheetModal(for: panel) { [weak self] response in
             if response == .OK, let path = save.url?.path {
                 let replace = FileManager.default.fileExists(atPath: path)
-                self?.send(.savePdfCopy(destination: path, item: item, replace: replace))
+                if let attachment {
+                    self?.send(.saveAttachment(attachment: attachment, destination: path, item: item, replace: replace))
+                } else {
+                    self?.send(.savePdfCopy(destination: path, item: item, replace: replace))
+                }
             }
         }
         return true

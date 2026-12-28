@@ -1508,6 +1508,15 @@ impl PickerSession {
             CancelLookupPreview => self.cancel_lookup_preview(engine)?,
             RowAction { item, action } => return self.run_row_action(engine, &item, action),
             OpenReference { item } => return self.open_reference(engine, item),
+            OpenAttachment { item, attachment } => return self.use_attachment(engine, &item, &attachment, None),
+            SaveAttachment {
+                item,
+                attachment,
+                destination,
+                replace,
+            } => {
+                return self.use_attachment(engine, &item, &attachment, Some((&destination, replace)));
+            }
             SavePdfCopy {
                 item,
                 destination,

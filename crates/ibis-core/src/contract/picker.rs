@@ -1323,6 +1323,8 @@ pub enum PickerRowAction {
     CopyLink,
     /// The DOI or web page in the browser.
     OpenLink,
+    /// List this reference's local files for an explicit choice.
+    Attachments,
     /// The local PDF in the system's PDF app.
     OpenPdf,
     OpenPreview,
@@ -1344,6 +1346,16 @@ pub enum PickerRowAction {
     AddLookupZotero,
     /// The notice, DOI or archived copy that the row's flag names.
     OpenFlagged,
+}
+
+/// One resident file. Only the engine resolves its opaque identity to a path.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PickerAttachment {
+    pub id: String,
+    pub label: String,
+    pub can_open: bool,
+    /// Suggested name for the save dialog.
+    pub name: String,
 }
 
 /// One act the shell performs once, after applying the reply that carries
@@ -1379,6 +1391,13 @@ pub enum PickerEffect {
     },
     QuickLook {
         uris: Vec<String>,
+    },
+    /// Present each file with its own Open and Save As commands.
+    Attachments {
+        item: ItemRef,
+        files: Vec<PickerAttachment>,
+        open: String,
+        save: String,
     },
     /// Show this `file:` URI selected in the file manager.
     Reveal {
@@ -1819,6 +1838,17 @@ pub enum PickerIntent {
         id: super::Fingerprint,
         decision: PickerOutputDecision,
         file: Option<String>,
+    },
+    /// The exact file selected from [`PickerEffect::Attachments`].
+    OpenAttachment {
+        item: ItemRef,
+        attachment: String,
+    },
+    SaveAttachment {
+        item: ItemRef,
+        attachment: String,
+        destination: String,
+        replace: bool,
     },
     /// Save a copy of the row's PDF at `destination`, a path the person
     /// chose in a save dialog after [`PickerEffect::SaveCopy`].

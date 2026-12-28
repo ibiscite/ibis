@@ -672,6 +672,7 @@ pub struct LocalPdf {
     file: std::fs::File,
     stamp: PdfStamp,
     pdf: bool,
+    document: bool,
 }
 impl std::fmt::Debug for LocalPdf {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -693,11 +694,33 @@ impl LocalPdf {
 
     fn opened(path: &Path, cancelled: Arc<dyn Fn() -> bool + Send + Sync>, pdf: bool) -> Result<Self, Refusal> {
         use crate::zotero_local::closed::with_local_file;
+        let document = crate::file::document_extension(path);
         with_local_file(path, cancelled, DEADLINE, move |mut file| {
-            let stamp = stamp_of(&mut file, pdf)?;
-            Ok(Self { file, stamp, pdf })
+            let metadata = if pdf {
+                checked_metadata(&mut file)?
+            } else {
+                sized_metadata(&file)?
+            };
+            let stamp = handle_stamp(&file, &metadata).ok_or(Refusal::NotLocal)?;
+            #[cfg(unix)]
+            let document = {
+                use std::os::unix::fs::PermissionsExt;
+                document && metadata.permissions().mode() & 0o111 == 0
+            };
+            Ok(Self {
+                file,
+                stamp,
+                pdf,
+                document,
+            })
         })?
         .ok_or(Refusal::Missing)?
+    }
+
+    /// Only a document, never an executable marked as one, may be handed
+    /// to the system for opening from the attachment chooser.
+    pub fn can_open_as_document(&self) -> bool {
+        self.document
     }
 
     /// Identity and version to compare if the path is reopened.

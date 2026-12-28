@@ -63,14 +63,6 @@ impl Picker {
     }
 
     pub(crate) fn show_row_menu(self: &Rc<Self>, item: &ItemRef) {
-        let anchor = self
-            .rows
-            .borrow()
-            .iter()
-            .position(|row| &row.id == item)
-            .and_then(|index| self.results.row_at_index(index as i32))
-            .map(|row| row.upcast::<gtk::Widget>())
-            .unwrap_or_else(|| self.details_button.clone().upcast());
         let menus = self.row_menus.borrow();
         let Some(model) = menus.iter().find(|menu| menu.items.contains(item)) else {
             return;
@@ -144,10 +136,22 @@ impl Picker {
         }
         drop(actions);
         drop(menus);
+        self.popup_row_menu(item, &group, &menu);
+    }
+
+    fn popup_row_menu(self: &Rc<Self>, item: &ItemRef, group: &gio::SimpleActionGroup, menu: &gio::Menu) {
+        let anchor = self
+            .rows
+            .borrow()
+            .iter()
+            .position(|row| &row.id == item)
+            .and_then(|index| self.results.row_at_index(index as i32))
+            .map(|row| row.upcast::<gtk::Widget>())
+            .unwrap_or_else(|| self.details_button.clone().upcast());
         // Search holds the menu, pointing at the row: the results sit in a subtree that never takes
         // focus (search drives them), and a menu there could not take the keyboard either.
-        self.search.insert_action_group("row", Some(&group));
-        let popover = gtk::PopoverMenu::from_model(Some(&menu));
+        self.search.insert_action_group("row", Some(group));
+        let popover = gtk::PopoverMenu::from_model(Some(menu));
         popover.set_parent(&self.search);
         if let Some(bounds) = anchor.compute_bounds(&self.search) {
             popover.set_pointing_to(Some(&gdk::Rectangle::new(
@@ -182,6 +186,35 @@ impl Picker {
         }
         self.row_menu_open.set(true);
         name_menu_items(popover.upcast_ref());
+    }
+
+    /// The save dialog asks before replacing a file. The engine then copies.
+    fn save_file_copy(self: &Rc<Self>, item: ItemRef, name: String, attachment: Option<String>) {
+        let dialog = gtk::FileDialog::builder().initial_name(name).build();
+        let window = self.search.root().and_downcast::<gtk::Window>();
+        let picker = Rc::downgrade(self);
+        let outside = Outside::new(self);
+        dialog.save(window.as_ref(), gio::Cancellable::NONE, move |chosen| {
+            drop(outside);
+            let destination = chosen.ok().and_then(crate::local_path);
+            if let (Some(picker), Some(destination)) = (picker.upgrade(), destination) {
+                let replace = std::path::Path::new(&destination).exists();
+                let intent = match attachment {
+                    Some(attachment) => PickerIntent::SaveAttachment {
+                        item,
+                        attachment,
+                        destination,
+                        replace,
+                    },
+                    None => PickerIntent::SavePdfCopy {
+                        item,
+                        destination,
+                        replace,
+                    },
+                };
+                picker.enqueue(Input::Edit(intent));
+            }
+        });
     }
 
     /// The one executor for what a reply asks: run a command, copy what a row command
@@ -236,24 +269,52 @@ impl Picker {
                 );
                 true
             }
-            // The save dialog asks before replacing a file; the engine then copies.
-            PickerEffect::SaveCopy { item, name } => {
-                let dialog = gtk::FileDialog::builder().initial_name(name).build();
-                let window = self.search.root().and_downcast::<gtk::Window>();
-                let picker = Rc::downgrade(self);
-                let outside = Outside::new(self);
-                dialog.save(window.as_ref(), gio::Cancellable::NONE, move |chosen| {
-                    drop(outside);
-                    let destination = chosen.ok().and_then(crate::local_path);
-                    if let (Some(picker), Some(destination)) = (picker.upgrade(), destination) {
-                        let replace = std::path::Path::new(&destination).exists();
-                        picker.enqueue(Input::Edit(PickerIntent::SavePdfCopy {
-                            item,
-                            destination,
-                            replace,
-                        }));
+            PickerEffect::Attachments {
+                files,
+                item,
+                open,
+                save,
+            } => {
+                let revision = self.revision.get();
+                let menu = gio::Menu::new();
+                let group = gio::SimpleActionGroup::new();
+                for (index, file) in files.into_iter().enumerate() {
+                    let actions = gio::Menu::new();
+                    for (saving, label) in [(false, &open), (true, &save)] {
+                        if !saving && !file.can_open {
+                            continue;
+                        }
+                        let name = format!("file-{index}-{saving}");
+                        let run = gio::SimpleAction::new(&name, None);
+                        let target = item.clone();
+                        let file = file.clone();
+                        run.connect_activate(glib::clone!(
+                            #[weak(rename_to = picker)]
+                            self,
+                            move |_, _| {
+                                if !picker.current_menu_target(&target, revision) {
+                                    return;
+                                }
+                                if saving {
+                                    picker.save_file_copy(target.clone(), file.name.clone(), Some(file.id.clone()));
+                                } else {
+                                    picker.enqueue(Input::Edit(PickerIntent::OpenAttachment {
+                                        item: target.clone(),
+                                        attachment: file.id.clone(),
+                                    }));
+                                }
+                            }
+                        ));
+                        group.add_action(&run);
+                        actions.append(Some(label), Some(&format!("row.{name}")));
                     }
-                });
+                    menu.append_submenu(Some(&file.label.replace('_', "__")), &actions);
+                }
+                self.popup_row_menu(&item, &group, &menu);
+                true
+            }
+            PickerEffect::SaveCopy { item, name } => {
+                self.save_file_copy(item, name, None);
                 true
             }
             PickerEffect::QuickLook { uris } => quick_look::show(self.search.upcast_ref(), uris),
