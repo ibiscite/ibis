@@ -13,9 +13,9 @@ system and what Ibis does today.
 | Global shortcut | Carbon hot key or a key-equivalent monitor; the user changes it in the app | `RegisterHotKey`; refuse keys Windows owns | GlobalShortcuts portal (GNOME 48 and later): the system asks once and owns the binding | All three |
 | Panel over other apps | Non-activating floating panel; Escape hides; focus returns to the previous app | Topmost tool window without a taskbar button; Escape hides | Layer-less normal window (GNOME has no layer shell); the shortcut or tray brings it back | All three |
 | Write into the front app | Send Cmd+V. When enabled, restore only a complete, safely captured clipboard while Ibis still owns the paste | Send Ctrl+V with `SendInput` and restore supported formats when enabled | Use the remote desktop portal on Wayland and leave the citation available. On local X11, restore ordinary text only after a transfer while Ibis still owns the selection | Terminals get Copy. Copy never restores previous content |
-| System search | Spotlight items and App Intents | Windows search or Command Palette extension | Search provider over D-Bus, activatable before the app runs | GNOME done; Mac and Windows on the ideas list |
+| System search | Spotlight items and App Intents | Windows search or Command Palette extension | Search provider over D-Bus, activatable before the app runs | All three, off until chosen for a library. Windows uses the Command Palette extension |
 | Settings | One window, sidebar of panes, controls from the system (SwiftUI `Form`) | Settings page with `SettingsCard` and `SettingsExpander` (WinUI community toolkit look) | `AdwPreferencesDialog` with pages and groups | All three, from one engine declaration |
-| First run | [An introduction](design/choice-screens.md#welcome-window) on the page the person writes in | Welcome window with named progress, two sides and no scrolling at the usual text size | Same | Shared step order and actions |
+| First run | [An introduction](design/choice-screens.md#welcome-window) on the page the person writes in | Same | Same | All three, from one engine declaration |
 | Updates | Sparkle-style check in Settings with a channel picker | MSIX or an installer that updates itself (winget for discovery) | Distribution package or Flatpak; the app does not update itself | Mac (Sparkle); Windows and GNOME: Ibis checks GitHub and says when a version is out; Windows swaps in the checked files and relaunches, GNOME hands the checked `.deb` to App Center or Software |
 | Uninstall and reset | Drag to Bin plus a Reset in Settings; remove what the app added to other apps first | Settings > Apps runs the uninstaller | Package manager | Settings > Troubleshooting: Repair Ibis and Remove Ibis (takes out what Ibis added, turns off login, then hands over to the system's way); `ibis uninstall` and `ibis repair` |
 | Office add-in | Task pane add-in from a manifest; ribbon buttons on Home and the tab that fits (References); sideloaded add-ins open once from Add-ins > Developer Add-ins | Same | n/a | Done; first-open help in Settings |
@@ -270,8 +270,6 @@ Easy wins taken from Raycast, Alfred, PowerToys and Spotlight. Tips and
 surprises stay optional (Settings > Show Tips, Small Surprises), never block
 typing and never slow the picker.
 
-In Ibis now:
-
 - Recent references on an empty search ("Cited here recently", "Recently
   added"), as Raycast and Spotlight show recents.
 - Command+1 to 9 / Alt+1 to 9 deliver a visible row (Alfred); holding the
@@ -282,16 +280,6 @@ In Ibis now:
 - Peek beside the picker (Quick Look); reopen the last citation with Cmd+E /
   Ctrl+E (Alfred's "previous").
 - A daily tip, shortcut tips after a few uses, milestones and bird facts.
-
-Next, in order (each small, all three systems):
-
-1. While the modifier is held, the action row's buttons show their keys too:
-   Windows through `AccessKey` KeyTips, GNOME through mnemonics, the Mac's
-   keycaps as now.
-2. The chips under Search move into the field and replace the typed syntax,
-   as Spotlight and Mail show search tokens.
-3. Pin a reference to the top of the empty picker (Raycast favourites).
-4. A quiet bird fact when someone searches "ibis" (Small Surprises only).
 
 Sources: [GNOME HIG toasts](https://developer.gnome.org/hig/patterns/feedback/toasts.html),
 [WinUI InfoBar](https://learn.microsoft.com/windows/apps/design/controls/infobar),
