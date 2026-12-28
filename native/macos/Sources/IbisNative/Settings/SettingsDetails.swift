@@ -11,8 +11,15 @@ struct SettingsDisclosure<Label: View>: View {
         Button(action: action) {
             LabeledContent {
                 HStack(spacing: DesignTokens.gapRelated) {
-                    if let value { Text(value).macTextStyle(.subheadline).foregroundStyle(.primary) }
-                    Image(systemName: "chevron.forward").macTextStyle(.caption).foregroundStyle(.tertiary)
+                    if let value {
+                        Text(value).macTextStyle(.body).foregroundStyle(supportingInk)
+                            .multilineTextAlignment(.trailing)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Image(systemName: "chevron.forward")
+                        .macTextStyle(.subheadline)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(supportingInk)
                         .accessibilityHidden(true)
                 }
             } label: {
@@ -51,7 +58,7 @@ struct SettingsDetailContents: View {
                     } header: {
                         // A lone row that names its group says the title itself.
                         if let title = group.title, group.rows.count > 1 || group.rows.first?.label != title {
-                            Text(title)
+                            Text(title).macTextStyle(.headline).foregroundStyle(.primary)
                         }
                     }
                 }
@@ -84,6 +91,8 @@ struct SettingsDetailContents: View {
         Group {
             if brandMark {
                 aboutHero(row)
+            } else if isChoiceList, row.controls.count == 1, case let .button(action, title, _) = row.controls.first {
+                choice(row, title: title, action: action)
             } else if row.controls.count == 1, case let .button(.openLink(address), _, _) = row.controls.first,
                let url = URL(string: address) {
                 Link(destination: url) {
@@ -97,21 +106,15 @@ struct SettingsDetailContents: View {
             } else if row.controls.count == 1, case let .button(action, _, _) = row.controls.first, action.opensSettingsPage {
                 SettingsDisclosure(action: { perform(action) }) { rowLabel(row) }
             } else if case let .button(action, _, _) = row.controls.first, action.opensSettingsPage {
-                // A row that opens its own page, as System Settings draws one: the whole row
-                // opens it and ends in a chevron; its other buttons (Connect) stay before it.
+                // Give navigation its own button. Connect and Forget must never
+                // share a click target with the page they belong to.
                 LabeledContent {
-                    HStack(spacing: DesignTokens.gapRelated) {
-                        ForEach(Array(row.controls.dropFirst().enumerated()), id: \.offset) { _, control in
-                            self.control(control, label: row.label)
-                        }
-                        Image(systemName: "chevron.forward").macTextStyle(.caption).foregroundStyle(.tertiary)
-                            .accessibilityHidden(true)
+                    ForEach(Array(row.controls.dropFirst().enumerated()), id: \.offset) { _, control in
+                        self.control(control, label: row.label)
                     }
                 } label: {
-                    rowLabel(row)
+                    SettingsDisclosure(action: { perform(action) }) { rowLabel(row) }
                 }
-                .contentShape(Rectangle())
-                .onTapGesture { perform(action) }
                 .accessibilityAction(named: Text(row.label)) { perform(action) }
             } else {
                 LabeledContent {
@@ -129,6 +132,39 @@ struct SettingsDetailContents: View {
                 Button(SettingsDeclaration.text("settings-copy-key")) { _ = Diagnostics.copy(key) }
             }
         }
+    }
+
+    // In these catalogues the engine gives only the current choice a value.
+    // Keep that localized state for VoiceOver, with a check in the same place
+    // in every list instead of a column of identical Select buttons.
+    private var isChoiceList: Bool {
+        switch target {
+        case .defaultFormat, .defaultKeyFormat, .citationLocale, .appFormat, .projectFormat: true
+        default: false
+        }
+    }
+
+    private func choice(_ row: SettingsDetailRow, title: String, action: SettingsDetailAction) -> some View {
+        Button { perform(action) } label: {
+            HStack(spacing: DesignTokens.gapRelated) {
+                Image(systemName: "checkmark")
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.tint)
+                    .frame(width: DesignTokens.iconControl)
+                    .opacity(row.value == nil ? 0 : 1)
+                    .accessibilityHidden(true)
+                Text(row.label)
+                    .macTextStyle(.body)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity, minHeight: DesignTokens.control, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: "\(title) · \(row.label)"))
+        .accessibilityValue(Text(row.value ?? ""))
+        .accessibilityAddTraits(row.value == nil ? [] : .isSelected)
     }
 
     /// About's first row, as a Mac app's About window lays it out: the bird,
@@ -168,7 +204,9 @@ struct SettingsDetailContents: View {
 
     @ViewBuilder private func rowLabel(_ row: SettingsDetailRow) -> some View {
         Text(row.label).macTextStyle(.body)
-        if let help = row.help { Text(help).macTextStyle(.subheadline).foregroundStyle(supportingInk) }
+        if let help = row.help, help != row.label, help != row.value {
+            Text(help).macTextStyle(.subheadline).foregroundStyle(supportingInk)
+        }
         if let value = row.value {
             Text(verbatim: value).macTextStyle(.subheadline).foregroundStyle(.primary).textSelection(.enabled)
         }
