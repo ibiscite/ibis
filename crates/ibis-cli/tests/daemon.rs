@@ -4720,6 +4720,110 @@ fn picker_announcements_restore_a_group_edit_and_read_order_changes() {
 }
 
 #[test]
+fn selection_template_copies_only_the_highlight_and_leaves_the_draft_alone() {
+    let home = Home::new();
+    let library = home.library();
+    std::fs::write(&library, format!("{LANTERN_WITH_DOI}{BRIDGE}")).unwrap();
+    let templates = home.config().join("com.ibiscite.ibis/templates");
+    std::fs::create_dir_all(&templates).unwrap();
+    std::fs::write(
+        templates.join("selection.txt"),
+        "name: Reading note\nescape: plain\nrequire: link\n\n${title} (${year})${?locator-p} p. ${locator-p}${/}",
+    )
+    .unwrap();
+    let mut engine = PrivateEngine::start(&home);
+    engine.call("library/open", json!({"file":library,"language":"en-US"}));
+    let copy = |state: &Value| json!({"intent":"row-action","item":state["highlight"],"action":"copy-selection"});
+    let found = engine.call("picker/act", json!({"intent":"type","query":"invented"}));
+    let menus = found["screen"]["row_menus"].as_array().unwrap();
+    let mut offered = 0;
+    for menu in menus {
+        for group in menu["groups"].as_array().unwrap() {
+            for command in group["commands"].as_array().unwrap() {
+                if command["id"] == "copy-selection" {
+                    offered += 1;
+                    assert_eq!(menu["items"], json!([found["highlight"]]));
+                    assert_eq!(group["label"], "Copy");
+                    let label = ibis_engine::catalogue::unmarked(command["label"].as_str().unwrap());
+                    assert_eq!(label, "Copy as Reading note");
+                }
+            }
+        }
+    }
+    assert_eq!(offered, 1);
+    let moved = engine.call("picker/act", json!({"intent":"move","step":1}));
+    assert_ne!(found["highlight"], moved["highlight"]);
+    assert!(engine.reply("picker/act", copy(&found))["error"].is_object());
+
+    let bridge = engine.call("picker/act", json!({"intent":"type","query":"bridge"}));
+    let refused = engine.call("picker/act", copy(&bridge));
+    assert!(refused["effect"].is_null() && refused["deliver"].is_null());
+    assert!(
+        refused["screen"]["notice"]["text"]
+            .as_str()
+            .unwrap()
+            .contains("template")
+    );
+    engine.call("picker/act", json!({"intent":"add"}));
+    let draft = engine.call("picker/act", json!({"intent":"type","query":"lantern, 12"}));
+    assert_eq!(draft["citation"].as_array().unwrap().len(), 2);
+    let copied = engine.call("picker/act", copy(&draft));
+    let expected = "Invented Lantern (2026)";
+    assert_eq!(copied["effect"], json!({"effect":"copy","text":expected}));
+    assert!(copied["deliver"].is_null());
+    for key in [
+        "query",
+        "highlight",
+        "format",
+        "format_scope",
+        "format_held",
+        "keep_order",
+    ] {
+        assert_eq!(copied[key], draft[key], "{key}");
+    }
+    for index in 0..2 {
+        for key in ["row", "details", "added"] {
+            assert_eq!(copied["citation"][index][key], draft["citation"][index][key]);
+        }
+    }
+    assert_eq!(copied["screen"]["preview"]["text"], draft["screen"]["preview"]["text"]);
+    engine.close();
+
+    let result = home
+        .command()
+        .args(["cite", "lantern", "--format", "selection", "--file"])
+        .arg(library)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+    assert_eq!(String::from_utf8(result.stdout).unwrap().trim(), expected);
+}
+
+#[test]
+fn selection_template_requires_a_valid_opt_in() {
+    let home = Home::new();
+    let templates = home.config().join("com.ibiscite.ibis/templates");
+    std::fs::create_dir_all(&templates).unwrap();
+    std::fs::write(templates.join("other.txt"), "name: Other\nescape: plain\n\n${title}").unwrap();
+    for source in [
+        None,
+        Some("name: Broken\nescape: plain\n\n${?title}"),
+        Some("name: Hidden\u{202e}name\nescape: plain\n\n${title}"),
+    ] {
+        if let Some(source) = source {
+            std::fs::write(templates.join("selection.txt"), source).unwrap();
+        }
+        let mut engine = PrivateEngine::start(&home);
+        engine.call("library/open", json!({"file":home.library(),"language":"en-US"}));
+        let state = engine.call("picker/act", json!({"intent":"type","query":"lantern"}));
+        assert!(!state["screen"]["row_menus"].to_string().contains("copy-selection"));
+        let intent = json!({"intent":"row-action","item":state["highlight"],"action":"copy-selection"});
+        assert!(engine.reply("picker/act", intent)["error"].is_object());
+        engine.close();
+    }
+}
+
+#[test]
 fn picker_reopens_a_confirmed_citation_and_names_reference_actions() {
     let home = Home::new();
     let library = home.library();

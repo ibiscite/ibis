@@ -133,6 +133,7 @@ impl Presses {
                 | CopyLink
                 | CopyAtTimestamp
                 | CopyAiQuestion
+                | CopySelection
                 | CopyPdfPath
         )
     }

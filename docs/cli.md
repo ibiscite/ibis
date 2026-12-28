@@ -86,6 +86,27 @@ page, page range or other place. Optional `require` lists fields that every
 rendered record must have. Choose `plain`, `markdown`, `html`, `wikitext`
 or `latex` escaping for inserted fields. Malformed files are skipped.
 
+### Copy the highlighted reference
+
+Save the example above as `templates/selection.txt` in the
+[Ibis config folder](source-adapters.md#finding-an-adapter) and restart Ibis.
+Highlight a paper in the picker and open its menu. Choose **Copy › Copy as
+Short reference**. Change the `name` line to name your action and the text
+after the blank line to choose what it copies.
+
+Ibis copies plain text from that paper alone, even with several papers in
+the citation. It leaves out citation details such as page numbers and keeps
+your draft and format unchanged. The template runs locally, executes no
+commands and never pastes. If a required field is missing or the result
+is blank, the clipboard stays as it was. Remove the file and restart Ibis
+to remove the action. A malformed file adds no action.
+
+Try the same template from the command line with the sample library.
+
+```sh
+ibis cite atlas-study --file fixtures/bookmarks/invented-references.json --format selection
+```
+
 ## Preview a PDF
 
 ```sh
