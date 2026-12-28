@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { bibliographyEditor, engineCall, TimedOut, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, findTyped, matchesCitation, typedWords, typedReview, repairTyped, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
+import { bibliographyEditor, engineCall, leftToSettle, TimedOut, chosen, citations, citationsLost, citedRecords, citeClues, documentLanguage, documentOptions, documentStyle, findClues, findTyped, matchesCitation, typedWords, typedReview, repairTyped, run, survey, unlink, WordActionError, workKey } from "./client.mjs";
 import { spaceAfter, textDocument, document as wordDocument } from "./office.mjs";
 import { afterRepair, zoomPage, excelSelection, sameItem, stageReference, NothingAdded, cardLead, citationValues, citesCard, copyText, showPickerActions, reviewCitations, watchQuery, paneRequest, resultKey, addsReference, pickerSession as engineSession } from "./session.mjs";
 import { webDarkTheme, webLightTheme } from "./vendor/fluent-themes.mjs";
@@ -744,18 +744,12 @@ export function mountPane(page, office, word, host, platform) {
     if (damaged !== undefined) {
       return tell(fill("refusalNamed", { message: words.refusals["unreadable-field"], citation: damaged }), "warning");
     }
-    const parts = [words.writeResult(written)];
-    if (warning) parts.push(warning);
-    const held = kept.filter(({ reason }) => reason === "held").length;
-    const citationsKept = kept.length - held - Number(Boolean(listKept));
-    if (citationsKept) parts.push(words.kept(citationsKept));
-    if (stale) parts.push(stale);
-    if (held) parts.push(words.keptHeld(held));
-    if (listKept) parts.push(words.listEdited);
+    const settle = leftToSettle({ kept, listKept, stale, unresolved, outdated, warning }, {
+      edited: words.kept, held: words.keptHeld, list: () => words.listEdited, library: () => words.libraryKept,
+    });
+    const parts = [words.writeResult(written), ...settle];
+    const warn = settle.length > 0;
     // A citation that appears in the document needs no banner.
-    if (outdated) parts.push(words.libraryKept);
-    if (unresolved) parts.push(unresolved);
-    const warn = warning || outdated || unresolved || kept.length;
     if (written && !warn) return tell("");
     tell(parts.join(" "), warn ? "warning" : "info");
     for (const { id, correction, original } of kept) {

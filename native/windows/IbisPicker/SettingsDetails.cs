@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml;
@@ -176,7 +177,8 @@ public sealed partial class SettingsWindow
                         string[] extensions = kept || preflight
                             ? (kept ? ["bib"] : ["bib", "bibtex", "biblatex", "ris", "xml"])
                             : [style ? "csl" : "json"];
-                        if (LibraryFilePicker.Pick(this, extensions, null, save: !importing,
+                        string? name = kept ? "Library.bib" : importing ? null : $"ibis-settings-{DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}.json";
+                        if (LibraryFilePicker.Pick(this, extensions, null, save: !importing, name: name,
                             button: Text(kept ? "settings-kept-bib-choose" : preflight ? "import-preflight-choose" :
                                 style ? "settings-custom-style-load" :
                                 importing ? "settings-import-button" : "settings-export-button")) is { } file)

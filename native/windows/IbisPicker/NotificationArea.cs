@@ -46,7 +46,6 @@ internal sealed partial class NotificationArea : IDisposable
     internal TrayLibrary? Library { get; set; }
     internal TrayPaste? Paste { get; set; }
     internal bool AiPaused { get; set; }
-    internal bool AiConnected { get; set; }
     internal SystemActionResultAiStatus? AiStatus { get; set; }
     internal string? PendingAdditions { get; set; }
     internal ProjectAppendUndo? ProjectAppend { get; set; }
@@ -147,7 +146,7 @@ internal sealed partial class NotificationArea : IDisposable
         StatusCommand.UndoProjectAppend => ProjectAppend is not null,
         StatusCommand.OpenProjectReferences => ProjectReferences.Length > 0,
         StatusCommand.PasteAccess => Paste is not null,
-        StatusCommand.AiAccess => AiPaused || AiConnected || AiStatus?.LastRequestMs is not null || AiStatus?.PdfIndex is not null,
+        StatusCommand.AiAccess => AiStatus is { CanPause: true } or { LastRequestMs: not null } or { PdfIndex: not null },
         StatusCommand.Library => Library is not null,
         StatusCommand.OpenPreview or StatusCommand.AddReference => true,
         StatusCommand.Open or StatusCommand.SearchFromScreen or StatusCommand.IbisWindow
@@ -304,11 +303,9 @@ internal sealed partial class NotificationArea : IDisposable
                     Item(Paste!.Enabled ? Command.PausePaste : Command.ResumePaste, Paste.Label);
                     break;
                 case StatusCommand.AiAccess:
-                    if (AiPaused)
-                        Item(Command.ResumeAi, Text("settings-resume-ai"));
-                    else if (AiConnected)
-                        Item(Command.PauseAi, Text("settings-pause-ai"));
-                    if (!AiPaused && AiStatus?.LastRequestMs is { } ms)
+                    if (AiStatus is { CanPause: true })
+                        Item(AiPaused ? Command.ResumeAi : Command.PauseAi, Text(AiPaused ? "settings-resume-ai" : "settings-pause-ai"));
+                    if (AiStatus?.LastRequestMs is { } ms)
                     {
                         var time = DateTimeOffset.FromUnixTimeMilliseconds((long)ms).ToLocalTime();
                         Summary(Text("lastAiRequest").Replace("{IBIS_VALUE}", time.ToString("g", NativeLanguage.Culture(language))));

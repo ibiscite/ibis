@@ -302,7 +302,7 @@ fn effect(state: &StatusState) -> Option<StatusEffect> {
 }
 
 /// The time as GNOME's clock shows it today, or the date before that.
-fn when(at: &glib::DateTime) -> String {
+pub(crate) fn when(at: &glib::DateTime) -> String {
     let today = glib::DateTime::now_local().ok().map(|now| now.ymd());
     let format = if today == Some(at.ymd()) { "%R" } else { "%x" };
     at.format(format).map(String::from).unwrap_or_default()

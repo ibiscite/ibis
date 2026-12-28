@@ -656,7 +656,7 @@ internal abstract class PreviewRequests
 public sealed partial record DeliveryReceipt
 {
     internal static DeliveryReceipt Disconnected(DeliveryEffect effect, bool held) =>
-        new(false, effect, true, true, true, SettingsDeclaration.Text(effect switch
+        new(false, effect, effect is DeliveryEffectCopied { Reason: CopyReason.ClipboardChanged } or DeliveryEffectStopped or DeliveryEffectWriteFailed, true, true, true, SettingsDeclaration.Text(effect switch
         {
             DeliveryEffectCopied { Reason: CopyReason.ClipboardChanged } => "deliveryClipboardChanged",
             DeliveryEffectCopied { Reason: CopyReason.PriorPaste } => "deliveryPriorPaste",
@@ -1593,6 +1593,7 @@ public sealed partial record DeliveryPlan(
 public sealed partial record DeliveryReceipt(
     [property: JsonPropertyName("counts_for_login"), JsonRequired] bool CountsForLogin,
     [property: JsonPropertyName("effect"), JsonRequired] DeliveryEffect Effect,
+    [property: JsonPropertyName("keep_draft"), JsonRequired] bool KeepDraft,
     [property: JsonPropertyName("needs_attention"), JsonRequired] bool NeedsAttention,
     [property: JsonPropertyName("say_outside"), JsonRequired] bool SayOutside,
     [property: JsonPropertyName("show"), JsonRequired] bool Show,
@@ -5353,6 +5354,7 @@ public sealed partial record PickerPracticeRequestComplete : PickerPracticeReque
 public sealed partial record PickerPracticeResult(
     [property: JsonPropertyName("cited"), JsonRequired] CitationItem[] Cited,
     [property: JsonPropertyName("state"), JsonRequired] PickerState State,
+    [property: JsonPropertyName("typed"), JsonRequired] bool Typed,
     [property: JsonPropertyName("completed")] string? Completed = null,
     [property: JsonPropertyName("preview")] PickerPracticePreview? Preview = null);
 
@@ -8466,6 +8468,7 @@ public sealed partial record SystemActionResultText(
 public sealed partial record SystemActionResultMcpClients(
     [property: JsonPropertyName("clients"), JsonRequired] SettingsCatalogueOption[] Clients) : SystemActionResult;
 public sealed partial record SystemActionResultAiStatus(
+    [property: JsonPropertyName("can_pause"), JsonRequired] bool CanPause,
     [property: JsonPropertyName("history_enabled"), JsonRequired] bool HistoryEnabled,
     [property: JsonPropertyName("paused"), JsonRequired] bool Paused,
     [property: JsonPropertyName("last_request_ms")] ulong? LastRequestMs = null,
