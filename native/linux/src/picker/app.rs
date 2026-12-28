@@ -742,12 +742,12 @@ impl PickerApplication {
         }
     }
 
-    fn current_document(&self) -> Option<String> {
+    fn current_document(&self, app: &adw::Application) -> Option<String> {
         self.ibis_window
             .try_borrow()
             .ok()?
             .as_ref()
-            .and_then(ibis_window::IbisWindow::current_document)
+            .and_then(|home| home.current_document(app.active_window().as_ref()))
     }
 
     fn check_document(self: &Rc<Self>, app: &adw::Application, window: &PickerWindow, path: String) {
@@ -765,7 +765,11 @@ impl PickerApplication {
         }
         // A pinned picker may outlive its document. Never silently substitute a new one.
         let shown = picker.document_path.borrow().clone();
-        if let Some(path) = shown.filter(|path| Some(path) == self.current_document().as_ref()) {
+        if let Some(path) = shown.filter(|path| {
+            self.ibis_window
+                .try_borrow()
+                .is_ok_and(|home| home.as_ref().is_some_and(|home| home.still_shows_document(path)))
+        }) {
             return self.check_document(app, window, path);
         }
         let opening = picker.presentation.get();
@@ -982,6 +986,11 @@ impl PickerApplication {
         {
             return;
         }
+        let document = if editor.is_none() && desktop_query.is_none() {
+            self.current_document(app)
+        } else {
+            None
+        };
         let current = self.window.borrow().clone();
         if let Some(window) = &current {
             window.picker.cancel_delivery();
@@ -1013,7 +1022,7 @@ impl PickerApplication {
                     window.picker.file.take();
                 }
                 window.picker.editor.replace(editor.clone());
-                window.picker.set_document(self.current_document());
+                window.picker.set_document(document);
                 if editor.is_none() {
                     let focus = &window.picker.delivery.focus;
                     focus.watch(self.kwin.get().and_then(Option::as_ref));
@@ -1106,7 +1115,7 @@ impl PickerApplication {
                 window.picker.window_keys(&window.window);
                 self.window.replace(Some(window.clone()));
                 window.picker.editor.replace(editor.clone());
-                window.picker.set_document(self.current_document());
+                window.picker.set_document(document);
                 if editor.is_none() {
                     window.picker.delivery.focus.capture(&window.window);
                 }

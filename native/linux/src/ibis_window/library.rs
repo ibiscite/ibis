@@ -478,7 +478,10 @@ impl Home {
                         }
                     }
                     Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
-                    Err(error) => home.messages.borrow_mut()[slot(destination)] = Some(problem(&error)),
+                    Err(error) => {
+                        home.pending_picker_check.take();
+                        home.messages.borrow_mut()[slot(destination)] = Some(problem(&error));
+                    }
                 }
             } else {
                 home.library.stale.set(true)

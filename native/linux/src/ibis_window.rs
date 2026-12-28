@@ -155,6 +155,8 @@ struct Home {
     styles: RefCell<[Option<String>; SECTIONS.len()]>,
     pending_add: Cell<bool>,
     checking_for: Cell<Option<glib::WeakRef<adw::ApplicationWindow>>>,
+    /// The library generation requested by the picker, even while another job runs.
+    pending_picker_check: Cell<Option<u64>>,
     library: library::Browser,
     reports: RefCell<[Option<HomeReport>; SECTIONS.len()]>,
     output_reports: RefCell<[Option<HomeReport>; SECTIONS.len()]>,
@@ -373,6 +375,7 @@ impl IbisWindow {
             pending_document: RefCell::default(),
             pending_add: Cell::new(false),
             checking_for: Cell::default(),
+            pending_picker_check: Cell::default(),
             process: RefCell::default(),
             stream: Cell::new(None),
             generation: Cell::new(0),
@@ -416,22 +419,9 @@ impl IbisWindow {
     pub fn check_library_from_picker(&self, picker: &adw::ApplicationWindow) {
         let home = &self.0;
         home.checking_for.set(Some(picker.downgrade()));
-        let source = home.library.source_generation.get();
-        home.next.replace(Some(Box::new(move |home| {
-            if source != home.library.source_generation.get() || home.section.get() != HomeSection::Library {
-                return;
-            }
-            let check = home.overview.borrow().as_ref().and_then(|overview| {
-                overview
-                    .actions
-                    .iter()
-                    .find(|action| matches!(action.target, HomeTarget::CheckLibrary {}))
-                    .cloned()
-            });
-            if let Some(check) = check {
-                home.activate_home_action(check, None);
-            }
-        })));
+        home.pending_picker_check
+            .set(Some(home.library.source_generation.get()));
+        home.resume_picker_check();
     }
 
     pub fn return_from_library_check(&self, token: Option<&str>) -> bool {
@@ -449,11 +439,23 @@ impl IbisWindow {
         self.0.open(path);
     }
 
-    /// Only the document shown in Ibis has a known path. A recent file or an
-    /// editor's window title is not a grant to read a document.
-    pub fn current_document(&self) -> Option<String> {
+    /// Capture before the picker takes focus. A visible window behind a
+    /// different editor cannot tell us what the person is working on.
+    pub fn current_document(&self, active: Option<&gtk::Window>) -> Option<String> {
+        if active != Some(self.0.window.upcast_ref()) || !self.0.window.is_active() {
+            return None;
+        }
+        self.shown_document()
+    }
+
+    /// Once the picker has focus, only revalidate the path it already named.
+    pub fn still_shows_document(&self, path: &str) -> bool {
+        self.shown_document().as_deref() == Some(path)
+    }
+
+    fn shown_document(&self) -> Option<String> {
         let home = &self.0;
-        if !home.window.is_visible() || home.busy.get() {
+        if !home.window.is_visible() || home.window.visible_dialog().is_some() || home.busy.get() {
             return None;
         }
         match home.document_check()?.target {
@@ -627,6 +629,7 @@ impl Home {
                 home.busy.set(false);
                 home.job.replace(None);
                 home.pending_document.take();
+                home.pending_picker_check.take();
                 home.library.pending.take();
                 home.library.reading.set(false);
                 home.pending_share.take();
@@ -756,8 +759,12 @@ impl Home {
                     }
                 }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => return,
-                Err(error) => home.messages.borrow_mut()[slot(home.section.get())] = Some(problem(&error)),
+                Err(error) => {
+                    home.pending_picker_check.take();
+                    home.messages.borrow_mut()[slot(home.section.get())] = Some(problem(&error));
+                }
             }
+            home.resume_picker_check();
             home.render();
             home.show_pending_share();
         });
@@ -795,6 +802,49 @@ impl Home {
         match self.section.get() {
             HomeSection::Library => self.read_library(),
             HomeSection::ThisDocument => {}
+        }
+    }
+
+    /// A document job may have kept Present from starting the first library
+    /// read. Keep this request separate from actions deferred by the list.
+    fn resume_picker_check(self: &Rc<Self>) {
+        let Some(source) = self.pending_picker_check.get() else {
+            return;
+        };
+        if source != self.library.source_generation.get() || self.section.get() != HomeSection::Library {
+            self.pending_picker_check.take();
+            return;
+        }
+        if self.busy.get() || self.model.borrow().is_none() {
+            return;
+        }
+        let overview = self.overview.borrow();
+        let Some(library) = overview.as_ref().filter(|_| !self.overview_stale.get()) else {
+            drop(overview);
+            self.read_library();
+            return;
+        };
+        if library.problem.is_none() && library.references.is_none() && library.read_again_ms.is_some() {
+            // load_library has already scheduled the engine's next read.
+            return;
+        }
+        self.pending_picker_check.take();
+        if let Some(check) = library
+            .actions
+            .iter()
+            .find(|action| matches!(action.target, HomeTarget::CheckLibrary {}))
+            .cloned()
+        {
+            drop(overview);
+            self.activate_home_action(check, None);
+        } else {
+            let reason = if library.kind.is_empty() {
+                "reason-no-library-chosen"
+            } else {
+                "picker-native-request-failed"
+            };
+            self.messages.borrow_mut()[slot(HomeSection::Library)] =
+                Some(library.problem.clone().unwrap_or_else(|| word(reason)));
         }
     }
 
@@ -1601,6 +1651,7 @@ impl Home {
             }
             self.resume_list();
         }
+        self.resume_picker_check();
         self.render();
         self.show_pending_share();
     }
@@ -2020,12 +2071,10 @@ mod tests {
         assert_eq!(shown.label(), message);
     }
 
-    #[gtk::test]
-    #[ignore = "requires a disposable GTK display"]
-    fn the_library_keeps_typed_words_and_its_buttons_stay_in_place() {
+    fn test_home(id: &str) -> (adw::Application, Rc<Home>) {
         adw::init().unwrap();
         let app = adw::Application::builder()
-            .application_id("org.ibiscite.Test.Library")
+            .application_id(id)
             .flags(gio::ApplicationFlags::NON_UNIQUE)
             .build();
         app.register(gio::Cancellable::NONE).unwrap();
@@ -2047,6 +2096,79 @@ mod tests {
             },
         )));
         home.window.present();
+        (app, home)
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn a_picker_check_waits_for_the_overview_after_another_job() {
+        let (app, home) = test_home("org.ibiscite.Test.PendingCheck");
+        let picker = adw::ApplicationWindow::builder().application(&app).build();
+        let window = IbisWindow(home.clone());
+        home.section.set(HomeSection::Library);
+        home.busy.set(true);
+        window.check_library_from_picker(&picker);
+        home.end(HomeSection::ThisDocument);
+        assert!(home.busy.get() && home.library.reading.get());
+        assert_eq!(
+            home.pending_picker_check.get(),
+            Some(home.library.source_generation.get())
+        );
+
+        // Supply the read's answer before the main loop can contact a relay.
+        home.generation.set(home.generation.get() + 1);
+        home.library.reading.set(false);
+        home.overview.replace(Some(
+            serde_json::from_value(serde_json::json!({
+                "name": "Lanterns", "kind": "File", "references": "12 references",
+                "checked": "Never", "rows_changed": true,
+                "actions": [{"target": {"command": "check-library"}, "label_id": "home-check-library",
+                             "label": "Check Library", "help": "Check identifiers"}]
+            }))
+            .unwrap(),
+        ));
+        home.end(HomeSection::Library);
+        assert!(home.pending_picker_check.get().is_none());
+        assert!(home.busy.get() && home.overview_stale.get(), "the check started");
+        home.window.close();
+        picker.destroy();
+        home.window.destroy();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn a_background_document_cannot_become_the_pickers_target() {
+        let (app, home) = test_home("org.ibiscite.Test.DocumentContext");
+        let picker = adw::ApplicationWindow::builder().application(&app).build();
+        let window = IbisWindow(home.clone());
+        let path = "/invented/Marsh.md";
+        home.section.set(HomeSection::ThisDocument);
+        home.set_document(HomeDocument {
+            name: "Marsh.md".into(),
+            path: path.into(),
+            actions: vec![HomeAction {
+                target: HomeTarget::CheckDocument { path: path.into() },
+                label_id: "home-check-document".into(),
+                label: "Check Document".into(),
+                help: String::new(),
+                line: None,
+                batch: None,
+            }],
+        });
+        assert!(window.still_shows_document(path));
+        assert!(window.current_document(Some(picker.upcast_ref())).is_none());
+        assert!(window.current_document(None).is_none());
+        assert!(!window.still_shows_document("/invented/Dunes.md"));
+        home.busy.set(true);
+        assert!(!window.still_shows_document(path));
+        picker.destroy();
+        home.window.destroy();
+    }
+
+    #[gtk::test]
+    #[ignore = "requires a disposable GTK display"]
+    fn the_library_keeps_typed_words_and_its_buttons_stay_in_place() {
+        let (app, home) = test_home("org.ibiscite.Test.Library");
         home.toast_message("Invented missing PDF", None, 0);
         home.say("Copied", None);
         assert!(home.warning.borrow().is_some());
