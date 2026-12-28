@@ -2385,7 +2385,9 @@ ai-add-keep-all = أبقِ كل الإضافات الموثّقة
 ai-add-review-previous = السابق
 ai-add-review-next = التالي
 ai-add-confirm-title = يريد { $app } إضافة مرجع
-ai-add-confirm-message = أتضيف «{ $reference }» إلى { $library }؟ { $reason }
+ai-add-confirm-message = لم يغيّر هذا الطلب { $library }.
+    باختيار «أضف» يُنشأ مدخل جديد للمرجع «{ $reference }».
+    { $reason }
 ai-add-confirm-yes = أضف
 ai-add-confirm-no = لا تضف
 ai-add-no-identifier = لم يقدّم التطبيق رقم DOI أو ISBN أو غيرهما، فلم يتمكن Ibis من التحقق من هذا المرجع.

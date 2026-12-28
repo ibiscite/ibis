@@ -3731,7 +3731,9 @@ ai-add-keep-all = Keep All Verified
 ai-add-review-previous = Previous
 ai-add-review-next = Next
 ai-add-confirm-title = { $app } wants to add a reference
-ai-add-confirm-message = Add “{ $reference }” to { $library }? { $reason }
+ai-add-confirm-message = This request hasn’t changed { $library }.
+    Choosing Add creates a new entry for “{ $reference }”.
+    { $reason }
 ai-add-confirm-yes = Add
 ai-add-confirm-no = Don’t Add
 ai-add-no-identifier = The app gave no DOI, ISBN or other number, so Ibis couldn’t check this reference.

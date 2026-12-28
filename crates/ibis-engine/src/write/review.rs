@@ -285,33 +285,34 @@ fn review_page(
             })
         })
         .collect();
-    let mut pending = entries
+    let confirmations: Vec<_> = entries
         .iter()
         .rev()
-        .filter(|proposal| proposal.awaits_confirmation(saved));
-    let waiting = pending.clone().count();
-    let count = applied_count + waiting;
-    let confirmation = pending.next().and_then(|proposal| {
-        let source = proposal.source.as_ref()?;
-        let reason = reason(proposal, language);
-        let title = [clean_label(proposal.title()), evidence(proposal)]
-            .into_iter()
-            .filter(|text| !text.is_empty())
-            .collect::<Vec<_>>()
-            .join(" · ");
-        Some(AiAdditionConfirmation {
-            id: proposal.id.clone(),
-            title: word("ai-add-confirm-title", &[("app", &source.name)]),
-            explanation: word(
-                "ai-add-confirm-message",
-                &[
-                    ("reference", &title),
-                    ("library", &proposal.target.place()),
-                    ("reason", &reason),
-                ],
-            ),
+        .filter(|proposal| proposal.awaits_confirmation(saved))
+        .filter_map(|proposal| {
+            let source = proposal.source.as_ref()?;
+            let reason = reason(proposal, language);
+            let title = [clean_label(proposal.title()), evidence(proposal)]
+                .into_iter()
+                .filter(|text| !text.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ");
+            Some(AiAdditionConfirmation {
+                id: proposal.id.clone(),
+                title: word("ai-add-confirm-title", &[("app", &source.name)]),
+                explanation: word(
+                    "ai-add-confirm-message",
+                    &[
+                        ("reference", &title),
+                        ("library", &proposal.target.place()),
+                        ("reason", &reason),
+                    ],
+                ),
+            })
         })
-    });
+        .collect();
+    let waiting = confirmations.len();
+    let count = applied_count + waiting;
     let receipt = entries
         .iter()
         .rev()
@@ -345,7 +346,7 @@ fn review_page(
         previous: offset.checked_sub(PAGE),
         next: (offset + PAGE < applied_count).then_some(offset + PAGE),
         unreviewed,
-        confirmation,
+        confirmations,
         receipt,
         authorize_zotero: local && !authorized,
         zotero_status: local.then(|| {

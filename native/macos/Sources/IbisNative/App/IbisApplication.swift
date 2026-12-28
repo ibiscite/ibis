@@ -362,8 +362,15 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
                 self?.statusUpdates?.cancel()
                 if state != nil { self?.statusUpdates = Task { [weak self] in await self?.refreshStatus() } }
                 self?.statusMenu.updateAiAdditions(label: state?.label ?? "", count: Int(state?.count ?? 0))
-                self?.aiAdditions.changed(state) { [weak self] request in
-                    await self?.confirmAiAddition(request)
+                guard let self else { return }
+                let previous = Set(aiAdditions.state?.confirmations.map(\.id) ?? [])
+                aiAdditions.changed(state)
+                // Keep incoming requests together. A modal answer to the first
+                // one would prevent the person from seeing the next one.
+                if let state, state.confirmations.contains(where: { !previous.contains($0.id) }) {
+                    NoticeHUD.shared.show(state.label, actionTitle: PickerWords.text(.reviewAdditions)) { [weak self] in
+                        self?.aiAdditions.showReview()
+                    }
                 }
             }, quote: { [weak self] offer, label in
                 self?.quoteOffers.replace(offer, label: label)
@@ -846,24 +853,6 @@ private final class PickerApp: NSObject, NSApplicationDelegate, NSMenuItemValida
             let connected = apps.apps.contains(where: \.connected)
             if connectedAssistant != connected { connectedAssistant = connected; statusMenu.update() }
         }
-    }
-
-    private func confirmAiAddition(_ request: AiAdditionConfirmation) async -> Bool? {
-        guard !updates.restarting, NSApp.modalWindow == nil, !store.isDelivering, !panel.choosingLibrary,
-              !shortcuts.recording else { return nil }
-        let alert = NSAlert()
-        alert.messageText = request.title
-        alert.informativeText = request.explanation
-        alert.addButton(withTitle: PickerWords.text(.aiDontAdd)).keyEquivalent = "\r"
-        alert.addButton(withTitle: PickerWords.text(.aiConfirmAdd)).keyEquivalent = ""
-        if let window = NSApp.keyWindow, window.styleMask.contains(.titled) {
-            guard window.attachedSheet == nil else { return nil }
-            return await alert.beginSheetModal(for: window) == .alertSecondButtonReturn
-        }
-        activateTitledWindow()
-        let response = alert.runModal()
-        restoreAccessoryWhenPossible()
-        return response == .alertSecondButtonReturn
     }
 
     private func homeStore(libraryFile: URL?) -> HomeStore {
