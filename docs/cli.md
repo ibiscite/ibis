@@ -827,7 +827,6 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--bibtex` | Write classic BibTeX for natbib and pdfLaTeX, whatever the project uses |
 | `--biblatex` | Write biblatex fields and Unicode for Biber, whatever the project uses |
 | `--confirm TOKEN` | Upload exactly the pack an earlier preview showed |
-| `--yes` | Upload without asking |
 
 **`ibis schema`**: Print the JSON Schema of each method
 

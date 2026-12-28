@@ -210,13 +210,6 @@ pub(super) fn declare_upload(subcommand: Command) -> Command {
                 .value_name("TOKEN")
                 .help("Upload exactly the pack an earlier preview showed"),
         )
-        .arg(
-            Arg::new("yes")
-                .long("yes")
-                .action(ArgAction::SetTrue)
-                .conflicts_with("confirm")
-                .help("Upload without asking"),
-        )
 }
 
 pub(super) fn upload<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
@@ -246,12 +239,12 @@ pub(super) fn upload<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
         && let Some(confirm) = preview.value.confirm.clone()
         && !args.contains_id("confirm")
     {
-        let asked = !json && !args.get_flag("yes") && mode.stdin_terminal() && mode.stderr_terminal();
-        let yes = args.get_flag("yes")
-            || asked && {
-                eprintln!("{}", human::upload_report(&preview.value));
-                super::online::agreed(input, &cli("cli-upload-ask", &[]))
-            };
+        let asked = !json && mode.stdin_terminal() && mode.stderr_terminal();
+        // No switch skips this: an upload always follows a look at its files.
+        let yes = asked && {
+            eprintln!("{}", human::upload_report(&preview.value));
+            super::online::agreed(input, &cli("cli-upload-ask", &[]))
+        };
         if yes {
             params["confirm"] = json!(confirm);
             result = ask(&params)?;
