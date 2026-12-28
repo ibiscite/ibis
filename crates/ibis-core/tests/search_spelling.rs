@@ -250,6 +250,59 @@ fn when_nothing_matches_every_term_the_closest_matches_are_marked() {
 }
 
 #[test]
+fn a_closest_match_names_only_the_clues_it_lacks() {
+    let index = index(&[
+        (
+            "estuary",
+            json!({"title": "A study of estuary tide models", "author": [{"family": "Moss", "given": "Ada"}],
+                   "issued": {"date-parts": [[2018]]}, "abstract": "We measured sediment.", "type": "book"}),
+        ),
+        (
+            "other",
+            json!({"title": "Moss gardens", "author": [{"family": "Fen", "given": "Ada"}],
+                   "issued": {"date-parts": [[2025]]}, "type": "book"}),
+        ),
+    ]);
+    let clues = |query: &str| {
+        let hits = index.search(query, 10, None, &|| false).unwrap();
+        let hit = hits.first().unwrap_or_else(|| panic!("{query}"));
+        assert_eq!(hit.item.object.id().key, "estuary", "{query}");
+        assert!(hit.partial, "{query}");
+        let named = |matched| {
+            let clues = hit.clues.iter().filter(move |clue| clue.matched == matched);
+            clues.map(|clue| clue.text.clone()).collect::<Vec<_>>().join(" ")
+        };
+        (named(true), named(false))
+    };
+    for (query, matched, missing) in [
+        ("Moss tide 2019", "Moss tide", "2019"),
+        // A right year brings its paper forward, before a newer one by the same word.
+        ("Moss 2018 quantum", "Moss 2018", "quantum"),
+        ("quantum (2018), Moss", "2018 Moss", "quantum"),
+        // Other forms, a misspelling and the abstract all count.
+        ("moss tides quantum", "moss tides", "quantum"),
+        ("moss studies quantum", "moss studies", "quantum"),
+        ("moss modelling quantum", "moss modelling", "quantum"),
+        ("moss estaury quantum", "moss estaury", "quantum"),
+        ("moss sediment quantum", "moss sediment", "quantum"),
+        // Filters and years said in words hold for every result, so they are no clues.
+        ("a:moss tide quantum", "tide", "quantum"),
+        ("moss tide quantum y:2018", "moss tide", "quantum"),
+        ("moss tide quantum type:book", "moss tide", "quantum"),
+        ("moss tide quantum since 2010", "moss tide", "quantum"),
+        ("moss tide quantum -gardens", "moss tide", "quantum"),
+        // Only half of a joined word is there. "et al." is no clue.
+        ("moss et al. tide-quantum", "moss tide", "quantum"),
+        ("moss \"estuary tide\" quantum", "moss estuary tide", "quantum"),
+        ("moss tide quantum quantum", "moss tide", "quantum"),
+    ] {
+        assert_eq!(clues(query), (matched.to_string(), missing.to_string()), "{query}");
+    }
+    let whole = index.search("moss tide", 10, None, &|| false).unwrap();
+    assert!(!whole[0].partial && whole[0].clues.is_empty());
+}
+
+#[test]
 fn a_plural_is_no_misspelling() {
     let index = index(&[
         ("tides", json!({"title": "Measuring teacup tides"})),
