@@ -151,6 +151,7 @@ impl<'a> Connection<'a> {
             |scope, mut pending| {
                 pending.paste_refusal = refusal;
                 pending.writer_ready = writer_ready;
+                pending.writer_binding = self.writer_binding.clone();
                 pending.corrects = corrects;
                 pending.history_document = history_document;
                 pending.document_format = document_format;

@@ -189,6 +189,9 @@ For Writer’s Add Citation command, the shells pass a random `writer_token`
 instead. The engine takes the matching name and path digest once, only over
 Writer, and keeps them for reloads on that connection. Before inserting,
 the add-on checks the original live document and saved location again.
+A window alone cannot confirm a Writer document. When the add-on is
+outdated, the handoff has expired or the format has no editable fields,
+the picker offers Copy and leaves the paste to the person.
 The typed search lives in the warm session.
 The Mac PDF preview reports the page it shows and any printed page typed there
 through `picker/pdf-place`; `ibis_engine::picker::pdf_places` keeps the page

@@ -91,7 +91,8 @@ class Front(unohelper.Base, XDocumentEventListener):
     def documentEventOccured(self, event):
         document = getattr(event.Source, "RuntimeUID", None)
         if event.EventName == "OnFocus" and document and document != self.document:
-            self.opening = None
+            # A visit elsewhere before Return is harmless if the original
+            # model and saved location are back in front when Writer inserts.
             self.document, self.changed = document, now()
         if event.EventName in ("OnSaveAsDone", "OnUnload") and self.opening and self.opening[1] == document:
             self.opening = None

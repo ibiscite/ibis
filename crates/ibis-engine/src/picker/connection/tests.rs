@@ -2431,17 +2431,22 @@ fn writer_repeat_belongs_to_the_launch_and_document_that_requested_it() {
     let mut reload = open(&writer, Some(again), false);
     reload["reload"] = json!(true);
     picker.open_with(reload);
-    assert!(picker.picker.writer_token.is_some());
+    assert!(picker.picker.writer_binding.token().is_some());
     let other = picker.open_with(open(&writer, offer("b"), true)).1.state;
     assert!(!listed(&other).contains(&written.as_str()));
     for request in [
         open(&writer, Some(first), true),
-        open(&writer, None, true),
         open("com.example.invented", offer("a"), true),
+        open("", offer("a"), true),
     ] {
         picker.open_with(request);
         assert!(picker.picker.history_document.is_none());
-        assert!(picker.picker.writer_token.is_none());
+        assert!(picker.picker.writer_binding == WriterBinding::Unverified);
+    }
+    for app in [&writer[..], "com.example.invented"] {
+        picker.open_with(open(app, None, true));
+        assert!(picker.picker.history_document.is_none());
+        assert!(picker.picker.writer_binding == WriterBinding::Ordinary);
     }
     coast(&rig, json!({"recent_citations":false}));
     assert!(offer("a").is_none());

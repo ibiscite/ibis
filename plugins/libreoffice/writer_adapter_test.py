@@ -26,6 +26,7 @@ class WriterOpeningTest(unittest.TestCase):
     def setUp(self):
         build = SimpleNamespace(IBIS="ibis", WORDS={}, MAX_FRAME=64 << 20)
         with patch.dict(sys.modules, ibis_build=build):
+            from ibis_session import Front
             self.menu = runpy.run_path(str(python / "ibis.py"))
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -37,8 +38,8 @@ class WriterOpeningTest(unittest.TestCase):
         self.context.getDocument.return_value = self.document
         self.controller = self.context.getDesktop().getActiveFrame().getController()
         self.controller.getModel.return_value = self.document
-        self.front = Mock(started=1, opening=None)
-        self.front.moved_since.return_value = False
+        self.front = Front(MagicMock(), self.document)
+        self.front.started = 1
         self.edit = Mock(return_value=True)
         self.menu["add_citation"].__globals__.update(
             XSCRIPTCONTEXT=self.context, ibis_command=lambda: "ibis", watch_front=lambda *_: self.front, edit=self.edit)
@@ -74,6 +75,27 @@ class WriterOpeningTest(unittest.TestCase):
         self.menu["add_citation"]()
         deliver()
         self.edit.assert_not_called()
+
+    def test_return_after_visiting_another_document_still_checks_the_original(self):
+        self.menu["add_citation"]()
+        opening = self.front.opening[0]
+        other = Mock(RuntimeUID="second")
+        other.getLocation.return_value = self.file.as_uri()
+
+        def focus(document, moment):
+            self.context.getDocument.return_value = document
+            self.controller.getModel.return_value = document
+            with patch("time.time", return_value=moment):
+                self.front.documentEventOccured(SimpleNamespace(Source=document, EventName="OnFocus"))
+
+        focus(other, 2)
+        self.menu["insert_for"]("a" * 32, "2100", "2", opening)
+        focus(self.document, 3)
+        # A switch after the key press still rules out the delayed insertion.
+        self.menu["insert_for"]("b" * 32, "2900", "2", opening)
+        self.edit.assert_not_called()
+        self.menu["insert_for"]("c" * 32, "3100", "2", opening)
+        self.edit.assert_called_once_with("insert", "c" * 32, document=self.document)
 
     def test_unsaved_remote_missing_and_conflicting_documents_have_no_scope(self):
         for location in ["", "https://example.org/notes.odt", "file://server/notes.odt",
@@ -375,17 +397,10 @@ class HelperTest(unittest.TestCase):
         self.assertFalse(self.session["idle"])
         self.helper.wait.assert_called_once()
 
-    def test_focus_change_or_save_as_retires_the_writer_opening(self):
+    def test_save_as_retires_the_writer_opening(self):
         first = SimpleNamespace(RuntimeUID="first")
-        second = SimpleNamespace(RuntimeUID="second")
         front = self.session["watch_front"](MagicMock(), first)
         front.opening = ("a" * 32, "first", {})
-        front.documentEventOccured(SimpleNamespace(Source=first, EventName="OnFocus"))
-        self.assertIsNotNone(front.opening)
-        front.documentEventOccured(SimpleNamespace(Source=second, EventName="OnFocus"))
-        front.documentEventOccured(SimpleNamespace(Source=first, EventName="OnFocus"))
-        self.assertIsNone(front.opening)
-        front.opening = ("b" * 32, "first", {})
         front.documentEventOccured(SimpleNamespace(Source=first, EventName="OnSaveAsDone"))
         self.assertIsNone(front.opening)
 

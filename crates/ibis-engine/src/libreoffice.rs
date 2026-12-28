@@ -600,26 +600,31 @@ struct Waiting {
 }
 
 impl Opening {
-    /// Writer runs the menu command synchronously. Keep the document in place
-    /// until the picker takes the offer, and withdraw it if the launch failed
-    /// or toggled the window closed. Writer itself stops waiting after 15 s.
+    /// Writer runs the menu command synchronously. Never wait here for the
+    /// picker to read the offer: it may need Writer to answer a selection query,
+    /// or another window may handle the launch without opening the picker.
     pub fn launch(
         &self,
         toggle: impl FnOnce(Option<&str>) -> Result<(), ibis_core::contract::EngineError>,
     ) -> Result<(), ibis_core::contract::EngineError> {
-        let until = Instant::now() + Duration::from_secs(10);
         let Some(settings) = ibis_os::paths::settings_file() else {
             return toggle(None);
         };
-        let Some(token) = self.offer_beside(&settings) else {
-            return toggle(None);
-        };
-        let launched = toggle(Some(&token));
-        let path = settings.with_file_name("libreoffice").join(format!("{token}.opening"));
-        while launched.is_ok() && path.exists() && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(15));
+        self.launch_beside(&settings, toggle)
+    }
+
+    fn launch_beside(
+        &self,
+        settings: &Path,
+        toggle: impl FnOnce(Option<&str>) -> Result<(), ibis_core::contract::EngineError>,
+    ) -> Result<(), ibis_core::contract::EngineError> {
+        let token = self.offer_beside(settings);
+        let launched = toggle(token.as_deref());
+        if launched.is_err()
+            && let Some(token) = token
+        {
+            let _ = std::fs::remove_file(settings.with_file_name("libreoffice").join(format!("{token}.opening")));
         }
-        let _ = std::fs::remove_file(path);
         launched
     }
 
@@ -1219,6 +1224,31 @@ mod tests {
         );
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 0);
         assert!(!run(&folder.path().join("missing"), &[]));
+    }
+
+    #[test]
+    fn writer_launch_returns_before_the_picker_reads_the_offer() {
+        let folder = tempfile::tempdir().unwrap();
+        let settings = folder.path().join("settings.json");
+        std::fs::write(&settings, r#"{"recent_citations":true,"word_fields":true}"#).unwrap();
+        let opening = Opening {
+            token: "a".repeat(32),
+            document: PickerHistoryDocument {
+                identity: "b".repeat(64),
+                name: "Invented.odt".into(),
+            },
+        };
+        opening
+            .launch_beside(&settings, |token| {
+                assert_eq!(token, Some(opening.token.as_str()));
+                Ok(())
+            })
+            .unwrap();
+        // Asynchronous launch: the menu is already free to answer Writer queries.
+        assert_eq!(opened(&settings, &opening.token), Some(opening.document.clone()));
+        let failure = opening.launch_beside(&settings, |_| Err(ErrorCode::Internal.into()));
+        assert!(failure.is_err());
+        assert!(opened(&settings, &opening.token).is_none());
     }
 
     #[test]
