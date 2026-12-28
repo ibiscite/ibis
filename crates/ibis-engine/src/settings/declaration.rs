@@ -1703,46 +1703,10 @@ pub struct Onboarding {
     pub secondary_sources: Vec<SettingsLibrarySourceId>,
     /// What the last moment offers, before the rows of the chosen place.
     pub ready: Vec<Row>,
-    /// Over the library in use.
-    pub library_title: &'static str,
-    /// In its place while nothing is chosen, and that a citation can be tried
-    /// first: nothing is ever chosen for the person.
-    pub library_none: &'static str,
-    pub library_later: &'static str,
-    /// Over the found libraries and the ways to choose one, which the
-    /// settings result carries in words.
-    pub choices_title: &'static str,
     /// The most found libraries Welcome shows; Settings lists them all.
     pub found_limit: usize,
-    /// Practice in order: open, search, cite. Each ticks once it is done.
-    pub try_steps: Vec<OnboardingTryStep>,
-    /// The sentence the practice citation lands in. The Writing step shows it again.
-    pub try_sentence: &'static str,
-    /// In place of the step's title and line once the citation lands.
-    pub try_done_title: &'static str,
-    pub try_done: &'static str,
-    pub try_open: &'static str,
-    /// After the citation lands: practise again.
-    pub try_again: &'static str,
-    pub moves_title: &'static str,
-    /// Shown once the first citation has landed.
-    pub moves: Vec<OnboardingTip>,
-    pub preview_title: &'static str,
-    /// Beside a chosen place whose setup is not the one shown: show it.
-    pub writing_set_up: &'static str,
-    /// Where do you write? Several may be chosen; the first that takes keys
-    /// sets the key format.
-    pub writing: Vec<OnboardingWriting>,
-    pub recommended: Recommended,
-    pub shortcut: Row,
-    /// How to make the first real citation, with the live shortcut in it.
-    pub cite: &'static str,
-    /// The same, while no shortcut is set up.
-    pub cite_unset: &'static str,
-    /// The way on from the last step while nothing is chosen, back to the first.
+    /// The one way to a library while the computer is not searched yet.
     pub choose: &'static str,
-    /// Where Ibis waits on this system.
-    pub home: &'static str,
     /// The Demo window, opened from Welcome and the Help menu.
     pub demo: crate::demo::Demo,
 }
@@ -1847,86 +1811,6 @@ pub struct OnboardingInstruction {
     pub key: Option<String>,
     /// While no shortcut is set up.
     pub without_shortcut: Option<&'static str>,
-}
-
-/// One thing to do in practice; its words may name a key.
-#[derive(Serialize, JsonSchema)]
-pub struct OnboardingTryStep {
-    pub title: &'static str,
-    pub key: Option<String>,
-}
-
-/// The settings that suit most people, as one switch over rows that each say
-/// why. The switch is on while every row it can turn on is. Off, it names what
-/// it would turn on; a row that the system refuses to turn on is named instead
-/// as the exception. `settings/change` `use-recommended` does both ways, and the settings
-/// result's `recommended_login` says what Open at Login, which the shell
-/// holds, should then be.
-#[derive(Serialize, JsonSchema)]
-#[schemars(rename = "SettingsRecommended")]
-pub struct Recommended {
-    pub title: &'static str,
-    pub all_on: &'static str,
-    pub except: &'static str,
-    pub turns_on: &'static str,
-    pub rows: Vec<Row>,
-}
-
-/// The recommended switches the engine holds.
-pub const RECOMMENDED: [Preference; 3] = [
-    Preference::OnlineActions,
-    Preference::RecentCitations,
-    Preference::LearnSearch,
-];
-
-fn recommended(platform: Platform) -> Recommended {
-    let mut rows: Vec<Row> = RECOMMENDED
-        .into_iter()
-        .map(|preference| Row {
-            help_line: match preference {
-                Preference::OnlineActions => "recommended-why-online",
-                Preference::RecentCitations => "recommended-why-recent",
-                _ => "recommended-why-learn",
-            },
-            ..row(preference)
-        })
-        .collect();
-    rows.push(Row {
-        help_line: "recommended-why-login",
-        ..login_row()
-    });
-    rows.retain(|row| platform.supports(row.capability));
-    Recommended {
-        title: "recommended-title",
-        all_on: "recommended-all-on",
-        except: "recommended-except",
-        turns_on: "recommended-turns-on",
-        rows,
-    }
-}
-
-/// One key on the tour. The command is platform-neutral: each shell draws it
-/// with its own symbol; the keys are this system's default, written as its tips are.
-#[derive(Serialize, JsonSchema)]
-pub struct OnboardingTip {
-    pub command: PickerActionId,
-    pub title: &'static str,
-    pub line: &'static str,
-    pub keys: Option<String>,
-}
-
-/// One place to write, and how it cites.
-#[derive(Serialize, JsonSchema)]
-pub struct OnboardingWriting {
-    pub id: WritingPlace,
-    pub title: &'static str,
-    /// Whether the citation can still change after it is in the document.
-    pub line: &'static str,
-    /// The practice paper cited as this place gets it.
-    pub example: String,
-    /// What this place needs set up. One place's rows show at a time, so the
-    /// step never scrolls: the latest one chosen, or the one asked for.
-    pub setup: Vec<Row>,
 }
 
 /// The person learns by citing, twice, then sees the whole page change style.
@@ -2063,8 +1947,7 @@ fn opening() -> OnboardingOpening {
 pub(super) fn places(platform: Platform) -> Vec<OnboardingPlace> {
     use OnboardingPlaceId::*;
     let style = |output, title| OnboardingStyle { output, title };
-    let mut writing = writing(platform);
-    let mut place = |id, title, document| {
+    let place = |id, title, document, line, setup: &[WritingApp]| {
         let place = match id {
             GoogleDocs => WritingPlace::GoogleDocs,
             Word => WritingPlace::Word,
@@ -2073,16 +1956,17 @@ pub(super) fn places(platform: Platform) -> Vec<OnboardingPlace> {
             Markdown => WritingPlace::Markdown,
             Anywhere => WritingPlace::Anywhere,
         };
-        let index = writing.iter().position(|known| known.id == place)?;
-        let known = writing.swap_remove(index);
         let keys = key_format(place);
-        Some(OnboardingPlace {
+        OnboardingPlace {
             id,
             writing: place,
             title,
             document,
             output: keys.unwrap_or("apa"),
-            citation: known.example,
+            citation: keys
+                .and_then(crate::outputs::find)
+                .and_then(|entry| Some(entry.example.as_ref()?.replace("key", PRACTICE_KEY)))
+                .unwrap_or_else(|| PRACTICE_CITATION.to_owned()),
             finished: match place {
                 WritingPlace::Latex => Some("welcome-document-latex-finished"),
                 WritingPlace::Markdown => Some("welcome-document-markdown-finished"),
@@ -2099,30 +1983,69 @@ pub(super) fn places(platform: Platform) -> Vec<OnboardingPlace> {
                     style("chicago-author-date", "welcome-style-chicago"),
                 ],
             },
-            line: known.line,
-            setup: known.setup,
-        })
+            line,
+            setup: integrations(platform)
+                .into_iter()
+                .filter(|row| matches!(&row.control, Control::Integration { app } if setup.contains(app)))
+                .collect(),
+        }
     };
-    [
+    const ANYWHERE: &str = "settings-welcome-writing-anywhere-line";
+    vec![
         place(
             GoogleDocs,
             "settings-welcome-writing-google-docs",
             "welcome-document-docs",
+            if offered(Resting::LiveGoogleDocs) {
+                "settings-welcome-writing-google-docs-line"
+            } else {
+                ANYWHERE
+            },
+            &[WritingApp::GoogleDocs],
         ),
-        place(Word, "settings-welcome-writing-word", "welcome-document-word"),
-        place(Latex, "welcome-place-latex", "welcome-document-latex"),
-        place(Markdown, "welcome-place-markdown", "welcome-document-markdown"),
-        place(Anywhere, "welcome-place-anywhere", "welcome-document-mail"),
-        place(LibreOffice, "settings-libreoffice", "welcome-document-word"),
+        place(
+            Word,
+            "settings-welcome-writing-word",
+            "welcome-document-word",
+            match platform {
+                Platform::MacOS => "settings-welcome-writing-word-line",
+                Platform::Windows => "settings-word-fields-line",
+                Platform::Linux => ANYWHERE,
+            },
+            &[WritingApp::Word],
+        ),
+        place(
+            Latex,
+            "welcome-place-latex",
+            "welcome-document-latex",
+            "settings-welcome-writing-latex-line",
+            &[],
+        ),
+        place(
+            Markdown,
+            "welcome-place-markdown",
+            "welcome-document-markdown",
+            "settings-welcome-writing-markdown-line",
+            &[WritingApp::Obsidian],
+        ),
+        place(
+            Anywhere,
+            "welcome-place-anywhere",
+            "welcome-document-mail",
+            ANYWHERE,
+            &[],
+        ),
+        place(
+            LibreOffice,
+            "settings-libreoffice",
+            "welcome-document-word",
+            "settings-welcome-writing-writer-line",
+            &[WritingApp::LibreOffice],
+        ),
     ]
-    .into_iter()
-    .flatten()
-    .collect()
 }
 
 fn onboarding(platform: Platform) -> Onboarding {
-    let key = |key| crate::keys::Binding::parse(key).map(|key| key.label(platform.system()));
-    let try_step = |title, key| OnboardingTryStep { title, key };
     Onboarding {
         title: "onboarding-title",
         opening: opening(),
@@ -2151,36 +2074,8 @@ fn onboarding(platform: Platform) -> Onboarding {
         .flatten()
         .filter(|row| platform.supports(row.capability))
         .collect(),
-        library_title: "settings-welcome-library-title",
-        library_none: "settings-welcome-library-none",
-        library_later: "settings-welcome-library-later",
-        choices_title: "settings-welcome-choices-title",
         found_limit: 2,
-        try_steps: vec![
-            try_step("settings-welcome-try-step-open", None),
-            try_step("settings-welcome-try-step-type", None),
-            try_step("settings-welcome-try-step-cite", key("Return")),
-        ],
-        try_sentence: "settings-welcome-paste-sentence",
-        try_done_title: "settings-welcome-try-done-title",
-        try_done: "settings-welcome-try-done",
-        try_open: "settings-welcome-try-open",
-        try_again: "settings-welcome-try-again",
-        moves_title: "settings-welcome-moves-title",
-        moves: moves(platform),
-        preview_title: "settings-welcome-preview-title",
-        writing_set_up: "settings-welcome-writing-set-up",
-        writing: writing(platform),
-        recommended: recommended(platform),
-        shortcut: shortcut_row(platform),
-        cite: "settings-welcome-cite",
-        cite_unset: "settings-welcome-cite-unset",
         choose: "settings-welcome-choose",
-        home: match platform {
-            Platform::MacOS => "settings-welcome-home-mac",
-            Platform::Windows => "settings-welcome-home-windows",
-            Platform::Linux => "settings-welcome-home-linux",
-        },
         demo: crate::demo::demo(platform.system()),
     }
 }
@@ -2199,113 +2094,6 @@ pub fn key_format(place: WritingPlace) -> Option<&'static str> {
 /// The practice paper in the default style and by its key, as the bundled samples have it.
 const PRACTICE_CITATION: &str = "(Shannon, 1948)";
 const PRACTICE_KEY: &str = "shannon1948";
-
-fn writing(platform: Platform) -> Vec<OnboardingWriting> {
-    let place = |id, title, line, setup: &[WritingApp]| OnboardingWriting {
-        id,
-        title,
-        line,
-        example: key_format(id)
-            .and_then(crate::outputs::find)
-            .and_then(|entry| Some(entry.example.as_ref()?.replace("key", PRACTICE_KEY)))
-            .unwrap_or_else(|| PRACTICE_CITATION.to_owned()),
-        setup: integrations(platform)
-            .into_iter()
-            .filter(|row| matches!(&row.control, Control::Integration { app } if setup.contains(app)))
-            .collect(),
-    };
-    vec![
-        place(
-            WritingPlace::Latex,
-            "settings-welcome-writing-latex",
-            "settings-welcome-writing-latex-line",
-            &[],
-        ),
-        place(
-            WritingPlace::Markdown,
-            "settings-welcome-writing-markdown",
-            "settings-welcome-writing-markdown-line",
-            &[WritingApp::Obsidian],
-        ),
-        place(
-            WritingPlace::Word,
-            "settings-welcome-writing-word",
-            match platform {
-                Platform::MacOS => "settings-welcome-writing-word-line",
-                Platform::Windows => "settings-word-fields-line",
-                Platform::Linux => "settings-welcome-writing-anywhere-line",
-            },
-            &[WritingApp::Word],
-        ),
-        place(
-            WritingPlace::LibreOffice,
-            "settings-welcome-writing-writer",
-            "settings-welcome-writing-writer-line",
-            &[WritingApp::LibreOffice],
-        ),
-        place(
-            WritingPlace::GoogleDocs,
-            "settings-welcome-writing-google-docs",
-            if offered(Resting::LiveGoogleDocs) {
-                "settings-welcome-writing-google-docs-line"
-            } else {
-                "settings-welcome-writing-anywhere-line"
-            },
-            &[WritingApp::GoogleDocs],
-        ),
-        place(
-            WritingPlace::Anywhere,
-            "settings-welcome-writing-anywhere",
-            "settings-welcome-writing-anywhere-line",
-            &[],
-        ),
-    ]
-}
-
-/// One key as this system writes it, with its default key here.
-fn tip(platform: Platform, command: PickerActionId, title: &'static str, line: &'static str) -> OnboardingTip {
-    let system = platform.system();
-    OnboardingTip {
-        command,
-        title,
-        line,
-        keys: crate::keys::defaults(command, system)
-            .first()
-            .and_then(|key| crate::keys::Binding::parse(key))
-            .map(|binding| binding.label(system)),
-    }
-}
-
-/// What to try after the first citation, in the order a newcomer needs them.
-fn moves(platform: Platform) -> Vec<OnboardingTip> {
-    use PickerActionId::*;
-    vec![
-        tip(
-            platform,
-            Toggle,
-            "settings-welcome-tip-several",
-            "settings-welcome-tip-several-line",
-        ),
-        tip(
-            platform,
-            Peek,
-            "settings-welcome-tip-peek",
-            "settings-welcome-tip-peek-line",
-        ),
-        tip(
-            platform,
-            Format,
-            "settings-welcome-tip-format",
-            "settings-welcome-tip-format-line",
-        ),
-        tip(
-            platform,
-            Actions,
-            "settings-welcome-tip-commands",
-            "settings-welcome-tip-commands-line",
-        ),
-    ]
-}
 
 /// Settings and the Welcome window share row types, so one schema carries both.
 pub fn schema() -> schemars::Schema {
@@ -2635,12 +2423,7 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
             add(id)?;
         }
     }
-    for row in std::iter::once(&onboarding.shortcut)
-        .chain(&onboarding.ready)
-        .chain(&onboarding.recommended.rows)
-        .chain(onboarding.places.iter().flat_map(|place| &place.setup))
-        .chain(onboarding.writing.iter().flat_map(|place| &place.setup))
-    {
+    for row in (onboarding.ready.iter()).chain(onboarding.places.iter().flat_map(|place| &place.setup)) {
         row_words(row).into_iter().try_for_each(&mut add)?;
     }
     for moment in &onboarding.moments {
@@ -2683,32 +2466,8 @@ pub fn compile(platform: Platform, language: Language) -> Result<Declaration, De
         onboarding.back,
         onboarding.more_sources,
         onboarding.references,
-        onboarding.library_title,
-        onboarding.library_none,
-        onboarding.library_later,
-        onboarding.choices_title,
-        onboarding.try_sentence,
-        onboarding.try_done_title,
-        onboarding.try_done,
-        onboarding.try_open,
-        onboarding.try_again,
-        onboarding.moves_title,
-        onboarding.preview_title,
-        onboarding.writing_set_up,
-        onboarding.recommended.title,
-        onboarding.recommended.all_on,
-        onboarding.recommended.except,
-        onboarding.recommended.turns_on,
-        onboarding.cite,
-        onboarding.cite_unset,
         onboarding.choose,
-        onboarding.home,
-    ]
-    .into_iter()
-    .chain(onboarding.try_steps.iter().map(|step| step.title))
-    .chain(onboarding.moves.iter().flat_map(|tip| [tip.title, tip.line]))
-    .chain(onboarding.writing.iter().flat_map(|place| [place.title, place.line]))
-    {
+    ] {
         add(id)?;
     }
     onboarding.demo.words().try_for_each(&mut add)?;
@@ -2757,9 +2516,8 @@ mod tests {
     fn action_destinations(platform: Platform, declaration: &Declaration) {
         let welcome = &declaration.onboarding;
         for row in rows(declaration)
-            .chain([&welcome.shortcut])
-            .chain(&welcome.recommended.rows)
-            .chain(welcome.writing.iter().flat_map(|place| &place.setup))
+            .chain(&welcome.ready)
+            .chain(welcome.places.iter().flat_map(|place| &place.setup))
         {
             assert_eq!(
                 matches!(row.binding, Binding::Action { .. }),
@@ -2911,7 +2669,7 @@ mod tests {
         assert_eq!(declaration.search("command palette")[0].page, PageId::Citing);
         let welcome = &declaration.onboarding;
         let apps: Vec<_> = welcome
-            .writing
+            .places
             .iter()
             .flat_map(|place| &place.setup)
             .map(|row| {
@@ -2927,17 +2685,17 @@ mod tests {
             })
             .collect();
         let all = [
-            WritingApp::Obsidian,
-            WritingApp::Word,
-            WritingApp::LibreOffice,
             WritingApp::GoogleDocs,
+            WritingApp::Word,
+            WritingApp::Obsidian,
+            WritingApp::LibreOffice,
         ];
         let expected: Vec<_> = all
             .into_iter()
             .filter(|app| *app != WritingApp::Word || !matches!(platform, Platform::Linux))
             .collect();
         assert_eq!(apps, expected);
-        assert_eq!(welcome.shortcut.id, RowId::Shortcut);
+        assert_eq!(welcome.ready[0].id, RowId::Shortcut);
         assert_eq!(
             row_ids.contains(&RowId::ShortcutPortal),
             matches!(platform, Platform::Linux)
@@ -3125,25 +2883,6 @@ mod tests {
                     row: RowId::ConnectionGoogleDocs
                 }
             );
-            // Every step keeps to rows its window can hold: more than this scrolls.
-            let practised = welcome.moves.len() + 1;
-            let writing = welcome.writing.len() + welcome.writing.iter().map(|place| place.setup.len()).max().unwrap();
-            let settings = welcome.recommended.rows.len() + 1;
-            assert!(practised <= 6 && writing <= 7 && settings <= 5, "{platform:?}");
-            assert!(welcome.moves.iter().all(|tip| tip.keys.is_some()), "{platform:?}");
-            let add = welcome
-                .moves
-                .iter()
-                .find(|tip| tip.command == PickerActionId::Toggle)
-                .unwrap();
-            let key = crate::keys::Binding::parse("Shift+Return")
-                .unwrap()
-                .label(platform.system());
-            assert_eq!(
-                add.keys.as_deref(),
-                Some(key.as_str()),
-                "{platform:?}: Welcome teaches the add key"
-            );
         }
     }
 
@@ -3151,14 +2890,14 @@ mod tests {
     fn welcome_shows_the_practice_paper_as_each_place_cites_it() {
         let samples: Vec<serde_json::Value> = serde_json::from_str(crate::demo::SAMPLES).unwrap();
         assert!(samples.iter().any(|paper| paper["citation-key"] == PRACTICE_KEY));
-        let examples: Vec<_> = writing(Platform::HERE).into_iter().map(|place| place.example).collect();
+        let examples: Vec<_> = places(Platform::HERE).into_iter().map(|place| place.citation).collect();
         assert_eq!(
             examples,
             [
+                PRACTICE_CITATION,
+                PRACTICE_CITATION,
                 "\\cite{shannon1948}",
                 "[@shannon1948]",
-                PRACTICE_CITATION,
-                PRACTICE_CITATION,
                 PRACTICE_CITATION,
                 PRACTICE_CITATION
             ]
