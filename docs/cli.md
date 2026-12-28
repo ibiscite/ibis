@@ -660,7 +660,8 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | --- | --- |
 | `FILE` | The project’s CSL-JSON set, or a manuscript with --collection |
 | `--collection LIBRARY_ID` | Preview a collection named after the manuscript in the library from ibis libraries |
-| `--confirm TOKEN` | Create the collection using the token from the preview |
+| `--cited KEY` | Compare KEY with recent citations on this computer. Use a new CSL-JSON file for the library version |
+| `--confirm TOKEN` | Use the preview token to create the collection or save the reviewed reference |
 | `--mint KEY` | Save a reference by its current library key |
 | `--id ID_JSON` | Save a reference by the item id from search --json and mint a key if needed |
 | `--forget KEY` | Remove an old key from the set |

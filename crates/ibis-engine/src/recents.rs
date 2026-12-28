@@ -55,8 +55,12 @@ pub(crate) struct Cited {
     pub items: Vec<CitedItem>,
     pub keep_order: bool,
     pub at_ms: u64,
-    /// Moved to the group on confirmation. Repeats keep only their work checks.
-    #[serde(skip)]
+}
+
+/// Each version can be remembered even when the whole citation cannot be repeated.
+#[derive(Default)]
+pub(crate) struct CitationCapture {
+    pub repeat: Option<Cited>,
     pub revisions: Vec<CitedVersion>,
 }
 
@@ -230,6 +234,14 @@ impl RecentGroup {
     }
 }
 
+// A newer delivery supersedes this item's version in every app, even if
+// it had no readable version. Keep the other apps' repeat lists intact.
+fn forget_versions(groups: &mut [RecentGroup], items: &[ItemRef]) {
+    for group in groups {
+        group.revisions.retain(|entry| !items.contains(&entry.item));
+    }
+}
+
 fn merge_group(groups: &mut Vec<RecentGroup>, mut update: RecentGroup) {
     if let Some(at) = groups.iter().position(|group| group.scope() == update.scope()) {
         let before = groups.remove(at);
@@ -392,7 +404,7 @@ impl List {
         app: Option<&str>,
         document: Option<&PickerHistoryDocument>,
         items: &[ItemRef],
-        cited: Option<Cited>,
+        capture: Option<CitationCapture>,
     ) {
         let Some(app) = app.filter(|app| valid(app) && self.enabled && Arc::ptr_eq(epoch, &self.epoch)) else {
             return;
@@ -410,26 +422,23 @@ impl List {
             return;
         }
         let document = document.filter(|document| valid_document(document));
-        let mut cited = cited;
-        let mut revisions = cited
-            .as_mut()
-            .map(|citation| std::mem::take(&mut citation.revisions))
-            .unwrap_or_default();
+        let CitationCapture { repeat, mut revisions } = capture.unwrap_or_default();
         let mut seen = std::collections::HashSet::new();
         revisions.retain(|entry| recent.contains(&entry.item) && seen.insert(entry.item.clone()));
         let update = RecentGroup {
             revisions,
             app: app.into(),
             document: document.cloned(),
-            cited: cited
+            cited: repeat
                 .filter(|citation| document.is_some() && citation.valid())
                 .into_iter()
                 .collect(),
             items: recent,
         };
-        merge_group(Arc::make_mut(&mut self.entries), update.clone());
-        merge_group(&mut self.opening, update.clone());
-        merge_group(&mut self.pending, update);
+        for groups in [Arc::make_mut(&mut self.entries), &mut self.opening, &mut self.pending] {
+            forget_versions(groups, &update.items);
+            merge_group(groups, update.clone());
+        }
     }
 }
 
@@ -477,9 +486,9 @@ impl SessionReferences {
         app: Option<&str>,
         document: Option<&PickerHistoryDocument>,
         items: &[ItemRef],
-        cited: Option<Cited>,
+        capture: Option<CitationCapture>,
     ) {
-        self.lock().record(epoch, app, document, items, cited);
+        self.lock().record(epoch, app, document, items, capture);
         let _ = self.writer.try_send(None);
     }
     /// Wait for the serialized writer without holding the memory/clipboard lock.
@@ -528,6 +537,11 @@ fn save(
     if let Some(updates) = merge.filter(|_| !disabled(&settings)) {
         if updates.is_empty() {
             return Ok(Some(saved));
+        }
+        // Clear old entries before merging any pending groups. A single batch
+        // can contain the same item in two apps but only one latest version.
+        for update in &updates {
+            forget_versions(&mut saved.groups, &update.items);
         }
         for update in updates.into_iter().rev() {
             merge_group(&mut saved.groups, update);

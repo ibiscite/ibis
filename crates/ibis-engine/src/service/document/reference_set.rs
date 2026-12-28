@@ -365,6 +365,7 @@ impl Engine {
         let existing: Vec<&str> = records.iter().map(key).collect::<Option<_>>().ok_or_else(unavailable)?;
         let mut pins_changed = false;
         let forgetting = matches!(request.edit, ReferenceSetEdit::Forget { .. });
+        let mut reviewed_snapshot = None;
         let answer = match &request.edit {
             ReferenceSetEdit::ZoteroCollection { .. } => unreachable!(),
             ReferenceSetEdit::Cited { key, confirm } => {
@@ -384,6 +385,7 @@ impl Engine {
                 if review.confirm != *confirm {
                     return Ok(ReferenceSetResult::Unavailable {});
                 }
+                reviewed_snapshot = Some(state.index.snapshot().clone());
                 records.push(keyed(record, key));
                 ReferenceSetResult::Saved {
                     keys: vec![key.clone()],
@@ -506,6 +508,13 @@ impl Engine {
             }
         };
         let after = self.write_set_records(records, cancel)?;
+        // A save dialog can outlive a file edit or an in-memory library refresh.
+        // Check the source bytes too, even if no file watcher has published them.
+        if let Some(snapshot) = reviewed_snapshot
+            && (!self.reads_current_files() || !Arc::ptr_eq(&snapshot, &self.snapshot()?))
+        {
+            return Ok(ReferenceSetResult::Unavailable {});
+        }
         let pins_after = if pins_changed {
             let bytes = serde_json::to_vec(&pins).map_err(|_| unavailable())?;
             if bytes.len() > MAX_PINS_BYTES || pins.0.values().map(Vec::len).sum::<usize>() > MAX_PINS {

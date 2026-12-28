@@ -3270,6 +3270,7 @@ enum HomeTarget: Codable, Hashable, Sendable {
     case openDocument(path: String)
     case reveal(path: String)
     case openLink(url: String)
+    case saveRevision(file: HomeSave, offer: HomeOffer)
     case run(clearsReport: Bool, offer: HomeOffer)
     case change(offer: HomeOffer, recheck: String?)
 
@@ -3280,8 +3281,9 @@ enum HomeTarget: Codable, Hashable, Sendable {
         case message = "message"
         case text = "text"
         case url = "url"
-        case clearsReport = "clears_report"
+        case file = "file"
         case offer = "offer"
+        case clearsReport = "clears_report"
         case recheck = "recheck"
     }
 
@@ -3296,6 +3298,7 @@ enum HomeTarget: Codable, Hashable, Sendable {
         case "open-document": self = .openDocument(path: try container.decode(String.self, forKey: .path))
         case "reveal": self = .reveal(path: try container.decode(String.self, forKey: .path))
         case "open-link": self = .openLink(url: try container.decode(String.self, forKey: .url))
+        case "save-revision": self = .saveRevision(file: try container.decode(HomeSave.self, forKey: .file), offer: try container.decode(HomeOffer.self, forKey: .offer))
         case "run": self = .run(clearsReport: try container.decode(Bool.self, forKey: .clearsReport), offer: try container.decode(HomeOffer.self, forKey: .offer))
         case "change": self = .change(offer: try container.decode(HomeOffer.self, forKey: .offer), recheck: try container.decodeIfPresent(String.self, forKey: .recheck))
         default: throw DecodingError.dataCorruptedError(forKey: .command, in: container, debugDescription: "Unknown HomeTarget")
@@ -3330,6 +3333,10 @@ enum HomeTarget: Codable, Hashable, Sendable {
         case let .openLink(url):
             try container.encode("open-link", forKey: .command)
             try container.encode(url, forKey: .url)
+        case let .saveRevision(file, offer):
+            try container.encode("save-revision", forKey: .command)
+            try container.encode(file, forKey: .file)
+            try container.encode(offer, forKey: .offer)
         case let .run(clearsReport, offer):
             try container.encode("run", forKey: .command)
             try container.encode(clearsReport, forKey: .clearsReport)
@@ -3505,6 +3512,7 @@ enum HomeWork: Codable, Hashable, Sendable {
     case share(options: HomePackOptions, source: HomePackSource)
     case acknowledgePack(revision: UInt64)
     case upload(confirmation: String)
+    case saveRevision(destination: String, offer: HomeOffer)
     case offered(offer: HomeOffer)
     case answered(offer: HomeOffer, values: [RecordValue])
     case checkLibrary
@@ -3557,6 +3565,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         case "share": self = .share(options: try container.decode(HomePackOptions.self, forKey: .options), source: try container.decode(HomePackSource.self, forKey: .source))
         case "acknowledge-pack": self = .acknowledgePack(revision: try container.decode(UInt64.self, forKey: .revision))
         case "upload": self = .upload(confirmation: try container.decode(String.self, forKey: .confirmation))
+        case "save-revision": self = .saveRevision(destination: try container.decode(String.self, forKey: .destination), offer: try container.decode(HomeOffer.self, forKey: .offer))
         case "offered": self = .offered(offer: try container.decode(HomeOffer.self, forKey: .offer))
         case "answered": self = .answered(offer: try container.decode(HomeOffer.self, forKey: .offer), values: try container.decode([RecordValue].self, forKey: .values))
         case "check-library": self = .checkLibrary
@@ -3640,6 +3649,10 @@ enum HomeWork: Codable, Hashable, Sendable {
         case let .upload(confirmation):
             try container.encode("upload", forKey: .action)
             try container.encode(confirmation, forKey: .confirmation)
+        case let .saveRevision(destination, offer):
+            try container.encode("save-revision", forKey: .action)
+            try container.encode(destination, forKey: .destination)
+            try container.encode(offer, forKey: .offer)
         case let .offered(offer):
             try container.encode("offered", forKey: .action)
             try container.encode(offer, forKey: .offer)

@@ -2346,6 +2346,69 @@ fn check_library_offers_the_changed_dataset_only_after_a_successful_citation() {
 }
 
 #[test]
+fn a_mixed_citation_retains_the_dataset_without_offering_a_partial_repeat() {
+    let rig = coast_library();
+    rig.file("coast.bib", TIDES);
+    let mut first = rig.picker();
+    over(&mut first, Some('b'));
+    let state = type_in(&mut first, "tides");
+    deliver(&mut first, &state);
+    drop(first);
+    assert_eq!(
+        crate::recents::versions(&rig.settings)[0].revision.version.as_deref(),
+        Some("1.2")
+    );
+
+    let updated = TIDES.replace("1.2", "2.0");
+    rig.file(
+        "coast.bib",
+        &format!("{updated}\n@book{{atlas,title={{Island Atlas}}}}"),
+    );
+    let mut picker = rig.picker();
+    let open = |picker: &mut Switcher<'_>| {
+        picker
+            .open_with(json!({
+                "language":"en-US","app":"org.invented.Writer","summoned":true,
+                "history_document":{"name":"Invented Draft.md","identity":"a".repeat(64)}
+            }))
+            .1
+            .state
+    };
+    open(&mut picker);
+    type_in(&mut picker, "island");
+    picker.act(add());
+    type_in(&mut picker, "tides");
+    let both = picker.act(add());
+    assert_eq!(both.citation.len(), 2);
+    let text = deliver(&mut picker, &both);
+    drop(picker);
+    let history = crate::recents::versions(&rig.settings);
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].revision.version.as_deref(), Some("2.0"));
+    let mut picker = rig.picker();
+    let opened = open(&mut picker);
+    assert!(!listed(&opened).contains(&text.as_str()));
+    assert!(
+        opened
+            .screen
+            .sections
+            .iter()
+            .all(|s| s.title.as_deref() != Some("Cited in this document"))
+    );
+    drop(picker);
+
+    // An unversioned citation must not resurrect the first app's version.
+    let unversioned = TIDES.replace("date={2025-03-04}, version={1.2}, ", "");
+    rig.file("coast.bib", &unversioned);
+    let mut last = rig.picker();
+    open(&mut last);
+    let state = type_in(&mut last, "tides");
+    deliver(&mut last, &state);
+    drop(last);
+    assert!(crate::recents::versions(&rig.settings).is_empty());
+}
+
+#[test]
 fn a_date_only_review_cannot_overwrite_a_set_or_outlive_a_changed_work_or_history_clear() {
     use crate::{ReferenceSetEdit, ReferenceSetRequest, ReferenceSetResult};
     let rig = coast_library();
@@ -2401,6 +2464,13 @@ fn a_date_only_review_cannot_overwrite_a_set_or_outlive_a_changed_work_or_histor
     );
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "[]");
     std::fs::remove_file(&path).unwrap();
+    // The library changed while the save dialog was open, before a watcher published it.
+    rig.file("coast.bib", &current.replace("03-05", "03-06"));
+    assert!(matches!(
+        review(&changed, preview.confirm.clone()).unwrap(),
+        ReferenceSetResult::Unavailable {}
+    ));
+    assert!(!path.exists());
     for different in [
         current.replace("03-05", "03-06"),
         current.replace("date=", "publisher={Elsewhere}, date="),

@@ -197,7 +197,10 @@ impl History {
             list.record(&epoch, &draft.items);
         }
         // Reopen Last needs the same work checks even without a named document.
-        if let Some(((draft, ..), cited)) = citation.as_mut().zip(delivered.repeat.as_ref()) {
+        if let Some(((draft, ..), cited)) = citation
+            .as_mut()
+            .zip(delivered.capture.as_ref().and_then(|capture| capture.repeat.as_ref()))
+        {
             for (kept, item) in draft.items.iter_mut().zip(&cited.items) {
                 kept.origin.work = Some(item.work.clone());
             }
@@ -207,7 +210,7 @@ impl History {
             delivered.target.as_ref().map(AppId::normalized).as_deref(),
             delivered.document.as_ref(),
             &delivered.items,
-            delivered.repeat.take(),
+            delivered.capture.take(),
         );
         let _ = self.refs.flush();
         if !Arc::ptr_eq(epoch, &self.refs.lock().epoch()) {
