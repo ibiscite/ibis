@@ -11,10 +11,12 @@ impl Reader {
             authors,
             year,
             zotero,
+            reference,
             ..
         } = reply
             && self.doc.get() == Some(doc)
         {
+            self.reference.replace(Some(reference));
             self.show_reference(&title, authors, year, true, zotero);
             self.link.set_visible(false);
             self.refresh_citation();

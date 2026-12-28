@@ -285,7 +285,7 @@ struct PickerView: View {
                     if highlight.kind == .documentLibrary {
                         if let revision { store.send(.useDocumentLibrary(shown: revision)) }
                     } else {
-                        store.send(.citeSuggestion)
+                        store.send(.citeSuggestion(offer: highlight.offer))
                     }
                 }
                 .buttonStyle(.bordered)

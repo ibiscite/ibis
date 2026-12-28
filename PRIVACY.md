@@ -141,12 +141,15 @@ device. Ibis uses Screen Recording only to capture the box you draw.
 - **Website in front of a browser:** when the picker opens over a browser Ibis
   lists, it reads the front tab's address (macOS: through the Accessibility
   permission, only if already granted; Windows: UI Automation of the address
-  field) and keeps only the matching site name in the destination table, such
-  as `overleaf.com` or `docs.google.com`, so a format can be remembered per
-  listed site. Unlisted hosts use the browser's per-app format; no unlisted
-  host label is stored. Nothing is asked for, sent or logged; the path,
-  query and full address are dropped at once. A format you choose on a listed
-  site is saved for that site name in `settings.json`. Linux does not read it.
+  field). A matching site name such as `overleaf.com` or `docs.google.com`
+  lets Ibis remember a format for that site in `settings.json`. Unlisted hosts
+  use the browser’s format. To suggest a reference from your open library,
+  Ibis compares a public HTTPS address by its fingerprint or a recognized
+  identifier such as a DOI. It can also show the physical PDF page from
+  the link. Ibis discards the address immediately and
+  neither sends nor logs it. Links with queries or private network addresses
+  give no suggestion. Linux does not read the tab. On every system, **Find
+  Reference from Clipboard** reads a link only when you ask.
 - **Windows paste:** checks foreground window/process, integrity and password
   field status through UI Automation. Uncertain or disallowed targets copy
   instead. Delivery safeguards are in [architecture](docs/architecture.md#desktop-app).

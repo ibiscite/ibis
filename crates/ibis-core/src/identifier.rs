@@ -2,7 +2,7 @@
 
 mod location;
 mod recording;
-pub use location::{pdf_page_link, text_link};
+pub use location::{BrowserPage, pdf_page_link, text_link};
 pub use recording::{recording_link, shared_recording_link};
 
 use crate::citable::PublicUrl;
