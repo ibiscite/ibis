@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-import { bibliographyEditor, survey, documentOptions, documentStyle, engineCall, located, run, TimedOut } from "../word/client.mjs";
+import { bibliographyEditor, survey, documentOptions, documentStyle, engineCall, isBibliography, leftToSettle, located, run, TimedOut } from "../word/client.mjs";
 import { NothingAdded, citationValues, pickerSession, addsReference, resultKey, reviewCitations, showPickerActions, watchQuery } from "../word/session.mjs";
 import { googleDocument } from "./gdocs.mjs";
 
@@ -192,14 +192,14 @@ async function listDocument(result) {
     });
   }
   if (!result) return;
-  if (result.outdated) return tell(words.libraryKept);
-  if (result.unresolved) return tell(result.unresolved);
-  if (result.listKept) return tell(words.listEdited);
-  if (result.kept.length) {
-    const kept = new Set(result.kept.map(f => f.id));
-    const seen = await doc.read();
-    tell([result.stale ?? words.kept, ...seen.fields.filter(f => kept.has(f.id)).map(f => f.text)].join("\n"));
-  } else if (!result.written) tell(words.noUpdates);
+  const left = new Set(result.kept.map(f => f.id));
+  const texts = left.size ? (await doc.read()).fields.filter(f => left.has(f.id) && !isBibliography(f)).map(f => f.text) : [];
+  const named = () => [words.kept, ...texts].join("\n");
+  const settle = leftToSettle(result, {
+    edited: named, held: named, list: () => words.listEdited, library: () => words.libraryKept,
+  });
+  if (settle.length) tell(settle.join("\n"));
+  else if (!result.written) tell(words.noUpdates);
 }
 
 function write(name, options = {}, beginWrite) {

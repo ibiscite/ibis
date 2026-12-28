@@ -38,10 +38,13 @@ test("GTK takes both types from the engine row and never sends a held turn as an
 
 test("the disconnected receipt uses the engine's word for each observed effect", () => {
   const rows = [{ ...method("picker/delivery-receipt"), minimum: [
-    [{ outcome: "unknown", uncertainty: "ctrl-held" }, "releaseControl"],
-    [{ outcome: "destination-sent", send: "unconfirmed", copied: false }, "checkDocument"],
+    [{ outcome: "unknown", uncertainty: "ctrl-held" }, "releaseControl", false],
+    [{ outcome: "destination-sent", send: "unconfirmed", copied: false }, "checkDocument", false],
+    [{ outcome: "stopped" }, "stopped", true],
   ] }];
   assert.match(swiftBindings(rows, {}, [], [], []), /unknown\(\.ctrlHeld\).*releaseControl/);
+  assert.match(swiftBindings(rows, {}, [], [], []), /case \.stopped: true/);
+  assert.match(csharpBindings(rows, [], []), /effect is DeliveryEffectStopped, true/);
   assert.match(csharpBindings(rows, [], []), /DestinationSend.Unconfirmed.*false.*checkDocument/);
 });
 
