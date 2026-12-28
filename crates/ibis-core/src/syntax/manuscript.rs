@@ -9,7 +9,9 @@
 
 use super::marker::{self, Found};
 use super::read::{group, pandoc_key_start, typst};
-use crate::contract::{Cite, Cited, Locator, MAX_QUOTE_CHARS, Manuscript, Place, ScanFinding, ScanProblem, TextKind};
+use crate::contract::{
+    Cite, Cited, Locator, LocatorTerm, MAX_QUOTE_CHARS, Manuscript, Place, ScanFinding, ScanProblem, TextKind,
+};
 use crate::locator;
 use crate::scan::Work;
 use std::borrow::Cow;
@@ -110,6 +112,158 @@ pub fn replacement(kind: TextKind, text: &str, keys: &Keys, old: &Key, key: &str
     Some((range, written))
 }
 
+/// A citation longer than this is not searched for its page.
+const MAX_PAGE_CITATION: usize = 4096;
+/// Places in one citation that could be its page: more is too tangled to edit.
+const MAX_PAGE_PLACES: usize = 16;
+
+/// The page or range to write in a citation.
+pub struct NewPages<'a> {
+    pub first: &'a str,
+    /// The last page of a range.
+    pub last: Option<&'a str>,
+}
+
+/// What to replace in `text`, one whole citation, to change the pages of its
+/// only reference, and the locator it then reads as. Each place that could be
+/// the page is tried and read again: only a change of the locator and nothing
+/// else counts, and only when a single place gives it.
+pub fn page_replacement(
+    kind: TextKind,
+    text: &str,
+    cited: &Cited,
+    pages: &NewPages<'_>,
+    stop: &dyn Fn() -> bool,
+) -> Option<(Range<usize>, String, Locator)> {
+    if text.len() > MAX_PAGE_CITATION || !alone(&scan(kind, text, stop), &cited.cites, cited.narrative) {
+        return None;
+    }
+    let [cite] = cited.cites.as_slice() else { return None };
+    let old = cite.locator.as_ref().filter(|old| old.term == LocatorTerm::Page)?;
+    let dash = ['-', '\u{2013}', '\u{2014}'];
+    // `12f` and `12ff` are open ranges, not a page's name.
+    let word = |value: &str| {
+        !value.is_empty()
+            && value.chars().all(|c| c.is_ascii_alphanumeric())
+            && !value
+                .trim_end_matches('f')
+                .ends_with(|c: char| value.ends_with('f') && c.is_ascii_digit())
+    };
+    // `A-3` is one page; its hyphen is not a range's.
+    let (first, last) = if word(&old.value) || locator::prefixed_page(&old.value) {
+        (old.value.as_str(), None)
+    } else {
+        let (first, last) = locator::prefixed_range(&old.value).or_else(|| {
+            let (first, last) = old.value.split_once(dash)?;
+            Some((first.trim(), last.trim_start_matches(dash).trim()))
+        })?;
+        // A quotation may cover only part of the range the author cited.
+        if page_span(first, last)? != page_span(pages.first, pages.last?)? {
+            return None;
+        }
+        (first, Some(last))
+    };
+    let mut found = None;
+    for (tried, (at, _)) in text.match_indices(first).enumerate() {
+        if tried == MAX_PAGE_PLACES {
+            return None;
+        }
+        let mut end = at + first.len();
+        if text[..at].ends_with(char::is_alphanumeric) {
+            continue;
+        }
+        let written = match (last, pages.last) {
+            (None, None) => pages.first.to_owned(),
+            (None, Some(new)) => {
+                let dash = if kind == TextKind::Latex { "--" } else { "-" };
+                format!("{}{dash}{new}", pages.first)
+            }
+            // A range says that several pages are meant. One page cannot stand for it.
+            (Some(_), None) => return None,
+            (Some(last), Some(new)) => {
+                let rest = &text[end..];
+                let between = rest.len()
+                    - rest
+                        .trim_start_matches(|c: char| c.is_whitespace() || dash.contains(&c))
+                        .len();
+                if !rest[..between].contains(dash) || !rest[between..].starts_with(last) {
+                    continue;
+                }
+                end += between + last.len();
+                format!("{}{}{new}", pages.first, &rest[..between])
+            }
+        };
+        if text[end..].starts_with(char::is_alphanumeric) {
+            continue;
+        }
+        let read = scan(kind, &format!("{}{written}{}", &text[..at], &text[end..]), stop);
+        let Some(locator) = read
+            .citations
+            .first()
+            .and_then(|cited| cited.cites.first()?.locator.clone())
+            .filter(|new| new.term == LocatorTerm::Page && same_pages(&new.value, pages))
+        else {
+            continue;
+        };
+        let wanted = Cite {
+            locator: Some(locator.clone()),
+            ..cite.clone()
+        };
+        if !alone(&read, std::slice::from_ref(&wanted), cited.narrative) {
+            continue;
+        }
+        if found.replace((at..end, written, locator)).is_some() {
+            return None;
+        }
+    }
+    found
+}
+
+/// Distance between two pages in one numbering system. A shortened end
+/// keeps the leading digits of the start: 386–7 ends at 387.
+fn page_span(first: &str, last: &str) -> Option<u64> {
+    let (start, end) = if first.bytes().chain(last.bytes()).all(|b| b.is_ascii_digit()) {
+        let expanded;
+        let last = if !last.is_empty() && last.len() < first.len() {
+            expanded = format!("{}{last}", &first[..first.len() - last.len()]);
+            &expanded
+        } else {
+            last
+        };
+        (first.parse::<u64>().ok()?, last.parse::<u64>().ok()?)
+    } else {
+        let roman = |page: &str| {
+            if page.bytes().any(|b| b.is_ascii_lowercase()) && page.bytes().any(|b| b.is_ascii_uppercase()) {
+                return None;
+            }
+            locator::roman(page)
+        };
+        (roman(first)?, roman(last)?)
+    };
+    end.checked_sub(start).filter(|span| *span > 0)
+}
+
+fn alone(read: &Manuscript, cites: &[Cite], narrative: bool) -> bool {
+    read.problems.is_empty()
+        && matches!(read.citations.as_slice(), [only] if only.cites == cites && only.narrative == narrative)
+}
+
+/// Whether a locator is these pages and no others, however its dash is written.
+fn same_pages(value: &str, pages: &NewPages<'_>) -> bool {
+    let Some(last) = pages.last else {
+        return value == pages.first;
+    };
+    value
+        .strip_prefix(pages.first)
+        .and_then(|rest| rest.strip_suffix(last))
+        .is_some_and(|dash| {
+            dash.contains(['-', '\u{2013}', '\u{2014}'])
+                && dash
+                    .chars()
+                    .all(|c| c.is_whitespace() || matches!(c, '-' | '\u{2013}' | '\u{2014}'))
+        })
+}
+
 fn read(
     kind: TextKind,
     text: &str,
@@ -143,8 +297,8 @@ fn read(
     (out, keys)
 }
 
-/// Byte offsets to lines and characters, for offsets given in order.
-struct Places<'a> {
+/// Byte offsets to lines and characters and back, for places given in order.
+pub struct Places<'a> {
     text: &'a str,
     line: usize,
     offset: usize,
@@ -152,7 +306,7 @@ struct Places<'a> {
 }
 
 impl<'a> Places<'a> {
-    fn new(text: &'a str) -> Self {
+    pub fn new(text: &'a str) -> Self {
         Self {
             text,
             line: 1,
@@ -168,19 +322,38 @@ impl<'a> Places<'a> {
             *self = Self::new(self.text);
         }
         for c in self.text[self.offset..offset].chars() {
-            if c == '\n' {
-                self.line += 1;
-                self.column = 1;
-            } else {
-                self.column += 1;
-            }
-            self.offset += c.len_utf8();
+            self.step(c);
         }
         Place {
             aside: false,
             line: self.line,
             column: self.column,
         }
+    }
+
+    /// The byte offset of a place this text has.
+    pub fn offset(&mut self, place: Place) -> Option<usize> {
+        let wanted = (place.line, place.column);
+        if wanted < (self.line, self.column) {
+            *self = Self::new(self.text);
+        }
+        for c in self.text[self.offset..].chars() {
+            if (self.line, self.column) >= wanted {
+                break;
+            }
+            self.step(c);
+        }
+        (!place.aside && (self.line, self.column) == wanted).then_some(self.offset)
+    }
+
+    fn step(&mut self, c: char) {
+        if c == '\n' {
+            self.line += 1;
+            self.column = 1;
+        } else {
+            self.column += 1;
+        }
+        self.offset += c.len_utf8();
     }
 }
 

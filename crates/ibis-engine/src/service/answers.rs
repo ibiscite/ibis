@@ -3,10 +3,10 @@
 use super::{
     Cancellation, CheckRequest, CheckResult, CluesRequest, CluesResult, DispatchResult, Engine, EntryResult,
     ExportBibRequest, ExportBibResult, FieldsRequest, FieldsResult, FindInResult, FormatRequest, FormatResult,
-    HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, PlacementRequest, PlacementResult,
-    ProjectResult, QuoteResult, ReadResult, ReadingWeekResult, ReferenceSetRequest, ReferenceSetResult, Reply,
-    SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult, ZoteroLinkResult, error, health,
-    plain_title, plan_placement,
+    HighlightsResult, LibrariesResult, OutlineResult, PageImageResult, PagesRequest, PagesResult, PlacementRequest,
+    PlacementResult, ProjectResult, QuoteResult, ReadResult, ReadingWeekResult, ReferenceSetRequest,
+    ReferenceSetResult, Reply, SearchResult, ShareResult, Shown, StylesResult, TypedRequest, TypedResult,
+    ZoteroLinkResult, error, health, plain_title, plan_placement,
 };
 use crate::Method;
 use crate::outputs::OutputsResult;
@@ -178,6 +178,22 @@ pub(crate) fn format(engine: &Engine, request: FormatRequest, cancel: &Cancellat
         text: Some(data.summary(ibis_core::contract::Language::English)),
         source_findings: false,
         data,
+    })
+}
+
+pub(crate) fn correct_pages(engine: &Engine, request: PagesRequest, cancel: &Cancellation) -> Checked<PagesResult> {
+    let result = engine.correct_pages(&request, cancel)?;
+    let exit_code = match &result.value {
+        PagesResult::Review(review) => {
+            ExitCode::from_check(review.corrections.is_empty() && review.unresolved.is_empty())
+        }
+        PagesResult::Written(_) => ExitCode::Ok,
+        PagesResult::Refused(_) => ExitCode::Findings,
+    };
+    let text = result.value.summary(crate::catalogue::language());
+    Ok(DispatchResult {
+        text: Some(text),
+        ..checked(result, exit_code)?
     })
 }
 

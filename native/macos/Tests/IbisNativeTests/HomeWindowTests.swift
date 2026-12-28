@@ -586,7 +586,7 @@ final class HomeWindowTests: XCTestCase {
         let findings = ["Invented tides", "Invented lamps"].map {
             HomeFinding(action: nil, kind: .newWork, location: nil, place: nil, text: $0)
         }
-        let report = HomeReport(actions: nil, batch: nil, citations: nil, files: [], findings: findings, fixes: nil,
+        let report = HomeReport(actions: nil, batch: nil, citations: nil, corrections: nil, files: [], findings: findings, fixes: nil,
                                 form: nil, link: nil, message: "", note: nil, saved: nil, tools: nil, undo: nil)
         var requests: [HomeWork] = []
         let store = HomeStore(engine: fixture.client(), libraryFile: fixture.library, openPicker: {},
