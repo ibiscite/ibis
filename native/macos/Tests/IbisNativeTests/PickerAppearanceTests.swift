@@ -251,19 +251,21 @@ final class PickerAppearanceTests: XCTestCase {
 
         try await panel.focus(.citation)
         try send(" ", key: UInt16(kVK_Space), to: panel)
-        // The citation's references open inside the picker, as Format does.
+        // A single staged reference opens in place. A group still opens the reference list.
+        let single = store.citation.count == 1
         try await eventually {
-            store.citationDetailsOpen && store.anchors[.emptyBody] != nil
+            single ? store.editingInPopover && store.locatorField?.hasFocus == true
+                : store.citationDetailsOpen && store.anchors[.emptyBody] != nil
         }
         let citation = try XCTUnwrap(store.anchors[.citation])
         XCTAssertEqual(citation.minY, sampled[.citation]!.minY, accuracy: 0.5)
         XCTAssertEqual(panel.frame.maxY, top, accuracy: 0.5, "Opening the citation's references")
         FocusTrail.note("before shelf Escape: \(panel.keyboardState)", for: panel)
-        try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
+        try send("\u{1b}", key: UInt16(kVK_Escape), to: store.locatorField?.window ?? panel)
         FocusTrail.note("after shelf Escape: \(panel.keyboardState)", for: panel)
         try await eventually(details: "Escape closes the citation shelf and restores search",
                              observed: shelfState()) {
-            !store.citationDetailsOpen && panel.searchField?.hasFocus == true
+            !store.citationDetailsOpen && store.editing == nil && panel.searchField?.hasFocus == true
                 && store.anchors[.referenceRow(other)] != nil && abs(panel.frame.height - height) <= 0.5
         }
         try check("Closing the citation shelf")
