@@ -5609,6 +5609,140 @@ fn references_with_the_same_commands_share_one_menu() {
 }
 
 #[test]
+fn picker_highlights_follow_the_menu_row_even_when_another_reference_is_selected() {
+    let server = crate::service::sources::zotero_fixture::Server::with_pdfs(2);
+    // The server deliberately returns both papers' marks for either attachment.
+    *server.highlight.lock().unwrap() = Some(json!([
+        {"key":"ANNO0001","itemType":"annotation","parentItem":"PDF00000","annotationType":"highlight",
+         "annotationText":"Brass lanterns.","annotationComment":"First claim","annotationPageLabel":"12"},
+        {"key":"ANNO0002","itemType":"annotation","parentItem":"PDF00001","annotationType":"underline",
+         "annotationText":"Azure glaciers."},
+        {"key":"ANNO0003","itemType":"annotation","parentItem":"PDF00001","annotationType":"note",
+         "annotationComment":"Separate note"}
+    ]));
+    let engine = Engine::with_zotero_port(server.port).unwrap();
+    engine
+        .dispatch(
+            crate::Method::Libraries,
+            &json!({"action":"open-zotero"}),
+            &Cancellation::default(),
+        )
+        .unwrap();
+    let mut opening = ready_library();
+    opening.library.as_mut().unwrap().kind = LibraryKind::Zotero;
+    let mut picker = PickerSession::default();
+    picker.open(&engine, opening, scope("apa"), vec![], Language::English, None);
+    let shown = typed(&mut picker, &engine, "Atlas");
+    let row = |title: &str| shown.screen.references().find(|r| r.title == title).unwrap();
+    let first = row("Atlas REF00000");
+    let second = row("Atlas REF00001");
+    assert!(shown.screen.row_menus.iter().any(|menu| {
+        menu.items.contains(&second.id)
+            && menu
+                .groups
+                .iter()
+                .flat_map(|group| &group.commands)
+                .any(|command| command.id == PickerRowAction::Highlights)
+    }));
+    assert!(
+        !server
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|request| request.contains("/children?itemType=annotation"))
+    );
+    let mut show = |row: &PickerRow| {
+        let reply = picker
+            .act(
+                &engine,
+                PickerIntent::RowAction {
+                    item: row.id.clone(),
+                    action: PickerRowAction::Highlights,
+                },
+            )
+            .unwrap();
+        assert_eq!(reply.highlight, shown.highlight);
+        assert_eq!(reply.query, shown.query);
+        assert_eq!(reply.citation.len(), shown.citation.len());
+        for (before, after) in shown.citation.iter().zip(&reply.citation) {
+            assert_eq!(before.row.id, after.row.id);
+            assert!(before.details == after.details && before.added == after.added);
+        }
+        let Some(PickerEffect::Highlights { value }) = reply.effect else {
+            panic!()
+        };
+        assert_eq!(value.reference, row.title);
+        value
+    };
+    let other = show(second);
+    assert_eq!(other.message, None);
+    assert_eq!(
+        other.marks,
+        [PickerHighlight {
+            page: None,
+            quote: "Azure glaciers.".into(),
+            comment: None
+        }]
+    );
+    assert!(
+        !server
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|request| request.contains("PDF00000/children?itemType=annotation"))
+    );
+    let own = show(first);
+    assert_eq!(own.marks.len(), 1);
+    assert_eq!(own.marks[0].quote, "Brass lanterns.");
+    assert_eq!(own.marks[0].comment.as_deref(), Some("First claim"));
+    assert!(own.marks[0].page.as_ref().unwrap().contains("12"));
+    let mut stale = first.clone();
+    stale.cite = Fingerprint::of_bytes(b"replaced");
+    let unavailable = engine.picker_highlights(&stale, Language::English, &Cancellation::default());
+    assert!(unavailable.marks.is_empty() && unavailable.message.is_some());
+    *server.highlight.lock().unwrap() = None;
+    let empty = show(second);
+    assert!(empty.marks.is_empty() && empty.message.is_some());
+    assert_ne!(empty.message, unavailable.message);
+    server
+        .malformed_response
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(show(first), unavailable);
+    drop(server);
+    assert_eq!(show(first), unavailable);
+    assert!(typed(&mut picker, &engine, "Atlas").effect.is_none());
+}
+
+#[test]
+fn picker_highlights_are_not_offered_or_accepted_for_file_rows() {
+    let (_dir, engine) = keepers();
+    let mut picker = session(&engine, "apa");
+    let shown = typed(&mut picker, &engine, "lanterns");
+    assert!(
+        !shown
+            .screen
+            .row_menus
+            .iter()
+            .flat_map(|menu| &menu.groups)
+            .flat_map(|group| &group.commands)
+            .any(|command| command.id == PickerRowAction::Highlights)
+    );
+    assert!(
+        picker
+            .act(
+                &engine,
+                PickerIntent::RowAction {
+                    item: shown.highlight.unwrap(),
+                    action: PickerRowAction::Highlights,
+                }
+            )
+            .is_err()
+    );
+}
+
+#[test]
 fn the_opening_key_opens_the_pdf_else_the_link_and_says_when_there_is_neither() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("invented.bib");
@@ -5710,16 +5844,63 @@ fn quick_look_follows_the_reference_from_results_to_shelf_and_commands() {
 #[test]
 fn open_reference_resolves_a_pasted_identifier_without_a_library_hit_or_online_lookup() {
     let (_dir, engine) = two_books();
-    let mut picker = session(&engine, "pandoc");
     for (query, uri) in [
         ("RFC 999999", Some("https://www.rfc-editor.org/rfc/rfc999999.html")),
         ("10.5555/a+b?#", Some("https://doi.org/10.5555/a%2Bb%3F%23")),
+        ("PMID:009876543", Some("https://pubmed.ncbi.nlm.nih.gov/9876543/")),
+        ("9876543", Some("https://pubmed.ncbi.nlm.nih.gov/9876543/")),
+        ("arXiv:2601.98765v3", Some("https://arxiv.org/abs/2601.98765v3")),
+        (
+            "ISBN 978-0-0000-0042-2",
+            Some("https://openlibrary.org/isbn/9780000000422"),
+        ),
+        (
+            "Northwind v. Tides, 123 F.3d 456 (9th Cir. 1999)",
+            Some("https://www.courtlistener.com/?type=o&q=%22123+F.3d+456%22"),
+        ),
+        (
+            "987 U.S. 654",
+            Some("https://www.courtlistener.com/?type=o&q=%22987+U.S.+654%22"),
+        ),
         ("https://atlas.example/a+b#map", Some("https://atlas.example/a+b#map")),
+        (
+            "www.arxiv.org/abs/2601.98765v3.",
+            Some("https://arxiv.org/abs/2601.98765v3"),
+        ),
+        ("www.atlas.example/9876543", Some("https://www.atlas.example/9876543")),
+        ("www.atlas.local/9876543", None),
         ("http://localhost/private", None),
+        ("https://reader:pass@atlas.example/private", None),
+        ("https://192.168.1.2/private", None),
+        ("file:///invented/private.pdf", None),
+        ("ISBN 978-0-0000-0042-3", None),
+        ("Northwind v. Tides", None),
+        ("123 My Notes 456", None),
+        ("Northwind v. , 123 F.3d 456", None),
+        ("Northwind v. Tides, 123 F.3d 456\n(1999)", None),
+        ("123 F.3d 456 &private", None),
+        ("123 F.3d 0", None),
         ("invented unmatched title", None),
     ] {
-        act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        let mut picker = session(&engine, "pandoc");
+        let typed = act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        assert!(typed.effect.is_none() && typed.deliver.is_none(), "{query}");
+        let shortcut = typed
+            .screen
+            .actions
+            .into_iter()
+            .find(|action| action.id == PickerActionId::OpenReference)
+            .and_then(|action| action.intent);
+        assert_eq!(shortcut.is_some(), uri.is_some(), "{query}");
+        let expected = uri.map(|uri| PickerEffect::Open {
+            uri: uri.into(),
+            page: None,
+        });
+        if let Some(intent) = shortcut {
+            assert_eq!(picker.act(&engine, *intent).unwrap().effect, expected, "{query}");
+        }
         let state = commands(&mut picker, &engine, "open reference");
+        assert!(state.effect.is_none(), "{query}");
         assert_eq!(
             // The Mac's own Open "references.bib" also matches these words.
             state
@@ -5730,18 +5911,39 @@ fn open_reference_resolves_a_pasted_identifier_without_a_library_hit_or_online_l
             uri.map(|_| PickerActionId::OpenReference),
             "{query}"
         );
-        if let Some(uri) = uri {
+        if uri.is_some() {
             let state = act(&mut picker, &engine, json!({"intent":"enter","run_action":true}));
             assert_eq!(state.query, query);
-            assert_eq!(
-                state.effect,
-                Some(PickerEffect::Open {
-                    uri: uri.into(),
-                    page: None
-                })
-            );
+            assert_eq!(state.effect, expected, "{query}");
         }
     }
+}
+
+#[test]
+fn open_reference_uses_the_saved_case_reporter_only_when_the_record_has_no_link() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"north","title":"Northwind v. Tides","type":"legal_case",
+            "volume":"123","container-title":"F. Supp. 3d","page":"456"}),
+        json!({"id":"east","title":"Eastwind v. Waves","type":"legal_case",
+            "volume":"234","container-title":"U.S.","page":"567","URL":"https://court.example/opinion"}),
+        json!({"id":"west","title":"Westwind v. Seas","type":"legal_case",
+            "volume":"345","container-title":"U.S. &notes","page":"678"}),
+    ]);
+    let mut picker = session(&engine, "pandoc");
+    let mut open = |query: &str| {
+        let typed = act(&mut picker, &engine, json!({"intent":"type","query":query}));
+        assert!(typed.highlight.is_some() && typed.effect.is_none());
+        act(&mut picker, &engine, json!({"intent":"open-reference"})).effect
+    };
+    assert_eq!(
+        open("Northwind"),
+        Some(PickerEffect::Open {
+            uri: "https://www.courtlistener.com/?type=o&q=%22123+F.+Supp.+3d+456%22".into(),
+            page: None,
+        })
+    );
+    assert!(matches!(open("Eastwind"), Some(PickerEffect::Open { uri, .. }) if uri == "https://court.example/opinion"));
+    assert!(open("Westwind").is_none());
 }
 
 #[test]

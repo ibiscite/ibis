@@ -40,6 +40,35 @@ public sealed partial class PickerWindow
         }
     }
 
+    private Task ShowHighlightsAsync(PickerHighlights value)
+    {
+        static TextBlock Line(string text, string style) => new()
+        {
+            Text = text,
+            Style = (Style)Application.Current.Resources[style],
+            IsTextSelectionEnabled = true,
+            TextWrapping = TextWrapping.Wrap,
+        };
+
+        var body = new StackPanel { Spacing = DesignTokens.GapSection };
+        body.Children.Add(Line(value.Reference, "BodyStrongTextBlockStyle"));
+        if (value.Message is { } message)
+            body.Children.Add(Line(message, "BodyTextBlockStyle"));
+        foreach (var mark in value.Marks)
+        {
+            var entry = new StackPanel { Spacing = DesignTokens.GapRelated };
+            if (mark.Page is { } page)
+                entry.Children.Add(Line(page, "SecondaryCaptionTextBlockStyle"));
+            entry.Children.Add(Line(mark.Quote, "BodyTextBlockStyle"));
+            if (mark.Comment is { } comment)
+                entry.Children.Add(Line(comment, "CaptionTextBlockStyle"));
+            body.Children.Add(entry);
+        }
+        var scroll = new ScrollViewer { Content = body, HorizontalScrollMode = ScrollMode.Disabled };
+        AutomationProperties.SetName(scroll, value.Reference);
+        return ShowReviewAsync(new ContentDialog { Title = value.Title, Content = scroll });
+    }
+
     // Quick Look previews the actual attachments returned by the row action, independently of Peek.
     private async Task QuickLookPdfAsync(string[] uris)
     {

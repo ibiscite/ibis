@@ -4369,6 +4369,7 @@ enum PickerEffect: Codable, Hashable, Sendable {
     case copyCitation(content: PickerDragResult)
     case open(page: UInt64?, uri: String)
     case preview(item: ItemRef, printed: String?, words: String?)
+    case highlights(value: PickerHighlights)
     case quickLook(uris: [String])
     case attachments(files: [PickerAttachment], item: ItemRef, open: String, save: String)
     case reveal(uri: String)
@@ -4385,6 +4386,7 @@ enum PickerEffect: Codable, Hashable, Sendable {
         case item = "item"
         case printed = "printed"
         case words = "words"
+        case value = "value"
         case uris = "uris"
         case files = "files"
         case open = "open"
@@ -4400,6 +4402,7 @@ enum PickerEffect: Codable, Hashable, Sendable {
         case "copy-citation": self = .copyCitation(content: try container.decode(PickerDragResult.self, forKey: .content))
         case "open": self = .open(page: try container.decodeIfPresent(UInt64.self, forKey: .page), uri: try container.decode(String.self, forKey: .uri))
         case "preview": self = .preview(item: try container.decode(ItemRef.self, forKey: .item), printed: try container.decodeIfPresent(String.self, forKey: .printed), words: try container.decodeIfPresent(String.self, forKey: .words))
+        case "highlights": self = .highlights(value: try container.decode(PickerHighlights.self, forKey: .value))
         case "quick-look": self = .quickLook(uris: try container.decode([String].self, forKey: .uris))
         case "attachments": self = .attachments(files: try container.decode([PickerAttachment].self, forKey: .files), item: try container.decode(ItemRef.self, forKey: .item), open: try container.decode(String.self, forKey: .open), save: try container.decode(String.self, forKey: .save))
         case "reveal": self = .reveal(uri: try container.decode(String.self, forKey: .uri))
@@ -4430,6 +4433,9 @@ enum PickerEffect: Codable, Hashable, Sendable {
             try container.encode(item, forKey: .item)
             try container.encodeIfPresent(printed, forKey: .printed)
             try container.encodeIfPresent(words, forKey: .words)
+        case let .highlights(value):
+            try container.encode("highlights", forKey: .effect)
+            try container.encode(value, forKey: .value)
         case let .quickLook(uris):
             try container.encode("quick-look", forKey: .effect)
             try container.encode(uris, forKey: .uris)
@@ -4678,6 +4684,19 @@ struct PickerHelloRequest: Codable, Hashable, Sendable {
 
 struct PickerHelloResult: Codable, Hashable, Sendable {
     let language: Language
+}
+
+struct PickerHighlight: Codable, Hashable, Sendable {
+    let comment: String?
+    let page: String?
+    let quote: String
+}
+
+struct PickerHighlights: Codable, Hashable, Sendable {
+    let marks: [PickerHighlight]
+    let message: String?
+    let reference: String
+    let title: String
 }
 
 struct PickerHistoryDocument: Codable, Hashable, Sendable {
@@ -5554,6 +5573,7 @@ enum PickerRowAction: String, Codable, Hashable, Sendable {
     case copyEntry = "copy-entry"
     case copyLink = "copy-link"
     case openPreview = "open-preview"
+    case highlights = "highlights"
     case openAtPage = "open-at-page"
     case quickLookPdf = "quick-look-pdf"
     case addLookupBibtex = "add-lookup-bibtex"
