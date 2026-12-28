@@ -24,26 +24,29 @@ fn at_time(link: &str, seconds: u32) -> Option<String> {
             if !id(&videos.next()?.1) || videos.next().is_some() {
                 return None;
             }
-            format!("t={seconds}s")
+            Some(format!("t={seconds}s"))
         }
-        "youtu.be" if id(path.strip_prefix('/')?) => format!("t={seconds}s"),
-        "youtube.com" | "www.youtube.com" if id(path.strip_prefix("/embed/")?) && seconds > 0 => {
-            format!("start={seconds}")
+        "youtu.be" if id(path.strip_prefix('/')?) => Some(format!("t={seconds}s")),
+        "youtube.com" | "www.youtube.com" if id(path.strip_prefix("/embed/")?) => {
+            // The embed API takes a positive start. Omission starts at zero.
+            (seconds != 0).then(|| format!("start={seconds}"))
         }
         "vimeo.com" | "www.vimeo.com" if number(path.strip_prefix('/')?) => return vimeo(url, seconds),
         "player.vimeo.com" if number(path.strip_prefix("/video/")?) => return vimeo(url, seconds),
         _ => return None,
     };
     let mut query = without_time(url.query())?;
-    query.push(&start);
+    query.extend(start.as_deref());
     let query = query.join("&");
     let fragment = without_time(url.fragment())?.join("&");
-    url.set_query(Some(&query));
+    url.set_query((!query.is_empty()).then_some(&query));
     url.set_fragment((!fragment.is_empty()).then_some(&fragment));
     Some(url.into())
 }
 
 fn vimeo(mut url: Url, seconds: u32) -> Option<String> {
+    let query = without_time(url.query())?.join("&");
+    url.set_query((!query.is_empty()).then_some(&query));
     let start = format!("t={}m{}s", seconds / 60, seconds % 60);
     let mut fragment = without_time(url.fragment())?;
     fragment.insert(0, &start);
@@ -86,7 +89,7 @@ mod tests {
                 "https://www.youtube.com/embed/film?cc_load_policy=1&start=3723",
             ),
             (
-                "https://vimeo.com/7462?share=copy#t=1s&share=copy",
+                "https://vimeo.com/7462?share=copy&t=45#t=1s&share=copy",
                 "https://vimeo.com/7462?share=copy#t=62m3s&share=copy",
             ),
             (
@@ -96,6 +99,10 @@ mod tests {
         ] {
             assert_eq!(at_time(link, 3723).as_deref(), Some(expected));
         }
+        assert_eq!(
+            at_time("https://www.youtube.com/embed/film?start=30", 0).as_deref(),
+            Some("https://www.youtube.com/embed/film")
+        );
         assert_eq!(
             at_time("https://youtu.be/coast", 0).as_deref(),
             Some("https://youtu.be/coast?t=0s")
@@ -117,6 +124,7 @@ mod tests {
             "https://youtu.be/one/two",
             "https://vimeo.com/channels/1",
             "https://vimeo.com/123#t=1s&end=2s",
+            "https://vimeo.com/123?end=10",
             "https://example.org/talk.mp4",
             "http://youtu.be/coast",
             "https://youtu.be:8080/coast",

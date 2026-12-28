@@ -306,14 +306,15 @@ impl PickerSession {
 
     // A row command names an item, not an occurrence. Never guess which of
     // two citations to follow, or open a link changed since the row was shown.
-    fn row_recording(entries: &[PickerEntry], object: &SnapshotObject) -> Option<String> {
+    fn row_recording<'a>(entries: &'a [PickerEntry], object: &SnapshotObject) -> Option<(&'a str, String)> {
         let record = object.object.as_record()?;
         let mut matches = entries.iter().filter(|entry| entry.row.id == record.id);
         let entry = matches.next()?;
         if matches.next().is_some() || entry.row.cite != object.fingerprints.cite {
             return None;
         }
-        ibis_core::identifier::recording_link(record, entry.details.locator.as_ref()?)
+        let locator = entry.details.locator.as_ref()?;
+        Some((&locator.value, ibis_core::identifier::recording_link(record, locator)?))
     }
 
     fn row_page(entries: &[PickerEntry], item: &ItemRef) -> Option<NonZeroU32> {
@@ -383,6 +384,7 @@ impl PickerSession {
                 });
                 let files = files(&row.id);
                 let pdf = lookup.is_none() && (zotero || files.pdf);
+                let recording = Self::row_recording(entries, object);
                 let commands = online
                     .iter()
                     .filter_map(|&id| {
@@ -399,7 +401,7 @@ impl PickerSession {
                             pdf,
                             attachments: lookup.is_none() && (zotero || files.choose),
                             page: pdf.then(|| Self::row_page(entries, &row.id)).flatten(),
-                            timestamp: Self::row_recording(entries, object).is_some(),
+                            timestamp: recording.is_some(),
                             quick_look: local,
                             bibdesk: bibdesk && lookup.is_none(),
                         },
@@ -415,7 +417,12 @@ impl PickerSession {
                             .iter()
                             .map(|&(id, label)| PickerRowCommand {
                                 id,
-                                label: crate::catalogue::say(self.language, label, &[]),
+                                label: match (id, &recording) {
+                                    (PickerRowAction::OpenAtTimestamp, Some((time, _))) => {
+                                        crate::catalogue::say(self.language, label, &[("time", time)])
+                                    }
+                                    _ => crate::catalogue::say(self.language, label, &[]),
+                                },
                             })
                             .collect(),
                     });
@@ -683,7 +690,7 @@ impl PickerSession {
                 page: None,
             },
             OpenAtTimestamp => PickerEffect::Open {
-                uri: recording.ok_or(ErrorCode::BadInput)?,
+                uri: recording.ok_or(ErrorCode::BadInput)?.1,
                 page: None,
             },
             OpenLink => PickerEffect::Open {

@@ -201,7 +201,9 @@ such as “12:34” or “1:02:03”. Add the time after the title in
 If the selected format cannot include the timestamp, the citation is refused.
 
 For a recording with an HTTPS YouTube watch, youtu.be, YouTube embed or
-Vimeo video link, choose **Open at Timestamp** in the picker's row menu.
+Vimeo video link with a numeric ID, choose **Open at 12:34** in the
+picker’s row menu. The time shown matches the citation. Vimeo links with
+an extra path segment, such as an unlisted video hash, are unsupported.
 `show --at` prints the same link without opening it. Both need one timestamp.
 Lists and ranges can still be cited.
 

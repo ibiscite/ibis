@@ -6152,6 +6152,15 @@ fn opening_a_recording_at_a_timestamp_needs_an_explicit_current_row_action() {
     };
     let shown = typed(&mut picker, &engine, "Coastcast 12:34");
     assert!(shown.effect.is_none() && offered(&shown));
+    assert!(
+        shown
+            .screen
+            .row_menus
+            .iter()
+            .flat_map(|menu| &menu.groups)
+            .flat_map(|group| &group.commands)
+            .any(|command| command.id == PickerRowAction::OpenAtTimestamp && command.label == "Open at 12:34")
+    );
     let seek = || intent(&shown, PickerRowAction::OpenAtTimestamp);
     let opened = picker.act(&engine, seek()).unwrap();
     assert!(matches!(opened.effect, Some(PickerEffect::Open { uri, page: None })
@@ -6176,6 +6185,41 @@ fn opening_a_recording_at_a_timestamp_needs_an_explicit_current_row_action() {
             "{query}"
         );
     }
+}
+
+#[test]
+fn recording_menu_rejects_repeated_and_changed_recordings() {
+    let film =
+        |id: &str| json!({"id":"film","type":"broadcast","title":"Coastcast","URL":format!("https://youtu.be/{id}")});
+    let (dir, engine) = library(vec![film("first")]);
+    let mut picker = session(&engine, "apa");
+    let shown = typed(&mut picker, &engine, "Coastcast 1:23");
+    let seek = || PickerIntent::RowAction {
+        item: shown.highlight.clone().unwrap(),
+        action: PickerRowAction::OpenAtTimestamp,
+    };
+    let added = act(&mut picker, &engine, json!({"intent":"add"}));
+    let occurrence = added.citation[0].edit_target.occurrence.unwrap();
+    let repeated = act(&mut picker, &engine, json!({"intent":"repeat","occurrence":occurrence}));
+    assert_eq!(repeated.citation.len(), 2);
+    assert!(
+        !repeated
+            .screen
+            .row_menus
+            .iter()
+            .flat_map(|menu| &menu.groups)
+            .flat_map(|group| &group.commands)
+            .any(|command| command.id == PickerRowAction::OpenAtTimestamp)
+    );
+    assert!(picker.act(&engine, seek()).is_err());
+
+    let mut current = session(&engine, "apa");
+    let original = typed(&mut current, &engine, "Coastcast 1:23");
+    assert_eq!(original.highlight, shown.highlight);
+    let path = dir.path().join("invented.csljson");
+    std::fs::write(&path, serde_json::to_vec(&[film("other")]).unwrap()).unwrap();
+    engine.open_file_id(&path, &Cancellation::default()).unwrap();
+    assert!(current.act(&engine, seek()).is_err());
 }
 
 #[test]
