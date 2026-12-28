@@ -224,7 +224,9 @@ impl Route {
         let http = || engine.online_http(cancel);
         let record = match self {
             Self::Here(record) => record,
-            Self::Grant(grant) => return lookup_crossref::by_grant(&http()?, &grant).map(Found::Grants),
+            Self::Grant(grant) => {
+                return lookup_crossref::by_grant(&http()?, &grant).map(|(found, _)| Found::Grants(found));
+            }
             Self::OpenAlex(digits) => {
                 let (record, pdf) = lookup_openalex::by_id(&http()?, &digits)?;
                 return Ok(Found::Named(record, pdf));

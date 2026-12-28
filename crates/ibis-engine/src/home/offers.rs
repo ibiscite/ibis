@@ -82,6 +82,10 @@ pub(crate) enum Target {
         unresolved: usize,
         shown: bool,
     },
+    /// Ask for a grant's number, or compare the document with that grant's papers.
+    GrantReport {
+        path: String,
+    },
     Rename(Rename),
     /// Add references to the manuscript's own `.bib` under the keys it cites.
     Add {
@@ -153,6 +157,7 @@ impl Target {
             | Self::BackToCheck { .. }
             | Self::Archive { .. }
             | Self::NewWorks { .. }
+            | Self::GrantReport { .. }
             | Self::Rename(_) => HomeTarget::Run {
                 offer,
                 clears_report: self.ends_report(),

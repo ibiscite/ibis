@@ -2355,6 +2355,32 @@ home-new-works-ask = { $count ->
    *[other] Find newer works that cite the same references as “{ $label }”? OpenAlex gets the { $count } DOIs below and the dates to search, never the document, its name or your label.
 }
 home-new-works-searching = Looking for new related works…
+# A report on a grant, compared with the papers Crossref lists for the award number.
+home-grant-report = Compare with a Grant…
+home-grant-report-help = See which papers that name a grant are missing from this document.
+home-grant-ask = Find papers that name a grant and are missing from this document? Crossref gets the award number, never the document or its name.
+home-grant-number = Award number
+home-grant-bad-number = Enter one award number as the funder writes it, such as AB-42.
+home-grant-compare = Send Number and Compare
+home-grant-compare-help = Ask Crossref for papers that name this award and look for each in the document.
+home-grant-comparing = Looking for papers that name this grant…
+# Lines of `ibis grant-report` and its report in the window. $grant is the award number.
+grant-report-none = Crossref lists no paper for award { $grant }. Check how the funder writes the number.
+grant-report-all = { $count ->
+    [one] The one paper Crossref lists for award { $grant } is in this report.
+   *[other] All { $count } papers Crossref lists for award { $grant } are in this report.
+}
+# $listed is how many papers Crossref lists in all.
+grant-report-missing = { $count ->
+    [one] { $count } of { $listed } papers Crossref lists for award { $grant } is missing from this report.
+   *[other] { $count } of { $listed } papers Crossref lists for award { $grant } are missing from this report.
+}
+grant-report-limits = Crossref knows only the awards that publishers sent it, so its list can lack papers. Different funders can use the same number.
+grant-report-incomplete = Crossref lists more papers than Ibis read. Add the funder’s DOI after the number to narrow the list, as in AB-42 funder:10.13039/501100001659.
+grant-report-unresolved = { $count ->
+    [one] { $count } citation in the report isn’t in your library, so its paper may be listed as missing.
+   *[other] { $count } citations in the report aren’t in your library, so their papers may be listed as missing.
+}
 # Lines of `ibis open-access`. $version is Unpaywall's word for the copy, such as acceptedVersion.
 online-oa-free = { $doi } — A free copy ({ $version }): { $url } Check that the full text is the version you cite.
 online-oa-closed = { $doi } — Unpaywall knows this work but found no free copy.

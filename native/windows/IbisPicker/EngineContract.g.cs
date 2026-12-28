@@ -18,7 +18,7 @@ internal sealed class EngineMethod<TParams, TReply>(string name, bool resend, in
 }
 
 [JsonConverter(typeof(ActionIdConverter))]
-public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, NewWorks, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, CorrectPages, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, ReadingWeek, PageImage, Pack, ExportBib, Fields, Placement, Clues, TypedCitations, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerPracticePaper, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewGoTo, PreviewSelect, PreviewAct, PreviewPlace, PreviewHighlights, PreviewClose, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, PickerProjectDecide, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemShortcutsChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeRecord, HomeBrowse, HomeOverview, HomeSaveShare, HomeStart }
+public enum ActionId { Libraries, Search, Show, ZoteroLink, Cite, Lookup, Add, Undo, RetractionCheck, DeadLinkCheck, ArchiveLink, NewWorks, GrantReport, OpenAccess, CheckIdentifiers, SuggestNames, Records, Project, Bib, Authorities, Trials, Check, Verify, ImportPreview, Format, CorrectPages, ReferenceSet, Entry, Attachments, Read, Find, Index, IndexStatus, Quote, Highlights, ReadingWeek, PageImage, Pack, ExportBib, Fields, Placement, Clues, TypedCitations, Styles, Outputs, LibraryOpen, PickerPracticeOpen, PickerPractice, PickerPracticePaper, PickerFormat, PickerFormatMenu, PickerFormatPreview, PickerWhyFormat, PickerPeek, PickerDrag, PreviewOpen, PreviewPage, PreviewOutline, PreviewText, PreviewFind, PreviewGoTo, PreviewSelect, PreviewAct, PreviewPlace, PreviewHighlights, PreviewClose, PickerChangeFormat, PickerForms, PickerDeliver, BibRun, PickerProjectUndo, PickerProjectDecide, SettingsRead, SettingsChange, SettingsAi, SettingsAiChange, SystemAction, SystemReferenceChange, SystemSpotlightChange, SystemShortcutsChange, SystemIntegration, SystemMaintenance, SettingsSearch, SettingsDetail, SettingsFile, AppUpdates, SettingsLicences, SettingsImport, SettingsExport, WelcomeLookup, DiagnosticsReport, AppFeedback, HomeModel, HomeRecord, HomeBrowse, HomeOverview, HomeSaveShare, HomeStart }
 
 internal sealed class ActionIdConverter : JsonConverter<ActionId>
 {
@@ -36,6 +36,7 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         "dead-link-check" => ActionId.DeadLinkCheck,
         "archive-link" => ActionId.ArchiveLink,
         "new-works" => ActionId.NewWorks,
+        "grant-report" => ActionId.GrantReport,
         "open-access" => ActionId.OpenAccess,
         "check-identifiers" => ActionId.CheckIdentifiers,
         "suggest-names" => ActionId.SuggestNames,
@@ -138,6 +139,7 @@ internal sealed class ActionIdConverter : JsonConverter<ActionId>
         ActionId.DeadLinkCheck => "dead-link-check",
         ActionId.ArchiveLink => "archive-link",
         ActionId.NewWorks => "new-works",
+        ActionId.GrantReport => "grant-report",
         ActionId.OpenAccess => "open-access",
         ActionId.CheckIdentifiers => "check-identifiers",
         ActionId.SuggestNames => "suggest-names",
@@ -473,6 +475,7 @@ internal static class PublicDeadlines
     internal const int Fields = 900000;
     internal const int Find = 10000;
     internal const int Format = 10000;
+    internal const int GrantReport = 900000;
     internal const int Highlights = 10000;
     internal const int ImportPreview = 10000;
     internal const int Index = 20000;

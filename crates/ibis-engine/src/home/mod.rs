@@ -4,6 +4,8 @@
 mod checked_documents;
 mod cloud;
 pub(crate) mod document;
+#[path = "../online/grant_report/window.rs"]
+mod grant_report;
 mod library;
 mod live;
 mod offers;
@@ -476,7 +478,11 @@ impl Session {
             // Only a form on screen can be answered, so nothing leaves that the person hasn't seen.
             Answered { .. } => matches!(
                 target,
-                Some(Target::NewWorks { shown: true, .. } | Target::FreeQuote { confirm: Some(_), .. })
+                Some(
+                    Target::NewWorks { shown: true, .. }
+                        | Target::GrantReport { .. }
+                        | Target::FreeQuote { confirm: Some(_), .. }
+                )
             ),
             SaveRevision { .. } => matches!(target, Some(Target::SaveRevision { .. })),
             // Only a review on screen has rows to tick.
@@ -918,6 +924,7 @@ impl Work {
                             | Target::BackToCheck { path }
                             | Target::PageReview { path }
                             | Target::PageCorrections { path }
+                            | Target::GrantReport { path }
                     ) if names_own(path)
                 ),
                 _ => false,
@@ -970,6 +977,7 @@ impl Work {
                 Some(Target::NewWorks {
                     path, dois, unresolved, ..
                 }) => self.ask_new_works(path, dois, unresolved, None),
+                Some(Target::GrantReport { path }) => self.ask_grant(path, None),
                 _ => Err(self.words.get("home-report-changed")),
             },
             Answered { values, .. } => match target {
@@ -985,6 +993,7 @@ impl Work {
                     unresolved,
                     shown: true,
                 }) => self.new_works(path, dois, unresolved, &values),
+                Some(Target::GrantReport { path }) => self.compare_grant(path, &values),
                 _ => Err(self.words.get("home-report-changed")),
             },
             CompareReply { path, reply } => self.compare_reply(&path, &reply),

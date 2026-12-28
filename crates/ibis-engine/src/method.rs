@@ -598,6 +598,17 @@ rows! {
             palette: [],
             facts: [ReadsApp],
         }
+        /// Papers that name a grant and are missing from a report on it.
+        GrantReport "grant-report": GrantReportRequest => GrantReportResult {
+            action: GrantReport,
+            deadline: Document,
+            answer: online::grant_report::grant_report,
+            reply: Reply::GrantReport,
+            needs: Records,
+            network: OptIn,
+            palette: [],
+            facts: [ReadsApp],
+        }
         /// Where Unpaywall finds a free copy of a DOI, library or manuscript's works.
         OpenAccess "open-access": CheckOnlineRequest => OpenAccessResult {
             action: OpenAccess,
@@ -1306,6 +1317,7 @@ mod tests {
                         | DeadLinkCheck
                         | ArchiveLink
                         | NewWorks
+                        | GrantReport
                         | OpenAccess
                         | CheckIdentifiers
                         | SuggestNames

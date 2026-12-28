@@ -606,6 +606,8 @@ impl Work {
             }));
         }
         report.actions.extend(new_works.map(|target| self.action(target)));
+        let grant = (read.complete && !comments).then(|| self.offers_grant(&document.path));
+        report.actions.extend(grant.flatten().map(|target| self.action(target)));
         report.tools = Some(Box::new(tools));
         report.citations = citations;
         report.note = (!notes.is_empty()).then(|| notes.join(" "));
