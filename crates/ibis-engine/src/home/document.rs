@@ -637,6 +637,8 @@ impl Work {
             .engine
             .manuscript_collection(Path::new(&path), &library, confirm.as_ref(), &self.cancel)
             .map_err(|error| self.words.error(error))?;
+        let undo = result.undo().cloned();
+        let name = result.name.clone();
         let HomeResult::Report { mut report } = report(result.summary(self.words.0), vec![], None) else {
             unreachable!()
         };
@@ -648,6 +650,13 @@ impl Work {
                 confirm: result.confirm,
             }));
         }
+        report.undo = undo.map(|token| {
+            Box::new(HomeUndo {
+                path: path.clone(),
+                token,
+                text: self.words.with("collection-undo", &[("name", &name)]),
+            })
+        });
         report.actions.push(self.action(Target::CheckDocument { path }));
         Ok(HomeResult::Report { report })
     }
@@ -724,6 +733,10 @@ impl Work {
         token: &ibis_core::contract::Fingerprint,
     ) -> Result<HomeResult, String> {
         let document = self.known(Chosen::saved(Path::new(&path)))?;
+        let collection = self.engine.undo_collection(token);
+        if collection.map_err(|error| self.words.error(error.into()))?.is_some() {
+            return Ok(report(self.words.get("collection-undone"), Vec::new(), None));
+        }
         self.engine
             .project_store()
             .and_then(|store| crate::write::manuscript::undo(&store, Path::new(&document.path), token, &self.cancel))

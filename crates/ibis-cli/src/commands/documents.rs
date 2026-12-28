@@ -480,10 +480,17 @@ pub(super) fn declare_reference_set(subcommand: Command) -> Command {
                 .value_parser(clap::value_parser!(PathBuf))
                 .help("Use this project's bibliography to avoid keys in use"),
         )
+        .arg(
+            Arg::new("undo")
+                .long("undo")
+                .value_name("TOKEN")
+                .conflicts_with("bibliography")
+                .help(cli("cli-set-undo", &[])),
+        )
         .group(clap::ArgGroup::new("review").args(["collection", "cited"]))
         .group(
             clap::ArgGroup::new("edit")
-                .args(["mint", "id", "forget", "collection", "cited"])
+                .args(["mint", "id", "forget", "collection", "cited", "undo"])
                 .required(true),
         )
 }
@@ -496,6 +503,10 @@ pub(super) fn reference_set<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure
         ibis_engine::ReferenceSetEdit::Cited {
             key: key.clone(),
             confirm,
+        }
+    } else if let Some(token) = args.get_one::<String>("undo") {
+        ibis_engine::ReferenceSetEdit::UndoZoteroCollection {
+            operation: serde_json::from_value(json!(token)).map_err(|_| EngineError::new(ErrorCode::BadInput))?,
         }
     } else if let Some(library) = args.get_one::<String>("collection") {
         ibis_engine::ReferenceSetEdit::ZoteroCollection {

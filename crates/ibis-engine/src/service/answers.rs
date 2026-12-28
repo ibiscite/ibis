@@ -210,9 +210,20 @@ pub(crate) fn reference_set(
             if let Some(token) = &report.confirm {
                 text.push_str(&format!("\n--confirm {}", token.as_str()));
             }
+            if let Some(token) = report.undo() {
+                text.push_str(&format!("\n--undo {}", token.as_str()));
+            }
             return Ok(DispatchResult {
                 text: Some(text),
                 exit_code: ExitCode::from_check(!report.has_findings()),
+                source_findings: false,
+                data,
+            });
+        }
+        ReferenceSetResult::ZoteroCollectionUndone {} => {
+            return Ok(DispatchResult {
+                text: crate::catalogue::text("collection-undone", None, &[]),
+                exit_code: ExitCode::from_check(true),
                 source_findings: false,
                 data,
             });

@@ -713,6 +713,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `--id ID_JSON` | Save a reference by the item id from search --json and mint a key if needed |
 | `--forget KEY` | Remove an old key from the set |
 | `--bibliography BIB_FILE` | Use this project's bibliography to avoid keys in use |
+| `--undo TOKEN` | Move the collection that --confirm created to Zotero’s trash. Its items stay |
 
 **`ibis entry`**: Print a reference's original BibTeX entry, with what it needs to stand alone
 
@@ -1771,6 +1772,12 @@ writes its records, `--file references.json` reads it back as a library, and
 existing key. Use `--id` with the item ID from `search --json` to give a
 keyless reference a project key. Use `--forget OLD_KEY` to remove an old key
 after reviewing a check finding.
+
+`ibis reference-set thesis.docx --collection LIBRARY_ID` shows the Zotero
+collection it would make from the references a manuscript cites, and which of
+them are not in Zotero. Add the printed `--confirm TOKEN` to make it. The
+`--undo TOKEN` printed then moves the collection to Zotero’s trash; its items
+stay. A collection someone has renamed or added to since is left alone.
 
 ### A project's own bibliography
 

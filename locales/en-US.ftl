@@ -4773,6 +4773,8 @@ collection-empty = No cited items could be added to “{ $name }” in { $librar
 collection-saved = Created “{ $name }” in { $library }.
 collection-partial = “{ $name }” exists in { $library }. Check the items in Zotero. Some additions are unconfirmed.
 collection-unknown = Check Zotero for “{ $name }” in { $library }. Ibis couldn’t confirm creation.
+collection-undo = “{ $name }” is in Zotero. Undo moves it to Zotero’s trash. Its items stay.
+collection-undone = Moved the collection to Zotero’s trash. Its items stayed.
 collection-receipt = Collection { $key } · Confirmed { $added } of { $total }
 collection-members = Selected items · { $keys }
 collection-duplicates = Repeated citations, counted once · { $keys }
@@ -4780,6 +4782,7 @@ collection-unresolved = Unresolved citations, skipped · { $keys }
 cli-set-path = The project’s CSL-JSON set, or a manuscript with --collection
 cli-set-collection = Preview a collection named after the manuscript in the library from ibis libraries
 cli-set-cited = Compare KEY with recent citations on this computer. Use a new CSL-JSON file for the library version
+cli-set-undo = Move the collection that --confirm created to Zotero’s trash. Its items stay
 cli-set-confirm = Use the preview token to create the collection or save the reviewed reference
 
 record-journal = Journal Article
