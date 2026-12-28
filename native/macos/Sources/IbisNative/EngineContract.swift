@@ -7539,7 +7539,6 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
     case setDefaultFormat(format: String?)
     case setDefaultKeyFormat(format: String?)
     case finishWelcome(place: WritingPlace, practiced: Bool)
-    case useRecommended(login: Bool, on: Bool)
     case setCitationLocale(locale: String?)
     case setAppFormat(app: AppId, format: String?)
     case forgetApp(app: AppId)
@@ -7586,7 +7585,6 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case directory = "directory"
         case place = "place"
         case practiced = "practiced"
-        case login = "login"
         case locale = "locale"
         case profile = "profile"
         case group = "group"
@@ -7642,7 +7640,6 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
         case "set-default-format": self = .setDefaultFormat(format: try container.decodeIfPresent(String.self, forKey: .format))
         case "set-default-key-format": self = .setDefaultKeyFormat(format: try container.decodeIfPresent(String.self, forKey: .format))
         case "finish-welcome": self = .finishWelcome(place: try container.decode(WritingPlace.self, forKey: .place), practiced: try container.decode(Bool.self, forKey: .practiced))
-        case "use-recommended": self = .useRecommended(login: try container.decode(Bool.self, forKey: .login), on: try container.decode(Bool.self, forKey: .on))
         case "set-citation-locale": self = .setCitationLocale(locale: try container.decodeIfPresent(String.self, forKey: .locale))
         case "set-app-format": self = .setAppFormat(app: try container.decode(AppId.self, forKey: .app), format: try container.decodeIfPresent(String.self, forKey: .format))
         case "forget-app": self = .forgetApp(app: try container.decode(AppId.self, forKey: .app))
@@ -7801,10 +7798,6 @@ enum SettingsChangeRequest: Codable, Hashable, Sendable {
             try container.encode("finish-welcome", forKey: .operation)
             try container.encode(place, forKey: .place)
             try container.encode(practiced, forKey: .practiced)
-        case let .useRecommended(login, on):
-            try container.encode("use-recommended", forKey: .operation)
-            try container.encode(login, forKey: .login)
-            try container.encode(on, forKey: .on)
         case let .setCitationLocale(locale):
             try container.encode("set-citation-locale", forKey: .operation)
             try container.encodeIfPresent(locale, forKey: .locale)
@@ -8602,7 +8595,6 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let previousNightlyZotero: PreviousNightlyZotero?
     let projects: [SettingsProject]?
     let recentCopies: [RecentCopy]?
-    let recommendedLogin: Bool?
     let resetUndo: SettingsUndo?
     let rowStates: [SettingsRowState]?
     let shortcut: String?
@@ -8652,7 +8644,6 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case previousNightlyZotero = "previous_nightly_zotero"
         case projects = "projects"
         case recentCopies = "recent_copies"
-        case recommendedLogin = "recommended_login"
         case resetUndo = "reset_undo"
         case rowStates = "row_states"
         case shortcut = "shortcut"

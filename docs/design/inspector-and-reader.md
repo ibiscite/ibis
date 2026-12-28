@@ -148,9 +148,3 @@ No command was removed. GNOME keeps Copy, Cite Selection and Share beside
 a selection as well as in the actions and context menus. The reader announces
 the settled page, search result, selection, citation and outcome. Returning
 to an unchanged window leaves the citation quiet.
-
-## Planned
-
-- **A window for evidence** ([#2116](https://github.com/ibiscite/ibis/issues/2116)): open a passage from search. A suggested passage takes you near the words. Select text in the PDF to cite its page.
-- **Choosing pages by thumbnail**: a click cites that page, ⇧-click a range, ⌘-click adds or removes one.
-- **A page outside the reference's own pages** is cited only after the person says so.
