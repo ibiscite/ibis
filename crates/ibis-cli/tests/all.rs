@@ -3,6 +3,8 @@
 //! own (its own main, a process-wide identity key, a release-only filter) has
 //! its own `[[test]]` in Cargo.toml instead.
 #![cfg(test)]
+#[cfg(unix)]
+mod accounts;
 mod app_libraries;
 mod better_bibtex_exports;
 mod bib_merge;

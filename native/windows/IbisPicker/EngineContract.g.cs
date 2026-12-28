@@ -3246,6 +3246,7 @@ public sealed partial record HomeWords(
 [JsonDerivedType(typeof(HomeWorkOpenDocument), "open-document")]
 [JsonDerivedType(typeof(HomeWorkCheckDocument), "check-document")]
 [JsonDerivedType(typeof(HomeWorkCheckDocumentLocal), "check-document-local")]
+[JsonDerivedType(typeof(HomeWorkRecheckDocument), "recheck-document")]
 [JsonDerivedType(typeof(HomeWorkCompareReply), "compare-reply")]
 [JsonDerivedType(typeof(HomeWorkCheckDocumentForShortcut), "check-document-for-shortcut")]
 [JsonDerivedType(typeof(HomeWorkExportDocument), "export-document")]
@@ -3275,6 +3276,8 @@ public sealed partial record HomeWorkOpenDocument(
 public sealed partial record HomeWorkCheckDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeWork;
 public sealed partial record HomeWorkCheckDocumentLocal(
+    [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeWork;
+public sealed partial record HomeWorkRecheckDocument(
     [property: JsonPropertyName("path"), JsonRequired] string Path) : HomeWork;
 public sealed partial record HomeWorkCompareReply(
     [property: JsonPropertyName("path"), JsonRequired] string Path,
