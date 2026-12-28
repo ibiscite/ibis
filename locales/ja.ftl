@@ -518,7 +518,6 @@ settings-online-service-clinical-trials-line = 試験を検索するため、NCT
 settings-online-service-federal-register = Federal Register
 settings-online-service-federal-register-line = 文書を検索するため、文書番号を Federal Register に送信します。
 settings-online-service-court-listener = CourtListener
-settings-online-service-court-listener-line = 判例集の巻、名称、ページをオンラインで照合します。エンジンの環境変数 COURTLISTENER_API_TOKEN が必要です。
 settings-online-service-wayback = Internet Archive
 settings-online-service-wayback-line = スナップショットを探すため、リンクを Wayback Machineに送信します。公開スナップショットは、保存を指定したときだけ作成します。
 settings-online-service-websites = リンク先のウェブサイト

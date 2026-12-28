@@ -209,6 +209,11 @@ pub enum HomeWork {
     CheckDocumentLocal {
         path: String,
     },
+    /// Check the document again as it was last checked: online only when that
+    /// was `CheckDocument`. For every check a change or Check Again asks for.
+    RecheckDocument {
+        path: String,
+    },
     CompareReply {
         path: String,
         reply: String,

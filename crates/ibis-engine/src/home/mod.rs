@@ -289,6 +289,7 @@ fn writes(work: &HomeWork) -> bool {
         | OpenDocument { .. }
         | CheckDocument { .. }
         | CheckDocumentLocal { .. }
+        | RecheckDocument { .. }
         | CompareReply { .. }
         | CheckDocumentForShortcut { .. }
         | CopyCitation { .. }
@@ -435,13 +436,22 @@ impl Session {
 
     pub(crate) fn start(
         &mut self,
-        request: HomeStartRequest,
+        mut request: HomeStartRequest,
         engine: impl FnOnce() -> Result<Engine, EngineError>,
         settings: PathBuf,
         changes: Arc<Subscription>,
     ) -> Result<HomeJobState, EngineError> {
         // A new document can supersede a read, never an in-flight write.
         use HomeWork::*;
+        let mut state = self.state.recover_lock();
+        if let RecheckDocument { path } = &request.work {
+            let path = path.clone();
+            request.work = if state.memory.online.as_ref() == Some(&path) {
+                CheckDocument { path }
+            } else {
+                CheckDocumentLocal { path }
+            };
+        }
         let read = matches!(
             request.work,
             CheckDocument { .. }
@@ -454,7 +464,6 @@ impl Session {
         let share = matches!(request.work, PrepareShare { .. });
         let checks_document = read || matches!(request.work, UndoRename { .. } | Offered { .. } | Answered { .. });
         let checks_library = matches!(request.work, CheckLibrary {});
-        let mut state = self.state.recover_lock();
         if state
             .last
             .as_ref()
@@ -463,6 +472,11 @@ impl Session {
             return Err(ErrorCode::BadInput.into());
         }
         let id = self.next.checked_add(1).ok_or(ErrorCode::ResourceLimit)?;
+        match &request.work {
+            CheckDocument { path } => state.memory.online = Some(path.clone()),
+            CheckDocumentLocal { .. } | OpenDocument { .. } => state.memory.online = None,
+            _ => {}
+        }
         let words = Words(request.language);
         let target = match &request.work {
             Offered { offer } | Answered { offer, .. } | SaveRevision { offer, .. } | SaveCorrections { offer, .. } => {
@@ -989,7 +1003,7 @@ impl Work {
             },
             CompareReply { path, reply } => self.compare_reply(&path, &reply),
             CheckDocument { path } => self.check(self.document(path)?, true),
-            CheckDocumentForShortcut { .. } => Err(self.words.error(ErrorCode::Usage.into())),
+            CheckDocumentForShortcut { .. } | RecheckDocument { .. } => Err(self.words.error(ErrorCode::Usage.into())),
             CheckDocumentLocal { path } | OpenDocument { path } => {
                 self.check(opened.map_or_else(|| self.document(path), Ok)?, false)
             }

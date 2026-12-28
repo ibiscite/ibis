@@ -191,7 +191,7 @@ final class HomeStore: ObservableObject {
         evidence = index
     }
 
-    func recheck(_ path: String) { run(.checkDocument(path: path)) }
+    func recheck(_ path: String) { run(.recheckDocument(path: path)) }
 
     /// The shown document's bibliography.
     var bibliography: Bibliography? { bibliographies[section] }
@@ -921,7 +921,7 @@ final class HomeStore: ObservableObject {
         if let recheck, document?.path == recheck, pendingDocument == nil, !retired {
             reports[.thisDocument] = nil
             busy = false
-            run(.checkDocument(path: recheck), in: .thisDocument)
+            run(.recheckDocument(path: recheck), in: .thisDocument)
         } else {
             end(section: destination)
             if section == .library { readOverview() }
@@ -1019,7 +1019,7 @@ final class HomeStore: ObservableObject {
             else { messages[destination] = nil }
         }
         switch work {
-        case .checkDocument, .checkDocumentLocal, .compareReply, .undoRename: clearDocumentReport()
+        case .checkDocument, .checkDocumentLocal, .recheckDocument, .compareReply, .undoRename: clearDocumentReport()
         case .finishDocument, .exportDocument, .exportReferences, .saveRevision, .saveCorrections: savedFiles[destination] = nil
         default: break
         }
