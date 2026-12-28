@@ -6,6 +6,7 @@ mod commands;
 mod key_presses;
 mod library;
 mod notices;
+mod page_photo;
 mod peek;
 mod placement;
 mod preferences;

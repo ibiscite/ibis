@@ -5160,6 +5160,23 @@ fn checking_a_copied_citation_from_commands_keeps_the_picker_search() {
 }
 
 #[test]
+fn printed_page_opens_a_native_review_from_actions() {
+    let (_dir, engine) = two_books();
+    let mut picker = session(&engine, "apa");
+    act(&mut picker, &engine, json!({"intent":"type","query":"lanterns"}));
+    let photo = commands(&mut picker, &engine, "photo");
+    assert_eq!(commands_shown(&photo), [PickerActionId::ReadPagePhoto]);
+    let review = press_return(&mut picker, &engine, &photo);
+    assert!(matches!(
+        review.effect,
+        Some(PickerEffect::Run {
+            action: PickerActionId::ReadPagePhoto
+        })
+    ));
+    assert_eq!(review.query, "lanterns");
+}
+
+#[test]
 fn palette_opens_from_the_key_and_the_optional_prefix() {
     let (_dir, engine) = two_books();
     let mut picker = session(&engine, "apa");

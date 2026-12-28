@@ -133,11 +133,19 @@ enum PickerWord {
     case peek
     case peekKey
     case peekNamed
+    case photoCheck
+    case photoCopy
+    case photoInvalid
+    case photoLanguage
+    case photoPage
+    case photoPrefix
+    case photoUnreadable
     case pickerWindow
     case pinFormat
     case practiceConfirm
     case practiceResult
     case quit
+    case readPagePhoto
     case readerCloseFind
     case readerPage
     case readerPageOf
@@ -440,6 +448,7 @@ enum PickerWord {
     case pickerNativeOpenSource
     case pickerNativePasteCopyMode
     case pickerNativePasteReferenceList
+    case pickerNativeReadPagePhoto
     case pickerNativeRedo
     case pickerNativeResetPosition
     case pickerNativeSearchFromScreen
@@ -1149,11 +1158,19 @@ enum PickerWords {
             .peek: "ألقِ نظرة على المرجع",
             .peekKey: "المفتاح",
             .peekNamed: "ألقِ نظرة على \u{2068}{IBIS_VALUE}\u{2069}",
+            .photoCheck: "تحقّق من رقم الصفحة المقترح أو أدخل الرقم الظاهر في الصورة. صحّح النص ثم حدّد الكلمات التي تريد اقتباسها.",
+            .photoCopy: "نسخ التحديد مع رقم الصفحة",
+            .photoInvalid: "أدخل رقم صفحة واحدة وحدّد الكلمات التي تريد نسخها.",
+            .photoLanguage: "ثبّت ميزة التعرّف على النص بلغتك في إعدادات Windows، ثم أعد المحاولة.",
+            .photoPage: "الصفحة المطبوعة",
+            .photoPrefix: "ص.",
+            .photoUnreadable: "تعذّرت على Ibis قراءة هذه الصفحة. اختر صورة واضحة لصفحة واحدة بتنسيق JPEG أو PNG.",
             .pickerWindow: "منتقي Ibis",
             .pinFormat: "ثبّت التنسيق",
             .practiceConfirm: "استشهاد تجريبي",
             .practiceResult: "استشهادك التجريبي",
             .quit: "أنهِ Ibis",
+            .readPagePhoto: "قراءة صفحة كتاب من صورة",
             .readerCloseFind: "أغلق البحث",
             .readerPage: "صفحة",
             .readerPageOf: "صفحة PDF \u{2068}{IBIS_VALUE}\u{2069} من \u{2068}{IBIS_VALUE_2}\u{2069}",
@@ -1456,6 +1473,7 @@ enum PickerWords {
             .pickerNativeOpenSource: "افتح المصدر",
             .pickerNativePasteCopyMode: "ينسخ Ibis الاستشهادات. اضغط ⌘V للصق.",
             .pickerNativePasteReferenceList: "الصق قائمة المراجع",
+            .pickerNativeReadPagePhoto: "قراءة صفحة كتاب من صورة",
             .pickerNativeRedo: "إعادة",
             .pickerNativeResetPosition: "أعد ضبط موضع المنتقي",
             .pickerNativeSearchFromScreen: "ابحث من الشاشة",
@@ -2101,11 +2119,19 @@ enum PickerWords {
             .peek: "Peek at Reference",
             .peekKey: "Key",
             .peekNamed: "Peek at \u{2068}{IBIS_VALUE}\u{2069}",
+            .photoCheck: "Check the suggested page number or enter it from the photo. Correct the text, then select the words to quote.",
+            .photoCopy: "Copy Selection with Page",
+            .photoInvalid: "Enter one page number and select the words to copy.",
+            .photoLanguage: "Install text recognition for your language in Windows Settings, then try again.",
+            .photoPage: "Printed page",
+            .photoPrefix: "p.",
+            .photoUnreadable: "Ibis couldn’t read this page. Choose a clear JPEG or PNG of one page.",
             .pickerWindow: "Ibis Picker",
             .pinFormat: "Pin Format",
             .practiceConfirm: "Practice Citation",
             .practiceResult: "Your practice citation",
             .quit: "Quit Ibis",
+            .readPagePhoto: "Read a Book Page from a Photo",
             .readerCloseFind: "Close Find",
             .readerPage: "Page",
             .readerPageOf: "PDF page \u{2068}{IBIS_VALUE}\u{2069} of \u{2068}{IBIS_VALUE_2}\u{2069}",
@@ -2408,6 +2434,7 @@ enum PickerWords {
             .pickerNativeOpenSource: "Open Source",
             .pickerNativePasteCopyMode: "Ibis copies citations. Press ⌘V to paste.",
             .pickerNativePasteReferenceList: "Paste Reference List",
+            .pickerNativeReadPagePhoto: "Read a Book Page from a Photo",
             .pickerNativeRedo: "Redo",
             .pickerNativeResetPosition: "Reset Picker Position",
             .pickerNativeSearchFromScreen: "Search from Screen",
@@ -3053,11 +3080,19 @@ enum PickerWords {
             .peek: "Mostrar la vista rápida de la referencia",
             .peekKey: "Clave",
             .peekNamed: "Mostrar la vista rápida de \u{2068}{IBIS_VALUE}\u{2069}",
+            .photoCheck: "Comprueba el número de página sugerido o escribe el que aparece en la foto. Corrige el texto y selecciona las palabras que quieras citar.",
+            .photoCopy: "Copiar selección con página",
+            .photoInvalid: "Escribe un número de página y selecciona las palabras que quieras copiar.",
+            .photoLanguage: "Instala el reconocimiento de texto para tu idioma en la configuración de Windows y vuelve a intentarlo.",
+            .photoPage: "Página impresa",
+            .photoPrefix: "p.",
+            .photoUnreadable: "Ibis no pudo leer esta página. Elige una foto nítida de una sola página en formato JPEG o PNG.",
             .pickerWindow: "Selector de Ibis",
             .pinFormat: "Fijar formato",
             .practiceConfirm: "Cita de práctica",
             .practiceResult: "Tu cita de práctica",
             .quit: "Salir de Ibis",
+            .readPagePhoto: "Leer una página de un libro desde una foto",
             .readerCloseFind: "Cerrar búsqueda",
             .readerPage: "Página",
             .readerPageOf: "Página \u{2068}{IBIS_VALUE}\u{2069} de \u{2068}{IBIS_VALUE_2}\u{2069} del PDF",
@@ -3360,6 +3395,7 @@ enum PickerWords {
             .pickerNativeOpenSource: "Abrir la fuente",
             .pickerNativePasteCopyMode: "Ibis copia las citas. Pulsa ⌘V para pegarlas.",
             .pickerNativePasteReferenceList: "Pegar lista de referencias",
+            .pickerNativeReadPagePhoto: "Leer una página de un libro desde una foto",
             .pickerNativeRedo: "Rehacer",
             .pickerNativeResetPosition: "Restablecer posición del selector",
             .pickerNativeSearchFromScreen: "Buscar texto de la pantalla",
@@ -4005,11 +4041,19 @@ enum PickerWords {
             .peek: "参考文献をプレビュー",
             .peekKey: "キー",
             .peekNamed: "\u{2068}{IBIS_VALUE}\u{2069} をプレビュー",
+            .photoCheck: "候補のページ番号を確認するか、写真に写っている番号を入力してください。本文を修正してから、引用する箇所を選択します。",
+            .photoCopy: "ページ番号と一緒に選択範囲をコピー",
+            .photoInvalid: "ページ番号を1つ入力し、コピーする箇所を選択してください。",
+            .photoLanguage: "Windowsの設定でお使いの言語の文字認識をインストールし、もう一度お試しください。",
+            .photoPage: "印刷されたページ番号",
+            .photoPrefix: "p.",
+            .photoUnreadable: "ページを読み取れませんでした。1ページだけが鮮明に写ったJPEGまたはPNG画像を選択してください。",
             .pickerWindow: "Ibisピッカー",
             .pinFormat: "形式をピンで固定",
             .practiceConfirm: "引用を練習",
             .practiceResult: "練習で作成した引用",
             .quit: "Ibisを終了",
+            .readPagePhoto: "写真から本のページを読み取る",
             .readerCloseFind: "検索を閉じる",
             .readerPage: "ページ",
             .readerPageOf: "PDF \u{2068}{IBIS_VALUE}\u{2069}／\u{2068}{IBIS_VALUE_2}\u{2069}ページ",
@@ -4312,6 +4356,7 @@ enum PickerWords {
             .pickerNativeOpenSource: "出典を開く",
             .pickerNativePasteCopyMode: "Ibisが引用をコピーします。⌘Vでペーストしてください。",
             .pickerNativePasteReferenceList: "文献リストをペースト",
+            .pickerNativeReadPagePhoto: "写真から本のページを読み取る",
             .pickerNativeRedo: "やり直す",
             .pickerNativeResetPosition: "ピッカーの位置をリセット",
             .pickerNativeSearchFromScreen: "画面から検索",
@@ -4957,11 +5002,19 @@ enum PickerWords {
             .peek: "速览参考文献",
             .peekKey: "键",
             .peekNamed: "速览\u{2068}{IBIS_VALUE}\u{2069}",
+            .photoCheck: "核对建议的页码，或输入照片中的页码。校正识别出的文字，然后选中要引用的内容。",
+            .photoCopy: "复制所选文字和页码",
+            .photoInvalid: "请输入一个页码，并选中要复制的文字。",
+            .photoLanguage: "请在 Windows 设置中安装适用于你所用语言的文字识别功能，然后重试。",
+            .photoPage: "印刷页码",
+            .photoPrefix: "p.",
+            .photoUnreadable: "Ibis 无法读取此页。请选择仅含一页内容的清晰 JPEG 或 PNG 图片。",
             .pickerWindow: "Ibis 选取器",
             .pinFormat: "固定格式",
             .practiceConfirm: "练习引用",
             .practiceResult: "你的练习引用",
             .quit: "退出 Ibis",
+            .readPagePhoto: "从照片读取书页",
             .readerCloseFind: "关闭查找",
             .readerPage: "页",
             .readerPageOf: "PDF 第 \u{2068}{IBIS_VALUE}\u{2069} 页，共 \u{2068}{IBIS_VALUE_2}\u{2069} 页",
@@ -5264,6 +5317,7 @@ enum PickerWords {
             .pickerNativeOpenSource: "打开来源",
             .pickerNativePasteCopyMode: "Ibis 会拷贝引用。按 ⌘V 粘贴。",
             .pickerNativePasteReferenceList: "粘贴参考文献列表",
+            .pickerNativeReadPagePhoto: "从照片读取书页",
             .pickerNativeRedo: "重做",
             .pickerNativeResetPosition: "重置选取器位置",
             .pickerNativeSearchFromScreen: "从屏幕搜索",

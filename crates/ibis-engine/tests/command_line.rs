@@ -111,10 +111,11 @@ const ONLY_WINDOWS: &[(&str, &str)] = &[
 
 /// The window's own business: its size, its draft, what is selected in it, and the asking and
 /// answering between it and the engine.
+/// `read-page-photo` is a local file chooser and transient selection editor. Its photo and text stay in the window.
 /// `library:merge-details` opens or closes a row. `ibis bib merge` already prints both sides of
 /// the proposed changes in its diff, including added entries and their definitions.
 const WINDOW: &str = "focus-footer toggle citation-details why-format undo redo start-over row-menu clear-search suggest-clipboard \
-    respond-to-notice dismiss-notice open-ibis-window reload cited-since-opening larger-text smaller-text \
+    read-page-photo respond-to-notice dismiss-notice open-ibis-window reload cited-since-opening larger-text smaller-text \
     reset-text-size larger-picker keep-open reset-position actions practice allow-paste allow-file-access library \
     document:choose-document document:acknowledge-pack document:acknowledge-share document:library-change library:merge-details \
     picker/hello changes/subscribe picker/capture-policy picker/place library/open library/watch picker/practice-open \

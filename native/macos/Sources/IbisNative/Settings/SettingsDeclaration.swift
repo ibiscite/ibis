@@ -2062,6 +2062,19 @@ enum SettingsDeclaration {
                             target: nil
                         ),
                         SettingsRow(
+                            binding: .pickerKey(command: .readPagePhoto),
+                            capability: .always,
+                            control: .shortcut(recordable: true, unavailable: nil),
+                            enabledWhen: nil,
+                            help: "settings-key-help",
+                            helpLine: "settings-key-line",
+                            id: .keyReadPagePhoto,
+                            label: "picker-native-read-page-photo",
+                            searchWords: ["settings-key-words"],
+                            settingsKey: "keys.read-page-photo.macos",
+                            target: nil
+                        ),
+                        SettingsRow(
                             binding: .pickerKey(command: .sortRelevance),
                             capability: .always,
                             control: .shortcut(recordable: true, unavailable: nil),
@@ -2605,27 +2618,28 @@ enum SettingsDeclaration {
     static let keyReferenceList = pages[5].groups[5].rows[3]
     static let keyStartOver = pages[5].groups[5].rows[4]
     static let keySuggestClipboard = pages[5].groups[5].rows[5]
-    static let keySortRelevance = pages[5].groups[5].rows[6]
-    static let keySortYear = pages[5].groups[5].rows[7]
-    static let keySortDateAdded = pages[5].groups[5].rows[8]
-    static let keyCitedSinceOpening = pages[5].groups[5].rows[9]
-    static let keyChooseManuscript = pages[5].groups[5].rows[10]
-    static let keyLookupOnline = pages[5].groups[5].rows[11]
-    static let keyRetractionCheck = pages[5].groups[5].rows[12]
-    static let keyFindFreeCopy = pages[5].groups[5].rows[13]
-    static let keyCopyOnlineResult = pages[5].groups[5].rows[14]
-    static let keyWordBibliography = pages[5].groups[5].rows[15]
-    static let keyWordRefresh = pages[5].groups[5].rows[16]
-    static let keyWordRestyle = pages[5].groups[5].rows[17]
-    static let keyLargerPicker = pages[5].groups[5].rows[18]
-    static let keyKeepOpen = pages[5].groups[5].rows[19]
-    static let keyResetPosition = pages[5].groups[5].rows[20]
-    static let keyOpenIbisWindow = pages[5].groups[5].rows[21]
-    static let keyShareReferences = pages[5].groups[5].rows[22]
-    static let keyVerifyCitations = pages[5].groups[5].rows[23]
-    static let keyPractice = pages[5].groups[5].rows[24]
-    static let keyCheckCopiedCitation = pages[5].groups[5].rows[25]
-    static let resetPickerKeys = pages[5].groups[5].rows[26]
+    static let keyReadPagePhoto = pages[5].groups[5].rows[6]
+    static let keySortRelevance = pages[5].groups[5].rows[7]
+    static let keySortYear = pages[5].groups[5].rows[8]
+    static let keySortDateAdded = pages[5].groups[5].rows[9]
+    static let keyCitedSinceOpening = pages[5].groups[5].rows[10]
+    static let keyChooseManuscript = pages[5].groups[5].rows[11]
+    static let keyLookupOnline = pages[5].groups[5].rows[12]
+    static let keyRetractionCheck = pages[5].groups[5].rows[13]
+    static let keyFindFreeCopy = pages[5].groups[5].rows[14]
+    static let keyCopyOnlineResult = pages[5].groups[5].rows[15]
+    static let keyWordBibliography = pages[5].groups[5].rows[16]
+    static let keyWordRefresh = pages[5].groups[5].rows[17]
+    static let keyWordRestyle = pages[5].groups[5].rows[18]
+    static let keyLargerPicker = pages[5].groups[5].rows[19]
+    static let keyKeepOpen = pages[5].groups[5].rows[20]
+    static let keyResetPosition = pages[5].groups[5].rows[21]
+    static let keyOpenIbisWindow = pages[5].groups[5].rows[22]
+    static let keyShareReferences = pages[5].groups[5].rows[23]
+    static let keyVerifyCitations = pages[5].groups[5].rows[24]
+    static let keyPractice = pages[5].groups[5].rows[25]
+    static let keyCheckCopiedCitation = pages[5].groups[5].rows[26]
+    static let resetPickerKeys = pages[5].groups[5].rows[27]
     static let aiPage = pages[6]
     static let pauseAi = pages[6].groups[0].rows[0]
     static let aiApps = pages[6].groups[0].rows[1]
@@ -3728,6 +3742,7 @@ enum SettingsDeclaration {
         "picker-native-open-source": .pickerNativeOpenSource,
         "picker-native-paste-copy-mode": .pickerNativePasteCopyMode,
         "picker-native-paste-reference-list": .pickerNativePasteReferenceList,
+        "picker-native-read-page-photo": .pickerNativeReadPagePhoto,
         "picker-native-redo": .pickerNativeRedo,
         "picker-native-reset-position": .pickerNativeResetPosition,
         "picker-native-search-from-screen": .pickerNativeSearchFromScreen,
