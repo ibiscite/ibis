@@ -73,7 +73,7 @@ final class StatusItemMenuTests: XCTestCase {
                 let presenter = StatusItemMenu(language: language, snapshot: {
                     .init(shortcut: shortcut, shortcutIssue: nil, secureInput: false,
                           library: populated ? library : nil,
-                          paste: trayPaste(true), pasteGranted: true, aiConnected: populated,
+                          paste: trayPaste(true), pasteGranted: true, canPauseAi: populated,
                           recent: populated ? copies(id) : [])
                 }, perform: { _ in })
                 if populated {
@@ -129,7 +129,7 @@ final class StatusItemMenuTests: XCTestCase {
         let id = String(repeating: "a", count: 64)
         let presenter = StatusItemMenu(snapshot: {
             .init(shortcut: nil, shortcutIssue: nil, secureInput: false, library: nil,
-                  paste: trayPaste(false), pasteGranted: false, aiConnected: true, lastAiRequest: Date(),
+                  paste: trayPaste(false), pasteGranted: false, canPauseAi: true, lastAiRequest: Date(),
                   recent: copies(id))
         }, perform: { _ in })
         let menu = presenter.menu

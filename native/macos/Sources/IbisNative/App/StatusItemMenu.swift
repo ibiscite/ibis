@@ -47,7 +47,7 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
         let paste: TrayPaste?
         let pasteGranted: Bool
         var aiPaused = false
-        var aiConnected = false
+        var canPauseAi = false
         var monochrome = false
         var lastAiRequest: Date?
         var pdfIndexStatus: String?
@@ -314,12 +314,11 @@ final class StatusItemMenu: NSObject, NSMenuDelegate {
             if !state.pasteGranted, let label = paste.allow { add(label, action: .allowPaste) }
             add(paste.label, action: .pausePaste(paste.enabled))
         case .aiAccess:
-            let showAiControl = state.aiConnected || state.aiPaused
-            if showAiControl {
+            if state.canPauseAi {
                 add(SettingsDeclaration.text(state.aiPaused ? "settings-resume-ai" : "settings-pause-ai", in: language),
                     action: .pauseAi(!state.aiPaused))
             }
-            if let lastRequest = state.aiPaused ? nil : state.lastAiRequest {
+            if let lastRequest = state.lastAiRequest {
                 let formatter = RelativeDateTimeFormatter()
                 formatter.locale = PickerWords.interfaceLocale(language, region: Locale.current.region)
                 let time = formatter.localizedString(for: lastRequest, relativeTo: Date())

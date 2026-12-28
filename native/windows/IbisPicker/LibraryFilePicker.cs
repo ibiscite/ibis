@@ -73,15 +73,15 @@ internal static partial class LibraryFilePicker
         return Save(owner, [extension], new NewFile("", filename, extension.ToUpperInvariant()));
     }
 
-    internal static string? Pick(Window owner, string[] extensions, string? missing, bool save = false, string? button = null) =>
-        PickFiles(owner, extensions, missing, save, button).SingleOrDefault();
+    internal static string? Pick(Window owner, string[] extensions, string? missing, bool save = false, string? button = null, string? name = null) =>
+        PickFiles(owner, extensions, missing, save, button, name: name).SingleOrDefault();
 
     internal static string[] PickMany(Window owner, string[] extensions, string button) =>
         PickFiles(owner, extensions, null, false, button, multiple: true);
 
     // The Common Item Dialog lets recovery start at an arbitrary folder on Windows App SDK 1.8.
     private static string[] PickFiles(Window owner, string[] extensions, string? initialPath, bool save, string? button,
-        NewFile? newFile = null, bool multiple = false, Action<string>? overwrite = null)
+        NewFile? newFile = null, bool multiple = false, Action<string>? overwrite = null, string? name = null)
     {
         var dialog = save ? (IFileDialog)new FileSaveDialog() : (IFileDialog)new FileOpenDialog();
         try
@@ -100,7 +100,11 @@ internal static partial class LibraryFilePicker
                 dialog.SetFileName(initialPath is null ? newFile.Name : Path.GetFileName(initialPath));
             }
             else
+            {
                 dialog.SetOkButtonLabel(button ?? SettingsDeclaration.Text("openLibrary"));
+                if (name is not null)
+                    dialog.SetFileName(name);
+            }
             dialog.SetOptions(options);
             string[] patterns = extensions.Select(extension => $"*.{extension}").ToArray();
             string patternLabel = string.Join(", ", patterns);

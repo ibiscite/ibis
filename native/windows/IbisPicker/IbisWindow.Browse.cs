@@ -377,7 +377,7 @@ public sealed partial class IbisWindow
             if (menu.Items.Count > 1 || selected is not null) filters.Items.Add(menu);
         }
         Filter<HomeLibraryListId?>(w.Show, view.Lists.Select(list => ((HomeLibraryListId?)list.Id, $"{list.Title} ({list.Count})")),
-            q.List, id => q with { List = id, Sort = q.Sort == HomeLibrarySort.LastCited ? null : q.Sort });
+            q.List, id => q with { List = id });
         if (view.Sources.Length > 1)
             Filter<string?>(w.Source, view.Sources.Select(s => ((string?)s.Id, s.Name)), q.Source, id => q with { Source = id });
         Filter<string?>(w.Year, view.Years.Select(y => ((string?)y, y)), q.Year,

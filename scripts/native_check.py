@@ -34,7 +34,10 @@ _CATALOGUE = {
 
 
 def say(message, **args):
-    return re.sub(r"\{ \$(\w+) \}", lambda match: args[match[1]], _CATALOGUE[message])
+    # A sentence may name a button by the button's own message. One with choices stays for `say_variant`.
+    text = re.sub(r"\{ ([a-z][a-z0-9-]*) \}",
+                  lambda match: say(match[1], **args) if match[1] in _CATALOGUE else match[0], _CATALOGUE[message])
+    return re.sub(r"\{ \$(\w+) \}", lambda match: args[match[1]], text)
 
 
 def say_variant(message, variant):
@@ -180,7 +183,7 @@ def library(app, step):
         app.take(say("choice-library-file"))
         app.choose_library(file)
 
-    with step("library-switch", alone=True) as look:
+    with step("library-switch") as look:  # What the next steps add goes into the library chosen here.
         # A file without references leaves the picker empty. Everything after this is added to it.
         shelf.write_text("", encoding="utf-8")
         undo_switch = say("picker-undo")
@@ -367,12 +370,14 @@ def until(condition, description=None, seconds=15):
     return value
 
 
-def cites(app, citation, when):
-    text = app.cited()
+def cites(app, citation, when, text=None):
+    text = text or app.cited()
     # The text can be a person's own, from the clipboard. Only what this check itself can cite is said.
     if text and not re.fullmatch(r"\((; |(Taylor, 2026|Vale, 2020|Okoro, 2021|Fen, 2021)(, p\. \d+)?)+\)", text):
         text = "something else"
-    assert text == citation, f"{when} Return cited {text or 'nothing'}, not {citation}"
+    # Without a citation, the picker's own message tells a refused copy from a lost key.
+    said = "" if text or not hasattr(app, "picker_says") else f". The picker shows: {app.picker_says()}"
+    assert text == citation, f"{when} Return cited {text or 'nothing'}, not {citation}{said}"
 
 
 class PasteExpired(AssertionError):
@@ -422,6 +427,15 @@ def matches(app, look):
 
         return until(drawn, f"both {' and '.join(titles)}")
 
+    def quick(citation, when):
+        """Return without a pause cites only what was already on screen. Otherwise Ibis shows it first, and the next Return cites it."""
+        app.press_return()
+        text = app.cited(1.5)
+        if not text:
+            app.chosen(citation)
+            app.press_return()
+        cites(app, citation, when, text)
+
     # More letters put another work first, and the choice goes with it. The second time, Return follows the last letter.
     def first_row(pause):
         app.picker()
@@ -432,8 +446,10 @@ def matches(app, look):
         if pause:
             until(lambda: app.listed(atlas, census)[:1] == [census], "the whole word first")
             app.chosen(cited[census])
-        app.press_return()
-        cites(app, cited[census], "With the first row shown")
+            app.press_return()
+            cites(app, cited[census], "With the first row shown")
+        else:
+            quick(cited[census], "Right after typing")
 
     for pause in (True, False):
         run_round(first_row, pause)
@@ -453,8 +469,10 @@ def matches(app, look):
         if pause:
             app.chosen(paged)
             look(app.picture)
-        app.press_return()
-        cites(app, paged, f"After {start!r} and {rest!r}")
+            app.press_return()
+            cites(app, paged, f"After {start!r} and {rest!r}")
+        else:
+            quick(paged, f"After {start!r} and {rest!r}")
 
     for start, rest, pause in (("quar", ", p. 23", True), ("quart", "z, p. 23", True), ("quart", "z, p. 23", False),
                                ("quart", "z p. 23", False), ("mineral, quart", "z, p. 23", False),
@@ -470,9 +488,7 @@ def matches(app, look):
         app.chosen(cited[second].replace(")", ", p. 23)"))
         app.rub_out()
         app.typed("5; okoro")
-        app.press_return()
-        paged = f"(Okoro, 2021; {cited[second][1:-1]}, p. 25)"
-        cites(app, paged, "With its page corrected")
+        quick(f"(Okoro, 2021; {cited[second][1:-1]}, p. 25)", "With its page corrected")
 
     def sorted_by(order):
         app.picker()
@@ -487,8 +503,7 @@ def matches(app, look):
         both(atlas, census)
         app.chosen(cited[second])
         app.typed("; okoro")
-        app.press_return()
-        cites(app, f"(Okoro, 2021; {cited[second][1:]}", f"After {say(order)}")
+        quick(f"(Okoro, 2021; {cited[second][1:]}", f"After {say(order)}")
 
     run_round(corrected)
     for order in ("picker-sort-by-year", "picker-sort-by-relevance"):  # The second time puts back what was there.

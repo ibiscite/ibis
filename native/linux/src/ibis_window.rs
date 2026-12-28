@@ -296,7 +296,7 @@ impl IbisWindow {
         let window = adw::ApplicationWindow::builder()
             .application(app)
             .title(word("picker-native-app"))
-            .default_width(900)
+            .default_width(980)
             .default_height(600)
             .width_request(560)
             .height_request(480)
@@ -1707,6 +1707,14 @@ impl Home {
         let model = self.model.borrow();
         self.choose.set_sensitive(model.is_some());
         let library = section == HomeSection::Library;
+        // Documents has no use for the Library's controls, and they would squeeze its title.
+        for control in [
+            self.library_strip().upcast_ref::<gtk::Widget>(),
+            self.cite.upcast_ref(),
+            self.details.upcast_ref(),
+        ] {
+            control.set_visible(library);
+        }
         self.library_strip()
             .set_sensitive(library && self.library.listed().is_some());
         self.cite
@@ -1957,7 +1965,28 @@ impl Home {
                 .line_spacing(design::GAP_RELATED)
                 .build();
             for action in &document.actions {
-                line.append(&self.home_action(action, None));
+                // What only finds the file sits on its own row. The line below is for the work on it.
+                let icon = match action.target {
+                    HomeTarget::OpenDocument { .. } => "document-edit-symbolic",
+                    HomeTarget::Reveal { .. } => "folder-open-symbolic",
+                    _ => {
+                        line.append(&self.home_action(action, None));
+                        continue;
+                    }
+                };
+                let control = gtk::Button::builder()
+                    .icon_name(icon)
+                    .tooltip_text(&action.label)
+                    .valign(gtk::Align::Center)
+                    .css_classes(["flat"])
+                    .build();
+                control.update_property(&[
+                    gtk::accessible::Property::Label(&action.label),
+                    gtk::accessible::Property::Description(&action.help),
+                ]);
+                let action = action.clone();
+                self.on_click(&control, move |home| home.activate_home_action(action.clone(), None));
+                row.add_suffix(&control);
             }
             let reports = self.reports.borrow();
             let tools = reports[slot(HomeSection::ThisDocument)]
@@ -1972,14 +2001,10 @@ impl Home {
                     });
                     line.append(&share);
                 }
-                self.document_tools(model, actions, &line, tools);
+                row.set_subtitle(&tools.summary);
+                self.document_tools(model, actions, &group, &line, tools);
             }
             self.page.append(&line);
-            if let Some(tools) = tools
-                && !tools.summary.is_empty()
-            {
-                self.page.append(&dim(&tools.summary));
-            }
         } else {
             self.document_list(model);
         }
@@ -2262,7 +2287,9 @@ mod tests {
                 home.details.upcast_ref(),
                 home.menu.upcast_ref(),
             ];
-            assert!(buttons.iter().all(|button| button.is_visible()));
+            // Documents has no use for the Library's own.
+            let library = section == HomeSection::Library;
+            assert_eq!(buttons.map(|button| button.is_visible()), [true, library, library, true]);
             assert!(!home.details.is_sensitive());
         }
         // A close hands back the same window exactly once.

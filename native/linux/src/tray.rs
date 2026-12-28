@@ -4,7 +4,7 @@ use ibis_core::contract::picker::{
     ProjectDecideRequest, ProjectOpenReference, RecentCopy, TrayLibrary, TrayLibraryCommand, TrayPaste,
 };
 use ibis_core::contract::settings::SettingsResult;
-use ibis_core::contract::system_actions::{AiAdditionState, RecentAction};
+use ibis_core::contract::system_actions::{AiAdditionState, RecentAction, SystemActionResult};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::mpsc;
@@ -62,8 +62,11 @@ struct State {
     shortcut: Option<String>,
     /// The library the picker opened, or none yet.
     library: Option<TrayLibrary>,
-    /// Whether AI access is paused, once Settings have been read.
-    paused: Option<bool>,
+    /// Whether AI access is paused, and whether the menu offers to change that.
+    paused: bool,
+    can_pause_ai: bool,
+    /// When an AI app last asked, and how far reading PDFs for them has come.
+    ai_notes: Vec<String>,
     /// Saved preference and the desktop grant, once Settings have arrived.
     paste: Option<TrayPaste>,
     granted: bool,
@@ -243,18 +246,20 @@ impl State {
                 entries.push(Entry::Run(Action::PausePaste(paste.enabled), paste.label.clone()));
                 entries
             }
-            StatusCommand::AiAccess => self
-                .paused
-                .iter()
-                .map(|&paused| {
-                    let label = word(if paused {
-                        "settings-resume-ai"
-                    } else {
-                        "settings-pause-ai"
-                    });
-                    Entry::Run(Action::PauseAi(!paused), label)
-                })
-                .collect(),
+            StatusCommand::AiAccess => {
+                let label = if self.paused {
+                    "settings-resume-ai"
+                } else {
+                    "settings-pause-ai"
+                };
+                let control = self
+                    .can_pause_ai
+                    .then(|| Entry::Run(Action::PauseAi(!self.paused), word(label)));
+                control
+                    .into_iter()
+                    .chain(self.ai_notes.iter().cloned().map(Entry::Note))
+                    .collect()
+            }
             StatusCommand::Settings => vec![Entry::Run(Action::Settings, word("app-tray-settings"))],
             // Only while a newer version waits; Settings has Install.
             StatusCommand::Update => self
@@ -286,9 +291,39 @@ pub fn opened(library: TrayLibrary, paste: Option<TrayPaste>) {
 pub fn settings(saved: &SettingsResult) {
     change(|state| {
         state.library.get_or_insert_with(|| saved.tray_library.clone());
-        state.paused = Some(saved.pause_ai);
+        state.paused = saved.pause_ai;
         state.recent.clone_from(&saved.recent_copies);
         state.paste = Some(saved.tray_paste.clone());
+    });
+    refresh_ai();
+}
+
+/// Ask again what the menu says about AI apps, after Settings changed or one of them asked.
+pub fn refresh_ai() {
+    gtk::glib::spawn_future_local(async {
+        let Ok(SystemActionResult::AiStatus {
+            paused,
+            can_pause,
+            last_request_ms,
+            pdf_index,
+            ..
+        }) = crate::engine::system_call(crate::engine::Stream::ai_status).await
+        else {
+            return;
+        };
+        let last = last_request_ms
+            .and_then(|ms| gtk::glib::DateTime::from_unix_local((ms / 1000) as i64).ok())
+            .and_then(|at| {
+                let time = crate::settings::updates::when(&at);
+                crate::catalogue::text("picker-tray-last-ai-request", None, &[("time", &time)])
+            });
+        let index = pdf_index.iter().flat_map(|text| text.lines()).map(str::to_owned);
+        let notes = last.into_iter().chain(index).collect();
+        change(|state| {
+            state.paused = paused;
+            state.can_pause_ai = can_pause;
+            state.ai_notes = notes;
+        });
     });
 }
 
@@ -875,7 +910,7 @@ mod tests {
                 let mut state = State::default();
                 if populated {
                     state.recent = vec![recent(false), recent(true)];
-                    state.paused = Some(false);
+                    state.can_pause_ai = true;
                     state.paste = Some(declaration::tray_paste(language, true));
                     state.ai_additions = Some("Invented addition".into());
                 }
