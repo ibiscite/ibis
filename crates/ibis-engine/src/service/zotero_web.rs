@@ -426,6 +426,7 @@ impl Selection {
 /// Picker checks already have a bounded worker and only stage their result.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Read {
+    Kept,
     Open,
     Reload(Option<WebLibrary>),
     Check,
@@ -525,6 +526,12 @@ impl Engine {
         self.read_web(libraries, if reload { Read::Reload(None) } else { Read::Open }, cancel)
     }
 
+    /// Read only complete copies on this computer, without consulting the key
+    /// store, scheduling a refresh or delaying a later automatic sync.
+    pub fn open_kept_zotero_web(&self, libraries: &[WebLibrary], cancel: &Cancellation) -> Result<(), EngineError> {
+        self.read_web(Some(libraries), Read::Kept, cancel)
+    }
+
     pub(super) fn reload_zotero_web(
         &self,
         library: Option<WebLibrary>,
@@ -607,13 +614,17 @@ impl Engine {
                 read.changed = true;
             }
         }
-        let complete = read.missing().is_none();
+        let missing = read.missing();
+        let complete = missing.is_none();
         read.cancel.check()?;
-        if complete && read.changed && mode != Read::Check && (!published || mode == Read::Open) {
+        if complete && read.changed && mode != Read::Check && (!published || matches!(mode, Read::Open | Read::Kept)) {
             // A complete matching cache is usable before even consulting
             // the password store. No partial selection is ever installed.
             read.base = self.publish_web(read.prepare()?)?;
             read.changed = false;
+        }
+        if mode == Read::Kept {
+            return missing.map_or(Ok(()), Err);
         }
         let unfinished = read
             .selection
@@ -1210,6 +1221,48 @@ mod tests {
                 body: body.to_string().into_bytes(),
             })
         }
+    }
+
+    #[test]
+    fn a_copied_citation_uses_only_the_kept_zotero_copy_even_when_a_sync_is_due() {
+        use crate::system_actions::{Spotlight, perform};
+        use ibis_core::contract::{Language, system_actions::*};
+
+        let fake = InMemory::default();
+        let place = tempfile::tempdir().unwrap();
+        let settings = place.path().join("settings.json");
+        std::fs::write(
+            &settings,
+            r#"{"schema_version":2,"online_actions":true,"library":{"zotero-web":[{"user":475}]}}"#,
+        )
+        .unwrap();
+        let check = || {
+            let engine = fake.engine(place.path());
+            let request = SystemActionRequest {
+                language: Language::English,
+                file: None,
+                action: SystemAction::CheckCopiedCitation {
+                    text: "Vale, T. (2024). Invented harbour tides.".into(),
+                },
+            };
+            let result = perform(request, &settings, || Ok(engine.clone()), &mut Spotlight::default());
+            engine.wait_for_web();
+            assert!(fake.asked().is_empty());
+            assert!(engine.resources.web.recover_lock().pace.tried.is_none());
+            result
+        };
+        // No copy yet. A local check must not start the first sync either.
+        assert_eq!(check().err().unwrap().reason, Some(ErrorReason::ZoteroWebUnfinished));
+        fake.engine(place.path())
+            .open_zotero_web(Some(&[USER]), false, &Cancellation::default())
+            .unwrap();
+        assert_eq!(fake.asked().len(), 3);
+        // A new engine has never tried to sync, so a normal open would refresh.
+        let SystemActionResult::CitationReview { review } = check().unwrap() else {
+            panic!("expected a review")
+        };
+        assert_eq!(review.rows.len(), 1);
+        assert!(matches!(review.rows[0].status, CitationReviewStatus::InLibrary));
     }
 
     #[test]

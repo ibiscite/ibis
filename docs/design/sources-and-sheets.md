@@ -24,6 +24,14 @@ document checks in the [Ibis window](../design.md#the-ibis-window) and
 
 ## Check Citations
 
+To check one citation in a colleague’s draft, select it and copy it. In the
+picker, open **Commands** and choose **Check Copied Citation Locally**. Ibis
+checks the copied text against your library, even with Online actions on.
+It leaves the draft and clipboard alone. At the command line, pipe the same
+selection into `ibis verify` without online options. Both checks use the copy
+of a shared bibliography or zotero.org library already on this computer.
+If there’s no complete copy, fetch or sync the library first.
+
 **Check Citations** reads the citations on the clipboard and lists them in the
 picker: in the library, different from the record, found online, or not found.
 **Fix** applies the supported correction. **Add** saves a verified online match.
