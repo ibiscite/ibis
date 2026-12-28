@@ -4081,6 +4081,7 @@ enum PickerActionId: String, Codable, Hashable, Sendable {
     case openIbisWindow = "open-ibis-window"
     case shareReferences = "share-references"
     case verifyCitations = "verify-citations"
+    case checkCopiedCitation = "check-copied-citation"
     case locateLibrary = "locate-library"
     case chooseLibrary = "choose-library"
     case chooseManuscript = "choose-manuscript"
@@ -8487,6 +8488,7 @@ enum SettingsRowId: String, Codable, Hashable, Sendable {
     case keyOpenIbisWindow = "key-open-ibis-window"
     case keyShareReferences = "key-share-references"
     case keyVerifyCitations = "key-verify-citations"
+    case keyCheckCopiedCitation = "key-check-copied-citation"
     case keyLocateLibrary = "key-locate-library"
     case keyChooseLibrary = "key-choose-library"
     case keyChooseManuscript = "key-choose-manuscript"
@@ -8658,6 +8660,7 @@ enum SystemAction: Codable, Hashable, Sendable {
     case documentBibliography(path: String, style: String?)
     case lookup(identifier: String)
     case doiQuery(selection: String)
+    case checkCopiedCitation(text: String)
     case verifyCitations(text: String)
     case fixCitation(index: UInt64, review: CitationReview, text: String)
     case recent(copy: RecentAction)
@@ -8705,6 +8708,7 @@ enum SystemAction: Codable, Hashable, Sendable {
         case "document-bibliography": self = .documentBibliography(path: try container.decode(String.self, forKey: .path), style: try container.decodeIfPresent(String.self, forKey: .style))
         case "lookup": self = .lookup(identifier: try container.decode(String.self, forKey: .identifier))
         case "doi-query": self = .doiQuery(selection: try container.decode(String.self, forKey: .selection))
+        case "check-copied-citation": self = .checkCopiedCitation(text: try container.decode(String.self, forKey: .text))
         case "verify-citations": self = .verifyCitations(text: try container.decode(String.self, forKey: .text))
         case "fix-citation": self = .fixCitation(index: try container.decode(UInt64.self, forKey: .index), review: try container.decode(CitationReview.self, forKey: .review), text: try container.decode(String.self, forKey: .text))
         case "recent": self = .recent(copy: try container.decode(RecentAction.self, forKey: .copy))
@@ -8752,6 +8756,9 @@ enum SystemAction: Codable, Hashable, Sendable {
         case let .doiQuery(selection):
             try container.encode("doi-query", forKey: .action)
             try container.encode(selection, forKey: .selection)
+        case let .checkCopiedCitation(text):
+            try container.encode("check-copied-citation", forKey: .action)
+            try container.encode(text, forKey: .text)
         case let .verifyCitations(text):
             try container.encode("verify-citations", forKey: .action)
             try container.encode(text, forKey: .text)

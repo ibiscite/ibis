@@ -182,6 +182,9 @@ pub(super) fn verify<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
                 .take((ibis_engine::MAX_VERIFY_BYTES + 1) as u64)
                 .read_to_string(&mut text)
                 .map_err(|_| EngineError::new(ErrorCode::BadInput))?;
+            if !args.get_flag("online") {
+                return Ok(Step::Ask(json!(ibis_engine::VerifyRequest::local_selection(text))));
+            }
             text
         }
     };

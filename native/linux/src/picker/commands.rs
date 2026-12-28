@@ -531,9 +531,9 @@ impl Picker {
             }
             // The engine never offers desktop Word automation on Linux.
             WordBibliography | WordRefresh | WordRestyle => self.set_status(&word("settings-word-missing")),
-            VerifyCitations => {
+            VerifyCitations | CheckCopiedCitation => {
                 self.cancel_speech();
-                verification::show(&self.search, self.file.borrow().clone());
+                verification::show(&self.search, self.file.borrow().clone(), command);
             }
             _ => {
                 let actions = self.row_actions.borrow();

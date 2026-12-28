@@ -4032,7 +4032,7 @@ public sealed partial record PickerAction(
     [property: JsonPropertyName("refusal")] PickerStatus? Refusal = null);
 
 [JsonConverter(typeof(PickerActionIdConverter))]
-public enum PickerActionId { FocusFooter, Toggle, Page, CitationDetails, AddReference, Peek, QuickLookPdf, OpenReference, Format, WhyFormat, KeepOrder, Undo, Redo, StartOver, ReopenLast, DeliverBibliography, CopyEntry, ReferenceList, RowMenu, ClearSearch, SuggestClipboard, SearchFromScreen, RespondToNotice, DismissNotice, OpenSource, OpenIbisWindow, ShareReferences, VerifyCitations, LocateLibrary, ChooseLibrary, ChooseManuscript, Reload, SortRelevance, SortYear, SortDateAdded, CitedSinceOpening, LargerText, SmallerText, ResetTextSize, LargerPicker, KeepOpen, ResetPosition, Settings, Actions, KeyboardHelp, Copy, Deliver, Practice, LookupOnline, RetractionCheck, FindFreeCopy, DeadLinkCheck, ArchiveLink, SaveArchiveLink, CopyOnlineResult, WordBibliography, WordRefresh, WordRestyle, LeavePlaceholder, CheckLibrary, ReviewAiAdditions, AllowPaste, AllowFileAccess, Library, OpenAtPage, RevealInZotero, EnableOnlineLookup, AddLookupBibtex, AddLookupZotero, SaveCitationKeys, UndoLookup }
+public enum PickerActionId { FocusFooter, Toggle, Page, CitationDetails, AddReference, Peek, QuickLookPdf, OpenReference, Format, WhyFormat, KeepOrder, Undo, Redo, StartOver, ReopenLast, DeliverBibliography, CopyEntry, ReferenceList, RowMenu, ClearSearch, SuggestClipboard, SearchFromScreen, RespondToNotice, DismissNotice, OpenSource, OpenIbisWindow, ShareReferences, VerifyCitations, CheckCopiedCitation, LocateLibrary, ChooseLibrary, ChooseManuscript, Reload, SortRelevance, SortYear, SortDateAdded, CitedSinceOpening, LargerText, SmallerText, ResetTextSize, LargerPicker, KeepOpen, ResetPosition, Settings, Actions, KeyboardHelp, Copy, Deliver, Practice, LookupOnline, RetractionCheck, FindFreeCopy, DeadLinkCheck, ArchiveLink, SaveArchiveLink, CopyOnlineResult, WordBibliography, WordRefresh, WordRestyle, LeavePlaceholder, CheckLibrary, ReviewAiAdditions, AllowPaste, AllowFileAccess, Library, OpenAtPage, RevealInZotero, EnableOnlineLookup, AddLookupBibtex, AddLookupZotero, SaveCitationKeys, UndoLookup }
 
 internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
 {
@@ -4066,6 +4066,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         "open-ibis-window" => PickerActionId.OpenIbisWindow,
         "share-references" => PickerActionId.ShareReferences,
         "verify-citations" => PickerActionId.VerifyCitations,
+        "check-copied-citation" => PickerActionId.CheckCopiedCitation,
         "locate-library" => PickerActionId.LocateLibrary,
         "choose-library" => PickerActionId.ChooseLibrary,
         "choose-manuscript" => PickerActionId.ChooseManuscript,
@@ -4142,6 +4143,7 @@ internal sealed class PickerActionIdConverter : JsonConverter<PickerActionId>
         PickerActionId.OpenIbisWindow => "open-ibis-window",
         PickerActionId.ShareReferences => "share-references",
         PickerActionId.VerifyCitations => "verify-citations",
+        PickerActionId.CheckCopiedCitation => "check-copied-citation",
         PickerActionId.LocateLibrary => "locate-library",
         PickerActionId.ChooseLibrary => "choose-library",
         PickerActionId.ChooseManuscript => "choose-manuscript",
@@ -7730,7 +7732,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("zotero_web")] string[]? ZoteroWeb = null);
 
 [JsonConverter(typeof(SettingsRowIdConverter))]
-public enum SettingsRowId { Shortcut, GeneralShortcut, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, KeptBib, ZoteroProfile, DefaultFormat, DefaultKeyFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, AlwaysAddPage, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, ResetPickerKeys, ImportSettings, ExportSettings, BackupFolder, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionLibreOffice, ConnectionGoogleDocs, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, RepairIbis, RemoveIbis, WordPane, ObsidianVaults, EditorEndpoint, KeyPage, KeyCitationDetails, KeyAddReference, KeyPeek, KeyQuickLookPdf, KeyFormat, KeyWhyFormat, KeyKeepOrder, KeyUndo, KeyRedo, KeyStartOver, KeyReopenLast, KeyDeliverBibliography, KeyCopyEntry, KeyReferenceList, KeyClearSearch, KeySuggestClipboard, KeySearchFromScreen, KeyRespondToNotice, KeyDismissNotice, KeyOpenSource, KeyOpenIbisWindow, KeyShareReferences, KeyVerifyCitations, KeyLocateLibrary, KeyChooseLibrary, KeyChooseManuscript, KeyReload, KeySortRelevance, KeySortYear, KeySortDateAdded, KeyCitedSinceOpening, KeyLargerText, KeySmallerText, KeyResetTextSize, KeyLargerPicker, KeyKeepOpen, KeyResetPosition, KeySettings, KeyActions, KeyKeyboardHelp, KeyCopy, KeyPractice, KeyLookupOnline, KeyRetractionCheck, KeyFindFreeCopy, KeyDeadLinkCheck, KeyArchiveLink, KeySaveArchiveLink, KeyCopyOnlineResult, KeyWordBibliography, KeyWordRefresh, KeyWordRestyle, ZoteroWeb, SharedBib }
+public enum SettingsRowId { Shortcut, GeneralShortcut, AboutDiagnostics, ReloadLibrary, LibraryDetails, ImportPreflight, KeptBib, ZoteroProfile, DefaultFormat, DefaultKeyFormat, AppFormats, CitationLocale, DoubleClickSends, CommandsInSearch, AlwaysAddPage, ShowItemType, PickerSize, RememberSearch, SearchIcon, PickerPlacement, ShortcutPortal, AiPermission, ResetPickerKeys, ImportSettings, ExportSettings, BackupFolder, CopyDiagnostics, AboutVersion, AboutLicence, OpenSourceLicences, AboutLinks, Paste, OnlineActions, GiveBackClipboard, PasteAccess, WordFields, LoginItem, Library, AiApps, Updates, AutomaticUpdates, UpdateChannel, Appearance, Density, TextSize, RowAuthors, RowYear, RowVenue, RowCitekey, RowDoi, RowTags, SearchLibrary, Accent, InterfaceLanguage, BibliographyFormat, PinnedStyles, CustomStyles, Projects, RecentCitations, LearnSearch, ClearHistory, ClearSearchHistory, ScreenAccess, PauseAi, InstallCli, ConnectionLibreOffice, ConnectionGoogleDocs, OnlineServices, UnpaywallEmail, PreviewPanel, SmallSurprises, MonochromeMenuBar, ShowTips, ShowCopyReceipt, ShowCopiedText, SettingsFile, ResetSettings, RepairIbis, RemoveIbis, WordPane, ObsidianVaults, EditorEndpoint, KeyPage, KeyCitationDetails, KeyAddReference, KeyPeek, KeyQuickLookPdf, KeyFormat, KeyWhyFormat, KeyKeepOrder, KeyUndo, KeyRedo, KeyStartOver, KeyReopenLast, KeyDeliverBibliography, KeyCopyEntry, KeyReferenceList, KeyClearSearch, KeySuggestClipboard, KeySearchFromScreen, KeyRespondToNotice, KeyDismissNotice, KeyOpenSource, KeyOpenIbisWindow, KeyShareReferences, KeyVerifyCitations, KeyCheckCopiedCitation, KeyLocateLibrary, KeyChooseLibrary, KeyChooseManuscript, KeyReload, KeySortRelevance, KeySortYear, KeySortDateAdded, KeyCitedSinceOpening, KeyLargerText, KeySmallerText, KeyResetTextSize, KeyLargerPicker, KeyKeepOpen, KeyResetPosition, KeySettings, KeyActions, KeyKeyboardHelp, KeyCopy, KeyPractice, KeyLookupOnline, KeyRetractionCheck, KeyFindFreeCopy, KeyDeadLinkCheck, KeyArchiveLink, KeySaveArchiveLink, KeyCopyOnlineResult, KeyWordBibliography, KeyWordRefresh, KeyWordRestyle, ZoteroWeb, SharedBib }
 
 internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
 {
@@ -7842,6 +7844,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         "key-open-ibis-window" => SettingsRowId.KeyOpenIbisWindow,
         "key-share-references" => SettingsRowId.KeyShareReferences,
         "key-verify-citations" => SettingsRowId.KeyVerifyCitations,
+        "key-check-copied-citation" => SettingsRowId.KeyCheckCopiedCitation,
         "key-locate-library" => SettingsRowId.KeyLocateLibrary,
         "key-choose-library" => SettingsRowId.KeyChooseLibrary,
         "key-choose-manuscript" => SettingsRowId.KeyChooseManuscript,
@@ -7984,6 +7987,7 @@ internal sealed class SettingsRowIdConverter : JsonConverter<SettingsRowId>
         SettingsRowId.KeyOpenIbisWindow => "key-open-ibis-window",
         SettingsRowId.KeyShareReferences => "key-share-references",
         SettingsRowId.KeyVerifyCitations => "key-verify-citations",
+        SettingsRowId.KeyCheckCopiedCitation => "key-check-copied-citation",
         SettingsRowId.KeyLocateLibrary => "key-locate-library",
         SettingsRowId.KeyChooseLibrary => "key-choose-library",
         SettingsRowId.KeyChooseManuscript => "key-choose-manuscript",
@@ -8139,6 +8143,7 @@ public sealed partial record Subscribe(
 [JsonDerivedType(typeof(SystemActionDocumentBibliography), "document-bibliography")]
 [JsonDerivedType(typeof(SystemActionLookup), "lookup")]
 [JsonDerivedType(typeof(SystemActionDoiQuery), "doi-query")]
+[JsonDerivedType(typeof(SystemActionCheckCopiedCitation), "check-copied-citation")]
 [JsonDerivedType(typeof(SystemActionVerifyCitations), "verify-citations")]
 [JsonDerivedType(typeof(SystemActionFixCitation), "fix-citation")]
 [JsonDerivedType(typeof(SystemActionRecent), "recent")]
@@ -8172,6 +8177,8 @@ public sealed partial record SystemActionLookup(
     [property: JsonPropertyName("identifier"), JsonRequired] string Identifier) : SystemAction;
 public sealed partial record SystemActionDoiQuery(
     [property: JsonPropertyName("selection"), JsonRequired] string Selection) : SystemAction;
+public sealed partial record SystemActionCheckCopiedCitation(
+    [property: JsonPropertyName("text"), JsonRequired] string Text) : SystemAction;
 public sealed partial record SystemActionVerifyCitations(
     [property: JsonPropertyName("text"), JsonRequired] string Text) : SystemAction;
 public sealed partial record SystemActionFixCitation(

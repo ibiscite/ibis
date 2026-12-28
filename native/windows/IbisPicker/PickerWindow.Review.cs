@@ -142,8 +142,10 @@ public sealed partial class PickerWindow
         request++;
     }
 
-    private void CheckClipboardCitations()
+    private void CheckClipboardCitations(PickerActionId id)
     {
+        bool localSelection = id == PickerActionId.CheckCopiedCitation;
+        string title = screen!.Action(id).Label;
         string? file = openedLibrary?.File;
         long source = libraryRevision;
         Enqueue(async client =>
@@ -159,28 +161,32 @@ public sealed partial class PickerWindow
                 SetStatus(SettingsDeclaration.Text("requestFailed"));
                 return;
             }
-            if (await client.SystemActionAsync(new SystemActionVerifyCitations(text), closing.Token, file)
+            SystemAction action = localSelection
+                ? new SystemActionCheckCopiedCitation(text)
+                : new SystemActionVerifyCitations(text);
+            if (await client.SystemActionAsync(action, closing.Token, file)
                 is SystemActionResultCitationReview result && source == libraryRevision && AppWindow.IsVisible)
-                _ = ShowCitationsAsync(result.Review, text, file);
+                _ = ShowCitationsAsync(result.Review, text, file, title, localSelection);
         });
     }
 
-    private async Task ShowCitationsAsync(CitationReview review, string text, string? file)
+    private async Task ShowCitationsAsync(CitationReview review, string text, string? file, string title, bool localSelection)
     {
         var rows = new StackPanel { Spacing = DesignTokens.GapGroup };
         var problem = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var dialog = new ContentDialog
         {
-            Title = SettingsDeclaration.Text("verifyCitations"),
+            Title = title,
             Content = new ScrollViewer { MaxHeight = 360, Content = rows },
         };
         var views = new List<(TextBlock Status, Button? Fix, Button? Add)>();
+        bool canCopy = !localSelection && review.Rows.Length > 0;
         bool copied = false;
 
         void Refresh(bool busy)
         {
-            dialog.IsPrimaryButtonEnabled = !busy;
-            if (review.Rows.Length > 0)
+            dialog.IsPrimaryButtonEnabled = canCopy && !busy;
+            if (canCopy)
                 dialog.PrimaryButtonText = copied ? SettingsDeclaration.Text("verifyCopied") : review.Copy.Label;
             for (int i = 0; i < views.Count; i++)
             {
@@ -261,7 +267,7 @@ public sealed partial class PickerWindow
         if (review.Message is { } message)
             rows.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap });
         rows.Children.Add(problem);
-        if (review.Rows.Length > 0)
+        if (canCopy)
         {
             dialog.DefaultButton = ContentDialogButton.Primary;
             dialog.PrimaryButtonClick += (_, args) =>
