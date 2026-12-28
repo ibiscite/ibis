@@ -42,6 +42,10 @@ pub enum BibResult {
     /// The change, made. `undo` restores the earlier bytes while the file is
     /// as the change left it.
     Applied(BibChange),
+    /// A merge that stopped halfway is ended, and these files are as they were.
+    Kept {
+        files: Vec<String>,
+    },
     Undone {
         /// PDFs the change saved, from the file's folder. They stay there.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -80,7 +84,7 @@ impl BibResult {
     pub(crate) fn outcome(&self, request: &BibRequest) -> Option<super::WriteOutcome> {
         use super::{WriteOutcome, WriteStatus, WriteTarget};
         let operation = match request {
-            BibRequest::Check { .. } => return None,
+            BibRequest::Check { .. } | BibRequest::Keep { .. } => return None,
             BibRequest::Undo { token, .. } => token,
             BibRequest::Fix { apply, .. }
             | BibRequest::Replace { apply, .. }
@@ -89,7 +93,7 @@ impl BibResult {
             | BibRequest::Extract { apply, .. } => apply.as_ref()?,
         };
         let (status, undo) = match self {
-            Self::Checked { .. } | Self::Preview(_) => return None,
+            Self::Checked { .. } | Self::Preview(_) | Self::Kept { .. } => return None,
             Self::Applied(change) => (
                 WriteStatus::Committed,
                 change.undo.as_ref().map(|token| token.as_str().to_owned()),
@@ -878,6 +882,15 @@ impl Engine {
                     Err(error) => refused(error),
                 })
             }
+            BibRequest::Keep { path } => {
+                let path = std::path::absolute(path).map_err(|_| bad_input())?;
+                Ok(match self.project_store().and_then(|store| change::let_go(&store, &path)) {
+                    Ok(files) => BibResult::Kept {
+                        files: files.iter().map(|path| super::place(path)).collect(),
+                    },
+                    Err(error) => refused(error),
+                })
+            }
             BibRequest::Extract {
                 path,
                 document,
@@ -1104,7 +1117,10 @@ impl Engine {
                 }
                 plan.after = file.append(&texts.join("\n\n"));
             }
-            BibRequest::Check { .. } | BibRequest::Undo { .. } | BibRequest::Extract { .. } => {
+            BibRequest::Check { .. }
+            | BibRequest::Undo { .. }
+            | BibRequest::Keep { .. }
+            | BibRequest::Extract { .. } => {
                 return Err(bad_input());
             }
         }

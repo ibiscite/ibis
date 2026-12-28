@@ -2,7 +2,7 @@
 //! Check Library found, stand beside it while they are wanted.
 use super::*;
 use ibis_core::contract::home::{
-    HomeLibraryChange, HomeLibraryListId, HomeLibraryPdf, HomeLibraryQuery, HomeLibraryRow, HomeLibraryUndo,
+    HomeLibraryChange, HomeLibraryListId, HomeLibraryPdf, HomeLibraryQuery, HomeLibraryRow, UndoOffer,
     HomeLibraryView,
 };
 use ibis_core::contract::system_actions::AiAdditionConfirmation;
@@ -59,7 +59,7 @@ fn attachment(row: HomeLibraryRow, path: String) -> HomeLibraryChange {
     }
 }
 
-fn undo_action(undo: &HomeLibraryUndo) -> Run {
+fn undo_action(undo: &UndoOffer) -> Run {
     let change = undo.change.clone();
     Box::new(move |home| home.change_library(HomeLibraryChange::Undo { change: change.clone() }))
 }

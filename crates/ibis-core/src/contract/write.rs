@@ -82,6 +82,7 @@ impl WriteProblem {
                 | Self::BackupFailed
                 | Self::NotWritten
                 | Self::NotPutBack
+                | Self::MergeHalfway
                 | Self::NotOpen
                 | Self::Cancelled
                 | Self::EditsDisabled

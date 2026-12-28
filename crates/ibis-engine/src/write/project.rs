@@ -1,8 +1,8 @@
 //! Append a citation's entries as one guarded write, with one exact undo.
-use super::{Proposals, Target, WriteError, WriteProblem, bib};
+use super::{Proposals, Target, WriteError, WriteProblem, bib, change};
 use crate::chosen::Chosen;
 use crate::{Cancellation, Doubt, KeyCheck, ProjectProblem, ProjectRead};
-use ibis_core::contract::{Fingerprint, Language, Record, picker::ProjectAppendUndo};
+use ibis_core::contract::{Fingerprint, Record};
 use ibis_sources::{bibtex_edit::BibFile, project::another_work};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -119,22 +119,6 @@ fn same_letters(one: &str, other: &str) -> bool {
     one.to_lowercase() == other.to_lowercase()
 }
 
-pub(crate) fn undo_notice(
-    file: std::path::PathBuf,
-    project: String,
-    token: Fingerprint,
-    language: Language,
-) -> ProjectAppendUndo {
-    let title =
-        crate::catalogue::text_in(language, "picker-project-undo", None, &[("project", &project)]).unwrap_or_default();
-    ProjectAppendUndo {
-        file,
-        project,
-        token,
-        title,
-    }
-}
-
 /// The keys of a project's `.bib`. `previous` spares parsing the same text again.
 #[allow(
     clippy::disallowed_methods,
@@ -210,7 +194,11 @@ pub(crate) fn append(
     }
     let after = file.append(&entries.join("\n\n"));
     let check = || stands().then_some(()).ok_or_else(|| WriteProblem::Cancelled.into());
-    let undo = bib::replace_while(&store, target, text, &after, check, cancel)?;
+    let plan = change::Plan {
+        step: change::Step::Add,
+        ..change::Plan::edit(target, text, &after)
+    };
+    let undo = change::write(&store, plan, |_| Ok(()), check, cancel)?;
     Ok(Some(Appended { keys, undo }))
 }
 

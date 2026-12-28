@@ -17,8 +17,9 @@ use crate::write::project::{self, Unsettled};
 use crate::write::{Proposals, WriteProblem};
 use ibis_core::citable::CitableFields;
 use ibis_core::contract::events::{Event, ProjectNotice};
+use ibis_core::contract::home::UndoOffer;
 use ibis_core::contract::picker::{
-    DeliveryId, ProjectAppendUndo, ProjectOpenReference, ProjectReferenceAction, ProjectReferenceDecision,
+    DeliveryId, ProjectOpenReference, ProjectReferenceAction, ProjectReferenceDecision,
 };
 use ibis_core::contract::{
     CitationError, CitationKey, CitationKeySource, EngineError, ErrorCode, Fingerprint, ItemRef, Language, LibraryId,
@@ -148,6 +149,13 @@ struct Shared {
     idle: Condvar,
 }
 
+/// The last addition to a project's file, while Undo of it stands.
+struct LastAddition {
+    offer: UndoOffer,
+    project: String,
+    file: PathBuf,
+}
+
 #[derive(Default)]
 struct State {
     files: Vec<File>,
@@ -156,7 +164,7 @@ struct State {
     open: Vec<Open>,
     /// What to say once the file holds what the person asked to add.
     asked: Vec<(Vec<RowId>, String)>,
-    undo: Option<ProjectAppendUndo>,
+    undo: Option<LastAddition>,
     notice: Option<ProjectNotice>,
     desktops: Vec<Weak<Subscription>>,
     awaiting_confirmation: usize,
@@ -187,7 +195,7 @@ struct Open {
 impl State {
     fn event(&self) -> Event {
         Event::ProjectAdditions {
-            undo: self.undo.clone(),
+            undo: self.undo.as_ref().map(|undo| undo.offer.clone()),
             open: self.open.iter().map(|open| open.view.clone()).collect(),
             notice: self.notice.clone(),
         }
@@ -370,15 +378,17 @@ impl Additions {
         Ok(None)
     }
 
-    /// Whether Undo still stands: nothing was cited from the file since.
-    pub fn offers(&self, token: &Fingerprint) -> bool {
+    /// The project the change went into, while its Undo stands: nothing was
+    /// cited from the file since.
+    pub fn offers(&self, change: &Fingerprint) -> Option<String> {
         let state = self.0.state.recover_lock();
-        state.undo.as_ref().is_some_and(|undo| undo.token == *token)
+        let undo = state.undo.as_ref().filter(|undo| undo.offer.change == *change);
+        undo.map(|undo| undo.project.clone())
     }
 
     pub fn undone(&self, token: &Fingerprint) {
         let mut state = self.0.state.recover_lock();
-        if state.undo.as_ref().is_some_and(|undo| undo.token == *token) {
+        if state.undo.as_ref().is_some_and(|undo| undo.offer.change == *token) {
             state.undo = None;
             state.publish();
         }
@@ -647,12 +657,16 @@ impl Shared {
                 if self.rows.recover_lock().iter().any(waiting) {
                     return;
                 }
-                state.undo = Some(project::undo_notice(
-                    path.to_path_buf(),
-                    rows[0].project.clone(),
-                    undo,
-                    state.language,
-                ));
+                let project = rows[0].project.clone();
+                let label = crate::catalogue::text_in(state.language, "picker-project-undo", None, &[(
+                    "project", &project,
+                )]);
+                let label = label.unwrap_or_default();
+                state.undo = Some(LastAddition {
+                    offer: UndoOffer { change: undo, label },
+                    project,
+                    file: path.to_path_buf(),
+                });
             }
         } else {
             let _ = self.change(true, |open| {

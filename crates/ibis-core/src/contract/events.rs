@@ -68,7 +68,7 @@ pub enum Event {
     /// Desktop only: what citations added to a project's `.bib` or could not.
     ProjectAdditions {
         /// Takes back the latest addition.
-        undo: Option<super::picker::ProjectAppendUndo>,
+        undo: Option<super::home::UndoOffer>,
         /// Cited, but not in the project's `.bib`. Each stays until it is
         /// solved or dismissed.
         open: Vec<super::picker::ProjectOpenReference>,

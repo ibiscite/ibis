@@ -7,7 +7,7 @@ use super::files::{self, Left, RenamedFile, Traits};
 use super::store::Locked;
 use super::{Proposals, Target, WriteError, WriteProblem, bib, saved};
 use crate::Cancellation;
-use ibis_core::contract::{Fingerprint, Language};
+use ibis_core::contract::{Fingerprint, ItemRef, Language, LibraryId};
 use ibis_sources::bibtex_edit::{BibFile, EditProblem};
 use ibis_os::atomic_file::{AtomicFile, StoredFile, sync_directory};
 use serde::{Deserialize, Serialize};
@@ -24,6 +24,32 @@ const DONE: &str = "changed-";
 const VERSION: u32 = 1;
 /// Changes that keep their record: more than the journal keeps additions.
 const MAX_CHANGES: usize = 300;
+
+/// What the person did, for the words of its Undo.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum Step {
+    #[default]
+    Change,
+    Add,
+    /// Several at once.
+    Import,
+    /// The PDF, by the name it had, now with the reference.
+    Attach {
+        item: ItemRef,
+        pdf: String,
+    },
+    Merge,
+    /// A citation in a document that has `key` now.
+    Repair {
+        key: String,
+    },
+    /// References added to Zotero, which has their changes, by journal ID.
+    Zotero {
+        library: LibraryId,
+        ids: Vec<String>,
+    },
+}
 
 /// One file's text, `before` missing where the change creates the file.
 pub(super) struct Edit {
@@ -45,6 +71,7 @@ pub(super) struct Plan {
     pub pdfs: Vec<NewPdf>,
     /// The one entry it gets, which Undo takes out also after other edits.
     pub entry: Option<Entry>,
+    pub step: Step,
 }
 
 /// One entry put at the end of a list.
@@ -131,6 +158,11 @@ struct Change {
     replaces: Vec<String>,
     /// Undo of it began.
     undoing: bool,
+    step: Step,
+    /// When, in nanoseconds, to offer the newest first.
+    made: u64,
+    /// How often Undo was refused for what someone changed since.
+    refused: u8,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -448,6 +480,11 @@ fn gone(path: &Path) -> bool {
     ibis_sources::inspect_io(look).unwrap_or(false)
 }
 
+fn now() -> u64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    now.map_or(0, |now| u64::try_from(now.as_nanos()).unwrap_or(u64::MAX))
+}
+
 /// What Undo asks for.
 fn token(id: &str) -> Fingerprint {
     Fingerprint::of_bytes(format!("change {id}").as_bytes())
@@ -531,6 +568,8 @@ pub(crate) fn may_write(store: &Locked, path: &Path) -> Result<(), WriteError> {
     };
     let change = read(store, OPEN, &id);
     let stuck = change.iter().flat_map(|change| change.stuck()).collect::<Vec<_>>();
+    // It is said now, and from here on the Library offers the way out.
+    store.first_warning(OPEN, &id);
     Err(halfway(if stuck.is_empty() { &files } else { &stuck }))
 }
 
@@ -538,7 +577,8 @@ pub(crate) fn may_write(store: &Locked, path: &Path) -> Result<(), WriteError> {
 /// those files.
 pub(crate) fn let_go(store: &Proposals, path: &Path) -> Result<Vec<PathBuf>, WriteError> {
     let store = store.lock()?;
-    let path = std::fs::canonicalize(path).map_err(|_| WriteProblem::Unreadable)?;
+    // The file itself may be away.
+    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let mut left = Vec::new();
     while let Some((id, files)) = holding(&store, &path)? {
         for prefix in [DONE, OPEN] {
@@ -572,6 +612,7 @@ pub(super) fn write(
         renamed,
         pdfs,
         entry,
+        step,
     } = plan;
     let mut change = Change {
         version: VERSION,
@@ -583,6 +624,9 @@ pub(super) fn write(
         entry,
         replaces: earlier_additions(store, &edits[0]),
         undoing: false,
+        step,
+        made: now(),
+        refused: 0,
     };
     let id = store.new_id();
     let token = token(&id);
@@ -801,6 +845,125 @@ impl Change {
     }
 }
 
+/// A change with an Undo, as the windows offer it.
+#[derive(Debug, Clone)]
+pub(crate) struct Offer {
+    pub change: Fingerprint,
+    pub file: PathBuf,
+    pub step: Step,
+    /// It can't end, and all it takes back is its hold on the files.
+    pub stuck: bool,
+    made: u64,
+    refused: u8,
+}
+
+/// The offers already read, by the names of their records.
+pub(crate) type Seen = BTreeMap<String, Option<Offer>>;
+
+/// What Undo is offered for, the newest last. A change that was refused twice
+/// for what someone changed since no longer hides the one before.
+pub(crate) fn offers<'a>(store: &Proposals, seen: &'a mut Seen) -> impl DoubleEndedIterator<Item = &'a Offer> + use<'a> {
+    let done = store.notes(DONE);
+    // One that was said to wait, not one being written this moment.
+    let stuck = store.notes(OPEN).into_iter().filter(|id| store.waits(OPEN, id));
+    let stuck: BTreeSet<_> = stuck.collect();
+    seen.retain(|id, offer| {
+        let stands = if offer.as_ref().is_some_and(|offer| offer.stuck) { &stuck } else { &BTreeSet::new() };
+        stands.contains(id) || !stuck.contains(id) && done.contains(id)
+    });
+    for id in done.iter().chain(&stuck) {
+        if seen.contains_key(id) {
+            continue;
+        }
+        let held = stuck.contains(id);
+        let offer = if held {
+            let head = store.look_at::<Head>(OPEN, id).ok().flatten();
+            let head = head.filter(|head| head.texts.len() > 1 || head.version != VERSION);
+            head.map(|head| (head.list, Step::Change, u64::MAX, 0))
+        } else {
+            read(store, DONE, id).map(|change| (change.list, change.step, change.made, change.refused))
+        };
+        let offer = offer.map(|(file, step, made, refused)| Offer {
+            change: token(id),
+            file,
+            step,
+            stuck: held,
+            made,
+            refused,
+        });
+        seen.insert(id.clone(), offer);
+    }
+    let mut offers: Vec<_> = seen.values().flatten().filter(|offer| offer.refused < 2).collect();
+    offers.sort_by_key(|offer| offer.made);
+    offers.into_iter()
+}
+
+/// The change `named`, as offered.
+pub(crate) fn offer(store: &Proposals, named: &Fingerprint) -> Option<Offer> {
+    let mut seen = Seen::new();
+    offers(store, &mut seen).find(|offer| offer.change == *named).cloned()
+}
+
+/// Undo of `named` was refused for what someone changed since.
+pub(super) fn refused(store: &Locked, named: &Fingerprint) {
+    if let Some(id) = store.notes(DONE).into_iter().find(|id| token(id) == *named)
+        && let Some(mut change) = read(store, DONE, &id)
+    {
+        change.refused = change.refused.saturating_add(1);
+        let _ = store.put_note(DONE, &id, &change);
+    }
+}
+
+/// Keep that `ids` were added to Zotero, and return what their Undo asks for.
+/// `instead` of the records that held them before.
+pub(super) fn keep_zotero(
+    store: &Locked,
+    library: &LibraryId,
+    ids: Vec<String>,
+    instead: &[Fingerprint],
+) -> Result<Fingerprint, WriteError> {
+    let id = store.new_id();
+    let change = Change {
+        version: VERSION,
+        list: PathBuf::new(),
+        texts: Vec::new(),
+        relies: Vec::new(),
+        renamed: Vec::new(),
+        pdfs: BTreeMap::new(),
+        entry: None,
+        replaces: Vec::new(),
+        undoing: false,
+        step: Step::Zotero {
+            library: library.clone(),
+            ids,
+        },
+        made: now(),
+        refused: 0,
+    };
+    store.put_note(DONE, &id, &change)?;
+    for other in store.notes(DONE).iter().filter(|id| instead.contains(&token(id))) {
+        store.drop_note(DONE, other);
+    }
+    store.keep_newest(DONE, MAX_CHANGES);
+    Ok(token(&id))
+}
+
+/// The record that holds only the addition `id`.
+pub(super) fn of_zotero(store: &Proposals, id: &str) -> Option<Fingerprint> {
+    let found = store.notes(DONE).into_iter().find(|note| {
+        let step = read(store, DONE, note).map(|change| change.step);
+        matches!(step, Some(Step::Zotero { ids, .. }) if ids == [id])
+    });
+    found.map(|id| token(&id))
+}
+
+/// Forget the change `named`, and leave what it did.
+pub(super) fn forget(store: &Locked, named: &Fingerprint) {
+    for id in store.notes(DONE).iter().filter(|id| token(id) == *named) {
+        store.drop_note(DONE, id);
+    }
+}
+
 /// The one Undo: put back what the change `named` replaced, or remove the file
 /// it created. Returns the PDFs it attached, which stay, from the list's folder.
 pub(crate) fn undo(
@@ -944,6 +1107,9 @@ pub(super) mod tests {
             entry: None,
             replaces: Vec::new(),
             undoing: false,
+            step: Step::Change,
+            made: 0,
+            refused: 0,
         };
         store.put_note(OPEN, &store.new_id(), &change).unwrap();
     }
@@ -1128,8 +1294,15 @@ pub(super) mod tests {
         let refused = merge.merge(&[]).unwrap_err();
         assert_eq!(refused.kind(), WriteProblem::MergeHalfway);
         assert_eq!(refused.files(), [crate::write::place(&merge.path(TEXTS[1]))]);
-        let left = let_go(&merge.store, &merge.path("ours.bib")).unwrap();
+        let offered = |merge: &Stopped| offers(&merge.store, &mut Seen::new()).next_back().cloned();
+        let offer = offered(&merge).unwrap();
+        assert!(offer.stuck && offer.file == merge.path("ours.bib"));
+        // Also while the list itself is away.
+        std::fs::rename(merge.path("ours.bib"), merge.path("away.bib")).unwrap();
+        let left = let_go(&merge.store, &offer.file).unwrap();
+        std::fs::rename(merge.path("away.bib"), merge.path("ours.bib")).unwrap();
         assert_eq!(left.len(), 3);
+        assert!(offered(&merge).is_none());
         assert_eq!(merge.read()[..2], [MERGED, "[@fena]"]);
         assert!(let_go(&merge.store, &merge.path("ours.bib")).unwrap().is_empty());
         merge.write("ours.bib", LIST);

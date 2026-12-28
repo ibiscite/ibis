@@ -203,8 +203,6 @@ impl<'a> Connection<'a> {
             Access::Warm { editors, .. } => editors.get_or_init(create).clone(),
             Access::Private { .. } => create(),
         };
-        let mut session = PickerSession::default();
-        session.changes = services.histories.of(&settings).last.clone();
         Ok(Self {
             editors,
             engine: (services.engine)()?.with_online_settings(settings.clone()),
@@ -229,7 +227,7 @@ impl<'a> Connection<'a> {
             active_document: None,
             _history_files: None,
             site: None,
-            session,
+            session: PickerSession::default(),
             pending: None,
             rows_first: false,
             pushed: None,
@@ -584,7 +582,6 @@ impl<'a> Connection<'a> {
                 Ok(receipt)
             }),
             ShellMethod::Bib => answer::<shell_methods::Bib>(params, |request| {
-                self.home.browse.last = self.history().last.clone();
                 let change = self.home.change(request)?;
                 let result = change
                     .engine
@@ -598,15 +595,18 @@ impl<'a> Connection<'a> {
             }),
             ShellMethod::ProjectUndo => answer::<shell_methods::ProjectUndo>(params, |request| {
                 let store = crate::write::Proposals::beside(&self.settings);
-                let append = &request.append;
-                let result = if self.owner().additions.offers(&append.token) {
-                    crate::write::change::undo(&store, &append.file, &append.token, &Cancellation::default())
-                } else {
-                    Err(crate::write::WriteProblem::Changed.into())
+                let project = self.owner().additions.offers(&request.undo);
+                let offer = crate::write::change::offer(&store, &request.undo).filter(|_| project.is_some());
+                // The Library may have taken it back already.
+                let gone = offer.is_none();
+                let result = match offer {
+                    Some(offer) => self.engine.undo_change(&self.settings, &offer, &Cancellation::default()),
+                    None => Err(crate::write::WriteProblem::Changed.into()),
                 };
+                let project = project.unwrap_or_default();
                 let undone = result.is_ok();
-                if undone {
-                    self.owner().additions.undone(&append.token);
+                if undone || gone {
+                    self.owner().additions.undone(&request.undo);
                 }
                 let mutation = match &result {
                     Ok(_) => crate::ProjectMutation::Undone,
@@ -614,14 +614,14 @@ impl<'a> Connection<'a> {
                         problem: error.problem().clone(),
                     },
                 };
-                if let Some(outcome) = mutation.outcome(append.token.as_str()) {
+                if let Some(outcome) = mutation.outcome(request.undo.as_str()) {
                     self.record_write(outcome)?;
                 }
                 let message = match result {
                     Ok(_) => crate::catalogue::say(
                         request.language,
                         "picker-project-undone",
-                        &[("project", &append.project)],
+                        &[("project", &project)],
                     ),
                     Err(error) => {
                         let problem: ibis_core::contract::Problem = error.into();
@@ -1008,7 +1008,6 @@ impl<'a> Connection<'a> {
             }
             ShellMethod::HomeBrowse => answer::<shell_methods::HomeBrowse>(params, |request| {
                 let history = self.history();
-                self.home.browse.last = history.last.clone();
                 let beside = crate::home::Beside {
                     settings: &self.settings,
                     opening: history.opening_groups(&self.settings),
@@ -1022,7 +1021,6 @@ impl<'a> Connection<'a> {
                 let changes = self.changes.as_ref().ok_or(ErrorCode::BadInput)?;
                 let history = self.history();
                 self.home.browse.shown = history.shown.clone();
-                self.home.browse.last = history.last.clone();
                 self.home.picked = history.picked.clone();
                 self.home.owner = Some(self.owner());
                 self.home.checked_documents = history.checked_documents.clone();

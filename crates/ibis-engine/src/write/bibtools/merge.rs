@@ -1069,6 +1069,7 @@ pub(super) fn write(
 ) -> Result<Fingerprint, WriteError> {
     let store = store.lock()?;
     let mut merge = change::Plan::edit(&bib::target(Chosen::saved(list))?, before, &merged.after);
+    merge.step = change::Step::Merge;
     for text in merged.texts {
         merge.edits.push(change::Edit {
             target: manuscript::target(&text.path)?,

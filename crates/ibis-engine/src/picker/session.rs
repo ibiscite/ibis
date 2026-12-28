@@ -219,8 +219,6 @@ struct Unconfirmed {
 #[derive(Default)]
 pub struct PickerSession {
     pub(crate) shown_works: crate::home::Shown,
-    /// The changes Undo takes back, shared with the Library window.
-    pub(super) changes: crate::home::Last,
     pub(super) announcements: super::announcements::Announcements,
     language: Language,
     pub(super) opening: PickerOpening,
@@ -570,7 +568,6 @@ impl PickerSession {
             shown: std::mem::take(&mut self.shown),
             closed_at: self.closed_at,
             online: self.online.reopened(),
-            changes: self.changes.clone(),
             ..Self::default()
         };
         if ready {

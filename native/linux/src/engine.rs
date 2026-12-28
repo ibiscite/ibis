@@ -419,10 +419,10 @@ impl Stream {
 
     pub fn undo_project(
         &mut self,
-        append: &ibis_core::contract::picker::ProjectAppendUndo,
+        undo: ibis_core::contract::Fingerprint,
     ) -> io::Result<ibis_core::contract::picker::ProjectUndoResult> {
         self.request_picker_project_undo(&ibis_core::contract::picker::ProjectUndoRequest {
-            append: append.clone(),
+            undo,
             language: catalogue::language(),
         })
     }

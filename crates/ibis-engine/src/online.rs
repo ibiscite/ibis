@@ -48,7 +48,7 @@ pub use free_copy::{FreeCopyCheck, FreeCopyOutcome, MAX_FREE_QUOTE_CHARS};
 pub use grant::GrantMatch;
 use http::{Http, location};
 pub use ibis_core::contract::picker::CopyLink;
-pub use integrate::{AddRequest, AddUndo, Added, AdditionPreview, Destination, UndoRequest, Undone};
+pub use integrate::{AddRequest, Added, AdditionPreview, Destination, UndoRequest, Undone};
 pub(crate) use integrate::{add, undo, zotero_item};
 pub use later_citations::LaterCitation;
 pub(crate) use legal::identity as legal_identity;

@@ -20,22 +20,12 @@ pub(crate) struct NewWork {
     pub pdfs: Vec<Pdf>,
 }
 
-/// How to take a batch back.
-#[derive(Debug)]
-pub(crate) enum BatchUndo {
-    File {
-        path: PathBuf,
-        token: Fingerprint,
-    },
-    /// By their journal IDs.
-    Each(Vec<String>),
-}
-
 pub(crate) struct Batch {
     pub added: usize,
     /// Identities returned by the destination.
     pub items: Vec<ItemRef>,
-    pub undo: BatchUndo,
+    /// What its Undo asks for.
+    pub undo: Option<Fingerprint>,
     /// Why the rest was not added.
     pub stopped: Option<WriteError>,
     /// PDFs that did not follow their reference.
@@ -76,7 +66,7 @@ impl Engine {
         Ok(Batch {
             added: 1,
             items: item.into_iter().collect(),
-            undo: BatchUndo::Each(vec![proposal.id.clone()]),
+            undo: self.undo_of(settings, &proposal),
             stopped: None,
             without_pdf: 0,
         })
@@ -144,6 +134,11 @@ impl Engine {
         }
         let after = pdfs.attached(after)?;
         let plan = change::Plan {
+            step: if keys.len() == 1 {
+                change::Step::Add
+            } else {
+                change::Step::Import
+            },
             ..pdfs.plan(file, &before, &after)?
         };
         let store = store.lock()?;
@@ -167,10 +162,7 @@ impl Engine {
         Ok(Batch {
             added: keys.len(),
             items,
-            undo: BatchUndo::File {
-                path: file.path.clone(),
-                token,
-            },
+            undo: Some(token),
             stopped: None,
             without_pdf: 0,
         })
@@ -197,7 +189,7 @@ impl Engine {
         let mut batch = Batch {
             added: 0,
             items: vec![],
-            undo: BatchUndo::Each(vec![]),
+            undo: None,
             stopped: None,
             without_pdf: 0,
         };
@@ -249,7 +241,12 @@ impl Engine {
         if ids.is_empty() {
             return Err(batch.stopped.unwrap_or_else(|| WriteProblem::AlreadyInLibrary.into()));
         }
-        batch.undo = BatchUndo::Each(ids);
+        // One Undo for all of them, instead of one each.
+        let store = Proposals::beside(settings);
+        batch.undo = store.lock().ok().and_then(|store| {
+            let each: Vec<_> = ids.iter().filter_map(|id| change::of_zotero(&store, id)).collect();
+            change::keep_zotero(&store, destination.library(), ids, &each).ok()
+        });
         let _ = self.reload_libraries(Some(destination.library()), &Cancellation::default());
         Ok(batch)
     }
@@ -266,45 +263,89 @@ impl Engine {
         })
     }
 
-    /// Take a batch back, and return the PDFs it leaves. What someone changed
-    /// since stays. The next try is for what only something passing held up.
-    pub(crate) fn undo_works(
+    /// What the Undo of one addition asks for.
+    fn undo_of(&self, settings: &Path, proposal: &Proposal) -> Option<Fingerprint> {
+        let of_zotero = || change::of_zotero(&Proposals::beside(settings), &proposal.id);
+        proposal.change().cloned().or_else(of_zotero)
+    }
+
+    /// Take the change `offer` names back, and return the PDFs it leaves. What
+    /// someone changed since stays. The next try is for what only something
+    /// passing held up.
+    pub(crate) fn undo_change(
         &self,
         settings: &Path,
-        undo: BatchUndo,
+        offer: &change::Offer,
         cancel: &Cancellation,
-    ) -> Result<Vec<String>, (WriteError, Option<BatchUndo>)> {
+    ) -> Result<Vec<String>, WriteError> {
         let store = Proposals::beside(settings);
-        let ids = match undo {
-            BatchUndo::File { path, token } => {
-                let result = change::undo(&store, &path, &token, cancel);
-                let _ = self.reload_libraries(None, &Cancellation::default());
-                return result.map_err(|error| {
-                    let again = error.kind().can_pass();
-                    (error, again.then_some(BatchUndo::File { path, token }))
-                });
-            }
-            BatchUndo::Each(ids) => ids,
+        let result = if offer.stuck {
+            change::let_go(&store, &offer.file).map(|_| Vec::new())
+        } else if let change::Step::Zotero { library, ids } = &offer.step {
+            self.undo_zotero(settings, &store, &offer.change, (library, ids), cancel)
+        } else {
+            store.lock().and_then(|store| {
+                let undone = change::undo_locked(&store, &offer.file, &offer.change, cancel);
+                match &undone {
+                    Ok(_) => {
+                        for added in store.list().unwrap_or_default() {
+                            if added.change() == Some(&offer.change) {
+                                let _ = store.decide(&added.id, Status::Undone);
+                            }
+                        }
+                    }
+                    Err(error) if error.kind().can_pass() => {}
+                    Err(_) => change::refused(&store, &offer.change),
+                }
+                undone
+            })
         };
+        let _ = self.reload_libraries(None, &Cancellation::default());
+        result
+    }
+
+    /// Undo by its name alone, as the windows do.
+    #[cfg(test)]
+    pub(crate) fn undo_named(
+        &self,
+        settings: &Path,
+        named: Option<&Fingerprint>,
+        cancel: &Cancellation,
+    ) -> Result<Vec<String>, WriteError> {
+        let offer = named.and_then(|named| change::offer(&Proposals::beside(settings), named));
+        self.undo_change(settings, &offer.ok_or(WriteProblem::Changed)?, cancel)
+    }
+
+    fn undo_zotero(
+        &self,
+        settings: &Path,
+        store: &Proposals,
+        named: &Fingerprint,
+        (library, ids): (&LibraryId, &[String]),
+        cancel: &Cancellation,
+    ) -> Result<Vec<String>, WriteError> {
         let mut left = vec![];
         let mut why = None;
-        for id in ids.into_iter().rev() {
+        for id in ids.iter().rev() {
             let gone = cancelled(cancel).map_err(WriteError::from).and_then(|()| {
                 let store = store.lock()?;
-                self.take_out(settings, &store, &id, cancel)
+                self.take_out(settings, &store, id, cancel)
             });
             if let Err(error) = gone {
                 if error.kind().can_pass() {
-                    left.push(id);
+                    left.push(id.clone());
                 }
                 why.get_or_insert(error);
             }
         }
-        let _ = self.reload_libraries(None, &Cancellation::default());
         left.reverse();
-        why.map_or(Ok(Vec::new()), |error| {
-            Err((error, (!left.is_empty()).then_some(BatchUndo::Each(left))))
-        })
+        let store = store.lock()?;
+        if left.is_empty() {
+            change::forget(&store, named);
+        } else if left != ids {
+            change::keep_zotero(&store, library, left, std::slice::from_ref(named))?;
+        }
+        why.map_or(Ok(Vec::new()), Err)
     }
 }
 
@@ -463,9 +504,9 @@ mod tests {
 
         // Someone corrects the first in Zotero: Undo leaves it for good.
         items.lock().unwrap()[0].2 += 40;
-        let (_, left) = engine.undo_works(&settings, batch.undo, &cancel).unwrap_err();
+        engine.undo_named(&settings, batch.undo.as_ref(), &cancel).unwrap_err();
         assert_eq!(there(&items), ["Invented Atlas"]);
-        assert!(left.is_none());
+        assert!(change::offer(&Proposals::beside(&settings), &batch.undo.unwrap()).is_none());
     }
 
     #[test]
@@ -488,7 +529,7 @@ mod tests {
             assert!(!there(&items).contains(&title));
             let batch = add(&title, apart).unwrap();
             assert_eq!(items.lock().unwrap().last().unwrap().0, LOST.take());
-            engine.undo_works(&settings, batch.undo, &cancel).unwrap();
+            engine.undo_named(&settings, batch.undo.as_ref(), &cancel).unwrap();
             assert!(!there(&items).contains(&title));
         }
 

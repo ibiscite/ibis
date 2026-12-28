@@ -336,7 +336,7 @@ impl Work {
             message,
             items: vec![],
             problem: false,
-            undo: change.undo.map(|token| self.merged(selection.path, token)),
+            undo: change.undo.and_then(|undo| self.undoable(&undo)),
         }
     }
 

@@ -256,7 +256,7 @@ pub(super) fn add_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     ) = (&mut result.text, &result.data)
     {
         text.push('\n');
-        text.push_str(&cli("cli-add-undo", &[("addition", undo.addition())]));
+        text.push_str(&cli("cli-add-undo", &[("addition", undo.as_str())]));
     }
     Ok(Step::Done(Box::new(Execution::Result(result, None))))
 }
@@ -309,5 +309,5 @@ pub(super) fn undo_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> 
             ))));
         }
     }
-    Ok(Step::Ask(json!({"undo": {"addition": addition}})))
+    Ok(Step::Ask(json!({"undo": addition})))
 }

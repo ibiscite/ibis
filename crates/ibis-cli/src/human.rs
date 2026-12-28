@@ -676,6 +676,11 @@ pub(super) fn bib_report(result: &BibResult, out: Out) -> String {
             }
             lines.join("\n")
         }
+        BibResult::Kept { files } if files.is_empty() => cli("cli-bib-nothing-halfway", &[]),
+        BibResult::Kept { files } => {
+            let files: Vec<_> = files.iter().map(|file| field(file)).collect();
+            cli("cli-bib-kept", &[("files", &files.join(", "))])
+        }
         BibResult::Undone { pdfs } => {
             let said = [Some(cli("cli-bib-undone", &[])), catalogue::pdfs_stay(None, pdfs)];
             said.into_iter().flatten().collect::<Vec<_>>().join(" ")
