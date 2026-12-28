@@ -17,7 +17,6 @@ public sealed partial class PreviewWindow
     private bool editedPages, fillingPages;
     private PreviewWirePageField PageInput => new(pages.Text, editedPages && pages.Text.Length > 0 ? "" : filledPages);
 
-    private string CitationAction => selection is not null && !passage.OnPage(place.Page) ? "cite-page" : "cite";
     private (int Navigation, int Selection, bool Passage)? pagePrompt;
     private Task? pageSubmission;
     private int actionTurn;
@@ -103,7 +102,7 @@ public sealed partial class PreviewWindow
         {
             await Task.Delay(80, lifetime.Token);
             if (!Current()) return;
-            var work = engine.ActionReply(opened.Doc, CitationAction, place.Page, PageInput,
+            var work = engine.ActionReply(opened.Doc, "cite", place.Page, PageInput,
                 selection?.Id, lifetime.Token, preview: true);
             if (await Task.WhenAny(work, Task.Delay(170, lifetime.Token)) != work && Current())
                 Citation.Text = Word("preview-loading");

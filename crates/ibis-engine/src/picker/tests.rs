@@ -1964,14 +1964,18 @@ fn the_reader_shows_the_staged_citation_without_changing_the_picker() {
             .prepared(SessionId::PICKER, &ticket.ticket, &ticket.content_hash)
             .is_ok()
     );
-    picker.stage_preview(&engine, &item, page).unwrap();
+    picker
+        .stage_preview(&engine, &item, page, ibis_core::contract::preview::PreviewNext::Deliver)
+        .unwrap();
     let after = act(&mut picker, &engine, json!({"intent":"preview"}));
     assert_eq!(shown, after.screen.preview.unwrap().text);
 
     act(&mut picker, &engine, json!({"intent":"type","query":"fen 41"}));
     let (_, cleared) = picker.preview_citation(&engine, &item, None).unwrap();
     assert!(!cleared.contains("41"));
-    picker.stage_preview(&engine, &item, None).unwrap();
+    picker
+        .stage_preview(&engine, &item, None, ibis_core::contract::preview::PreviewNext::Deliver)
+        .unwrap();
     assert_eq!(
         cleared,
         act(&mut picker, &engine, json!({"intent":"preview"}))

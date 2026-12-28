@@ -995,7 +995,7 @@ pub fn open(
     reader.connect(next_page, |reader| reader.step_page(1));
     for (key, action) in [
         ("preview-copy-selection", Action::Copy),
-        ("preview-cite-selection", Action::Cite),
+        ("preview-cite-selection", Action::CiteSelection),
         ("preview-share", Action::Share),
     ] {
         let button = gtk::Button::with_label(&word(key));
@@ -1439,7 +1439,9 @@ impl Reader {
         actions.add_action(&go);
         document.append(Some(&word("preview-go-to-page")), Some("reader.page"));
         for (index, command) in self.commands.borrow().iter().enumerate() {
-            if command.needs == Needs::Zotero && !self.zotero.get_visible() {
+            if command.needs == Needs::Zotero && !self.zotero.get_visible()
+                || command.needs == Needs::Picker && !self.page_meta().is_some_and(|page| page.adds)
+            {
                 continue;
             }
             let allowed = self.selection.borrow().allows(command, self.can_cite.get());
@@ -1461,7 +1463,7 @@ impl Reader {
             actions.add_action(&action);
             let section = match command.needs {
                 Needs::Selection | Needs::Text => &passage,
-                Needs::Page | Needs::Zotero => &document,
+                Needs::Page | Needs::Zotero | Needs::Picker => &document,
             };
             section.append(Some(&command.title), Some(&format!("reader.command{index}")));
             // The bar's Share button has it beside it, but a narrow window has no such button.
@@ -2516,7 +2518,7 @@ impl Reader {
         if action.cites() && !self.can_cite.get() {
             return;
         }
-        if action == self.citation_action() && !self.link.get_visible() {
+        if action == Action::Cite && !self.link.get_visible() {
             if params.page != Some(self.place.get().page) {
                 return;
             }
@@ -2530,7 +2532,13 @@ impl Reader {
         self.dismiss_pages();
         let passage = matches!(
             params.action,
-            Action::Share | Action::Copy | Action::CopyWithCitation | Action::Cite | Action::CitePage | Action::Resume
+            Action::Share
+                | Action::Copy
+                | Action::CopyWithCitation
+                | Action::Cite
+                | Action::Add
+                | Action::CiteSelection
+                | Action::Resume
         )
         .then(|| self.selection.borrow().turn);
         let proposing =
@@ -2640,7 +2648,7 @@ impl Reader {
                         reader.confirm_copy();
                     }
                 }
-                Effect::Added { notice } => {
+                Effect::Added { notice, .. } => {
                     reader.refresh_citation();
                     reader.say(&notice.unwrap_or_else(|| word("palette-added")));
                 }

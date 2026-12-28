@@ -85,7 +85,7 @@ public sealed partial class PreviewWindow
             Ask(cite: true);
             int refreshed = 0;
             reader.refreshPicker = () => refreshed++;
-            replies.Answer = new PreviewWireEffectAdded("Added");
+            replies.Answer = new PreviewWireEffectAdded(PreviewWireNext.Deliver, "Added");
             replies.BeforeReply = () =>
             {
                 reader.navigationTurn++;
