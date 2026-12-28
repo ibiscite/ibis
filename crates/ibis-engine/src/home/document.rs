@@ -280,14 +280,10 @@ impl Work {
         } else {
             self.words.counted("home-library-references", &[("count", references)])
         };
-        let moved_quotes = !comments
-            && read.complete
-            && read.findings.iter().any(|finding| {
-                matches!(
-                    finding.problem,
-                    DocumentProblem::QuoteOnOtherPage | DocumentProblem::QuotePageDiffers
-                )
-            });
+        // An older Zotero index can still put the words on their old page.
+        // Offer a fresh PDF comparison even when the first check passed.
+        let review_pages =
+            !comments && read.complete && set.is_none() && cited.iter().any(|citation| citation.quoted_page);
         let additions = additions(additions_file.as_deref(), &read.findings);
         let snapshot = links
             .as_ref()
@@ -554,7 +550,7 @@ impl Work {
                 })
             }));
         }
-        if moved_quotes {
+        if review_pages {
             report.actions.push(self.action(Target::PageReview {
                 path: document.path.clone(),
             }));

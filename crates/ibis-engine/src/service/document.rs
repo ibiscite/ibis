@@ -770,6 +770,7 @@ pub(super) struct Scanned {
 
 /// One citation the window lists, in document order.
 pub(crate) struct DocumentCitation {
+    pub(crate) quoted_page: bool,
     /// For an explicit local comparison. Never included in the window's citation rows.
     pub(crate) quote: Option<String>,
     pub(crate) place: Place,
@@ -850,6 +851,12 @@ impl Scanned {
                     .collect::<Vec<_>>()
                     .join("; ");
                 DocumentCitation {
+                    quoted_page: cited.quote.is_some()
+                        && cited.cites.iter().any(|cite| {
+                            cite.locator
+                                .as_ref()
+                                .is_some_and(|locator| locator.term == LocatorTerm::Page)
+                        }),
                     quote: match cited.cites.as_slice() {
                         [_] => cited.quote.clone(),
                         _ => None,

@@ -4662,6 +4662,21 @@ printf '%s' '{"read":{"pages":2,"labels":["11","12"],"text":["Lanterns guide eve
 
 #[cfg(unix)]
 #[test]
+fn page_review_is_available_even_when_the_first_check_agrees() {
+    let (mut fixture, _) = checked_pages();
+    let path = fixture.path("brief.md");
+    fs::write(&path, "\"Lanterns guide every ship\" [@lantern2026, p. 11].").unwrap();
+    let checked = page_report(run_pages(&mut fixture, HomeWork::CheckDocument { path }));
+    assert!(
+        checked
+            .actions
+            .iter()
+            .any(|action| action.label_id == "home-pages-review")
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn a_moved_page_is_saved_only_when_it_is_ticked_in_the_review_on_screen() {
     let (mut fixture, action) = checked_pages();
     let path = fixture.path("brief.md");
