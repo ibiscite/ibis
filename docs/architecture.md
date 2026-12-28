@@ -623,7 +623,8 @@ before it reads any, opens only those, and refuses any other file. Libraries
 that are off are never read or synced, and the app's own session stays as it
 was. With several Zotero profiles only the signed-in account tells them apart,
 so one without an account, or with an empty personal library, is refused, and
-each read checks the account before it asks for an item. The Spotlight switch,
+each read checks the account in the selected local database before reading
+items. The live API would return a personal item just to identify the account. The Spotlight switch,
 `spotlight_libraries`, grants only titles.
 Suggestions and online checks made from it can't draw on the rest. A new
 intent that reads a library belongs there too.

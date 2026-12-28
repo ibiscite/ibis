@@ -1062,9 +1062,6 @@ impl Engine {
     }
 }
 impl Engine {
-    /// Read the chosen Zotero libraries; `libraries` replaces the choice. A
-    /// new choice takes effect only once all its libraries are read, and the
-    /// libraries no longer chosen leave in the same publication.
     /// The ids these Zotero libraries have, found without reading any of them.
     pub(super) fn zotero_ids(
         &self,
@@ -1080,16 +1077,19 @@ impl Engine {
         #[cfg(test)]
         if let Some(found) = &self.resources.zotero_discovery {
             return source
-                .identify_discovered(self.zotero_port(), Ok(found), libraries, cancelled)
+                .identify_discovered(Ok(found), libraries, cancelled)
                 .map_err(zotero_error);
         }
         match self.resources.zotero_port {
-            Some(port) => source.identify(port, Err(ZoteroError::Location), libraries, cancelled),
+            Some(_) => source.identify(Err(ZoteroError::Location), libraries, cancelled),
             None => source.identify_native(libraries, cancelled),
         }
         .map_err(zotero_error)
     }
 
+    /// Read the chosen Zotero libraries; `libraries` replaces the choice. A
+    /// new choice takes effect only once all its libraries are read, and the
+    /// libraries no longer chosen leave in the same publication.
     pub(super) fn read_zotero(
         &self,
         reload: bool,

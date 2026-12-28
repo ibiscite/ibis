@@ -173,6 +173,11 @@ pub(crate) fn read_selected(
     })
 }
 
+/// Identify the account without materializing any library items.
+pub(crate) fn holder(data: &Path, cancelled: Arc<dyn Fn() -> bool + Send + Sync>) -> Result<u64, ClosedError> {
+    query(data, Duration::from_secs(60), cancelled, database::holder)
+}
+
 /// [`read_selected`], or nothing unless `permitted` accepts the owner, which is
 /// asked of the same copy of the database before any item is.
 pub(crate) fn read_permitted(

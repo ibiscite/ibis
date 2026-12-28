@@ -302,14 +302,10 @@ impl ZoteroSource {
             Profile::Running => None,
         }
     }
-    /// The ids `libraries` would be read under, without reading any of them.
-    /// A lone data directory gives them. With several, they follow from whose
-    /// library the profile holds, so only that is asked, as each read does first.
-    /// Refused when that names no account: every such profile has the same ids,
-    /// so permission for one would let in the others.
+    /// Establish identity without requesting a personal item from the live API.
+    /// Multiple profiles require an explicit directory and a known account.
     pub fn identify(
         &self,
-        port: u16,
         found: Result<&discovery::Discovery, ZoteroError>,
         libraries: &[Library],
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
@@ -317,56 +313,32 @@ impl ZoteroSource {
         let profile = match &self.profile {
             Profile::Known(profile) => profile.clone(),
             Profile::Running => {
-                let data = found.and_then(|found| chosen_directory(found, self.profile_name.as_deref()));
-                account(self.owner(&mut LocalZotero::on_port(port), data, cancelled)?)?
+                let data = chosen_directory(found?, self.profile_name.as_deref())?;
+                let owner = closed::holder(&data, cancelled)
+                    .map_err(|error| chosen_read_failed(error.into(), self.profile_name.as_deref()))?;
+                account(owner_identity(owner))?
             }
         };
         Ok(libraries.iter().map(|library| library_id(&profile, *library)).collect())
     }
-    /// [`Self::identify`] in one of the caller's discovered directories.
+    /// Resolve the library ids in the supplied discovery.
     pub fn identify_discovered(
         &mut self,
-        port: u16,
         found: Result<&discovery::Discovery, ZoteroError>,
         libraries: &[Library],
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Result<Vec<LibraryId>, ZoteroError> {
         self.profile = read_profile(found);
-        self.identify(port, found, libraries, cancelled)
+        self.identify(found, libraries, cancelled)
     }
-    /// [`Self::identify`] for the Zotero on this computer.
+    /// Resolve the library ids on this computer.
     pub fn identify_native(
         &mut self,
         libraries: &[Library],
         cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Result<Vec<LibraryId>, ZoteroError> {
         let found = here();
-        self.identify_discovered(
-            DEFAULT_PORT,
-            found.as_ref().map_err(|error| *error),
-            libraries,
-            cancelled,
-        )
-    }
-    /// Whose library the profile holds: the running Zotero says, or the
-    /// database in `data` while Zotero is closed or shares nothing.
-    fn owner(
-        &self,
-        transport: &mut impl Transport,
-        data: Result<PathBuf, ZoteroError>,
-        cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
-    ) -> Result<Vec<u8>, ZoteroError> {
-        let stop = || cancelled();
-        let refusal = match running_owner(transport, &mut Budget::new(Limits::default(), &stop)) {
-            Ok(owner) => return Ok(owner),
-            Err(error) => live_refusal(error)?,
-        };
-        data.and_then(|data| {
-            closed::read_selected(&data, Vec::new(), cancelled)
-                .map_err(|error| chosen_read_failed(error.into(), self.profile_name.as_deref()))
-        })
-        .map(|read| owner_identity(read.owner))
-        .map_err(|error| closed_failure(refusal, error))
+        self.identify_discovered(found.as_ref().map_err(|error| *error), libraries, cancelled)
     }
     fn readers(libraries: &[Library]) -> Vec<LiveReader> {
         libraries.iter().copied().map(LiveReader::new).collect()
@@ -400,6 +372,9 @@ impl ZoteroSource {
         }
         let mut budget = Budget::new(Limits::default(), cancelled);
         if self.profile == Profile::Running {
+            if self.only.is_some() {
+                return Err(ZoteroError::NotPermitted);
+            }
             let owner = running_owner(transport, &mut budget)?;
             if self
                 .readers
@@ -482,6 +457,11 @@ impl ZoteroSource {
             Err(_) => self.profile = Profile::Running,
         }
         let data = found.and_then(|found| chosen_directory(found, self.profile_name.as_deref()));
+        // With several profiles the live API only identifies the account by
+        // returning a personal item. A group-only grant cannot authorize that.
+        if self.only.is_some() && self.profile == Profile::Running {
+            return self.refresh_closed(data?, reload, cancelled, on_full);
+        }
         // The next live read is a whole one after a read from the file, so a
         // check first asks whether Zotero would answer it.
         let asked =
@@ -561,7 +541,7 @@ impl ZoteroSource {
             Profile::Known(profile) => profile.clone(),
             Profile::Running => {
                 if self.only.is_some() {
-                    budget.keep_to_one_server();
+                    return Err(ZoteroError::NotPermitted);
                 }
                 running_owner(transport, &mut budget)?
             }
@@ -3157,63 +3137,22 @@ mod tests {
 
     #[test]
     fn a_limited_source_reads_no_item_of_another_profile() {
-        /// `owner` answers from `server`; whatever is asked next is answered by
-        /// the server of `ItemsApi`.
-        struct Reopened {
-            owner: u64,
-            server: &'static str,
-            asked: Vec<String>,
-        }
-        impl Transport for Reopened {
+        struct NoLibraryAccess;
+        impl Transport for NoLibraryAccess {
             fn get(&mut self, path: &str) -> Result<Response, TransportError> {
-                self.asked.push(path.to_owned());
-                if path == OWNER {
-                    let mut response = owner_response(Some(self.owner));
-                    response.headers.extend([
-                        ("Zotero-Server-ID".into(), self.server.into()),
-                        ("Last-Modified-Version".into(), "1".into()),
-                    ]);
-                    return Ok(response);
-                }
-                let item = json!({"key":"SYNTH001","itemType":"book","title":"Invented atlas","creators":[]});
-                ItemsApi(vec![item]).get(path)
+                panic!("A scoped read must not request a personal item to identify the account: {path}");
             }
         }
-        const OWNER: &str = "users/0/items/top?limit=1&format=json&include=";
-        const SAME: &str = "invented-goldens";
-        let chosen = [Library::User, Library::Group(7)];
-        let ids = |owner| chosen.map(|library| library_id(&owner_identity(owner), library));
-        let read = |owner, server, choice: &[Library]| {
-            let mut limited = ZoteroSource {
-                profile: Profile::Running,
-                ..ZoteroSource::default()
-            };
-            limited.only(Arc::new(ids(4).into()));
-            // The limit outlives a new choice of libraries.
-            let mut source = limited.choosing(choice).unwrap();
-            let mut zotero = Reopened {
-                owner,
-                server,
-                asked: vec![],
-            };
-            let read = source
-                .refresh(&mut zotero, false, &|| false)
-                .map(|loaded| loaded.iter().map(|loaded| loaded.library.clone()).collect::<Vec<_>>());
-            assert_eq!(source.current().is_empty(), read.is_err());
-            (read, zotero.asked)
+        let mut source = ZoteroSource {
+            profile: Profile::Running,
+            ..ZoteroSource::default()
         };
-        assert_eq!(read(4, SAME, &chosen).0, Ok(ids(4).to_vec()));
-        // Another account, no account, or a library that is off: only the owner is asked.
-        for (owner, choice) in [(5, &chosen[..]), (0, &chosen[..]), (4, &[Library::Group(8)][..])] {
-            let (refused, asked) = read(owner, SAME, choice);
-            assert_eq!(refused, Err(ZoteroError::NotPermitted));
-            assert_eq!(asked, [OWNER]);
-        }
-        // Reopened on another profile right after the owner answered.
-        let (refused, asked) = read(4, "invented-before", &chosen);
-        assert_eq!(refused, Err(ZoteroError::Live(LiveError::Changing)));
-        let versions = |path: &String| path == OWNER || path.ends_with("/items/top?format=versions");
-        assert!(asked.iter().all(versions), "{asked:?}");
+        let group = Library::Group(7);
+        source.only(Arc::new([library_id(&owner_identity(4), group)].into()));
+        let mut group_only = source.choosing(&[group]).unwrap();
+        let result = group_only.refresh(&mut NoLibraryAccess, false, &|| false);
+        assert!(matches!(result, Err(ZoteroError::NotPermitted)));
+        assert!(group_only.current().is_empty());
     }
 
     #[test]
@@ -3291,21 +3230,7 @@ mod tests {
             assert_eq!(source.mode(), Some(ZoteroMode::Closed));
             ids(loaded)
         };
-        // The ids are known before a library is read: only the owner is asked.
-        struct OwnerOnly(u64);
-        impl Transport for OwnerOnly {
-            fn get(&mut self, path: &str) -> Result<Response, TransportError> {
-                assert!(path.starts_with("users/0/items/top?limit=1&"), "{path}");
-                Ok(owner_response(Some(self.0)))
-            }
-        }
-        let owner = several()
-            .owner(
-                &mut OwnerOnly(4242),
-                Err(ZoteroError::ProfileNeeded),
-                Arc::new(|| false),
-            )
-            .unwrap();
+        let owner = owner_identity(4242);
         let read: Vec<_> = live(4242).into_iter().map(|item| item.library).collect();
         assert_eq!(chosen.map(|library| library_id(&owner, library)).to_vec(), read);
         // Opening or closing Zotero keeps every reference, groups included.

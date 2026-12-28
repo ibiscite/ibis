@@ -552,9 +552,6 @@ pub(crate) struct Budget<'a> {
     retained_bytes_left: usize,
     started: Instant,
     cancelled: &'a dyn Fn() -> bool,
-    /// See [`Self::keep_to_one_server`].
-    one_server: bool,
-    server: Option<String>,
 }
 impl<'a> Budget<'a> {
     pub(crate) fn new(limits: Limits, cancelled: &'a dyn Fn() -> bool) -> Self {
@@ -565,14 +562,7 @@ impl<'a> Budget<'a> {
             retained_bytes_left: limits.bytes,
             started: Instant::now(),
             cancelled,
-            one_server: false,
-            server: None,
         }
-    }
-    /// Refuse every answer from now on that comes from another running Zotero
-    /// than the first: it may have reopened on another profile.
-    pub(crate) fn keep_to_one_server(&mut self) {
-        self.one_server = true;
     }
     fn retain(&mut self, state: &State) -> Result<(), LiveError> {
         let (items, bytes) = state.retained_size();
@@ -609,14 +599,7 @@ impl<'a> Budget<'a> {
             .bytes
             .checked_sub(response.body.len())
             .ok_or(LiveError::Limit)?;
-        let response = super::api::checked(response, path.starts_with("groups/"))?;
-        if self.one_server {
-            let (server, _) = metadata(&response)?;
-            if *self.server.get_or_insert_with(|| server.to_owned()) != server {
-                return Err(LiveError::Changing);
-            }
-        }
-        Ok(response)
+        super::api::checked(response, path.starts_with("groups/"))
     }
 }
 pub(super) fn metadata(response: &Response) -> Result<(&str, u64), LiveError> {

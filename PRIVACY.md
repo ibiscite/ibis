@@ -109,9 +109,9 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   shortcut never reads or syncs a library that is off. Turning it off means no
   shortcut can search, cite, check or list its references. Text a shortcut
   already received stays where it went.
-  If this Mac has several Zotero profiles, shortcuts can use only one that is
-  signed in to a Zotero account and has a reference in My Library; Ibis can’t
-  tell the others apart.
+  With several Zotero profiles, choose one in Ibis. Shortcuts use its local
+  database and require a signed-in account with a reference in My Library.
+  If Ibis cannot identify the account, the shortcut stops.
   A shortcut can’t use a bibliography file a document names unless that file is
   the chosen library and is on. With Online actions on, Look Up can still send
   the identifier the shortcut was given; nothing from a library that is off is
