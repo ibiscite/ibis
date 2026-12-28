@@ -36,12 +36,18 @@ impl Focus {
             .ok()?
             .reply()
             .ok()?;
-        let document = PickerBox {
-            x: i32::from(position.dst_x).div_euclid(scale),
-            y: i32::from(position.dst_y).div_euclid(scale),
-            width: i32::from(size.width) / scale,
-            height: i32::from(size.height) / scale,
-        };
+        // GTK 4 reports caret coordinates from the visible window, while
+        // the X client starts at the outer edge of the shadow.
+        let document = visible_window(
+            PickerBox {
+                x: position.dst_x.into(),
+                y: position.dst_y.into(),
+                width: size.width.into(),
+                height: size.height.into(),
+            },
+            shadow(&connection, client).unwrap_or_default(),
+            scale,
+        )?;
         Some(WritingWindow {
             root: size.root,
             connection,
@@ -51,6 +57,51 @@ impl Focus {
             scale,
         })
     }
+}
+
+// _GTK_FRAME_EXTENTS is in X pixels, ordered left, right, top, bottom.
+fn shadow(connection: &RustConnection, client: u32) -> Option<[u32; 4]> {
+    let atom = connection
+        .intern_atom(true, b"_GTK_FRAME_EXTENTS")
+        .ok()?
+        .reply()
+        .ok()?
+        .atom;
+    if atom == x11rb::NONE {
+        return None;
+    }
+    let reply = connection
+        .get_property(false, client, atom, xproto::AtomEnum::CARDINAL, 0, 4)
+        .ok()?
+        .reply()
+        .ok()?;
+    if reply.bytes_after != 0 || reply.value_len != 4 {
+        return None;
+    }
+    let mut values = reply.value32()?;
+    Some([values.next()?, values.next()?, values.next()?, values.next()?])
+}
+
+fn visible_window(client: PickerBox, shadow: [u32; 4], scale: i32) -> Option<PickerBox> {
+    let [left, right, top, bottom] = shadow.map(i32::try_from);
+    let (left, top) = (left.ok()?, top.ok()?);
+    let width = client.width.checked_sub(left)?.checked_sub(right.ok()?)? / scale;
+    let height = client.height.checked_sub(top)?.checked_sub(bottom.ok()?)? / scale;
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    Some(PickerBox {
+        x: client.x.checked_add(left)?.div_euclid(scale),
+        y: client.y.checked_add(top)?.div_euclid(scale),
+        width,
+        height,
+    })
+}
+
+fn client_origin(frame: PickerBox, transform: (f64, f64), scale: i32) -> (i32, i32) {
+    // The engine places the visible frame. X11 moves the whole client.
+    let pixel = |position: i32, inset: f64| ((f64::from(position) - inset) * f64::from(scale)).round() as i32;
+    (pixel(frame.x, transform.0), pixel(frame.y, transform.1))
 }
 
 pub(crate) struct WritingWindow {
@@ -67,46 +118,55 @@ impl WritingWindow {
         current_x11(&self.connection) == Some(self.id) && pid_x11(&self.connection, self.id) == Some(self.pid)
     }
 
-    pub(crate) fn position(&self, window: &impl IsA<gtk::Window>, frame: PickerBox) {
-        let Some(surface) = window
-            .upcast_ref::<gtk::Window>()
-            .surface()
-            .and_downcast::<gdk4_x11::X11Surface>()
+    pub(crate) fn position(&self, window: &gtk::Window, frame: PickerBox) -> glib::ControlFlow {
+        let Some(surface) = window.surface().and_downcast::<gdk4_x11::X11Surface>() else {
+            return glib::ControlFlow::Break;
+        };
+        let xid = surface.xid() as u32;
+        let Some(attributes) = self
+            .connection
+            .get_window_attributes(xid)
+            .ok()
+            .and_then(|c| c.reply().ok())
         else {
-            return;
+            return glib::ControlFlow::Break;
         };
+        // Before MapRequest has been handled the WM can discard a move.
+        if attributes.map_state != xproto::MapState::VIEWABLE || window.width() <= 0 {
+            return glib::ControlFlow::Continue;
+        }
+        // On a non-composited display the solid border is part of the
+        // requested size. A composited shadow lies outside that size.
+        let shadow = if window.has_css_class("solid-csd") {
+            (0., 0.)
+        } else {
+            window.surface_transform()
+        };
+        let (x, y) = client_origin(frame, shadow, self.scale);
         let Ok(cookie) = self.connection.intern_atom(true, b"_NET_MOVERESIZE_WINDOW") else {
-            return;
+            return glib::ControlFlow::Break;
         };
-        let Ok(reply) = cookie.reply() else { return };
+        let Ok(reply) = cookie.reply() else {
+            return glib::ControlFlow::Break;
+        };
         if reply.atom == x11rb::NONE {
-            return;
+            return glib::ControlFlow::Break;
         }
         // EWMH: client coordinates, x and y only, source = application.
         let flags = u32::from(xproto::Gravity::STATIC) | (1 << 8) | (1 << 9) | (1 << 12);
-        let message = xproto::ClientMessageEvent::new(
-            32,
-            surface.xid() as u32,
-            reply.atom,
-            [
-                flags,
-                (frame.x * self.scale) as u32,
-                (frame.y * self.scale) as u32,
-                0,
-                0,
-            ],
-        );
+        let message = xproto::ClientMessageEvent::new(32, xid, reply.atom, [flags, x as u32, y as u32, 0, 0]);
         let mask = xproto::EventMask::SUBSTRUCTURE_NOTIFY | xproto::EventMask::SUBSTRUCTURE_REDIRECT;
         if let Ok(sent) = self.connection.send_event(false, self.root, mask, message) {
             let _ = sent.check();
         }
+        glib::ControlFlow::Break
     }
 
     pub(crate) async fn caret(&self) -> Option<PickerBox> {
         let bus = accessibility_bus().await.ok()?;
         for (sender, root) in children(&bus, REGISTRY, ROOT).await? {
             if sender.starts_with(':') && sender_pid(&bus, &sender).await == Some(self.pid) {
-                let line = focused_line(&bus, &sender, root).await?;
+                let line = focused_line(&bus, &sender, root, self.document).await?;
                 return on_screen(self.document, line);
             }
         }
@@ -140,13 +200,14 @@ async fn children(bus: &Connection, sender: &str, path: &str) -> Option<Vec<Obje
         .ok()
 }
 
-async fn focused_line(bus: &Connection, sender: &str, root: OwnedObjectPath) -> Option<PickerBox> {
+async fn focused_line(bus: &Connection, sender: &str, root: OwnedObjectPath, document: PickerBox) -> Option<PickerBox> {
     // AT-SPI state bits. Search only the active top level and showing descendants,
     // and never follow a reference to an embedded app in another process.
     const ACTIVE: u32 = 1 << 1;
     const FOCUSED: u32 = 1 << 12;
     const SHOWING: u32 = 1 << 25;
     const MAX_OBJECTS: usize = 128;
+    let mut frame = None;
     let mut stack = vec![(root, 0)];
     for _ in 0..MAX_OBJECTS {
         let (path, depth) = stack.pop()?;
@@ -162,6 +223,9 @@ async fn focused_line(bus: &Connection, sender: &str, root: OwnedObjectPath) -> 
             if (depth == 1 && state & ACTIVE == 0) || state & SHOWING == 0 {
                 continue;
             }
+            if depth == 1 {
+                frame = Some(path.clone());
+            }
             if state & FOCUSED != 0 {
                 let role: u32 = bus
                     .call_method(Some(sender), &path, Some(ACCESSIBLE), "GetRole", &())
@@ -173,7 +237,7 @@ async fn focused_line(bus: &Connection, sender: &str, root: OwnedObjectPath) -> 
                 if !writing_field(state, role) {
                     return None;
                 }
-                return character(bus, sender, &path).await;
+                return character(bus, sender, &path, &frame?, document).await;
             }
         }
         let nodes = children(bus, sender, &path).await?;
@@ -197,7 +261,7 @@ fn writing_field(state: u32, role: u32) -> bool {
     state & EDITABLE != 0 && matches!(role, 61 | 73 | 79)
 }
 
-async fn character(bus: &Connection, sender: &str, path: &str) -> Option<PickerBox> {
+async fn character(bus: &Connection, sender: &str, path: &str, frame: &str, document: PickerBox) -> Option<PickerBox> {
     let offset: OwnedValue = bus
         .call_method(
             Some(sender),
@@ -212,10 +276,17 @@ async fn character(bus: &Connection, sender: &str, path: &str) -> Option<PickerB
         .deserialize()
         .ok()?;
     let offset = i32::try_from(offset).ok().filter(|n| *n >= 0)?;
-    // GTK 4 supports window-relative coordinates even when screen coordinates are refused.
-    let extents = async |index: i32| {
+    // GTK 3 includes client shadows in window-relative positions. Prefer
+    // screen coordinates there. GTK 4 supports only window coordinates.
+    let extents = async |index: i32, coordinates: u32| {
         let (x, y, width, height): (i32, i32, i32, i32) = bus
-            .call_method(Some(sender), path, Some(TEXT), "GetCharacterExtents", &(index, 1u32))
+            .call_method(
+                Some(sender),
+                path,
+                Some(TEXT),
+                "GetCharacterExtents",
+                &(index, coordinates),
+            )
             .await
             .ok()?
             .body()
@@ -223,10 +294,48 @@ async fn character(bus: &Connection, sender: &str, path: &str) -> Option<PickerB
             .ok()?;
         Some(PickerBox { x, y, width, height })
     };
-    let caret = extents(offset).await?;
+    let (mut caret, coordinates) = match extents(offset, 0).await {
+        Some(bounds) => (bounds, 0),
+        None => (extents(offset, 1).await?, 1),
+    };
     // GTK 4 can give a zero-height end caret. Only borrow a glyph on that same line.
     if caret.height == 0 && offset > 0 {
-        return extents(offset - 1).await.filter(|previous| previous.y == caret.y);
+        caret = extents(offset - 1, coordinates)
+            .await
+            .filter(|previous| previous.y == caret.y)?;
+    }
+    if coordinates == 0 {
+        caret.x = caret.x.checked_sub(document.x)?;
+        caret.y = caret.y.checked_sub(document.y)?;
+    } else if let Some(bounds) = frame_extents(bus, sender, frame).await {
+        caret = relative_to_client(document, bounds, caret)?;
+    }
+    Some(caret)
+}
+
+async fn frame_extents(bus: &Connection, sender: &str, frame: &str) -> Option<PickerBox> {
+    let (x, y, width, height) = bus
+        .call_method(
+            Some(sender),
+            frame,
+            Some("org.a11y.atspi.Component"),
+            "GetExtents",
+            &(1u32,),
+        )
+        .await
+        .ok()?
+        .body()
+        .deserialize()
+        .ok()?;
+    Some(PickerBox { x, y, width, height })
+}
+
+fn relative_to_client(document: PickerBox, frame: PickerBox, mut caret: PickerBox) -> Option<PickerBox> {
+    // With a solid GTK 4 border the accessible frame starts at a negative
+    // offset. Undo that offset, then translate from content to client.
+    if frame.width == document.width && frame.height == document.height && frame.x < 0 && frame.y < 0 {
+        caret.x = caret.x.checked_sub(frame.x)?.checked_sub(frame.x)?;
+        caret.y = caret.y.checked_sub(frame.y)?.checked_sub(frame.y)?;
     }
     Some(caret)
 }
@@ -247,6 +356,41 @@ mod tests {
         width: 0,
         height: 20,
     };
+
+    #[test]
+    fn writing_and_picker_shadows_are_independent_at_double_scale() {
+        let document = visible_window(DOCUMENT, [52, 52, 46, 58], 2).unwrap();
+        assert_eq!(
+            document,
+            PickerBox {
+                x: -574,
+                y: 30,
+                width: 398,
+                height: 298
+            }
+        );
+        let line = on_screen(document, CARET).unwrap();
+        assert_eq!((line.x, line.y), (-529, 92));
+        assert_eq!(client_origin(line, (25., 25.), 2), (-1108, 134));
+        assert_eq!(client_origin(line, (0., 0.), 1), (-529, 92));
+        assert_eq!(visible_window(DOCUMENT, [0; 4], 1), Some(DOCUMENT));
+        assert_eq!(visible_window(DOCUMENT, [u32::MAX; 4], 1), None);
+    }
+
+    #[test]
+    fn a_solid_border_is_inside_the_client() {
+        let frame = PickerBox {
+            x: -5,
+            y: -5,
+            ..DOCUMENT
+        };
+        let line = relative_to_client(DOCUMENT, frame, CARET).unwrap();
+        assert_eq!((line.x, line.y), (55, 72));
+        assert_eq!(
+            relative_to_client(DOCUMENT, PickerBox { x: 0, y: 0, ..frame }, CARET),
+            Some(CARET)
+        );
+    }
 
     #[test]
     fn no_caret_request_for_passwords_read_only_text_or_unknown_roles() {

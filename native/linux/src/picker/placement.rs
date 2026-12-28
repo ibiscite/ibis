@@ -13,22 +13,16 @@ pub(super) struct Placement {
     pending: Cell<Option<glib::JoinHandle<()>>>,
     // A shorter frame belongs only to this opening, never to the next one.
     temporary: Cell<Option<(Size, Size)>>,
-    position: Cell<Option<(desktop_focus::WritingWindow, PickerBox)>>,
+    position: Cell<Option<gtk::TickCallbackId>>,
 }
 
 impl Placement {
     pub(super) fn cancel(&self) {
-        self.position.take();
+        if let Some(callback) = self.position.take() {
+            callback.remove();
+        }
         if let Some(job) = self.pending.take() {
             job.abort();
-        }
-    }
-
-    // The WM can discard a move that arrives while it is still managing
-    // MapRequest. Apply once on activation, never on later focus changes.
-    pub(super) fn activated(&self, window: &adw::ApplicationWindow) {
-        if let Some((target, frame)) = self.position.take() {
-            target.position(window, frame);
         }
     }
 
@@ -110,7 +104,19 @@ impl PickerWindow {
                 placement.temporary.set(Some((placed, original)));
                 window.window.set_default_size(frame.width, frame.height);
             }
-            placement.position.set(Some((target, frame)));
+            // A hidden GTK window can still be marked active. Follow the
+            // first mapped frame of this opening, never a later focus change.
+            let deadline = Instant::now() + Duration::from_millis(120);
+            let callback = window.window.add_tick_callback(move |view, _| {
+                if Instant::now() < deadline && target.position(view.upcast_ref(), frame).is_continue() {
+                    return glib::ControlFlow::Continue;
+                }
+                if let Some(window) = weak.upgrade() {
+                    window.picker.placement.position.take();
+                }
+                glib::ControlFlow::Break
+            });
+            placement.position.set(Some(callback));
             window.show_window(token.as_deref());
         })));
     }

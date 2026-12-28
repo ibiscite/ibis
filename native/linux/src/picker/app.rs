@@ -46,9 +46,6 @@ impl PickerApplication {
                 };
                 let picker = &window.picker;
                 if changed.is_active() {
-                    if changed == window.window.upcast_ref::<gtk::Window>() {
-                        picker.placement.activated(&window.window);
-                    }
                     picker.escape_held.set(false);
                     return;
                 }

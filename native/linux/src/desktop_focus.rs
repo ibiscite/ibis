@@ -1,7 +1,6 @@
 //! Compare opaque window identities. Wayland's RemoteDesktop portal sends
 //! keyboard events to the seat, so a grant alone is insufficient to paste.
 mod line;
-pub(crate) use line::WritingWindow;
 
 use crate::{Compositor, kwin};
 use futures_util::StreamExt;
