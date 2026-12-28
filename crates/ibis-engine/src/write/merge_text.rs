@@ -28,7 +28,9 @@ pub(super) const UNFINISHED: &str = "merge-";
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Unfinished {
-    /// The bibliography and then its texts, as they are written.
+    library: PathBuf,
+    /// What changes, in the order it is written: the bibliography, unless it
+    /// already has everything, and then its texts.
     files: Vec<Half>,
 }
 
@@ -53,20 +55,23 @@ fn stamp(text: &str) -> Fingerprint {
 }
 
 impl Unfinished {
-    fn new(row: &[(Target, &Edit)]) -> Self {
+    fn new(library: &Target, row: &[(Target, &Edit)]) -> Self {
         let files = row.iter().map(|(target, edit)| Half {
             path: target.path.clone(),
             before: stamp(&edit.before),
             after: stamp(&edit.after),
         });
-        Self { files: files.collect() }
+        Self {
+            library: library.path.clone(),
+            files: files.collect(),
+        }
     }
 
     /// The caller holds the store's writer lock.
     fn settle(&self, store: &Proposals) -> Result<Settled<'_>, WriteError> {
         let (mut written, mut changed) = (Vec::new(), Vec::new());
-        for (i, file) in self.files.iter().enumerate() {
-            let target = if i == 0 {
+        for file in &self.files {
+            let target = if file.path == self.library {
                 bib::target(Chosen::saved(&file.path))?
             } else {
                 manuscript::target(&file.path)?
@@ -99,7 +104,7 @@ impl Unfinished {
 /// Put a merge that a crash cut short back. The caller holds the writer lock.
 pub(super) fn settle(store: &Proposals, note: &Path, language: Option<Language>) -> Option<String> {
     let merge: Unfinished = store.read_note(note)?;
-    let library = super::place(&merge.files.first()?.path);
+    let library = super::place(&merge.library);
     let say =
         |id, files: &str| crate::catalogue::text_in(language?, id, None, &[("library", &library), ("files", files)]);
     match merge.settle(store) {
@@ -108,9 +113,7 @@ pub(super) fn settle(store: &Proposals, note: &Path, language: Option<Language>)
             None
         }
         Ok(Settled::PutBack) => {
-            store
-                .report(super::store::Recovered::Merge, &merge.files.first()?.path)
-                .ok()?;
+            store.report(super::store::Recovered::Merge, &merge.library).ok()?;
             let _ = std::fs::remove_file(note);
             None
         }
@@ -182,7 +185,7 @@ pub(super) fn write(
             row.push((target, edit));
         }
     }
-    let merge = Unfinished::new(&row);
+    let merge = Unfinished::new(&bib, &row);
     let note = (row.len() > 1).then(|| store.note(UNFINISHED, &merge)).transpose()?;
     let written = row.iter().enumerate().try_for_each(|(i, (target, edit))| {
         let stands = || {
