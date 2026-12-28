@@ -137,7 +137,7 @@ mod tests {
             Some("https://vimeo.com/42#t=1m2s")
         );
         assert_eq!(
-            share("https://youtu.be/film?si=secret&t=4#notes").as_deref(),
+            share("https://youtu.be/film?si=secret&list=private&t=4#notes").as_deref(),
             Some("https://youtu.be/film?t=62s")
         );
         assert!(share("https://player.vimeo.com/video/42?h=secret").is_none());

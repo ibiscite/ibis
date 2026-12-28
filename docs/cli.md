@@ -205,7 +205,7 @@ Vimeo video link with a numeric ID, choose **Open at 12:34** in the
 picker’s row menu. The time shown matches the citation. Vimeo links with
 an extra path segment, such as an unlisted video hash, are unsupported.
 Choose **Copy Link at 12:34** in the Copy submenu or use `show --at` to
-share that moment. Ibis leaves out tracking parameters and private anchors.
+share that moment. Ibis leaves out playlists, tracking parameters and private anchors.
 **Copy Link** still copies the original link. Lists and ranges can still be cited.
 
 ```sh
@@ -452,6 +452,8 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `KEY` | The citation key of the reference |
 | `--id ID_JSON` | The reference's id, as the JSON that ibis search --json prints |
 | `--at TIME` | Print the recording link at one timestamp (12:34 or 1:02:03) |
+| `--text WORDS` | Print a web page link containing these exact words from the page |
+| `--page N` | Print a direct PDF link at the file’s own page, counting from 1 |
 
 **`ibis zotero-link`**: Print a link to a reference or PDF in Zotero
 

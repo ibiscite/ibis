@@ -102,13 +102,13 @@ fn show_at_prints_only_a_supported_recording_link() {
     let show = |key, time| lab.run(&["show", key, "--at", time, "--file", &file]);
     let (code, text, error) = show("coast", "1:02:03");
     assert_eq!(code, 0, "{error}");
-    assert_eq!(text.trim(), "https://youtu.be/coast?list=waves&t=3723s");
+    assert_eq!(text.trim(), "https://youtu.be/coast?t=3723s");
     let (code, json, error) = lab.run(&["show", "coast", "--at", "12:34", "--file", &file, "--json"]);
     assert_eq!(code, 0, "{error}");
     let response: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(
         response["data"],
-        serde_json::json!({"uri":"https://youtu.be/coast?list=waves&t=754s"})
+        serde_json::json!({"uri":"https://youtu.be/coast?t=754s"})
     );
     for (key, time) in [("marsh", "1:02"), ("coast", "1:02-1:04"), ("coast", "1:60")] {
         let (code, text, error) = show(key, time);

@@ -6174,7 +6174,7 @@ fn opening_a_recording_at_a_timestamp_needs_an_explicit_current_row_action() {
         .act(&engine, intent(&shown, PickerRowAction::CopyAtTimestamp))
         .unwrap();
     assert!(matches!(copied.effect, Some(PickerEffect::Copy { text })
-        if text == "https://www.youtube.com/watch?v=coast&list=sea&t=754s"));
+        if text == "https://www.youtube.com/watch?v=coast&t=754s"));
     assert_eq!(copied.citation[0].details.locator, shown.citation[0].details.locator);
     let plain = picker.act(&engine, intent(&shown, PickerRowAction::CopyLink)).unwrap();
     assert!(matches!(plain.effect, Some(PickerEffect::Copy { text }) if text == original));

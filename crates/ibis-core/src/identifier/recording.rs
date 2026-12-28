@@ -26,12 +26,7 @@ pub fn shared_recording_link(record: &Record, locator: &Locator) -> Option<Strin
         let watch = url.path() == "/watch" && url.host_str()? != "youtu.be";
         let query: Vec<_> = url
             .query_pairs()
-            .filter(|(key, value)| match key.as_ref() {
-                "v" => watch,
-                "start" | "t" => true,
-                "list" => value.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b)),
-                _ => false,
-            })
+            .filter(|(key, _)| matches!(key.as_ref(), "start" | "t") || (watch && key == "v"))
             .map(|pair| (pair.0.into_owned(), pair.1.into_owned()))
             .collect();
         url.set_query(None);
