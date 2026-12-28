@@ -52,6 +52,32 @@ pub(super) fn new_works<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
     })))
 }
 
+pub(super) fn declare_grant_report(method: Method, subcommand: Command) -> Command {
+    let flag = flags(method);
+    subcommand
+        .after_help(
+            "Crossref lists the papers that name the award number. Ibis looks for each in the report by DOI,\n\
+             by title and among the references it cites, on this computer. Only the number is sent.\n\n\
+             Example:\n  ibis grant-report report.docx --grant \"AB-42 funder:10.13039/501100001659\"",
+        )
+        .arg(
+            Arg::new("document")
+                .value_name("REPORT")
+                .required(true)
+                .value_parser(clap::value_parser!(PathBuf))
+                .help("The report in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed"),
+        )
+        .arg(flag("grant", "NUMBER").required(true))
+}
+
+pub(super) fn grant_report<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
+    let Run { args, .. } = run;
+    Ok(Step::Ask(json!({
+        "document": chosen(args, "document")?,
+        "grant": args.get_one::<String>("grant"),
+    })))
+}
+
 pub(super) fn declare_archive_link(method: Method, subcommand: Command) -> Command {
     let flag = flags(method);
     subcommand

@@ -2521,6 +2521,64 @@ fn a_document_report_shows_what_leaves_before_it_looks_for_new_works() {
 }
 
 #[test]
+fn a_document_is_compared_with_a_grant_after_the_window_says_what_goes_out() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("private-report.md");
+    fs::write(&path, "Moss A. An invented tide. See [@lantern2026].\n").unwrap();
+    let on = r#"{"online_actions":true,"online_services":["crossref"]}"#;
+    fs::write(&fixture.settings, on).unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    let action = report
+        .actions
+        .iter()
+        .find(|action| action.label_id == "home-grant-report");
+    let ask = fixture.report(HomeWork::Offered {
+        offer: offer(action.unwrap()),
+    });
+    assert!(ask.message.contains("Crossref gets the award number"));
+    let answer = |number: &str| {
+        [RecordValue {
+            id: "grant".into(),
+            value: number.into(),
+        }]
+    };
+    // A number that can't be asked about gives the form back.
+    let again = fixture.report(HomeWork::Answered {
+        offer: ask.form.unwrap().offer,
+        values: answer("AB-42,has-funder:1").to_vec(),
+    });
+    let form = again.form.unwrap();
+    assert_eq!(form.fields[0].value, "AB-42,has-funder:1");
+    assert!(form.fields[0].problem.is_some());
+
+    let server = crate::online::tests::Server::new();
+    let mut engine = Fixture::engine().unwrap();
+    engine.online_test_http = Some(Arc::new(server.http()));
+    engine.open_file(&fixture.library, &Cancellation::default()).unwrap();
+    let work = Work::local(&fixture.settings, Words(Language::English), engine);
+    let HomeResult::Report { report } = work.compare_grant(path, &answer(" AB-42 ")).unwrap() else {
+        panic!("expected a report")
+    };
+    assert!(report.message.contains("3 of 4"), "{}", report.message);
+    assert!(
+        report.message.contains("its list can lack papers"),
+        "{}",
+        report.message
+    );
+    assert_eq!(report.findings.len(), 3);
+    assert!(
+        report
+            .findings
+            .iter()
+            .all(|finding| !finding.text.contains("An invented tide"))
+    );
+    assert!(matches!(
+        &report.findings[0].action.as_ref().unwrap().target,
+        HomeTarget::OpenLink { url } if url == "https://doi.org/10.5555/quay"
+    ));
+}
+
+#[test]
 fn a_document_report_places_a_paper_that_cites_a_work_withdrawn_before_it() {
     let fixture = Fixture::new();
     let on = r#"{"online_actions":true,"online_services":["crossref"]}"#;

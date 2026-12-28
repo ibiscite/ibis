@@ -98,6 +98,10 @@ pub(super) fn case(id: ActionId, engine: &Engine, dir: &Path, file: &str) -> boo
             let document = dir.join("invented-draft.md");
             online_off(public(json!({"document": document, "since": "2026-01-31"})));
         }
+        ActionId::GrantReport => {
+            let document = dir.join("invented-report.md");
+            online_off(public(json!({"document": document, "grant": "AB-42"})));
+        }
         ActionId::OpenAccess => online_off(public(doi)),
         ActionId::CheckIdentifiers => {
             let data = answer(public(json!({"target": {"scope": "library"}}))).data;

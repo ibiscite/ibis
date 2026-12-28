@@ -29,6 +29,7 @@ let publicDeadlines: [String: Int] = [
     "fields": 900000,
     "find": 10000,
     "format": 10000,
+    "grant-report": 900000,
     "highlights": 10000,
     "import-preview": 10000,
     "index": 20000,
@@ -73,6 +74,7 @@ enum ActionId: String, Codable, Hashable, Sendable {
     case deadLinkCheck = "dead-link-check"
     case archiveLink = "archive-link"
     case newWorks = "new-works"
+    case grantReport = "grant-report"
     case openAccess = "open-access"
     case checkIdentifiers = "check-identifiers"
     case suggestNames = "suggest-names"

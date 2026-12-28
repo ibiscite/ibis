@@ -406,6 +406,7 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `undo` | — |
 | `retraction-check` | `retraction_check` |
 | `new-works` | — |
+| `grant-report` | — |
 | `open-access` | `open_access` |
 | `check-identifiers` | `check_identifiers` |
 | `suggest-names` | `suggest_names` |
@@ -546,6 +547,13 @@ Use `ibis call ACTION` with JSON arguments and `ibis schema ACTION` to inspect t
 | `MANUSCRIPT` | The draft in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed |
 | `--since DATE` | The first day of publication to include, as YYYY-MM-DD. |
 | `--label NAME` | Your name for this draft in the result. The file's name without one. Never sent. |
+
+**`ibis grant-report`**: Papers that name a grant and are missing from a report on it
+
+| Option | Does |
+| --- | --- |
+| `REPORT` | The report in Word, OpenDocument, Markdown, LaTeX, Typst or plain text; it is never changed |
+| `--grant NUMBER` | The award number, with ` funder:10.13039/ID` after it to require that funder. |
 
 **`ibis project`**: Check keys, append missing references or undo an append in one project's own `.bib`
 
@@ -1431,6 +1439,16 @@ those OpenAlex doesn't have. In the window, choose **Find New Related Works…**
 after checking a document. It lists the DOIs and asks for a label and a date
 before anything is sent. The date can’t be later than today, and works dated
 later than today are never listed.
+
+`ibis grant-report report.docx --grant AB-42` lists the papers that name a grant
+in Crossref and are missing from a report on it. Papers are matched by DOI, then
+by title and first author, in the text and in its citations. Crossref gets the
+award number; the report and its name stay on this computer. Crossref knows only
+the awards publishers sent it, so its list can lack papers, and different
+funders can use one number: add the funder’s DOI after it to tell them apart, as
+in `"AB-42 funder:10.13039/501100001659"`. With `--json`, `complete` is false
+when Crossref had more papers than Ibis read. In the window, choose **Compare
+with a Grant…** after checking a document.
 
 `verify --online` reads the text on this computer and sends only what it finds
 there of references your library lacks, each to a service you have on:

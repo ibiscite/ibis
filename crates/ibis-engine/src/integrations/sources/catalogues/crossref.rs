@@ -211,7 +211,8 @@ pub(super) fn update_kind(kind: &str) -> Option<UpdateKind> {
 /// Crossref's award.number filter can match approximately. Verify the
 /// deposited number and, when requested, the DOI on that same funder.
 /// <https://github.com/CrossRef/rest-api-doc#dot-filters>
-pub(super) fn by_grant(http: &Http, grant: &grant::Grant) -> Result<Vec<LookupChoice>, EngineError> {
+/// Also whether these are all the works Crossref found.
+pub(super) fn by_grant(http: &Http, grant: &grant::Grant) -> Result<(Vec<LookupChoice>, bool), EngineError> {
     // Long contributor lists can exceed the metadata body limit. Keep
     // the limit and the same filter, reducing only the number of works.
     let mut sizes = ["100", "20", "5"].into_iter().peekable();
@@ -292,16 +293,16 @@ pub(super) fn by_grant(http: &Http, grant: &grant::Grant) -> Result<Vec<LookupCh
             grants,
         });
     }
+    let more = message["total-results"]
+        .as_u64()
+        .is_some_and(|total| total > items.len() as u64);
     if choices.is_empty() {
-        if message["total-results"]
-            .as_u64()
-            .is_some_and(|total| total > items.len() as u64)
-        {
+        if more {
             return Err(EngineError::new(ErrorCode::ResourceLimit));
         }
         return Err(not_found());
     }
-    Ok(choices)
+    Ok((choices, !more))
 }
 
 fn search(http: &Http, query: &str) -> Result<Vec<Value>, EngineError> {
