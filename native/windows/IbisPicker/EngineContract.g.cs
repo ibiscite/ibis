@@ -7852,6 +7852,7 @@ public sealed partial record SettingsResult(
     [property: JsonPropertyName("app_formats"), JsonRequired] SettingsAppFormat[] AppFormats,
     [property: JsonPropertyName("appearance_sample"), JsonRequired] PickerRow AppearanceSample,
     [property: JsonPropertyName("build_channel"), JsonRequired] string BuildChannel,
+    [property: JsonPropertyName("can_suggest_manuscript"), JsonRequired] bool CanSuggestManuscript,
     [property: JsonPropertyName("changed_rows"), JsonRequired] SettingsRowId[] ChangedRows,
     [property: JsonPropertyName("editor_endpoint"), JsonRequired] SettingsEditorEndpoint EditorEndpoint,
     [property: JsonPropertyName("file"), JsonRequired] SettingsFile File,

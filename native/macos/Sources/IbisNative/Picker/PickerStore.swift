@@ -183,6 +183,7 @@ final class PickerStore: ObservableObject {
     var choosingLibrary = false
     var file: URL?
     var historyEnabled = false
+    private(set) var canSuggestManuscript = false
     weak var panel: PickerPanel?
     weak var searchField: NSTextField?
     weak var locatorField: NSTextField?
@@ -951,6 +952,8 @@ final class PickerStore: ObservableObject {
     }
 
     func applySettings(_ settings: SettingsResult) {
+        historyEnabled = settings.preferences.recentCitations
+        canSuggestManuscript = settings.canSuggestManuscript
         smallSurprises = settings.preferences.smallSurprises
         copyConfirmation = settings.copyConfirmation
         appearance = settings.preferences.appearance

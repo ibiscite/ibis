@@ -558,7 +558,8 @@ pub struct Device {
     pub delights: Option<Delights>,
     /// A native shortcut can recheck these confirmed pairs by path digest.
     /// Only Use Library chooses the bibliography for this opening.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    // Earlier display-only history did not authorize automatic recognition.
+    #[serde(default, rename = "confirmed_manuscripts", skip_serializing_if = "Vec::is_empty")]
     pub document_libraries: Vec<(ibis_core::contract::Fingerprint, ibis_core::contract::Fingerprint)>,
     /// Explicit writing contexts; bibliography locations stay on this computer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1504,6 +1505,9 @@ fn transaction_with_backup<T, E: From<SettingsError>>(
     let current = loaded.settings;
     let mut changed = current.clone();
     let result = change(&mut changed)?;
+    if !changed.portable.recent_citations() || !current.portable.recent_citations() {
+        changed.device.document_libraries.clear();
+    }
     if before != snapshot(path) {
         return Err(SettingsError::Changed.into());
     }

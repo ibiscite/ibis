@@ -192,6 +192,45 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
+    func testManuscriptShortcutOffersOnlyTheChosenFileUntilHistoryIsCleared() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let client = fixture.client()
+        let store = PickerStore(engine: client, file: nil)
+        defer { store.dismiss() }
+        let draft = fixture.root.appendingPathComponent("Estuary notes.md")
+        let other = fixture.root.appendingPathComponent("Other draft.md")
+        let library = fixture.root.appendingPathComponent("tides.bib")
+        for file in [draft, other] {
+            try Data("---\nbibliography: tides.bib\n---\n".utf8).write(to: file)
+        }
+        try Data("@book{vale,title={Invented Tides},author={Vale, Ann}}".utf8).write(to: library)
+        let editor = "com.apple.TextEdit"
+        store.present(app: editor, foregroundDocument: draft.absoluteString)
+        try await eventually { store.settled }
+        XCTAssertNil(store.highlightCard)
+        store.send(.suggestDocument(path: draft.path))
+        try await eventually { store.settled && store.highlightCard?.kind == .documentLibrary }
+        store.send(.useDocumentLibrary(shown: try XCTUnwrap(store.state?.revision)))
+        try await eventually { store.settled && store.libraryReady }
+        XCTAssertEqual(store.catalog?.libraries.first?.name, "tides.bib")
+        store.applySettings(try await client.readSettings())
+        XCTAssertTrue(store.canSuggestManuscript)
+
+        store.present(app: editor, foregroundDocument: other.absoluteString)
+        try await eventually { store.settled }
+        XCTAssertNil(store.highlightCard)
+        store.present(app: editor, foregroundDocument: draft.absoluteString)
+        try await eventually { store.settled && store.highlightCard?.title == "tides.bib" }
+        XCTAssertFalse(store.libraryReady)
+        store.applySettings(try await client.changeSettings(.clearHistory))
+        XCTAssertFalse(store.canSuggestManuscript)
+        store.present(app: editor, foregroundDocument: draft.absoluteString)
+        try await eventually { store.settled }
+        XCTAssertNil(store.highlightCard)
+    }
+
+    @MainActor
     func testPickerShowsWhatReturnWillDoForTheCapturedTarget() async throws {
         let fixture = try Fixture()
         try fixture.identifyDaemon()

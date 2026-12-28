@@ -294,9 +294,10 @@ public sealed partial class PickerWindow : Window
                 PasteReady: reason is null);
             bool HistoryEnabled() => !captureSuperseded && captured == capture && settingsReadProblem is null &&
                 savedSettings?.Preferences.RecentCitations is true;
-            bool Shortcut() => summoned && reference is null && openedWriterToken is null && !captureSuperseded &&
+            bool Shortcut() => HistoryEnabled() && savedSettings?.CanSuggestManuscript is true &&
+                summoned && reference is null && openedWriterToken is null &&
                 captured == capture && captured == shortcut && captured is { Selection: null, Clue: null } && input == inputRevision;
-            bool canRead = WordHistory.CanRead(captured, targetWindow, HistoryEnabled() || Shortcut(), editor);
+            bool canRead = WordHistory.CanRead(captured, targetWindow, HistoryEnabled(), editor);
             var saved = continuing is null && canRead ? await WordHistory.CaptureAsync(targetWindow) : null;
             if (closing.IsCancellationRequested || source != libraryRevision)
                 return;

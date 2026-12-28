@@ -435,6 +435,7 @@ pub(crate) struct Picker {
     presentation: Cell<u64>,
     /// Settings > Citing > Show item type: a reference row leads with what it is, as on the Mac and Windows.
     show_item_type: Cell<bool>,
+    can_suggest_manuscript: Cell<bool>,
     /// The value the shown rows were built with, so a change rebuilds them.
     shown_item_type: Cell<bool>,
     shown_practice: Cell<bool>,

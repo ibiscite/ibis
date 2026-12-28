@@ -8515,6 +8515,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
     let buildChannel: String
     let buildCommit: String?
     let buildNumber: String?
+    let canSuggestManuscript: Bool
     let changedRows: [SettingsRowId]
     let citationLocale: String?
     let copyConfirmation: String?
@@ -8564,6 +8565,7 @@ struct SettingsResult: Codable, Hashable, Sendable {
         case buildChannel = "build_channel"
         case buildCommit = "build_commit"
         case buildNumber = "build_number"
+        case canSuggestManuscript = "can_suggest_manuscript"
         case changedRows = "changed_rows"
         case citationLocale = "citation_locale"
         case copyConfirmation = "copy_confirmation"

@@ -245,8 +245,9 @@ text means; it is not certification of every writing app.
 
 Use **Choose Document for Citations** in the picker to select a saved LaTeX,
 Markdown, Quarto or Typst manuscript that names one `.bib` in the same folder.
-Press **Use Library** to cite from it for this opening. Ibis remembers a
-fingerprint of each path on this computer. When you use the shortcut over
+Press **Use Library** to cite from it for this opening. With Citation history on, Ibis
+remembers a fingerprint of each path on this computer. Clear citation history
+to forget these choices. When you use the shortcut over
 that file again, the empty picker can offer the same bibliography if the
 manuscript still names it. You decide each time.
 
