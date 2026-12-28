@@ -2,10 +2,12 @@
 use super::{engine, picker::rows::joined, word};
 use adw::prelude::*;
 use gtk::{gdk, glib};
+use ibis_core::contract::picker::PickerActionId;
 use ibis_core::contract::system_actions::{CitationReview, CitationReviewStatus, SystemAction, SystemReferenceChange};
 use std::{cell::RefCell, io, rc::Rc};
 
-pub fn show(search: &gtk::Entry, file: Option<String>) {
+pub fn show(search: &gtk::Entry, file: Option<String>, command: PickerActionId) {
+    let local_selection = command == PickerActionId::CheckCopiedCitation;
     let clipboard = search.clipboard();
     let spinner = adw::Spinner::builder()
         .halign(gtk::Align::Center)
@@ -15,7 +17,7 @@ pub fn show(search: &gtk::Entry, file: Option<String>) {
     view.add_top_bar(&adw::HeaderBar::new());
     view.set_content(Some(&spinner));
     let dialog = adw::Dialog::builder()
-        .title(word("verify-command"))
+        .title(word(ibis_engine::keys::label_id(command)))
         .content_width(560)
         .content_height(480)
         .child(&view)
@@ -34,17 +36,19 @@ pub fn show(search: &gtk::Entry, file: Option<String>) {
             Ok(value) => {
                 let text = value.unwrap_or_default().to_string();
                 let source = file.clone();
-                engine::system_call(move |stream| {
-                    stream.citation_review(source, SystemAction::VerifyCitations { text })
-                })
-                .await
+                let action = if local_selection {
+                    SystemAction::CheckCopiedCitation { text }
+                } else {
+                    SystemAction::VerifyCitations { text }
+                };
+                engine::system_call(move |stream| stream.citation_review(source, action)).await
             }
             Err(_) => Err(word("picker-native-request-failed")),
         };
         let Some(dialog) = dialog.upgrade() else { return };
         let message = match result {
             Ok(review) if !review.rows.is_empty() => {
-                Review::present(&dialog, &view, file, clipboard, review);
+                Review::present(&dialog, &view, file, clipboard, review, local_selection);
                 return;
             }
             Ok(review) => review.message.unwrap_or(review.report),
@@ -77,6 +81,7 @@ impl Review {
         file: Option<String>,
         clipboard: gdk::Clipboard,
         review: CitationReview,
+        local_selection: bool,
     ) {
         let group = adw::PreferencesGroup::new();
         let page = adw::PreferencesPage::new();
@@ -86,10 +91,12 @@ impl Review {
             .label(&review.copy.label)
             .css_classes(["suggested-action"])
             .build();
-        let bottom = gtk::ActionBar::new();
-        bottom.pack_end(&copy);
-        view.add_bottom_bar(&bottom);
-        dialog.set_default_widget(Some(&copy));
+        if !local_selection {
+            let bottom = gtk::ActionBar::new();
+            bottom.pack_end(&copy);
+            view.add_bottom_bar(&bottom);
+            dialog.set_default_widget(Some(&copy));
+        }
         let rows = review
             .rows
             .iter()

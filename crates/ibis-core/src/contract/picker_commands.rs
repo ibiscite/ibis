@@ -88,6 +88,8 @@ macro_rules! picker_commands {
         |c| c.ready && !c.input.entries.is_empty() && !c.input.practice, NoCitation }
     VerifyCitations [KeyVerifyCitations, Help, 5] => { "verify-command", symbol("checkmark.seal", "\u{E9D5}", "object-select-symbolic"), "palette-ibis", 24,
         |c| !c.input.practice, LibraryRequired }
+    CheckCopiedCitation [KeyCheckCopiedCitation, Help, 7] => { "verify-copied-citation", symbol("checkmark.shield", "\u{E73E}", "object-select-symbolic"), "palette-ibis", 74,
+        |c| c.ready && !c.input.practice, LibraryRequired }
     LocateLibrary [KeyLocateLibrary, Library, 1] => { PickerFix::LocateLibrary.label_id(), symbol("questionmark.folder", "\u{E838}", "folder-open-symbolic"), "palette-library", 29,
         |c| c.input.library.is_some_and(|l| l.file.is_some() && !c.ready), NoMissingFile,
         keys: desktop(&["Alt+Command+o"], &[]) }
