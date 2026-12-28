@@ -64,6 +64,11 @@ pub(crate) fn outgoing(text: &str) -> String {
 
 pub(super) fn prefix(text: &str) -> Option<(catalogue_search::Source, &str)> {
     let (name, words) = text.split_once(':')?;
+    // “Canada: A History” is also a perfectly ordinary title. Only the
+    // literal lowercase prefix selects the Canadian dataset portal.
+    if name.trim_end().eq_ignore_ascii_case("canada") && name != "canada" {
+        return None;
+    }
     let source = catalogue_search::SOURCES
         .into_iter()
         .find(|source| name.trim_end().eq_ignore_ascii_case(source.id()))?;

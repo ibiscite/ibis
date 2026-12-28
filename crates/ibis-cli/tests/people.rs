@@ -310,29 +310,44 @@ fn adding_a_saved_choice_uses_only_the_exact_record_without_repeating_the_search
     let original = "@book{other, title={The Lost Canal}}\n";
     let bib = lab.file("shelf.bib", original);
     let first = serde_json::json!({"record":{"id":"bnf:1","type":"book","title":"Red Lanterns"}});
-    let second = serde_json::json!({"record":{"id":"dnb:1","type":"book","title":"Green Lanterns","author":[{"family":"Vale"}],"issued":{"date-parts":[[2024]]}}});
-    let run = |id: &str, choices: serde_json::Value, save: bool| {
+    let second = serde_json::json!({"record":{
+        "id":"dnb:1", "type":"book", "title":"Green Lanterns", "author":[{"family":"Vale"}],
+        "issued":{"date-parts":[[2024]]}, "source":"Invented Catalogue", "accessed":{"date-parts":[[2026,12,24]]}
+    }});
+    let run = |id: &str, choices: serde_json::Value, options: &[&str]| {
         let data = serde_json::json!({"data":{"choices":choices}});
         let path = lab.file("results.json", &data.to_string());
         let mut cmd = lab.0.command(env!("CARGO_BIN_EXE_ibis"));
-        cmd.args(["add", "--choice", id, "--bib", &bib]);
-        if save {
-            cmd.arg("--yes");
-        }
+        cmd.args(["add", "--choice", id, "--bib", &bib, "--json"]).args(options);
         cmd.stdin(std::fs::File::open(path).unwrap()).output().unwrap()
     };
     let choices = serde_json::json!([first, second]);
-    let preview = run("dnb:1", choices.clone(), false);
-    let text = String::from_utf8(preview.stdout).unwrap();
+    let preview = run("dnb:1", choices.clone(), &[]);
     assert!(preview.status.success(), "{:?}", preview.stderr);
+    let result: serde_json::Value = serde_json::from_slice(&preview.stdout).unwrap();
+    let preview = &result["data"]["preview"];
+    let contents = preview["contents"].as_str().unwrap();
     assert!(
-        text.contains("Green Lanterns") && !text.contains("Red Lanterns"),
-        "{text}"
+        contents.contains("Green Lanterns") && !contents.contains("Red Lanterns"),
+        "{contents}"
     );
-    assert!(!run("1", choices.clone(), true).status.success());
-    assert!(!run("dnb:1", serde_json::json!([second, second]), true).status.success());
+    let token = preview["changes"]["confirm"].as_str().unwrap();
+    assert!(!run("1", choices.clone(), &["--yes"]).status.success());
+    assert!(
+        !run("dnb:1", serde_json::json!([second, second]), &["--yes"])
+            .status
+            .success()
+    );
     assert_eq!(std::fs::read_to_string(&bib).unwrap(), original);
-    assert!(run("dnb:1", choices, true).status.success());
-    let saved = std::fs::read_to_string(&bib).unwrap();
-    assert!(saved.contains("Green Lanterns") && !saved.contains("Red Lanterns"));
+    let saved = run("dnb:1", choices, &["--confirm", token]);
+    assert!(saved.status.success(), "{:?}", saved.stderr);
+    let result: serde_json::Value = serde_json::from_slice(&saved.stdout).unwrap();
+    let key = result["data"]["key"].as_str().unwrap();
+    let (code, shown, errors) = lab.run(&["show", key, "--file", &bib, "--json"]);
+    assert_eq!(code, 0, "{errors}");
+    assert!(
+        shown.contains("Green Lanterns") && shown.contains("Invented Catalogue"),
+        "{shown}"
+    );
+    assert!(!shown.contains("Red Lanterns"));
 }

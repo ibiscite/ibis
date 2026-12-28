@@ -118,6 +118,7 @@ fn diagnostic_field(name: &str) -> Option<&'static str> {
         "keywords",
         "langid",
         "language",
+        "librarycatalog",
         "location",
         "mainsubtitle",
         "maintitle",

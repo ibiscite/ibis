@@ -1362,7 +1362,9 @@ jq '.data.choices[].record | {id, title, source, accessed}' results.json
 Review up to five matches with their source and retrieval date. To preview
 an addition, replace `canada:example-id` with the exact `id` you chose.
 Use the same file and the token from the preview to save it. Neither step
-repeats the search.
+repeats the search. If Crossref is enabled, Ibis checks a new DOI for
+retractions after saving. Use lowercase `canada:` for data. A title like
+`Canada: The Lantern Coast` follows the ordinary title search.
 
 ```sh
 ibis add --choice canada:example-id --bib references.bib --json < results.json

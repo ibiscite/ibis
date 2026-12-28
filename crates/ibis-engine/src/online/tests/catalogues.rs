@@ -277,6 +277,9 @@ fn explicit_catalogues_send_only_disclosed_words_and_offer_even_a_single_hit() {
             assert!(reply.text.as_ref().unwrap().contains(key));
             assert!(record["accessed"]["date-parts"][0].is_array());
             assert!(record["source"].is_string());
+            let (item, read) = through_zotero(record);
+            assert_eq!(item["libraryCatalog"], record["source"]);
+            assert_eq!(read["source"], record["source"]);
             lookup_snapshot(record).unwrap();
         }
         let requests = std::mem::take(&mut *server.requests.lock().unwrap());
@@ -291,6 +294,24 @@ fn explicit_catalogues_send_only_disclosed_words_and_offer_even_a_single_hit() {
             assert!(!line.contains(private), "{line}");
         }
     }
+}
+
+#[test]
+fn canada_in_a_title_is_not_an_instruction_to_search_government_data() {
+    for title in [
+        "Canada: A History of Imagined Islands",
+        "Canada : une histoire des îles",
+    ] {
+        assert!(lookup_input::requested_search(title).is_none());
+        assert!(lookup_input::by_word(title));
+        let (_, services) = lookup_input::leaves(title).unwrap();
+        assert!(matches!(services.as_slice(), [lookup_input::To::Service("openalex")]));
+    }
+    assert!(
+        lookup_input::requested_search("canada: imagined islands")
+            .unwrap()
+            .is_ok()
+    );
 }
 
 #[test]

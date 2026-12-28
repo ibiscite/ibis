@@ -137,12 +137,17 @@ pub(super) fn add_lookup<R: BufRead>(run: Run<'_, R>) -> Result<Step, Failure> {
             }
         }
         Some(reference) => {
-            let found = dispatch(engine, Method::Lookup, &json!({"identifier": reference}), cancel)?;
-            let Response::Engine(Reply::Lookup(found)) = found.data else {
+            let lookup = dispatch(engine, Method::Lookup, &json!({"identifier": reference}), cancel)?;
+            let Response::Engine(Reply::Lookup(found)) = lookup.data else {
                 return Err(EngineError::new(ErrorCode::Internal).into());
             };
             // Found by words, it is a guess, and nothing may save a guess.
             let Some(work) = found.found else {
+                // The lookup explains how to use these exact choices. Catalogue
+                // IDs cannot themselves be looked up as fresh identifiers.
+                if let Some(instructions) = lookup.text {
+                    return Err(Failure::new(ErrorCode::Usage, instructions));
+                }
                 let works = ibis_engine::online::offered(&found.choices);
                 return Err(Failure::new(
                     ErrorCode::Usage,
