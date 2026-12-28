@@ -48,10 +48,17 @@ pub fn references(
     let edit = Rc::new(edit);
     let send = Rc::new(send);
     let list = gtk::ListBox::builder()
-        .activate_on_single_click(false)
+        .activate_on_single_click(true)
         .selection_mode(gtk::SelectionMode::Browse)
         .css_classes(["navigation-sidebar", "ibis-results"])
         .build();
+    let targets: Vec<_> = entries.iter().map(|entry| entry.edit_target.clone()).collect();
+    let activate = Rc::clone(&edit);
+    list.connect_row_activated(move |_, row| {
+        if let Some(target) = targets.get(row.index() as usize) {
+            activate(target.clone());
+        }
+    });
     for (index, entry) in entries.iter().enumerate() {
         let icon = if entry.added {
             Some("object-select-symbolic")
@@ -82,9 +89,6 @@ pub fn references(
             trailing.append(&reveal_row_actions(&row, &actions));
         }
 
-        let edit_row = Rc::clone(&edit);
-        let target = entry.edit_target.clone();
-        row.connect_activate(move |_| edit_row(target.clone()));
         let earlier = index > 0 && entries[index - 1].added;
         let later = entries.get(index + 1).is_some_and(|entry| entry.added);
         let move_item = {

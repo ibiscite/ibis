@@ -248,6 +248,70 @@ final class PickerTests: XCTestCase {
     }
 
     @MainActor
+    func testCheckLibraryReturnsToTheSameCitationEditor() async throws {
+        guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
+        _ = NSApplication.shared
+        let fixture = try Fixture()
+        let library = fixture.root.appendingPathComponent("Islands.bib")
+        try Data("""
+            @book{atlas, title={Island Atlas}, author={Vale, Ann}, year={2022}}
+            @book{tide, title={Tide Tables}, author={Moss, Cy}, year={2020}}
+            @book{broken, title={Unclosed
+            """.utf8).write(to: library)
+        try FileManager.default.createDirectory(at: fixture.settings.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try Data(#"{"online_actions":false,"show_tips":false}"#.utf8).write(to: fixture.settings)
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: library, nativePasteDecision: { _, _ in IbisPasted })
+        let panel = PickerPanel(store: store, chooseLibrary: { _ in }, defaults: MemoryPreferences())
+        let home = HomeStore(engine: fixture.client(), libraryFile: library, openPicker: {},
+                             useLibrary: { _ in }, dropPDF: { _ in })
+        let window = HomeWindow(store: home, additions: nil) { panel.returnFromLibraryCheck() }
+        panel.checkLibrary = { [weak panel] in
+            panel?.stepAsideForLibraryCheck()
+            home.checkLibraryFromPicker()
+            window.showWindow(nil)
+        }
+        store.present(app: "com.apple.TextEdit", name: "TextEdit", pid: 42)
+        panel.show()
+        defer {
+            panel.checkLibrary = nil
+            if window.window?.isVisible == true { window.close() }
+            panel.dismiss()
+        }
+        try await eventually { panel.isVisible && store.libraryReady && store.settled }
+        store.type("vale 17")
+        store.add()
+        store.type("moss 32")
+        store.add()
+        try await eventually { store.settled && store.added.count == 2 && store.canRun(.checkLibrary) }
+        let target = try XCTUnwrap(store.added.last?.target)
+        store.edit(target)
+        let opening = store.openingGeneration
+        let details = store.added.map(\.details)
+        XCTAssertTrue(store.run(.checkLibrary))
+        try await eventually { home.libraryPane == .check && !home.busy }
+        XCTAssertFalse(panel.isVisible)
+        store.pasteTargetActivated(ProcessInfo.processInfo.processIdentifier)
+        window.close()
+        try await eventually { panel.isVisible }
+        XCTAssertEqual(store.openingGeneration, opening)
+        XCTAssertEqual(store.added.map(\.details), details)
+        XCTAssertEqual(store.editingTarget, target)
+        XCTAssertTrue(store.citationDetailsOpen)
+        XCTAssertFalse(panel.returnFromLibraryCheck())
+        XCTAssertTrue(store.isOriginalTarget(42))
+        XCTAssertEqual(store.pasteDecision, IbisPasted)
+
+        panel.stepAsideForLibraryCheck()
+        store.pasteTargetActivated(43)
+        panel.focusSearch()
+        XCTAssertFalse(panel.returnFromLibraryCheck())
+        XCTAssertFalse(store.isOriginalTarget(42))
+        XCTAssertEqual(store.pasteDecision, IbisTargetChanged)
+    }
+
+    @MainActor
     func testTheShortcutOverAnotherAppTakesThatAppAndKeepsTheCitation() async throws {
         guard CGSessionCopyCurrentDictionary() != nil else { throw XCTSkip("A WindowServer session is needed.") }
         _ = NSApplication.shared
@@ -479,6 +543,50 @@ final class PickerTests: XCTestCase {
         try await eventually { store.settled && store.citation.map(\.row.id) == [shown[1], shown[0]] }
         try press(51, "\u{7F}")
         try await eventually { store.settled && store.citation.map(\.row.id) == [shown[0]] }
+    }
+
+    @MainActor
+    func testCitationPopoverCancelsAndAppliesOnlyTheChosenOccurrence() async throws {
+        let fixture = try Fixture()
+        try fixture.identifyDaemon()
+        let store = PickerStore(engine: fixture.client(), file: fixture.library)
+        store.present(app: fixture.opening.app)
+        defer { store.dismiss() }
+        try await eventually { store.settled && store.libraryReady }
+        store.type("north 12")
+        store.add()
+        try await eventually { store.settled && store.added.count == 1 }
+        let original = try XCTUnwrap(store.added.first)
+        store.openCitationDetails()
+        XCTAssertTrue(store.editingInPopover)
+        XCTAssertFalse(store.addingPage)
+        store.changeLocator(original.target, value: "99")
+        XCTAssertTrue(store.escape())
+        XCTAssertNil(store.editingTarget)
+        XCTAssertEqual(store.details(for: original.target), original.details)
+
+        store.repeatReference(original.target)
+        try await eventually { store.settled && store.added.count == 2 }
+        let repeated = try XCTUnwrap(store.added.last)
+        store.openCitationDetails()
+        store.editInContext(repeated.editTarget)
+        store.chooseLocatorKind(repeated.target, .chapter)
+        store.changeLocator(repeated.target, value: "3")
+        let draft = store.details(for: repeated.target).with(prefix: "see").with(suffix: " here").with(form: .yearOnly)
+        store.changeDetails(repeated.target, to: draft)
+        XCTAssertEqual(store.entry(repeated.target)?.details, repeated.details)
+        XCTAssertTrue(store.escape())
+        XCTAssertTrue(store.citationDetailsOpen)
+        XCTAssertEqual(store.locatorKind(for: repeated.target), repeated.locatorKind)
+        XCTAssertEqual(store.details(for: repeated.target), repeated.details)
+
+        store.editInContext(repeated.editTarget)
+        store.changeDetails(repeated.target, to: draft)
+        store.applyCitationDraft()
+        try await eventually { store.settled && store.entry(repeated.target)?.details == draft }
+        XCTAssertEqual(store.entry(original.target)?.details, original.details)
+        XCTAssertEqual(draft.locator?.term, .chapter)
+        XCTAssertEqual(draft.locator?.value, "3")
     }
 
     @MainActor
@@ -930,9 +1038,9 @@ final class PickerTests: XCTestCase {
             try await grant.press(store) {
                 switch action {
                 case "details":
-                    XCTAssertTrue(store.citationDetailsOpen)
+                    XCTAssertTrue(store.editingInPopover)
                     XCTAssertTrue(store.escape())
-                    XCTAssertFalse(store.citationDetailsOpen)
+                    XCTAssertNil(store.editingTarget)
                 case "search":
                     let search = NSTextField()
                     store.searchField = search
@@ -1488,12 +1596,19 @@ final class PickerTests: XCTestCase {
                              observed: "\(shelf.focusSnapshot), editing \(store.editing?.key ?? "none"), locator focused \(store.locatorField?.hasFocus ?? false)") {
             store.editing == items[0] && store.locatorField?.hasFocus == true
         }
-        XCTAssertTrue(store.citationDetailsOpen, "The locator is shown under its reference.")
+        XCTAssertTrue(store.editingInPopover)
+        XCTAssertTrue(store.citationDetailsOpen, "The reference list stays open behind the editor.")
         let detailWindow = try XCTUnwrap(store.locatorField?.window)
+        XCTAssertFalse(detailWindow === panel)
         try send("4", key: UInt16(kVK_ANSI_4), to: detailWindow)
-        try await eventually { store.details(for: items[0]).locator?.value == "4" }
+        try await eventually(details: "Typing updates the focused locator draft", observed: detailWindow.focusSnapshot) {
+            store.details(for: items[0]).locator?.value == "4"
+        }
         try send("\r", key: UInt16(kVK_Return), flags: [.option], to: detailWindow)
-        try await eventually { store.editing == nil && store.citationDetailsOpen }
+        try await eventually(details: "Option–Return applies the locator and keeps the reference list open",
+                             observed: panel.keyboardSnapshot) {
+            store.editing == nil && store.citationDetailsOpen && store.entry(items[0])?.details.locator?.value == "4"
+        }
         try send("\u{1b}", key: UInt16(kVK_Escape), to: panel)
         try await panel.waitForFocus("Escape from the references returns to search") {
             !store.citationDetailsOpen && panel.searchField?.hasFocus == true

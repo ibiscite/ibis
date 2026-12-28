@@ -717,7 +717,9 @@ impl Settings {
         self.keys.saved(state);
         for (row, label) in &self.states {
             let text = state.row_states.iter().find(|shown| shown.row == *row);
-            label.set_label(text.map_or("", |shown| shown.text.as_str()));
+            let value = text.map(|shown| shown.text.as_str());
+            label.set_label(value.unwrap_or_default());
+            label.set_tooltip_text(value);
         }
         if let Some(editor) = &self.editor {
             editor.saved(&state.editor_endpoint);

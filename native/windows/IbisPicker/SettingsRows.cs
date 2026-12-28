@@ -298,7 +298,7 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
         return new RenderedRow(card, focus);
     }
 
-    private readonly List<(SettingsRowId Row, TextBlock State)> rowStates = [];
+    private readonly List<(SettingsRowId Row, PressCard Card, TextBlock State)> rowStates = [];
 
     /// <summary>A card that opens the row's detail, with its state dimmed beside a chevron.</summary>
     private SettingsCard Link(PressCard card, Action detail, SettingsRowId row)
@@ -308,16 +308,24 @@ internal sealed class SettingsRows(Window window, InfoBar status, Action<Setting
             Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
             VerticalAlignment = VerticalAlignment.Center,
         };
+        state.MaxWidth = 180;
+        state.MaxLines = 2;
+        state.TextWrapping = TextWrapping.Wrap;
+        state.TextTrimming = TextTrimming.CharacterEllipsis;
+        AutomationProperties.SetAutomationId(card, $"SettingsLink{row}");
         card.Content = state;
-        rowStates.Add((row, state));
+        rowStates.Add((row, card, state));
         card.Press = detail;
         return card;
     }
 
     private void UpdateRowStates()
     {
-        foreach (var (row, state) in rowStates)
+        foreach (var (row, card, state) in rowStates)
+        {
             state.Text = saved?.RowStates?.FirstOrDefault(shown => shown.Row == row)?.Text ?? "";
+            AutomationProperties.SetItemStatus(card, state.Text);
+        }
     }
 
 

@@ -113,6 +113,15 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { !store.libraryLoading && store.library?.selected?.item == row.item }
         XCTAssertEqual(store.libraryFilters.query, "marsh")
         XCTAssertEqual(store.librarySelection, row.item)
+
+        // Cited In is a filter under Library. Returning from a document keeps it.
+        let filter = HomeLibraryListId.citedIn(place: String(repeating: "a", count: 64))
+        store.setLibraryFilter(\.list, to: filter)
+        store.select(.thisDocument)
+        XCTAssertEqual(store.section, .thisDocument)
+        store.visitLibrary(nil)
+        XCTAssertEqual(store.libraryFilters.list, filter)
+        XCTAssertEqual(store.libraryFilters.query, "marsh")
     }
 
     func testLibraryAndImportUseTheSameBackThreshold() {
@@ -143,6 +152,15 @@ final class HomeWindowTests: XCTestCase {
         try await eventually { !store.libraryLoading && !store.libraryRows.isEmpty }
         XCTAssertEqual(store.library?.query.query, "")
         XCTAssertTrue(store.filterValue.isEmpty)
+
+        store.visitLibrary(.addedByAi)
+        store.setLibraryFilter(\.query, to: "Quillfeather")
+        store.setLibraryFilter(\.query, to: "")
+        try await eventually { !store.libraryLoading && store.library?.query.list == .addedByAi }
+        XCTAssertTrue(store.libraryRows.isEmpty)
+        store.visitLibrary(nil)
+        try await eventually { !store.libraryLoading && !store.libraryRows.isEmpty }
+        XCTAssertEqual(store.libraryFilters, HomeStore.LibraryFilters())
     }
 
     @MainActor

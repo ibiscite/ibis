@@ -599,9 +599,17 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
 
         # Undo restores the snapshot from before adding the second reference, including the first page.
         edit_first("")
+        send(lambda: driver.text("93"))
+        expect_page("93")
+        send(lambda: press(ESCAPE))
+        invoke("EditFirst")
+        expect_page("")
         send(lambda: driver.text("17"))
+        expect_page("17")
+        invoke("ApplyDetails")
         edited = both.replace("2019", "2019, p. 17")
-        wait(lambda: snapshot().get("preview") == edited, "the first page edit")
+        wait(lambda: focused(snapshot(), "") and last.get("preview") == edited, "the first page edit")
+        invoke("CitationPreviewButton")
         invoke("CitationOptions")
         invoke("Undo")
         wait(lambda: focused(snapshot(), "") and last.get("preview") == first,
@@ -613,7 +621,11 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         wait(lambda: focused(snapshot(), "") and last.get("preview") == edited,
              "Redo to close the editor and restore both pages")
         edit_first("17")
-        clear_page(both)
+        send(lambda: press(CTRL, 0x41))
+        send(lambda: press(BACKSPACE))
+        expect_page("")
+        invoke("ApplyDetails")
+        wait(lambda: focused(snapshot(), "") and last.get("preview") == both, "clearing just the first page")
 
         send_checked(lambda: press(CTRL, 0x4C), "")
         wait(lambda: snapshot(action="ChooseYearOnly").get("chosen"), "Year only in Citation Details")
@@ -708,7 +720,7 @@ def exercise_picker(driver, process, automation, reopen, *, bibliography=False):
         expect_page(invalid)
         # Pandoc can escape brackets in a locator by itself. A suffix makes the boundary ambiguous.
         wait(lambda: snapshot(action="SetAfter", review_query="and compare").get("chosen"), "entering a citation suffix")
-        send(lambda: press(ESCAPE))
+        invoke("ApplyDetails")
         wait(lambda: focused(snapshot(), ""), "search after entering an invalid page")
         highlight_format("APA")
         invoke("RecoverPage")
