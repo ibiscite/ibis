@@ -154,5 +154,6 @@ mod tests {
             Some("https://youtu.be/film?t=62s")
         );
         assert!(share("https://player.vimeo.com/video/42?h=secret").is_none());
+        assert!(share("https://www.youtube.com/embed/live_stream?channel=coast").is_none());
     }
 }
