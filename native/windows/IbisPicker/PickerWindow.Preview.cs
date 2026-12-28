@@ -124,9 +124,7 @@ public sealed partial class PickerWindow
     {
         if (origin is not null)
             pickerPreview = reader;
-        if (reader.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
-            { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } presenter)
-            presenter.Restore();
+        reader.RestoreIfMinimized();
         BringForward(reader, fromShortcut: true);
     }
 

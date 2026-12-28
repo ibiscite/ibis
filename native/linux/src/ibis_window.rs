@@ -1096,6 +1096,7 @@ impl Home {
         let uses_library = match &work {
             HomeWork::LibraryChange { .. }
             | HomeWork::CheckLibrary {}
+            | HomeWork::ReadingWeek {}
             | HomeWork::ExportReferences { .. }
             | HomeWork::CopyCitation { .. }
             | HomeWork::ReviewBibliography { view: Some(_), .. }
@@ -1401,6 +1402,7 @@ impl Home {
                 self.library.stale.set(true);
                 self.overview_stale.set(true);
             }
+            HomeResult::ReadingWeek { week } => self.show_week(week),
             HomeResult::Open { uri } => {
                 gtk::UriLauncher::new(&uri).launch(Some(&self.window), gio::Cancellable::NONE, self.launch_result());
             }

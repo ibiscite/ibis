@@ -216,6 +216,30 @@ fn summary_reply(
         Reply::Outline(data) => Some(outline_summary(&data.value)),
         Reply::FindIn(data) => Some(find_in_summary(&data.value)),
         Reply::Highlights(data) => Some(highlights_summary(&data.value)),
+        Reply::ReadingWeek(data) => {
+            let mut lines = data
+                .value
+                .marks
+                .iter()
+                .map(|mark| {
+                    [
+                        field(&mark.added),
+                        field(&mark.title),
+                        field(mark.page.as_deref().unwrap_or_default()),
+                        field(&mark.text),
+                        field(mark.comment.as_deref().unwrap_or_default()),
+                        field(&mark.zotero_uri),
+                    ]
+                    .join("\t")
+                })
+                .collect::<Vec<_>>();
+            if data.value.truncated {
+                lines.push(cli("reading-week-limited", &[]));
+            } else if lines.is_empty() {
+                lines.push(cli("reading-week-empty", &[]));
+            }
+            Some(lines.join("\n"))
+        }
         Reply::Styles(data) => {
             let styles = &data.styles;
             let total = data.total;

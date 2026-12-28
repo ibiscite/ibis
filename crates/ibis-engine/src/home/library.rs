@@ -466,6 +466,48 @@ fn is_local_pdf(file: &Attachment) -> bool {
     file.media_type == "application/pdf" && file.availability != Availability::Online
 }
 
+impl Work {
+    /// The job has opened the current selection, even when only annotations changed
+    /// since Browse read the papers.
+    pub(super) fn reading_week(&self) -> Result<HomeResult, String> {
+        let words = self.words;
+        let result = self
+            .engine
+            .reading_week(&self.cancel)
+            .map_err(|error| words.error(error))?
+            .value;
+        let marks = result
+            .marks
+            .into_iter()
+            .map(|mark| {
+                let mut parts = vec![mark.title];
+                if let Some(page) = mark.page {
+                    parts.push(words.with("word-pane-printed-page", &[("page", &page)]));
+                }
+                if let Some(name) = self.engine.picker_library_name(&mark.item.library) {
+                    parts.push(name);
+                }
+                parts.push(mark.added);
+                HomeReadingMark {
+                    reference: parts.join(" · "),
+                    text: mark.text,
+                    comment: mark.comment,
+                    uri: mark.zotero_uri,
+                }
+            })
+            .collect();
+        Ok(HomeResult::ReadingWeek {
+            week: HomeReadingWeek {
+                title: words.get("reading-week-title"),
+                filter: words.get("reading-week-filter"),
+                empty: words.get("reading-week-empty"),
+                notice: result.truncated.then(|| words.get("reading-week-limited")),
+                marks,
+            },
+        })
+    }
+}
+
 impl Browse {
     pub(crate) fn read(
         &mut self,
@@ -829,7 +871,7 @@ impl Browse {
             lists: lists.into_iter().map(|list| list.row).collect(),
             selected,
             matches,
-            words: library_words(words),
+            words: library_words(words, zotero.is_some()),
         })
     }
 }
@@ -887,7 +929,7 @@ fn summary(record: &Record) -> (String, String, String) {
     )
 }
 
-fn library_words(words: Words) -> HomeLibraryWords {
+fn library_words(words: Words, zotero: bool) -> HomeLibraryWords {
     let get = |id: &str| words.get(id);
     HomeLibraryWords {
         filter: get("home-local-filter"),
@@ -911,6 +953,7 @@ fn library_words(words: Words) -> HomeLibraryWords {
         attach_pdf: get("home-attach-pdf"),
         details: get("home-local-details"),
         check_results: get("home-check-results"),
+        reading_week: zotero.then(|| get("reading-week-title")),
     }
 }
 

@@ -106,6 +106,14 @@ AI apps' `highlights` tool list what you highlighted and noted in Zotero's
 reader, each passage with a citation at its page, loaded only when asked. An
 AI app gets them only after you turn that on for it in Settings.
 
+Choose **A Week of Reading** in the Library menu to see PDF highlights and
+underlines added in the last seven days across your selected local Zotero
+libraries. Filter to marks with comments, or follow a paper’s title back to
+the exact mark in Zotero. `ibis reading-week` prints the same list with links.
+Both show up to 100 marks, newest first, with creation times in UTC. Only PDFs
+attached to a reference are included. Standalone PDFs are skipped. A shared
+group library can include marks from other readers. AI apps have no weekly view.
+
 To read a saved web page, EPUB, Word (`.docx`), OpenDocument text or plain text
 file without leaving Ibis, open the reference's menu, choose Files ›
 Attachments… and then Read. Ibis shows only the text. Open Original opens the

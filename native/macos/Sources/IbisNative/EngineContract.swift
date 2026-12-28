@@ -43,6 +43,7 @@ let publicDeadlines: [String: Int] = [
     "project": 20000,
     "quote": 10000,
     "read": 10000,
+    "reading-week": 90000,
     "records": 10000,
     "reference-set": 20000,
     "retraction-check": 900000,
@@ -92,6 +93,7 @@ enum ActionId: String, Codable, Hashable, Sendable {
     case indexStatus = "index-status"
     case quote = "quote"
     case highlights = "highlights"
+    case readingWeek = "reading-week"
     case pageImage = "page-image"
     case pack = "pack"
     case exportBib = "export-bib"
@@ -2664,6 +2666,7 @@ struct HomeLibraryWords: Codable, Hashable, Sendable {
     let filter: String
     let importFiles: String
     let pdf: String
+    let readingWeek: String?
     let search: String
     let selectAll: String
     let show: String
@@ -2687,6 +2690,7 @@ struct HomeLibraryWords: Codable, Hashable, Sendable {
         case filter = "filter"
         case importFiles = "import_files"
         case pdf = "pdf"
+        case readingWeek = "reading_week"
         case search = "search"
         case selectAll = "select_all"
         case show = "show"
@@ -2888,6 +2892,21 @@ struct HomeReadRequest: Codable, Hashable, Sendable {
     let language: Language
 }
 
+struct HomeReadingMark: Codable, Hashable, Sendable {
+    let comment: String?
+    let reference: String
+    let text: String
+    let uri: String
+}
+
+struct HomeReadingWeek: Codable, Hashable, Sendable {
+    let empty: String
+    let filter: String
+    let marks: [HomeReadingMark]
+    let notice: String?
+    let title: String
+}
+
 struct HomeRecordRequest: Codable, Hashable, Sendable {
     let draft: RecordDraft?
     let language: Language
@@ -2910,6 +2929,7 @@ struct HomeReport: Codable, Hashable, Sendable {
 }
 
 enum HomeResult: Codable, Hashable, Sendable {
+    case readingWeek(week: HomeReadingWeek)
     case share(share: HomeShare)
     case pack(pack: HomePack)
     case document(document: HomeDocument)
@@ -2925,6 +2945,7 @@ enum HomeResult: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case outcome = "outcome"
+        case week = "week"
         case share = "share"
         case pack = "pack"
         case document = "document"
@@ -2945,6 +2966,7 @@ enum HomeResult: Codable, Hashable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         switch try container.decode(String.self, forKey: .outcome) {
+        case "reading-week": self = .readingWeek(week: try container.decode(HomeReadingWeek.self, forKey: .week))
         case "share": self = .share(share: try container.decode(HomeShare.self, forKey: .share))
         case "pack": self = .pack(pack: try container.decode(HomePack.self, forKey: .pack))
         case "document": self = .document(document: try container.decode(HomeDocument.self, forKey: .document))
@@ -2964,6 +2986,9 @@ enum HomeResult: Codable, Hashable, Sendable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         switch self {
+        case let .readingWeek(week):
+            try container.encode("reading-week", forKey: .outcome)
+            try container.encode(week, forKey: .week)
         case let .share(share):
             try container.encode("share", forKey: .outcome)
             try container.encode(share, forKey: .share)
@@ -3425,6 +3450,7 @@ enum HomeWork: Codable, Hashable, Sendable {
     case offered(offer: HomeOffer)
     case answered(offer: HomeOffer, values: [RecordValue])
     case checkLibrary
+    case readingWeek
     case libraryChange(change: HomeLibraryChange)
     case undoRename(path: String, token: Fingerprint)
 
@@ -3472,6 +3498,7 @@ enum HomeWork: Codable, Hashable, Sendable {
         case "offered": self = .offered(offer: try container.decode(HomeOffer.self, forKey: .offer))
         case "answered": self = .answered(offer: try container.decode(HomeOffer.self, forKey: .offer), values: try container.decode([RecordValue].self, forKey: .values))
         case "check-library": self = .checkLibrary
+        case "reading-week": self = .readingWeek
         case "library-change": self = .libraryChange(change: try container.decode(HomeLibraryChange.self, forKey: .change))
         case "undo-rename": self = .undoRename(path: try container.decode(String.self, forKey: .path), token: try container.decode(Fingerprint.self, forKey: .token))
         default: throw DecodingError.dataCorruptedError(forKey: .action, in: container, debugDescription: "Unknown HomeWork")
@@ -3555,6 +3582,8 @@ enum HomeWork: Codable, Hashable, Sendable {
             try container.encode(values, forKey: .values)
         case .checkLibrary:
             try container.encode("check-library", forKey: .action)
+        case .readingWeek:
+            try container.encode("reading-week", forKey: .action)
         case let .libraryChange(change):
             try container.encode("library-change", forKey: .action)
             try container.encode(change, forKey: .change)
@@ -6111,6 +6140,7 @@ enum PreferenceValue: Codable, Hashable, Sendable {
 struct PreviewWireActRequest: Codable, Hashable, Sendable {
     let action: PreviewWireAction
     let doc: UInt64
+    let original: Fingerprint?
     let page: UInt64?
     let pages: PreviewWirePageField?
     let preview: Bool?
@@ -6121,6 +6151,7 @@ struct PreviewWireActRequest: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case action = "action"
         case doc = "doc"
+        case original = "original"
         case page = "page"
         case pages = "pages"
         case preview = "preview"
@@ -6135,6 +6166,8 @@ enum PreviewWireAction: String, Codable, Hashable, Sendable {
     case linkReference = "link-reference"
     case copy = "copy"
     case copyWithCitation = "copy-with-citation"
+    case useOriginal = "use-original"
+    case compareTranslation = "compare-translation"
     case share = "share"
     case print = "print"
     case readPage = "read-page"
@@ -6550,6 +6583,13 @@ struct PreviewWirePageRequest: Codable, Hashable, Sendable {
     let page: UInt64
 }
 
+struct PreviewWireParallelPassage: Codable, Hashable, Sendable {
+    let place: PdfRenderPreviewPlace
+    let revision: Fingerprint
+    let source: String
+    let text: String
+}
+
 struct PreviewWirePlaceRequest: Codable, Hashable, Sendable {
     let doc: UInt64
     let page: UInt64
@@ -6588,6 +6628,7 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
     case text(value: PdfRenderPageText)
     case highlights(value: PreviewWireHighlights)
     case selection(value: PreviewWireSelection)
+    case parallel(value: PreviewWireParallelPassage)
     case citation(label: String, revision: String, text: String)
     case effect(relabeled: [PreviewWirePageReply], selected: String?, value: PreviewWireEffect)
     case keys(commands: [PreviewWireCommand], shortcuts: [PreviewWireShortcut])
@@ -6637,6 +6678,7 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
         case "text": self = .text(value: try container.decode(PdfRenderPageText.self, forKey: .value))
         case "highlights": self = .highlights(value: try container.decode(PreviewWireHighlights.self, forKey: .value))
         case "selection": self = .selection(value: try container.decode(PreviewWireSelection.self, forKey: .value))
+        case "parallel": self = .parallel(value: try container.decode(PreviewWireParallelPassage.self, forKey: .value))
         case "citation": self = .citation(label: try container.decode(String.self, forKey: .label), revision: try container.decode(String.self, forKey: .revision), text: try container.decode(String.self, forKey: .text))
         case "effect": self = .effect(relabeled: try container.decode([PreviewWirePageReply].self, forKey: .relabeled), selected: try container.decodeIfPresent(String.self, forKey: .selected), value: try container.decode(PreviewWireEffect.self, forKey: .value))
         case "keys": self = .keys(commands: try container.decode([PreviewWireCommand].self, forKey: .commands), shortcuts: try container.decode([PreviewWireShortcut].self, forKey: .shortcuts))
@@ -6701,6 +6743,9 @@ enum PreviewWireReply: Codable, Hashable, Sendable {
             try container.encode(value, forKey: .value)
         case let .selection(value):
             try container.encode("selection", forKey: .kind)
+            try container.encode(value, forKey: .value)
+        case let .parallel(value):
+            try container.encode("parallel", forKey: .kind)
             try container.encode(value, forKey: .value)
         case let .citation(label, revision, text):
             try container.encode("citation", forKey: .kind)

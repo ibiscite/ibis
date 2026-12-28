@@ -430,7 +430,8 @@ fn highlights(
         "SELECT I.libraryID,P.key,F.key,I.key,N.type,
             CASE WHEN octet_length(N.text)>{MAX_ANNOTATION_BYTES} THEN NULL ELSE coalesce(N.text,'') END,
             CASE WHEN octet_length(N.comment)>{MAX_ANNOTATION_BYTES} THEN NULL ELSE coalesce(N.comment,'') END,
-            coalesce(N.pageLabel,'')
+            coalesce(N.pageLabel,''),
+            CASE WHEN octet_length(I.dateAdded)<=32 THEN I.dateAdded END
          FROM itemAnnotations N
          JOIN items I ON I.itemID=N.itemID
          JOIN itemAttachments A ON A.itemID=N.parentItemID
@@ -457,6 +458,7 @@ fn highlights(
             row.get_ref(5)?.as_str_or_null()?,
             row.get_ref(6)?.as_str_or_null()?,
             field(7)?,
+            field(8).ok(),
         ) {
             budget.charge(
                 mark.attachment.len()

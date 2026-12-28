@@ -167,6 +167,8 @@ pub struct PreviewActRequest {
     /// The page field beside Cite, as it stands. A window without one leaves it out.
     pub pages: Option<PreviewPageField>,
     pub selection: Option<u64>,
+    /// For CompareTranslation, the content revision of the chosen original PDF.
+    pub original: Option<Fingerprint>,
 }
 
 #[derive(Deserialize, Serialize, JsonSchema)]
@@ -202,6 +204,7 @@ impl PreviewActRequest {
             preview: None,
             revision: None,
             selection: None,
+            original: None,
         }
     }
 }
