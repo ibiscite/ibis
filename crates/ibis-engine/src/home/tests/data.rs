@@ -128,3 +128,50 @@ fn document_findings_distinguish_a_damaged_entry_and_keep_the_recovered_one() {
     assert_eq!(damaged.place.as_ref().map(|place| place.line), Some(1));
     assert_eq!(report.citations[1].works, ["An Invented Recovery"]);
 }
+
+#[test]
+fn a_document_check_for_shortcuts_uses_only_a_library_that_is_on() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("draft.md");
+    fs::write(&path, "See [@lantern2026].\n").unwrap();
+    let settings_file = fixture.settings.clone();
+    let grant = |library: &Path, on: &[&Path]| {
+        let on: Vec<_> = on.iter().map(|file| ibis_sources::named_library_id(file)).collect();
+        settings::Owner::open(settings_file.clone())
+            .change(|saved| {
+                saved.portable.library = Some(settings::LibrarySetting::Bibtex(library.to_owned()));
+                saved.device.spotlight_libraries = on.iter().cloned().collect();
+                Ok::<_, settings::SettingsError>(())
+            })
+            .unwrap();
+    };
+    let library = fixture.library.clone();
+    let other = PathBuf::from(fixture.path("other.bib"));
+    fs::write(&other, "@book{other, title={An Invented Other}}\n").unwrap();
+    let work = || HomeWork::CheckDocumentForShortcut { path: path.clone() };
+    let refused = Words(Language::default()).error(EngineError::because(
+        ErrorCode::NotFound,
+        ibis_core::contract::ErrorReason::ShortcutsPermission,
+    ));
+
+    grant(&library, &[]);
+    // `run` also names the file the app has open, which gives Shortcuts nothing.
+    let job = fixture.run(work());
+    assert!(job.result.is_none());
+    assert_eq!(job.status, refused);
+    assert!(!job.status.contains("test.bib"));
+
+    grant(&library, &[&library]);
+    let report = fixture.report(work());
+    assert_eq!(report.citations[0].works, ["An Invented Lantern"]);
+
+    // The document names a library that is off.
+    grant(&other, &[&other]);
+    fs::write(&path, "---\nbibliography: test.bib\n---\nSee [@lantern2026].\n").unwrap();
+    let job = fixture.run(work());
+    assert!(job.result.is_none());
+    assert_eq!(job.status, refused);
+    // The app's own check still reads it.
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    assert_eq!(report.citations[0].works, ["An Invented Lantern"]);
+}

@@ -343,6 +343,7 @@ impl Engine {
             search_client: self.search_client.clone(),
             zotero_better_bibtex: self.zotero_better_bibtex,
             for_ai_app: self.for_ai_app,
+            granted: self.granted.clone(),
             #[cfg(test)]
             online_test_http: self.online_test_http.clone(),
         }
@@ -404,6 +405,7 @@ impl Engine {
     /// The library chosen by this open, even when it was already warm.
     pub fn open_file_id(&self, path: &Path, cancel: &Cancellation) -> Result<LibraryId, EngineError> {
         cancel.check()?;
+        self.check_granted_file(path)?;
         let operation = self.resources.operation.recover_lock();
         let path = std::path::absolute(path).map_err(|_| error(ErrorCode::BadInput))?;
         // A folder of PDFs is read as the `.bib` Ibis keeps in it.
@@ -425,6 +427,7 @@ impl Engine {
             .map_err(source_error)?;
         let library = loaded.library.clone();
         cancel.check()?;
+        self.check_granted(&library)?;
         let checked = {
             let registry = self.shared.sources.recover_lock();
             // Attachment probes can require a fresh read of identical bytes.

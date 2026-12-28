@@ -582,6 +582,8 @@ pub struct Engine {
     zotero_better_bibtex: Option<bool>,
     /// Every path in a request is one an AI app named; see [`Engine::asked`].
     pub(crate) for_ai_app: bool,
+    /// The only libraries this engine may have; see [`Engine::only`].
+    granted: Option<Arc<BTreeSet<LibraryId>>>,
     #[cfg(test)]
     pub(crate) online_test_http: Option<Arc<crate::online::http::Http>>,
 }
@@ -655,6 +657,59 @@ impl Engine {
     /// person keeps out of their libraries.
     pub fn without_libraries(&self) -> Result<Self, EngineError> {
         self.isolated()
+    }
+
+    /// The same engine with only these libraries in it, for something outside Ibis the
+    /// person let use no others. It never opens another file either, so nothing it
+    /// answers, suggests or looks up online can come from one.
+    pub(crate) fn only(&self, granted: &BTreeSet<LibraryId>) -> Result<Self, EngineError> {
+        let whole = self.state()?;
+        let limited = |engine: Self| Self {
+            granted: Some(Arc::new(granted.clone())),
+            ..engine
+        };
+        if whole.libraries.keys().all(|library| granted.contains(library)) {
+            return Ok(limited(self.clone()));
+        }
+        let snapshot = whole.index.snapshot();
+        let kept: Vec<_> = snapshot
+            .objects()
+            .iter()
+            .enumerate()
+            .filter(|(_, item)| granted.contains(&item.object.id().library))
+            .map(|(position, _)| position)
+            .collect();
+        let snapshot = Snapshot::new_reusing(Vec::new(), snapshot, &kept).map_err(|_| error(ErrorCode::Internal))?;
+        let mut state = State::clone(&whole);
+        state.libraries.retain(|library, _| granted.contains(library));
+        state.zotero_search = None;
+        state.index = Arc::new(SnapshotIndex::updated(Arc::new(snapshot), &whole.index));
+        Ok(limited(Self {
+            shared: Arc::new(Shared::new(Arc::new(state))),
+            ..self.isolated()?
+        }))
+    }
+
+    /// Refused for a library this engine was not given.
+    fn check_granted(&self, library: &LibraryId) -> Result<(), EngineError> {
+        match &self.granted {
+            Some(granted) if !granted.contains(library) => Err(EngineError::because(
+                ErrorCode::NotFound,
+                ErrorReason::ShortcutsPermission,
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    /// The same for a file, before it is read.
+    fn check_granted_file(&self, path: &std::path::Path) -> Result<(), EngineError> {
+        if self.granted.is_none() {
+            return Ok(());
+        }
+        let path = std::path::absolute(path).map_err(|_| error(ErrorCode::BadInput))?;
+        let library = ibis_sources::inspect_io(move || ibis_sources::named_library_id(&path))
+            .ok_or_else(|| error(ErrorCode::SourceUnavailable))?;
+        self.check_granted(&library)
     }
 
     /// Whether `other` shows the same libraries, whatever is read next.
@@ -817,6 +872,7 @@ impl Engine {
             search_client: None,
             zotero_better_bibtex: None,
             for_ai_app: false,
+            granted: None,
             #[cfg(test)]
             online_test_http: None,
         }

@@ -50,6 +50,10 @@ pub enum SystemAction {
     VerifyCitations {
         text: String,
     },
+    /// The same check for the Mac's Shortcuts, with only the libraries granted to it.
+    ShortcutVerifyCitations {
+        text: String,
+    },
     /// Apply a finding to the original clipboard snapshot without another lookup.
     FixCitation {
         text: String,

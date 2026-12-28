@@ -608,6 +608,13 @@ person's decision. MCP has no edit, delete, approve or Undo method. Citation
 verification also uses the system contract: the engine supplies statuses and
 precise correction spans, and the picker copies the corrected text.
 
+Shortcuts on the Mac sends its own actions: `for_shortcuts` in
+`system_actions.rs` lists them, and a document check is
+`check-document-for-shortcut`. They run on `Engine::only`, a copy with nothing
+but the libraries granted in Settings, which refuses to open any other file.
+Suggestions and online checks made from it can't draw on the rest. A new
+intent that reads a library belongs there too.
+
 ## Engine model
 
 ```

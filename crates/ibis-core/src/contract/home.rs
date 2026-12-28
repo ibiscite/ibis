@@ -187,6 +187,10 @@ pub enum HomeWork {
     CheckDocumentLocal {
         path: String,
     },
+    /// The local check for the Mac's Shortcuts, with only the libraries granted to it.
+    CheckDocumentForShortcut {
+        path: String,
+    },
     ExportDocument {
         path: String,
         format: HomeExportFormat,

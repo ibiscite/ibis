@@ -115,6 +115,7 @@ reason-upload-sign-in = The service refused the sign-in token. Make a new token 
 reason-zotero-add-authorization = Ibis doesn’t have permission to add references to Zotero. Open Zotero 10, try again, and choose Always Allow.
 reason-online-bib = Ibis couldn’t change that BibTeX file. Choose a writable .bib file and check that the entry hasn’t changed.
 reason-settings-read-timeout = Reading the Ibis app’s library settings timed out.
+reason-shortcuts-permission = This library or reference isn’t available to Shortcuts. In Ibis, go to Settings › { settings-libraries } and turn on Spotlight and Shortcuts for the library.
 reason-no-library-chosen = No library is chosen in Ibis on this computer.
     .cli = Choose one in Ibis, or name one with --file PATH, --zotero or --zotero-group ID.
     .agent = Ask the person to open Ibis and choose their Zotero library or a reference file.
@@ -3179,7 +3180,7 @@ picker-command-palette-help = Choose which libraries Command Palette can search 
 picker-desktop-search-library = Show references from { $name } in desktop search
 picker-spotlight-library = Show references in Spotlight and Shortcuts
 picker-spotlight-named-library = Show { $name } in Spotlight and Shortcuts
-picker-spotlight-explanation = Spotlight and Shortcuts can find these references outside Ibis on this Mac. When off, shortcuts that saved them can’t cite them.
+picker-spotlight-explanation = Spotlight and Shortcuts can find these references outside Ibis on this Mac. When off, no shortcut can use them.
 picker-larger-picker = Larger Picker
 picker-sort = Sort Results
 # Each sort as a command, in Commands, menus and Settings > Shortcuts alike.

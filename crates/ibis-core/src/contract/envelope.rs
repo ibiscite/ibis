@@ -240,6 +240,8 @@ pub enum ErrorReason {
     UploadSignIn,
     /// No library was named, and the Ibis app here has none chosen.
     NoLibraryChosen,
+    /// The person has not let the Mac's Shortcuts use what this needs, or it is gone.
+    ShortcutsPermission,
     /// Zotero is running but does not let other applications read it.
     ZoteroSharingOff,
     /// The local Zotero installation predates Zotero 10.

@@ -103,10 +103,12 @@ device. Ibis uses Screen Recording only to capture the box you draw.
   library on in Settings › Libraries to give this Mac’s Spotlight the reference
   titles and opaque identifiers, and to let shortcuts search its references,
   read their titles, authors and years, and cite them. Turning it off removes
-  the titles from the index, and references a shortcut saved stop working.
-  Text a shortcut already received stays where it went. Shortcuts that look up
-  an identifier or check or list the citations in a document or text you give
-  them use your library whether or not it is on.
+  the titles from the index, and no shortcut can search, cite, check or list
+  its references. Text a shortcut already received stays where it went.
+  A shortcut can’t use a bibliography file a document names unless that file is
+  the chosen library and is on. With Online actions on, Look Up can still send
+  the identifier the shortcut was given; nothing from a library that is off is
+  sent. This doesn’t change what you do in Ibis itself.
 - **macOS paste:** reads app/process and opaque Accessibility document/surface
   identities, plus secure-input state and elapsed time since keyboard/button
   input. It does not read document titles, field values, key contents or click

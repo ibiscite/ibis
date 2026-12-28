@@ -280,6 +280,7 @@ fn writes(work: &HomeWork) -> bool {
         | OpenDocument { .. }
         | CheckDocument { .. }
         | CheckDocumentLocal { .. }
+        | CheckDocumentForShortcut { .. }
         | CopyCitation { .. }
         | ReviewBibliography { .. }
         | OpenReference { .. }
@@ -431,7 +432,7 @@ impl Session {
         use HomeWork::*;
         let read = matches!(
             request.work,
-            CheckDocument { .. } | CheckDocumentLocal { .. } | OpenDocument { .. }
+            CheckDocument { .. } | CheckDocumentLocal { .. } | CheckDocumentForShortcut { .. } | OpenDocument { .. }
         );
         let replaceable = read || matches!(request.work, ChooseDocument { .. } | PrepareShare { .. });
         let share = matches!(request.work, PrepareShare { .. });
@@ -790,6 +791,13 @@ impl Work {
         let defaults = settings::Settings::default();
         let saved = loaded.cites().unwrap_or(&defaults);
         let mut work = request.work;
+        if let CheckDocumentForShortcut { path } = work {
+            self.phase("home-loading-library")?;
+            self.engine = crate::system_actions::shortcuts_libraries(&self.engine, saved, &self.cancel)
+                .and_then(|granted| self.engine.only(&granted))
+                .map_err(|error| self.words.error(error))?;
+            return self.check(self.document(path)?, false);
+        }
         let source = library_source(request.library_file, saved).map_err(|error| self.words.error(error))?;
         // Save must protect the library used for this preview even if Settings changes.
         if matches!(work, PrepareShare { .. } | Share { .. })
@@ -866,6 +874,7 @@ impl Work {
                 _ => Err(self.words.get("home-report-changed")),
             },
             CheckDocument { path } => self.check(self.document(path)?, true),
+            CheckDocumentForShortcut { .. } => Err(self.words.error(ErrorCode::Usage.into())),
             CheckDocumentLocal { path } | OpenDocument { path } => {
                 self.check(opened.map_or_else(|| self.document(path), Ok)?, false)
             }

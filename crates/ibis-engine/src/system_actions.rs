@@ -188,58 +188,27 @@ pub(crate) fn perform(
         SystemAction::DesktopReferences { .. } if !desktop_enabled(saved) => {
             return Ok(SystemActionResult::DesktopResults { rows: Vec::new() });
         }
-        SystemAction::Search { .. } | SystemAction::References { .. } if !desktop_enabled(saved) => {
-            return Ok(SystemActionResult::References { references: Vec::new() });
-        }
-        SystemAction::SpotlightOpen { .. } | SystemAction::Cite { .. } if !desktop_enabled(saved) => {
+        SystemAction::SpotlightOpen { .. } if !desktop_enabled(saved) => {
             return Err(ErrorCode::NotFound.into());
         }
         _ => {}
     }
-    // A grant names a library Settings chose, never a file opened for one session.
+    if for_shortcuts(&action) {
+        return shortcut(action, request.language, &engine()?, saved, settings, &cancel);
+    }
     let desktop = matches!(
         action,
         SystemAction::SpotlightLibraries {}
             | SystemAction::SpotlightOpen { .. }
             | SystemAction::DesktopSearch { .. }
             | SystemAction::DesktopReferences { .. }
-            | SystemAction::Search { .. }
-            | SystemAction::References { .. }
-            | SystemAction::Cite { .. }
     );
     let engine = engine()?;
     let file = if desktop { None } else { request.file };
     open(&engine, saved, file, &cancel)?;
     let snapshot = engine.snapshot()?;
-    let citation = match action {
-        SystemAction::VerifyCitations { text } => {
-            if text.trim().is_empty() {
-                let message = crate::catalogue::say(request.language, "verify-empty-clipboard", &[]);
-                return Ok(SystemActionResult::CitationReview {
-                    review: CitationReview {
-                        rows: Vec::new(),
-                        copy: citation_copy(request.language, text, 0),
-                        message: Some(message.clone()),
-                        report: message,
-                        library: None,
-                    },
-                });
-            }
-            let engine = engine.with_online_settings(settings.to_path_buf());
-            let input = crate::VerifyRequest {
-                text,
-                online: engine.online_actions_enabled(),
-                // A person asked to check this text, so titles are searched too.
-                search: engine.online_actions_enabled(),
-                related: None,
-            };
-            let result = engine.verify(&input, &cancel)?;
-            return Ok(SystemActionResult::CitationReview {
-                review: result
-                    .value
-                    .picker_review(request.language, engine.default_add_library(), input.text),
-            });
-        }
+    match action {
+        SystemAction::VerifyCitations { text } => verify_citations(&engine, request.language, text, settings, &cancel),
         SystemAction::DesktopSearch { query } => {
             let libraries = granted_libraries(&engine, &saved.device.spotlight_libraries)?;
             let mut rows = Vec::new();
@@ -253,7 +222,7 @@ pub(crate) fn perform(
                     .filter_map(|hit| desktop_row(&hit.item, request.language))
                     .collect();
             }
-            return Ok(SystemActionResult::DesktopResults { rows });
+            Ok(SystemActionResult::DesktopResults { rows })
         }
         SystemAction::DesktopReferences { ids } => {
             let libraries = granted_libraries(&engine, &saved.device.spotlight_libraries)?;
@@ -264,32 +233,170 @@ pub(crate) fn perform(
                 .filter(|item| libraries.contains(&item.library))
                 .filter_map(|item| desktop_row(snapshot.get(item)?, request.language))
                 .collect();
-            return Ok(SystemActionResult::DesktopResults { rows });
+            Ok(SystemActionResult::DesktopResults { rows })
         }
-        SystemAction::Search { query } => {
-            let libraries = granted_libraries(&engine, &saved.device.spotlight_libraries)?;
-            let mut search = search_request(query, SEARCH_LIMIT);
-            search.libraries = Some(libraries.into_iter().collect());
-            let hits = engine.search(&search, &cancel)?.hits;
-            return Ok(SystemActionResult::References {
-                references: hits
-                    .iter()
-                    .filter_map(|hit| hit.item.object.as_record())
-                    .map(|record| reference(record, request.language))
-                    .collect(),
-            });
+        SystemAction::SpotlightLibraries {} => Ok(SystemActionResult::SpotlightLibraries {
+            libraries: engine
+                .libraries()?
+                .libraries
+                .into_iter()
+                .filter_map(|library| {
+                    let name = engine.picker_library_name(&library.id)?;
+                    Some(SpotlightLibrary {
+                        enabled: saved.device.spotlight_libraries.contains(&library.id),
+                        id: library.id,
+                        name,
+                    })
+                })
+                .collect(),
+        }),
+        SystemAction::SpotlightOpen { id } => {
+            let record = resolve(&snapshot, &id).ok_or(ErrorCode::NotFound)?;
+            if !granted_libraries(&engine, &saved.device.spotlight_libraries)?.contains(&record.id.library) {
+                return Err(ErrorCode::NotFound.into());
+            }
+            Ok(SystemActionResult::Text { text: id })
         }
+        SystemAction::PickerLink { .. }
+        | SystemAction::DropFiles { .. }
+        | SystemAction::FixCitation { .. }
+        | SystemAction::Recent { .. }
+        | SystemAction::McpSetup { .. }
+        | SystemAction::McpClients {}
+        | SystemAction::AiStatus {}
+        | SystemAction::AiAdditions { .. }
+        | SystemAction::SpotlightPage { .. }
+        | SystemAction::DoiQuery { .. }
+        | SystemAction::Search { .. }
+        | SystemAction::References { .. }
+        | SystemAction::Cite { .. }
+        | SystemAction::DocumentBibliography { .. }
+        | SystemAction::Lookup { .. }
+        | SystemAction::ShortcutVerifyCitations { .. } => Err(ErrorCode::Usage.into()),
+    }
+}
+
+fn verify_citations(
+    engine: &Engine,
+    language: Language,
+    text: String,
+    settings: &Path,
+    cancel: &Cancellation,
+) -> Result<SystemActionResult, EngineError> {
+    if text.trim().is_empty() {
+        let message = crate::catalogue::say(language, "verify-empty-clipboard", &[]);
+        return Ok(SystemActionResult::CitationReview {
+            review: CitationReview {
+                rows: Vec::new(),
+                copy: citation_copy(language, text, 0),
+                message: Some(message.clone()),
+                report: message,
+                library: None,
+            },
+        });
+    }
+    let engine = engine.clone().with_online_settings(settings.to_path_buf());
+    let input = crate::VerifyRequest {
+        text,
+        online: engine.online_actions_enabled(),
+        // A person asked to check this text, so titles are searched too.
+        search: engine.online_actions_enabled(),
+        related: None,
+    };
+    let result = engine.verify(&input, cancel)?;
+    Ok(SystemActionResult::CitationReview {
+        review: result
+            .value
+            .picker_review(language, engine.default_add_library(), input.text),
+    })
+}
+
+/// What only the Mac's Shortcuts actions send. The app itself never does.
+fn for_shortcuts(action: &SystemAction) -> bool {
+    matches!(
+        action,
+        SystemAction::Search { .. }
+            | SystemAction::References { .. }
+            | SystemAction::Cite { .. }
+            | SystemAction::DocumentBibliography { .. }
+            | SystemAction::Lookup { .. }
+            | SystemAction::ShortcutVerifyCitations { .. }
+    )
+}
+
+/// Names no library, and says the same of a reference that is gone.
+fn not_for_shortcuts() -> EngineError {
+    EngineError::because(ErrorCode::NotFound, ErrorReason::ShortcutsPermission)
+}
+
+/// Open the library Settings chose and say what of it the person lets Shortcuts use.
+/// A file opened for one session is never part of it.
+pub(crate) fn shortcuts_libraries(
+    engine: &Engine,
+    saved: &settings::Settings,
+    cancel: &Cancellation,
+) -> Result<BTreeSet<LibraryId>, EngineError> {
+    if saved.chosen().is_none() {
+        return Err(EngineError::because(ErrorCode::NotFound, ErrorReason::NoLibraryChosen));
+    }
+    if !desktop_enabled(saved) {
+        return Err(not_for_shortcuts());
+    }
+    open(engine, saved, None, cancel)?;
+    // One that couldn't be read again just now answers as it was last read, as in the app.
+    let mut granted = saved.device.spotlight_libraries.clone();
+    let open: BTreeSet<_> = engine
+        .libraries()?
+        .libraries
+        .into_iter()
+        .map(|library| library.id)
+        .collect();
+    granted.retain(|library| open.contains(library));
+    if granted.is_empty() {
+        return Err(not_for_shortcuts());
+    }
+    Ok(granted)
+}
+
+fn shortcut(
+    action: SystemAction,
+    language: Language,
+    whole: &Engine,
+    saved: &settings::Settings,
+    settings: &Path,
+    cancel: &Cancellation,
+) -> Result<SystemActionResult, EngineError> {
+    let allowed = shortcuts_libraries(whole, saved, cancel);
+    if let SystemAction::Lookup { identifier } = action {
+        let text = shortcut_lookup(allowed, identifier, whole, saved, settings, cancel)?;
+        return Ok(SystemActionResult::Text { text });
+    }
+    let granted = allowed?;
+    if let SystemAction::Search { query } = action {
+        // The whole engine keeps its index between keystrokes.
+        let mut search = search_request(query, SEARCH_LIMIT);
+        search.libraries = Some(granted.into_iter().collect());
+        let hits = whole.search(&search, cancel)?.hits;
+        return Ok(SystemActionResult::References {
+            references: hits
+                .iter()
+                .filter_map(|hit| hit.item.object.as_record())
+                .map(|record| reference(record, language))
+                .collect(),
+        });
+    }
+    let engine = whole.only(&granted)?;
+    let snapshot = engine.snapshot()?;
+    let citation = match action {
         SystemAction::References { ids } => {
             if ids.len() > SELECTION_LIMIT {
                 return Err(ErrorCode::ResourceLimit.into());
             }
-            let libraries = granted_libraries(&engine, &saved.device.spotlight_libraries)?;
             return Ok(SystemActionResult::References {
                 references: ids
                     .iter()
                     .filter_map(|id| resolve(&snapshot, id))
-                    .filter(|record| libraries.contains(&record.id.library))
-                    .map(|record| reference(record, request.language))
+                    .map(|record| reference(record, language))
                     .collect(),
             });
         }
@@ -298,14 +405,13 @@ pub(crate) fn perform(
             format,
             bibliography,
         } => {
-            let libraries = granted_libraries(&engine, &saved.device.spotlight_libraries)?;
-            let items = selection(&snapshot, &libraries, &ids)?;
-            render(&engine, items, format.as_deref(), bibliography, saved, &cancel)?
+            let items = selection(&snapshot, &ids)?;
+            render(&engine, items, format.as_deref(), bibliography, saved, cancel)?
         }
         SystemAction::DocumentBibliography { path, style } => {
             let output = format(style.as_deref(), true, saved)?;
             let document = local_path(path)?;
-            let own = engine.own_bibliography_engine(&document, &cancel)?;
+            let own = engine.own_bibliography_engine(&document, cancel)?;
             if !own.failed.is_empty() {
                 return Err(EngineError::because(
                     ErrorCode::BadInput,
@@ -319,7 +425,7 @@ pub(crate) fn perform(
                     output,
                     destination: None,
                 },
-                &cancel,
+                cancel,
             )?;
             match exported.value {
                 ExportResult::Exported {
@@ -338,70 +444,64 @@ pub(crate) fn perform(
                 }
             }
         }
-        SystemAction::Lookup { identifier } => {
-            let id = identifier::parse_lookup(&identifier).ok_or_else(crate::online::input)?;
-            let candidates = identifier_matches(&engine, &id, &cancel)?;
-            let text = match candidates.as_slice() {
-                [item] => render(&engine, vec![item.clone()], None, true, saved, &cancel)?.text,
-                [] => {
-                    crate::online::lookup(
-                        &engine.with_online_settings(settings.to_path_buf()),
-                        crate::online::LookupRequest {
-                            related: None,
-                            identifier,
-                            pdf: None,
-                            cff: None,
-                            style: None,
-                        },
-                        &cancel,
-                    )?
-                    .data
-                    .found
-                    .ok_or_else(crate::online::not_found)?
-                    .citation
-                }
-                _ => return Err(ErrorCode::BadInput.into()),
-            };
-            return Ok(SystemActionResult::Text { text });
+        SystemAction::ShortcutVerifyCitations { text } => {
+            return verify_citations(&engine, language, text, settings, cancel);
         }
-        SystemAction::SpotlightLibraries {} => {
-            return Ok(SystemActionResult::SpotlightLibraries {
-                libraries: engine
-                    .libraries()?
-                    .libraries
-                    .into_iter()
-                    .filter_map(|library| {
-                        let name = engine.picker_library_name(&library.id)?;
-                        Some(SpotlightLibrary {
-                            enabled: saved.device.spotlight_libraries.contains(&library.id),
-                            id: library.id,
-                            name,
-                        })
-                    })
-                    .collect(),
-            });
-        }
-        SystemAction::SpotlightOpen { id } => {
-            let record = resolve(&snapshot, &id).ok_or(ErrorCode::NotFound)?;
-            if !granted_libraries(&engine, &saved.device.spotlight_libraries)?.contains(&record.id.library) {
-                return Err(ErrorCode::NotFound.into());
-            }
-            return Ok(SystemActionResult::Text { text: id });
-        }
-        SystemAction::PickerLink { .. }
-        | SystemAction::DropFiles { .. }
-        | SystemAction::FixCitation { .. }
-        | SystemAction::Recent { .. }
-        | SystemAction::McpSetup { .. }
-        | SystemAction::McpClients {}
-        | SystemAction::AiStatus {}
-        | SystemAction::AiAdditions { .. }
-        | SystemAction::SpotlightPage { .. }
-        | SystemAction::DoiQuery { .. } => {
-            return Err(ErrorCode::Usage.into());
-        }
+        _ => return Err(ErrorCode::Usage.into()),
     };
     Ok(SystemActionResult::Citation { citation })
+}
+
+/// Without a library to look in, an identifier can still be looked up online:
+/// only what the shortcut was given is sent.
+fn shortcut_lookup(
+    allowed: Result<BTreeSet<LibraryId>, EngineError>,
+    identifier: String,
+    whole: &Engine,
+    saved: &settings::Settings,
+    settings: &Path,
+    cancel: &Cancellation,
+) -> Result<String, EngineError> {
+    let id = identifier::parse_lookup(&identifier).ok_or_else(crate::online::input)?;
+    let (engine, refused) = match allowed {
+        Ok(granted) => {
+            let engine = whole.only(&granted)?;
+            match identifier_matches(whole, &granted, &id, cancel)?.as_slice() {
+                [item] => return Ok(render(&engine, vec![item.clone()], None, true, saved, cancel)?.text),
+                [] => {}
+                _ => return Err(ErrorCode::BadInput.into()),
+            }
+            (engine, None)
+        }
+        Err(error)
+            if matches!(
+                error.reason,
+                Some(ErrorReason::ShortcutsPermission | ErrorReason::NoLibraryChosen)
+            ) =>
+        {
+            (whole.without_libraries()?, Some(error))
+        }
+        Err(error) => return Err(error),
+    };
+    let engine = engine.with_online_settings(settings.to_path_buf());
+    if let Some(error) = refused.filter(|_| !engine.online_actions_enabled()) {
+        return Err(error);
+    }
+    Ok(crate::online::lookup(
+        &engine,
+        crate::online::LookupRequest {
+            related: None,
+            identifier,
+            pdf: None,
+            cff: None,
+            style: None,
+        },
+        cancel,
+    )?
+    .data
+    .found
+    .ok_or_else(crate::online::not_found)?
+    .citation)
 }
 
 pub(crate) fn citation_copy(language: Language, text: String, count: usize) -> CitationCopy {
@@ -561,21 +661,15 @@ fn reference(record: &Record, language: Language) -> SystemReference {
     }
 }
 
-/// A reference outside the granted libraries reads the same as a missing one.
-fn selection(
-    snapshot: &Snapshot,
-    libraries: &BTreeSet<LibraryId>,
-    ids: &[String],
-) -> Result<Vec<ItemRef>, EngineError> {
+fn selection(snapshot: &Snapshot, ids: &[String]) -> Result<Vec<ItemRef>, EngineError> {
     if ids.is_empty() || ids.len() > SELECTION_LIMIT {
         return Err(ErrorCode::BadInput.into());
     }
     ids.iter()
         .map(|id| {
             resolve(snapshot, id)
-                .filter(|record| libraries.contains(&record.id.library))
                 .map(|record| record.id.clone())
-                .ok_or(ErrorCode::NotFound.into())
+                .ok_or_else(not_for_shortcuts)
         })
         .collect()
 }
@@ -593,11 +687,17 @@ fn search_request(query: String, limit: usize) -> SearchRequest {
     }
 }
 
-fn identifier_matches(engine: &Engine, id: &Identifier, cancel: &Cancellation) -> Result<Vec<ItemRef>, EngineError> {
+fn identifier_matches(
+    engine: &Engine,
+    granted: &BTreeSet<LibraryId>,
+    id: &Identifier,
+    cancel: &Cancellation,
+) -> Result<Vec<ItemRef>, EngineError> {
     let matches = |id: &Identifier| -> Result<Vec<ItemRef>, EngineError> {
-        let query = format!("{}:{}", id.kind, id.value);
+        let mut search = search_request(format!("{}:{}", id.kind, id.value), 2);
+        search.libraries = Some(granted.iter().cloned().collect());
         Ok(engine
-            .search(&search_request(query, 2), cancel)?
+            .search(&search, cancel)?
             .hits
             .iter()
             .filter_map(|hit| hit.item.object.as_record())
@@ -1417,14 +1517,13 @@ mod tests {
         assert_eq!(export().err().unwrap().reason, Some(ErrorReason::DocumentCitations));
         let own = "@book{lantern, title={The chapter's own lantern}, year={2020}}";
         fs::write(document.with_file_name("chapter.bib"), own).unwrap();
+        // A file a document names is no way round the permission.
+        assert_eq!(export().err().unwrap().reason, Some(ErrorReason::ShortcutsPermission));
+        fs::write(&document, named.replace("chapter.bib", "invented.bib")).unwrap();
         let Ok(SystemActionResult::Citation { citation }) = export() else {
-            panic!("expected the document's own bibliography")
+            panic!("expected the bibliography the document names")
         };
-        assert!(
-            citation.text.to_lowercase().contains("own lantern"),
-            "{}",
-            citation.text
-        );
+        assert!(citation.text.to_lowercase().contains("invented lanterns"));
         fs::write(document.clone(), "A missing reference [@missing].\n").unwrap();
         assert_eq!(export().err().unwrap().reason, Some(ErrorReason::DocumentCitations));
     }
@@ -1435,11 +1534,12 @@ mod tests {
         let other = fixture.library.with_file_name("other.bib");
         fs::write(&other, "@book{secret, title={Invented Secrets}, year={2026}}").unwrap();
         // The file a person opened in the app for this session changes nothing here.
-        let ids = |file: Option<&Path>, action| {
-            let Ok(SystemActionResult::References { references }) = fixture.call_with(file, action) else {
-                panic!("expected references")
-            };
-            references.into_iter().map(|reference| reference.id).collect::<Vec<_>>()
+        let ids = |file: Option<&Path>, action| match fixture.call_with(file, action) {
+            Ok(SystemActionResult::References { references }) => {
+                Ok(references.into_iter().map(|reference| reference.id).collect::<Vec<_>>())
+            }
+            Err(error) => Err(error.reason),
+            _ => panic!("expected references"),
         };
         let search = |file: Option<&Path>, query: &str| ids(file, SystemAction::Search { query: query.into() });
         let saved = |file: Option<&Path>, id: &str| ids(file, SystemAction::References { ids: vec![id.into()] });
@@ -1451,7 +1551,7 @@ mod tests {
             };
             match fixture.call_with(file, action) {
                 Ok(SystemActionResult::Citation { citation }) => Ok(citation.text),
-                Err(error) => Err(error.code),
+                Err(error) => Err(error.reason),
                 _ => panic!("expected a citation"),
             }
         };
@@ -1464,13 +1564,14 @@ mod tests {
             lanterns.next().unwrap().id.opaque_reference()
         };
         let files = [None, Some(fixture.library.as_path()), Some(other.as_path())];
+        let refused = Some(ErrorReason::ShortcutsPermission);
         let hidden = || {
             for file in files {
-                assert!(search(file, "lanterns").is_empty());
-                assert!(search(file, "").is_empty());
-                assert!(search(file, &id).is_empty());
-                assert!(saved(file, &id).is_empty());
-                assert_eq!(cite(file, &id), Err(ErrorCode::NotFound));
+                for query in ["lanterns", "", id.as_str()] {
+                    assert_eq!(search(file, query), Err(refused));
+                }
+                assert_eq!(saved(file, &id), Err(refused));
+                assert_eq!(cite(file, &id), Err(refused));
             }
         };
         hidden();
@@ -1478,9 +1579,10 @@ mod tests {
         for _ in 0..2 {
             grant(true);
             for file in files {
-                assert_eq!(search(file, "lanterns"), [id.clone()]);
-                assert!(search(file, "secrets").is_empty());
-                assert_eq!(saved(file, &id), [id.clone()]);
+                assert_eq!(search(file, "lanterns"), Ok(vec![id.clone()]));
+                assert_eq!(search(file, "secrets"), Ok(Vec::new()));
+                assert_eq!(saved(file, &id), Ok(vec![id.clone()]));
+                assert_eq!(cite(file, "id:missing"), Err(refused));
                 assert_eq!(cite(file, &id).as_deref(), Ok("[@lantern]"));
             }
             grant(false);
@@ -1489,38 +1591,115 @@ mod tests {
     }
 
     #[test]
-    fn a_selection_leaves_out_libraries_that_are_open_but_not_granted() {
+    fn an_engine_for_shortcuts_has_nothing_of_a_library_that_is_off() {
         let fixture = Library::new(REFERENCES);
         let other = fixture.library.with_file_name("other.bib");
         fs::write(&other, "@book{secret, title={Invented Secrets}, year={2026}}").unwrap();
-        let engine = test_engine().unwrap();
-        for file in [&fixture.library, &other] {
-            engine.open_file_id(file, &Cancellation::default()).unwrap();
-        }
+        let cancel = Cancellation::default();
+        let whole = test_engine().unwrap();
+        let on = whole.open_file_id(&fixture.library, &cancel).unwrap();
+        let off = whole.open_file_id(&other, &cancel).unwrap();
+        let engine = whole.only(&BTreeSet::from([on.clone()])).unwrap();
+        let open: Vec<_> = engine
+            .libraries()
+            .unwrap()
+            .libraries
+            .into_iter()
+            .map(|open| open.id)
+            .collect();
+        assert_eq!(open, [on.clone()]);
         let snapshot = engine.snapshot().unwrap();
-        let record = |title: &str| {
-            let mut records = snapshot.objects().iter().filter_map(|item| item.object.as_record());
-            records
-                .find(|record| record.summary().title.as_deref() == Some(title))
-                .unwrap()
-                .id
-                .clone()
+        assert!(snapshot.objects().iter().all(|item| item.object.id().library == on));
+        let opaque = |library: &LibraryId| {
+            let whole = whole.snapshot().unwrap();
+            let mut items = whole.objects().iter().map(|item| item.object.id().clone());
+            items.find(|item| item.library == *library).unwrap().opaque_reference()
         };
-        let (open, secret) = (record("Invented Lanterns"), record("Invented Secrets"));
-        assert_ne!(open.library, secret.library);
-        let grants = BTreeSet::from([open.library.clone()]);
-        let granted = granted_libraries(&engine, &grants).unwrap();
-        let ids = [open.opaque_reference(), secret.opaque_reference()];
-        assert_eq!(selection(&snapshot, &granted, &ids[..1]).unwrap(), [open]);
+        assert!(selection(&snapshot, &[opaque(&on)]).is_ok());
         assert_eq!(
-            selection(&snapshot, &granted, &ids).err().unwrap().code,
-            ErrorCode::NotFound
+            selection(&snapshot, &[opaque(&on), opaque(&off)]).err().unwrap().reason,
+            Some(ErrorReason::ShortcutsPermission)
         );
+        // It can't be opened again either, and the engine the app uses still has both.
+        assert_eq!(
+            engine.open_file_id(&other, &cancel).err().unwrap().reason,
+            Some(ErrorReason::ShortcutsPermission)
+        );
+        assert_eq!(whole.libraries().unwrap().libraries.len(), 2);
+
+        let check = |engine: &Engine| {
+            let text = "See [@lantern] and [@secret].".to_owned();
+            let Ok(SystemActionResult::CitationReview { review }) =
+                verify_citations(engine, Language::English, text, fixture.settings.path(), &cancel)
+            else {
+                panic!("expected a review")
+            };
+            let held = |row: &CitationReviewRow| matches!(row.status, CitationReviewStatus::InLibrary);
+            assert!(engine.is_same(&whole) || !review.report.contains("Invented Secrets"));
+            review.rows.iter().map(held).collect::<Vec<_>>()
+        };
+        assert_eq!(check(&whole), [true, true]);
+        assert_eq!(check(&engine), [true, false]);
+
+        // With every library on, nothing is read or indexed again.
+        assert!(whole.only(&BTreeSet::from([on, off])).unwrap().is_same(&whole));
+    }
+
+    #[test]
+    fn shortcuts_check_and_look_up_only_while_the_library_is_granted() {
+        let fixture = Library::new(REFERENCES);
+        let document = fixture.library.with_extension("md");
+        fs::write(&document, "A citation [@lantern].\n").unwrap();
+        let path = document.to_str().unwrap();
+        let actions = || {
+            [
+                SystemAction::ShortcutVerifyCitations {
+                    text: "Read [@lantern].".into(),
+                },
+                SystemAction::DocumentBibliography {
+                    path: path.into(),
+                    style: None,
+                },
+                SystemAction::Lookup {
+                    identifier: "10.98765/invented".into(),
+                },
+            ]
+        };
+        let refused = |reason| {
+            for action in actions() {
+                assert_eq!(fixture.call(action).err().unwrap().reason, Some(reason));
+            }
+        };
+        refused(ErrorReason::ShortcutsPermission);
+        let grant = fixture.grant();
+        grant(true);
+        for action in actions() {
+            assert!(fixture.call(action).is_ok());
+        }
+        grant(false);
+        refused(ErrorReason::ShortcutsPermission);
+        // The app's own check needs no permission for Shortcuts.
+        let own = SystemAction::VerifyCitations {
+            text: "Read [@lantern].".into(),
+        };
+        let Ok(SystemActionResult::CitationReview { review }) = fixture.call(own) else {
+            panic!("expected a review")
+        };
+        assert!(matches!(review.rows[0].status, CitationReviewStatus::InLibrary));
+        fixture
+            .settings
+            .change(|saved| {
+                saved.portable.library = None;
+                Ok::<_, settings::SettingsError>(())
+            })
+            .unwrap();
+        refused(ErrorReason::NoLibraryChosen);
     }
 
     #[test]
     fn identifier_lookup_prefers_local_matches_and_respects_the_online_switch() {
         let fixture = Library::new(REFERENCES);
+        fixture.grant()(true);
         for (identifier, title) in [
             ("https://doi.org/10.98765/invented", "Invented lanterns"),
             ("ISBN 9780306406157", "Invented bridges"),

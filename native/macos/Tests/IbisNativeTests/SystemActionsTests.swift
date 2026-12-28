@@ -24,8 +24,24 @@ final class SystemActionsTests: XCTestCase {
 
         let search = SearchReferencesIntent()
         search.query = "lanterns"
-        let hidden = try await search.perform()
-        XCTAssertEqual(hidden.value?.count, 0)
+        let checkText = CheckCitationsIntent()
+        checkText.text = "See [@vale2024lanterns]."
+        let ownDocument = CheckDocumentIntent()
+        ownDocument.document = IntentFile(data: Data("[@vale2024lanterns]\n".utf8), filename: "Invented.md")
+        func assertRefused(_ name: String, line: UInt = #line, _ perform: () async throws -> Void) async {
+            do {
+                try await perform()
+                XCTFail("\(name) used a library that is off.", line: line)
+            } catch {
+                let words = String(localized: (error as? any CustomLocalizedStringResourceConvertible)?
+                    .localizedStringResource ?? "")
+                XCTAssertTrue(words.contains("Shortcuts") && words.contains("Settings"), "\(name): \(words)", line: line)
+                XCTAssertFalse(words.contains("Invented"), line: line)
+            }
+        }
+        await assertRefused("Search") { _ = try await search.perform() }
+        await assertRefused("Check Citations") { _ = try await checkText.perform() }
+        await assertRefused("Check Document") { _ = try await ownDocument.perform() }
         let system = try MacSystemActions.running()
         guard case let .spotlightLibraries(libraries) = try await system.call(.spotlightLibraries) else {
             return XCTFail("Expected the libraries Settings can grant.")
@@ -84,12 +100,14 @@ final class SystemActionsTests: XCTestCase {
 
         // Turning the library off stops the reference a shortcut saved.
         try await system.setSpotlight(library.id, enabled: false)
-        let revoked = try await ReferenceEntityQuery().entities(for: [reference.id])
-        XCTAssertTrue(revoked.isEmpty)
-        do {
-            _ = try await cite.perform()
-            XCTFail("A saved reference was cited after its library was turned off.")
-        } catch {}
+        await assertRefused("Saved reference") { _ = try await ReferenceEntityQuery().entities(for: [reference.id]) }
+        await assertRefused("Cite") { _ = try await cite.perform() }
+        await assertRefused("Bibliography of a Document") { _ = try await documentBibliography.perform() }
+        await assertRefused("Check Citations") { _ = try await checkText.perform() }
+        await assertRefused("Check Document") { _ = try await ownDocument.perform() }
+        // The app's own check still uses the library.
+        let own = try await system.verification(checkText.text)
+        XCTAssertEqual(own.rows.map(\.status), [.inLibrary])
     }
 
     @MainActor
