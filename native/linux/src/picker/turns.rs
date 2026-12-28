@@ -820,6 +820,7 @@ impl Picker {
                         crate::give_back::Saved::capture(
                             &picker.search.clipboard(),
                             &picker.delivery,
+                            &text,
                             started + Duration::from_millis(PASTE_DEADLINE_MS),
                             can_copy,
                         )
@@ -836,7 +837,7 @@ impl Picker {
                             .and_then(|content| {
                                 let publish = |data: &gdk::ContentProvider| can_copy() && picker.publish_copy(data);
                                 match &saved {
-                                    Some(saved) => saved.publish(&picker.search.clipboard(), content, &text, publish),
+                                    Some(saved) => saved.publish(&picker.search.clipboard(), content, publish),
                                     None => publish(&content).then_some(content),
                                 }
                             });

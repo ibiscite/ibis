@@ -1,194 +1,169 @@
-//! Sending Ctrl+V is not proof that anyone requested the citation.
-//! GDK buffers the write and may swallow an X error on close. Require the
-//! destination to acknowledge the selection property on its own X client.
-use gtk::{gdk, gio, glib, prelude::*, subclass::prelude::*};
-use std::{
-    cell::{Cell, OnceCell, RefCell},
-    future::Future,
-    pin::Pin,
-    time::Duration,
-};
-
+//! A paste needs a data request from the destination X client and its
+//! acknowledgement of the exact reply. A format query or a read by a
+//! clipboard manager cannot supply either half of the receipt.
+use gdk4_x11::X11Display;
+use gtk::{gdk, prelude::*};
+use ibis_selection_request::Request;
+use std::sync::{Arc, Mutex};
 use x11rb::{
     connection::Connection,
     protocol::{
         Event,
-        xproto::{AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, EventMask, Property},
+        xproto::{ChangeWindowAttributesAux, ConnectionExt as _, EventMask, Property},
     },
     rust_connection::RustConnection,
 };
 
-struct Reader {
-    x: RustConnection,
-    leader: u32,
-    written: Option<u32>,
-    deleted: bool,
+#[derive(Clone, Copy)]
+enum Receipt {
+    Waiting,
+    Reading(Request),
+    Refused,
 }
 
-impl Reader {
-    // GTK asks for the selection on its client leader. Watch only that
-    // window, after buffering the citation and before GDK closes the stream.
-    // This observes property events, never the contents of another window.
-    fn watch(target: u32) -> Option<Self> {
-        let x = super::connect(&gdk::Display::default()?)?;
-        let atom = x.intern_atom(true, b"WM_CLIENT_LEADER").ok()?.reply().ok()?.atom;
-        // GTK often gives keyboard focus to a child of its toplevel.
-        let leader_of = |window| {
-            let reply = x
-                .get_property(false, window, atom, AtomEnum::WINDOW, 0, 1)
-                .ok()?
-                .reply()
-                .ok()?;
-            crate::desktop_focus::active_x11_window(&reply)
-        };
-        let leader = leader_of(target).or_else(|| leader_of(x.query_tree(target).ok()?.reply().ok()?.parent))?;
-        if !crate::desktop_focus::same_x11_client(&x, target, leader).ok()? {
+struct Watch {
+    x: RustConnection,
+    destination: u32,
+    receipt: Receipt,
+}
+
+impl Watch {
+    // This runs before GDK handles the SelectionRequest. Subscribe before
+    // it can write the property, without ever reading the property contents.
+    fn requested(&mut self, request: Request) -> Option<()> {
+        if let Receipt::Reading(first) = self.receipt
+            && request.requestor == first.requestor
+            && request.property == first.property
+        {
             return None;
         }
-        x.change_window_attributes(
-            leader,
-            &ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE),
-        )
-        .ok()?
-        .check()
-        .ok()?;
-        Some(Self {
-            x,
-            leader,
-            written: None,
-            deleted: false,
-        })
+        if matches!(self.receipt, Receipt::Refused) {
+            return Some(());
+        }
+        match self.x.get_atom_name(request.target).ok()?.reply().ok()?.name.as_slice() {
+            b"TARGETS" | b"TIMESTAMP" | b"SAVE_TARGETS" => return Some(()),
+            b"UTF8_STRING" | b"text/plain;charset=utf-8" | b"text/plain" => (),
+            _ => return None,
+        }
+        if request.property == x11rb::NONE
+            || !matches!(self.receipt, Receipt::Waiting)
+            || !crate::desktop_focus::same_x11_client(&self.x, self.destination, request.requestor).ok()?
+        {
+            return None;
+        }
+        self.x
+            .change_window_attributes(
+                request.requestor,
+                &ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE),
+            )
+            .ok()?
+            .check()
+            .ok()?;
+        self.receipt = Receipt::Reading(request);
+        Some(())
     }
 
-    // Require a write near stream close and a matching delete by the
-    // restoration deadline. Refuse ambiguous traffic and vanished windows.
-    fn observe(&mut self) -> Option<()> {
-        self.x.get_window_attributes(self.leader).ok()?.reply().ok()?;
-        for _ in 0..32 {
-            let e = match self.x.poll_for_event().ok()? {
-                Some(Event::PropertyNotify(e)) => e,
-                Some(_) => return None,
-                None => return self.written.map(|_| ()),
-            };
-            if e.window != self.leader || e.response_type & 0x80 != 0 {
-                return None;
-            }
-            if !self
-                .x
-                .get_atom_name(e.atom)
-                .ok()?
-                .reply()
-                .ok()?
-                .name
-                .starts_with(b"GDK_SELECTION_")
-            {
-                continue;
-            }
-            match e.state {
-                Property::NEW_VALUE if self.written.is_none() => self.written = Some(e.atom),
-                Property::DELETE if self.written == Some(e.atom) && !self.deleted => self.deleted = true,
-                // A prior format query can finish after our watch begins.
-                // Only a delete of the observed write acknowledges this transfer.
-                Property::DELETE if self.written != Some(e.atom) => (),
-                _ => return None,
-            }
-        }
-        None
+    fn completed(&self) -> Option<bool> {
+        let Receipt::Reading(request) = self.receipt else {
+            return None;
+        };
+        // Drain through a round trip and reject a vanished requestor.
+        self.x.get_window_attributes(request.requestor).ok()?.reply().ok()?;
+        acknowledged(request, || self.x.poll_for_event().ok())
     }
 }
 
-mod imp {
-    use super::*;
-
-    #[derive(Default)]
-    pub struct Transfer {
-        pub data: OnceCell<gdk::ContentProvider>,
-        pub target: Cell<Option<u32>>,
-        pub pending: Cell<bool>,
-        pub(super) reader: RefCell<Option<Reader>>,
-    }
-
-    #[glib::object_subclass]
-    impl ObjectSubclass for Transfer {
-        const NAME: &'static str = "IbisPasteTransfer";
-        type Type = super::Transfer;
-        type ParentType = gdk::ContentProvider;
-    }
-
-    impl ObjectImpl for Transfer {}
-
-    impl gdk::subclass::prelude::ContentProviderImpl for Transfer {
-        fn formats(&self) -> gdk::ContentFormats {
-            self.data.get().unwrap().formats()
+fn acknowledged(request: Request, mut poll: impl FnMut() -> Option<Option<Event>>) -> Option<bool> {
+    let mut written = false;
+    let mut deleted = false;
+    for _ in 0..32 {
+        let e = match poll()? {
+            Some(Event::PropertyNotify(e)) => e,
+            Some(_) => return None,
+            None => return Some(deleted),
+        };
+        if e.window != request.requestor || e.response_type & 0x80 != 0 {
+            return None;
         }
-
-        fn write_mime_type_future(
-            &self,
-            mime: &str,
-            stream: &gio::OutputStream,
-            priority: glib::Priority,
-        ) -> Pin<Box<dyn Future<Output = Result<(), glib::Error>> + 'static>> {
-            let write = self.data.get().unwrap().write_mime_type_future(mime, stream, priority);
-            let receipt = self
-                .target
-                .take()
-                .map(|target| (target, self.obj().clone(), stream.clone()));
-            self.pending.set(receipt.is_some());
-            self.reader.take();
-            Box::pin(async move {
-                write.await?;
-                if let Some((target, receipt, stream)) = receipt
-                    && receipt.imp().pending.get()
-                    && let Some(mut reader) = Reader::watch(target)
-                {
-                    // GDK closes the stream asynchronously after our future
-                    // returns. Allow a brief window to see its property write.
-                    glib::timeout_add_local_once(Duration::from_millis(20), move || {
-                        if receipt.imp().pending.replace(false) && stream.is_closed() && reader.observe().is_some() {
-                            receipt.imp().reader.replace(Some(reader));
-                        }
-                    });
-                }
-                Ok(())
-            })
+        if e.atom != request.property {
+            continue;
         }
-
-        fn value(&self, ty: glib::Type) -> Result<glib::Value, glib::Error> {
-            self.data.get().unwrap().value(ty)
+        match e.state {
+            Property::NEW_VALUE if !written => written = true,
+            Property::DELETE if written && !deleted => deleted = true,
+            _ => return None,
         }
     }
+    None
 }
 
-glib::wrapper! {
-    pub struct Transfer(ObjectSubclass<imp::Transfer>) @extends gdk::ContentProvider;
+pub(super) struct Transfer {
+    subscription: ibis_selection_request::Subscription,
+    watch: Arc<Mutex<Watch>>,
 }
 
 impl Transfer {
-    pub(super) fn track(&self, citation: &gdk::ContentProvider, text: &str) -> gdk::ContentProvider {
-        // Supply the bytes directly so even a plain paste goes through the
-        // observed stream, rather than GDK's implicit GValue serialization.
-        let bytes = glib::Bytes::from(text.as_bytes());
-        self.imp()
-            .data
-            .set(gdk::ContentProvider::new_union(&[
-                gdk::ContentProvider::for_bytes("text/plain;charset=utf-8", &bytes),
-                gdk::ContentProvider::for_bytes("text/plain", &bytes),
-                citation.clone(),
-            ]))
-            .unwrap();
-        self.clone().upcast()
+    pub(super) fn arm(clipboard: &gdk::Clipboard, selection: &super::Selection, destination: u32) -> Option<Self> {
+        let display = clipboard.display().downcast::<X11Display>().ok()?;
+        let watch = Arc::new(Mutex::new(Watch {
+            x: super::connect(display.upcast_ref())?,
+            destination,
+            receipt: Receipt::Waiting,
+        }));
+        let observer = Arc::clone(&watch);
+        let subscription = ibis_selection_request::connect(
+            &display,
+            selection.local_owner(clipboard)?,
+            selection.clipboard,
+            move |request| {
+                if let Ok(mut watch) = observer.lock()
+                    && watch.requested(request).is_none()
+                {
+                    watch.receipt = Receipt::Refused;
+                }
+            },
+        )?;
+        Some(Self { subscription, watch })
     }
 
-    pub(super) fn arm(&self, target: u32) {
-        self.imp().target.set(Some(target));
+    pub(super) fn completed(self) -> bool {
+        drop(self.subscription);
+        self.watch.lock().ok().and_then(|watch| watch.completed()) == Some(true)
     }
+}
 
-    pub(super) fn completed(&self) -> bool {
-        self.imp().target.take();
-        self.imp().pending.set(false);
-        self.imp()
-            .reader
-            .take()
-            .is_some_and(|mut reader| reader.observe().is_some() && reader.deleted)
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use x11rb::protocol::xproto::PropertyNotifyEvent;
+
+    #[test]
+    fn only_the_requested_property_can_acknowledge_the_reply() {
+        let request = Request {
+            requestor: 12,
+            target: 34,
+            property: 56,
+        };
+        let event = |atom, state| {
+            Event::PropertyNotify(PropertyNotifyEvent {
+                window: request.requestor,
+                atom,
+                state,
+                ..Default::default()
+            })
+        };
+        let confirmed = |events: Vec<Event>| {
+            let mut events = events.into_iter();
+            acknowledged(request, || Some(events.next())) == Some(true)
+        };
+        let write = || event(request.property, Property::NEW_VALUE);
+        let delete = || event(request.property, Property::DELETE);
+        let formats = || event(78, Property::NEW_VALUE);
+        let read_formats = || event(78, Property::DELETE);
+        assert!(!confirmed(vec![formats(), read_formats()]));
+        assert!(!confirmed(vec![write(), read_formats()]));
+        assert!(!confirmed(vec![delete(), write()]));
+        assert!(!confirmed(vec![write(), delete(), write()]));
+        assert!(confirmed(vec![formats(), write(), read_formats(), delete()]));
     }
 }

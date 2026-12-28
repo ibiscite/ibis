@@ -344,7 +344,7 @@ fn app_xwayland() -> Option<App> {
     app_of(pid).filter(|app| app.id != MUTTER_X11_FRAMES)
 }
 
-pub(crate) fn active_x11_window(reply: &xproto::GetPropertyReply) -> Option<u32> {
+fn active_x11_window(reply: &xproto::GetPropertyReply) -> Option<u32> {
     if reply.type_ != u32::from(xproto::AtomEnum::WINDOW) || reply.value_len != 1 || reply.bytes_after != 0 {
         return None;
     }

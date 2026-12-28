@@ -52,7 +52,7 @@ pub fn supported(display: &gdk::Display) -> bool {
 // GTK's connection wouldn't guarantee delivery to the observer yet.
 // Never send the observer a request while GTK holds the X server.
 fn await_marker(group: u32, marker: Atom, mut poll: impl FnMut() -> Option<Option<Event>>) -> bool {
-    let until = Instant::now() + Duration::from_millis(3);
+    let until = Instant::now() + Duration::from_millis(8);
     while Instant::now() < until {
         match poll() {
             Some(Some(Event::PropertyNotify(e)))
@@ -202,7 +202,9 @@ impl Selection {
             .ok()?;
         display.grab();
         group.set_utf8_property(MARKER, Some(""));
-        display.flush();
+        // Let GTK finish the write before starting the short allowance
+        // for delivery on the observer socket. The observer only polls.
+        display.sync();
         let clear = await_marker(group.xid() as u32, marker, || self.poll());
         let wrote = clear && !self.changed.get() && write();
         group.set_utf8_property(MARKER, None);
@@ -296,13 +298,13 @@ pub struct Saved {
     previous: Option<Previous>,
     restored: Rc<glib::WeakRef<gdk::ContentProvider>>,
     target: u32,
-    transfer: transfer::Transfer,
 }
 
 impl Saved {
     pub async fn capture(
         clipboard: &gdk::Clipboard,
         delivery: &crate::delivery::Delivery,
+        text: &str,
         deadline: Instant,
         current: impl Fn() -> bool,
     ) -> Option<Self> {
@@ -325,7 +327,12 @@ impl Saved {
             None
         };
         let selection = Selection::watch(&clipboard.display())?;
+        // A first acknowledgement of an incremental transfer is insufficient.
+        // Stay below even a small server's single-request limit, with room
+        // for the header. Use its base limit conservatively as a byte count.
+        let single = usize::from(selection.x.setup().maximum_request_length).saturating_sub(1024);
         let previous = match local {
+            _ if text.len() > single => None,
             Some(provider) => Some(Previous::Restored(provider)),
             None => selection
                 .request(now + FORMAT_BUDGET, current)
@@ -337,7 +344,6 @@ impl Saved {
             previous,
             restored: Rc::clone(restored),
             target,
-            transfer: glib::Object::new(),
         })
     }
 
@@ -345,7 +351,6 @@ impl Saved {
         &self,
         clipboard: &gdk::Clipboard,
         citation: gdk::ContentProvider,
-        text: &str,
         write: impl FnOnce(&gdk::ContentProvider) -> bool,
     ) -> Option<gdk::ContentProvider> {
         // GTK may still show our last restoration if another app took the
@@ -353,21 +358,18 @@ impl Saved {
         if matches!(self.previous, Some(Previous::Restored(_))) {
             self.selection.local_owner(clipboard)?;
         }
-        let content = if self.previous.is_some() {
-            self.transfer.track(&citation, text)
-        } else {
-            citation
-        };
         self.selection
-            .unchanged(clipboard, || write(&content))?
-            .then_some(content)
+            .unchanged(clipboard, || write(&citation))?
+            .then_some(citation)
     }
 
     pub fn sent(self, clipboard: gdk::Clipboard, written: gdk::ContentProvider, current: impl Fn() -> bool + 'static) {
         let Some(previous) = self.previous else { return };
-        self.transfer.arm(self.target);
+        let Some(transfer) = transfer::Transfer::arm(&clipboard, &self.selection, self.target) else {
+            return;
+        };
         glib::timeout_add_local_once(Duration::from_secs(1), move || {
-            if self.transfer.completed() && current() && clipboard.content().as_ref() == Some(&written) {
+            if transfer.completed() && current() && clipboard.content().as_ref() == Some(&written) {
                 self.selection.restore(&clipboard, previous, &self.restored);
             }
         });

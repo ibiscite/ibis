@@ -1903,7 +1903,10 @@ def editor():
             def paste(_controller, keyval, _code, state):
                 abandon = written.with_suffix(".abandon")
                 if keyval == Gdk.KEY_v and state & Gdk.ModifierType.CONTROL_MASK and abandon.exists():
-                    abandon_clipboard_request()
+                    gi.require_version("GdkX11", "4.0")
+                    from gi.repository import GdkX11
+                    leader = GdkX11.X11Display.get_default_group(window.get_display())
+                    abandon_clipboard_request(GdkX11.X11Surface.get_xid(leader) if abandon.read_bytes() else None)
                     abandon.unlink()
                     return True
                 return False
@@ -1926,7 +1929,7 @@ def after_editor(writer, command, environment):
     return subprocess.Popen(command, env=environment)
 
 
-def abandon_clipboard_request():
+def abandon_clipboard_request(leader):
     """Ask for actual bytes, then destroy the requestor before the owner can reply."""
     x = ctypes.CDLL("libX11.so.6")
     x.XOpenDisplay.restype = ctypes.c_void_p
@@ -1942,6 +1945,27 @@ def abandon_clipboard_request():
         x.XDestroyWindow(display, window)
         x.XUngrabServer(display)
         x.XSync(display, False)
+        if leader:
+            # During the failed write the destination also asks about formats.
+            # Reading this property says nothing about reading the citation.
+            time.sleep(0.006)
+            targets = ctypes.c_ulong(x.XInternAtom(display, b"TARGETS", 0))
+            prop = ctypes.c_ulong(x.XInternAtom(display, b"GDK_SELECTION_test_formats", 0))
+            leader = ctypes.c_ulong(leader)
+            x.XConvertSelection(display, selection, targets, prop, leader, 0)
+            x.XFlush(display)
+
+            def read_formats():
+                kind, size, count = ctypes.c_ulong(), ctypes.c_int(), ctypes.c_ulong()
+                rest, data = ctypes.c_ulong(), ctypes.c_void_p()
+                status = x.XGetWindowProperty(display, leader, prop, 0, 256, True, 0,
+                                             ctypes.byref(kind), ctypes.byref(size), ctypes.byref(count),
+                                             ctypes.byref(rest), ctypes.byref(data))
+                if data:
+                    x.XFree(data)
+                return status == 0 and count.value and not rest.value
+
+            wait(read_formats, "the test editor did not receive the formats")
     finally:
         x.XCloseDisplay(display)
 
@@ -2091,15 +2115,16 @@ def x11_paste(binary, wm):
                         assert clipboard() == newer, "the earlier text replaced a newer copy"
                     # The editor receives Ctrl+V but its requestor exits before
                     # GDK writes the reply. Keep the citation for a later paste.
-                    copy_text(b"earlier invented copy")
-                    open_for_paste()
-                    abandon = written.with_suffix(".abandon")
-                    abandon.touch()
-                    key("Return")
-                    wait(lambda: not abandon.exists(), "the test editor did not request the paste")
-                    time.sleep(1.3)
-                    assert editor_text() == cited
-                    assert clipboard() == expected.encode(), "a vanished requestor triggered restoration"
+                    for traffic in (b"", b"formats"):
+                        copy_text(b"earlier invented copy")
+                        open_for_paste()
+                        abandon = written.with_suffix(".abandon")
+                        abandon.write_bytes(traffic)
+                        key("Return")
+                        wait(lambda: not abandon.exists(), "the test editor did not request the paste")
+                        time.sleep(1.3)
+                        assert editor_text() == cited
+                        assert clipboard() == expected.encode(), f"vanished requestor restored after {traffic!r}"
                     key("ctrl+v")
                     cited = (expected * 4).join(SENTENCE)
                     wait(lambda: editor_text() == cited, "the delayed reader lost the citation")
