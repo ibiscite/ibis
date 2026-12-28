@@ -34,8 +34,9 @@ _CATALOGUE = {
 
 
 def say(message, **args):
-    # A sentence may name a button by the button's own message.
-    text = re.sub(r"\{ ([a-z][a-z0-9-]*) \}", lambda match: say(match[1], **args), _CATALOGUE[message])
+    # A sentence may name a button by the button's own message. One with choices stays for `say_variant`.
+    text = re.sub(r"\{ ([a-z][a-z0-9-]*) \}",
+                  lambda match: say(match[1], **args) if match[1] in _CATALOGUE else match[0], _CATALOGUE[message])
     return re.sub(r"\{ \$(\w+) \}", lambda match: args[match[1]], text)
 
 
