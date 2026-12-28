@@ -256,8 +256,8 @@ impl Engine {
     ) -> Result<CitationResult, EngineError> {
         cancel.check()?;
         let state = self.state()?;
-        self.prepare_in_state(&state, request, false, CitableFields::for_shared_file, cancel)
-            .map(PreparedCitation::into_result)
+        self.prepare_pack_in_state(&state, request, false, cancel)
+            .map(|cited| cited.value)
     }
 
     pub(crate) fn prepare_picker_citation(

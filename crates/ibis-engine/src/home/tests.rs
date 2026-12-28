@@ -3405,7 +3405,11 @@ fn a_shared_reference_file_says_when_it_holds_abstracts_or_keywords() {
             Some("includes abstracts and keywords"),
         ),
     ] {
-        for format in [HomeExportFormat::Bibtex, HomeExportFormat::CslJson] {
+        for format in [
+            HomeExportFormat::Bibtex,
+            HomeExportFormat::CslJson,
+            HomeExportFormat::Csv,
+        ] {
             let mut f = Fixture::new();
             fs::write(
                 &f.library,
@@ -3427,6 +3431,7 @@ fn a_shared_reference_file_says_when_it_holds_abstracts_or_keywords() {
             let text = share.handoff.unwrap().text.unwrap();
             assert!(text.contains("Tides") && !text.contains("invented-reader"), "{text}");
             let detail = share.detail.unwrap();
+            let said = said.filter(|_| format != HomeExportFormat::Csv);
             match said {
                 Some(said) => assert!(detail.ends_with(said), "{format:?}: {detail}"),
                 None => assert!(!detail.contains("includes"), "{format:?}: {detail}"),
@@ -3714,37 +3719,6 @@ mod merge {
     }
 
     #[test]
-    fn when_the_text_backup_fails_the_list_stays_as_it_was() {
-        let mut f = Fixture::new();
-        let ours = "@book{fen,title={Clouds},author={Fen, May},year=2023}";
-        fs::write(&f.library, ours).unwrap();
-        let path = f.path("other.bib");
-        fs::write(&path, "@book{fen,title={Mist},author={Lee, Eva},year=2025}").unwrap();
-        let text = f.path("their.md");
-        fs::write(&text, "[@fen]").unwrap();
-        let view = f.compare(ReadMerge { path });
-        let proposal = f.compare(PreviewMergeText {
-            revision: view.revision,
-            path: Some(text.clone()),
-        });
-        assert_eq!(proposal.places.len(), 1);
-        // As in the command test, only the text's backup fails after preflight.
-        let directory = f.settings.with_file_name("library-backups");
-        fs::create_dir_all(&directory).unwrap();
-        let real = fs::canonicalize(&text).unwrap();
-        let name = Fingerprint::of_bytes(real.as_os_str().as_encoded_bytes());
-        fs::write(directory.join(name.as_str()), "occupied").unwrap();
-        let job = f.run(HomeWork::LibraryChange {
-            change: ApplyMerge {
-                revision: proposal.revision,
-            },
-        });
-        assert!(job.result.is_none() && job.status.contains("backup"), "{}", job.status);
-        assert_eq!(fs::read_to_string(&f.library).unwrap(), ours);
-        assert_eq!(fs::read_to_string(&text).unwrap(), "[@fen]");
-    }
-
-    #[test]
     fn a_cached_tick_does_not_authorize_a_later_version() {
         let mut f = Fixture::new();
         let path = f.path("returned.bib");
@@ -3764,7 +3738,7 @@ mod merge {
     }
 
     #[test]
-    fn a_shared_key_changes_only_the_previewed_text_and_undo_restores_it_first() {
+    fn a_shared_key_changes_only_the_previewed_text_and_one_undo_restores_both() {
         let mut f = Fixture::new();
         let ours = "@book{fen,title={Clouds},author={Fen, May},year=2023}";
         let theirs = "@book{fen,title={Mist},author={Lee, Eva},year=2025}";
@@ -3820,7 +3794,16 @@ mod merge {
             .is_none()
         );
         assert_eq!(fs::read_to_string(&f.library).unwrap(), merged);
-        fs::write(&text, written).unwrap();
+        assert_eq!(fs::read_to_string(&text).unwrap(), format!("{written}!"));
+        // It can't be taken back any more, so it doesn't stand in the way.
+        assert!(f.rows().undo.is_none());
+
+        fs::write(&text, &edited).unwrap();
+        fs::write(&f.library, ours).unwrap();
+        let view = f.compare(ReadMerge { path: path.clone() });
+        let proposal = f.compare(preview(view.revision));
+        let undo = f.apply_list(proposal.revision);
+        assert_eq!(fs::read_to_string(&text).unwrap(), written);
         f.undo_list(undo);
         assert_eq!(fs::read_to_string(&text).unwrap(), edited);
         assert_eq!(fs::read_to_string(&f.library).unwrap(), ours);
@@ -3870,60 +3853,6 @@ mod merge {
         assert_eq!(f.rows().undo.unwrap().change, undo.change);
         f.undo_list(undo);
         assert_eq!(fs::read_to_string(f.library).unwrap(), LIBRARY);
-    }
-
-    #[test]
-    fn retrying_the_list_undo_rechecks_the_already_restored_text() {
-        let mut f = Fixture::new();
-        fs::write(&f.library, "@book{fen,title={Clouds},author={Fen, May},year=2023}").unwrap();
-        let path = f.path("their.bib");
-        fs::write(&path, "@book{fen,title={Mist},author={Lee, Eva},year=2025}").unwrap();
-        let text = f.path("their.md");
-        fs::write(&text, "[@fen]").unwrap();
-        let view = f.compare(ReadMerge { path });
-        let preview = f.compare(PreviewMergeText {
-            revision: view.revision,
-            path: Some(text.clone()),
-        });
-        let undo = f.apply_list(preview.revision);
-        let retry = || HomeWork::LibraryChange {
-            change: Undo {
-                change: undo.change.clone(),
-            },
-        };
-        let saved = fs::read_to_string(&f.library).unwrap();
-        fs::write(&f.library, format!("{saved}\n% Another change")).unwrap();
-        assert!(f.run(retry()).result.is_none());
-        assert_eq!(fs::read_to_string(&text).unwrap(), "[@fena]");
-        fs::write(&f.library, &saved).unwrap();
-
-        // Both receipts match, but the list cannot allocate its next backup.
-        let real = fs::canonicalize(&f.library).unwrap();
-        let identity = Fingerprint::of_bytes(real.as_os_str().as_encoded_bytes());
-        let block = f
-            .settings
-            .with_file_name("library-backups")
-            .join(identity.as_str())
-            .join(format!("test.bib.ibis-backup-{}", u64::MAX));
-        fs::write(&block, "occupied").unwrap();
-        let partial = f.run(retry());
-        assert!(partial.result.is_none());
-        assert!(
-            partial.status.contains("their.md")
-                && partial.status.contains("test.bib")
-                && partial.status.contains("restored"),
-            "{}",
-            partial.status
-        );
-        assert_eq!(fs::read_to_string(&text).unwrap(), "[@fen]");
-        assert_eq!(fs::read_to_string(&f.library).unwrap(), saved);
-        fs::remove_file(block).unwrap();
-        fs::write(&text, "[@fena]").unwrap();
-        assert!(f.run(retry()).result.is_none());
-        assert_eq!(fs::read_to_string(&f.library).unwrap(), saved);
-        fs::write(&text, "[@fen]").unwrap();
-        f.undo_list(undo);
-        assert!(!fs::read_to_string(f.library).unwrap().contains("fena"));
     }
 
     #[test]

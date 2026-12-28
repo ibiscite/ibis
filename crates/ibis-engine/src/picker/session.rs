@@ -570,6 +570,7 @@ impl PickerSession {
             shown: std::mem::take(&mut self.shown),
             closed_at: self.closed_at,
             online: self.online.reopened(),
+            changes: self.changes.clone(),
             ..Self::default()
         };
         if ready {

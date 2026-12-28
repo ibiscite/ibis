@@ -261,20 +261,23 @@ impl Engine {
         })
     }
 
-    /// Take a batch back, and return the PDFs it leaves. What someone changed since stays, and is what the
-    /// next try is for.
+    /// Take a batch back, and return the PDFs it leaves. What someone changed
+    /// since stays. The next try is for what only something passing held up.
     pub(crate) fn undo_works(
         &self,
         settings: &Path,
         undo: BatchUndo,
         cancel: &Cancellation,
-    ) -> Result<Vec<String>, (WriteError, BatchUndo)> {
+    ) -> Result<Vec<String>, (WriteError, Option<BatchUndo>)> {
         let store = Proposals::beside(settings);
         let ids = match undo {
             BatchUndo::File { path, token } => {
                 let result = bib::undo(&store, &path, &token, cancel);
                 let _ = self.reload_libraries(None, &Cancellation::default());
-                return result.map_err(|error| (error, BatchUndo::File { path, token }));
+                return result.map_err(|error| {
+                    let again = error.kind().can_pass();
+                    (error, again.then_some(BatchUndo::File { path, token }))
+                });
             }
             BatchUndo::Each(ids) => ids,
         };
@@ -286,13 +289,17 @@ impl Engine {
                 self.take_out(settings, &store, &id, cancel)
             });
             if let Err(error) = gone {
+                if error.kind().can_pass() {
+                    left.push(id);
+                }
                 why.get_or_insert(error);
-                left.push(id);
             }
         }
         let _ = self.reload_libraries(None, &Cancellation::default());
         left.reverse();
-        why.map_or(Ok(Vec::new()), |error| Err((error, BatchUndo::Each(left))))
+        why.map_or(Ok(Vec::new()), |error| {
+            Err((error, (!left.is_empty()).then_some(BatchUndo::Each(left))))
+        })
     }
 }
 
@@ -449,14 +456,11 @@ mod tests {
         assert!(batch.stopped.is_some());
         assert_eq!(there(&items), ["Invented Atlas", "Invented Lake"]);
 
-        // Someone corrects the first in Zotero: Undo leaves it and can be tried again.
+        // Someone corrects the first in Zotero: Undo leaves it for good.
         items.lock().unwrap()[0].2 += 40;
         let (_, left) = engine.undo_works(&settings, batch.undo, &cancel).unwrap_err();
         assert_eq!(there(&items), ["Invented Atlas"]);
-        let BatchUndo::Each(left) = left else {
-            panic!("Zotero undoes each")
-        };
-        assert_eq!(left.len(), 1);
+        assert!(left.is_none());
     }
 
     #[test]

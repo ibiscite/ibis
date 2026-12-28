@@ -108,19 +108,10 @@ impl BibResult {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
-pub struct FileUndo {
-    pub file: PathBuf,
-    pub token: Fingerprint,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct BibChange {
     pub changes: ChangeSet,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub undo: Option<Fingerprint>,
-    /// Ordinary writes in Undo order when changing their text.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub undos: Vec<FileUndo>,
     /// Each key renamed, and the named manuscripts that cite it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub renamed: Vec<RenamedKey>,
@@ -874,7 +865,7 @@ impl Engine {
     fn bib_request(&self, request: &BibRequest, cancel: &Cancellation) -> Result<BibResult, EngineError> {
         cancel.check()?;
         if let Ok(store) = self.project_store() {
-            files::settle_all(&store);
+            store.settle();
         }
         match request {
             BibRequest::Check { path } => {
@@ -1170,7 +1161,6 @@ impl Engine {
         let mut change = BibChange {
             changes,
             undo: None,
-            undos: Vec::new(),
             renamed: plan.renamed,
             kept: plan.kept,
             duplicates: plan.duplicates,
@@ -1197,10 +1187,13 @@ impl Engine {
                 before: before.to_owned(),
                 after: plan.after,
             };
-            let result = self
+            let written = self
                 .project_store()
-                .and_then(|store| merge_text::write(&store, library, &plan.inputs, &plan.texts, &mut change, cancel));
-            return Ok(result.map_or_else(refused, |()| BibResult::Applied(change)));
+                .and_then(|store| merge_text::write(&store, library, &plan.inputs, plan.texts, cancel));
+            return Ok(written.map_or_else(refused, |undo| {
+                change.undo = Some(undo);
+                BibResult::Applied(change)
+            }));
         }
         let mut after = plan.after;
         let alongside = if !plan.added.is_empty() {
@@ -1552,12 +1545,12 @@ mod tests {
 
         // Before the library was written, the file gets its old name back.
         crash(false);
-        files::settle_all(&store);
+        store.settle();
         assert_eq!((old.exists(), new.exists(), notes().count()), (true, false, 0));
         // After it, the file keeps its new one, also when the disk lost that.
         crash(true);
         std::fs::rename(&new, &old).unwrap();
-        files::settle_all(&store);
+        store.settle();
         assert_eq!((old.exists(), new.exists(), notes().count()), (false, true, 0));
         // Another reference now needs the old name as well. Restoring
         // that link must leave the original entry and both PDFs intact.
@@ -1565,7 +1558,7 @@ mod tests {
         let other = entry("scan.pdf").replace("lee2026", "vale2024");
         let both = entry("Lee.pdf") + &other;
         std::fs::write(&path, &both).unwrap();
-        files::settle_all(&store);
+        store.settle();
         assert_eq!(std::fs::read(&old).unwrap(), b"atlas");
         assert_eq!(std::fs::read(&new).unwrap(), b"atlas");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), both);
@@ -1574,14 +1567,14 @@ mod tests {
         crash(false);
         let other = entry("Lee.pdf").replace("lee2026", "vale2024");
         std::fs::write(&path, entry("scan.pdf") + &other).unwrap();
-        files::settle_all(&store);
+        store.settle();
         assert_eq!((old.exists(), new.exists(), notes().count()), (true, true, 0));
         assert_eq!(std::fs::read_to_string(&old).unwrap(), "atlas");
         // While the library can't be read, nothing moves.
         crash(false);
         let away = folder.join("away.bib");
         std::fs::rename(&path, &away).unwrap();
-        files::settle_all(&store);
+        store.settle();
         assert_eq!((old.exists(), new.exists(), notes().count()), (false, true, 1));
         std::fs::rename(&away, &path).unwrap();
         // Nor while the file is away, and never a file that is not the one noted.
@@ -1590,16 +1583,16 @@ mod tests {
             if found {
                 std::fs::write(&new, "another atlas").unwrap();
             }
-            files::settle_all(&store);
+            store.settle();
             assert_eq!((old.exists(), new.exists(), notes().count()), (false, found, 1));
         }
         std::fs::rename(&away, &new).unwrap();
-        files::settle_all(&store);
+        store.settle();
         assert_eq!((old.exists(), new.exists(), notes().count()), (true, false, 0));
         // A library that names neither any more has nothing to put right.
         crash(false);
         std::fs::write(&path, entry("other.pdf")).unwrap();
-        files::settle_all(&store);
+        store.settle();
         assert_eq!((old.exists(), new.exists(), notes().count()), (false, true, 0));
 
         // A refused change names the file back, and says so when it can't:

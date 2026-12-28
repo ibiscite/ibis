@@ -192,7 +192,7 @@ impl Engine {
         FilterName::Named(name.to_owned())
     }
 
-    /// The collection of `item` that a word of `query` names, with its place
+    /// The collection of `item` that a term of `query` names, with its place
     /// where another has the same name.
     pub(crate) fn collection_found(&self, item: &ItemRef, query: &QueryExplanation) -> Option<String> {
         let state = self.state().ok()?;
@@ -200,12 +200,7 @@ impl Engine {
             .terms
             .iter()
             .filter(|term| !term.negated && matches!(term.field.as_deref(), None | Some("collection")))
-            .flat_map(|term| {
-                normalize(&term.value)
-                    .split_whitespace()
-                    .map(str::to_owned)
-                    .collect::<Vec<_>>()
-            })
+            .map(|term| normalize(&term.value))
             .collect();
         let mut found = state
             .index

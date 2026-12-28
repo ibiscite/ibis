@@ -1983,9 +1983,9 @@ Even with `--yes`, the texts stay untouched unless you also choose
 `--change-text`. It updates the citations shown in their Markdown, LaTeX
 or Typst files after you confirm. Ibis checks the files before writing,
 then saves the bibliography first so the new keys exist before any text
-uses them. Each changed file gets a backup and its own `ibis bib undo FILE
-TOKEN` command. Copy them in the order shown, texts first and bibliography
-last. JSON lists each `file` and `token` in `data.undos`.
+uses them. One `ibis bib undo FILE TOKEN` command, with the bibliography as
+`FILE`, takes the bibliography and the texts back together while all of them
+are as the merge left them. Ibis can undo the five most recent such merges.
 
 The files change together. If one can’t be written, Ibis puts the others
 back and changes nothing. If Ibis or the computer stops halfway, it does so

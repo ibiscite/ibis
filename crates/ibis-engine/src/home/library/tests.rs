@@ -662,6 +662,21 @@ fn undo_steps_back_through_every_addition_the_newest_first() {
 }
 
 #[test]
+fn an_undo_that_can_never_work_leaves_the_way_to_the_one_before() {
+    let mut page = Page::new("");
+    page.save(draft(&[("title", "Invented tide")]));
+    page.save(draft(&[("title", "Invented shore")]));
+    let edited = page.text().replace("Invented shore", "Invented coast");
+    std::fs::write(page.path("library.bib"), &edited).unwrap();
+    let undo = page.all().undo.unwrap();
+    assert!(page.work.change_library(Undo { change: undo.change }).is_err());
+    assert_eq!(page.text(), edited);
+    page.take_back();
+    assert!(!page.text().contains("Invented tide") && page.text().contains("Invented coast"));
+    assert!(page.all().undo.is_none());
+}
+
+#[test]
 fn the_form_names_every_problem_and_gives_back_what_was_typed() {
     let mut page = Page::new("");
     let mut d = draft(&[

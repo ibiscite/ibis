@@ -24,6 +24,7 @@ pub(super) enum Recovered {
     UndoChanged,
     Rename,
     Merge,
+    MergeChanged(Vec<PathBuf>),
     Damaged,
 }
 
@@ -119,11 +120,41 @@ impl Proposals {
     }
 
     /// Exclusively hold the journal and library writer across Ibis processes.
-    /// A stuck writer leaves other requests free to retry.
+    /// A stuck writer leaves other requests free to retry. The holder ends its
+    /// change before it lets go, so one still open here was cut short: it is put
+    /// right first, and nobody works on top of half a change.
     pub(crate) fn lock(&self) -> Result<FileLock, WriteError> {
         self.folder()?;
         let file = open_private(&self.dir.join(".lock")).map_err(|_| WriteProblem::NotSaved)?;
-        FileLock::acquire(file, std::time::Duration::from_secs(3)).map_err(|_| WriteProblem::NotSaved.into())
+        let lock = FileLock::acquire(file, std::time::Duration::from_secs(3))
+            .map_err(|_| WriteError::from(WriteProblem::NotSaved))?;
+        for note in self.notes(super::files::UNFINISHED) {
+            super::files::settle(self, &note, None);
+        }
+        for record in self.notes(super::merge_text::UNFINISHED) {
+            super::merge_text::settle(self, &record);
+        }
+        Ok(lock)
+    }
+
+    /// Put right what a crash cut short, before a file is only read.
+    pub(super) fn settle(&self) {
+        if [super::files::UNFINISHED, super::merge_text::UNFINISHED]
+            .iter()
+            .any(|open| !self.notes(open).is_empty())
+        {
+            drop(self.lock());
+        }
+    }
+
+    /// As many notes as a file keeps backups.
+    pub(super) fn keep_newest(&self, prefix: &str) {
+        let mut notes = self.notes(prefix);
+        notes.sort_by_key(|note| fs::metadata(note).and_then(|note| note.modified()).ok());
+        let excess = notes.len().saturating_sub(MAX_BACKUPS);
+        for note in notes.into_iter().take(excess) {
+            let _ = fs::remove_file(note);
+        }
     }
 
     /// A plan that must survive until both the attachments and the library
@@ -185,23 +216,34 @@ impl Proposals {
         for note in self.notes(super::files::UNFINISHED) {
             messages.extend(super::files::settle(self, &note, Some(language)));
         }
-        for note in self.notes(super::merge_text::UNFINISHED) {
-            messages.extend(super::merge_text::settle(self, &note, Some(language)));
-        }
+        messages.extend(super::merge_text::waiting(self, language));
         for note in self.notes(super::saved::ATTACHMENTS) {
             messages.extend(super::saved::settle(self, &note, language));
         }
         for note in self.notes(RECOVERED) {
             if let Some((what, path)) = self.read_note::<(Recovered, PathBuf)>(&note) {
+                let mut files = String::new();
                 let id = match what {
                     Recovered::UndoDone => "recovered-undo-done",
                     Recovered::UndoReady => "recovered-undo-ready",
                     Recovered::UndoChanged => "recovered-undo-changed",
                     Recovered::Rename => "recovered-rename",
                     Recovered::Merge => "recovered-merge",
+                    Recovered::MergeChanged(changed) => {
+                        files = changed
+                            .iter()
+                            .map(|path| super::place(path))
+                            .collect::<Vec<_>>()
+                            .join(", ");
+                        "merge-changed"
+                    }
                     Recovered::Damaged => "recovered-damaged",
                 };
-                messages.push(crate::catalogue::say(language, id, &[("file", &super::place(&path))]));
+                messages.push(crate::catalogue::say(
+                    language,
+                    id,
+                    &[("file", &super::place(&path)), ("changed", &files)],
+                ));
                 let _ = fs::remove_file(note);
             }
         }
@@ -223,6 +265,7 @@ impl Proposals {
         if after.len() as u64 > ibis_sources::MAX_LIBRARY_BYTES {
             return Err(WriteProblem::TooLarge.into());
         }
+        super::merge_text::check_settled(self, target)?;
         let backup = self.backup_path(target)?;
         let undo = undone.map(|path| (path, new_id(&[], 0)));
         let staged = match &undo {
