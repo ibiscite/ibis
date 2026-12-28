@@ -4033,3 +4033,21 @@ home-export-short-dates = { $count ->
     [many] اختصر RIS تواريخ النشر أو حذفها في { $count } مرجعًا.
    *[other] اختصر RIS تواريخ النشر أو حذفها في { $count } مرجع.
 }
+
+home-check-changed = تغيّر { $key } منذ حفظ المراجع
+home-check-key-changed = قد يشير { $key } الآن إلى مرجع آخر
+home-check-not-in-set = لا يوجد { $key } في المراجع المحفوظة
+home-check-keyless-not-in-set = أحد المراجع المستشهد بها غير موجود في المراجع المحفوظة
+home-check-twice-in-set = يرد { $key } مرتين في المراجع المحفوظة
+home-check-uncompared = تعذّرت مقارنة { $key } بالمراجع المحفوظة
+revision-changed = عند الحفظ: { $saved }. في مكتبتك الآن: { $current }.
+revision-version = الإصدار { $value }
+revision-no-version = بلا إصدار
+revision-date = بتاريخ { $value }
+revision-no-date = بلا تاريخ
+revision-doi = DOI { $value }
+revision-no-doi = بلا DOI
+home-compare-set = قارن مع { $file }
+home-compare-set-help = اعرف أي المراجع المستشهد بها تغيّرت منذ حفظ { $file }. لن تتغيّر ملفاتك.
+home-compared-set = تمت المقارنة مع { $file }. لم تتغيّر ملفاتك.
+home-set-unreadable = تعذّر على Ibis قراءة المراجع المحفوظة. صدّرها مجددًا أو اختر «تحقّق من المستند».

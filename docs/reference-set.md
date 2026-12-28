@@ -115,6 +115,27 @@ the library's record is written, and the two are compared without `id`. So a
 newer Ibis that writes a field differently does not report every record as
 changed, and the comparison needs no stored fingerprint.
 
+### Datasets, protocols and other revised works
+
+A set keeps the version, date and DOI each record had when you saved it.
+When the title and first author still match, Ibis can show those details
+side by side if any of them change. A reused key or a value that contains
+hidden characters or exceeds 200 characters can leave you with just the
+change warning. In `--json`, look for `revision` on a `changed` or
+`project-key-changed` finding. The `saved` and `current` records include
+`version`, `issued` and `doi` when present. Ibis compares the two records. It doesn't look online for
+other revisions or say which one is newer.
+
+The check changes nothing. To keep the cited revision, leave the set as it is
+and correct the library. To accept the library's record, run
+`ibis reference-set references.json --forget KEY`, then `--mint KEY`. For a key
+Ibis minted, follow [the steps above](#giving-a-reference-a-project-key).
+
+In the Ibis window, Check Document offers **Compare with** a set saved in the
+document's folder. It must have the document's name, as an export
+does (`thesis.json` for `thesis.docx`), or be named `references.json`. Ibis
+compares only when you choose it.
+
 ## Checking quotations
 
 A check can also look up each quotation that ends just before a citation,

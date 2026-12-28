@@ -68,8 +68,9 @@ pub use document::{
     FieldsResult, Finding, FormatIssue, FormatIssueKind, FormatRefusal, FormatReport, FormatRequest, FormatResult,
     KeptField, KeptReason, ManuscriptKind, MissingHelp, MoveStep, PlacementRequest, PlacementResult,
     Problem as DocumentProblem, QuotedFile, Read as DocumentRead, ReferenceSetEdit, ReferenceSetRequest,
-    ReferenceSetResult, ReviewRequest, SetOffer, SpacedCitation, Which, WordInsertion, WordParagraph, WordPlacement,
-    WordSelection, WordStep, bibliography_files, citation_spaces, missing_work, plan_placement, plan_word_placement,
+    ReferenceSetResult, ReviewRequest, Revision, RevisionChange, SetOffer, SpacedCitation, Which, WordInsertion,
+    WordParagraph, WordPlacement, WordSelection, WordStep, bibliography_files, citation_spaces, missing_work,
+    plan_placement, plan_word_placement,
 };
 pub(crate) use document::{CitedInField, bibliography_heading};
 pub(crate) use document::{DocumentCheck, OnlineDocument};
