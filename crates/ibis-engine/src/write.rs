@@ -57,6 +57,16 @@ use std::path::{Path, PathBuf};
 const FORMAT: u32 = 4;
 const MARKER: &str = "Added by AI";
 
+/// Say in a reference's keywords that an AI app added it.
+fn mark(fields: &mut Map<String, Value>) {
+    let keywords = fields
+        .get("keyword")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty());
+    let marked = keywords.map_or_else(|| MARKER.to_owned(), |value| format!("{value}, {MARKER}"));
+    fields.insert("keyword".into(), Value::String(marked));
+}
+
 /// A connection's configured app ID determines authority. A manual client's
 /// handshake name is display text only.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -918,12 +928,7 @@ impl Engine {
                 };
                 let mut fields = proposal.fields.clone();
                 if proposal.source.is_some() {
-                    let keywords = fields
-                        .get("keyword")
-                        .and_then(Value::as_str)
-                        .filter(|value| !value.is_empty());
-                    let marked = keywords.map_or_else(|| MARKER.to_owned(), |value| format!("{value}, {MARKER}"));
-                    fields.insert("keyword".into(), Value::String(marked));
+                    mark(&mut fields);
                 }
                 let entry = bib::entry(&bibliography, &key, &fields)?;
                 let after = bib::appended(&bibliography, &entry, &[&key])?;

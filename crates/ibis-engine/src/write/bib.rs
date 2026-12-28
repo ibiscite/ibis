@@ -66,6 +66,7 @@ pub(super) fn problem(problem: EditProblem) -> WriteError {
         EditProblem::NotFound => WriteProblem::Changed,
         EditProblem::Repeated => WriteProblem::Repeated,
         // Only a field edit meets a value that is not plain text, and no write edits one.
+        EditProblem::Altered => WriteProblem::WouldChange,
         EditProblem::NotLiteral => WriteProblem::Invalid,
     }
     .into()

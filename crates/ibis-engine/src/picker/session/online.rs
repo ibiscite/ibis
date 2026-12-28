@@ -1109,6 +1109,9 @@ impl PickerSession {
                 let undone = engine.call::<methods::UndoLookup>(UndoRequest { undo }, cancel)?.data;
                 self.online.undo = None;
                 self.added.retain(|entry| Some(&entry.row.id) != item.as_ref());
+                // An earlier step would put back the reference that just left the library.
+                self.undo = None;
+                self.redo = None;
                 if let Some(lookup) = &mut self.online.lookup
                     && (lookup.saved || lookup.existing && lookup.item == item)
                 {
