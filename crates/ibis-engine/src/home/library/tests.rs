@@ -1255,7 +1255,7 @@ fn read_papers(dir: &Path, work: &mut Work) {
     let program = {
         use std::os::unix::fs::PermissionsExt;
         let program = dir.join("invented-ibis");
-        std::fs::write(&program, "#!/bin/sh\ngrep -a '^{\"details\"'\n").unwrap();
+        std::fs::write(&program, "#!/bin/sh\ngrep -a '^{'\n").unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
         program
     };
@@ -1942,6 +1942,152 @@ fn a_pdf_is_never_attached_to_another_work_that_got_the_key() {
 }
 
 #[test]
+fn attaching_a_pdf_appends_to_literal_parts_once_and_undo_restores_the_expression() {
+    for (parts, added, count) in [
+        (r#""papers/" # "scan.pdf""#, r"papers/new\; copy.pdf", 2),
+        (
+            "\":papers/\" # % folder\n    {scan.pdf:PDF;:papers/notes.pdf:PDF}",
+            r":papers/new\; copy.pdf:PDF",
+            3,
+        ),
+    ] {
+        let before = format!("@book{{moon, title={{Invented moon}},\n  FILE = {parts}, % keep\n}}\n");
+        let mut page = Page::new(&before);
+        let scan = pdf(&page.path("papers/scan.pdf"));
+        let new = pdf(&page.path("papers/new; copy.pdf"));
+        let row = page.all().rows.remove(0);
+        page.change(attach_pdf(&row, scan));
+        assert_eq!(page.text(), before);
+        page.change(attach_pdf(&row, new.clone()));
+        let after = before.replace(parts, &format!("{parts} # {{;{added}}}"));
+        assert_eq!(page.text(), after);
+        page.change(attach_pdf(&row, new));
+        assert_eq!(page.text(), after);
+        let snapshot = page.work.engine.snapshot().unwrap();
+        let files = snapshot
+            .objects()
+            .iter()
+            .filter(|row| matches!(&row.object, LibraryObject::Attachment(file) if is_local_pdf(file)));
+        assert_eq!(files.count(), count);
+        page.take_back();
+        assert_eq!(page.text(), before);
+    }
+}
+
+#[test]
+fn attaching_a_pdf_keeps_spaces_around_an_existing_path() {
+    for (old, appended) in [
+        ("{old.pdf }", "{old.pdf ;new.pdf}"),
+        (r#""old" # ".pdf ""#, r#""old" # ".pdf " # {;new.pdf}"#),
+    ] {
+        let before = format!("@book{{moon, title={{Invented moon}}, file = {old}}}\n");
+        let mut page = Page::new(&before);
+        let row = page.all().rows.remove(0);
+        page.change(attach_pdf(&row, pdf(&page.path("new.pdf"))));
+        assert_eq!(page.text(), before.replace(old, appended));
+        page.take_back();
+        assert_eq!(page.text(), before);
+    }
+}
+
+#[test]
+fn attaching_a_pdf_recognizes_hard_links_on_this_and_other_entries() {
+    let before = r#"@book{moon, title={Invented moon}, file = "papers/" # "scan.pdf"}
+@book{reef, title={Invented reef}, file = {papers/} # {reef.pdf}}"#;
+    let mut page = Page::new(before);
+    let row = page.all().rows.into_iter().find(|row| row.key == "moon").unwrap();
+    for (name, ours) in [("scan", true), ("reef", false)] {
+        let path = pdf(&page.path(&format!("papers/{name}.pdf")));
+        let alias = page.path(&format!("{name}.pdf"));
+        std::fs::hard_link(path, &alias).unwrap();
+        let result = page.work.change_library(attach_pdf(&row, alias.display().to_string()));
+        assert_eq!(result.is_ok(), ours);
+        assert_eq!(page.text(), before);
+    }
+}
+
+#[test]
+fn attaching_a_pdf_in_parts_does_not_give_a_chapter_its_books_new_file() {
+    for (link, allowed) in [
+        ("crossref={moon}", false),
+        ("xdata={moon}", false),
+        ("crossref={moon}, file={chapter.pdf}", true),
+    ] {
+        let before = format!(
+            "@book{{moon, title={{Invented moon}}, file = \"papers/\" # \"scan.pdf\"}}\n\
+            @inbook{{tides, title={{Invented tides}}, {link}}}\n"
+        );
+        let mut page = Page::new(&before);
+        let row = page.all().rows.into_iter().find(|row| row.key == "moon").unwrap();
+        let result = page.work.change_library(attach_pdf(&row, pdf(&page.path("new.pdf"))));
+        assert_eq!(result.is_ok(), allowed, "{link}");
+        if allowed {
+            assert!(page.text().contains(" # {;new.pdf}"));
+            page.take_back();
+        }
+        assert_eq!(page.text(), before);
+    }
+}
+
+#[test]
+fn attaching_a_pdf_never_hides_a_local_bibdesk_link() {
+    // BibDesk bookmark for first.pdf.
+    let before = "@book{moon, title={Invented moon}, bdsk-file-1={YnBsaXN0MDDRAQJccmVsYXRpdmVQYXRoWWZpcnN0LnBkZggLGAAAAAAAAAEBAAAAAAAAAAMAAAAAAAAAAAAAAAAAAAAi}}";
+    let mut page = Page::new(before);
+    pdf(&page.path("first.pdf"));
+    let new = pdf(&page.path("new.pdf"));
+    let row = page.all().rows.into_iter().next().unwrap();
+    assert!(row.has_pdf);
+    assert!(page.work.change_library(attach_pdf(&row, new)).is_err());
+    assert_eq!(page.text(), before);
+    assert!(page.all().rows[0].has_pdf);
+}
+
+#[test]
+fn attaching_a_pdf_to_a_chapter_never_masks_an_inherited_file() {
+    let before = r#"@book{moon, title={Invented moon}, file="papers/" # "scan.pdf"}
+@inbook{tides, title={Invented tides}, crossref={moon}}
+@xdata{volume, crossref={moon}}
+@inbook{waves, title={Invented waves}, xdata={volume}}
+@inbook{unknown, title={Invented shore}, crossref={missing}}
+@book{reef, title={Invented reef}}
+@inbook{coral, title={Invented coral}, crossref={reef}}"#;
+    let mut page = Page::new(before);
+    pdf(&page.path("papers/scan.pdf"));
+    let new = pdf(&page.path("new.pdf"));
+    let rows = page.all().rows;
+    for key in ["tides", "waves", "unknown", "coral"] {
+        let row = rows.iter().find(|row| row.key == key).unwrap();
+        assert_eq!(row.has_pdf, matches!(key, "tides" | "waves"), "{key}");
+        let result = page.work.change_library(attach_pdf(row, new.clone()));
+        if key == "coral" {
+            result.unwrap();
+            assert!(page.text().contains("file = {new.pdf}"));
+            page.take_back();
+        } else {
+            assert!(result.is_err(), "{key}");
+        }
+        assert_eq!(page.text(), before, "{key}");
+    }
+}
+
+#[test]
+fn attaching_a_pdf_refuses_an_ambiguous_or_shared_file_in_parts() {
+    for before in [
+        r#"@book{moon, title={Invented moon}, File = {other.pdf}, file = "papers/" # "old.pdf"}"#,
+        r#"@book{moon, title={Invented moon}, file = "papers/" # {old.pdf;bad:token}}"#,
+        r#"@book{moon, title={Invented moon}, file = "papers/" # "old.pdf"}
+@book{reef, title={Invented reef}, file = {./papers/} # "new.pdf"}"#,
+    ] {
+        let mut page = Page::new(before);
+        let row = page.all().rows.into_iter().find(|row| row.key == "moon").unwrap();
+        let new = pdf(&page.path("papers/new.pdf"));
+        assert!(page.work.change_library(attach_pdf(&row, new)).is_err());
+        assert_eq!(page.text(), before);
+    }
+}
+
+#[test]
 fn attaching_a_pdf_keeps_a_file_field_written_in_parts() {
     let mut page = Page::new(
         "@string{papers = \"papers/\"}\n@book{moon,\n  title = {Invented moon},\n  file = papers # \"old.pdf\",\n}\n",
@@ -2059,6 +2205,31 @@ fn a_reused_key_shows_one_ai_review_in_this_library() {
     assert_eq!(added.rows[0].to_review.as_ref().unwrap().id, latest);
     if let Some(AiAdditionDecision::KeepAll { ids }) = added.keep_all {
         assert_eq!(ids, [latest]);
+    }
+}
+
+#[test]
+fn mixed_pdf_search_keeps_words_after_scanned_and_broken_pages() {
+    let mut page = Page::new("@book{atlas,title={Atlas},file={atlas.pdf}}");
+    read_papers(page.dir.path(), &mut page.work);
+    let answer = json!({"read":{"pages":4,"labels":null,"text":["Maps"," -- ","","Brass lantern"]}});
+    std::fs::write(page.path("atlas.pdf"), format!("%PDF-1.7\n{answer}\n")).unwrap();
+    page.overview();
+    // Wait for the Library's own background reader before checking either result.
+    let engine = page.session.browse.engine.as_ref().unwrap();
+    let request = serde_json::from_value(json!({"query":"brass lantern"})).unwrap();
+    let found = engine
+        .command_search(&request, &crate::Cancellation::default())
+        .unwrap();
+    assert_eq!(found.hits.len(), 1);
+    assert!(found.hint.is_some());
+    for (query, hits) in [("brass lantern", 1), ("periwinkle", 0)] {
+        let view = page.read(HomeLibraryQuery {
+            query: query.into(),
+            ..Default::default()
+        });
+        assert_eq!(view.rows.len(), hits);
+        assert!(view.matches.contains("1 PDF (only partly read)"), "{}", view.matches);
     }
 }
 

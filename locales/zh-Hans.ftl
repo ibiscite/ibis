@@ -309,6 +309,10 @@ picker-bar-several = { $count ->
    *[other] { $action }：{ $count } 条参考文献
 }
 picker-closest-match = 最接近的匹配
+picker-clue = “{ $clue }”
+picker-clue-list = { $before }、{ $clue }
+picker-clues-matched = 匹配{ $clues }
+picker-clues-missing = 缺少{ $clues }
 picker-spelling-match = 拼写匹配
 picker-no-matches = 没有匹配的参考文献
 picker-no-matches-for = 没有与“{ $query }”匹配的结果

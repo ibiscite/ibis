@@ -48,6 +48,7 @@ struct Offers {
     copy_ai_question: bool,
     zotero: bool,
     pdf: bool,
+    attachments: bool,
     page: Option<NonZeroU32>,
     quick_look: bool,
     /// macOS, and the library is a `.bib` file BibDesk can open.
@@ -68,6 +69,7 @@ fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<I
         copy_ai_question,
         zotero,
         pdf,
+        attachments,
         page,
         quick_look,
         bibdesk,
@@ -94,6 +96,7 @@ fn commands(row: &PickerRow, record: &Record, offers: Offers) -> impl Iterator<I
         (CopyBibtex, "picker-row-copy-bibtex", true),
         (CopyRis, "picker-row-copy-ris", true),
         (CopyCslJson, "picker-row-copy-csl-json", true),
+        (Attachments, "picker-row-attachments", attachments),
         (OpenPdf, "picker-row-open-pdf", pdf),
         (OpenPdfInZotero, "picker-row-open-pdf-in-zotero", pdf && zotero),
         (QuickLookPdf, command(PickerActionId::QuickLookPdf).label, quick_look),
@@ -116,7 +119,9 @@ fn submenu(id: PickerRowAction) -> Option<&'static str> {
     match id {
         CopyCitation | CopyEntry | CopyKey | CopyDoi | CopyLink | CopyAiQuestion | CopyBibtex | CopyRis
         | CopyCslJson => Some("picker-native-copy"),
-        OpenPdf | OpenPdfInZotero | QuickLookPdf | SavePdfCopy | RevealPdf | CopyPdfPath => Some("picker-row-files"),
+        Attachments | OpenPdf | OpenPdfInZotero | QuickLookPdf | SavePdfCopy | RevealPdf | CopyPdfPath => {
+            Some("picker-row-files")
+        }
         OpenPreview | OpenAtPage | OpenLink | RevealInZotero | ShowInBibdesk | AddLookupBibtex | AddLookupZotero
         | OpenFlagged => None,
     }
@@ -313,25 +318,26 @@ impl PickerSession {
         let Ok(snapshot) = engine.snapshot() else {
             return Vec::new();
         };
-        let pdfs: std::collections::HashSet<_> = if self.zotero_rows() {
-            Default::default()
-        } else {
-            snapshot
-                .objects()
-                .iter()
-                .filter_map(|object| pdf_parent(&object.object))
-                .collect()
-        };
-        self.row_menus_with_pdfs(engine, &snapshot, sections, actions, |item| pdfs.contains(item))
+        let mut files = HashMap::<_, RowFiles>::new();
+        if !self.zotero_rows() {
+            for object in snapshot.objects() {
+                if let Some(parent) = file_parent(&object.object) {
+                    files.entry(parent).or_default().add(&object.object);
+                }
+            }
+        }
+        self.row_menus_with_files(engine, &snapshot, sections, actions, |item| {
+            files.get(item).copied().unwrap_or_default()
+        })
     }
 
-    fn row_menus_with_pdfs(
+    fn row_menus_with_files(
         &self,
         engine: &Engine,
         snapshot: &Snapshot,
         sections: &[PickerSection],
         actions: &[PickerAction],
-        has_pdf: impl Fn(&ItemRef) -> bool,
+        files: impl Fn(&ItemRef) -> RowFiles,
     ) -> Vec<PickerRowMenu> {
         let zotero = self.zotero_rows();
         let bibdesk = self.bibdesk_rows();
@@ -356,7 +362,8 @@ impl PickerSession {
                 let local = self.local_pdfs.as_ref().is_some_and(|pdfs| {
                     pdfs.available && pdfs.item == row.id && std::ptr::eq(pdfs.snapshot.as_ref(), snapshot)
                 });
-                let pdf = lookup.is_none() && (zotero || has_pdf(&row.id));
+                let files = files(&row.id);
+                let pdf = lookup.is_none() && (zotero || files.pdf);
                 let commands = online
                     .iter()
                     .filter_map(|&id| {
@@ -371,6 +378,7 @@ impl PickerSession {
                             copy_ai_question: question == Some(&row.id),
                             zotero: zotero && lookup.is_none(),
                             pdf,
+                            attachments: lookup.is_none() && (zotero || files.choose),
                             page: pdf.then(|| self.row_page(&row.id)).flatten(),
                             quick_look: local,
                             bibdesk: bibdesk && lookup.is_none(),
@@ -524,11 +532,15 @@ impl PickerSession {
             return Err(ErrorCode::NotFound.into());
         };
         let zotero = self.zotero_rows() && lookup.is_none();
-        let pdf = zotero
-            || snapshot
-                .objects()
-                .iter()
-                .any(|object| pdf_parent(&object.object) == Some(item));
+        let mut files = RowFiles::default();
+        if !zotero && lookup.is_none() {
+            for object in snapshot.objects() {
+                if file_parent(&object.object) == Some(item) {
+                    files.add(&object.object);
+                }
+            }
+        }
+        let pdf = zotero || files.pdf;
         let page = self.row_page(item);
         let quick_look = self
             .local_pdfs
@@ -539,6 +551,7 @@ impl PickerSession {
             copy_ai_question: question.is_some(),
             zotero,
             pdf,
+            attachments: zotero || files.choose,
             page,
             quick_look,
             bibdesk: self.bibdesk_rows() && lookup.is_none(),
@@ -585,6 +598,20 @@ impl PickerSession {
                     item: item.clone(),
                     printed: None,
                     words: self.words_for(item),
+                }
+            }
+            Attachments => {
+                let files = engine.picker_attachments(item, &cancel)?;
+                let words = |key| crate::catalogue::say(self.language, key, &[]);
+                if files.is_empty() {
+                    self.set_remark(words("picker-no-local-attachments"));
+                    return Ok(self.state(engine));
+                }
+                PickerEffect::Attachments {
+                    item: item.clone(),
+                    files,
+                    open: words("picker-attachment-open"),
+                    save: words("picker-attachment-save"),
                 }
             }
             // Zotero's reader is its own action; this one is the system's PDF app.
@@ -729,9 +756,9 @@ impl PickerSession {
                         });
                         return Ok(state);
                     }
-                    CopyCitation | OpenPreview | OpenPdf | OpenPdfInZotero | OpenAtPage | OpenLink | QuickLookPdf
-                    | RevealPdf | CopyPdfPath | SavePdfCopy | RevealInZotero | ShowInBibdesk | AddLookupBibtex
-                    | AddLookupZotero | OpenFlagged => {
+                    Attachments | CopyCitation | OpenPreview | OpenPdf | OpenPdfInZotero | OpenAtPage | OpenLink
+                    | QuickLookPdf | RevealPdf | CopyPdfPath | SavePdfCopy | RevealInZotero | ShowInBibdesk
+                    | AddLookupBibtex | AddLookupZotero | OpenFlagged => {
                         unreachable!()
                     }
                 }
@@ -741,6 +768,37 @@ impl PickerSession {
         };
         let mut state = self.state(engine);
         state.effect = Some(effect);
+        Ok(state)
+    }
+
+    pub(super) fn use_attachment(
+        &mut self,
+        engine: &Engine,
+        item: &ItemRef,
+        attachment: &str,
+        save: Option<(&str, bool)>,
+    ) -> Result<PickerState, EngineError> {
+        if self.practice
+            || !self.opening.ready()
+            || self.palette_input().is_some()
+            || !self.row_allowed(item, PickerRowAction::Attachments)
+            || self.online.lookup().is_some_and(|lookup| lookup.get(item).is_some())
+            || !self
+                .rows()
+                .chain(self.added().map(|(row, _)| row))
+                .any(|row| &row.id == item)
+        {
+            return Err(ErrorCode::Usage.into());
+        }
+        let cancel = Cancellation::default();
+        if let Some((destination, replace)) = save {
+            engine.save_attachment_copy(item, attachment, std::path::Path::new(destination), replace, &cancel)?;
+            self.set_remark(crate::catalogue::say(self.language, "picker-attachment-saved", &[]));
+            return Ok(self.state(engine));
+        }
+        let uri = engine.open_attachment(item, attachment, &cancel)?;
+        let mut state = self.state(engine);
+        state.effect = Some(PickerEffect::Open { uri, page: None });
         Ok(state)
     }
 
@@ -763,6 +821,31 @@ impl PickerSession {
         )?;
         self.set_remark(crate::catalogue::say(self.language, "picker-row-pdf-copy-saved", &[]));
         Ok(self.state(engine))
+    }
+}
+
+/// Keep the direct shortcuts for a lone PDF. Zotero's children are
+/// deliberately unknown until the person asks, so it always gets a chooser.
+#[derive(Default, Clone, Copy)]
+struct RowFiles {
+    pdf: bool,
+    choose: bool,
+}
+
+impl RowFiles {
+    fn add(&mut self, object: &LibraryObject) {
+        let pdf = pdf_parent(object).is_some();
+        self.choose |= self.pdf || !pdf;
+        self.pdf |= pdf;
+    }
+}
+
+fn file_parent(object: &LibraryObject) -> Option<&ItemRef> {
+    match object {
+        LibraryObject::Attachment(attachment) if attachment.availability != Availability::Online => {
+            attachment.parent.as_ref()
+        }
+        _ => None,
     }
 }
 

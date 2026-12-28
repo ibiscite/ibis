@@ -924,7 +924,8 @@ public sealed partial class PickerWindow
                 BeginLibrarySwitch(Search.Text);
             else
                 BeginLibraryOpen();
-            await OpenLibrary(client, reload: true, summoned: false);
+            bool reload = savedSettings?.Libraries.FirstOrDefault()?.ReloadAfterSettings == true;
+            await OpenLibrary(client, reload: reload, summoned: false);
         }
         return null;
     }

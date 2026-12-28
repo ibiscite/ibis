@@ -75,6 +75,7 @@ pub(crate) fn read(
         ),
         Target::ZoteroGroups {} => zotero_groups(&saved, engine)?,
         Target::ZoteroWeb {} => zotero_web(&saved, engine),
+        Target::SharedBib {} => shared_bib(engine),
         Target::ZoteroProfile {} => choices(
             "settings-zotero-profile",
             "zotero_profile",
@@ -655,6 +656,30 @@ fn zotero_groups(saved: &SettingsResult, engine: &crate::Engine) -> Result<Page,
         )),
     }
     Ok(Page::new("settings-zotero-groups", rows).search("settings-list-search"))
+}
+
+/// A group's `.bib` at a web address: the one in use, and a field for another.
+fn shared_bib(engine: &crate::Engine) -> Page {
+    let say = |id: &str| crate::catalogue::say(None, id, &[]);
+    let chosen =
+        engine.settings_path().and_then(
+            |path| match &crate::settings::load(path).cites().ok()?.portable.library {
+                Some(crate::settings::LibrarySetting::SharedBib(bib)) => Some(bib.name()),
+                _ => None,
+            },
+        );
+    let mut address = Row::new("address", say("settings-shared-bib-address"))
+        .help(say("settings-shared-bib-line"))
+        .key("library.shared-bib");
+    if let Some(chosen) = chosen {
+        address = address.value(&chosen);
+    }
+    address.controls.push(Control::SecretEntry {
+        placeholder: say("settings-shared-bib-placeholder"),
+        label: say("settings-shared-bib-use"),
+        purpose: SettingsEntryPurpose::SharedBib,
+    });
+    Page::new("settings-shared-bib", vec![address])
 }
 
 /// zotero.org libraries, for people who use Zotero without its app: the key,
@@ -1891,6 +1916,7 @@ mod tests {
         for missing in [false, true] {
             if missing {
                 saved.libraries.push(SettingsLibrary {
+                    reload_after_settings: true,
                     name: "Atlas".into(),
                     file: Some(dir.path().join("Atlas.bib").display().to_string()),
                     missing,

@@ -32,6 +32,8 @@ macro_rules! settings_rows {
             LibraryDetails,
             /// zotero.org libraries, read without the Zotero app.
             ZoteroWeb,
+            /// A `.bib` at a web address, read-only.
+            SharedBib,
             ImportPreflight,
             KeptBib,
             ZoteroProfile,
@@ -872,6 +874,8 @@ pub enum SettingsDetailTarget {
     ZoteroGroups {},
     /// zotero.org libraries: the API key, the libraries it reads, and sync.
     ZoteroWeb {},
+    /// A group's `.bib` at a web address: choose the address to read.
+    SharedBib {},
     DefaultFormat {},
     DefaultKeyFormat {},
     CitationLocale {},
@@ -972,6 +976,9 @@ pub enum SettingsEntryPurpose {
     ZenodoToken,
     ZenodoSandboxToken,
     GistToken,
+    /// The web address of a shared `.bib`: fetched once, then saved in the
+    /// settings file as the chosen library.
+    SharedBib,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -1501,6 +1508,9 @@ pub struct SettingsFileRequest {}
 
 #[derive(Serialize, Deserialize, JsonSchema)]
 pub struct SettingsLibrary {
+    /// Reopening after a settings change may refresh local data. Sources
+    /// requiring an explicit online reload must use the kept copy instead.
+    pub reload_after_settings: bool,
     pub name: String,
     pub file: Option<String>,
     /// A missing file is distinct from an unreadable source. This read does not open it.

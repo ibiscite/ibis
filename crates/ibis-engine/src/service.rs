@@ -56,6 +56,7 @@ pub use ibis_sources::pdf::IndexProgress;
 pub use verification::typed::{TypedRequest, TypedResult};
 pub use verification::{MAX_VERIFY_BYTES, Verification, VerifyRequest};
 pub(crate) mod share;
+pub(crate) mod shared_bib;
 mod shorthand;
 pub use bibfile::*;
 pub use choices::Choices;
@@ -81,6 +82,7 @@ pub use project::{
 pub use reading::*;
 pub use search_content::{UnreadPdfs, UnreadReason, no_matches_unread, unread_summary};
 pub use share::*;
+pub use shared_bib::SharedBib;
 pub use zotero_web::{ZoteroWebAccount, ZoteroWebChoice};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -208,6 +210,10 @@ pub struct SearchHit {
     /// Some terms did not match: one of the closest matches, given only when
     /// nothing matches every term.
     pub partial: bool,
+    /// Which typed words a closest match has. Every front end reads them in the match reasons.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub clues: Vec<ibis_core::search::Clue>,
     /// Retractions, corrections and concerns Crossref listed for this DOI
     /// at the last online check, while that check is recent.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -340,6 +346,10 @@ pub struct SearchResult {
     #[serde(skip)]
     #[schemars(skip)]
     pub hint: Option<String>,
+    /// A completion already explains the final filter's missing value.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub has_completions: bool,
     /// The libraries searched, as they were when these hits were found.
     pub source_health: health::SourceHealth,
 }
@@ -996,6 +1006,7 @@ impl Engine {
                     display: None,
                     typo: false,
                     partial: false,
+                    clues: Vec::new(),
                     updates: Vec::new(),
                     dead_link: false,
                     highlight: hit.highlight,
@@ -1227,12 +1238,13 @@ impl Engine {
         let coverage = if hits.is_empty()
             || unread
                 .iter()
-                .any(|u| u.reason == UnreadReason::StillReading || u.count.is_none())
+                .any(|u| matches!(u.reason, UnreadReason::StillReading | UnreadReason::PartlyRead) || u.count.is_none())
         {
             unread_summary(&unread, crate::catalogue::language())
         } else {
             None
         };
+        let has_completions = hint.is_some();
         let hint = match (hint, coverage) {
             (Some(hint), Some(line)) => Some(format!("{hint} · {line}")),
             (hint, line) => hint.or(line),
@@ -1327,6 +1339,7 @@ impl Engine {
                         matched: hit.matched,
                         typo: hit.typo,
                         partial: hit.partial,
+                        clues: hit.clues,
                         highlight: hit.highlight,
                         said,
                         attachments: hit.attachments,
@@ -1338,6 +1351,7 @@ impl Engine {
             parsed_query,
             ignored,
             hint,
+            has_completions,
             source_health,
         };
         if let Some(deadline) = turn.deadline
@@ -2036,6 +2050,7 @@ fn library_name(info: &LibraryInfo, path: Option<&std::path::Path>) -> String {
         LibraryKind::Adapter => "Reference manager",
         LibraryKind::Folder => "PDF folder",
         LibraryKind::ZoteroWeb => "zotero.org",
+        LibraryKind::SharedBib => "Shared bibliography",
     }
     .to_owned()
 }

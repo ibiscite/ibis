@@ -364,6 +364,10 @@ picker-bar-several =
        *[other] { $action }: { $count } مرجع
     }
 picker-closest-match = أقرب تطابق
+picker-clue = «{ $clue }»
+picker-clue-list = { $before }، { $clue }
+picker-clues-matched = يطابق { $clues }
+picker-clues-missing = لا يتضمن { $clues }
 picker-spelling-match = تطابق إملائي
 picker-no-matches = لا مراجع مطابقة
 picker-no-matches-for = لا تطابقات لـ «{ $query }»

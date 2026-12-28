@@ -180,6 +180,10 @@ pub fn change_settings(
             | SettingsChangeRequest::StartFile { .. }
             | SettingsChangeRequest::ChooseZotero {}
             | SettingsChangeRequest::RestoreNightly {}
+            | SettingsChangeRequest::Enter {
+                purpose: SettingsEntryPurpose::SharedBib,
+                ..
+            }
     )
     .then(|| owner.read());
     let library = match request {
@@ -510,6 +514,13 @@ pub fn change_settings(
             }
             LibrarySetting::ZoteroWeb(super::WebLibraries::new(libraries).ok_or(ErrorCode::BadInput)?)
         }
+        SettingsChangeRequest::Enter {
+            purpose: SettingsEntryPurpose::SharedBib,
+            text,
+        } => LibrarySetting::SharedBib(
+            text.parse()
+                .map_err(|_| EngineError::because(ErrorCode::BadInput, ErrorReason::SharedBibAddress))?,
+        ),
         // The password store is the engine's: the connection handles these.
         SettingsChangeRequest::ForgetAccount { .. }
         | SettingsChangeRequest::SyncZoteroWeb {}
@@ -1768,6 +1779,7 @@ fn library_row(library: &LibrarySetting, opened: Option<&Opened>) -> SettingsLib
             None,
             false,
         ),
+        LibrarySetting::SharedBib(bib) => (bib.name(), None, false),
     };
     let opened = opened.filter(|opened| opened.library() == library);
     let language = crate::catalogue::language();
@@ -1795,10 +1807,14 @@ fn library_row(library: &LibrarySetting, opened: Option<&Opened>) -> SettingsLib
         | None => (crate::catalogue::say(None, "settings-library-not-opened", &[]), None),
         Some(Opened::Failed { .. }) => (
             crate::catalogue::say(None, "settings-library-unreadable", &[]),
-            Some(PickerFix::ChooseLibrary),
+            Some(match library {
+                LibrarySetting::SharedBib(_) => PickerFix::ReloadLibrary,
+                _ => PickerFix::ChooseLibrary,
+            }),
         ),
     };
     SettingsLibrary {
+        reload_after_settings: !matches!(library, LibrarySetting::SharedBib(_)),
         name,
         file,
         missing,

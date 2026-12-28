@@ -519,6 +519,23 @@ impl Http {
             .map_err(unreached)
     }
 
+    /// One GET for the shared `.bib` at an address the person chose. It
+    /// carries nothing else: no key, e-mail address or search.
+    pub(super) fn bibliography(&self, url: &Url) -> Result<Response<Body>, EngineError> {
+        let url = self.target(url, None)?;
+        self.agent
+            .get(url.as_str())
+            .header(
+                "Accept",
+                "application/x-bibtex, text/x-bibtex, text/plain;q=0.9, */*;q=0.1",
+            )
+            .config()
+            .timeout_global(Some(Duration::from_secs(60)))
+            .build()
+            .call()
+            .map_err(unreached)
+    }
+
     /// One GET to zotero.org's Web API with the person's key, for a
     /// zotero.org library they added. `known` asks for "not modified" when
     /// the library is still at that version. Never follows a redirect.

@@ -1562,12 +1562,17 @@ mod tests {
         std::fs::rename(&new, &old).unwrap();
         files::settle_all(&store);
         assert_eq!((old.exists(), new.exists(), notes().count()), (false, true, 0));
-        // Also when another reference wants the old name by now.
+        // Another reference now needs the old name as well. Restoring
+        // that link must leave the original entry and both PDFs intact.
         crash(true);
         let other = entry("scan.pdf").replace("lee2026", "vale2024");
-        std::fs::write(&path, entry("Lee.pdf") + &other).unwrap();
+        let both = entry("Lee.pdf") + &other;
+        std::fs::write(&path, &both).unwrap();
         files::settle_all(&store);
-        assert_eq!((old.exists(), new.exists(), notes().count()), (false, true, 0));
+        assert_eq!(std::fs::read(&old).unwrap(), b"atlas");
+        assert_eq!(std::fs::read(&new).unwrap(), b"atlas");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), both);
+        assert_eq!(notes().count(), 0);
         // One that names the new name keeps it, and the first gets a copy.
         crash(false);
         let other = entry("Lee.pdf").replace("lee2026", "vale2024");
