@@ -864,6 +864,7 @@ impl Picker {
                             .and_then(|value| value.get::<gdk::FileList>().ok())
                             .map_or_else(Vec::new, |list| list.files());
                         match files.as_slice() {
+                            [file] if !file.is_native() => Some(file.uri().to_string()),
                             [file] => file.path().and_then(|path| path.into_os_string().into_string().ok()),
                             _ => None,
                         }

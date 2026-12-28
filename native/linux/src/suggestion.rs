@@ -82,6 +82,7 @@ impl SuggestionRow {
             Some(shown) => {
                 self.title.set_text(&shown.title);
                 let detail = match &shown.page {
+                    Some(page) if shown.excerpt == shown.title => page.clone(),
                     Some(page) => format!("{page} · {}", shown.excerpt),
                     None if shown.excerpt == shown.title => String::new(),
                     None => shown.excerpt.clone(),

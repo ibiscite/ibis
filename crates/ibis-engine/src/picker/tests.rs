@@ -6581,8 +6581,7 @@ fn local_suggestions_are_unique_dismissible_and_leave_the_draft_intact() {
     for (source, text) in [
         ("clipboard", "@vale2024"),
         ("clipboard", r"C:\Invented\Imaginary lanterns.PDF"),
-        ("browser", "https://doi.org/10.1234/lantern?private=discard"),
-        ("pdf", "Imaginary lanterns.pdf"),
+        ("browser", "https://doi.org/10.1234/lantern"),
     ] {
         let state = act(&mut picker, &engine, suggest(source, text));
         let card = state.suggestion.unwrap();
@@ -6615,6 +6614,120 @@ fn local_suggestions_are_unique_dismissible_and_leave_the_draft_intact() {
     assert_eq!(state.citation.iter().filter(|row| row.added).count(), 2);
     assert!(state.suggestion.is_none());
     assert!(state.deliver.is_none());
+}
+
+#[test]
+fn reader_page_needs_a_link_and_only_cites_the_printed_label() {
+    let (_dir, engine) = ambiguous_books();
+    let item = engine.snapshot().unwrap().objects()[0].object.id().clone();
+    let mut picker = session(&engine, "pandoc");
+    let by_title = json!({"intent":"suggest","source":"pdf","text":"Imaginary lanterns.pdf"});
+    assert!(act(&mut picker, &engine, by_title).suggestion.is_none());
+    for printed in [Some("ix"), None, Some("bad label")] {
+        let mut picker = session(&engine, "pandoc");
+        let offered = act(
+            &mut picker,
+            &engine,
+            json!({
+                "intent":"suggest-reader-page", "item":item, "page":17, "printed":printed,
+            }),
+        );
+        assert!(offered.citation.is_empty() && offered.deliver.is_none());
+        let card = offered.suggestion.unwrap();
+        assert_eq!(card.item.as_ref(), Some(&item));
+        assert!(card.page.as_deref().unwrap().contains("17"));
+        let added = picker.act(&engine, PickerIntent::CiteSuggestion).unwrap();
+        assert!(added.citation[0].added && added.deliver.is_none());
+        let locator = added.citation[0].details.locator.as_ref();
+        assert_eq!(
+            locator.map(|l| l.value.as_str()),
+            printed.filter(|label| *label == "ix")
+        );
+        assert_eq!(card.citation.unwrap(), added.screen.preview.unwrap().text);
+    }
+}
+
+#[test]
+fn browser_page_and_explicit_clipboard_link_resolve_the_same_local_work() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"vale","citation-key":"vale2024","title":"Lanterns","type":"book",
+            "URL":"https://example.org/lantern.pdf"}),
+        json!({"id":"fen","citation-key":"fen2023","title":"Lanterns","type":"webpage",
+            "URL":"https://example.org/bridges"}),
+    ]);
+    let address = "https://example.org/lantern.pdf#page=17";
+    let captured = ibis_core::identifier::BrowserPage::read(address).unwrap();
+    for (source, text, printed) in [
+        ("browser", serde_json::to_string(&captured).unwrap(), None),
+        ("clipboard", address.to_owned(), None),
+        ("clipboard", format!("{address}, p. 9"), Some("9")),
+        ("browser", "https://example.org/bridges".to_owned(), None),
+    ] {
+        let mut picker = session(&engine, "pandoc");
+        let offered = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"suggest","source":source,"text":text}),
+        );
+        assert!(offered.query.is_empty() && offered.citation.is_empty() && offered.deliver.is_none());
+        let card = offered.suggestion.unwrap();
+        let pdf = !text.ends_with("bridges");
+        assert_eq!(card.page.as_ref().is_some_and(|p| p.contains("17")), pdf);
+        assert!(!card.excerpt.contains("example.org"));
+        let added = picker.act(&engine, PickerIntent::CiteSuggestion).unwrap();
+        let entry = &added.citation[0];
+        assert_eq!(
+            entry.row.citation_key.as_deref(),
+            Some(if pdf { "vale2024" } else { "fen2023" })
+        );
+        assert_eq!(entry.details.locator.as_ref().map(|l| l.value.as_str()), printed);
+        assert_eq!(card.citation.unwrap(), added.screen.preview.unwrap().text);
+    }
+}
+
+#[test]
+fn browser_page_refuses_ambiguous_identity_and_private_address_bar_selections() {
+    let (_dir, engine) = library(vec![
+        json!({"id":"a","title":"One","type":"book","URL":"https://example.org/same.pdf"}),
+        json!({"id":"b","title":"Two","type":"book","URL":"https://example.org/same.pdf#page=8"}),
+        json!({"id":"c","title":"Three","type":"book","DOI":"10.1234/lantern"}),
+        json!({"id":"d","title":"Four","type":"book","URL":"https://example.org/10.1234/lantern"}),
+    ]);
+    let mut picker = session(&engine, "pandoc");
+    for text in [
+        "https://example.org/same.pdf#page=7",
+        "https://example.org/10.1234/lantern",
+        "https://doi.org/10.1234/lantern?token=invented",
+        "https://example.local/10.1234/lantern",
+        "https://unknown.example.org/other",
+        "One",
+    ] {
+        let state = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"suggest","source":"browser","text":text}),
+        );
+        assert!(state.suggestion.is_none() && state.query.is_empty(), "{text}");
+    }
+    let mut opening = ready_library();
+    opening.target_app = Some(ibis_core::destination::AppId {
+        system: System::Windows,
+        id: "msedge.exe".into(),
+    });
+    picker.open(&engine, opening, scope("pandoc"), vec![], Language::English, None);
+    for address in [
+        "https://doi.org/10.1234/lantern?token=invented",
+        "doi.org/10.1234/lantern?token=invented",
+    ] {
+        let state = act(&mut picker, &engine, json!({"intent":"selected","text":address}));
+        assert!(state.suggestion.is_none() && state.query.is_empty());
+        let state = act(
+            &mut picker,
+            &engine,
+            json!({"intent":"suggest","source":"clipboard","text":address}),
+        );
+        assert!(state.suggestion.is_none() && state.query.is_empty());
+    }
 }
 
 /// Two references that tie on their last word, and one that `lantern, p` finds too.

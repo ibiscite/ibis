@@ -1719,6 +1719,13 @@ pub enum PickerIntent {
         source: PickerSuggestionKind,
         text: String,
     },
+    /// The linked work in the active Ibis reader. Only the label returned
+    /// for this particular physical page is eligible for citation.
+    SuggestReaderPage {
+        item: ItemRef,
+        page: u32,
+        printed: Option<String>,
+    },
     /// A manuscript chosen in the native file dialog.
     SuggestDocument {
         path: String,

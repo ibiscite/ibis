@@ -369,9 +369,10 @@ public sealed partial class PickerWindow : Window
         {
             // Typed since then is newer than what was selected.
             if (summoned && screenFailure is null && pendingScreenLines is null && input == inputRevision && editor is null &&
-                captured?.Selection is { Length: > 0 } selected && Search.IsEnabled)
+                openedChoice?.Enabled == true && captured?.Selection is { Length: > 0 } selected && Search.IsEnabled)
                 SubmitAct(new PickerIntentSelected(selected));
             else if (summoned && Search.IsEnabled && input == inputRevision && editor is null && captured?.Clue is { } clue &&
+                     (clue is PickerIntentSuggestReaderPage || openedChoice?.Enabled == true) &&
                      screenFailure is null && pendingScreenLines is null && AppWindow.IsVisible && Search.Text.Length == 0)
                 SubmitAct(clue);
             ApplyScreenText();

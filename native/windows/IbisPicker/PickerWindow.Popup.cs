@@ -167,8 +167,8 @@ public sealed partial class PickerWindow
     {
         capture = NativePaste.Capture(Handle);
         if (capture is not null && previewWindows.FirstOrDefault(reader =>
-            WinRT.Interop.WindowNative.GetWindowHandle(reader) == foreground)?.ActiveTitle is { } title)
-            capture = capture with { Clue = new PickerIntentSuggest(PickerSuggestionKind.Pdf, title) };
+            WinRT.Interop.WindowNative.GetWindowHandle(reader) == foreground)?.ActivePage is { } page)
+            capture = capture with { Selection = null, Clue = page };
         // Pressed in Ibis itself, the earlier target stays.
         if (pressedIn is { } window && !OwnWindowActive(window) &&
             capture is { Target: not null } taken && MainWindow(taken.Window) != window)

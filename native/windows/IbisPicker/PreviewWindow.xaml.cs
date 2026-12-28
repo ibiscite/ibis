@@ -34,7 +34,9 @@ public sealed partial class PreviewWindow : Window
     private readonly List<WinPreviewHit> hits = [];
     private readonly AppBarButton linkButton, backButton, forwardButton, indicator, findButton, citeThrough, share, original, zotero;
     private WinPreviewDoc? document;
-    internal string? ActiveTitle => opening ? null : document?.Title;
+    internal PickerIntent? ActivePage =>
+        !opening && document?.Reference is { } item && page is { } shown && shown.Page == place.Page
+            ? new PickerIntentSuggestReaderPage(item, shown.Page, shown.Label) : null;
     private WinPreviewPage? shownPage;
     private WinPreviewPage? page
     {

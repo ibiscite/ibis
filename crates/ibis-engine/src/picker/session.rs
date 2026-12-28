@@ -280,7 +280,7 @@ pub struct PickerSession {
     found: Option<PickerSearchResult>,
     highlight: Option<ItemRef>,
     pub(super) wake: Option<std::sync::Arc<dyn Fn() + Send + Sync>>,
-    pending_clue: Option<(PickerSuggestionKind, String, Instant)>,
+    pending_clue: Option<(suggestion::LocalClue, Instant)>,
     suggestion_read: Option<SuggestionRead>,
     suggestion_card: Option<SuggestionCard>,
     /// The format a suggestion over Zotero cites in, once one may be offered.
@@ -592,11 +592,11 @@ impl PickerSession {
         self.forget_preview();
         self.entries.clear();
         let mut state = self.refresh(engine);
-        if let Some((source, text, expires)) = self.pending_clue.take()
+        if let Some((clue, expires)) = self.pending_clue.take()
             && Instant::now() < expires
             && self.held_return.is_none()
         {
-            self.offer_clue(engine, source, &text, expires);
+            self.offer_clue(engine, clue, expires);
             state = self.state(engine);
         }
         if let Some((press, clicked)) = self.held_return.take()
@@ -1438,15 +1438,21 @@ impl PickerSession {
         {
             return Ok(());
         }
-        self.selected = Some(words.to_owned());
-        // A browser's address bar selects the page's link by itself.
+        // The address bar can select itself. Never turn a refused URL into
+        // a search or retain the original address as a selection.
         if let Some(app) = &self.opening.target_app
             && ibis_core::destination::is_browser(app)
-            && let Some(link) = ibis_core::identifier::parse_lookup(words).and_then(|id| id.public_link())
         {
-            self.suggest(engine, PickerSuggestionKind::Browser, &link);
-            return Ok(());
+            if suggestion::looks_like_link(words) {
+                self.suggest(engine, PickerSuggestionKind::Browser, words);
+                return Ok(());
+            }
+            if let Some(link) = ibis_core::identifier::parse_lookup(words).and_then(|id| id.public_link()) {
+                self.suggest(engine, PickerSuggestionKind::Browser, &link);
+                return Ok(());
+            }
         }
+        self.selected = Some(words.to_owned());
         self.clear_suggestion();
         self.read_query = true;
         self.query = words.to_owned();
@@ -1622,6 +1628,7 @@ impl PickerSession {
             }
             Selected { text } => self.search_selected(engine, &text)?,
             Suggest { source, text } => self.suggest(engine, source, &text),
+            SuggestReaderPage { item, page, printed } => self.suggest_reader(engine, item, page, printed),
             DismissSuggestion => self.clear_suggestion(),
             ZoteroRows { titles } => self.zotero_selected_rows(engine, titles),
             Type { query } => {

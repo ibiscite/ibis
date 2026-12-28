@@ -8,6 +8,7 @@ use crate::{
 };
 use adw::prelude::*;
 use gtk::{gdk, gio, glib};
+use ibis_core::contract::picker::PickerIntent;
 use ibis_core::contract::preview::{
     PreviewAnchor, PreviewCommand as Command, PreviewCommandNeeds as Needs, PreviewEffect as Effect, PreviewHit as Hit,
     PreviewPageReply as PageMeta, PreviewPlace, PreviewRecovery, PreviewRect, PreviewReply as Reply,
@@ -114,6 +115,7 @@ struct Reader {
     window: glib::WeakRef<adw::ApplicationWindow>,
     close_handler: Cell<Option<glib::SignalHandlerId>>,
     handle_key: RefCell<Option<ibis_core::contract::Fingerprint>>,
+    reference: RefCell<Option<ibis_core::contract::ItemRef>>,
     title: gtk::Label,
     authors: gtk::Label,
     year: gtk::Label,
@@ -588,9 +590,16 @@ pub fn picker_changed() {
     });
 }
 
-pub fn active_title() -> Option<String> {
+pub fn active_page() -> Option<PickerIntent> {
     let reader = find_reader(|reader| reader.window.upgrade().is_some_and(|window| window.is_active()))?;
-    reader.window.upgrade()?.title().map(|title| title.to_string())
+    reader.doc.get()?;
+    let item = reader.reference.borrow().clone()?;
+    let page = reader.page_meta()?;
+    Some(PickerIntent::SuggestReaderPage {
+        item,
+        page: page.page,
+        printed: page.label,
+    })
 }
 
 fn find_reader(matches: impl Fn(&Rc<Reader>) -> bool) -> Option<Rc<Reader>> {
@@ -832,6 +841,7 @@ pub fn open(
         window: window.downgrade(),
         close_handler: Cell::new(None),
         handle_key: RefCell::default(),
+        reference: RefCell::default(),
         title,
         authors,
         year,
@@ -1192,6 +1202,7 @@ impl Reader {
                 crate::tray::remember_preview(opened.title.clone(), target, library_file);
             }
             reader.doc.set(Some(opened.doc));
+            reader.reference.replace(opened.reference.clone());
             reader.find_button.set_sensitive(true);
             reader.page_count.set(opened.pages);
             reader.show_reference(

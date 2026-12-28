@@ -370,6 +370,8 @@ public sealed partial class PickerWindow
             }
             else if (content.Contains(StandardDataFormats.Text))
                 text = await content.GetTextAsync();
+            else if (content.Contains(StandardDataFormats.WebLink))
+                text = (await content.GetWebLinkAsync()).AbsoluteUri;
         }
         catch (Exception) { return; }
         if (input == inputRevision && source == libraryRevision && AppWindow.IsVisible && active &&

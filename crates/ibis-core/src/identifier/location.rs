@@ -1,6 +1,6 @@
 //! Public locations come from an explicit choice and the record's own URL.
 //! Never infer one from a printed locator, a local file, a note or a search hit.
-use crate::contract::Record;
+use crate::contract::{Fingerprint, Record};
 use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use std::num::NonZeroU32;
 use url::Url;
@@ -14,6 +14,15 @@ fn hidden(c: char) -> bool {
 
 fn source(record: &Record) -> Option<Url> {
     let raw = record.csl.get("URL")?.as_str()?;
+    let url = public_source(raw)?;
+    (!matches!(
+        url.host_str()?.trim_end_matches('.'),
+        "doi.org" | "dx.doi.org" | "www.doi.org"
+    ))
+    .then_some(url)
+}
+
+fn public_source(raw: &str) -> Option<Url> {
     let url = Url::parse(raw).ok()?;
     let host = url.host_str()?.trim_end_matches('.');
     // A query can be a signed access grant or part of the identity. Neither
@@ -21,7 +30,6 @@ fn source(record: &Record) -> Option<Url> {
     if url.scheme() != "https"
         || url.port().is_some()
         || url.query().is_some()
-        || matches!(host, "doi.org" | "dx.doi.org" | "www.doi.org")
         // Vimeo can put an unlisted video's access hash in its path.
         // Only share Vimeo through the recording-specific allowlist.
         || host == "vimeo.com"
@@ -36,6 +44,67 @@ fn source(record: &Record) -> Option<Url> {
         return None;
     }
     Some(url)
+}
+
+/// A transient equality check for the local index. A PDF fragment names
+/// a physical leaf, never a printed page.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrowserPage {
+    address: Fingerprint,
+    work: Option<super::Identifier>,
+    pub physical: Option<NonZeroU32>,
+}
+
+impl BrowserPage {
+    fn page_number(fragment: &str) -> Option<NonZeroU32> {
+        let value = fragment.strip_prefix("page=")?;
+        if !value.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        value.parse().ok()
+    }
+
+    pub fn read(raw: &str) -> Option<Self> {
+        if raw.len() > 2048 {
+            return None;
+        }
+        let mut url = public_source(raw)?;
+        let physical = match url.fragment() {
+            None => None,
+            Some(fragment) => Some(Self::page_number(fragment)?),
+        };
+        url.set_fragment(None);
+        let work = super::parse_lookup(url.as_str())
+            .or_else(|| super::parse_query(url.as_str()).filter(|id| id.kind != "url"));
+        Some(Self {
+            address: Fingerprint::of_bytes(url.as_str().as_bytes()),
+            work,
+            physical,
+        })
+    }
+
+    pub(crate) fn matches(&self, addresses: &[Fingerprint], ids: &[super::Identifier]) -> bool {
+        addresses.contains(&self.address) || self.work.as_ref().is_some_and(|id| ids.contains(id))
+    }
+
+    pub(crate) fn addresses(ids: &[super::Identifier]) -> Box<[Fingerprint]> {
+        ids.iter()
+            .filter(|id| id.kind == "url")
+            .filter_map(|id| {
+                // Indexed URLs are already canonical. Only a physical page
+                // fragment may differ between the library and the open tab.
+                let base = match id.value.split_once('#') {
+                    Some((base, fragment)) => {
+                        Self::page_number(fragment)?;
+                        base
+                    }
+                    None => &id.value,
+                };
+                Some(Fingerprint::of_bytes(base.as_bytes()))
+            })
+            .collect()
+    }
 }
 
 fn pdf(url: &Url) -> bool {
@@ -96,6 +165,31 @@ mod tests {
             "csl":{"type":kind,"URL":url,"note":"URL: https://example.org/private.pdf"}
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn browser_page_checks_the_whole_address_before_extracting_identifiers() {
+        for url in [
+            "file:///tmp/tides.pdf#page=8",
+            "https://127.0.0.1/10.1234/tides",
+            "https://example.local/10.1234/tides",
+            "https://user:secret@example.org/tides.pdf",
+            "https://example.org/10.1234/tides?X-Amz-Signature=private#page=8",
+            "https://doi.org/10.1234/tides?token=private",
+            "https://example.org/token%3Dsecret/tides.pdf",
+            "https://vimeo.com/42/private",
+            "https://example.org/tides.pdf#page=0",
+            "https://example.org/tides.pdf#page=+8",
+            "https://example.org/tides.pdf#page=4294967296",
+            "https://example.org/tides.pdf#page=8&token=secret",
+            "https://example.org/tides.pdf#page=8#page=9",
+            "https://example.org/tides.pdf#access_token=secret",
+        ] {
+            assert!(BrowserPage::read(url).is_none(), "{url}");
+        }
+        let paper = BrowserPage::read("https://arxiv.org/pdf/2101.00001.pdf#page=19").unwrap();
+        assert_eq!(paper.physical.unwrap().get(), 19);
+        assert_eq!(paper.work, crate::identifier::parse_query("2101.00001"));
     }
 
     #[test]

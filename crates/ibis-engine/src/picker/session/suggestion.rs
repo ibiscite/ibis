@@ -3,6 +3,7 @@
 use super::*;
 use crate::picker::RowDetails;
 use crate::picker::connection::DocumentLibrary as ManuscriptOffer;
+use ibis_core::identifier::BrowserPage;
 use ibis_sources::zotero_local::{Highlight, LocalZotero};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
@@ -178,6 +179,77 @@ fn citation(
     Some(result.text)
 }
 
+/// A slow library opening keeps the identity and position together. Never
+/// retain the tab URL, or interpret a window title as a file or a reference.
+pub(super) enum LocalClue {
+    Clipboard(String),
+    Web {
+        source: PickerSuggestionKind,
+        page: BrowserPage,
+        locator: Option<Locator>,
+    },
+    Reader {
+        item: ItemRef,
+        page: u32,
+        printed: Option<String>,
+    },
+}
+
+// Also guard scheme-less resolver links: parsing a bare DOI first would
+// silently discard a signed query or an unrecognized fragment.
+pub(super) fn looks_like_link(text: &str) -> bool {
+    text.contains("://") || text.contains('/') && text.contains(['?', '#'])
+}
+
+impl LocalClue {
+    fn read(source: PickerSuggestionKind, text: &str) -> Option<Self> {
+        use PickerSuggestionKind::*;
+        if text.len() > 2048 {
+            return None;
+        }
+        let text = text.trim();
+        if text.chars().any(char::is_control) {
+            return None;
+        }
+        match source {
+            Browser => Some(Self::Web {
+                source,
+                page: BrowserPage::read(text).or_else(|| serde_json::from_str(text).ok())?,
+                locator: None,
+            }),
+            Clipboard if looks_like_link(text) => {
+                // An explicitly supplied printed locator may follow a URL.
+                // The fragment itself only identifies the PDF's physical page.
+                let (url, locator) = match text.split_once(", ") {
+                    Some((url, place)) => {
+                        let (locator, rest) = ibis_core::locator::read_leading(place)?;
+                        if locator.term != LocatorTerm::Page || !rest.trim().is_empty() {
+                            return None;
+                        }
+                        (url, Some(locator))
+                    }
+                    None => (text, None),
+                };
+                Some(Self::Web {
+                    source,
+                    page: BrowserPage::read(url)?,
+                    locator,
+                })
+            }
+            Clipboard => Some(Self::Clipboard(text.to_owned())),
+            _ => None,
+        }
+    }
+
+    fn source(&self) -> PickerSuggestionKind {
+        match self {
+            Self::Clipboard(_) => PickerSuggestionKind::Clipboard,
+            Self::Web { source, .. } => *source,
+            Self::Reader { .. } => PickerSuggestionKind::Pdf,
+        }
+    }
+}
+
 impl PickerSession {
     pub(super) fn expire_suggestion(&mut self) -> bool {
         let expired = self.suggestion_deadline().is_some_and(|end| Instant::now() >= end);
@@ -188,8 +260,27 @@ impl PickerSession {
     }
 
     pub(super) fn suggest(&mut self, engine: &Engine, source: PickerSuggestionKind, text: &str) {
-        let expires = Instant::now() + Duration::from_secs(60);
-        self.offer_clue(engine, source, text, expires);
+        if let Some(clue) = LocalClue::read(source, text) {
+            self.offer_clue(engine, clue, Instant::now() + Duration::from_secs(60));
+        } else if self.can_suggest()
+            && matches!(source, PickerSuggestionKind::Clipboard | PickerSuggestionKind::Browser)
+        {
+            self.clear_suggestion();
+            if source == PickerSuggestionKind::Clipboard {
+                self.set_remark(catalogue::say(self.language, "picker-no-matches", &[]));
+            }
+        }
+    }
+
+    pub(super) fn suggest_reader(&mut self, engine: &Engine, item: ItemRef, page: u32, printed: Option<String>) {
+        if page > 0 {
+            let printed = printed.and_then(|label| ibis_sources::pdf::citable_label(&label));
+            self.offer_clue(
+                engine,
+                LocalClue::Reader { item, page, printed },
+                Instant::now() + Duration::from_secs(60),
+            );
+        }
     }
 
     fn local_picker(&self) -> bool {
@@ -241,31 +332,60 @@ impl PickerSession {
         self.suggestion_card.take_if(|card| card.document.is_some())?.document
     }
 
-    pub(super) fn offer_clue(&mut self, engine: &Engine, source: PickerSuggestionKind, text: &str, expires: Instant) {
-        use PickerSuggestionKind::*;
-        if !self.opening.searchable()
-            || !self.local_picker()
-            || self.palette_input().is_some()
-            || !self.query.is_empty()
-            || matches!(source, ZoteroSelection | ZoteroHighlight | DocumentLibrary)
-        {
+    fn can_suggest(&self) -> bool {
+        self.opening.searchable() && self.local_picker() && self.palette_input().is_none() && self.query.is_empty()
+    }
+
+    pub(super) fn offer_clue(&mut self, engine: &Engine, clue: LocalClue, expires: Instant) {
+        if !self.can_suggest() {
             return;
         }
         self.clear_suggestion();
         if self.opening.loading() {
-            if text.len() <= 2048 {
-                self.pending_clue = Some((source, text.to_owned(), expires));
-            }
+            self.pending_clue = Some((clue, expires));
             return;
         }
+        let source = clue.source();
         let mut unread = None;
-        let Some(row) = self.local_match(engine, source, text, &mut unread) else {
-            if source == Clipboard {
+        let row = |object: &SnapshotObject| super::super::row(object, self.language, self.choices.details);
+        let (matched, physical, locator) = match clue {
+            LocalClue::Clipboard(text) => (self.local_match(engine, &text, &mut unread), None, None),
+            LocalClue::Web { page, locator, .. } => (
+                engine.page_reference(&page).as_deref().and_then(row),
+                page.physical.map(|n| n.get()),
+                locator,
+            ),
+            LocalClue::Reader { item, page, printed } => (
+                engine
+                    .snapshot()
+                    .ok()
+                    .and_then(|snapshot| snapshot.get(&item).and_then(row)),
+                Some(page),
+                printed.as_deref().and_then(super::super::page_locator),
+            ),
+        };
+        let Some(row) = matched else {
+            if source == PickerSuggestionKind::Clipboard {
                 self.set_remark(unread.unwrap_or_else(|| catalogue::say(self.language, "picker-no-matches", &[])));
             }
             return;
         };
-        let entries = vec![(row, PickerDetails::default())];
+        let physical = physical.map(|n| catalogue::say(self.language, "preview-pdf-page", &[("page", &n.to_string())]));
+        let page = locator.as_ref().map(|place| {
+            let short = catalogue::say(self.language, "locator-short-page", &[]);
+            format!("{short} {}", place.value)
+        });
+        let page = match (page, physical) {
+            (Some(page), Some(physical)) => Some(format!("{page} · {physical}")),
+            (page, physical) => page.or(physical),
+        };
+        let entries = vec![(
+            row,
+            PickerDetails {
+                locator,
+                ..PickerDetails::default()
+            },
+        )];
         let row = &entries[0].0;
         self.suggestion_card = Some(SuggestionCard {
             expires: Some(expires),
@@ -276,7 +396,7 @@ impl PickerSession {
                 title: row.title.clone(),
                 excerpt: row.title.clone(),
                 citation: citation(engine, &entries, self.format().as_ref(), &Cancellation::default()),
-                page: None,
+                page,
                 action_label: catalogue::say(self.language, "picker-details-add", &[]),
             },
             entries,
@@ -284,23 +404,10 @@ impl PickerSession {
         });
     }
 
-    fn local_match(
-        &self,
-        engine: &Engine,
-        source: PickerSuggestionKind,
-        text: &str,
-        unread: &mut Option<String>,
-    ) -> Option<PickerRow> {
+    fn local_match(&self, engine: &Engine, text: &str, unread: &mut Option<String>) -> Option<PickerRow> {
         use ibis_core::identifier;
-        if text.len() > 2048 || text.trim().chars().any(char::is_control) {
-            return None;
-        }
-        let mut query = text.trim().trim_start_matches('@');
-        if source == PickerSuggestionKind::Pdf
-            || source == PickerSuggestionKind::Clipboard
-                && query.to_ascii_lowercase().ends_with(".pdf")
-                && identifier::parse_query(query).is_none()
-        {
+        let mut query = text.trim_start_matches('@');
+        if query.to_ascii_lowercase().ends_with(".pdf") && identifier::parse_query(query).is_none() {
             query = query.rsplit(['/', '\\']).next()?;
             if query.to_ascii_lowercase().ends_with(".pdf") {
                 query = &query[..query.len() - 4];
@@ -445,6 +552,12 @@ impl SuggestionCard {
 }
 
 #[cfg(test)]
+fn show_reader_page(session: &mut PickerSession, engine: &Engine) {
+    let item = engine.snapshot().unwrap().objects()[0].object.id().clone();
+    session.suggest_reader(engine, item, 17, Some("ix".into()));
+}
+
+#[cfg(test)]
 #[test]
 fn loading_keeps_the_clue_only_until_input_or_dismissal() {
     let (_dir, engine) = crate::picker::tests::two_books();
@@ -455,7 +568,7 @@ fn loading_keeps_the_clue_only_until_input_or_dismissal() {
     ] {
         let mut session = crate::picker::tests::session(&engine, "pandoc");
         session.opening.library.as_mut().unwrap().condition = PickerLibraryCondition::Loading;
-        session.suggest(&engine, PickerSuggestionKind::Pdf, "Imaginary lanterns.pdf");
+        show_reader_page(&mut session, &engine);
         let expected = intent.is_none();
         if let Some(intent) = intent {
             session.act(&engine, intent).unwrap();
@@ -471,7 +584,7 @@ fn stale_context_cannot_be_added() {
     let (_dir, engine) = crate::picker::tests::two_books();
     let mut session = crate::picker::tests::session(&engine, "pandoc");
     for expire in [true, false] {
-        session.suggest(&engine, PickerSuggestionKind::Pdf, "Imaginary lanterns.pdf");
+        show_reader_page(&mut session, &engine);
         if expire {
             session.suggestion_card.as_mut().unwrap().expires = Some(Instant::now());
         } else {
@@ -488,7 +601,7 @@ fn stale_context_cannot_be_added() {
 fn expired_context_is_withdrawn_once_without_picker_input() {
     let (_dir, engine) = crate::picker::tests::two_books();
     let mut session = crate::picker::tests::session(&engine, "pandoc");
-    session.suggest(&engine, PickerSuggestionKind::Pdf, "Imaginary lanterns.pdf");
+    show_reader_page(&mut session, &engine);
     assert!(session.take_suggestion().is_none());
     session.suggestion_card.as_mut().unwrap().expires = Some(Instant::now());
 
