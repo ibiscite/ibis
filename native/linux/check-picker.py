@@ -370,7 +370,20 @@ MENU_TITLES = {f"Synthetic signals {n:02}": f"Example{n:02}" for n in range(12)}
 
 
 def row_menu_keys(frame, _citation, _reopen, process):
-    # The Menu key opens the highlighted row's menu with the keyboard in it, as GNOME menus do.
+    # At twice the normal text size, the list must scroll without moving the footer.
+    def placement():
+        commands = named(frame, say("picker-commands"), pyatspi.ROLE_PUSH_BUTTON)
+        if commands:
+            window = frame.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+            button = commands.queryComponent().getExtents(pyatspi.WINDOW_COORDS)
+            if button.height > 0:
+                return window.width, window.height, button.y
+
+    empty = wait(placement, "the empty picker did not show Commands")
+    type_text("Example03")
+    wait(lambda: selected(frame, "Synthetic signals 03"), "the single result did not load")
+    assert placement() == empty, "one result moved the window or footer"
+    key("ctrl+a")
     type_text("Synthetic signals")
     def ordered_titles():
         rows = list(result_rows(frame, MENU_TITLES))
@@ -380,6 +393,8 @@ def row_menu_keys(frame, _citation, _reopen, process):
     wait(lambda: selected(frame, titles[0]), "the first result was not selected")
     key(*(["Down"] * (len(titles) - 1)))
     wait(lambda: selected(frame, titles[-1]), "the last row did not become selected")
+    assert placement() == empty, "scrolling a long list moved the window or footer"
+    # The Menu key opens the highlighted row's menu with the keyboard in it, as GNOME menus do.
     expected_key = MENU_TITLES[titles[-1]].encode()
     app = frame.getApplication()
     search = named(frame, say("picker-search-label"))
