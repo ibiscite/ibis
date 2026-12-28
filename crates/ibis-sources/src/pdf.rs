@@ -362,8 +362,13 @@ impl PdfReader {
 
     /// Extract exactly the bytes whose fingerprint search checked.
     pub fn snapshot_text(&self, bytes: Arc<Vec<u8>>, stop: &dyn Fn() -> bool) -> Result<Vec<String>, Refusal> {
+        self.snapshot_document(bytes, stop)?.text.ok_or(Refusal::NoText)
+    }
+
+    /// Read text and printed labels together, without consulting or populating the index.
+    pub fn snapshot_document(&self, bytes: Arc<Vec<u8>>, stop: &dyn Fn() -> bool) -> Result<PdfDocument, Refusal> {
         let reply = self.run(PdfInput::Snapshot(bytes), Ask::Text, Instant::now(), stop)?;
-        Self::checked_read(reply, "", false)?.text.ok_or(Refusal::NoText)
+        Self::checked_read(reply, "", false)
     }
 
     pub fn snapshot_labels(&self, bytes: Arc<Vec<u8>>, stop: &dyn Fn() -> bool) -> Result<PdfDocument, Refusal> {

@@ -3859,6 +3859,120 @@ fn large_review(path: &std::path::Path) -> Value {
 }
 
 #[test]
+fn free_copy_quote_consent_is_specific_and_never_available_to_ai() {
+    use ibis_core::contract::Language;
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let engine = server.engine(folder.path(), true);
+    let cancel = Cancellation::default();
+    let check = |engine: &Engine, doi: &str, quote: &str, token: Option<&str>| {
+        engine.check_free_copy(doi, quote, token, Some(Language::English), &cancel)
+    };
+    let doi = "10.5555/lanterns";
+    let words = "private invented wording";
+    let preview = check(&engine, doi, words, None).unwrap();
+    assert!(preview.message.contains(doi) && preview.message.contains("reader@example.org"));
+    assert!(!preview.message.contains(words));
+    let FreeCopyOutcome::Preview { confirm } = preview.outcome else {
+        panic!()
+    };
+    let yes = Some(confirm.as_str());
+    assert!(check(&engine.for_ai_app(), doi, words, yes).is_err());
+    assert!(check(&engine, "not a DOI", words, yes).is_err());
+    assert!(check(&engine, doi, "  ", yes).is_err());
+    assert!(check(&engine, doi, &"a".repeat(1025), yes).is_err());
+    for (doi, quote) in [(doi, "changed"), ("10.5555/other", words)] {
+        assert!(matches!(
+            check(&engine, doi, quote, yes).unwrap().outcome,
+            FreeCopyOutcome::Preview { .. }
+        ));
+    }
+    let path = folder.path().join("settings.json");
+    let settings = std::fs::read_to_string(&path).unwrap();
+    let mut pinned = unpaywall_ready(&engine, &cancel).unwrap().http;
+    pinned.pin_unpaywall_email().unwrap();
+    std::fs::write(&path, settings.replace("reader@", "another@")).unwrap();
+    assert!(
+        pinned
+            .download(&Url::parse("https://example.invalid/lanterns.pdf").unwrap())
+            .is_err()
+    );
+    assert_eq!(
+        lookup_unpaywall::check(&pinned, doi.into()).status,
+        OpenAccessStatus::CouldNotCheck
+    );
+    assert!(matches!(
+        check(&engine, doi, words, yes).unwrap().outcome,
+        FreeCopyOutcome::Preview { .. }
+    ));
+    std::fs::write(
+        &path,
+        r#"{"online_actions":true,"online_services":["crossref"],"unpaywall_email":"reader@example.org"}"#,
+    )
+    .unwrap();
+    assert!(check(&engine, doi, words, yes).is_err());
+    cancel.cancel();
+    assert!(check(&engine, doi, words, yes).is_err());
+    assert!(server.requests.lock().unwrap().is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn free_copy_quote_uses_only_the_doi_and_discards_the_pdf() {
+    use ibis_core::contract::Language;
+    use std::os::unix::fs::PermissionsExt;
+    let server = Server::new();
+    let folder = tempfile::tempdir().unwrap();
+    let program = folder.path().join("invented-ibis");
+    let words = "private silver lighthouse";
+    let read = json!({"read": {"pages": 2, "labels": ["35", "36"], "text": ["A private silver", "lighthouse stood."]}});
+    std::fs::write(
+        &program,
+        format!("#!/bin/sh\ngrep -q 'invented lanterns' || exit 1\nprintf '%s' '{read}'\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let engine = server
+        .engine(folder.path(), true)
+        .with_pdf_reader(ibis_sources::pdf::PdfReader::new(program));
+    let check = |doi: &str, token: Option<&str>| {
+        engine
+            .check_free_copy(doi, words, token, Some(Language::English), &Cancellation::default())
+            .unwrap()
+    };
+    for (doi, expected) in [
+        (
+            "10.5555/lanterns",
+            FreeCopyOutcome::Found {
+                pages: Some("35–36".into()),
+            },
+        ),
+        ("10.5555/gated", FreeCopyOutcome::Unchecked),
+        ("10.5555/missing", FreeCopyOutcome::NoCopy),
+    ] {
+        let FreeCopyOutcome::Preview { confirm } = check(doi, None).outcome else {
+            panic!()
+        };
+        let answer = check(doi, Some(confirm.as_str()));
+        assert_eq!(answer.outcome, expected);
+        assert!(!json!(answer).to_string().contains("private"));
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 2);
+    }
+    let requests = server.requests.lock().unwrap();
+    assert_eq!(requests.len(), 5);
+    assert!(
+        requests[0]
+            .line
+            .contains("/v2/10.5555/lanterns?email=reader%40example.org")
+    );
+    assert!(requests[1].line.starts_with("GET /lanterns.pdf "));
+    for request in requests.iter() {
+        assert!(request.body.is_empty());
+        assert!(!format!("{request:?}").to_lowercase().contains("private"));
+    }
+}
+
+#[test]
 fn free_copy_limit_counts_only_new_requests() {
     let server = Server::new();
     let folder = tempfile::tempdir().unwrap();

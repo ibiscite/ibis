@@ -2235,6 +2235,53 @@ fn a_check_names_a_trial_number_of_the_wrong_length_where_it_is() {
 }
 
 #[test]
+fn free_copy_quote_is_an_explicit_action_on_a_local_document_finding() {
+    let mut fixture = Fixture::new();
+    let path = fixture.path("invented.md");
+    let manuscript = "Vale writes “a private silver lighthouse” [@lantern2026, p. 35].";
+    fs::write(&path, manuscript).unwrap();
+    let bib = LIBRARY.replace("not-a-doi", "10.5555/lanterns");
+    fs::write(&fixture.library, &bib).unwrap();
+    let settings = r#"{"online_actions":true,"online_services":["unpaywall"],"unpaywall_email":"reader@example.org"}"#;
+    fs::write(&fixture.settings, settings).unwrap();
+    let report = fixture.report(HomeWork::CheckDocumentLocal { path: path.clone() });
+    let action = fix(&report);
+    assert_eq!(action.label_id, "home-check-free-copy");
+    let ask = offer(action);
+    assert!(
+        fixture
+            .run(HomeWork::Answered {
+                offer: ask,
+                values: vec![]
+            })
+            .result
+            .is_none()
+    );
+    let preview = fixture.report(HomeWork::Offered { offer: ask });
+    assert!(preview.message.contains("10.5555/lanterns") && preview.message.contains("reader@example.org"));
+    assert!(!preview.message.contains("private"));
+    let form = preview.form.unwrap();
+    assert!(form.fields.is_empty());
+    // A change to the address requires a fresh disclosure. Back is always local.
+    fs::write(&fixture.settings, settings.replace("reader@", "another@")).unwrap();
+    let revised = fixture.report(HomeWork::Answered {
+        offer: form.offer,
+        values: vec![],
+    });
+    assert!(revised.message.contains("another@example.org"));
+    let back = offer(&revised.actions[0]);
+    let returned = fixture.report(HomeWork::Offered { offer: back });
+    assert_eq!(fix(&returned).label_id, "home-check-free-copy");
+    let stale = fixture.run(HomeWork::Answered {
+        offer: revised.form.unwrap().offer,
+        values: vec![],
+    });
+    assert!(stale.result.is_none());
+    assert_eq!(fs::read_to_string(path).unwrap(), manuscript);
+    assert_eq!(fs::read_to_string(fixture.library).unwrap(), bib);
+}
+
+#[test]
 fn a_document_report_shows_what_leaves_before_it_looks_for_new_works() {
     let mut fixture = Fixture::new();
     let path = fixture.path("private-draft.md");

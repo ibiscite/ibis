@@ -285,7 +285,22 @@ impl Work {
             .as_ref()
             .filter(|_| read.unread_bibliography.is_empty())
             .map(|links| links.snapshot.as_ref());
-        let mut findings = self.findings(&document, read.findings, additions.as_ref(), snapshot);
+        // Bind each offer to the very record and quotation read for this report.
+        // Never guess which DOI to send for a group of references.
+        let mut quotes = std::collections::BTreeMap::new();
+        for citation in &cited {
+            if let ([item], Some(quote)) = (citation.items.as_slice(), citation.quote.as_deref())
+                && let Some(record) = snapshot.and_then(|snapshot| snapshot.get(item)?.object.as_record())
+                && let Some(doi) = ibis_core::identifier::record_doi(record)
+            {
+                // A shared place (e.g. in a note) cannot identify one passage.
+                quotes
+                    .entry(citation.place)
+                    .and_modify(|value| *value = None)
+                    .or_insert(Some((doi, quote)));
+            }
+        }
+        let mut findings = self.findings(&document, read.findings, additions.as_ref(), snapshot, &quotes);
         if let Some(links) = &links {
             for object in links.snapshot.objects() {
                 self.cancel.check().map_err(|error| self.words.error(error))?;
@@ -700,7 +715,7 @@ impl Work {
                 };
                 Ok(report(
                     summary,
-                    self.findings(&document, read.findings, None, None),
+                    self.findings(&document, read.findings, None, None, &Default::default()),
                     written.then_some(destination),
                 ))
             }
@@ -799,6 +814,48 @@ impl Work {
             .filter(|url| crate::actions::home::web_link(url))
             .map(|uri| HomeResult::Open { uri })
             .ok_or_else(|| self.words.get("home-no-snapshot"))
+    }
+
+    pub(super) fn free_quote(
+        &self,
+        path: String,
+        doi: String,
+        quote: String,
+        confirm: Option<Fingerprint>,
+    ) -> Result<HomeResult, String> {
+        if confirm.is_some() {
+            self.phase("home-checking-free-copies")?;
+        }
+        let check = self
+            .engine
+            .check_free_copy(
+                &doi,
+                &quote,
+                confirm.as_ref().map(Fingerprint::as_str),
+                Some(self.words.0),
+                &self.cancel,
+            )
+            .map_err(|error| self.words.error(error))?;
+        let HomeResult::Report { mut report } = report(check.message, Vec::new(), None) else {
+            unreachable!()
+        };
+        report
+            .actions
+            .push(self.action(Target::BackToCheck { path: path.clone() }));
+        if let online::FreeCopyOutcome::Preview { confirm } = check.outcome {
+            report.form = Some(HomeForm {
+                offer: self.offer(Target::FreeQuote {
+                    path,
+                    doi,
+                    quote,
+                    confirm: Some(confirm),
+                }),
+                fields: Vec::new(),
+                submit: self.words.get("home-free-copy-submit"),
+                help: self.words.get("home-check-free-copy-help"),
+            });
+        }
+        Ok(HomeResult::Report { report })
     }
 
     fn finds_new_works(&self) -> bool {
@@ -954,6 +1011,7 @@ impl Work {
         findings: Vec<Finding>,
         additions: Option<&(std::path::PathBuf, Vec<CitedAs>)>,
         snapshot: Option<&Snapshot>,
+        quotes: &std::collections::BTreeMap<Place, Option<(String, &str)>>,
     ) -> Vec<HomeFinding> {
         let mut previews = std::collections::HashMap::new();
         findings
@@ -1001,6 +1059,20 @@ impl Work {
                         .or_insert_with(|| self.rename_fix(document, &finding, snapshot))
                         .clone()
                         .map(Target::Rename)
+                });
+                let fix = fix.or_else(|| {
+                    if !matches!(finding_kind(finding.problem), HomeFindingKind::Quote)
+                        || finding.problem == DocumentProblem::QuoteWithoutLocator
+                    {
+                        return None;
+                    }
+                    let (doi, quote) = quotes.get(&finding.place?)?.as_ref()?;
+                    Some(Target::FreeQuote {
+                        path: document.path.clone(),
+                        doi: doi.clone(),
+                        quote: (*quote).to_owned(),
+                        confirm: None,
+                    })
                 });
                 let mut shown = self.finding(document, text, finding.place, finding_kind(finding.problem));
                 if let Some(target) = fix {

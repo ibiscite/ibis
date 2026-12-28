@@ -506,6 +506,24 @@ fn quote_pages(text: &DocumentText, quote: &str, cancel: &Cancellation) -> Resul
 }
 
 #[test]
+fn free_copy_quote_distinguishes_a_missing_label_an_unread_page_and_a_miss() {
+    use crate::online::FreeCopyOutcome::*;
+    let cancel = Cancellation::default();
+    let find = |text: &DocumentText| check_passage(text, "silver lantern", &cancel).unwrap();
+    assert_eq!(find(&paged(&["A silver lantern."])), Found { pages: None });
+    assert_eq!(find(&paged(&["A silver lamp."])), NotFound);
+    assert_eq!(find(&paged(&["A silver", "", "lantern."])), Unchecked);
+    let mut book = paged(&["A silver lantern.", "Another silver lantern."]);
+    book.cite_pages = Some(vec![Some("xi".into()), Some("xii".into())]);
+    assert_eq!(find(&book), Multiple);
+    cancel.cancel();
+    assert_eq!(
+        check_passage(&book, "silver lantern", &cancel).unwrap_err().code,
+        ErrorCode::Cancelled
+    );
+}
+
+#[test]
 fn a_quotation_matches_across_typography_hyphenation_and_page_breaks() {
     let mut text = paged(&["The ships\u{2019} lan-\nterns guide", "them home \u{2014} always."]);
     text.cite_pages = Some(vec![Some("xi".into()), Some("xii".into())]);

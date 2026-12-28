@@ -1803,6 +1803,32 @@ fn beginning(book: &PreparedText, quote: &str, cancel: &Cancellation) -> Result<
     Ok(None)
 }
 
+/// Use the manuscript check's normalization, omissions and page boundaries.
+/// Missing text rules out a negative verdict, even if other pages were readable.
+pub(crate) fn check_passage(
+    text: &DocumentText,
+    quote: &str,
+    cancel: &Cancellation,
+) -> Result<crate::online::FreeCopyOutcome, EngineError> {
+    use crate::online::FreeCopyOutcome::*;
+    let book = PreparedText::new(text, cancel)?;
+    let matches = quote_matches(&book, quote, cancel)?;
+    Ok(match matches.as_slice() {
+        [] if book.coverage.skipped > 0 || book.starts.is_empty() => Unchecked,
+        [] => NotFound,
+        [span] => Found {
+            pages: span.first.as_ref().zip(span.last.as_ref()).map(|(first, last)| {
+                if first == last {
+                    first.clone()
+                } else {
+                    format!("{first}–{last}")
+                }
+            }),
+        },
+        _ => Multiple,
+    })
+}
+
 /// Both ends of each complete match, including the final phrase after an ellipsis.
 fn quote_matches(book: &PreparedText, quote: &str, cancel: &Cancellation) -> Result<Vec<QuoteSpan>, EngineError> {
     const MAX_INSERTION_GAP: usize = 120;
