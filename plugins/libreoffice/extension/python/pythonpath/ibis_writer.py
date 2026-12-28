@@ -81,17 +81,19 @@ def boxes(shapes):
             yield shape.TextBoxContent
 
 
+def inside(contents):
+    """The paragraphs of a text, those in its tables too."""
+    for content in iterate(contents):
+        if content.supportsService(TEXT + "Paragraph"):
+            yield content
+        elif content.supportsService(TEXT + "TextTable"):
+            for name in content.getCellNames():
+                yield from inside(content.getCellByName(name))
+
+
 def every_paragraph(document):
     """Every paragraph, in notes, tables, frames, headers and footers too.
     Writer's own search passes over text it has not laid out yet."""
-    def inside(contents):
-        for content in iterate(contents):
-            if content.supportsService(TEXT + "Paragraph"):
-                yield content
-            elif content.supportsService(TEXT + "TextTable"):
-                for name in content.getCellNames():
-                    yield from inside(content.getCellByName(name))
-
     yield from inside(document.getText())
     for contents in (document.getFootnotes(), document.getEndnotes(), document.getTextFrames()):
         for content in entries(contents):
@@ -219,6 +221,149 @@ class Survey:
             if not listed and not paragraph.DocumentIndex:
                 self.copied.update(known for known in texts if known in words)
         self.held |= self.more
+
+
+# Formatting that says something. The font and the language of a citation do not.
+SPECIAL = {"CharWeight": 100, "CharUnderline": 0, "CharStrikeout": 0, "CharCaseMap": 0, "CharEscapement": 0,
+           "CharRelief": 0, "CharContoured": False, "CharShadowed": False, "CharHidden": False,
+           "CharStyleName": "", "CharStyleNames": (), "HyperLinkURL": ""}
+
+
+class Typed:
+    """The main text as it reads, a string for each paragraph, and what stands
+    where in it. A note, picture or field counts as one sign or as its text."""
+
+    def __init__(self, document):
+        self.paragraphs = []
+        # The marks, tracked changes and fields that go on into the next paragraph.
+        inside_of, changes, in_fields = {}, {}, []
+        for paragraph in inside(document.getText()):
+            section = paragraph.TextSection
+            held = {"live": bool(section and section.Name.startswith(BIBLIOGRAPHY)), "protected": self.locked(paragraph)}
+            # Each piece of text, with where it starts, what it is and the marks it is in.
+            pieces, points, size, commented = [], [], 0, False
+            # An index is written anew by itself, and nobody sees what is hidden.
+            passed = bool(paragraph.DocumentIndex) or self.hidden(paragraph)
+            revised = bool(changes)
+            for portion in iterate(paragraph):
+                kind = portion.TextPortionType
+                if kind == "Redline":
+                    revised = True
+                    if portion.IsStart:
+                        changes[portion.RedlineIdentifier] = portion.RedlineType
+                    else:
+                        changes.pop(portion.RedlineIdentifier, None)
+                elif kind in ("ReferenceMark", "Bookmark"):
+                    name = getattr(portion, kind).Name
+                    if name == "_GoBack":
+                        continue
+                    if not name.startswith(CITATION):
+                        points.append(size)
+                    if not portion.IsCollapsed:
+                        if portion.IsStart:
+                            inside_of[kind, name] = True
+                        else:
+                            inside_of.pop((kind, name), None)
+                elif kind == "TextFieldStart":
+                    found = word_field(portion)
+                    in_fields.append("LiveField" if found and from_word(document, [found]) else "Field")
+                elif kind == "TextFieldEnd":
+                    del in_fields[-1:]
+                elif kind in ("Annotation", "AnnotationEnd"):
+                    commented = True
+                elif kind not in ("SoftPageBreak", "TextFieldSeparator") and not passed:
+                    text = portion.String or ("" if kind == "Text" else "\ufffc")
+                    # Deleted and hidden words are no evidence of what the text says.
+                    if text and not portion.CharHidden and "Delete" not in changes.values():
+                        kind = kind if not in_fields else max(in_fields)
+                        pieces.append((size, text, kind, portion, frozenset(name for _, name in inside_of)))
+                        size += len(text)
+            self.paragraphs.append({**held, "revised": revised, "pieces": pieces, "points": points,
+                                    "commented": commented,
+                                    "text": "".join(text for _, text, *_ in pieces)})
+        self.comments = [(anchor := field.getAnchor(), "\n" in anchor.String)
+                         for field in iterate(document.getTextFields())
+                         if field.supportsService(TEXT + "textfield.Annotation")]
+
+    @staticmethod
+    def hidden(paragraph):
+        section = paragraph.TextSection
+        while section:
+            if not section.IsVisible:
+                return True
+            section = section.ParentSection
+        return False
+
+    @staticmethod
+    def locked(paragraph):
+        cell, section = paragraph.Cell, paragraph.TextSection
+        while section:
+            if section.IsProtected:
+                return True
+            section = section.ParentSection
+        return bool(cell and cell.IsProtected)
+
+    def find(self, paragraph, cite, nth):
+        """What keeps the citation from being replaced, if anything, else its range and pieces."""
+        held = self.paragraphs[paragraph]
+        start = -len(cite)
+        for _ in range(nth + 1):
+            start = held["text"].find(cite, start + len(cite))
+            if start < 0:
+                raise WriterError("typed-changed")
+        end = start + len(cite)
+        pieces = [piece for piece in held["pieces"] if piece[0] < end and piece[0] + len(piece[1]) > start]
+        names = set().union(*(piece[4] for piece in pieces))
+        if held["live"] or any(name.startswith(CITATION) for name in names) or any(
+                kind == "LiveField" for _, _, kind, *_ in pieces):
+            return "live", None, pieces, start
+        if held["protected"]:
+            return "protected", None, pieces, start
+        if held["revised"]:
+            return "revised", None, pieces, start
+        if any(kind != "Text" for _, _, kind, *_ in pieces):
+            return "formatted", None, pieces, start
+        (first, _, _, opens, _), (last, _, _, closes, _) = pieces[0], pieces[-1]
+        text = opens.getText()
+        place = part(text, opens.getStart(), length(held["text"][first:start]), 0)
+        place.gotoRange(part(text, closes.getStart(), length(held["text"][last:end]), 0), True)
+        if place.String != cite:
+            return "formatted", None, pieces, start
+        if names or any(start <= at <= end for at in held["points"]) or any(
+                (held["commented"] or long) and comment.getText() == text and text.compareRegionStarts(place, comment.getEnd()) >= 0
+                and text.compareRegionStarts(comment, place.getEnd()) >= 0 for comment, long in self.comments):
+            return "annotated", None, pieces, start
+        return "text", place, pieces, start
+
+    def looks(self, paragraph, pieces, start, size):
+        """Which characters of a citation are italic, and whether it looks like the
+        text next to it. None when it has formatting a citation can't say."""
+        formats, italic = [], []
+        for at, text, _, portion, _ in pieces:
+            given = self.look(portion)
+            if any(name in given and given[name] != value for name, value in SPECIAL.items()):
+                return None
+            posture = given.pop("CharPosture", None)
+            slanted = posture is not None and posture.value == "ITALIC"
+            italic += [slanted] * (min(at + len(text), start + size) - max(at, start))
+            formats.append(given)
+        everything = self.paragraphs[paragraph]["pieces"]
+        # New text looks like the character before it, or at the start like the one after.
+        before = [piece for piece in everything if piece[0] < start]
+        after = [piece for piece in everything if piece[0] + len(piece[1]) > start + size]
+        beside = before[-1:] or after[:1]
+        plain = not any(italic) and all(given == formats[0] for given in formats)
+        for _, _, kind, portion, _ in beside:
+            given = self.look(portion) if kind == "Text" else {}
+            given.pop("CharPosture", None)
+            plain = plain and given == formats[0]
+        return italic, plain
+
+    @staticmethod
+    def look(portion):
+        """The formatting a reader can see. Word files also keep who typed what when."""
+        return {name: value for name, value in direct(portion, CHARACTER).items()
+                if "Rsid" not in name and "InteropGrabBag" not in name}
 
 
 def bare(code):
@@ -515,6 +660,7 @@ class Writer:
         self.survey = None  # What only `apply` changes.
         self.made_note = False  # Whether the last citation got a new note, which typing leaves.
         self.placeholder_name = None
+        self.typed = None
         self.properties = document.getDocumentProperties().getUserDefinedProperties()
         self.snapshot = None
         if live:
@@ -635,6 +781,45 @@ class Writer:
             if code in self.survey.held:
                 field["held"] = True
             yield field, obj
+
+    def texts(self):
+        """The main text by paragraph, for the citations that are only typed there."""
+        self.typed = Typed(self.document)
+        return [paragraph["text"] for paragraph in self.typed.paragraphs]
+
+    def locate(self, cites):
+        """What each typed citation stands in, and how many fields are before it."""
+        ways = [self.way(obj.getAnchor())[0] for _, obj in self.fields()]
+        places = []
+        for paragraph, cite, nth in cites:
+            kind, place, pieces, start = self.typed.find(paragraph, cite, nth)
+            looks = self.typed.looks(paragraph, pieces, start, len(cite)) if place else None
+            if looks is None:
+                places.append({"kind": "formatted" if kind == "text" else kind})
+                continue
+            way, low, high = self.way(place)[0], 0, len(ways)
+            while low < high:
+                middle = (low + high) // 2
+                if self.order(ways[middle], way) < 0:
+                    low = middle + 1
+                else:
+                    high = middle
+            places.append({"kind": kind, "before": low, "italic": looks[0], "plain": looks[1]})
+        return places
+
+    def mark(self, cites, name):
+        """Puts an empty citation's mark on each typed one, whose text stays."""
+        self.check()
+        found = [self.typed.find(*cite)[:2] for cite in cites]
+        if any(kind != "text" for kind, _ in found):
+            raise WriterError("typed-changed")
+        names = [renamed(name) for _ in found]
+        with self.changing():
+            # A mark can grow over one put in right after it.
+            for (_, place), code in reversed(list(zip(found, names))):
+                self.attach(place, code, False)
+        self.survey = None
+        return names
 
     def state(self, fields):
         return {"document": self.document.RuntimeUID, "properties": read_prefs(self.properties),

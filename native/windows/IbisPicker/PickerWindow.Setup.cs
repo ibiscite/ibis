@@ -196,7 +196,6 @@ public sealed partial class PickerWindow
                     Execute(PickerActionId.ReviewAiAdditions);
             });
         window.ShowAiAdditions(additionsLabel);
-        window.ShowPreviewKeys(previewKeys);
         window.Rows.Quit = Close;
         settingsWindow = window;
         ApplyAppearance(window);
@@ -507,6 +506,8 @@ public sealed partial class PickerWindow
             tray.Recent = state.RecentCopies ?? [];
         }
         savedSettings = state;
+        if (ibisWindow is { } home)
+            home.Shortcuts = state.HomeShortcuts;
         SetAppearance(state.Preferences.Appearance);
         SetAccent(state.Preferences.Accent);
         ApplyLook(state.Preferences.TextSize, state.Preferences.Density);

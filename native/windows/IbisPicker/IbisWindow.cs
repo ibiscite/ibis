@@ -41,16 +41,7 @@ public sealed partial class IbisWindow : Window
         WindowChrome.Extend(this, WindowTitleBar, SettingsDeclaration.Text("app"));
         RetryButton.Content = SettingsDeclaration.Text("tryAgain");
         Navigation.Loaded += WindowLoaded;
-        void Shortcut(VirtualKey key, Func<bool> invoke)
-        {
-            var shortcut = new Microsoft.UI.Xaml.Input.KeyboardAccelerator
-            {
-                Key = key,
-                Modifiers = VirtualKeyModifiers.Control,
-            };
-            shortcut.Invoked += (_, args) => args.Handled = invoke();
-            Root.KeyboardAccelerators.Add(shortcut);
-        }
+        Root.PreviewKeyDown += ShortcutKeyDown;
         // Ctrl+comma. VirtualKey has no comma, and an accelerator with a key it lacks ends the app as the window shows.
         Root.KeyDown += (_, args) =>
         {
@@ -61,8 +52,6 @@ public sealed partial class IbisWindow : Window
             if (!args.KeyStatus.WasKeyDown)
                 ShowSettings?.Invoke();
         };
-        Shortcut(VirtualKey.F, () => ReferenceEquals(Navigation.SelectedItem, LibraryItem)
-            && LibrarySearch.Focus(FocusState.Keyboard));
         Navigation.SelectionChanged += NavigationSelectionChanged;
         Notices.PointerEntered += (_, _) => readingNotice = true;
         Notices.PointerExited += (_, _) => readingNotice = false;
@@ -364,6 +353,47 @@ public sealed partial class IbisWindow : Window
         if (libraryPane == LibraryPaneKind.Check) ShowLibraryPane(LibraryPaneKind.None);
     }
 
+    /// <summary>What the keys do here, as saved in Settings.</summary>
+    internal HomeShortcut[] Shortcuts { get; set; } = [];
+
+    // Text keeps its own keys, so Select All, Undo and Paste stay with the list and the window.
+    private void ShortcutKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs args)
+    {
+        if (PickerKeys.Pressed(args.Key, args.KeyStatus.ScanCode) is not { } pressed ||
+            Shortcuts.FirstOrDefault(row => PickerKeys.Has(row.Keys, pressed)) is not { } shortcut)
+            return;
+        bool library = !busy && ReferenceEquals(Navigation.SelectedItem, LibraryItem);
+        Action? run = shortcut.Command switch
+        {
+            HomeCommand.FindReferences when ReferenceEquals(Navigation.SelectedItem, LibraryItem) =>
+                () => LibrarySearch.Focus(FocusState.Keyboard),
+            HomeCommand.NewReference => AddReference,
+            HomeCommand.ShowDetails when library && libraryPane != LibraryPaneKind.None => CloseLibraryPane,
+            HomeCommand.ShowDetails when library && LibraryRows.SelectedItems.Count == 1 => OpenLibraryDetails,
+            HomeCommand.RefreshLibrary when library => () => _ = RunAsync(ReadLibraryAsync),
+            // The key's number is the page's place in the sidebar.
+            HomeCommand.ShowPage => () => ShowPage(Array.FindIndex(shortcut.Keys, key => PickerKeys.Written(key) == pressed)),
+            _ => null,
+        };
+        if (run is null)
+            return;
+        args.Handled = true;
+        if (!args.KeyStatus.WasKeyDown)
+            run();
+    }
+
+    private void ShowPage(int index)
+    {
+        if (model?.Sections.ElementAtOrDefault(index) is not { } row)
+            return;
+        if (row.Section == HomeSection.Library)
+            Navigation.SelectedItem = LibraryItem;
+        else if (document is not null)
+            Navigation.SelectedItem = DocumentItem;
+        else if (!busy)
+            _ = ChooseDocumentAsync();
+    }
+
     private void ReviewKeyDown(object sender, Microsoft.UI.Xaml.Input.KeyRoutedEventArgs args)
     {
         if (args.Key == VirtualKey.Z && !busy && ReferenceEquals(Navigation.SelectedItem, LibraryItem)
@@ -382,12 +412,6 @@ public sealed partial class IbisWindow : Window
             args.Handled = true;
             PasteIntake();
         }
-        if (args.Key == VirtualKey.F && PickerKeys.IsDown(VirtualKey.Control)
-            && ReferenceEquals(Navigation.SelectedItem, LibraryItem))
-        {
-            args.Handled = true;
-            LibrarySearch.Focus(FocusState.Keyboard);
-        }
         if (args.Key == VirtualKey.Escape && inlinePreview is not null && !busy)
         {
             ClearPreview();
@@ -398,11 +422,6 @@ public sealed partial class IbisWindow : Window
         {
             CloseLibraryPane();
             args.Handled = true;
-        }
-        else if (args.Key == VirtualKey.F5 && !busy && ReferenceEquals(Navigation.SelectedItem, LibraryItem))
-        {
-            args.Handled = true;
-            _ = RunAsync(ReadLibraryAsync);
         }
     }
 
